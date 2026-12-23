@@ -531,7 +531,7 @@ impl<'a> Connection<'a> {
         if end {
             stream.state = State::HalfClosedLocal;
         }
-        ({ let alloc = self.alloc; self.streams.vec_mut().try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
+        ({  self.streams.vec_mut().try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
         self.send_block(id, fields(), end)?;
         self.next_id = self.next_id.saturating_add(2);
         self.insert(stream)?;

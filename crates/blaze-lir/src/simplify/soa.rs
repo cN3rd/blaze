@@ -276,7 +276,7 @@ fn find_counted_loops<'a, A: Allocator + Copy>(
         if params.is_empty() {
             continue;
         }
-        let Some(pre) = cfg.loop_entries(header, &mut latches, wave_alloc) else { continue };
+        let Some(pre) = cfg.loop_entries(header, &mut latches) else { continue };
         let &[latch] = latches.as_slice() else { continue };
         let Some((initial, _)) = read_header_edge(view, pre, header, params.len(), wave_alloc) else { continue };
         let Some((back, _)) = read_header_edge(view, latch, header, params.len(), wave_alloc) else { continue };

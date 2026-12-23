@@ -284,7 +284,7 @@ impl<'a> Reads<'a> {
         // Validate and reserve both columns before publishing any rows.
         check_table::<Read>(self.list.0.len(), other.list.0.len(), Table::Reads)?;
         check_table::<u8>(self.text.0.len(), other.text.0.len(), Table::Reads)?;
-        { let alloc = self.list.1;
+        { 
             let too_large = |_| StreamError::TooLarge { table: Table::Reads };
             self.list.0.try_reserve(other.list.0.len()).map_err(too_large)?;
             self.text.0.try_reserve(other.text.0.len()).map_err(too_large)?;

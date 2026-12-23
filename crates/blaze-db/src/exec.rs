@@ -557,7 +557,7 @@ fn scan_with_access<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
                 return Ok(());
             }
             let prefix = encode_sort_key(key_val.as_value_ref(), alloc)?;
-            let upper = next_prefix_upper_bound(prefix.as_slice(), alloc)?;
+            let upper = next_prefix_upper_bound(prefix.as_slice())?;
             let end = match &upper {
                 Some(u) => KeyBound::Excluded(u.as_slice()),
                 None => KeyBound::Unbounded,
@@ -592,7 +592,7 @@ fn scan_with_access<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
             // - Excluded(lo): Included(next_prefix(lo)) — skips all (lo, *)
             // - Unbounded lower with upper bound: skip TAG_NULL (0x00) by starting at [hi_tag]
             let lo_next = match (&lo_key, lo_inc) {
-                (Some(k), false) => match next_prefix_upper_bound(k.as_slice(), alloc)? {
+                (Some(k), false) => match next_prefix_upper_bound(k.as_slice())? {
                     Some(nk) => Some(nk),
                     None => return Ok(()),
                 },
@@ -608,7 +608,7 @@ fn scan_with_access<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
             // - Included(hi): Excluded(next_prefix(hi)) — includes all (hi, *)
             // - Excluded(hi): Excluded(hi) — excludes all (hi, *)
             let hi_next = match (&hi_key, hi_inc) {
-                (Some(k), true) => next_prefix_upper_bound(k.as_slice(), alloc)?,
+                (Some(k), true) => next_prefix_upper_bound(k.as_slice())?,
                 (None, _) | (Some(_), false) => None,
             };
             let end = match (&hi_key, hi_inc, &hi_next) {
@@ -1371,10 +1371,9 @@ fn with_unique_entry<D: BlockDriver, A: Allocator + Copy, R>(
     pager: &mut Pager<D, A>,
     root: PageRef,
     prefix: &[u8],
-    visit: impl FnOnce(&mut Pager<D, A>, &[u8], &[u8]) -> Result<R, DbError>,
-    alloc: Alloc<'_>,
+    visit: impl FnOnce(&mut Pager<D, A>, &[u8], &[u8]) -> Result<R, DbError>
 ) -> Result<Option<R>, DbError> {
-    let upper = next_prefix_upper_bound(prefix, alloc)?;
+    let upper = next_prefix_upper_bound(prefix)?;
     let end = match &upper {
         Some(u) => KeyBound::Excluded(u.as_slice()),
         None => KeyBound::Unbounded,
@@ -1423,7 +1422,6 @@ fn check_unique_indexes<D: BlockDriver, A: Allocator + Copy>(
                 )?;
                 Ok(ignore_pk_key != Some(pk))
             },
-            alloc,
         )?;
         if duplicate == Some(true) {
             return Err(DbError::DuplicateUniqueIndex);
@@ -1484,8 +1482,7 @@ fn delete_secondary_indexes<D: BlockDriver, A: Allocator + Copy>(
                     return Err(missing);
                 }
                 validate_index_payload(payload)
-            },
-            alloc)?.ok_or(missing)?;
+            })?.ok_or(missing)?;
         } else {
             let payload = btree::get(pager, ix.root_pba, key.as_slice(), alloc)?.ok_or(missing)?;
             validate_index_payload(payload.as_slice())?;
@@ -1544,7 +1541,7 @@ fn backfill_active<D: BlockDriver, A: Allocator + Copy>(
         let col_val = vals.get(col_idx).ok_or(DbError::ColumnNotFound)?;
         if unique && !col_val.is_null() {
             let prefix = encode_sort_key(col_val.as_value_ref(), alloc)?;
-            let upper = next_prefix_upper_bound(prefix.as_slice(), alloc)?;
+            let upper = next_prefix_upper_bound(prefix.as_slice())?;
             let end = match &upper {
                 Some(u) => KeyBound::Excluded(u.as_slice()),
                 None => KeyBound::Unbounded,
@@ -2900,8 +2897,7 @@ fn concat_rows<A: Allocator + Copy>(
 ) -> Result<Row<A>, DbError> {
     let width = left.len().checked_add(right.len()).ok_or(DbError::IntegerOverflow)?;
     let mut out = Row::new(alloc);
-    let owner = Erased::new(alloc);
-    { let alloc = owner.handle(); out.values.try_reserve_exact(width).map_err(blaze_own::AllocFailure::from)?; }
+    {  out.values.try_reserve_exact(width).map_err(blaze_own::AllocFailure::from)?; }
     for v in left {
         out.try_push(Value::from_value_ref(v.as_value_ref(), alloc)?)?;
     }
@@ -2918,8 +2914,7 @@ fn pad_null_row<A: Allocator + Copy>(
 ) -> Result<Row<A>, DbError> {
     let width = left.len().checked_add(nulls).ok_or(DbError::IntegerOverflow)?;
     let mut out = Row::new(alloc);
-    let owner = Erased::new(alloc);
-    { let alloc = owner.handle(); out.values.try_reserve_exact(width).map_err(blaze_own::AllocFailure::from)?; }
+    {  out.values.try_reserve_exact(width).map_err(blaze_own::AllocFailure::from)?; }
     for v in left {
         out.try_push(Value::from_value_ref(v.as_value_ref(), alloc)?)?;
     }

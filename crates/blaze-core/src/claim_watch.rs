@@ -149,7 +149,7 @@ impl<A: Allocator> ClaimWatch<A> {
         let mut watch = Self {
             alloc: Erased::new(alloc), live: cap::Vec::new(), index: cap::Vec::new(), cap, plant,
         };
-        { let alloc = watch.alloc.handle();
+        { 
             watch.live.try_reserve_exact(usize::try_from(cap).map_err(|_| refused)?).map_err(|_| refused)?;
             let len = usize::try_from(buckets).map_err(|_| refused)?;
             watch.index.try_reserve_exact(len).map_err(|_| refused)?;
@@ -174,7 +174,7 @@ impl<A: Allocator> ClaimWatch<A> {
             return Err(WatchError::Full { cap: self.cap, at });
         }
         let entry = self.index.get_mut(bucket).ok_or(WatchError::Full { cap: self.cap, at })?;
-        { let alloc = self.alloc.handle();
+        { 
             self.live.push(Watched { at, by, kind, since: now, report: Report::Waiting });
         }
         *entry = position;

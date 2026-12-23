@@ -710,7 +710,7 @@ impl<W: World> crate::instance::Asked<'_, '_, '_, W> {
         }
             .ok_or(CheckError::Malformed(crate::error::Malformed::NoRecord(q)))?;
         let mut subst = crate::scratch_vec(cx.alloc());
-        { let alloc = cx.alloc();
+        { 
             subst.reserve_exact(crate::u32_to_usize(cx.list_len(args)).min(INITIAL_ARGS));
             for i in 0..cx.list_len(args) {
                 subst.push(cx.list_get(args, i));
@@ -756,7 +756,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             return Err(CheckError::Limit(crate::error::Limit::Interner));
         }
         let mut args = crate::scratch_vec(self.alloc);
-        { let alloc = self.alloc;
+        { 
             args.reserve_exact(crate::u32_to_usize(count).min(INITIAL_ARGS));
             for i in 0..count {
                 let is_const = consts.binary_search_by_key(&i, |&(index, _)| index).is_ok();
@@ -775,7 +775,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         let list = self.blist(args);
         let n = self.terms.cx.tys.list_len(list);
         let mut all = crate::scratch_vec(self.alloc);
-        { let alloc = self.alloc;
+        { 
             all.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS) + 2);
             all.push(self.bty(output).arg());
             all.push(self.bty(interior).arg());
@@ -1478,7 +1478,7 @@ impl<'x, 'a, 'f> Exporter<'x, 'a, 'f> {
                     return Err(unseen());
                 }
                 let mut owner_args = crate::scratch_vec(self.alloc);
-                { let alloc = self.alloc;
+                { 
                     owner_args.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS));
                     for i in 0..n {
                         owner_args.push(tys.list_get(l, i).ok_or_else(unseen)?);
@@ -1505,7 +1505,7 @@ impl<'x, 'a, 'f> Exporter<'x, 'a, 'f> {
                 let TyKind::Tuple(ins) = tys.ty_kind(tupled) else { return Err(unseen()) };
                 let m = tys.list_len(ins);
                 let mut flat = crate::scratch_vec(self.alloc);
-                { let alloc = self.alloc;
+                { 
                     flat.reserve_exact(crate::u32_to_usize(m).min(INITIAL_ARGS) + 1);
                     for i in 0..m {
                         flat.push(tys.list_get(ins, i).and_then(blaze_ty::Arg::ty).ok_or_else(unseen)?.arg());
@@ -1539,7 +1539,7 @@ impl<'x, 'a, 'f> Exporter<'x, 'a, 'f> {
                     return Err(unseen());
                 };
                 let mut owner_args = crate::scratch_vec(self.alloc);
-                { let alloc = self.alloc;
+                { 
                     owner_args.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS));
                     for index in 2..tys.list_len(l) {
                         owner_args.push(tys.list_get(l, index).ok_or_else(unseen)?);
@@ -1574,7 +1574,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             return Err(CheckError::Malformed(crate::error::Malformed::Unreadable { node: sig.0, what: crate::error::Unreadable::ClosureSig }));
         };
         let mut ins = crate::scratch_vec(self.alloc);
-        { let alloc = self.alloc;
+        { 
             ins.reserve_exact(crate::u32_to_usize(output).min(INITIAL_ARGS));
             for i in 0..output {
                 let t = self.list_get(io, i);
@@ -1603,7 +1603,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             return children;
         }
         let mut all = crate::scratch_vec(self.alloc);
-        { let alloc = self.alloc;
+        { 
             all.reserve_exact(regions.len().saturating_add(rest.len()).min(INITIAL_ARGS));
             all.extend_from_slice(regions);
             all.extend_from_slice(rest);
@@ -1964,7 +1964,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             let t = self.terms.list_get(l, i);
             let walked = blaze_solve::fold::visit(&self.terms, &mut self.buffers.visit_work, t, |t, k| {
                 if matches!(k, blaze_solve::term::TyKind::Closure(..) | blaze_solve::term::TyKind::Coroutine(..)) {
-                    { let alloc = self.alloc; made.push(t); }
+                    {  made.push(t); }
                 }
                 true
             });

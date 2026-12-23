@@ -113,7 +113,7 @@ fn decode_with(
         }
         assert!(step.consumed > 0 || step.produced > 0 || end == at, "a step made no progress");
         at += step.consumed;
-        { let alloc = heap();
+        { 
             out.extend_from_slice(&piece[..step.produced]);
         }
         if step.status != Status::OutputFull && at >= stream.len() {
@@ -152,7 +152,7 @@ const WORDS: [&[u8]; 8] = [b"the ", b"crate ", b"blaze ", b"fn ", b"{\n", b"}\n"
 fn text(n: usize, seed: u64) -> Bytes {
     let mut x = seed;
     let mut d = bytes([]);
-    { let alloc = heap();
+    { 
         while d.len() < n {
             let [index, ..] = lcg(&mut x).to_le_bytes();
             d.extend_from_slice(WORDS[usize::from(index % 8)]);
@@ -412,7 +412,7 @@ fn round_trip(tape: &Tape, plant: impl Planted<Bzip2Plant>) -> Result<(), Broken
         let more = tape.bytes(0..=2000, "second stream");
         let second = encode(&more, tape.int_in(1u8..=9, "second level"), 2, seed ^ 1, Fault::None);
         stream.extend_from_slice(&second);
-        { let alloc = heap();
+        { 
             want.extend_from_slice(&more);
         }
     }

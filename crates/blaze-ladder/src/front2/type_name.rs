@@ -37,7 +37,7 @@ struct ImplWriter<'s, 'a>(&'s mut String, Alloc<'a>);
 
 impl fmt::Write for ImplWriter<'_, '_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        { let alloc = self.1;
+        { 
             self.0.push_str(text);
         }
         Ok(())
@@ -197,7 +197,7 @@ fn write_item_path<'a, 'n: 'a, S: NamesSource<'n>>(
             }
             Piece::ImplHeader(header) => write_impl_shown(header, &mut ImplWriter(buf, alloc)),
             Piece::Path(at) => {
-                if !expand_path(names, keys, store, tys, at, stack, alloc) {
+                if !expand_path(names, keys, store, tys, at, stack) {
                     return false;
                 }
             }
@@ -229,8 +229,7 @@ fn expand_path<'a, 'n: 'a, S: NamesSource<'n>>(
     store: &'a Store<'n>,
     tys: PTys<'_>,
     at: ItemKey,
-    stack: &mut Vec<Piece<'a>>,
-    alloc: Alloc<'_>,
+    stack: &mut Vec<Piece<'a>>
 ) -> bool {
     // 1. A member filed in `keys` (associated fn/const/type, struct ctor, anonymous const).
     if let Some(Origin::Member { container, kind, name }) = keys.origin(at) {
@@ -267,7 +266,7 @@ fn expand_path<'a, 'n: 'a, S: NamesSource<'n>>(
                 return false;
             };
             stack.push(Piece::Text(">"));
-            push_ty_args_rev(stack, trait_args, alloc);
+            push_ty_args_rev(stack, trait_args);
             stack.push(Piece::Path(trait_));
             stack.push(Piece::Text(" as "));
             stack.push(Piece::Ty(imp.self_ty));
@@ -361,7 +360,7 @@ fn expand_path<'a, 'n: 'a, S: NamesSource<'n>>(
 }
 
 /// Pushes `<a, b>` onto `stack` in reverse reading order (nothing when `list` is empty).
-fn push_ty_args_rev<'a>(stack: &mut Vec<Piece<'a>>, list: &[PTy], alloc: Alloc<'_>) {
+fn push_ty_args_rev<'a>(stack: &mut Vec<Piece<'a>>, list: &[PTy]) {
     if list.is_empty() {
         return;
     }
@@ -376,7 +375,7 @@ fn push_ty_args_rev<'a>(stack: &mut Vec<Piece<'a>>, list: &[PTy], alloc: Alloc<'
 }
 
 /// Pushes `<a, b>` in reading order onto `seq` (nothing when `list` is empty).
-fn push_ty_args_seq<'a>(seq: &mut Vec<Piece<'a>>, list: &[PTy], alloc: Alloc<'_>) {
+fn push_ty_args_seq<'a>(seq: &mut Vec<Piece<'a>>, list: &[PTy]) {
     if list.is_empty() {
         return;
     }
@@ -472,7 +471,7 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
         PNode::Adt(item, l) | PNode::FnDef(item, l) => {
             let Ok(parts) = tys.list(l) else { return false };
             seq.push(Piece::Path(item));
-            push_ty_args_seq(seq, parts, alloc);
+            push_ty_args_seq(seq, parts);
         }
         PNode::Closure { owner, .. } | PNode::Coroutine { owner, .. } => {
             seq.push(Piece::Path(owner));

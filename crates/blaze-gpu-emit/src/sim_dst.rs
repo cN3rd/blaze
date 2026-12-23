@@ -248,7 +248,6 @@ fn add_kernel(
         root,
         gpu,
         [u32::from(case.width), 1, 1],
-        alloc,
     )
 }
 
@@ -402,7 +401,7 @@ fn dst_gpu_air_kernels_verify_spirv_and_cpu_oracle() {
                 alloc,
             );
             non_pod.seal_region(root, &[], &[], alloc);
-            let index = non_pod.push_func("non_pod_kernel", root, true, [u32::from(case.width), 1, 1], alloc);
+            let index = non_pod.push_func("non_pod_kernel", root, true, [u32::from(case.width), 1, 1]);
             let verified = verify_module(&non_pod, alloc).map_err(|err| oracle_error(err, alloc))?;
             assert!(matches!(
                 verify_safe_gpu_air(&non_pod, &verified, index, policy, alloc),
@@ -519,9 +518,9 @@ fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc
     assert!(mil.as_str().contains(returns.as_str()));
 
     let mut other = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
-    let lhs = other.input(7, Shape::d2(2, 3), ScalarTy::F32, NumericPolicy::STRICT, alloc);
-    let rhs = other.input(0, Shape::d2(3, 37), ScalarTy::F32, NumericPolicy::STRICT, alloc);
-    let output = other.matmul(lhs, rhs, false, NumericPolicy::STRICT, alloc);
+    let lhs = other.input(7, Shape::d2(2, 3), ScalarTy::F32, NumericPolicy::STRICT);
+    let rhs = other.input(0, Shape::d2(3, 37), ScalarTy::F32, NumericPolicy::STRICT);
+    let output = other.matmul(lhs, rhs, false, NumericPolicy::STRICT);
     other.add_output(output, alloc);
     let other_proof = check_npu_eligible(&other, u64::MAX).map_err(AneEmitError::Ineligible)?;
     assert_eq!(other_proof.required_sram_bytes(), 2 * 64 + 3 * 128 + 2 * 128);
@@ -542,7 +541,7 @@ fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc
         "func main<ios18>(tensor<fp16, [1, 1, 2, 3]> in7, tensor<fp16, [1, 1, 3, 37]> in0)"
     ));
 
-    let unsupported = other.input(1, Shape::d2(2, 3), ScalarTy::F64, NumericPolicy::STRICT, alloc);
+    let unsupported = other.input(1, Shape::d2(2, 3), ScalarTy::F64, NumericPolicy::STRICT);
     other.set_output(unsupported, alloc);
     assert_eq!(
         check_npu_eligible(&other, u64::MAX),
@@ -550,7 +549,7 @@ fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc
     );
 
     let mut empty = ComputeGraph::new();
-    let input = empty.input(0, Shape::d2(2, 0), ScalarTy::F32, NumericPolicy::STRICT, alloc);
+    let input = empty.input(0, Shape::d2(2, 0), ScalarTy::F32, NumericPolicy::STRICT);
     empty.add_output(input, alloc);
     assert_eq!(
         check_npu_eligible(&empty, u64::MAX),
@@ -564,7 +563,6 @@ fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc
         Shape::d2(1_u32 << 31, 1),
         ScalarTy::F32,
         NumericPolicy::STRICT,
-        alloc,
     );
     unrepresentable.add_output(input, alloc);
     assert_eq!(
@@ -593,25 +591,25 @@ fn dst_compute_graph_egraph_ane_abi_and_oracle() {
             let strict = NumericPolicy::STRICT;
             let rearrange = NumericPolicy::FLASH_F32;
             let ty = ScalarTy::F32;
-            let a = graph.input(0, Shape::d2(m, k), ty, strict, alloc);
+            let a = graph.input(0, Shape::d2(m, k), ty, strict);
             let output = match workload {
                 Workload::MatMul => {
-                    let b = graph.input(1, Shape::d2(k, n), ty, strict, alloc);
-                    graph.matmul(a, b, false, strict, alloc)
+                    let b = graph.input(1, Shape::d2(k, n), ty, strict);
+                    graph.matmul(a, b, false, strict)
                 }
                 Workload::MapReduce => {
-                    let scaled = graph.scale(a, 0.5, rearrange, alloc);
-                    graph.reduce(scaled, MonoidOp::Add, 1, rearrange, alloc)
+                    let scaled = graph.scale(a, 0.5, rearrange);
+                    graph.reduce(scaled, MonoidOp::Add, 1, rearrange)
                 }
-                Workload::Softmax { axis } => graph.softmax(a, axis, strict, alloc),
+                Workload::Softmax { axis } => graph.softmax(a, axis, strict),
                 Workload::Attention { causal } => {
-                    let key = graph.input(1, Shape::d2(m, k), ty, strict, alloc);
-                    let value = graph.input(2, Shape::d2(m, k), ty, strict, alloc);
-                    let logits = graph.matmul(a, key, true, rearrange, alloc);
-                    let scaled = graph.scale(logits, 0.5, rearrange, alloc);
-                    let masked = if causal { graph.causal_mask(scaled, rearrange, alloc) } else { scaled };
-                    let probs = graph.softmax(masked, 1, rearrange, alloc);
-                    graph.matmul(probs, value, false, rearrange, alloc)
+                    let key = graph.input(1, Shape::d2(m, k), ty, strict);
+                    let value = graph.input(2, Shape::d2(m, k), ty, strict);
+                    let logits = graph.matmul(a, key, true, rearrange);
+                    let scaled = graph.scale(logits, 0.5, rearrange);
+                    let masked = if causal { graph.causal_mask(scaled, rearrange) } else { scaled };
+                    let probs = graph.softmax(masked, 1, rearrange);
+                    graph.matmul(probs, value, false, rearrange)
                 }
             };
             graph.add_output(output, alloc);

@@ -751,7 +751,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
     let inst_block = scratch_owners(view, wave_alloc);
     let mut offsets = scratch_filled(len + 1, 0u32, wave_alloc);
     let mut users = scratch_vec::<u32>(0, wave_alloc);
-    if !build_csr(&mut offsets, &mut *users, |v, n| { let alloc = wave_alloc; v.resize(n, NONE) }, |emit| {
+    if !build_csr(&mut offsets, &mut *users, |v, n| {  v.resize(n, NONE) }, |emit| {
         for (inst, &user) in inst_block.iter().enumerate() {
             for_each_use(view, inst, |v| {
                 if at_u32(&inst_block, to_idx(v)) != user {
@@ -1499,7 +1499,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
                 }
                 let lat = to_idx(at_u32(view.data, inst));
                 let ptr = at_u32(view.extra, lat);
-                { let alloc = wave_alloc; load_ptrs.push(ptr); }
+                {  load_ptrs.push(ptr); }
                 if is_inner_blk(at_u32(&inst_block, to_idx(ptr))) && at_bool(dep, to_idx(ptr)) {
                     *dep_loads += 1;
                 }
@@ -3461,7 +3461,7 @@ mod tests {
             // Intentional duplicate runs (e.g., i=3,4) and gaps.
             let i = must_ok(u64::try_from(i));
             let v = (i - u64::from(i % 3 == 2)) * 10 + 10;
-            { let alloc = wave_alloc; table.push(v) };
+            {  table.push(v) };
         }
         let max_v = table.last().copied().unwrap_or(0);
         let mut queries = scratch_vec::<u64>(q_max, wave_alloc);
@@ -3475,7 +3475,7 @@ mod tests {
                 5 => table.first().copied().unwrap_or(0), // first element
                 _ => table.last().copied().unwrap_or(0),  // last element
             };
-            { let alloc = wave_alloc; queries.push(key) };
+            {  queries.push(key) };
         }
         (table, queries)
     }

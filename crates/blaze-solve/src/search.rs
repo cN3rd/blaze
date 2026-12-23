@@ -380,7 +380,7 @@ impl<'a> Inputs<'a> {
             } else {
                 let at = crate::error::row(self.overflow.len())?;
                 self.overflow_index.try_reserve(1).map_err(SolveError::Allocation)?;
-                { let alloc = *self.map.allocator();
+                { 
                     self.overflow.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
                 }
                 Target::Append(at)
@@ -414,7 +414,7 @@ impl<'a> Inputs<'a> {
             }
             Target::Replace(slot) => slot.entry = entry,
             Target::Append(at) => {
-                { let alloc = *self.map.allocator(); self.overflow.push(OverflowEntry { input, depth, entry }); }
+                {  self.overflow.push(OverflowEntry { input, depth, entry }); }
                 self.overflow_index.insert((input, depth), at);
             }
         }
@@ -488,7 +488,7 @@ impl<'a> Inputs<'a> {
         if self.prov.is_empty() || p.highest > self.prov_max_highest {
             self.prov_max_highest = p.highest;
         }
-        { let alloc = *self.map.allocator();
+        { 
             self.prov.push(p);
             self.prov_depth.push((depth, required));
             self.prov_next.push(NONE);
@@ -615,7 +615,7 @@ impl<'a> Inputs<'a> {
         }
         let (Some(value), Some(owner)) = (self.seed_val.get_mut(idx), self.seed_scope.get_mut(idx)) else { return };
         if value.is_none() {
-            { let alloc = *self.map.allocator(); self.seeded.push(input); }
+            {  self.seeded.push(input); }
             *owner = scope;
         } else if scope < *owner {
             *owner = scope;

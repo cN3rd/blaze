@@ -296,7 +296,7 @@ fn attr_keeps(
                         if prev.is_some_and(|kind| !blaze_expand::glued_in_text(kind, token.kind)) {
                             meta.push(' ');
                         }
-                        blaze_expand::write_token(&tokens, token, &mut meta, alloc);
+                        blaze_expand::write_token(&tokens, token, &mut meta);
                         prev = Some(token.kind);
                     }
                 }

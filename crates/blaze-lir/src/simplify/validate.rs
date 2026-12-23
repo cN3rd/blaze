@@ -464,11 +464,11 @@ pub fn validate_equivalence<A: Allocator + Copy>(
 
     let n_params = abi.param_bits.len();
     let mut args_u64 = crate::guard_vec(
-        { let alloc = wave_alloc; blaze_own::cap::try_from_elem(0u64, n_params)? },
+        {  blaze_own::cap::try_from_elem(0u64, n_params)? },
         wave_alloc,
     );
     let mut args_vals = crate::guard_vec(
-        { let alloc = wave_alloc; blaze_own::cap::try_from_elem(Val::Int(0), n_params)? },
+        {  blaze_own::cap::try_from_elem(Val::Int(0), n_params)? },
         wave_alloc,
     );
 
@@ -521,7 +521,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
     {
         // Each domain contains at least 0 and 1. A 64th factor overflows cart_total.
         let mut domains = crate::guard_vec(
-            { let alloc = wave_alloc; <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n_params.min(63))? },
+            {  <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n_params.min(63))? },
             wave_alloc,
         );
         let mut cart_total = 1u64;

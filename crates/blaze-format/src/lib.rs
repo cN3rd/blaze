@@ -172,8 +172,7 @@ impl SpansRef<'_> {
 
     /// An owned copy in `alloc`, asked for by name.
     pub fn to_spans_in<A: Allocator>(&self, alloc: A) -> Spans<A> {
-        let erased = Erased::new(&alloc);
-        let spans = { let alloc = erased.handle(); <[_]>::to_vec(self.spans) };
+        let spans = {  <[_]>::to_vec(self.spans) };
         Spans { anchor: self.anchor, spans, alloc }
     }
 }

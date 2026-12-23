@@ -388,8 +388,7 @@ pub fn encode_commit_into(
     author: Signature<'_>,
     committer: Signature<'_>,
     message: &str,
-    out: &mut CapVec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut CapVec<u8>
 ) {
     out.clear();
     write_commit(tree, parents, author, committer, message, |bytes| {

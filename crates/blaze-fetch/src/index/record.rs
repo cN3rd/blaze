@@ -279,11 +279,11 @@ impl<'a> Table<'a> {
                 len: count.widen_to::<u64>(),
                 most: u64::from(u32::MAX),
             })?;
-            put32(&mut out, count, alloc);
+            put32(&mut out, count);
         }
         out.extend_from_slice(&[kind, 0, 0, 0]);
-        put_span(&mut out, validator, alloc);
-        put_span(&mut out, name, alloc);
+        put_span(&mut out, validator);
+        put_span(&mut out, name);
         out.extend_from_slice(&total.to_le_bytes());
         out.extend_from_slice(&[0; 8]);
         for at in order {
@@ -291,16 +291,16 @@ impl<'a> Table<'a> {
                 len: u64::from(*at) + 1,
                 most: self.versions.len().widen_to::<u64>(),
             })?;
-            put_span(&mut out, row.name, alloc);
-            put_span(&mut out, row.vers, alloc);
+            put_span(&mut out, row.name);
+            put_span(&mut out, row.vers);
             out.extend_from_slice(&row.cksum);
-            put_span(&mut out, row.links, alloc);
-            put_span(&mut out, row.rust_version, alloc);
-            put_span(&mut out, row.pubtime, alloc);
-            put_run(&mut out, row.deps, alloc);
-            put_run(&mut out, row.features, alloc);
-            put32(&mut out, row.line, alloc);
-            put32(&mut out, row.v, alloc);
+            put_span(&mut out, row.links);
+            put_span(&mut out, row.rust_version);
+            put_span(&mut out, row.pubtime);
+            put_run(&mut out, row.deps);
+            put_run(&mut out, row.features);
+            put32(&mut out, row.line);
+            put32(&mut out, row.v);
             let (status, field) = match row.status {
                 Status::Candidate => (STATUS_CANDIDATE, 0),
                 Status::Yanked => (STATUS_YANKED, 0),
@@ -311,17 +311,17 @@ impl<'a> Table<'a> {
         }
         for dep in self.deps.as_slice() {
             for span in [dep.name, dep.package, dep.req, dep.target, dep.registry] {
-                put_span(&mut out, span, alloc);
+                put_span(&mut out, span);
             }
-            put_run(&mut out, dep.features, alloc);
+            put_run(&mut out, dep.features);
             out.extend_from_slice(&[dep.kind.code(), dep.flags, 0, 0, 0, 0, 0, 0]);
         }
         for feature in self.features.as_slice() {
-            put_span(&mut out, feature.name, alloc);
-            put_run(&mut out, feature.values, alloc);
+            put_span(&mut out, feature.name);
+            put_run(&mut out, feature.values);
         }
         for value in self.values.as_slice() {
-            put_span(&mut out, *value, alloc);
+            put_span(&mut out, *value);
         }
         out.extend_from_slice(self.strings.as_bytes());
         if out.len() != capacity {
@@ -331,18 +331,18 @@ impl<'a> Table<'a> {
     }
 }
 
-fn put32(out: &mut CapVec<u8>, n: u32, alloc: Alloc<'_>) {
+fn put32(out: &mut CapVec<u8>, n: u32) {
     out.extend_from_slice(&n.to_le_bytes());
 }
 
-fn put_span(out: &mut CapVec<u8>, span: Span, alloc: Alloc<'_>) {
-    put32(out, span.at, alloc);
-    put32(out, span.len, alloc);
+fn put_span(out: &mut CapVec<u8>, span: Span) {
+    put32(out, span.at);
+    put32(out, span.len);
 }
 
-fn put_run(out: &mut CapVec<u8>, run: Run, alloc: Alloc<'_>) {
-    put32(out, run.first, alloc);
-    put32(out, run.count, alloc);
+fn put_run(out: &mut CapVec<u8>, run: Run) {
+    put32(out, run.first);
+    put32(out, run.count);
 }
 
 /// Why bytes are not an index record this crate reads.

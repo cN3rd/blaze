@@ -214,7 +214,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     self.ty.register(crate::ty::Obligation { goal: Goal::WellFormed(w), cause })?;
                 }
                 let mut inputs = crate::scratch_vec::<Ty>(self.alloc);
-                ({ let alloc = self.alloc; inputs.try_reserve(n_inputs.min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+                ({  inputs.try_reserve(n_inputs.min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                 // The signature's projections are rows at the body's root while it is lowered
                 // (machine.rs `sig_rows`); an early return stops the whole check.
                 self.sig_rows = true;
@@ -840,7 +840,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn lower_body_list(&mut self, types: crate::portable::PTys<'_>, l: List) -> Result<crate::ty::TyList, Stop> {
         let src = types.list(l)?;
         let mut v = crate::scratch_vec::<Ty>(self.alloc);
-        ({ let alloc = self.alloc; v.try_reserve(src.len().min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        ({  v.try_reserve(src.len().min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for &t in src {
             ({ let alloc = self.alloc; v.try_push(self.lower(types, t, Lower::Assumed, Cause::Body)?, alloc) }).map_err(|r| table_alloc(r.why))?;
         }
@@ -1198,7 +1198,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         Some(UnionPat::Variant(tag)) => self.ty.list_get(orig_members, tag),
                         Some(UnionPat::Residual) => {
                             let mut rem_tys = crate::scratch_vec::<Ty>(self.alloc);
-                            ({ let alloc = self.alloc; rem_tys.try_reserve(rem_len.min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+                            ({  rem_tys.try_reserve(rem_len.min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                             for tag in narrow.remaining.tags() {
                                 ({ let alloc = self.alloc; rem_tys.try_push(self.ty.list_get(orig_members, tag), alloc) }).map_err(|r| table_alloc(r.why))?;
                             }

@@ -425,7 +425,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         need_or(self.facts.shape(ty))
     }
 
-    fn slot(&mut self, alloc: Alloc<'_>) -> Step<usize, F> {
+    fn slot(&mut self) -> Step<usize, F> {
         let id = self.slots.len();
         if self.slots.try_reserve(1).is_err() {
             return Err(Exit::LIMIT);
@@ -615,7 +615,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
                     at = parent;
                 }
                 (None, None) => {
-                    let address = self.slot(alloc)?;
+                    let address = self.slot()?;
                     self.insert(address, Fact::Local(row.local.0), alloc)?;
                     let loc = Location { address, value: row.local.index() };
                     *self.places.get_mut(at.index()).ok_or(Exit::LIMIT)? = Some(loc);
@@ -637,8 +637,8 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
                         return Err(Exit::Err(ScanError::DerefOfNonPointer { place, ty }));
                     };
                     let hop = if matches!(proj, Proj::DerefBox) { Mode::Excl } else { hop };
-                    let address = self.slot(alloc)?;
-                    let value = self.slot(alloc)?;
+                    let address = self.slot()?;
+                    let value = self.slot()?;
                     self.link(loc.value, Flow::Deref(address, hop), alloc)?;
                     self.link(address, Flow::Load(value), alloc)?;
                     loc = Location { address, value };
@@ -770,7 +770,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         dest: Option<PlaceId>,
         alloc: Alloc<'_>,
     ) -> Step<(), F> {
-        let inputs = self.slot(alloc)?;
+        let inputs = self.slot()?;
         if let Some(id) = callee {
             if let Callee::Value(op) = *self.body.callees.get(id.index()).ok_or(Exit::LIMIT)? {
                 self.operand(op, inputs, alloc)?;
@@ -779,7 +779,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         for op in args {
             self.operand(op, inputs, alloc)?;
         }
-        let pool = self.slot(alloc)?;
+        let pool = self.slot()?;
         self.slots.get_mut(pool).ok_or(Exit::LIMIT)?.exposure = Exposure::NoLocal;
         self.link(inputs, Flow::Argument(pool), alloc)?;
         if let Some(d) = dest {
@@ -801,7 +801,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
         let target = need_or(self.facts.drop_glue(ty, style))?;
         append(&mut self.drops, target, alloc)?;
         if target.is_some() {
-            let pool = self.slot(alloc)?;
+            let pool = self.slot()?;
             self.slots.get_mut(pool).ok_or(Exit::LIMIT)?.exposure = Exposure::NoLocal;
             self.link(pool, Flow::DropWriteBack(pool), alloc)?;
             let address = self.location(place, alloc)?.address;
@@ -821,7 +821,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
             }
             for row in body.statements.get(block.stmts.range()).ok_or(Exit::LIMIT)? {
                 if let Some((dest, value)) = assignment(body, row.kind)? {
-                    let from = self.slot(alloc)?;
+                    let from = self.slot()?;
                     self.value_flows(value, from, alloc)?;
                     self.store(dest, from, alloc)?;
                 } else {
@@ -999,7 +999,7 @@ fn scan_inner<F: EffectFacts>(
         drops: Vec::new(),
     }, alloc);
     for expected in 0..slot_count {
-        if w.slot(alloc)? != expected {
+        if w.slot()? != expected {
             return Err(Exit::LIMIT);
         }
     }

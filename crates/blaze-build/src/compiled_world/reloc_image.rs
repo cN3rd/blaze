@@ -1183,7 +1183,7 @@ pub(super) mod tests {
         let bytes = fixture();
         let heap = Alloc::global();
         let mut reused = scratch(CapVec::new(), heap);
-        { let alloc = heap; reused.resize(bytes.len() + 9, 0xff); }
+        {  reused.resize(bytes.len() + 9, 0xff); }
         assert_eq!(writer().write_to(&mut reused, heap), Ok(()));
         assert_eq!(bytes.as_slice(), reused.as_slice());
         let alloc = blaze_own::testing::FailAt::never(Global);

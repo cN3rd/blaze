@@ -560,7 +560,7 @@ pub fn attribute_causal_forest_planted<A: Allocator + Copy>(
     let initial = n.min(crate::graph::INITIAL_ROWS);
     let arena = Erased::new(alloc);
     let scratch = arena.handle();
-    let mut nodes = { let alloc = scratch;
+    let mut nodes = { 
         LinearGuard::new(cap::Vec::with_capacity(initial), move |v| v.drop_with(scratch))
     };
     let mut valid = true;
@@ -577,12 +577,12 @@ pub fn attribute_causal_forest_planted<A: Allocator + Copy>(
             wasted_descendants: 0,
             state: Visit::Unseen,
         };
-        { let alloc = scratch; nodes.push(node); }
+        {  nodes.push(node); }
     }
     valid &= total.is_some();
 
     // Pass 1: break cycles and resolve roots and depths with a three-color walk.
-    let mut order = { let alloc = scratch;
+    let mut order = { 
         LinearGuard::new(cap::Vec::<u32>::with_capacity(initial), move |v| v.drop_with(scratch))
     };
     for start in 0..count {
@@ -601,13 +601,13 @@ pub fn attribute_causal_forest_planted<A: Allocator + Copy>(
                 let Some(ancestor) = nodes.get(parent) else { return invalid() };
                 match ancestor.state {
                     Visit::Unseen => {
-                        { let alloc = scratch; order.push(index); }
+                        {  order.push(index); }
                         let Ok(next) = u32::try_from(parent) else { return invalid() };
                         index = next;
                         continue;
                     }
                     Visit::Resolved => {
-                        { let alloc = scratch; order.push(index); }
+                        {  order.push(index); }
                         break;
                     }
                     Visit::Active => {}
@@ -658,7 +658,7 @@ pub fn attribute_causal_forest_planted<A: Allocator + Copy>(
     }
 
     // Pass 3: materialize denormalized `CausalRow`s.
-    let mut rows = { let alloc = scratch;
+    let mut rows = { 
         LinearGuard::new(cap::Vec::with_capacity(initial), move |v| v.drop_with(scratch))
     };
     for (task_idx, (input, node)) in (0..count).zip(inputs.iter().zip(nodes.iter())) {
@@ -690,7 +690,7 @@ pub fn attribute_causal_forest_planted<A: Allocator + Copy>(
             worker_id: input.worker_id,
             failed: input.failed,
         };
-        { let alloc = scratch; rows.push(row); }
+        {  rows.push(row); }
     }
 
     CausalGraph { rows: LinearGuard::dismiss(rows), alloc, valid: valid && !skip_parent && !ignore_identical }

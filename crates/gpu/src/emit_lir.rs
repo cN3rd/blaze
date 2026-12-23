@@ -654,7 +654,7 @@ pub fn lower_bound_kernel_to_gpu_air(
             what: "incomplete GPU AIR root region",
         }));
     }
-    let entry = m.push_func(entry_name, root, true, wg, alloc);
+    let entry = m.push_func(entry_name, root, true, wg);
     if m.funcs.as_slice().get(entry).map(|func| m.func_name(func)) != Some(entry_name) {
         return Err(LowerGpuError::Safety(GpuAirVerifyError::InvalidTypeOrTable {
             what: "missing GPU AIR function or entry name",

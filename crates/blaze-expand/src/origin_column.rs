@@ -382,7 +382,7 @@ impl<'a> OriginColumn<'a> {
         if start < previous_end || end < start {
             return Err(ColumnError::Unsorted { row: place32(self.rows().len())?, start, end, previous_start, previous_end });
         }
-        { let alloc = self.rows.1;
+        { 
             self.rows.0.push(OriginRow { start, end, origin, mark });
         }
         Ok(())
@@ -428,7 +428,7 @@ impl<'a> OriginColumn<'a> {
         let mut pending = LinearGuard::new(out, |bytes: &mut Vec<u8>| bytes.truncate(start));
         let output = alloc;
         { let alloc = self.rows.1;
-            self.write_in(|bytes| { let alloc = output; pending.extend_from_slice(bytes) }, alloc)?;
+            self.write_in(|bytes| {  pending.extend_from_slice(bytes) }, alloc)?;
         }
         let _ = LinearGuard::dismiss(pending);
         Ok(())

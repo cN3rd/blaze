@@ -597,7 +597,7 @@ fn scalarize_slot_memcpy_12b_seqop_eliminates_slot_via_sroa() {
             let val = at_u32(view.extra, at);
             let ptr = at_u32(view.extra, at.saturating_add(1));
             let off = i32::from_ne_bytes(at_u32(view.extra, at.saturating_add(2)).to_ne_bytes());
-            { let alloc = wave_alloc_stores; stores.push((val, ptr, off)) };
+            {  stores.push((val, ptr, off)) };
         }
     }
     assert_eq!(

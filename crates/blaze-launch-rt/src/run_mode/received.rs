@@ -148,7 +148,7 @@ impl<'a> Received<'a> {
             }
             let mut bytes = guard(cap::Vec::new(), self.alloc);
             let capacity = usize::try_from(total).map_err(|_| refused(SentRefused::NoRoom { total }))?;
-            { let alloc = self.alloc;
+            { 
                 bytes.get_mut().0.try_reserve_exact(capacity).map_err(|_| refused(SentRefused::NoRoom { total }))?;
             }
             self.counted += total;

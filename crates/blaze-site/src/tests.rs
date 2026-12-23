@@ -186,7 +186,7 @@ fn layout_find_matches_and_cursor_anchored_pinch_zoom_work() {
         let sx = 680.0;
         let sy = 120.0;
         let (before_px, before_py) = site.screen_to_page(sx, sy);
-        assert!(site.on_pinch(sx, sy, 3.0, a).expect("pinch 3x"));
+        assert!(site.on_pinch(sx, sy, 3.0).expect("pinch 3x"));
         assert!((site.zoom() - 3.0).abs() < 1e-4);
         let (after_px, after_py) = site.screen_to_page(sx, sy);
         assert!((before_px - after_px).abs() < 0.05);
@@ -215,7 +215,7 @@ fn layout_find_matches_and_cursor_anchored_pinch_zoom_work() {
         }
 
         // Reset zoom returns to 100% centered
-        assert!(site.reset_zoom(a).expect("reset"));
+        assert!(site.reset_zoom().expect("reset"));
         assert!((site.zoom() - 1.0).abs() < 1e-5);
         assert!((site.pan_x()).abs() < 1e-5);
 
@@ -705,7 +705,7 @@ fn touch_pinch_to_zoom_focal_scaling_and_zoom_bounds() {
         // with focal point preserved on screen.
         let (anchor_px, anchor_py) = site.screen_to_page(200.0, 120.0);
         site.on_touch_pinch_start(150.0, 120.0, 250.0, 120.0);
-        assert!(site.on_touch_pinch_move(100.0, 120.0, 300.0, 120.0, a).expect("pinch_in"));
+        assert!(site.on_touch_pinch_move(100.0, 120.0, 300.0, 120.0).expect("pinch_in"));
         assert!((site.zoom() - 2.0).abs() < 0.02, "got zoom {}", site.zoom());
         let (after_sx, after_sy) = site.page_to_screen(anchor_px, anchor_py);
         assert!((after_sx - 200.0).abs() < 2.0, "expected focal x preserved, got {after_sx}");
@@ -714,14 +714,14 @@ fn touch_pinch_to_zoom_focal_scaling_and_zoom_bounds() {
         // Repeated extreme pinch-out clamps strictly at MAX_ZOOM
         for _ in 0..16 {
             site.on_touch_pinch_start(150.0, 120.0, 250.0, 120.0);
-            let _ = site.on_touch_pinch_move(50.0, 120.0, 350.0, 120.0, a).expect("max_zoom");
+            let _ = site.on_touch_pinch_move(50.0, 120.0, 350.0, 120.0).expect("max_zoom");
         }
         assert!((site.zoom() - crate::MAX_ZOOM).abs() < 1e-4, "expected MAX_ZOOM clamp");
 
         // Repeated extreme pinch-in clamps strictly at MIN_ZOOM
         for _ in 0..24 {
             site.on_touch_pinch_start(50.0, 120.0, 350.0, 120.0);
-            let _ = site.on_touch_pinch_move(150.0, 120.0, 250.0, 120.0, a).expect("min_zoom");
+            let _ = site.on_touch_pinch_move(150.0, 120.0, 250.0, 120.0).expect("min_zoom");
         }
         assert!((site.zoom() - crate::MIN_ZOOM).abs() < 1e-4, "expected MIN_ZOOM clamp");
         site.on_touch_pinch_end();

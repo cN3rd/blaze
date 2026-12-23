@@ -190,7 +190,7 @@ fn compatible_memory_arg_and_sret_passthrough_become_emits_tail_call() {
     }
     let mut b = BodyBuf::new();
     let px = b.bind("x");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.params.0.push(px);
     }
     let x = b.local(px);
@@ -217,7 +217,7 @@ fn reordered_ref_arg_forwarding_succeeds_with_best_fit() {
     let mut b = BodyBuf::new();
     let p_big = b.bind("big");
     let p_small = b.bind("small");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.params.0.push(p_big);
         b.params.0.push(p_small);
     }
@@ -249,7 +249,7 @@ fn stacked_tail_call_args_reuse_caller_incoming_stack_area_and_refuse_overflow()
         let mut params = alloc::vec::Vec::new();
         for _ in 0..n_in {
             let p = b.bind("a");
-            { let alloc = blaze_own::testing::heap().alloc();
+            { 
                 b.params.0.push(p);
             }
             params.push(p);
@@ -290,7 +290,7 @@ fn incompatible_return_abi_is_still_refused_loudly() {
     let pair16 = w.tuple(&[U64, U64]); // Rust: Pass::Ref (sret), C: Pass::Words { size: 16 } (x0:x1)
     w.func(1, "main", &[], pair16);
     w.func(7, "c_fn", &[], pair16);
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         w.c_abi.0.push(ItemKey(7));
     }
     let mut b = BodyBuf::new();

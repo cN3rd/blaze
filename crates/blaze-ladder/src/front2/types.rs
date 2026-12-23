@@ -3959,7 +3959,7 @@ impl<'s> RegionSink<'s> {
     pub fn set_param_bounds(&mut self, bounds: &[ContainerParamBound]) {
         self.param_bounds.clear();
         self.param_bound_regions.clear();
-        { let alloc = self.alloc;
+        { 
             for b in bounds {
                 let start = u32::try_from(self.param_bound_regions.len()).unwrap_or(u32::MAX);
                 self.param_bound_regions.extend_from_slice(&b.regions);
@@ -3982,7 +3982,7 @@ impl<'s> RegionSink<'s> {
     pub fn set_opaques(&mut self, captures: Captures<'_>) {
         self.opaques.clear();
         self.captured.clear();
-        { let alloc = self.alloc;
+        { 
             self.opaques.extend_from_slice(captures.counts);
             self.captured.extend_from_slice(captures.regions);
         }
@@ -4045,7 +4045,7 @@ impl<'s> RegionSink<'s> {
             self.refuse(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, at));
             return SlotKind::Elided(u32::MAX);
         };
-        { let alloc = self.alloc; self.elided.push(at); }
+        {  self.elided.push(at); }
         SlotKind::Elided(id)
     }
 
@@ -4067,7 +4067,7 @@ impl<'s> RegionSink<'s> {
             self.refuse(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, Range::new(0, 0)));
             return;
         };
-        { let alloc = self.alloc;
+        { 
             self.slots.extend_from_slice(slots);
             self.frags.push(Frag { start, len, binders });
         }
@@ -4097,7 +4097,7 @@ impl<'s> RegionSink<'s> {
             self.refuse(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, Range::new(0, 0)));
             return;
         };
-        { let alloc = self.alloc;
+        { 
             self.slots.extend_from_slice(&self.scratch);
             self.frags.push(Frag { start, len, binders });
         }
@@ -4110,14 +4110,14 @@ impl<'s> RegionSink<'s> {
     fn wrap(&mut self, n: usize, own: Option<SlotKind>) -> Laid {
         self.scratch.clear();
         if let Some(o) = own {
-            { let alloc = self.alloc; self.scratch.push(Slot::written(o)); }
+            {  self.scratch.push(Slot::written(o)); }
         }
         let mut binders = 0u32;
         for k in 0..n {
             let f = self.kid(n, k).ok_or(RegionRefusal::not_laid(NotLaidWhy::Stack, Range::new(0, 0)))?;
             for &slot in slot_slice(&self.slots, f.start, f.len, Range::new(0, 0))? {
                 let slot = slot.shifted(binders).with_object_default(own.unwrap_or(SlotKind::Static));
-                { let alloc = self.alloc; self.scratch.push(slot); }
+                {  self.scratch.push(slot); }
             }
             binders += f.binders;
         }
@@ -4164,7 +4164,7 @@ impl<'s> RegionSink<'s> {
                     }
                     SlotKind::Static | SlotKind::Named(..) | SlotKind::Elided(_) | SlotKind::Late { .. } | SlotKind::Bound(_) | SlotKind::Given(_) => slot.shifted(binders),
                 };
-                { let alloc = self.alloc; self.scratch.push(slot); }
+                {  self.scratch.push(slot); }
             }
             binders += f.binders;
             if k < inputs {
@@ -4232,7 +4232,7 @@ impl<'s> RegionSink<'s> {
                 },
                 k => k,
             };
-            { let alloc = self.alloc; self.scratch.push(Slot { kind, counts: slot.counts }); }
+            {  self.scratch.push(Slot { kind, counts: slot.counts }); }
         }
         Ok(Ok(f.binders))
     }
@@ -4248,7 +4248,7 @@ impl<'s> RegionSink<'s> {
                 let captures = Captures { counts: &self.opaques, regions: &self.captured };
                 let run = captures.of(k).ok_or(RegionRefusal::not_laid(NotLaidWhy::OpaqueCaptures, r))?;
                 for &c in run {
-                    { let alloc = self.alloc; self.scratch.push(Slot::quiet(SlotKind::Given(c))); }
+                    {  self.scratch.push(Slot::quiet(SlotKind::Given(c))); }
                 }
                 Ok(0)
             }
@@ -4515,7 +4515,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 Err(why) => return Ok(Err(RegionRefusal::from(why))),
             } {
                 let slot = slot.with_object_default(SlotKind::Static);
-                { let alloc = s.alloc; s.scratch.push(slot); }
+                {  s.scratch.push(slot); }
             }
         }
         Ok(Ok(0))
@@ -4792,7 +4792,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r)));
                 }
                 for &g in given.iter() {
-                    { let alloc = s.alloc; s.scratch.push(Slot::quiet(SlotKind::from_given(g))); }
+                    {  s.scratch.push(Slot::quiet(SlotKind::from_given(g))); }
                 }
             }
             return Ok(Ok(whole.binders));
@@ -4833,7 +4833,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 if lifetimes.is_empty() {
                     for _ in 0..want {
                         let kind = s.new_elided(r);
-                        { let alloc = s.alloc; s.scratch.push(Slot::written(kind)); }
+                        {  s.scratch.push(Slot::written(kind)); }
                     }
                 } else if match region_index(lifetimes.len(), r) {
                     Ok(value) => value,
@@ -4876,7 +4876,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                     SlotKind::ObjectDefault(oat) => return Ok(Err(RegionRefusal::ObjectDefault { at: oat })),
                                     SlotKind::Static | SlotKind::Named(..) | SlotKind::Elided(_) | SlotKind::Late { .. } | SlotKind::Bound(_) | SlotKind::Given(_) => slot.shifted(binders),
                                 };
-                                { let alloc = s.alloc; s.scratch.push(slot); }
+                                {  s.scratch.push(slot); }
                             }
                             binders += b;
                         }
@@ -4918,7 +4918,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                 def_pool.extend_from_slice(&added);
                                 def_index.push((dstart, dlen, sub.binders));
                                 for &slot in added.iter() {
-                                    { let alloc = s.alloc; s.scratch.push(slot.shifted(binders)); }
+                                    {  s.scratch.push(slot.shifted(binders)); }
                                 }
                             } else {
                                 def_index.push((0, 0, sub.binders));
@@ -5045,7 +5045,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                             SlotKind::ObjectDefault(oat) => return Ok(Err(RegionRefusal::ObjectDefault { at: oat })),
                                             SlotKind::Static | SlotKind::Named(..) | SlotKind::Elided(_) | SlotKind::Late { .. } | SlotKind::Bound(_) | SlotKind::Given(_) => slot.shifted(binders),
                                         };
-                                        { let alloc = s.alloc; s.scratch.push(slot); }
+                                        {  s.scratch.push(slot); }
                                     }
                                     binders += b;
                                 }
@@ -5063,7 +5063,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                                 SlotKind::ObjectDefault(oat) => return Ok(Err(RegionRefusal::ObjectDefault { at: oat })),
                                                 SlotKind::Static | SlotKind::Named(..) | SlotKind::Elided(_) | SlotKind::Late { .. } | SlotKind::Bound(_) | SlotKind::Given(_) => slot.shifted(binders),
                                             };
-                                            { let alloc = s.alloc; s.scratch.push(slot); }
+                                            {  s.scratch.push(slot); }
                                         }
                                         binders += b;
                                     }
@@ -5104,7 +5104,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                     None => return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r))),
                                 },
                             };
-                            { let alloc = s.alloc; s.scratch.push(slot); }
+                            {  s.scratch.push(slot); }
                         }
                     }
                     if is_binder(node) {
@@ -5651,7 +5651,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r)));
         }
         s.scratch.clear();
-        { let alloc = s.alloc; s.scratch.extend_from_slice(&slots); }
+        {  s.scratch.extend_from_slice(&slots); }
         Ok(Ok(binders))
     }
 
@@ -5833,7 +5833,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                         return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r)));
                                     }
                                     s.scratch.clear();
-                                    { let alloc = s.alloc; s.scratch.extend_from_slice(&slots); }
+                                    {  s.scratch.extend_from_slice(&slots); }
                                     return Ok(Ok(binders));
                                 }
                             }
@@ -5861,7 +5861,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r)));
         }
         s.scratch.clear();
-        { let alloc = s.alloc; s.scratch.extend_from_slice(&slots); }
+        {  s.scratch.extend_from_slice(&slots); }
         Ok(Ok(binders))
     }
 
@@ -6240,7 +6240,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             true
         };
         let binders = if kid_slots == 0 && whole.slots == 1 {
-            { let alloc = s.alloc; s.scratch.push(own); }
+            {  s.scratch.push(own); }
             whole.binders
         } else if kid_slots == 0 {
             let mut real: Vec<(PTy, PNode, u32), Alloc<'_>> = Vec::new_in(alloc);
@@ -6272,12 +6272,12 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 }
                 if rown > 0 {
                     if ri == 0 && rown == 1 {
-                        { let alloc = s.alloc; s.scratch.push(own); }
+                        {  s.scratch.push(own); }
                     } else if let Some((regs, ref mut cur, lt_start, lt_len, _)) = active_sp {
                         if !push_super_proj_own(regs, cur, lt_start, lt_len, rown, binders, &mut s.scratch) {
                             return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DynRegion, r)));
                         }
-                    } else if !push_dyn_node_own_slots(rn, rown, &trait_lts, &lt_pool, &mut s.scratch, alloc) {
+                    } else if !push_dyn_node_own_slots(rn, rown, &trait_lts, &lt_pool, &mut s.scratch) {
                         return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DynRegion, r)));
                     }
                 }
@@ -6363,7 +6363,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                             Ok(value) => value,
                             Err(why) => return Ok(Err(RegionRefusal::from(why))),
                         } {
-                            { let alloc = s.alloc;
+                            { 
                                 s.scratch.push(slot.shifted(binders).with_object_default(SlotKind::Static));
                             }
                         }
@@ -6384,12 +6384,12 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 }
                 if rown > 0 {
                     if si == 0 && rown == 1 {
-                        { let alloc = s.alloc; s.scratch.push(own); }
+                        {  s.scratch.push(own); }
                     } else if let Some((regs, ref mut cur, lt_start, lt_len, _)) = active_sp {
                         if !push_super_proj_own(regs, cur, lt_start, lt_len, rown, binders, &mut s.scratch) {
                             return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DynRegion, r)));
                         }
-                    } else if !push_dyn_node_own_slots(rn, rown, &trait_lts, &lt_pool, &mut s.scratch, alloc) {
+                    } else if !push_dyn_node_own_slots(rn, rown, &trait_lts, &lt_pool, &mut s.scratch) {
                         return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DynRegion, r)));
                     }
                 }
@@ -7447,7 +7447,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                 let Ok(pen) = usize::try_from(pstart.saturating_add(plen)) else { return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r))) };
                                 let Some(psl) = all_pool.as_slice().get(pst..pen) else { return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r))) };
                                 for &slot in psl {
-                                    { let alloc = s.alloc;
+                                    { 
                                         s.scratch.push(slot.shifted(db).with_object_default(SlotKind::Static));
                                     }
                                 }
@@ -7496,7 +7496,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                 return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DynRegion, r)));
                             }
                         };
-                        { let alloc = s.alloc; s.scratch.push(mapped); }
+                        {  s.scratch.push(mapped); }
                     }
                 }
                 if is_binder(node) {
@@ -7594,7 +7594,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     }
                 }
                 s.scratch.clear();
-                { let alloc = s.alloc; s.scratch.push(root_slot); }
+                {  s.scratch.push(root_slot); }
                 // `PNode::Dynamic` itself is binder 0 (`is_binder(PNode::Dynamic(_)) == true`).
                 db = 1;
                 for &mp in made_preds.iter() {
@@ -7604,7 +7604,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         };
                         let extra = db.saturating_sub(1);
                         for &slot in sl {
-                            { let alloc = s.alloc; s.scratch.push(slot.shifted(extra)); }
+                            {  s.scratch.push(slot.shifted(extra)); }
                         }
                         db += pb;
                         continue;
@@ -7619,7 +7619,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         let own_n = declared_lifetimes(self.heads, self.resolver.names, owner, Declared::Trait).unwrap_or(0);
                         if own_n > 0 {
                             let node = PNode::ExProj { trait_: owner, name, args: List::EMPTY, term };
-                            if !push_dyn_node_own_slots(node, own_n, &owner_lts, &owner_pool, &mut s.scratch, alloc) {
+                            if !push_dyn_node_own_slots(node, own_n, &owner_lts, &owner_pool, &mut s.scratch) {
                                 return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DynRegion, r)));
                             }
                         }
@@ -7633,7 +7633,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                             return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r)));
                         };
                         for &slot in bsl {
-                            { let alloc = s.alloc;
+                            { 
                                 s.scratch.push(slot.shifted(db).with_object_default(SlotKind::Static));
                             }
                         }
@@ -7924,7 +7924,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         s.scratch.clear();
         let kid_slots: u32 = index.iter().map(|&(_, len, _)| len).sum();
         let binders = if kid_slots == 0 && !has_def_slots && whole.slots == 1 {
-            { let alloc = s.alloc; s.scratch.push(own); }
+            {  s.scratch.push(own); }
             whole.binders
         } else if kid_slots == 0 && !has_def_slots {
             let mut real = Covariant::new(CapVec::<(PTy, PNode, u32)>::new(), alloc);
@@ -7939,8 +7939,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             for (ri, &(_, rn, rown)) in real.iter().enumerate() {
                 if rown > 0 {
                     if ri == 0 && rown == 1 {
-                        { let alloc = s.alloc; s.scratch.push(own); }
-                    } else if !push_dyn_node_own_slots(rn, rown, &trait_lts, &lt_pool, &mut s.scratch, alloc) {
+                        {  s.scratch.push(own); }
+                    } else if !push_dyn_node_own_slots(rn, rown, &trait_lts, &lt_pool, &mut s.scratch) {
                         return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DynRegion, r)));
                     }
                 }
@@ -8049,7 +8049,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                 let Ok(en) = usize::try_from(start.saturating_add(len)) else { return Ok(Err(out_of_step)) };
                                 let Some(slice) = local_pool.as_slice().get(st..en) else { return Ok(Err(out_of_step)) };
                                 for &slot in slice {
-                                    { let alloc = s.alloc;
+                                    { 
                                         s.scratch.push(slot.shifted(binders).with_object_default(SlotKind::Static));
                                     }
                                 }
@@ -8072,8 +8072,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 }
                 if rown > 0 {
                     if si == 0 && rown == 1 {
-                        { let alloc = s.alloc; s.scratch.push(own); }
-                    } else if !push_dyn_node_own_slots(rn, rown, &trait_lts, &lt_pool, &mut s.scratch, alloc) {
+                        {  s.scratch.push(own); }
+                    } else if !push_dyn_node_own_slots(rn, rown, &trait_lts, &lt_pool, &mut s.scratch) {
                         return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DynRegion, r)));
                     }
                 }
@@ -8213,8 +8213,7 @@ fn push_dyn_node_own_slots(
     rown: u32,
     trait_lts: &[(ItemKey, u32, u32)],
     lt_pool: &[Slot],
-    out: &mut CapVec<Slot>,
-    alloc: Alloc<'_>,
+    out: &mut CapVec<Slot>
 ) -> bool {
     let (key, quiet) = if let PNode::ExTrait(k, _) = node {
         (k, false)

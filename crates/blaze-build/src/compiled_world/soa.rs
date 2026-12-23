@@ -593,7 +593,7 @@ impl<T: Wire> Column<T> {
         TableView::new(&self.bytes)
     }
 
-    fn reserve(&mut self, len: usize, alloc: Alloc<'_>) -> WorldResult<(u32, u32)> {
+    fn reserve(&mut self, len: usize) -> WorldResult<(u32, u32)> {
         let range = span(self.bytes.len() / T::WIDTH, len, T::WIDTH, T::NAME)?;
         let additional = byte_len(len, T::WIDTH, T::NAME)?;
         ({ self.bytes.try_reserve(additional) }).map_err(blaze_own::AllocFailure::from)
@@ -601,14 +601,14 @@ impl<T: Wire> Column<T> {
         Ok(range)
     }
 
-    fn push(&mut self, row: T, alloc: Alloc<'_>) -> WorldResult<u32> {
-        let (id, _) = self.reserve(1, alloc)?;
-        self.extend(core::slice::from_ref(&row), alloc);
+    fn push(&mut self, row: T) -> WorldResult<u32> {
+        let (id, _) = self.reserve(1)?;
+        self.extend(core::slice::from_ref(&row));
         Ok(id)
     }
 
     // The caller reserves every participating column before the first write.
-    fn extend(&mut self, rows: &[T], alloc: Alloc<'_>) {
+    fn extend(&mut self, rows: &[T]) {
         for row in rows {
             row.write(|bytes| { self.bytes.extend_from_slice(bytes) });
         }
@@ -867,7 +867,6 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
                 ("air_dep_refs", self.air_dep_refs.view().len(), self.air_dep_refs.bytes.as_slice()),
             ],
             &mut bytes,
-            erased.handle(),
         )?;
         drop(self);
         let contents = bytes.get(FRAME_LEN..).ok_or(Invalid("world frame"))?;
@@ -1038,8 +1037,7 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
     fn pack(
         &self,
         columns: &[(&'static str, u32, &[u8])],
-        bytes: &mut CapVec<u8>,
-        alloc: Alloc<'_>,
+        bytes: &mut CapVec<u8>
     ) -> WorldResult<usize> {
         let slots = index_len(self.outlines.view().len())?;
         let index_bytes = index_byte_len(slots)?;
@@ -1075,44 +1073,44 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
 
     fn reserve_payload(&mut self, len: usize, section: &'static str) -> WorldResult<(u32, u32)> {
         let range = span(self.payload.len(), len, 1, section)?;
-        ({ let alloc = self.alloc.handle(); self.payload.try_reserve(len) }).map_err(blaze_own::AllocFailure::from)
+        ({  self.payload.try_reserve(len) }).map_err(blaze_own::AllocFailure::from)
             .map_err(WorldFormatError::Allocation)?;
         Ok(range)
     }
 
     pub fn push_outline(&mut self, row: OutlineRow) -> WorldResult<WorldItemId> {
-        let id = self.outlines.push(row, self.alloc.handle())?;
+        let id = self.outlines.push(row)?;
         self.index.clear();
         Ok(WorldItemId(id))
     }
 
     pub fn push_name(&mut self, row: NameRow) -> WorldResult<WorldItemId> {
-        Ok(WorldItemId(self.names.push(row, self.alloc.handle())?))
+        Ok(WorldItemId(self.names.push(row)?))
     }
 
     pub fn push_head(&mut self, mut row: HeadRow, bytes: &[u8]) -> WorldResult<WorldItemId> {
         (row.payload_off, row.payload_len) = self.reserve_payload(bytes.len(), "head")?;
-        let id = self.heads.push(row, self.alloc.handle())?;
-        { let alloc = self.alloc.handle(); self.payload.extend_from_slice(bytes); }
+        let id = self.heads.push(row)?;
+        {  self.payload.extend_from_slice(bytes); }
         Ok(WorldItemId(id))
     }
 
     pub fn push_adt(&mut self, row: AdtRow) -> WorldResult<WorldAdtId> {
-        Ok(WorldAdtId(self.adts.push(row, self.alloc.handle())?))
+        Ok(WorldAdtId(self.adts.push(row)?))
     }
 
     pub fn push_opaque(&mut self, mut row: OpaqueRow, bytes: &[u8]) -> WorldResult<WorldOpaqueId> {
         (row.hidden_ty_off, row.hidden_ty_len) =
             self.reserve_payload(bytes.len(), "hidden type")?;
-        let id = self.opaques.push(row, self.alloc.handle())?;
-        { let alloc = self.alloc.handle(); self.payload.extend_from_slice(bytes); }
+        let id = self.opaques.push(row)?;
+        {  self.payload.extend_from_slice(bytes); }
         Ok(WorldOpaqueId(id))
     }
 
     pub fn push_const(&mut self, mut row: ConstRow, bytes: &[u8]) -> WorldResult<WorldConstId> {
         (row.value_off, row.value_len) = self.reserve_payload(bytes.len(), "const value")?;
-        let id = self.consts.push(row, self.alloc.handle())?;
-        { let alloc = self.alloc.handle(); self.payload.extend_from_slice(bytes); }
+        let id = self.consts.push(row)?;
+        {  self.payload.extend_from_slice(bytes); }
         Ok(WorldConstId(id))
     }
 
@@ -1127,16 +1125,16 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
         consts: &[WorldConstId],
     ) -> WorldResult<WorldFnId> {
         (row.body_off, row.body_len) = self.reserve_payload(bytes.len(), "checked body")?;
-        (row.adt_start, row.adt_len) = self.fn_adt_refs.reserve(adts.len(), self.alloc.handle())?;
-        (row.callee_start, row.callee_len) = self.fn_callee_refs.reserve(callees.len(), self.alloc.handle())?;
-        (row.opaque_start, row.opaque_len) = self.fn_opaque_refs.reserve(opaques.len(), self.alloc.handle())?;
-        (row.const_start, row.const_len) = self.fn_const_refs.reserve(consts.len(), self.alloc.handle())?;
-        let id = self.checked_bodies.push(row, self.alloc.handle())?;
-        { let alloc = self.alloc.handle(); self.payload.extend_from_slice(bytes); }
-        self.fn_adt_refs.extend(adts, self.alloc.handle());
-        self.fn_callee_refs.extend(callees, self.alloc.handle());
-        self.fn_opaque_refs.extend(opaques, self.alloc.handle());
-        self.fn_const_refs.extend(consts, self.alloc.handle());
+        (row.adt_start, row.adt_len) = self.fn_adt_refs.reserve(adts.len())?;
+        (row.callee_start, row.callee_len) = self.fn_callee_refs.reserve(callees.len())?;
+        (row.opaque_start, row.opaque_len) = self.fn_opaque_refs.reserve(opaques.len())?;
+        (row.const_start, row.const_len) = self.fn_const_refs.reserve(consts.len())?;
+        let id = self.checked_bodies.push(row)?;
+        {  self.payload.extend_from_slice(bytes); }
+        self.fn_adt_refs.extend(adts);
+        self.fn_callee_refs.extend(callees);
+        self.fn_opaque_refs.extend(opaques);
+        self.fn_const_refs.extend(consts);
         Ok(WorldFnId(id))
     }
 
@@ -1147,10 +1145,10 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
         deps: &[WorldFnId],
     ) -> WorldResult<WorldFnId> {
         (row.air_off, row.air_len) = self.reserve_payload(bytes.len(), "AIR")?;
-        (row.dep_start, row.dep_len) = self.air_dep_refs.reserve(deps.len(), self.alloc.handle())?;
-        let id = self.air_bodies.push(row, self.alloc.handle())?;
-        { let alloc = self.alloc.handle(); self.payload.extend_from_slice(bytes); }
-        self.air_dep_refs.extend(deps, self.alloc.handle());
+        (row.dep_start, row.dep_len) = self.air_dep_refs.reserve(deps.len())?;
+        let id = self.air_bodies.push(row)?;
+        {  self.payload.extend_from_slice(bytes); }
+        self.air_dep_refs.extend(deps);
         Ok(WorldFnId(id))
     }
 }

@@ -212,19 +212,19 @@ impl BitCol {
         Self { tags: SmallTagCol::new() }
     }
 
-    pub fn try_with_capacity(bits: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { tags: SmallTagCol::try_with_capacity_for(bits, "BitCol", alloc)? })
+    pub fn try_with_capacity(bits: usize) -> Result<Self, AllocFailure> {
+        Ok(Self { tags: SmallTagCol::try_with_capacity_for(bits, "BitCol")? })
     }
 
     #[track_caller]
     pub fn with_capacity(bits: usize, alloc: Alloc<'_>) -> Self {
-        match Self::try_with_capacity(bits, alloc) {
+        match Self::try_with_capacity(bits) {
             Ok(col) => col,
             Err(failure) => fail_in(failure, &alloc),
         }
     }
 
-    pub fn try_from_elem(val: bool, len: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
+    pub fn try_from_elem(val: bool, len: usize) -> Result<Self, AllocFailure>
     {
         let len_idx = packed_col_len("BitCol", 0, len)?;
         let word_count = groups_for(len, 64);
@@ -241,7 +241,7 @@ impl BitCol {
 
     #[track_caller]
     pub fn from_elem(val: bool, len: usize, alloc: Alloc<'_>) -> Self {
-        match Self::try_from_elem(val, len, alloc) {
+        match Self::try_from_elem(val, len) {
             Ok(col) => col,
             Err(failure) => fail_in(failure, &alloc),
         }
@@ -305,15 +305,15 @@ impl BitCol {
     }
 
     #[inline]
-    pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+    pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure>
     {
-        self.tags.try_reserve_for(additional, "BitCol", alloc)
+        self.tags.try_reserve_for(additional, "BitCol")
     }
 
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        if let Err(failure) = self.try_reserve(additional, alloc) {
+        if let Err(failure) = self.try_reserve(additional) {
             fail_in(failure, &alloc);
         }
     }
@@ -443,20 +443,20 @@ impl<const BITS: u32> SmallTagCol<BITS> {
         Self { words: CompactVec::new(), len: 0 }
     }
 
-    fn try_with_capacity_for(tags: usize, what: &'static str, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
+    fn try_with_capacity_for(tags: usize, what: &'static str) -> Result<Self, AllocFailure>
     {
         packed_col_len(what, 0, tags)?;
         let words = <CompactVec<_> as crate::cap::TryAlloc>::try_reserved(groups_for(tags, Self::TAGS_PER_WORD))?;
         Ok(Self { words, len: 0 })
     }
 
-    pub fn try_with_capacity(tags: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Self::try_with_capacity_for(tags, "SmallTagCol", alloc)
+    pub fn try_with_capacity(tags: usize) -> Result<Self, AllocFailure> {
+        Self::try_with_capacity_for(tags, "SmallTagCol")
     }
 
     #[track_caller]
     pub fn with_capacity(tags: usize, alloc: Alloc<'_>) -> Self {
-        match Self::try_with_capacity(tags, alloc) {
+        match Self::try_with_capacity(tags) {
             Ok(col) => col,
             Err(failure) => fail_in(failure, &alloc),
         }
@@ -551,7 +551,7 @@ impl<const BITS: u32> SmallTagCol<BITS> {
     }
 
     #[inline]
-    fn try_reserve_for(&mut self, additional: usize, what: &'static str, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+    fn try_reserve_for(&mut self, additional: usize, what: &'static str) -> Result<(), AllocFailure>
     {
         let len = Cast::<u32, usize>::widen(packed_col_len(what, self.len, additional)?);
         let words = groups_for(len, Self::TAGS_PER_WORD);
@@ -560,15 +560,15 @@ impl<const BITS: u32> SmallTagCol<BITS> {
     }
 
     #[inline]
-    pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>
+    pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure>
     {
-        self.try_reserve_for(additional, "SmallTagCol", alloc)
+        self.try_reserve_for(additional, "SmallTagCol")
     }
 
     #[inline]
     #[track_caller]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        if let Err(failure) = self.try_reserve(additional, alloc) {
+        if let Err(failure) = self.try_reserve(additional) {
             fail_in(failure, &alloc);
         }
     }
@@ -4624,12 +4624,12 @@ impl<K, V> FlatMap<K, V> {
         Self { entries: CompactVec::new() }
     }
 
-    pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
+    pub fn try_with_capacity(capacity: usize) -> Result<Self, AllocFailure> {
         Ok(Self { entries: <CompactVec<_> as crate::cap::TryAlloc>::try_reserved(capacity)? })
     }
 
     #[track_caller]
-    pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
+    pub fn with_capacity(capacity: usize) -> Self {
         Self { entries: CompactVec::with_capacity(capacity) }
     }
 
@@ -4810,12 +4810,12 @@ impl<K> FlatSet<K> {
         Self { values: CompactVec::new() }
     }
 
-    pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
+    pub fn try_with_capacity(capacity: usize) -> Result<Self, AllocFailure> {
         Ok(Self { values: <CompactVec<_> as crate::cap::TryAlloc>::try_reserved(capacity)? })
     }
 
     #[track_caller]
-    pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
+    pub fn with_capacity(capacity: usize) -> Self {
         Self { values: CompactVec::with_capacity(capacity) }
     }
 
@@ -5562,7 +5562,7 @@ impl<T> OpenRow<'_, T> {
 
     #[inline]
     #[track_caller]
-    pub fn push(#[blaze::consumes] &mut self, #[blaze::consumes] item: T, alloc: Alloc<'_>)
+    pub fn push(#[blaze::consumes] &mut self, #[blaze::consumes] item: T)
     {
         self.lists.items.push(item);
     }
@@ -5577,7 +5577,7 @@ impl<T> OpenRow<'_, T> {
 
     #[inline]
     #[track_caller]
-    pub fn extend_from_slice(&mut self, items: &[T], alloc: Alloc<'_>)
+    pub fn extend_from_slice(&mut self, items: &[T])
     where
         T: Clone,
     {
@@ -5833,7 +5833,7 @@ pub(crate) mod tests {
             assert_eq!(map.pop_first(), Some((1, 12)));
             map.into_vec().free(handle);
 
-            let mut set = FlatSet::with_capacity(2, handle);
+            let mut set = FlatSet::with_capacity(2);
             assert!(require_success(set.try_insert(3, handle)));
             assert!(set.insert(1, handle));
             assert!(set.insert(2, handle));
@@ -6022,7 +6022,7 @@ pub(crate) mod tests {
         inline.reset();
     }
 
-    fn build_msg(alloc: Alloc<'_>) -> Vec<u8> {
+    fn build_msg() -> Vec<u8> {
         let mut v = Vec::with_capacity(64);
         v.push(1);
         v.push(2);
@@ -6030,7 +6030,7 @@ pub(crate) mod tests {
         v
     }
 
-    fn build_greeting(who: &str, alloc: Alloc<'_>) -> String {
+    fn build_greeting(who: &str) -> String {
         let mut s = String::with_capacity(16);
         s.push_str("hello, ");
         s.push_str(who);
@@ -6039,7 +6039,7 @@ pub(crate) mod tests {
     }
 
     fn run_vec_roundtrip(alloc: Alloc<'_>) -> (bool, bool, bool, bool, u8) {
-        let mut v = build_msg(alloc);
+        let mut v = build_msg();
         let ok0 = v.as_slice() == [1, 2, 3, 4, 5];
         v.insert_shift(0, 0, alloc);
         let ok1 = v.as_slice() == [0, 1, 2, 3, 4, 5];
@@ -6059,7 +6059,7 @@ pub(crate) mod tests {
     }
 
     fn run_string_roundtrip(alloc: Alloc<'_>) -> (bool, bool) {
-        let mut s = build_greeting("blaze", alloc);
+        let mut s = build_greeting("blaze");
         let ok0 = s.as_str() == "hello, blaze!";
         s.truncate(5);
         let ok1 = s.as_str() == "hello";
@@ -6074,8 +6074,8 @@ pub(crate) mod tests {
         (deref_val, inner)
     }
 
-    fn run_inline_arena_growth(alloc: Alloc<'_>) -> (usize, u8, u8) {
-        let mut v = build_msg(alloc);
+    fn run_inline_arena_growth() -> (usize, u8, u8) {
+        let mut v = build_msg();
         for i in 6u8..=40 {
             v.push(i);
         }
@@ -6225,7 +6225,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn build_nested_vec_u32(alloc: Alloc<'_>) -> Vec<Vec<u32>> {
+    fn build_nested_vec_u32() -> Vec<Vec<u32>> {
         let mut outer: Vec<Vec<u32>> = Vec::with_capacity(4);
         for row in 0..4u32 {
             let mut inner: Vec<u32> = Vec::with_capacity(8);
@@ -6237,7 +6237,7 @@ pub(crate) mod tests {
         outer
     }
 
-    fn build_nested_strings(alloc: Alloc<'_>) -> CompactVec<String> {
+    fn build_nested_strings() -> CompactVec<String> {
         let mut names: CompactVec<String> = CompactVec::with_capacity(3);
         names.push(String::from("alpha"));
         names.push(String::from("beta"));
@@ -6291,7 +6291,7 @@ pub(crate) mod tests {
     }
 
     fn run_nested_vec_alloc_elems(alloc: Alloc<'_>) -> (usize, u32) {
-        let outer = build_nested_vec_u32(alloc);
+        let outer = build_nested_vec_u32();
         let outer_len = outer.len();
         let row3_sum: u32 = outer[3].iter().copied().sum();
         outer.drop_with_alloc_elems(alloc);
@@ -6299,7 +6299,7 @@ pub(crate) mod tests {
     }
 
     fn run_nested_strings_alloc_elems(alloc: Alloc<'_>) -> bool {
-        let names = build_nested_strings(alloc);
+        let names = build_nested_strings();
         let second_ok = names[1].as_str() == "beta" && names.len() == 3;
         names.drop_with_alloc_elems(alloc);
         second_ok
@@ -6422,13 +6422,13 @@ pub(crate) mod tests {
                 let mut row = lists.open_row();
                 assert!(row.is_empty());
                 require_success(row.try_push(3, alloc));
-                row.extend_from_slice(&[4, 5], alloc);
+                row.extend_from_slice(&[4, 5]);
                 assert_eq!(row.len(), 3);
                 assert_eq!(require_success(row.try_finish(alloc)), 2);
             }
             {
                 let mut unfinished = lists.open_row();
-                unfinished.push(6, alloc);
+                unfinished.push(6);
             }
             assert_eq!(lists.ends(), &[2, 2, 5]);
             assert_eq!(lists.row(0), &[1, 2]);
@@ -6443,7 +6443,7 @@ pub(crate) mod tests {
 
             let mut nested = Lists::new();
             let mut row = nested.open_row();
-            row.push(<[_]>::to_vec(&[7u32, 8]), alloc);
+            row.push(<[_]>::to_vec(&[7u32, 8]));
             assert_eq!(row.finish(alloc), 0);
             assert_eq!(nested.row(0)[0].as_slice(), &[7, 8]);
             let Lists { items, ends } = nested;

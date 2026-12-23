@@ -136,7 +136,7 @@ pub fn summary<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, d: Def, trait_: Def)
     let outer = cx.reads.lo;
     let sub = crate::error::row(cx.reads.seg.len())?;
     cx.reads.lo = sub;
-    { let alloc = cx.scratch.auto.columns.1; cx.scratch.auto.columns.0.stack.push(d) };
+    {  cx.scratch.auto.columns.0.stack.push(d) };
     let mut params = guard(Vec::new(), cx.alloc);
     let mut opaque = guard(Vec::new(), cx.alloc);
     let r = walk_adt(cx, d, trait_, &mut params.0, &mut opaque.0);
@@ -153,7 +153,7 @@ pub fn summary<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, d: Def, trait_: Def)
             reads: crate::error::row(a.columns.0.reads.len())? + crate::error::row(ids.len())?,
         };
         let row = crate::error::row(a.columns.0.rows.len())?;
-        { let alloc = a.columns.1;
+        { 
             let columns = &mut a.columns.0;
             columns.params.extend_from_slice(&params.0);
             columns.opaque.extend_from_slice(&opaque.0);
@@ -187,9 +187,9 @@ fn walk_adt<T: Tys, F: Facts>(
         found.0.clear();
         work.field = crate::error::row(j)?;
         if walk_field(cx, adt.portable, f, trait_, lang, &mut work, &mut found.0)? {
-            { let alloc = cx.alloc; params.extend_from_slice(&found.0) };
+            {  params.extend_from_slice(&found.0) };
         } else {
-            { let alloc = cx.alloc; opaque.push(work.field) };
+            {  opaque.push(work.field) };
         }
     }
     Ok(())
@@ -232,7 +232,7 @@ impl<'a> FieldWalk<'a> {
 
     fn push(&mut self, t: Ty) -> Result<(), Stop> {
         self.fuel = self.fuel.checked_sub(1).ok_or(Stop::Error(SolveError::Limit(Limit::Walk)))?;
-        { let alloc = self.stack.1; self.stack.0.push(Visit::Enter(t)) };
+        {  self.stack.0.push(Visit::Enter(t)) };
         Ok(())
     }
 
@@ -247,7 +247,7 @@ impl<'a> FieldWalk<'a> {
                     Some(State(j)) if j == (self.field | State::DONE) => {}
                     Some(_) | None => {
                         self.seen.insert(t, State(self.field));
-                        { let alloc = self.stack.1; self.stack.0.push(Visit::Exit(t)) };
+                        {  self.stack.0.push(Visit::Exit(t)) };
                         return Ok(Some(t));
                     }
                 },
@@ -276,7 +276,7 @@ fn walk_field<T: Tys, F: Facts>(
     while let Some(t) = work.next_node()? {
         let Some(k) = node(t) else { return Err(crate::builtin::malformed()) };
         if let TyKind::Param(i) = k {
-            { let alloc = cx.alloc; found.push(i) };
+            {  found.push(i) };
             continue;
         }
         // The shape's bucket: a step is taken only where the structural candidate is the

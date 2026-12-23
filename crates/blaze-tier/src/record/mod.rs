@@ -342,7 +342,7 @@ impl<'a> Emitted<'a> {
                 return blaze_code::record::OWN_CODE;
             }
         };
-        { let alloc = self.alloc; self.targets.push(target); }
+        {  self.targets.push(target); }
         idx
     }
 

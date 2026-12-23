@@ -407,7 +407,7 @@ fn written_raw<'n, S: super::source::NamesSource<'n>>(
         }
         let mut through = hit.path;
         let prefix = u32::try_from(through.len()).map_err(|_| Why::Unsupported(super::glob_uses::TYPE_THROUGH_GLOB, at))?;
-        { let alloc = through.get().1; through.extend_from_slice(tail) };
+        {  through.extend_from_slice(tail) };
         let target = resolver.path_with(hit.at, hit.dollar, hit.abs, &through, ns).map_err(|e| Why::Resolve(e, at))?;
         let rest = target.consumed.checked_sub(prefix).ok_or(Why::Unsupported(super::glob_uses::TYPE_THROUGH_GLOB, at))?;
         return Ok(Some(crate::resolve::Target { consumed: rest.checked_add(1).ok_or(Why::Unsupported(super::glob_uses::TYPE_THROUGH_GLOB, at))?, ..target }));

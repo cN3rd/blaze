@@ -70,7 +70,7 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
 
     /// Retain every reachable latch in RPO, even when there is no unique preheader.
     /// Both passes use these edges to exclude unsafe rewrites of unrecognized loops.
-    pub(super) fn loop_entries(&self, header: u32, latches: &mut Vec<u32>, alloc: Alloc<'_>) -> Option<u32> {
+    pub(super) fn loop_entries(&self, header: u32, latches: &mut Vec<u32>) -> Option<u32> {
         latches.clear();
         let mut outside = None;
         let mut unique = true;

@@ -3103,7 +3103,7 @@ impl<'s> NamesReadiness<'s> {
     }
 
     fn note_crate_finished(&mut self, at: usize) {
-        { let alloc = self.frame.arena().alloc(); self.just_finished.push(at); }
+        {  self.just_finished.push(at); }
     }
 
     fn note_script_finished(&mut self) {
@@ -3128,7 +3128,6 @@ impl<'s> NamesReadiness<'s> {
             return;
         }
         self.cascade.clear();
-        let alloc = self.frame.arena().alloc();
         for &u in self.just_finished.as_slice() {
             if let Some((left, flags)) = self.states.get_mut(u) {
                 *flags &= !(NR_IN_FLIGHT | NR_SELF_UNSETTLED);
@@ -3297,7 +3296,7 @@ impl<'s> NamesReadiness<'s> {
                             self.ready_pending = self.ready_pending.saturating_add(1);
                         }
                     } else {
-                        { let alloc = self.frame.arena().alloc(); self.need_check.push(u); }
+                        {  self.need_check.push(u); }
                     }
                 }
             }
@@ -3324,7 +3323,7 @@ impl<'s> NamesReadiness<'s> {
         for &at in self.asked_ready.as_slice() {
             if !self.states.get(at).map_or(false, |(_, &f)| (f & NR_IN_FLIGHT) != 0) {
                 self.ready_pending = self.ready_pending.saturating_sub(1);
-                { let alloc = self.frame.arena().alloc(); self.just_finished.push(at); }
+                {  self.just_finished.push(at); }
                 stood_any = true;
             }
         }
@@ -3493,7 +3492,7 @@ impl<'s, 'a: 's> Pipeline<'s, 'a> {
                     };
                     let ready = self.names_readiness.is_ready(at);
                     if ready {
-                        { let alloc = self.names_readiness.frame.arena().alloc(); self.names_readiness.asked_ready.push(at); }
+                        {  self.names_readiness.asked_ready.push(at); }
                     }
                     ready
                 } else {

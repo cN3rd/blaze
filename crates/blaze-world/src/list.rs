@@ -572,28 +572,28 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
                     Side::Target => listed.manifest.triple,
                     Side::Macro => blaze_scope::units::MACRO_TARGET,
                 };
-                put(key_bytes, triple.as_bytes(), alloc);
-                put(key_bytes, &[u8::from(side == Side::Macro), u8::from(unit.build_script.is_some())], alloc);
+                put(key_bytes, triple.as_bytes());
+                put(key_bytes, &[u8::from(side == Side::Macro), u8::from(unit.build_script.is_some())]);
                 if let Script::Read { subject } = script {
-                    put(key_bytes, b"\0script subject", alloc);
-                    put(key_bytes, &subject.0, alloc);
+                    put(key_bytes, b"\0script subject");
+                    put(key_bytes, &subject.0);
                 }
                 let meta = graph.meta_of(unit.package);
-                put(key_bytes, &[u8::from(meta.is_some())], alloc);
+                put(key_bytes, &[u8::from(meta.is_some())]);
                 if let Some(meta) = meta {
                     for value in meta.values() {
-                        put(key_bytes, value.as_bytes(), alloc);
+                        put(key_bytes, value.as_bytes());
                     }
                 }
                 if matches!(unit.kind, UnitKind::IntegrationTest(_) | UnitKind::Bench(_)) {
                     bin_exes = list.package_bins(unit.package, c.name).map_err(WorldError::Env)?;
                 }
-                put(key_bytes, bin_exes.joined().as_bytes(), alloc);
+                put(key_bytes, bin_exes.joined().as_bytes());
                 let parts = UnitKeyParts { cfg, deps, implicit_extern, member };
-                let key = unit_crate_key(c, unit, package, &parts, corrections, key_bytes, alloc);
+                let key = unit_crate_key(c, unit, package, &parts, corrections, key_bytes);
                 (key, script)
             }
-            ListOrigin::Toolchain { .. } => (side_toolchain_key(c, cfg, deps, key_bytes, alloc)?, Script::None),
+            ListOrigin::Toolchain { .. } => (side_toolchain_key(c, cfg, deps, key_bytes)?, Script::None),
         };
         let placed = match by_key.get(&key.0.0) {
             Some(&p) => {
@@ -1331,18 +1331,18 @@ struct UnitKeyParts<'k, 'w> {
 }
 
 /// Length-prefixed bytes, so no two inputs write the same stream.
-fn put(bytes: &mut Vec<u8>, s: &[u8], alloc: Alloc<'_>) {
+fn put(bytes: &mut Vec<u8>, s: &[u8]) {
     bytes.extend_from_slice(&crate::len_bytes(s.len()));
     bytes.extend_from_slice(s);
 }
 
-fn put_cfg(bytes: &mut Vec<u8>, cfg: &[(&str, Option<&str>)], alloc: Alloc<'_>) {
-    put(bytes, &crate::len_bytes(cfg.len()), alloc);
+fn put_cfg(bytes: &mut Vec<u8>, cfg: &[(&str, Option<&str>)]) {
+    put(bytes, &crate::len_bytes(cfg.len()));
     for &(name, value) in cfg {
-        put(bytes, name.as_bytes(), alloc);
-        put(bytes, &[u8::from(value.is_some())], alloc);
+        put(bytes, name.as_bytes());
+        put(bytes, &[u8::from(value.is_some())]);
         if let Some(value) = value {
-            put(bytes, value.as_bytes(), alloc);
+            put(bytes, value.as_bytes());
         }
     }
 }
@@ -1356,55 +1356,54 @@ fn unit_crate_key<'w>(
     package: &blaze_manifest::lock::LockPackage<'w>,
     parts: &UnitKeyParts<'_, 'w>,
     corrections: &blaze_fetch::correct::Table<Alloc<'w>>,
-    bytes: &mut Vec<u8>,
-    alloc: Alloc<'_>,
+    bytes: &mut Vec<u8>
 ) -> CrateItemKey {
-    put(bytes, &c.key.0.0, alloc);
-    put(bytes, unit.crate_name.as_bytes(), alloc);
-    put(bytes, unit.root.as_bytes(), alloc);
-    put(bytes, &implicit_bytes(&c.implicit), alloc);
-    put(bytes, &[c.edition.byte()], alloc);
-    put_cfg(bytes, parts.cfg, alloc);
-    put(bytes, &crate::len_bytes(parts.deps.len()), alloc);
+    put(bytes, &c.key.0.0);
+    put(bytes, unit.crate_name.as_bytes());
+    put(bytes, unit.root.as_bytes());
+    put(bytes, &implicit_bytes(&c.implicit));
+    put(bytes, &[c.edition.byte()]);
+    put_cfg(bytes, parts.cfg);
+    put(bytes, &crate::len_bytes(parts.deps.len()));
     for (name, key) in parts.deps.iter() {
-        put(bytes, name.as_bytes(), alloc);
-        put(bytes, &key.0.0, alloc);
+        put(bytes, name.as_bytes());
+        put(bytes, &key.0.0);
     }
-    put(bytes, b"\0implicit", alloc);
-    put(bytes, &parts.implicit_extern.0.0, alloc);
+    put(bytes, b"\0implicit");
+    put(bytes, &parts.implicit_extern.0.0);
     // A member's directory: the root it sees is `/workspace/<dir>` (D96 (3), rule 21).
     if let Some((checkout, dir)) = parts.member {
-        put(bytes, &[u8::from(checkout)], alloc);
-        put(bytes, dir.as_bytes(), alloc);
+        put(bytes, &[u8::from(checkout)]);
+        put(bytes, dir.as_bytes());
     }
     // A package read corrected (D58) is keyed by the row too.
     if let Some(row) = corrections.find_text(&package.name, &unit.version) {
-        put(bytes, b"\0corrected", alloc);
-        put(bytes, &row.digest(), alloc);
+        put(bytes, b"\0corrected");
+        put(bytes, &row.digest());
     }
     // A registry crate's archive checksum, as the lock writes it (rule 21: a key covers every
     // input): name, version and registry do not say WHICH bytes; an archive replaced under one
     // version must not find the old names record (lane BD4, found by its archive control).
     if let (blaze_manifest::lock::LockSource::Registry { .. }, blaze_manifest::lock::Checksum::Sha256(sum)) = (&package.source, &package.checksum) {
-        put(bytes, b"\0registry archive sha256", alloc);
-        put(bytes, sum.as_bytes(), alloc);
+        put(bytes, b"\0registry archive sha256");
+        put(bytes, sum.as_bytes());
     }
     CrateItemKey(ContentId::of("blaze world crate 4", bytes))
 }
 
 /// A macro-side toolchain crate's key: the list's (its pack and features under the side's
 /// domain), its name, cfg (the side's target atoms) and its dependencies' keys.
-fn side_toolchain_key<'w>(c: &'w UnitCrate<'w>, cfg: &[(&str, Option<&str>)], deps: &[(&'w str, CrateItemKey)], bytes: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<CrateItemKey, WorldError<'w>> {
-    put(bytes, &c.key.0.0, alloc);
-    put(bytes, c.name.as_bytes(), alloc);
+fn side_toolchain_key<'w>(c: &'w UnitCrate<'w>, cfg: &[(&str, Option<&str>)], deps: &[(&'w str, CrateItemKey)], bytes: &mut Vec<u8>) -> Result<CrateItemKey, WorldError<'w>> {
+    put(bytes, &c.key.0.0);
+    put(bytes, c.name.as_bytes());
     let root = c.root.as_str().strip_prefix(c.shown_from.as_str()).ok_or(WorldError::ToolchainRoot { krate: c.name, root: c.root.as_str() })?;
-    put(bytes, root.as_bytes(), alloc);
-    put(bytes, &implicit_bytes(&c.implicit), alloc);
-    put_cfg(bytes, cfg, alloc);
-    put(bytes, &crate::len_bytes(deps.len()), alloc);
+    put(bytes, root.as_bytes());
+    put(bytes, &implicit_bytes(&c.implicit));
+    put_cfg(bytes, cfg);
+    put(bytes, &crate::len_bytes(deps.len()));
     for (name, key) in deps.iter() {
-        put(bytes, name.as_bytes(), alloc);
-        put(bytes, &key.0.0, alloc);
+        put(bytes, name.as_bytes());
+        put(bytes, &key.0.0);
     }
     Ok(CrateItemKey(ContentId::of("blaze world macro-side toolchain crate 2", bytes)))
 }

@@ -132,7 +132,7 @@ pub fn encode_slab_record_with_oid(
             kind: ErrorKind::ChecksumMismatch,
         });
     }
-    { let alloc = out.alloc(); encode_slab_record(oid, kind, body, compression, out, alloc) }
+    {  encode_slab_record(oid, kind, body, compression, out) }
 }
 
 fn encode_slab_record(
@@ -140,15 +140,14 @@ fn encode_slab_record(
     kind: ObjectKind,
     body: &[u8],
     compression: SlabCompression,
-    out: &mut cap::Vec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut cap::Vec<u8>
 ) -> Result<EncodedSlabRecord, GitError> {
     let mut hdr = [0u8; RECORD_HEADER_LEN];
     hdr.get_mut(..20).ok_or(GitError {
         file: GitFile::Slab, at: 0, kind: ErrorKind::Malformed,
     })?.copy_from_slice(&oid.0);
     let (raw_len, stored_len, _) =
-        write_record(&mut hdr, kind, body, compression, GitFile::Slab, out, alloc)?;
+        write_record(&mut hdr, kind, body, compression, GitFile::Slab, out)?;
     Ok(EncodedSlabRecord { oid, raw_len, stored_len })
 }
 
@@ -175,8 +174,7 @@ pub(crate) fn write_record(
     body: &[u8],
     compression: SlabCompression,
     file: GitFile,
-    out: &mut cap::Vec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut cap::Vec<u8>
 ) -> Result<(u32, u32, u32), GitError> {
     let budget = GitError { file, at: crate::offset(out.len()), kind: ErrorKind::BudgetExceeded };
     if body.len() > MAX_OBJECT_BYTES {
@@ -301,10 +299,10 @@ impl<'a> SlabWriter<'a> {
                 kind: ErrorKind::BudgetExceeded,
             });
         }
-        let rec = { let alloc = self.buf.alloc();
+        let rec = { 
             self.entries.try_reserve(1)
                 .map_err(|why| GitError::allocation(GitFile::SlabIndex, self.entries.len(), why.into()))?;
-            encode_slab_record(oid, kind, body, self.compression, &mut self.buf, alloc)?
+            encode_slab_record(oid, kind, body, self.compression, &mut self.buf)?
         };
         self.raw_bytes_total = self.raw_bytes_total.saturating_add(u64::from(rec.raw_len));
         self.stored_bytes_total = self.stored_bytes_total.saturating_add(u64::from(rec.stored_len));
@@ -378,10 +376,9 @@ impl<'b> SlabReader<'b> {
         &self,
         offset: u64,
         max_bytes: usize,
-        alloc: Alloc<'a>,
         out: &mut cap::Vec<u8>,
     ) -> Result<SlabRecord<'b>, GitError> {
-        self.read_at_planted(offset, max_bytes, alloc, out, NoPlant)
+        self.read_at_planted(offset, max_bytes, out, NoPlant)
     }
 
     /// Reads the record at `offset`, allowing a planted bug in DST oracle controls.
@@ -389,13 +386,12 @@ impl<'b> SlabReader<'b> {
         &self,
         offset: u64,
         max_bytes: usize,
-        alloc: Alloc<'a>,
         out: &mut cap::Vec<u8>,
         plant: P,
     ) -> Result<SlabRecord<'b>, GitError> {
         let rec = RecordHeader::parse(self.bytes, offset, RECORD_HEADER_LEN, GitFile::Slab)?;
         let (codec, payload, _) = rec.decode(
-            max_bytes, GitEnginePlant::SkipSlabCrcCheck, plant, alloc, |decoded| {
+            max_bytes, GitEnginePlant::SkipSlabCrcCheck, plant, |decoded| {
                 out.clear();
                 out.extend_from_slice(decoded);
             },
@@ -408,11 +404,10 @@ impl<'b> SlabReader<'b> {
         &self,
         offset: u64,
         max_bytes: usize,
-        alloc: Alloc<'a>,
         out: &mut cap::Vec<u8>,
     ) -> Result<(Oid, ObjectKind), GitError> {
         out.clear();
-        let rec = self.read_at(offset, max_bytes, alloc, out)?;
+        let rec = self.read_at(offset, max_bytes, out)?;
         if let SlabPayload::Borrowed(slice) = rec.payload {
             out.extend_from_slice(slice);
         }
@@ -436,7 +431,7 @@ impl<'b> SlabReader<'b> {
             let result = RecordHeader::parse(self.bytes, offset, RECORD_HEADER_LEN, GitFile::Slab)
                 .and_then(|rec| {
                     let (_, _, next) = rec.decode(
-                        MAX_OBJECT_BYTES, GitEnginePlant::SkipSlabCrcCheck, NoPlant, out.alloc(), |_| {},
+                        MAX_OBJECT_BYTES, GitEnginePlant::SkipSlabCrcCheck, NoPlant, |_| {},
                     )?;
                     Ok((SlabIndexEntry { oid: rec.oid()?, slab_id, offset, raw_len: rec.raw_len }, next))
                 });
@@ -551,7 +546,6 @@ impl<'b> RecordHeader<'b> {
         max_bytes: usize,
         skip_crc: GitEnginePlant,
         plant: P,
-        alloc: Alloc<'_>,
         mut write: impl FnMut(&[u8]),
     ) -> Result<(SlabCodec, SlabPayload<'b>, usize), GitError> {
         let codec = self.codec()?;

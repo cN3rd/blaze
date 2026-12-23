@@ -35,7 +35,7 @@ pub fn write_tape(out: &mut impl fmt::Write, values: &[u64]) -> fmt::Result {
 }
 
 /// The report's tape text in the driver's allocator.
-pub(crate) fn tape_text(values: &[u64], alloc: blaze_own::Alloc<'_>) -> blaze_own::cap::String {
+pub(crate) fn tape_text(values: &[u64]) -> blaze_own::cap::String {
     let mut out = blaze_own::cap::String::new();
     push_runs(values, LEAST_RUN, |ch| out.push(ch));
     out

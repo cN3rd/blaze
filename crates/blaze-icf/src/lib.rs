@@ -1117,7 +1117,7 @@ struct Partition<'a> {
 impl Partition<'_> {
     // Each wave drains its queue before splitting each original class at most once.
     // Membership in the largest piece follows from the parent and all its siblings.
-    fn schedule(&mut self, retained: usize, new: usize, alloc: Alloc<'_>) -> Result<(), FoldError> {
+    fn schedule(&mut self, retained: usize, new: usize) -> Result<(), FoldError> {
         let children = new..self.classes.len();
         let mut omit = retained;
         for cid in children.clone() {
@@ -1133,7 +1133,7 @@ impl Partition<'_> {
         Ok(())
     }
 
-    fn split(&mut self, cid: usize, touches: &[Touch], signatures: &[Signature], alloc: Alloc<'_>) -> Result<(), FoldError>
+    fn split(&mut self, cid: usize, touches: &[Touch], signatures: &[Signature]) -> Result<(), FoldError>
 {
         let new = self.classes.len();
         let mut groups = runs(signatures, |a, b| a.same(*b, touches));
@@ -1163,7 +1163,7 @@ impl Partition<'_> {
             self.classes.push(ClassSpan { start, len });
         }
         if self.classes.len() != new {
-            self.schedule(cid, new, alloc)?;
+            self.schedule(cid, new)?;
         }
         Ok(())
     }
@@ -1315,7 +1315,7 @@ fn refine_splits(
         sort_words(touches.as_mut_slice(), &mut touch_scratch, |(c, p, i, s)| Ok([c, p, i, s]), alloc)?;
         for class in runs(touches.as_slice(), |a, b| a.0 == b.0) {
             group_signatures(class, &mut signatures, &mut sig_scratch, alloc)?;
-            part.split(idx(at(class, 0)?.0), class, signatures.as_slice(), alloc)?;
+            part.split(idx(at(class, 0)?.0), class, signatures.as_slice())?;
         }
         stats.icf_rounds += 1;
     }
@@ -1367,7 +1367,7 @@ fn equal_sized_splits_queue_one_child_per_new_class() {
         };
         let touches = [(0, 0, 0, 1), (0, 1, 0, 2), (0, 2, 0, 3)];
         let signatures = [0, 1, 2].map(|start| Signature { hash: 0, start, len: 1 });
-        assert_eq!(part.split(0, &touches, &signatures, alloc), Ok(()));
+        assert_eq!(part.split(0, &touches, &signatures), Ok(()));
         assert_eq!(part.worklist.as_slice(), &[1, 2]);
         assert_eq!(&*part.class_of, &[0, 1, 2]);
     }

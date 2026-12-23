@@ -69,7 +69,7 @@ impl Put for EnvText<'_> {
     fn put_str(&mut self, text: &str) {
         // Put cannot return errors. Keep the first failure until the caller reads the text.
         if self.status.is_ok() {
-            { let alloc = self.buffer.1;
+            { 
                 self.status = Ok::<_, blaze_own::AllocFailure>(self.buffer.0.push_str(text));
             }
         }

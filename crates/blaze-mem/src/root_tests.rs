@@ -183,7 +183,7 @@ fn eight_threads_share_one_root() {
     });
     assert_eq!(ok(u64::try_from(all.len())), THREADS * EACH);
     let mut seen = guarded_vec::<bool>(root.alloc(), 0);
-    { let alloc = root.alloc(); seen.resize(ok(usize::try_from(THREADS * EACH)), false) };
+    {  seen.resize(ok(usize::try_from(THREADS * EACH)), false) };
     for i in 0..all.len() {
         let v = ok(usize::try_from(*some(all.get(i))));
         assert!(!seen[v], "value {v} appended once");
@@ -464,8 +464,8 @@ fn large_vec_doubling_churn_coalesces_and_purges_bounded_resident_bytes() {
         unsafe { b.as_ptr().add((4 << 20) - 1).write(i.to_le_bytes()[0]) };
         let p = ok(r.alloc().allocate(pin_layout)).cast::<u8>();
         fill(p, 64 << 10, (i.to_le_bytes()[0]).wrapping_add(0x50));
-        { let alloc = r.alloc(); bigs.push(b) };
-        { let alloc = r.alloc(); pins.push(p) };
+        {  bigs.push(b) };
+        {  pins.push(p) };
     }
     r.verify_large_invariants();
 
@@ -494,10 +494,10 @@ fn large_vec_doubling_churn_coalesces_and_purges_bounded_resident_bytes() {
     for round in 0..32u8 {
         let mut v = guarded_vec::<u8>(r.alloc(), 0);
         let target = 2usize << 20;
-        { let alloc = r.alloc(); v.reserve_exact(32 << 10) };
+        {  v.reserve_exact(32 << 10) };
         for chunk in 0..(target / (64 << 10)) {
             let start = v.len();
-            { let alloc = r.alloc(); v.resize(start + (64 << 10), round.wrapping_add(chunk.to_le_bytes()[0])) };
+            {  v.resize(start + (64 << 10), round.wrapping_add(chunk.to_le_bytes()[0])) };
         }
         assert_eq!(v.len(), target);
         assert_eq!(v[0], round);
@@ -533,8 +533,8 @@ fn large_vec_doubling_churn_coalesces_and_purges_bounded_resident_bytes() {
         let mut p2 = guarded_vec::<core::ptr::NonNull<u8>>(r2.alloc(), 0);
         let mut b2 = guarded_vec::<core::ptr::NonNull<u8>>(r2.alloc(), 0);
         for _ in 0..20 {
-            { let alloc = r2.alloc(); b2.push(ok(r2.alloc().allocate(big_layout)).cast::<u8>()) };
-            { let alloc = r2.alloc(); p2.push(ok(r2.alloc().allocate(pin_layout)).cast::<u8>()) };
+            {  b2.push(ok(r2.alloc().allocate(big_layout)).cast::<u8>()) };
+            {  p2.push(ok(r2.alloc().allocate(pin_layout)).cast::<u8>()) };
         }
         for b in b2.as_slice().iter().copied() {
             // SAFETY: live 4 MiB block.
@@ -650,7 +650,7 @@ fn dst_mixed_small_large_alloc_grow_shrink_free_coalesce_purge_reset() {
                 }
                 let byte_seed = next_rng(&mut rng).to_le_bytes()[0];
                 stamp(ptr, layout.size(), byte_seed);
-                { let alloc = oracle_root.alloc(); live.push(Entry { ptr, offset, layout, seed: byte_seed }) };
+                {  live.push(Entry { ptr, offset, layout, seed: byte_seed }) };
                 live_bytes_oracle += layout.size();
                 if trace_len < trace_out.len() {
                     trace_out[trace_len] = offset;

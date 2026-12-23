@@ -220,8 +220,7 @@ impl<'a> DenseShardWorld<'a> {
     pub(super) fn encode(
         &self,
         id: DenseShardId,
-        bytes: &mut Vec<u8>,
-        alloc: Alloc<'_>,
+        bytes: &mut Vec<u8>
     ) -> WorldResult<ContentId> {
         let (index, count) = self.locate(id).ok_or(Invalid("dense shard id"))?;
         let Some(Storage::Hot { slots, remaining: 0 }) = self.shards.get(index) else {

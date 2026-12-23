@@ -214,8 +214,7 @@ impl Par for ShuffledPar<'_> {
         }
         let step = grain.max(1);
         let chunks = crate::ceil_ratio(items.len(), step);
-        let owner = Erased::new(SHUFFLE_TEST_ALLOC);
-        { let alloc = owner.handle();
+        { 
             let mut list = cap::Vec::with_capacity(chunks);
             for (idx, chunk) in items.chunks_mut(step).enumerate() {
                 list.push((idx.saturating_mul(step), chunk));

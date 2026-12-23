@@ -192,7 +192,7 @@ pub fn plan_env_update<'a>(
     ({ let alloc = arena.alloc(); actions.append(pin_action, alloc) })?;
 
     // 2. Match every declared package in `manifest` to a Rule-74 `VerifiedArtifact` proof.
-    let mut candidates = { let alloc = arena.alloc(); ArenaGuard::try_from_slice(verified_pkgs, alloc) }?;
+    let mut candidates = {  ArenaGuard::try_from_slice(verified_pkgs) }?;
     candidates.as_mut_slice().sort_unstable_by(|a, b| {
         (a.locked.name, a.locked.target).cmp(&(b.locked.name, b.locked.target))
     });
@@ -244,7 +244,7 @@ pub fn plan_env_update<'a>(
     }
 
     // 3. Bind the sealed rows to the exact manifest before using the sorted index.
-    let vars = { let alloc = arena.alloc(); ArenaGuard::try_from_slice(manifest.vars.as_slice(), alloc) }?;
+    let vars = {  ArenaGuard::try_from_slice(manifest.vars.as_slice()) }?;
 
     let next_lock = VerifiedEnvLock::seal(
         EnvLock {

@@ -502,8 +502,7 @@ fn scan_stream_chunk<'n>(
     forbidden_hosts: &[&'n str],
     max_needle: usize,
     tail: &mut CapVec<u8>,
-    bridge: &mut CapVec<u8>,
-    alloc: Alloc<'_>,
+    bridge: &mut CapVec<u8>
 ) -> Option<&'n str> {
     if max_needle == 0 || data.is_empty() {
         return None;
@@ -712,7 +711,7 @@ fn store_out_dir_checked<'a>(
         tail.clear();
         let mut scan = |data: &[u8]| -> Result<(), NativeScriptError> {
             let host = {
-                scan_stream_chunk(data, forbidden_hosts, max_needle, &mut tail, &mut bridge, alloc)
+                scan_stream_chunk(data, forbidden_hosts, max_needle, &mut tail, &mut bridge)
             };
             if let Some(host) = host {
                 return Err(NativeScriptError::HostPath { file: file.name.as_str().into(), host: host.into() });
@@ -1939,7 +1938,7 @@ pub fn run_script<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nat
     run_script_in(script, alloc)
 }
 
-fn push_exec<'s>(out: &mut CapVec<&'s str>, path: &'s str, alloc: Alloc<'_>) {
+fn push_exec<'s>(out: &mut CapVec<&'s str>, path: &'s str) {
     if !out.iter().any(|existing| *existing == path) {
         out.push(path);
     }
@@ -2177,32 +2176,32 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     let exec = {
         let mut out = Scratch::new(alloc);
         for path in exec.iter() {
-            push_exec(&mut out, path.0.as_str(), alloc);
+            push_exec(&mut out, path.0.as_str());
         }
         if let Some(ld_lld) = staged_ld_lld.as_ref().map(|path| path.0.as_str()) {
-            push_exec(&mut out, ld_lld, alloc);
+            push_exec(&mut out, ld_lld);
         }
         if let Some((_, dsym_bin)) = dsymutil {
-            push_exec(&mut out, dsym_bin.as_str(), alloc);
+            push_exec(&mut out, dsym_bin.as_str());
         }
         if xcode_dev_dir.is_some() {
-            push_exec(&mut out, "/Applications/Xcode.app/Contents/Developer/usr/bin/gnumake", alloc);
+            push_exec(&mut out, "/Applications/Xcode.app/Contents/Developer/usr/bin/gnumake");
         }
         if runs_out_dir && Path::new("/usr/bin/cmp").is_file() {
-            push_exec(&mut out, "/usr/bin/cmp", alloc);
+            push_exec(&mut out, "/usr/bin/cmp");
         }
         // The fact shim (N7), started through its links (`rustc`, `cargo`, `pkg-config`, `sw_vers`).
         if let Some(facts) = script.facts {
-            push_exec(&mut out, facts.shim.as_str(), alloc);
+            push_exec(&mut out, facts.shim.as_str());
             for link in facts.links.iter() {
-                push_exec(&mut out, link.as_str(), alloc);
+                push_exec(&mut out, link.as_str());
             }
         }
         // Standalone tests passing `facts: None` still get the staged pinned-rustc shell shim.
         if let Some(pinned_rustc_str) = fallback_pinned_rustc.as_ref().map(|path| path.0.as_str()) {
-            push_exec(&mut out, pinned_rustc_str, alloc);
+            push_exec(&mut out, pinned_rustc_str);
             for helper in sh_helpers.iter() {
-                push_exec(&mut out, helper.as_str(), alloc);
+                push_exec(&mut out, helper.as_str());
             }
         }
         out

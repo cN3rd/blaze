@@ -266,8 +266,7 @@ impl<'a> MslCoopMatmulSpec<'a> {
 
 fn push_u32(
     out: &mut String,
-    mut v: u32,
-    alloc: Alloc<'_>,
+    mut v: u32
 ) {
     // Every u32 fits in ten decimal places. Emit zero as one digit.
     let mut buf = [0u8; 10];
@@ -286,8 +285,7 @@ fn push_u32(
 
 fn push_bool(
     out: &mut String,
-    v: bool,
-    alloc: Alloc<'_>,
+    v: bool
 ) {
     out.push_str(if v { "true" } else { "false" });
 }
@@ -297,27 +295,26 @@ fn emit_coop_matmul2d_decl(
     desc_name: &str,
     op_name: &str,
     stage: &MslCoopMatmulStage,
-    simdgroups: u32,
-    alloc: Alloc<'_>,
+    simdgroups: u32
 ) {
     out.push_str("  constexpr auto ");
     out.push_str(desc_name);
     out.push_str(" = mpp::tensor_ops::matmul2d_descriptor(\n    ");
-    push_u32(out, stage.m, alloc);
+    push_u32(out, stage.m);
     out.push_str(", ");
-    push_u32(out, stage.n, alloc);
+    push_u32(out, stage.n);
     out.push_str(", ");
     if stage.k == 0 {
         out.push_str("mpp::tensor_ops::dynamic_length_v<int>");
     } else {
-        push_u32(out, stage.k, alloc);
+        push_u32(out, stage.k);
     }
     out.push_str(", ");
-    push_bool(out, stage.transpose_left, alloc);
+    push_bool(out, stage.transpose_left);
     out.push_str(", ");
-    push_bool(out, stage.transpose_right, alloc);
+    push_bool(out, stage.transpose_right);
     out.push_str(", ");
-    push_bool(out, stage.relaxed_precision, alloc);
+    push_bool(out, stage.relaxed_precision);
     out.push_str(", mpp::tensor_ops::matmul2d_descriptor::mode::");
     out.push_str(stage.mode.msl_name());
     out.push_str(");\n  mpp::tensor_ops::matmul2d<");
@@ -326,7 +323,7 @@ fn emit_coop_matmul2d_decl(
         out.push_str(", execution_simdgroup> ");
     } else {
         out.push_str(", execution_simdgroups<");
-        push_u32(out, simdgroups, alloc);
+        push_u32(out, simdgroups);
         out.push_str(">> ");
     }
     out.push_str(op_name);
@@ -339,32 +336,31 @@ pub(crate) fn emit_row_softmax(
     out: &mut String,
     air_stage: Option<u32>,
     acc_ty: &str,
-    scale_bits: Option<u32>,
-    alloc: Alloc<'_>,
+    scale_bits: Option<u32>
 ) {
     let stage = air_stage.unwrap_or(0);
     out.push_str("    {\n        using namespace mpp::tensor_ops;\n        auto& scores = _bz_ct_");
-    push_u32(out, stage, alloc);
+    push_u32(out, stage);
     out.push_str(";\n        using Elem = ");
     out.push_str(acc_ty);
     out.push_str(";\n        auto rows = _bz_mm_");
-    push_u32(out, stage, alloc);
+    push_u32(out, stage);
     out.push_str(".get_row_reduction_destination_cooperative_tensor<");
     match air_stage {
         None => out.push_str("decltype(t_a), decltype(t_b)"),
         Some(0) => out.push_str("decltype(t_lhs), decltype(t_rhs_0)"),
         Some(idx) => {
             out.push_str("decltype(_bz_ct_left_");
-            push_u32(out, idx, alloc);
+            push_u32(out, idx);
             out.push_str("), decltype(t_rhs_");
-            push_u32(out, idx, alloc);
+            push_u32(out, idx);
             out.push(')');
         }
     }
     out.push_str(", Elem>();\n        if (!is_iterator_compatible(scores, rows)) { return; }\n        const float scale = _bz_scale");
     if let Some(bits) = scale_bits {
         out.push_str(" * as_type<float>(");
-        push_u32(out, bits, alloc);
+        push_u32(out, bits);
         out.push_str("u)");
     }
     out.push_str(";
@@ -389,8 +385,7 @@ fn emit_coop_bridge_in_registers(
     out: &mut String,
     ct_name: &str,
     acc_ty: MslCoopElemTy,
-    bridge: MslCoopBridgeOp,
-    alloc: Alloc<'_>,
+    bridge: MslCoopBridgeOp
 ) {
     match bridge {
         MslCoopBridgeOp::None => {}
@@ -406,7 +401,7 @@ fn emit_coop_bridge_in_registers(
             out.push_str("(0));\n  }\n");
         }
         MslCoopBridgeOp::ScaleSoftmax { scale_bits } => {
-            emit_row_softmax(out, None, acc_ty.msl_name(), scale_bits, alloc);
+            emit_row_softmax(out, None, acc_ty.msl_name(), scale_bits);
         }
     }
 }
@@ -530,7 +525,7 @@ pub fn emit_msl41_coop_matmul_chain(
             out.push_str("  tensor<device ");
             out.push_str(second.right_ty.msl_name());
             out.push_str(", dextents<int32_t, 2>, tensor_inline> t_v [[buffer(");
-            push_u32(&mut out, next_buf, alloc);
+            push_u32(&mut out, next_buf);
             out.push_str(")]],\n");
             next_buf += 1;
             second.acc_ty
@@ -541,19 +536,19 @@ pub fn emit_msl41_coop_matmul_chain(
     out.push_str("  tensor<device ");
     out.push_str(out_elem.msl_name());
     out.push_str(", dextents<int32_t, 2>, tensor_inline> t_out [[buffer(");
-    push_u32(&mut out, next_buf, alloc);
+    push_u32(&mut out, next_buf);
     out.push_str(")]]");
     next_buf += 1;
 
     if matches!(spec.bridge, MslCoopBridgeOp::ScaleSoftmax { .. }) {
         out.push_str(",\n  constant float& _bz_scale [[buffer(");
-        push_u32(&mut out, next_buf, alloc);
+        push_u32(&mut out, next_buf);
         out.push_str(")]]");
     }
     out.push_str("\n) {\n");
 
     // Stage 0: primary `mpp::tensor_ops::matmul2d` into register-resident `cooperative_tensor`.
-    emit_coop_matmul2d_decl(&mut out, "_bz_desc_0", "_bz_mm_0", &spec.first, spec.simdgroups, alloc);
+    emit_coop_matmul2d_decl(&mut out, "_bz_desc_0", "_bz_mm_0", &spec.first, spec.simdgroups);
     out.push_str(
         "  auto _bz_ct_0 = _bz_mm_0.get_destination_cooperative_tensor<decltype(t_a), decltype(t_b), ",
     );
@@ -565,11 +560,11 @@ pub fn emit_msl41_coop_matmul_chain(
     out.push_str("  _bz_mm_0.run(t_a, t_b, _bz_ct_0);\n");
 
     // Optional register-resident bridge (e.g. `QK^T -> softmax` or ReLU) with zero threadgroup spills.
-    emit_coop_bridge_in_registers(&mut out, "_bz_ct_0", spec.first.acc_ty, spec.bridge, alloc);
+    emit_coop_bridge_in_registers(&mut out, "_bz_ct_0", spec.first.acc_ty, spec.bridge);
 
     if let Some(second) = spec.chained {
         // Stage 1: WWDC26 Metal 4.1 direct register-resident chaining with zero threadgroup-memory spills.
-        emit_coop_matmul2d_decl(&mut out, "_bz_desc_1", "_bz_mm_1", &second, spec.simdgroups, alloc);
+        emit_coop_matmul2d_decl(&mut out, "_bz_desc_1", "_bz_mm_1", &second, spec.simdgroups);
         out.push_str("  if (_bz_mm_1.is_compatible_as_left_input<");
         out.push_str(second.left_ty.msl_name());
         out.push_str(", ");

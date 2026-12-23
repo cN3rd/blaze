@@ -802,14 +802,14 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             }
             if let Some(&Unit::Crate { sha256, .. }) = self.units.get(idx) {
                 if hashes.try_push(sha256).is_err() { break; }
-                { let alloc = self.buffers.alloc; self.buffers.probe_units.push(unit); }
+                {  self.buffers.probe_units.push(unit); }
             }
         }
         if hashes.is_empty() {
             return None;
         }
         // Batches are append-only and each consumes at least one distinct u32 unit.
-        { let alloc = self.buffers.alloc; self.buffers.probes.push(first..self.buffers.probe_units.len()); }
+        {  self.buffers.probes.push(first..self.buffers.probe_units.len()); }
         let nonce = self.buffers.probes.len().widen_to::<u64>();
         Some(Effect::PeerProbe { nonce, hashes })
     }
@@ -856,7 +856,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             let seq = st.seq;
             st.peer = Some(PeerFlight { seq, peer: pending.peer, most, deadline });
             self.hold(most);
-            { let alloc = self.buffers.alloc; self.buffers.peer_asked.push(unit); }
+            {  self.buffers.peer_asked.push(unit); }
             return Some(Effect::Http {
                 ask: Ask { unit, seq },
                 method: Method::Get,
@@ -945,7 +945,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
 
     fn ban_peer(&mut self, ip: IpAddr) {
         if !self.is_peer_banned(ip) {
-            { let alloc = self.buffers.alloc; self.buffers.banned_peers.push(ip); }
+            {  self.buffers.banned_peers.push(ip); }
         }
         // A resized peer request can be the only remaining work for a unit.
         // Settle its deferred failure even if no further HTTP slot opens.
@@ -1583,7 +1583,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             state.phase = Phase::Asked { step, seq: state.seq, deadline };
             ask = Ask { unit, seq: state.seq };
         }
-        { let alloc = self.buffers.alloc; self.buffers.asked.push(unit); }
+        {  self.buffers.asked.push(unit); }
         Ok(Effect::Http {
             ask,
             method,

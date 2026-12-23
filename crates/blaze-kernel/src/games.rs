@@ -664,7 +664,7 @@ impl BorrowGame {
             }
         }
 
-        let res_proof = LinearGuard::new(solver.emit_proof(&boundary, alloc)?, |p| p.drop_with(alloc));
+        let res_proof = LinearGuard::new(solver.emit_proof(&boundary)?, |p| p.drop_with(alloc));
         let goal = Fact::new1(MEM_SAFE, prog.fn_id);
         let Some(tree) = engine.extract_proof(goal, alloc)? else {
             return Err(GameError::SafetyNotDerivable);
@@ -1050,7 +1050,7 @@ impl RegionGame {
             }
         }
 
-        let res_proof = LinearGuard::new(solver.emit_proof(&boundary, alloc)?, |p| p.drop_with(alloc));
+        let res_proof = LinearGuard::new(solver.emit_proof(&boundary)?, |p| p.drop_with(alloc));
         let goal = Fact::new1(MEM_SAFE, prog.fn_id);
         let Some(tree) = engine.extract_proof(goal, alloc)? else {
             return Err(GameError::SafetyNotDerivable);
@@ -1310,7 +1310,7 @@ impl SepLogicGame {
             }
         }
 
-        let res_proof = LinearGuard::new(solver.emit_proof(&boundary, alloc)?, |p| p.drop_with(alloc));
+        let res_proof = LinearGuard::new(solver.emit_proof(&boundary)?, |p| p.drop_with(alloc));
         let goal = Fact::new1(MEM_SAFE, prog.fn_id);
         let Some(tree) = engine.extract_proof(goal, alloc)? else {
             return Err(GameError::SafetyNotDerivable);

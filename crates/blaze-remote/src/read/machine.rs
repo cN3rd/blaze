@@ -439,7 +439,7 @@ impl<'a> Reader<'a> {
         if crate::wide(keys.len()) > u64::from(self.limits.keys_most) {
             return Err(BatchError::TooManyKeys { keys: crate::wide(keys.len()), most: self.limits.keys_most });
         }
-        { let alloc = self.alloc;
+        { 
             // Do not discard the previous batch unless all three buffers can grow.
             self.keys.try_reserve(keys.len().saturating_sub(self.keys.len())).map_err(blaze_own::AllocFailure::from).map_err(BatchError::Allocation)?;
             self.answers.try_reserve(keys.len().saturating_sub(self.answers.len())).map_err(blaze_own::AllocFailure::from).map_err(BatchError::Allocation)?;
@@ -573,7 +573,7 @@ impl<'a> Reader<'a> {
             self.queued += 1;
             let ask = Ask { id: self.next_id, object, at, len, deadline_ns: now.saturating_add(self.limits.ask_ns).min(batch_deadline) };
             self.next_id = self.next_id.wrapping_add(1);
-            { let alloc = self.alloc;
+            { 
                 if let Err(error) = self.slots.try_reserve(1) {
                     self.fail_all(blaze_own::AllocFailure::from(error).into());
                     return Poll::Done;
@@ -1097,7 +1097,7 @@ impl<'a> Reader<'a> {
             let (ask_at, ask_len) = if crate::planted(crate::Plant::RangeOffByOne) { (at + 1, end - at) } else { (at, end - at) };
             let segment = self.rows.as_slice().get(crate::index(row)).ok_or_else(|| Self::invalid("missing range row", u64::from(row)))?.segment;
             // `at` is where the parts are measured from; the ask is what goes to the origin.
-            { let alloc = self.alloc;
+            { 
                 self.ranges.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
                 self.ranges.push(Range { row, at, first: p, end: q, bytes: cap::Vec::new() });
             }

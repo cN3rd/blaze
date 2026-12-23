@@ -968,7 +968,7 @@ impl<'a> PackFetchMachine<'a> {
                     ({ self.segments.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
                     self.segment_slots.try_insert(meta.segment, idx)
                         .map_err(|error| PackFetchError::Allocation(error.why))?;
-                    { let alloc = self.alloc;
+                    { 
                         self.segments.push(PlannedSegment {
                             meta,
                             namespace: pack.namespace(),
@@ -1167,7 +1167,7 @@ impl<'a> PackFetchMachine<'a> {
                             most: range_most,
                         });
                     }
-                    { let alloc = self.alloc;
+                    { 
                         self.ranges.push(PlannedRange {
                             seg_idx: u32::try_from(seg_idx).unwrap_or(u32::MAX),
                             at,
@@ -1300,7 +1300,7 @@ impl<'a> PackFetchMachine<'a> {
             // Reserve the complete wave before changing any segment to Probing.
             let slots = cap.min(self.segments.len().saturating_sub(self.next_wire));
             out.try_reserve(1).map_err(PackFetchError::Allocation)?;
-            { let alloc = self.alloc;
+            { 
                 self.probe_digests.try_reserve(slots).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
                 self.probe_seg_indices.try_reserve(slots).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
             }
@@ -1310,8 +1310,8 @@ impl<'a> PackFetchMachine<'a> {
                     && seg.wire_state == WireSlotState::NeedsProbe
                 {
                     seg.wire_state = WireSlotState::Probing;
-                    { let alloc = self.alloc; self.probe_digests.push(seg.meta.segment) };
-                    { let alloc = self.alloc; self.probe_seg_indices.push(u32::try_from(idx).unwrap_or(u32::MAX)) };
+                    {  self.probe_digests.push(seg.meta.segment) };
+                    {  self.probe_seg_indices.push(u32::try_from(idx).unwrap_or(u32::MAX)) };
                     if self.probe_digests.len() >= cap {
                         break;
                     }
@@ -1338,7 +1338,7 @@ impl<'a> PackFetchMachine<'a> {
             .saturating_add(self.ranges.len().saturating_sub(self.next_range));
         let slots = cap.saturating_sub(self.active.len()).min(pending);
         out.try_reserve(slots).map_err(PackFetchError::Allocation)?;
-        ({ let alloc = self.alloc; self.active.try_reserve(slots) }).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
+        ({  self.active.try_reserve(slots) }).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
         while self.next_wire < self.segments.len() && self.active.len() < cap {
             let idx = self.next_wire;
             let seg = planned_segment_mut(&mut self.segments, idx)?;
@@ -1347,7 +1347,7 @@ impl<'a> PackFetchMachine<'a> {
                     let id = self.next_action_id;
                     self.next_action_id = self.next_action_id.saturating_add(1);
                     seg.wire_state = WireSlotState::PeerInFlight;
-                    { let alloc = self.alloc;
+                    { 
                         self.active.push(ActiveSlot {
                             id,
                             kind: ActiveKind::PeerWire {
@@ -1368,7 +1368,7 @@ impl<'a> PackFetchMachine<'a> {
                     let id = self.next_action_id;
                     self.next_action_id = self.next_action_id.saturating_add(1);
                     seg.wire_state = WireSlotState::OriginInFlight;
-                    { let alloc = self.alloc;
+                    { 
                         self.active.push(ActiveSlot {
                             id,
                             kind: ActiveKind::OriginWire {
@@ -1399,7 +1399,7 @@ impl<'a> PackFetchMachine<'a> {
             let id = self.next_action_id;
             self.next_action_id = self.next_action_id.saturating_add(1);
             let segment = self.segment_id(range.seg_idx)?;
-            { let alloc = self.alloc;
+            { 
                 self.active.push(ActiveSlot {
                     id,
                     kind: ActiveKind::OriginRange {

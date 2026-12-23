@@ -814,7 +814,7 @@ impl WireFrame {
                 let records = <Vec::<TaskResultRecord> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)?;
                 let mut records = LinearGuard::new(records, |v| v.drop_with_alloc_elems(alloc));
                 for _ in 0..count {
-                    let record = read_result_record(&mut reader, alloc)?;
+                    let record = read_result_record(&mut reader)?;
                     try_push_linear(&mut records, record, alloc)?;
                 }
                 WireFrame::SignedSliceResponse(SignedSliceResponse {
@@ -947,8 +947,7 @@ fn read_task_spec(reader: &mut ByteReader<'_>) -> Result<TaskSpec, ProtocolError
 }
 
 fn read_result_record(
-    reader: &mut ByteReader<'_>,
-    alloc: Alloc<'_>,
+    reader: &mut ByteReader<'_>
 ) -> Result<TaskResultRecord, ProtocolError> {
     let task_id = reader.read_array::<DIGEST_LEN>()?;
     let output_digest = reader.read_array::<DIGEST_LEN>()?;

@@ -692,7 +692,7 @@ fn slots_of_reusing<'a>(shards: &dyn ShardLookup, existing: &Map<Name, &'a Slot,
     let mut checks: Scratch<'a, Name> = { let alloc = bump.alloc(); Scratch::new(alloc) };
     shards.for_each_body_bytes(&mut |b| {
         if let Some(check) = lookup_row(row_check(b, 0)) {
-            { let alloc = bump.alloc(); checks.push(check); }
+            {  checks.push(check); }
         }
     });
     checks.sort_unstable();
@@ -1223,7 +1223,7 @@ impl<'a> CutCache<'a> {
     ) -> Result<bool, O::Error> {
         let mut seen = guard(Set::with_hasher(BuildKeyHasher::default()), self.alloc);
         let mut stack: Scratch<'a, Name> = { let alloc = self.alloc; Scratch::new(alloc) };
-        { let alloc = self.alloc; stack.push(root); }
+        {  stack.push(root); }
         while let Some(cur) = stack.pop() {
             let fresh = { let alloc = self.alloc; seen.0.insert(cur, alloc) };
             if !fresh { continue; }
@@ -1239,7 +1239,7 @@ impl<'a> CutCache<'a> {
                 if ancestors.contains(&child)
                     && !info.cuts.as_ref().map_or(false, |c| c.of(place).cuts(test_atom))
                 {
-                    { let alloc = self.alloc; stack.push(child); }
+                    {  stack.push(child); }
                 }
             }
         }
@@ -1272,7 +1272,7 @@ impl<'a> CutCache<'a> {
                 let from = info.body_places.partition_point(|&(n, _)| n < check);
                 let to = info.body_places.partition_point(|&(n, _)| n <= check);
                 for &(_, place) in info.body_places.get(from..to).unwrap_or(&[]) {
-                    { let alloc = self.alloc; body_cuts.push(cuts.of(place)); }
+                    {  body_cuts.push(cuts.of(place)); }
                 }
             }
             if body_cuts.is_empty() {
@@ -1284,13 +1284,13 @@ impl<'a> CutCache<'a> {
             }
             ancestors.0.clear();
             queue.clear();
-            { let alloc = self.alloc; queue.push(file); }
+            {  queue.push(file); }
             while let Some(cur) = queue.pop() {
                 let fresh = { let alloc = self.alloc; ancestors.0.insert(cur, alloc) };
                 if !fresh { continue; }
                 for parent in self.parents_of(cur) {
                     if parent.kind == Kind::FileItems {
-                        { let alloc = self.alloc; queue.push(parent); }
+                        {  queue.push(parent); }
                     }
                 }
             }
@@ -2677,7 +2677,7 @@ pub(crate) struct ShardDirRow {
 }
 
 impl ShardDirRow {
-    fn put_into(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) {
+    fn put_into(&self, out: &mut CapVec<u8>) {
         out.push(self.bucket);
         out.extend_from_slice(&[0u8; 3]);
         out.extend_from_slice(&self.body_count.to_le_bytes());
@@ -4905,7 +4905,7 @@ impl<'a> RunIds<'a> {
                 d.put_into(|bytes| out.extend_from_slice(bytes));
             }
             for d in self.shards.dir() {
-                d.put_into(&mut out, alloc);
+                d.put_into(&mut out);
             }
             for read in self.today {
                 out.extend_from_slice(&read.fact);
@@ -5155,7 +5155,7 @@ impl<'a> RunIds<'a> {
         let dir_rows = self.shards.dir();
         let mut shard_keys: Scratch<'_, Key> = { let alloc = scratch; Scratch::with_capacity(dir_rows.len(), alloc) };
         for (slot_idx, dir) in dir_rows.iter().enumerate() {
-            { let alloc = scratch; shard_keys.push(dir.key); }
+            {  shard_keys.push(dir.key); }
             if bucket_bit_set(self.dirty_mask, dir.bucket) {
                 let shard = self.shards.mount_slot(slot_idx).map_err(RunIdsError::Table)?;
                 store.put(cx, dir.key, shard.raw).map_err(|why| RunIdsError::TableStore { cert, why })?;
@@ -5846,8 +5846,7 @@ use super::{
             if let Some(entry) = self.trees.iter_mut().find(|entry| entry.name == name) {
                 entry.parts = list;
             } else {
-                let owner = self.trees.get().1;
-                { let alloc = owner; self.trees.push(TreeEntry { name, parts: list }); }
+                {  self.trees.push(TreeEntry { name, parts: list }); }
             }
         }
 
@@ -5858,8 +5857,7 @@ use super::{
                 entry.facts = facts;
                 entry.covers = list;
             } else {
-                let owner = self.checks.get().1;
-                { let alloc = owner; self.checks.push(CheckEntry { name, facts, covers: list }); }
+                {  self.checks.push(CheckEntry { name, facts, covers: list }); }
             }
         }
 
@@ -5873,8 +5871,7 @@ use super::{
             if let Some((_, slot)) = self.outs.iter_mut().find(|(n, _)| *n == name) {
                 *slot = out;
             } else {
-                let owner = self.outs.get().1;
-                { let alloc = owner; self.outs.push((name, out)); }
+                {  self.outs.push((name, out)); }
             }
         }
     }
@@ -6048,8 +6045,7 @@ use super::{
         assert_eq!(delta_ids2.write(alloc).as_slice(), fresh_ids2.write(alloc).as_slice(), "structural edit delta must be 100% byte-identical to fresh RunIds");
 
         // 3. `PLACE_SKIPPED` toggle on `b_extra`: `b_extra`'s body must disappear from delta too.
-        let owner = ans.skipped.get().1;
-        { let alloc = owner; ans.skipped.push(b_extra); }
+        {  ans.skipped.push(b_extra); }
         let changed3 = [b_extra];
         let oracle3 = ChangedList(&changed3);
         let Ok(delta_walk3) = workspace_of_delta(&cx, &mut ans, body_tool, &units, WalkFrom::Workspace, &delta_ids2, &oracle3, alloc) else { panic!("delta walk 3") };

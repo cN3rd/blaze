@@ -286,7 +286,7 @@ impl<'a> LazyVfs<'a> {
             return Err(VfsError::NoSpc);
         }
         let ino = crate::offset(self.nodes.len()) + 1;
-        { let alloc = self.alloc;
+        { 
             self.nodes.push(VfsNode { ino, parent, name_len, mtime_sec: now_sec, ctime_sec: now_sec, body });
         }
         self.stats.total_inodes = ino;
@@ -606,8 +606,7 @@ impl<'a> LazyVfs<'a> {
         offset: u64,
         count: usize,
         store: &impl ObjectStore<'a>,
-        out: &mut CapVec<u8>,
-        alloc: Alloc<'_>,
+        out: &mut CapVec<u8>
     ) -> Result<bool, VfsError> {
         out.clear();
         let idx = self.slot(ino)?;
@@ -643,8 +642,7 @@ impl<'a> LazyVfs<'a> {
         &mut self,
         ino: u64,
         store: &impl ObjectStore<'a>,
-        out: &mut CapVec<u8>,
-        alloc: Alloc<'_>,
+        out: &mut CapVec<u8>
     ) -> Result<(), VfsError> {
         out.clear();
         let idx = self.slot(ino)?;
@@ -722,7 +720,7 @@ impl<'a> LazyVfs<'a> {
         if let NodeBody::File(ref mut f) = node.body {
             let buf = f.overlay_bytes.as_mut().ok_or(VfsError::Inval)?;
             if end > buf.len() {
-                { let alloc = self.alloc; buf.resize(end, 0); }
+                {  buf.resize(end, 0); }
             }
             buf.as_mut_slice().get_mut(start..end).ok_or(VfsError::NoSpc)?.copy_from_slice(data);
             f.size_hint = Some(crate::offset(buf.len()));
@@ -760,7 +758,7 @@ impl<'a> LazyVfs<'a> {
             self.ensure_file_cow(idx, new_len == 0, store)?;
             if let NodeBody::File(ref mut f) = self.nodes.get_mut(idx).ok_or(VfsError::NoEnt)?.body {
                 let buf = f.overlay_bytes.as_mut().ok_or(VfsError::Inval)?;
-                { let alloc = self.alloc; buf.resize(new_len, 0); }
+                {  buf.resize(new_len, 0); }
                 f.size_hint = Some(new_sz);
                 f.dirty = true;
                 changed_content = true;
@@ -1002,7 +1000,7 @@ impl<'a> LazyVfs<'a> {
             }
         } else if matches!(&self.node(idx)?.body, NodeBody::Symlink(_)) {
             let mut target = Scratch::new_in(self.alloc);
-            ({ let alloc = self.alloc; self.readlink(ino, store, &mut target, alloc) })?;
+            ({  self.readlink(ino, store, &mut target) })?;
             if !crate::valid_symlink_target(&target, depth) {
                 return Err(VfsError::Inval);
             }
@@ -1581,7 +1579,7 @@ impl<'a> LazyVfs<'a> {
                     (0o120000, oid)
                 }
             };
-            { let alloc = self.alloc;
+            { 
                 inputs.push(TreeBuildEntry { mode, name: name.0.as_bytes(), oid });
             }
         }
@@ -1659,8 +1657,7 @@ pub fn encode_overlay_status(
     head_oid: Option<Oid>,
     counts: StatusCounts,
     entries: &[StatusEntry<'_>],
-    out: &mut CapVec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut CapVec<u8>
 ) {
     out.clear();
     if entries.len() > VfsLimits::SHIPPED.most_inodes

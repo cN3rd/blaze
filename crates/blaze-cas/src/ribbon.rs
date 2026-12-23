@@ -124,15 +124,13 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
     /// Dependent equations reduce to zero and require no special case or retry.
     pub fn build(keys: &[[u8; 32]], width: Width, alloc: A) -> Option<Self> {
         let starts = band_starts(keys.len())?;
-        let erased = Erased::new(&alloc);
-        let bytes = { let alloc = erased.handle();
+        let bytes = { 
             Self::build_in(keys, width, |len| {
                 match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len) {
                     Ok(bytes) => Some(bytes),
                     Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => None,
                 }
-            },
-            alloc)?
+            })?
         };
         Some(Self { bytes, alloc, starts, width: usize::from(width.bits()) })
     }
@@ -142,8 +140,7 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
     pub(crate) fn build_in(
         keys: &[[u8; 32]],
         width: Width,
-        begin: impl FnOnce(usize) -> Option<Vec<u8>>,
-        alloc: Alloc<'_>,
+        begin: impl FnOnce(usize) -> Option<Vec<u8>>
     ) -> Option<Vec<u8>> {
         let (starts, slots, len) = layout(keys.len(), width)?;
         let mut frame = begin(len)?;

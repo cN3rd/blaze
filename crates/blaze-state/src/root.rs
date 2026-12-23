@@ -424,8 +424,7 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
 
     // The external CBOR writer only accepts an allocator-owning Vec. Transfer
     // validated bytes once, after the last fallible envelope operation.
-    let erased = Erased::new(alloc);
-    let bytes = { let alloc = erased.handle(); blaze_own::cap::try_to_vec(cbor.as_slice()) }?;
+    let bytes = {  blaze_own::cap::try_to_vec(cbor.as_slice()) }?;
     Ok(StateSnapshot {
         committed,
         schema_hash,
@@ -838,7 +837,7 @@ fn diff_pointer<'a, A: Allocator + Copy>(
 
     impl fmt::Write for Sink<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            ({ let alloc = self.storage; Ok::<_, blaze_own::AllocFailure>(self.path.push_str(text)) }).map_err(|why| {
+            ({  Ok::<_, blaze_own::AllocFailure>(self.path.push_str(text)) }).map_err(|why| {
                 self.error = Some(why);
                 fmt::Error
             })

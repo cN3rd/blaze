@@ -34,7 +34,7 @@ fn formatted(args: fmt::Arguments<'_>, alloc: Alloc<'_>) -> String {
     struct Sink<'s, 'a>(&'s mut String, Alloc<'a>);
     impl fmt::Write for Sink<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            { let alloc = self.1; self.0.push_str(text) }
+            {  self.0.push_str(text) }
             Ok(())
         }
     }
@@ -127,7 +127,7 @@ pub struct EntityId {
 
 impl EntityId {
     /// Construct an entity id from a kind and identifier string.
-    pub fn new(kind: EntityKind, id: &str, alloc: Alloc<'_>) -> Self {
+    pub fn new(kind: EntityKind, id: &str) -> Self {
         Self { kind, id: core::convert::identity::<&str>(id).into() }
     }
 
@@ -153,7 +153,7 @@ impl EntityId {
     }
 
     /// Parse a compact `"<kind>:<id>"` string (e.g. `"file:16777234:9812345"`, `"host:hydra"`).
-    pub fn parse_compact(s: &str, alloc: Alloc<'_>) -> Result<Option<Self>, AllocFailure> {
+    pub fn parse_compact(s: &str) -> Result<Option<Self>, AllocFailure> {
         let Some((kind_s, rest)) = s.split_once(':') else { return Ok(None) };
         if rest.is_empty() {
             return Ok(None);
@@ -163,7 +163,7 @@ impl EntityId {
     }
 
     /// Deep-clone this entity id into `alloc`.
-    pub fn try_clone_in(&self, alloc: Alloc<'_>) -> Result<EntityId, AllocFailure> {
+    pub fn try_clone_in(&self) -> Result<EntityId, AllocFailure> {
         Ok(EntityId { kind: self.kind, id: blaze_own::cap::try_to_owned(self.id.as_str())? })
     }
 }
@@ -293,7 +293,7 @@ impl EntityMeta {
 
     /// Deep-clone this entity metadata into `alloc`.
     pub fn try_clone_in(&self, alloc: Alloc<'_>) -> Result<EntityMeta, AllocFailure> {
-        let mut copy = LinearGuard::new(Self::new(self.id.try_clone_in(alloc)?), |m| m.drop_with(alloc));
+        let mut copy = LinearGuard::new(Self::new(self.id.try_clone_in()?), |m| m.drop_with(alloc));
         copy.attrs.try_reserve_exact(self.attrs.len())?;
         for (k, v) in self.attrs.iter() {
             let key = LinearGuard::new(blaze_own::cap::try_to_owned(k.as_str())?, |s| s.drop_with(alloc));
@@ -528,7 +528,7 @@ pub fn parse_hex_color(s: &str) -> Option<[u8; 4]> {
 }
 
 /// Format RGBA bytes as `"#rrggbb"` (when alpha is `0xFF`) or `"#rrggbbaa"` (otherwise).
-pub fn format_hex_color(rgba: [u8; 4], alloc: Alloc<'_>) -> String {
+pub fn format_hex_color(rgba: [u8; 4]) -> String {
     let mut out = String::with_capacity(9);
     out.push('#');
     let [r, g, b, alpha] = rgba;

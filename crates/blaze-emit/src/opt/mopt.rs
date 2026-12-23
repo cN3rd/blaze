@@ -3198,7 +3198,7 @@ fn peephole_post_ra_backward_copy_fold(
 ) {
     let live_out_bits: u32 = live_out_mask.unwrap_or(ALL_GPRS_MASK);
     let mut live: u32 = live_out_bits;
-    { let alloc = live_after.allocator(); live_after.0.resize(end.saturating_sub(start), ALL_GPRS_MASK); }
+    {  live_after.0.resize(end.saturating_sub(start), ALL_GPRS_MASK); }
     for i in (start..end).rev() {
         set(live_after.as_mut_slice(), i - start, live);
         live = step_gpr_liveness_backward(func, i, live, live_out_bits);

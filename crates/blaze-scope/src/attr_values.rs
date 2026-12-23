@@ -663,7 +663,7 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
     /// The last form reached is `stream`.
     fn reached(&mut self, stream: &TokenStream<'_>) {
         let mut text = guard(String::new(), self.alloc());
-        { let alloc = self.alloc(); write_tokens(stream, &mut text.0, alloc); }
+        {  write_tokens(stream, &mut text.0); }
         self.form = self.bump.alloc_str(text.0.as_str());
     }
 
@@ -704,7 +704,7 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
                 ..
             } => {
                 let mut text = guard(String::new(), self.alloc());
-                { let alloc = self.alloc(); write_token(stream, &token, &mut text.0, alloc); }
+                {  write_token(stream, &token, &mut text.0); }
                 attr_literal(text.0.as_str(), self.edition, self.bump).map_err(|error| self.refused(ValueWhy::Literal(error)))
             }
             TokenKind::Literal {

@@ -391,8 +391,7 @@ impl<A: Allocator + Copy> ExprGraph<A> {
         if id.0 == u32::MAX {
             return id;
         }
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle(); self.nodes.push(normalized); }
+        {  self.nodes.push(normalized); }
         self.intern_map.insert(normalized, id);
         id
     }
@@ -927,8 +926,7 @@ impl<A: Allocator + Copy> ExprGraph<A> {
     /// True if `var` occurs anywhere inside the DAG rooted at `root`.
     pub fn contains_var(&self, root: ExprId, var: VarId) -> bool {
         let Ok(n) = self.root_len(root) else { return false };
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
+        { 
             let mut seen = cap::Vec::new();
             seen.reserve_exact(n.min(INITIAL_CAPACITY));
             for _ in 0..n {

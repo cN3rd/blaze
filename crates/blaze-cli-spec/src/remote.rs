@@ -779,13 +779,13 @@ fn endpoint<'a>(provider: RemoteProvider, q: &str, alloc: Alloc<'a>) -> Option<R
             let mut path = String::from("search/repositories?q=");
             if let Some((owner, rest)) = split {
                 if !rest.is_empty() {
-                    push_percent_encoded(&mut path, rest, alloc);
+                    push_percent_encoded(&mut path, rest);
                     path.push('+');
                 }
                 path.push_str("user:");
-                push_percent_encoded(&mut path, owner, alloc);
+                push_percent_encoded(&mut path, owner);
             } else {
-                push_percent_encoded(&mut path, q, alloc);
+                push_percent_encoded(&mut path, q);
             }
             path.push_str("&sort=stars&per_page=10");
 
@@ -800,14 +800,14 @@ fn endpoint<'a>(provider: RemoteProvider, q: &str, alloc: Alloc<'a>) -> Option<R
         RemoteProvider::Homebrew => ("https://formulae.brew.sh/api/formula/", ".json", "brew:"),
     };
     let mut url = String::from(prefix);
-    push_percent_encoded(&mut url, q, alloc);
+    push_percent_encoded(&mut url, q);
     url.push_str(suffix);
     let mut cache_key = String::from(namespace);
     cache_key.push_str(q);
     Some(RemoteEndpoint { url, gh_api_path: None, cache_key, alloc })
 }
 
-fn push_percent_encoded(out: &mut String, s: &str, alloc: Alloc<'_>) {
+fn push_percent_encoded(out: &mut String, s: &str) {
     for &b in s.as_bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
             out.push(char::from(b));
@@ -916,10 +916,10 @@ fn parse_github_item<'a>(
     let mut row = RemoteCandidate::empty(alloc);
     let mut language = String::new();
     let ok = scanner.visit_object(|key, sc| match key {
-        "full_name" => sc.read_text(&mut row.label, alloc),
-        "description" => sc.read_text(&mut row.doc, alloc),
+        "full_name" => sc.read_text(&mut row.label),
+        "description" => sc.read_text(&mut row.doc),
         "stargazers_count" => sc.read_count(&mut row.popularity),
-        "language" => sc.read_text(&mut language, alloc),
+        "language" => sc.read_text(&mut language),
         "owner" => {
             take_option(&mut row.owner_login).drop_with(alloc);
             take_option(&mut row.avatar_url).drop_with(alloc);
@@ -968,12 +968,12 @@ fn parse_crate<'a>(
     let mut max_ver = String::new();
     let mut newest = String::new();
     let ok = scanner.visit_object(|key, sc| match key {
-        "name" => sc.read_text(&mut row.label, alloc),
-        "max_stable_version" => sc.read_text(&mut stable, alloc),
-        "max_version" => sc.read_text(&mut max_ver, alloc),
-        "newest_version" => sc.read_text(&mut newest, alloc),
+        "name" => sc.read_text(&mut row.label),
+        "max_stable_version" => sc.read_text(&mut stable),
+        "max_version" => sc.read_text(&mut max_ver),
+        "newest_version" => sc.read_text(&mut newest),
         "downloads" => sc.read_count(&mut row.popularity),
-        "description" => sc.read_text(&mut row.doc, alloc),
+        "description" => sc.read_text(&mut row.doc),
         _ => sc.skip_value(),
     },
     alloc);
@@ -1007,9 +1007,9 @@ fn parse_npm_item<'a>(
             replace_linear(&mut row.doc, String::new()).drop_with(alloc);
             replace_linear(&mut version, String::new()).drop_with(alloc);
             sc.visit_optional_object(|key, sc| match key {
-                "name" => sc.read_text(&mut row.label, alloc),
-                "version" => sc.read_text(&mut version, alloc),
-                "description" => sc.read_text(&mut row.doc, alloc),
+                "name" => sc.read_text(&mut row.label),
+                "version" => sc.read_text(&mut version),
+                "description" => sc.read_text(&mut row.doc),
                 _ => sc.skip_value(),
             },
             alloc)
@@ -1046,12 +1046,12 @@ fn parse_formula<'a>(
     let mut row = RemoteCandidate::empty(alloc);
     let mut stable = String::new();
     let ok = scanner.visit_object(|key, sc| match key {
-        "name" => sc.read_text(&mut row.label, alloc),
-        "desc" => sc.read_text(&mut row.doc, alloc),
+        "name" => sc.read_text(&mut row.label),
+        "desc" => sc.read_text(&mut row.doc),
         "versions" => {
             replace_linear(&mut stable, String::new()).drop_with(alloc);
             sc.visit_optional_object(|key, sc| match key {
-                "stable" => sc.read_text(&mut stable, alloc),
+                "stable" => sc.read_text(&mut stable),
                 _ => sc.skip_value(),
             },
             alloc)
@@ -1164,7 +1164,7 @@ impl<'b> JsonScanner<'b> {
 
         let mut escaped = LinearGuard::new(String::new(), |key| key.drop_with(alloc));
         loop {
-            let Some(key) = self.parse_key(&mut escaped, alloc) else {
+            let Some(key) = self.parse_key(&mut escaped) else {
                 self.depth -= 1;
                 return false;
             };
@@ -1250,7 +1250,7 @@ impl<'b> JsonScanner<'b> {
     }
 
     /// Read a JSON object key, borrowing directly when no escape sequences appear.
-    fn parse_key<'s>(&mut self, escaped: &'s mut String, alloc: Alloc<'_>) -> Option<&'s str>
+    fn parse_key<'s>(&mut self, escaped: &'s mut String) -> Option<&'s str>
     where
         'b: 's,
     {
@@ -1270,7 +1270,7 @@ impl<'b> JsonScanner<'b> {
             }
             if b == b'\\' {
                 escaped.clear();
-                self.decode_string(escaped, alloc)?;
+                self.decode_string(escaped)?;
                 return Some(escaped.as_str());
             }
             if b < 0x20 {
@@ -1282,7 +1282,7 @@ impl<'b> JsonScanner<'b> {
     }
 
     // Replace an earlier field on duplicate keys, including an explicit null.
-    fn read_text(&mut self, text: &mut String, alloc: Alloc<'_>) -> bool {
+    fn read_text(&mut self, text: &mut String) -> bool {
         text.clear();
         if self.peek_non_ws() == Some(b'"') {
             self.scan_string(|chunk| {
@@ -1297,7 +1297,7 @@ impl<'b> JsonScanner<'b> {
 
     fn read_optional_text(&mut self, slot: &mut Option<String>, alloc: Alloc<'_>) -> bool {
         let text = crate::fill_missing(slot, String::new);
-        let ok = self.read_text(text, alloc);
+        let ok = self.read_text(text);
         if text.is_empty() {
             take_option(slot).drop_with(alloc);
         }
@@ -1312,7 +1312,7 @@ impl<'b> JsonScanner<'b> {
         true
     }
 
-    fn decode_string(&mut self, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
+    fn decode_string(&mut self, out: &mut String) -> Option<()> {
         self.scan_string(|chunk| out.push_str(chunk))
     }
 

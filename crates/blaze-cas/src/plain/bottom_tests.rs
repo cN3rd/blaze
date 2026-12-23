@@ -167,7 +167,7 @@ impl<'a> DropWith<Alloc<'a>> for Plan {
     }
 }
 
-fn plan(tape: &Tape, cuts: bool, alloc: Alloc<'_>) -> Plan {
+fn plan(tape: &Tape, cuts: bool) -> Plan {
     let seed = tape.next_u64("sim seed");
     let mut rounds = cap::Vec::with_capacity(6);
     for _ in 0..1 + tape.below(6, "rounds") {
@@ -299,7 +299,7 @@ fn run<R: Rig>(plan: &Plan, plant: BottomPlant, alloc: Alloc<'_>) -> Result<Read
 fn crash_case<R: Rig>(tape: &Tape) -> Result<(), Broken<Bottomed>> {
     let owner = Erased::new(System);
     { let alloc = owner.handle();
-        let plan = plan(tape, true, alloc);
+        let plan = plan(tape, true);
         let _seen = run::<R>(&plan, BottomPlant::None, alloc)?;
         Ok(())
     }
@@ -325,7 +325,7 @@ blaze_sim::kind_test! {
         check(Config::cases(100), |tape: &Tape| {
             let owner = Erased::new(System);
             { let alloc = owner.handle();
-                let plan = plan(tape, false, alloc);
+                let plan = plan(tape, false);
                 let folders = run::<OverDir<Sim>>(&plan, BottomPlant::None, alloc)?;
                 let device = run::<Block>(&plan, BottomPlant::None, alloc)?;
                 if folders.0.len() != device.0.len() {

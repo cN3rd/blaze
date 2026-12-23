@@ -252,12 +252,11 @@ impl<'a> Snippet<'a> {
 
     #[inline]
     fn push(&mut self, op: MOp, flags: MInstFlags, vdef: u32, vuse: u32, note: u32) {
-        let alloc = self.insts.allocator();
         self.insts.0.push(RevInst { op, flags, vdef, vuse, note });
     }
 
     #[inline]
-    fn flush_reversed_into(&mut self, rev_block: &mut cap::Vec<RevInst>, alloc: Alloc<'_>) {
+    fn flush_reversed_into(&mut self, rev_block: &mut cap::Vec<RevInst>) {
         while let Some(inst) = self.insts.0.pop() {
             rev_block.push(inst);
         }
@@ -916,7 +915,6 @@ pub(super) fn lower_parallel_copy_locs(
     // Direct addressing grows only to the largest destination in this function.
     // Each writer enters the ready stack exactly once, on reaching zero readers.
     // Keep slots for scratch registers even when they are only sources.
-    let alloc = work.slots.allocator();
     let empty = CopySlot { writer: NONE_U32, readers: 0 };
     if work.slots.len() < 64 {
         work.slots.0.resize(64, empty);
@@ -1684,9 +1682,9 @@ fn allocate_fast<'a>(
                 stats.parallel_copies_lowered = stats.parallel_copies_lowered.saturating_add(1);
 
                 // Forward order: `[body_snip, post_stores, post_evict]` -> push reversed!
-                post_evict.flush_reversed_into(&mut rev_block.0, alloc);
-                post_stores.flush_reversed_into(&mut rev_block.0, alloc);
-                body_snip.flush_reversed_into(&mut rev_block.0, alloc);
+                post_evict.flush_reversed_into(&mut rev_block.0);
+                post_stores.flush_reversed_into(&mut rev_block.0);
+                body_snip.flush_reversed_into(&mut rev_block.0);
                 continue;
             }
 
@@ -1730,7 +1728,7 @@ fn allocate_fast<'a>(
                     op
                 };
 
-                post_evict.flush_reversed_into(&mut rev_block.0, alloc);
+                post_evict.flush_reversed_into(&mut rev_block.0);
                 rev_block.0.push(RevInst { op: rewritten, flags: fl, vdef, vuse, note });
                 continue;
             }
@@ -1741,7 +1739,7 @@ fn allocate_fast<'a>(
             if matches!(op, MOp::Ret) {
                 st.evacuate_mask(ret_impl_phys_uses, ret_impl_phys_uses, false, &mut post_evict)?;
                 st.phys_live |= ret_impl_phys_uses;
-                post_evict.flush_reversed_into(&mut rev_block.0, alloc);
+                post_evict.flush_reversed_into(&mut rev_block.0);
                 rev_block.0.push(RevInst { op, flags: fl, vdef, vuse, note });
                 continue;
             }
@@ -1750,7 +1748,7 @@ fn allocate_fast<'a>(
                 let op_pu = u64::from(uses_gpr) | (u64::from(uses_fp) << 32);
                 st.evacuate_mask(op_pd | op_pu, op_pd | op_pu, false, &mut post_evict)?;
                 st.phys_live = (st.phys_live & !op_pd) | op_pu;
-                post_evict.flush_reversed_into(&mut rev_block.0, alloc);
+                post_evict.flush_reversed_into(&mut rev_block.0);
                 rev_block.0.push(RevInst { op, flags: fl, vdef, vuse, note });
                 continue;
             }
@@ -2022,9 +2020,9 @@ fn allocate_fast<'a>(
             }
 
             // Forward order: `[body_snip, post_stores, post_evict]` -> push reversed!
-            post_evict.flush_reversed_into(&mut rev_block.0, alloc);
-            post_stores.flush_reversed_into(&mut rev_block.0, alloc);
-            body_snip.flush_reversed_into(&mut rev_block.0, alloc);
+            post_evict.flush_reversed_into(&mut rev_block.0);
+            post_stores.flush_reversed_into(&mut rev_block.0);
+            body_snip.flush_reversed_into(&mut rev_block.0);
         }
 
         // Top of block: every `VReg` still live in a register is upward-exposed (global) and
@@ -2043,7 +2041,7 @@ fn allocate_fast<'a>(
                 st.mark_spill_read(v);
                 body_snip.emit_spill_load_safe(preg_from_bit(bit), off, size, st.phys_live)?;
             }
-            body_snip.flush_reversed_into(&mut rev_block.0, alloc);
+            body_snip.flush_reversed_into(&mut rev_block.0);
         }
 
         // Flush `rev_block` in reverse into final forward `out_*` SoA columns and accumulate
@@ -2053,7 +2051,7 @@ fn allocate_fast<'a>(
         for i in 0..len {
             let ri = *rev_block.as_slice().get(if forward.is_some() { i } else { len - i - 1 }).ok_or(MRaError::FunctionTooLarge)?;
             writes.record(&ri.op);
-            { let alloc = output_alloc;
+            { 
                 out_ops.0.push(ri.op);
                 out_flags.0.push(ri.flags);
                 out_vflag_def.0.push(ri.vdef);
@@ -2151,7 +2149,6 @@ impl ForwardBlock<'_, '_, '_> {
         if off != NONE_U32 {
             let bank = usize::from(matches!(self.size(v)?, MemSize::Q128));
             let free = self.free_slots.get_mut(bank).ok_or(MRaError::FunctionTooLarge)?;
-            let alloc = free.allocator();
             free.0.push(off);
             slice_set(self.regs.vreg_spill_off, vi, NONE_U32);
             self.stats.recycled_spill_slots = self.stats.recycled_spill_slots.saturating_add(1);
@@ -2318,7 +2315,6 @@ impl ForwardBlock<'_, '_, '_> {
                     stats.vregs_coalesced = stats.vregs_coalesced.saturating_add(1);
                     continue;
                 }
-                let alloc = pending.allocator();
                 pending.0.push((destination, source));
             }
             let protected = live_before | live_after | out.protected;

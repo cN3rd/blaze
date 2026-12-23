@@ -273,7 +273,7 @@ fn block_csr<'a>(
 ) -> (GuardedVec<'a, u32>, GuardedVec<'a, u32>) {
     let mut offsets = crate::guard_filled(blocks.saturating_add(1), 0u32, grant);
     let mut data = crate::scratch_vec(0, grant);
-    if !build_csr(&mut offsets, &mut *data, |v, n| { let alloc = grant; v.resize(n, NONE) }, visit) {
+    if !build_csr(&mut offsets, &mut *data, |v, n| {  v.resize(n, NONE) }, visit) {
         // Valid CSR offsets always include the initial zero, even for an empty graph.
         offsets.clear();
     }
@@ -557,30 +557,30 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         let (bucket, path) = rest.split_at_mut(blocks);
         let unseen: DomNode = DomNode { semi: NONE, label: NONE, ancestor: NONE };
         let mut nodes = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::from_iter(core::iter::repeat_n(unseen, blocks)) },
+            {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(unseen, blocks)) },
             move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
         );
         let mut rpo: Vec<u32, A> = Vec::with_capacity_in(blocks, alloc);
         let mut stack = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks) },
+            {  blaze_own::cap::Vec::with_capacity(blocks) },
             move |v: blaze_own::cap::Vec<(u32, usize)>| { let alloc = wave_alloc; v.free(alloc) },
         );
         if root_ix < blocks {
             *nodes.get_mut(root_ix)? = DomNode::discovered(root, 0);
             *vertex.get_mut(0)? = root;
             let mut count: usize = 1;
-            { let alloc = wave_alloc; stack.push((root, 0)) };
+            {  stack.push((root, 0)) };
             while let Some((b, next_i)) = stack.pop() {
                 let succs = csr_slice(&succ_off, &succ_data, u32_ix(b));
                 if let Some(&s) = succs.get(next_i) {
-                    { let alloc = wave_alloc; stack.push((b, next_i.saturating_add(1))) };
+                    {  stack.push((b, next_i.saturating_add(1))) };
                     let si = u32_ix(s);
                     if si < blocks && nodes.get(si)?.semi == NONE {
                         *nodes.get_mut(si)? = DomNode::discovered(s, count);
                         *vertex.get_mut(count)? = s;
                         count += 1;
                         *parent.get_mut(si)? = b;
-                        { let alloc = wave_alloc; stack.push((s, 0)) };
+                        {  stack.push((s, 0)) };
                     }
                 } else {
                     rpo.push(b);
@@ -671,18 +671,18 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
             set_at(dom_level, root_ix, 0);
             set_at(dom_tin, root_ix, timer);
             timer = timer.saturating_add(1);
-            { let alloc = wave_alloc; stack.push((root, 0)) };
+            {  stack.push((root, 0)) };
             while let Some((u, next_i)) = stack.pop() {
                 let ui = u32_ix(u);
                 let children = csr_slice(&dom_child_off, &dom_child_data, ui);
                 if let Some(&c) = children.get(next_i) {
-                    { let alloc = wave_alloc; stack.push((u, next_i.saturating_add(1))) };
+                    {  stack.push((u, next_i.saturating_add(1))) };
                     let ci = u32_ix(c);
                     let u_lvl = dom_level.get(ui).copied().unwrap_or(0);
                     set_at(dom_level, ci, u_lvl.saturating_add(1));
                     set_at(dom_tin, ci, timer);
                     timer = timer.saturating_add(1);
-                    { let alloc = wave_alloc; stack.push((c, 0)) };
+                    {  stack.push((c, 0)) };
                 } else {
                     set_at(dom_tout, ui, timer);
                 }
@@ -733,7 +733,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
 
         if self.blocks <= EXACT_LOOP_MAX_BLOCKS {
             let mut stamp = blaze_own::LinearGuard::new(
-                { let alloc = wave_alloc; blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0u32, self.blocks)) },
+                {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0u32, self.blocks)) },
                 move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
             );
             let mut work = blaze_own::LinearGuard::new(
@@ -774,7 +774,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
                             if let Some(d) = depth.get_mut(pi) {
                                 *d = d.saturating_add(1);
                             }
-                            { let alloc = wave_alloc; work.push(p) };
+                            {  work.push(p) };
                         }
                     }
                 }
@@ -795,7 +795,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
                             if let Some(d) = depth.get_mut(pi) {
                                 *d = d.saturating_add(1);
                             }
-                            { let alloc = wave_alloc; work.push(p) };
+                            {  work.push(p) };
                         }
                     }
                 }
@@ -804,7 +804,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
             // O(V + E) RPO-interval prefix-sum fallback for mega-functions (`blocks > 4096`).
             let rpo_len = self.rpo.len();
             let mut max_latch_rank = blaze_own::LinearGuard::new(
-                { let alloc = wave_alloc; blaze_own::cap::Vec::from_iter(core::iter::repeat_n(NONE, rpo_len)) },
+                {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(NONE, rpo_len)) },
                 move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
             );
             for (rank, &b) in self.rpo.iter().enumerate() {
@@ -821,7 +821,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
                 }
             }
             let mut depth_diff = blaze_own::LinearGuard::new(
-                { let alloc = wave_alloc; blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0i32, rpo_len.saturating_add(1))) },
+                {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0i32, rpo_len.saturating_add(1))) },
                 move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
             );
             for (sr, &latch) in max_latch_rank.iter().enumerate() {

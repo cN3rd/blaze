@@ -95,8 +95,7 @@ impl crate::engine_check::EarlyCalls {
     fn append(
         &mut self,
         children: DeclaredCalls,
-        probe: &mut blaze_own::cap::Vec<blaze_typeck::ItemKey>,
-        alloc: Alloc<'_>,
+        probe: &mut blaze_own::cap::Vec<blaze_typeck::ItemKey>
     ) {
         for (item, name) in children {
             if self.orders.len() + 1 >= super::walk::WALK_LOOKAHEAD {
@@ -191,7 +190,7 @@ impl crate::engine_check::EarlyJit {
                 let Some((_, row)) = calls.orders.get_index_mut(next) else { break };
                 let Some(ready) = row.children.take() else { break };
                 calls.next += 1;
-                { let alloc = heap.alloc(); calls.append(ready, &mut pending, alloc); }
+                {  calls.append(ready, &mut pending); }
             }
         }
     }
@@ -236,7 +235,7 @@ impl crate::engine_check::EarlyJit {
             };
             let bytes = code?;
             let children = Self::declarations(item, &bytes, names.frame, heap)?;
-            { let alloc = heap.alloc(); calls.append(children, &mut pending, alloc); }
+            {  calls.append(children, &mut pending); }
             Ok(Some(bytes))
         })();
         let bytes = match result {
@@ -720,7 +719,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         }, heap))?;
     let outcomes = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
     let mut dep_typed_program = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
-    { let alloc = heap.alloc(); dep_typed_program.extend_from_slice(budget.extra_keys.as_slice()); }
+    {  dep_typed_program.extend_from_slice(budget.extra_keys.as_slice()); }
     let dep_typed_toolchain = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
 
     let closed_crates_digest =
@@ -1016,7 +1015,7 @@ fn run_bounded_pgo_prewarm<'f, 'm, 'i>(
             shown: owned_fmt(format_args!("cannot reserve walk scratch frame: {why}"), cx.frame(), heap.alloc()),
         }, heap))?;
     let mut dep_typed_program = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
-    { let alloc = heap.alloc(); dep_typed_program.extend_from_slice(budget.extra_keys.as_slice()); }
+    {  dep_typed_program.extend_from_slice(budget.extra_keys.as_slice()); }
     let mut dep_typed_toolchain = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
 
     let closed_crates_digest =
@@ -1126,7 +1125,7 @@ fn run_bounded_pgo_prewarm<'f, 'm, 'i>(
                             maker.encode_air_in(tabled, heap.shared())
                         }) {
                             Some(DepBodyIrWriteback::Root(key)) => {
-                                { let alloc = heap.alloc(); dep_typed_program.push(key); }
+                                {  dep_typed_program.push(key); }
                             }
                             Some(DepBodyIrWriteback::Put(record)) => pending_body_ir_puts.push(record),
                             None => {}

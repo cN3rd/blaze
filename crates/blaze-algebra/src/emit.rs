@@ -96,14 +96,14 @@ pub fn format_expr<A: Allocator + Copy>(
                             // as the base must keep its parentheses.
                             stack.push(FmtTask::Node(a, 5));
                         }
-                        Op::Sin(a) => push_call(&mut out, &mut stack, "sin", a, alloc),
-                        Op::Cos(a) => push_call(&mut out, &mut stack, "cos", a, alloc),
-                        Op::Tan(a) => push_call(&mut out, &mut stack, "tan", a, alloc),
-                        Op::Exp(a) => push_call(&mut out, &mut stack, "exp", a, alloc),
-                        Op::Ln(a) => push_call(&mut out, &mut stack, "ln", a, alloc),
-                        Op::Sqrt(a) => push_call(&mut out, &mut stack, "sqrt", a, alloc),
-                        Op::Tanh(a) => push_call(&mut out, &mut stack, "tanh", a, alloc),
-                        Op::Abs(a) => push_call(&mut out, &mut stack, "abs", a, alloc),
+                        Op::Sin(a) => push_call(&mut out, &mut stack, "sin", a),
+                        Op::Cos(a) => push_call(&mut out, &mut stack, "cos", a),
+                        Op::Tan(a) => push_call(&mut out, &mut stack, "tan", a),
+                        Op::Exp(a) => push_call(&mut out, &mut stack, "exp", a),
+                        Op::Ln(a) => push_call(&mut out, &mut stack, "ln", a),
+                        Op::Sqrt(a) => push_call(&mut out, &mut stack, "sqrt", a),
+                        Op::Tanh(a) => push_call(&mut out, &mut stack, "tanh", a),
+                        Op::Abs(a) => push_call(&mut out, &mut stack, "abs", a),
                         Op::Select(c, t, e) => {
                             out.push_str("select(");
                             stack.push(FmtTask::Str(")"));
@@ -134,8 +134,7 @@ fn push_call<A: Allocator + Copy>(
     out: &mut OwnString<A>,
     stack: &mut cap::Vec<FmtTask>,
     name: &str,
-    arg: ExprId,
-    alloc: Alloc<'_>,
+    arg: ExprId
 ) {
     out.push_str(name);
     out.push('(');
@@ -204,7 +203,7 @@ fn emit_ssa_body<A: Allocator + Copy>(
     let mut visited = filled_table(n, false, alloc)?;
     let mut order = cap::Vec::<ExprId>::new();
     for &root in roots {
-        collect_reachable_postorder(g, root, visited.as_mut_slice(), &mut order, alloc)?;
+        collect_reachable_postorder(g, root, visited.as_mut_slice(), &mut order)?;
     }
 
     let mut out = OwnString::new_in(g.alloc());

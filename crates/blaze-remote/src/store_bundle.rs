@@ -238,7 +238,7 @@ fn pack_store_bundle_impl<A: Allocator + Copy>(
     let storage = Erased::new(alloc);
     let cx = storage.handle();
     let mut unique = LinearGuard::new(
-        { let alloc = cx; <CapVec::<(Described, usize)> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from)?,
+        {  <CapVec::<(Described, usize)> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
     for (idx, &raw_seg) in segments.iter().enumerate() {
@@ -1386,7 +1386,7 @@ where
     let storage = Erased::new(alloc);
     let cx = storage.handle();
     let mut verified_all = LinearGuard::new(
-        { let alloc = cx; <CapVec::<VerifiedWireSegment<'b, A>> as blaze_own::cap::TryAlloc>::try_reserved(prefix.entries.len()) }.map_err(blaze_own::AllocFailure::from)?,
+        {  <CapVec::<VerifiedWireSegment<'b, A>> as blaze_own::cap::TryAlloc>::try_reserved(prefix.entries.len()) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
     let mut remaining = header.executable_len;

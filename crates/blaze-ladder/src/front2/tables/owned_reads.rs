@@ -197,7 +197,7 @@ impl<'a> OwnedRecorder<'a> {
                 return Err(OwnedError::Reads(ReadsFull { most: MOST_READS }));
             }
             sorted.clear();
-            { let alloc = self.alloc;
+            { 
                 sorted.extend_from_slice(&slot.reads);
             }
         }
@@ -231,7 +231,7 @@ impl<'a> OwnedRecorder<'a> {
                 return Err(OwnedError::Reads(ReadsFull { most: MOST_READS }));
             }
             buf.clear();
-            { let alloc = self.alloc;
+            { 
                 buf.extend_from_slice(&slot.mod_blooms);
             }
         }
@@ -302,7 +302,7 @@ impl ReadOwners for OwnedRecorder<'_> {
         }
         // Past a refusal nothing is answered, so nothing need be entered.
         let Some(at) = self.slot(cell) else { return };
-        { let alloc = self.alloc;
+        { 
             self.stack.borrow_mut().push(at);
         }
         self.last.set(None);

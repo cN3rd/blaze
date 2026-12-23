@@ -210,7 +210,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
         }
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
-        { let alloc = scratch;
+        { 
             let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
             match table.origin() {
                 Origin::Header => {
@@ -294,7 +294,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
         }
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
-        { let alloc = scratch;
+        { 
             let item = LinearGuard::new(self.text_of(value, span.start, scratch)?, |s| s.drop_with(scratch));
             let source = self.doc.text();
             let bytes = source.as_bytes();
@@ -418,7 +418,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
         let invalid = || EditError::<B> { at: start, what: EditWhat::NotEditable { origin: Origin::Inline } };
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
-        { let alloc = scratch;
+        { 
             let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
             if let Some(comma) = comma_after(bytes, end) {
                 // TOML 1.1 also allows comments before the separator.

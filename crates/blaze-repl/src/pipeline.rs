@@ -76,8 +76,7 @@ pub struct ActionExecution {
 impl ActionExecution {
     pub fn ok_in(
         summary: &str,
-        wall_ms: u64,
-        alloc: Alloc<'_>,
+        wall_ms: u64
     ) -> Self {
         Self {
             ok: true,
@@ -90,8 +89,7 @@ impl ActionExecution {
     pub fn err_in(
         exit_code: i32,
         summary: &str,
-        wall_ms: u64,
-        alloc: Alloc<'_>,
+        wall_ms: u64
     ) -> Self {
         Self {
             ok: false,
@@ -320,8 +318,7 @@ impl CompiledClosureRef {
         code_id: [u8; 32],
         env_bytes: &[u8],
         base_offset: u64,
-        using_caps: &[&str],
-        alloc: Alloc<'_>,
+        using_caps: &[&str]
     ) -> Self {
         let bytes = <[_]>::to_vec(env_bytes);
         let mut caps = CompactVec::with_capacity(using_caps.len().min(MAX_PREALLOC));
@@ -831,7 +828,7 @@ pub struct PipelineError {
 }
 
 impl PipelineError {
-    pub fn new_in(msg: &str, alloc: Alloc<'_>) -> Self {
+    pub fn new_in(msg: &str) -> Self {
         Self { message: CompactString::from(msg) }
     }
 
@@ -950,7 +947,7 @@ fn pipeline_tokens<'s>(
         if toks.len() == MAX_TOKENS {
             open.free(alloc);
             toks.free(alloc);
-            return Err(PipelineError::new_in("pipeline token limit exceeded", alloc));
+            return Err(PipelineError::new_in("pipeline token limit exceeded"));
         }
         match tok.kind {
             TokKind::OpenDelim => open.push(tok.text),
@@ -961,7 +958,7 @@ fn pipeline_tokens<'s>(
                 ) {
                     open.free(alloc);
                     toks.free(alloc);
-                    return Err(PipelineError::new_in("mismatched pipeline delimiter", alloc));
+                    return Err(PipelineError::new_in("mismatched pipeline delimiter"));
                 }
             }
             TokKind::Ident | TokKind::Literal | TokKind::Punct => {}
@@ -972,11 +969,11 @@ fn pipeline_tokens<'s>(
     open.free(alloc);
     if tokens.unterminated() {
         toks.free(alloc);
-        return Err(PipelineError::new_in("unterminated pipeline literal or comment", alloc));
+        return Err(PipelineError::new_in("unterminated pipeline literal or comment"));
     }
     if !complete {
         toks.free(alloc);
-        return Err(PipelineError::new_in("unclosed pipeline delimiter", alloc));
+        return Err(PipelineError::new_in("unclosed pipeline delimiter"));
     }
     Ok(toks)
 }
@@ -1018,8 +1015,7 @@ impl<'s, 't> Parser<'s, 't> {
 
     fn expect_delim(
         &mut self,
-        d: &str,
-        alloc: Alloc<'_>,
+        d: &str
     ) -> Result<(), PipelineError> {
         if self.eat_punct(d) {
             Ok(())
@@ -1049,7 +1045,7 @@ pub fn eval_pipeline<H: PipelineHost>(
     alloc: Alloc<'_>,
 ) -> Result<PipelineOutcome, PipelineError> {
     if raw.len() > crate::MAX_SESSION_FRAME_BYTES {
-        return Err(PipelineError::new_in("pipeline source size limit exceeded", alloc));
+        return Err(PipelineError::new_in("pipeline source size limit exceeded"));
     }
     let trimmed = raw.trim().trim_end_matches(';').trim();
     let toks = pipeline_tokens(trimmed, alloc)?;
@@ -1073,11 +1069,11 @@ pub fn eval_pipeline<H: PipelineHost>(
         }
         let Some(id) = parser.bump().filter(|t| t.kind == TokKind::Ident) else {
             toks.free(alloc);
-            return Err(PipelineError::new_in("expected identifier after `let`", alloc));
+            return Err(PipelineError::new_in("expected identifier after `let`"));
         };
         if !parser.eat_punct("=") {
             toks.free(alloc);
-            return Err(PipelineError::new_in("expected `=` in `let` binding", alloc));
+            return Err(PipelineError::new_in("expected `=` in `let` binding"));
         }
         Some(id.text)
     } else {
@@ -1087,7 +1083,7 @@ pub fn eval_pipeline<H: PipelineHost>(
     if let Some(name) = bind_name {
         if env.len() >= MAX_PIPELINE_BINDINGS && env.get(name).is_none() {
             toks.free(alloc);
-            return Err(PipelineError::new_in("pipeline binding count limit exceeded", alloc));
+            return Err(PipelineError::new_in("pipeline binding count limit exceeded"));
         }
     }
     let mut action_log: CompactVec<ActionLogRow> = CompactVec::new();
@@ -1137,12 +1133,12 @@ pub fn eval_pipeline<H: PipelineHost>(
             val.free(alloc);
             bind_owned.drop_with(alloc);
             action_log.drop_with_alloc_elems(alloc);
-            return Err(PipelineError::new_in("pipeline binding size or depth limit exceeded", alloc));
+            return Err(PipelineError::new_in("pipeline binding size or depth limit exceeded"));
         }
     }
 
     let (rendered, actions_dispatched) = if !action_log.is_empty() {
-        let (tbl, dispatched) = build_action_report_table(action_log.as_slice(), alloc);
+        let (tbl, dispatched) = build_action_report_table(action_log.as_slice());
         let out = tbl.render_in(format, alloc);
         tbl.free(alloc);
         (out, dispatched)
@@ -1203,8 +1199,7 @@ impl<'a> DropWith<Alloc<'a>> for ActionLogRow {
 }
 
 fn build_action_report_table(
-    log: &[ActionLogRow],
-    alloc: Alloc<'_>,
+    log: &[ActionLogRow]
 ) -> (TableValue, u32) {
     let cols = ["action", "status", "crates", "mode", "wall_ms", "summary", "exit_code"];
     let mut columns = CompactVec::with_capacity(cols.len().min(MAX_PREALLOC));
@@ -1312,7 +1307,7 @@ fn render_at(
         PipelineValue::Bool(false) => CompactString::from("false"),
         PipelineValue::Int(n) => {
             let mut s = CompactString::new();
-            push_i64(&mut s, *n, alloc);
+            push_i64(&mut s, *n);
             s
         }
         PipelineValue::Float(n) if format == OutputFormat::Tab => {
@@ -1329,7 +1324,7 @@ fn render_at(
         }
         PipelineValue::Text(s) => CompactString::from(s.as_str()),
         PipelineValue::CrateSet(cs) => {
-            let tbl = cs.to_table(catalog, alloc);
+            let tbl = cs.to_table(catalog);
             let out = tbl.render_in(format, alloc);
             tbl.free(alloc);
             out
@@ -1515,8 +1510,7 @@ impl<H: PipelineHost> EvalCtx<'_, H> {
     fn push_local(
         &mut self,
         name: &str,
-        value: LocalValue,
-        alloc: Alloc<'_>,
+        value: LocalValue
     ) {
         self.locals.push(
             LocalBinding { name: CompactString::from(name), value },
@@ -1527,7 +1521,7 @@ impl<H: PipelineHost> EvalCtx<'_, H> {
     fn push_captures(&mut self, cl: &PersistedClosure, alloc: Alloc<'_>) -> usize {
         let base = self.locals.len();
         for cap in cl.captures.iter() {
-            self.push_local(cap.name.as_str(), LocalValue::Pipeline(cap.value.clone_in(alloc)), alloc);
+            self.push_local(cap.name.as_str(), LocalValue::Pipeline(cap.value.clone_in(alloc)));
         }
         base
     }
@@ -1549,7 +1543,7 @@ fn eval_expr<H: PipelineHost>(
 ) -> Result<PipelineValue, PipelineError> {
     // Callbacks re-enter through this same context, even for a fresh parser.
     if usize::from(ctx.depth) >= MAX_PIPELINE_DEPTH {
-        return Err(PipelineError::new_in("pipeline expression depth limit exceeded", alloc));
+        return Err(PipelineError::new_in("pipeline expression depth limit exceeded"));
     }
     ctx.depth += 1;
     let result = eval_or(p, ctx, alloc);
@@ -1558,7 +1552,7 @@ fn eval_expr<H: PipelineHost>(
     // Charge each child before its parent can retain it in a list, record or argument list.
     if !charge_value(&value, 0, &mut ctx.remaining, ctx.catalog, alloc) {
         value.free(alloc);
-        return Err(PipelineError::new_in("invalid pipeline value or evaluation size or depth limit exceeded", alloc));
+        return Err(PipelineError::new_in("invalid pipeline value or evaluation size or depth limit exceeded"));
     }
     Ok(value)
 }
@@ -1570,7 +1564,7 @@ fn eval_or<H: PipelineHost>(
 ) -> Result<PipelineValue, PipelineError> {
     let mut lhs = eval_and(p, ctx, alloc)?;
     while p.eat_punct("||") {
-        let lb = match as_bool(&lhs, alloc) {
+        let lb = match as_bool(&lhs) {
             Ok(b) => b,
             Err(e) => {
                 lhs.free(alloc);
@@ -1596,7 +1590,7 @@ fn eval_or<H: PipelineHost>(
             lhs = PipelineValue::Bool(true);
             continue;
         }
-        let rb = match as_bool(&rhs, alloc) {
+        let rb = match as_bool(&rhs) {
             Ok(b) => b,
             Err(e) => {
                 lhs.free(alloc);
@@ -1618,7 +1612,7 @@ fn eval_and<H: PipelineHost>(
 ) -> Result<PipelineValue, PipelineError> {
     let mut lhs = eval_cmp(p, ctx, alloc)?;
     while p.eat_punct("&&") {
-        let lb = match as_bool(&lhs, alloc) {
+        let lb = match as_bool(&lhs) {
             Ok(b) => b,
             Err(e) => {
                 lhs.free(alloc);
@@ -1644,7 +1638,7 @@ fn eval_and<H: PipelineHost>(
             lhs = PipelineValue::Bool(false);
             continue;
         }
-        let rb = match as_bool(&rhs, alloc) {
+        let rb = match as_bool(&rhs) {
             Ok(b) => b,
             Err(e) => {
                 lhs.free(alloc);
@@ -1679,7 +1673,7 @@ fn eval_cmp<H: PipelineHost>(
             return Err(e);
         }
     };
-    let res = compare_pipeline_values(&lhs, &rhs, op, alloc);
+    let res = compare_pipeline_values(&lhs, &rhs, op);
     lhs.free(alloc);
     rhs.free(alloc);
     res.map(PipelineValue::Bool)
@@ -1693,7 +1687,7 @@ fn eval_unary<H: PipelineHost>(
     let start = p.toks;
     while p.eat_punct("!") || p.eat_punct("-") {}
     let ops = start.get(..start.len() - p.toks.len())
-        .ok_or_else(|| PipelineError::new_in("invalid unary operator range", alloc))?;
+        .ok_or_else(|| PipelineError::new_in("invalid unary operator range"))?;
     // The magnitude of i64::MIN is the one decimal integer that only fits
     // when paired with its innermost minus. Outer negations remain checked.
     let min_literal = ops.last().is_some_and(|op| op.text == "-")
@@ -1710,16 +1704,16 @@ fn eval_unary<H: PipelineHost>(
     };
     for op in ops.iter().rev().skip(usize::from(min_literal)) {
         let result = if op.text == "!" {
-            as_bool(&value, alloc).map(|b| PipelineValue::Bool(!b))
+            as_bool(&value).map(|b| PipelineValue::Bool(!b))
         } else {
             match &value {
                 PipelineValue::Int(n) => n.checked_neg().map(PipelineValue::Int)
-                    .ok_or_else(|| PipelineError::new_in("integer negation overflows i64", alloc)),
+                    .ok_or_else(|| PipelineError::new_in("integer negation overflows i64")),
                 PipelineValue::Float(f) => Ok(PipelineValue::Float(-*f)),
                 PipelineValue::Null | PipelineValue::Bool(_) | PipelineValue::Text(_)
                 | PipelineValue::List(_) | PipelineValue::Record { .. } | PipelineValue::CrateSet(_)
                 | PipelineValue::Table(_) | PipelineValue::Closure(_) | PipelineValue::EphemeralHandle { .. }
-                    => Err(PipelineError::new_in("unary `-` requires Int or Float", alloc)),
+                    => Err(PipelineError::new_in("unary `-` requires Int or Float")),
             }
         };
         value.free(alloc);
@@ -1746,13 +1740,13 @@ fn eval_primary<H: PipelineHost>(
     alloc: Alloc<'_>,
 ) -> Result<PipelineValue, PipelineError> {
     let Some(tok) = p.bump() else {
-        return Err(PipelineError::new_in("unexpected end of pipeline expression", alloc));
+        return Err(PipelineError::new_in("unexpected end of pipeline expression"));
     };
 
     // Parenthesized expression.
     if tok.kind == TokKind::OpenDelim && tok.text == "(" {
         let inner = eval_expr(p, ctx, alloc)?;
-        if let Err(e) = p.expect_delim(")", alloc) {
+        if let Err(e) = p.expect_delim(")") {
             inner.free(alloc);
             return Err(e);
         }
@@ -1770,7 +1764,7 @@ fn eval_primary<H: PipelineHost>(
         && tok.text == "."
         && p.peek().is_some_and(|t| t.kind == TokKind::Ident)
     {
-        let variant = p.bump().ok_or_else(|| PipelineError::new_in("expected enum variant", alloc))?;
+        let variant = p.bump().ok_or_else(|| PipelineError::new_in("expected enum variant"))?;
         if matches!(
             variant.text,
             "Jit"
@@ -1806,7 +1800,7 @@ fn eval_primary<H: PipelineHost>(
                 break;
             }
         }
-        if let Err(e) = p.expect_delim("]", alloc) {
+        if let Err(e) = p.expect_delim("]") {
             items.drop_with_alloc_elems(alloc);
             return Err(e);
         }
@@ -1872,22 +1866,22 @@ fn eval_primary<H: PipelineHost>(
             match ctx.lookup_local(tok.text) {
                 Some(LocalValue::CrateIdx(idx)) => {
                     let crate_idx = *idx;
-                    p.expect_delim(".", alloc)?;
+                    p.expect_delim(".")?;
                     let Some(member) = p.bump().filter(|t| t.kind == TokKind::Ident) else {
-                        return Err(PipelineError::new_in("expected field or method name after `.`", alloc));
+                        return Err(PipelineError::new_in("expected field or method name after `.`"));
                     };
                     return if p.peek().is_some_and(|t| t.text == "(") {
                         eval_crate_method(crate_idx, member.text, p, ctx, alloc)
                     } else {
-                        eval_crate_field(crate_idx, member.text, ctx.catalog, alloc)
+                        eval_crate_field(crate_idx, member.text, ctx.catalog)
                     };
                 }
                 Some(LocalValue::TableRow { columns, cells }) => {
-                    p.expect_delim(".", alloc)?;
+                    p.expect_delim(".")?;
                     let Some(member) = p.bump().filter(|t| t.kind == TokKind::Ident) else {
-                        return Err(PipelineError::new_in("expected column name after `.`", alloc));
+                        return Err(PipelineError::new_in("expected column name after `.`"));
                     };
-                    return eval_row_field(columns.as_slice(), cells.as_slice(), member.text, alloc);
+                    return eval_row_field(columns.as_slice(), cells.as_slice(), member.text);
                 }
                 Some(LocalValue::Pipeline(_)) | None => {}
             }
@@ -1901,7 +1895,6 @@ fn eval_primary<H: PipelineHost>(
                 let Some(method) = p.bump().filter(|t| t.kind == TokKind::Ident) else {
                     return Err(PipelineError::new_in(
                         "expected method name after `store.` (known: `store.usage(...)`)",
-                        alloc,
                     ));
                 };
                 if method.text == "usage" {
@@ -1918,7 +1911,6 @@ fn eval_primary<H: PipelineHost>(
                 let Some(method) = p.bump().filter(|t| t.kind == TokKind::Ident) else {
                     return Err(PipelineError::new_in(
                         "expected method name after `runs.` (known: `runs.last()`, `runs.spans()`, `runs.kpis(...)`, `runs.ab(...)`)",
-                        alloc,
                     ));
                 };
                 return eval_runs_method_call(method.text, p, ctx, alloc);
@@ -1944,7 +1936,7 @@ fn eval_primary<H: PipelineHost>(
                 if p.eat_punct("::") =>
             {
                 let Some(variant) = p.bump().filter(|t| t.kind == TokKind::Ident) else {
-                    return Err(PipelineError::new_in("expected enum variant after `::`", alloc));
+                    return Err(PipelineError::new_in("expected enum variant after `::`"));
                 };
                 if tok.text == "StoreUsageBy" {
                     if let Some(by) = StoreUsageBy::parse(variant.text) {
@@ -1952,7 +1944,6 @@ fn eval_primary<H: PipelineHost>(
                     }
                     return Err(PipelineError::new_in(
                         "unknown `StoreUsageBy` variant (valid: `Hybrid`, `Kind`, `Path`, `Crate`)",
-                        alloc,
                     ));
                 }
                 return eval_enum_variant(Some(tok.text), variant.text, p, ctx, alloc);
@@ -1971,7 +1962,7 @@ fn eval_primary<H: PipelineHost>(
                     match local {
                         LocalValue::Pipeline(v) => {
                             if !charge_value(v, 0, &mut remaining, ctx.catalog, alloc) {
-                                return Err(PipelineError::new_in("pipeline local copy limit exceeded", alloc));
+                                return Err(PipelineError::new_in("pipeline local copy limit exceeded"));
                             }
                             let copy = v.clone_in(alloc);
                             ctx.remaining = remaining;
@@ -1987,14 +1978,13 @@ fn eval_primary<H: PipelineHost>(
                         LocalValue::TableRow { .. } => {
                             return Err(PipelineError::new_in(
                                 "table row variable must be accessed via `.column`",
-                                alloc,
                             ));
                         }
                     }
                 }
                 if let Some(v) = ctx.env.get(other) {
                     if !charge_value(v, 0, &mut ctx.remaining, ctx.catalog, alloc) {
-                        return Err(PipelineError::new_in("pipeline binding copy limit exceeded", alloc));
+                        return Err(PipelineError::new_in("pipeline binding copy limit exceeded"));
                     }
                     return Ok(v.clone_in(alloc));
                 }
@@ -2056,7 +2046,7 @@ fn eval_enum_variant<H: PipelineHost>(
                 Ok(rec)
             } else if p.eat_punct("(") {
                 let arg_val = eval_expr(p, ctx, alloc)?;
-                if let Err(e) = p.expect_delim(")", alloc) {
+                if let Err(e) = p.expect_delim(")") {
                     arg_val.free(alloc);
                     return Err(e);
                 }
@@ -2104,19 +2094,19 @@ fn parse_record_body<H: PipelineHost>(
     ctx: &mut EvalCtx<'_, H>,
     alloc: Alloc<'_>,
 ) -> Result<PipelineValue, PipelineError> {
-    p.expect_delim("{", alloc)?;
+    p.expect_delim("{")?;
     let mut fields: CompactVec<RecordField> = CompactVec::new();
     let mut keys = BTreeSet::new();
     while !p.peek().is_some_and(|t| t.text == "}") {
         let Some(key_tok) = p.bump().filter(|t| t.kind == TokKind::Ident) else {
             keys.free(alloc);
             fields.drop_with_alloc_elems(alloc);
-            return Err(PipelineError::new_in("expected field name in record literal", alloc));
+            return Err(PipelineError::new_in("expected field name in record literal"));
         };
         if !p.eat_punct(":") {
             keys.free(alloc);
             fields.drop_with_alloc_elems(alloc);
-            return Err(PipelineError::new_in("expected `:` after record field name", alloc));
+            return Err(PipelineError::new_in("expected `:` after record field name"));
         }
         if !keys.insert(key_tok.text, alloc) {
             let mut msg = CompactString::from("duplicate record field `");
@@ -2145,7 +2135,7 @@ fn parse_record_body<H: PipelineHost>(
         }
     }
     keys.free(alloc);
-    if let Err(e) = p.expect_delim("}", alloc) {
+    if let Err(e) = p.expect_delim("}") {
         fields.drop_with_alloc_elems(alloc);
         return Err(e);
     }
@@ -2164,21 +2154,21 @@ fn parse_closure_literal<H: PipelineHost>(
     while !p.peek().is_some_and(|t| t.kind == TokKind::Punct && t.text == "|") {
         let Some(id) = p.bump().filter(|t| t.kind == TokKind::Ident) else {
             params.drop_with_alloc_elems(alloc);
-            return Err(PipelineError::new_in("expected parameter name in closure", alloc));
+            return Err(PipelineError::new_in("expected parameter name in closure"));
         };
         params.push(CompactString::from(id.text));
         if !p.eat_punct(",") {
             break;
         }
     }
-    if let Err(e) = p.expect_delim("|", alloc) {
+    if let Err(e) = p.expect_delim("|") {
         params.drop_with_alloc_elems(alloc);
         return Err(e);
     }
     // Capture the raw slice of the closure body up to the matching `,` or closing delimiter at depth 0.
     let Some(first_tok) = p.peek() else {
         params.drop_with_alloc_elems(alloc);
-        return Err(PipelineError::new_in("expected closure body after `|...|`", alloc));
+        return Err(PipelineError::new_in("expected closure body after `|...|`"));
     };
     let start_tok = p.toks;
     let start_byte = first_tok.start_in(p.src);
@@ -2198,7 +2188,7 @@ fn parse_closure_literal<H: PipelineHost>(
     let body_slice = p.src.get(start_byte..end_byte).unwrap_or("").trim();
     if body_slice.is_empty() {
         params.drop_with_alloc_elems(alloc);
-        return Err(PipelineError::new_in("expected closure body after `|...|`", alloc));
+        return Err(PipelineError::new_in("expected closure body after `|...|`"));
     }
     // Capture by value even for non-persistent bindings. Otherwise rebinding a
     // non-finite value changes the closure and makes it appear serializable.
@@ -2206,14 +2196,14 @@ fn parse_closure_literal<H: PipelineHost>(
     let Some(body_toks) = start_tok.get(..start_tok.len() - p.toks.len()) else {
         params.drop_with_alloc_elems(alloc);
         captures.drop_with_alloc_elems(alloc);
-        return Err(PipelineError::new_in("invalid closure body range", alloc));
+        return Err(PipelineError::new_in("invalid closure body range"));
     };
     let mut referenced = BTreeSet::new();
     if params.iter().any(|p| !referenced.insert(p.as_str(), alloc) && p.as_str() != "_") {
         referenced.free(alloc);
         params.drop_with_alloc_elems(alloc);
         captures.drop_with_alloc_elems(alloc);
-        return Err(PipelineError::new_in("duplicate closure parameter", alloc));
+        return Err(PipelineError::new_in("duplicate closure parameter"));
     }
     let mut bindings = BTreeMap::new();
     for binding in ctx.env.bindings() {
@@ -2230,7 +2220,7 @@ fn parse_closure_literal<H: PipelineHost>(
                     referenced.free(alloc);
                     params.drop_with_alloc_elems(alloc);
                     captures.drop_with_alloc_elems(alloc);
-                    return Err(PipelineError::new_in("invalid capture or pipeline capture limit exceeded", alloc));
+                    return Err(PipelineError::new_in("invalid capture or pipeline capture limit exceeded"));
                 }
                 captures.push(CapturedBinding {
                     name: CompactString::from(bt.text),
@@ -2261,11 +2251,11 @@ fn eval_dot_step<H: PipelineHost>(
     // tables before another transform can copy their rows and plan history.
     if !charge_value(&recv, 0, &mut ctx.remaining, ctx.catalog, alloc) {
         recv.free(alloc);
-        return Err(PipelineError::new_in("pipeline intermediate value limit exceeded", alloc));
+        return Err(PipelineError::new_in("pipeline intermediate value limit exceeded"));
     }
     let Some(name_tok) = p.bump().filter(|t| t.kind == TokKind::Ident) else {
         recv.free(alloc);
-        return Err(PipelineError::new_in("expected method or field name after `.`", alloc));
+        return Err(PipelineError::new_in("expected method or field name after `.`"));
     };
     let name = name_tok.text;
 
@@ -2309,7 +2299,7 @@ fn parse_call_args<H: PipelineHost>(
     ctx: &mut EvalCtx<'_, H>,
     alloc: Alloc<'_>,
 ) -> Result<CompactVec<PipelineValue>, PipelineError> {
-    p.expect_delim("(", alloc)?;
+    p.expect_delim("(")?;
     let mut args = CompactVec::new();
     while !p.peek().is_some_and(|t| t.text == ")") {
         let arg = match eval_expr(p, ctx, alloc) {
@@ -2324,7 +2314,7 @@ fn parse_call_args<H: PipelineHost>(
             break;
         }
     }
-    if let Err(e) = p.expect_delim(")", alloc) {
+    if let Err(e) = p.expect_delim(")") {
         args.drop_with_alloc_elems(alloc);
         return Err(e);
     }
@@ -2334,11 +2324,10 @@ fn parse_call_args<H: PipelineHost>(
 fn eval_crate_field(
     idx: usize,
     field: &str,
-    catalog: &WorkspaceCatalog,
-    alloc: Alloc<'_>,
+    catalog: &WorkspaceCatalog
 ) -> Result<PipelineValue, PipelineError> {
     let Some(krate) = catalog.get(idx) else {
-        return Err(PipelineError::new_in("crate index out of bounds", alloc));
+        return Err(PipelineError::new_in("crate index out of bounds"));
     };
     match field {
         "name" => Ok(PipelineValue::Text(CompactString::from(krate.name.as_str()))),
@@ -2371,7 +2360,7 @@ fn eval_crate_method<H: PipelineHost>(
     let res = match method {
         "depends_on" => {
             if args.len() != 1 {
-                Err(PipelineError::new_in("`depends_on` expects 1 argument (crate or name)", alloc))
+                Err(PipelineError::new_in("`depends_on` expects 1 argument (crate or name)"))
             } else if let Some(PipelineValue::Text(dep_name)) = args.as_slice().first() {
                 let hit = ctx
                     .catalog
@@ -2379,7 +2368,7 @@ fn eval_crate_method<H: PipelineHost>(
                     .is_some_and(|k| k.depends_on(dep_name.as_str()));
                 Ok(PipelineValue::Bool(hit))
             } else {
-                Err(PipelineError::new_in("`depends_on` expects a crate or crate name string", alloc))
+                Err(PipelineError::new_in("`depends_on` expects a crate or crate name string"))
             }
         }
         other => {
@@ -2396,8 +2385,7 @@ fn eval_crate_method<H: PipelineHost>(
 fn eval_row_field(
     columns: &[CompactString],
     cells: &[CellValue],
-    col_name: &str,
-    alloc: Alloc<'_>,
+    col_name: &str
 ) -> Result<PipelineValue, PipelineError> {
     let Some(pos) = columns.iter().position(|c| c.as_str() == col_name) else {
         let mut msg = CompactString::from("unknown table column `");
@@ -2439,7 +2427,7 @@ fn eval_text_method<H: PipelineHost>(
     let res = match method {
         "starts_with" | "ends_with" | "contains" | "matches" => {
             if args.len() != 1 {
-                Err(PipelineError::new_in("string predicate expects 1 string argument", alloc))
+                Err(PipelineError::new_in("string predicate expects 1 string argument"))
             } else if let Some(PipelineValue::Text(pat)) = args.as_slice().first() {
                 let b = match method {
                     "starts_with" => text.as_str().starts_with(pat.as_str()),
@@ -2449,12 +2437,12 @@ fn eval_text_method<H: PipelineHost>(
                 };
                 Ok(PipelineValue::Bool(b))
             } else {
-                Err(PipelineError::new_in("string predicate expects a string literal argument", alloc))
+                Err(PipelineError::new_in("string predicate expects a string literal argument"))
             }
         }
         "len" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`len()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`len()` takes 0 arguments"))
             } else {
                 Ok(PipelineValue::Int(i64::try_from(text.len()).unwrap_or(i64::MAX)))
             }
@@ -2496,20 +2484,20 @@ fn eval_crate_set_method<H: PipelineHost>(
     let res: Result<PipelineValue, PipelineError> = match method {
         "named" => {
             if args.len() != 1 {
-                Err(PipelineError::new_in("`.named(pattern)` expects 1 string glob argument", alloc))
+                Err(PipelineError::new_in("`.named(pattern)` expects 1 string glob argument"))
             } else if let Some(PipelineValue::Text(pat)) = args.as_slice().first() {
-                Ok(PipelineValue::CrateSet(cs.named(ctx.catalog, pat.as_str(), alloc)))
+                Ok(PipelineValue::CrateSet(cs.named(ctx.catalog, pat.as_str())))
             } else {
-                Err(PipelineError::new_in("`.named(pattern)` expects a string argument", alloc))
+                Err(PipelineError::new_in("`.named(pattern)` expects a string argument"))
             }
         }
         "package" => {
             if args.len() != 1 {
-                Err(PipelineError::new_in("`.package(name)` expects 1 string argument", alloc))
+                Err(PipelineError::new_in("`.package(name)` expects 1 string argument"))
             } else if let Some(PipelineValue::Text(name)) = args.as_slice().first() {
-                Ok(PipelineValue::CrateSet(cs.package(ctx.catalog, name.as_str(), alloc)))
+                Ok(PipelineValue::CrateSet(cs.package(ctx.catalog, name.as_str())))
             } else {
-                Err(PipelineError::new_in("`.package(name)` expects a string argument", alloc))
+                Err(PipelineError::new_in("`.package(name)` expects a string argument"))
             }
         }
         "deps" => match args.len() {
@@ -2517,29 +2505,29 @@ fn eval_crate_set_method<H: PipelineHost>(
             1 => if let Some(PipelineValue::Text(name)) = args.as_slice().first() {
                 Ok(PipelineValue::CrateSet(cs.deps(ctx.catalog, Some(name.as_str()), alloc)))
             } else {
-                Err(PipelineError::new_in("`.deps(name)` expects a string argument", alloc))
+                Err(PipelineError::new_in("`.deps(name)` expects a string argument"))
             },
-            _ => Err(PipelineError::new_in("`.deps([name])` takes 0 or 1 arguments", alloc)),
+            _ => Err(PipelineError::new_in("`.deps([name])` takes 0 or 1 arguments")),
         },
         "rdeps" => match args.len() {
             0 => Ok(PipelineValue::CrateSet(cs.rdeps(ctx.catalog, None, alloc))),
             1 => if let Some(PipelineValue::Text(name)) = args.as_slice().first() {
                 Ok(PipelineValue::CrateSet(cs.rdeps(ctx.catalog, Some(name.as_str()), alloc)))
             } else {
-                Err(PipelineError::new_in("`.rdeps(name)` expects a string argument", alloc))
+                Err(PipelineError::new_in("`.rdeps(name)` expects a string argument"))
             },
-            _ => Err(PipelineError::new_in("`.rdeps([name])` takes 0 or 1 arguments", alloc)),
+            _ => Err(PipelineError::new_in("`.rdeps([name])` takes 0 or 1 arguments")),
         },
         "direct_deps" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`.direct_deps()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`.direct_deps()` takes 0 arguments"))
             } else {
                 Ok(PipelineValue::CrateSet(cs.direct_deps(ctx.catalog, alloc)))
             }
         }
         "direct_rdeps" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`.direct_rdeps()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`.direct_rdeps()` takes 0 arguments"))
             } else {
                 Ok(PipelineValue::CrateSet(cs.direct_rdeps(ctx.catalog, alloc)))
             }
@@ -2550,15 +2538,14 @@ fn eval_crate_set_method<H: PipelineHost>(
                 1 => if let Some(PipelineValue::Text(r)) = args.as_slice().first() {
                     Ok(Some(r.as_str()))
                 } else {
-                    Err(PipelineError::new_in("`.changed([git_ref])` expects a string ref", alloc))
+                    Err(PipelineError::new_in("`.changed([git_ref])` expects a string ref"))
                 },
-                _ => Err(PipelineError::new_in("`.changed([git_ref])` takes 0 or 1 arguments", alloc)),
+                _ => Err(PipelineError::new_in("`.changed([git_ref])` takes 0 or 1 arguments")),
             };
             match git_ref {
                 Err(e) => Err(e),
                 Ok(_) if ctx.in_pure_callback => Err(PipelineError::new_in(
                     "`.changed(...)` cannot read workspace changes inside a pure callback",
-                    alloc,
                 )),
                 Ok(_) if ctx.short_circuit_skip || !ctx.all_actions_ok() => {
                     Ok(PipelineValue::CrateSet(cs.clone_in(alloc)))
@@ -2582,16 +2569,16 @@ fn eval_crate_set_method<H: PipelineHost>(
         }
         "where" => {
             if args.len() != 1 {
-                Err(PipelineError::new_in("`.where(|c| ...)` expects 1 closure argument", alloc))
+                Err(PipelineError::new_in("`.where(|c| ...)` expects 1 closure argument"))
             } else if let Some(PipelineValue::Closure(cl)) = args.as_slice().first() {
                 eval_crate_where(&cs, cl, ctx, alloc).map(PipelineValue::CrateSet)
             } else {
-                Err(PipelineError::new_in("`.where(...)` expects a closure `|c| ...`", alloc))
+                Err(PipelineError::new_in("`.where(...)` expects a closure `|c| ...`"))
             }
         }
         "union" | "intersect" | "minus" | "diff" => {
             if args.len() != 1 {
-                Err(PipelineError::new_in("set combinator expects 1 CrateSet argument", alloc))
+                Err(PipelineError::new_in("set combinator expects 1 CrateSet argument"))
             } else if let Some(PipelineValue::CrateSet(other)) = args.as_slice().first() {
                 let out = match method {
                     "union" => cs.union(ctx.catalog, other, alloc),
@@ -2600,19 +2587,19 @@ fn eval_crate_set_method<H: PipelineHost>(
                 };
                 Ok(PipelineValue::CrateSet(out))
             } else {
-                Err(PipelineError::new_in("set combinator expects a CrateSet argument", alloc))
+                Err(PipelineError::new_in("set combinator expects a CrateSet argument"))
             }
         }
         "sccs" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`.sccs()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`.sccs()` takes 0 arguments"))
             } else {
                 Ok(PipelineValue::Table(tarjan_sccs_table(ctx.catalog, &cs, alloc)))
             }
         }
         "cycles" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`.cycles()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`.cycles()` takes 0 arguments"))
             } else {
                 let all_sccs = tarjan_sccs_table(ctx.catalog, &cs, alloc);
                 let filtered = filter_cycle_rows(all_sccs, alloc);
@@ -2621,30 +2608,30 @@ fn eval_crate_set_method<H: PipelineHost>(
         }
         "edges" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`.edges()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`.edges()` takes 0 arguments"))
             } else {
                 Ok(PipelineValue::Table(edges_table(ctx.catalog, &cs, alloc)))
             }
         }
         "inspect" | "table" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`.inspect()` / `.table()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`.inspect()` / `.table()` takes 0 arguments"))
             } else {
-                Ok(PipelineValue::Table(cs.to_table(ctx.catalog, alloc)))
+                Ok(PipelineValue::Table(cs.to_table(ctx.catalog)))
             }
         }
         "count" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`.count()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`.count()` takes 0 arguments"))
             } else {
                 Ok(PipelineValue::Int(i64::try_from(cs.len()).unwrap_or(i64::MAX)))
             }
         }
         "names" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`.names()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`.names()` takes 0 arguments"))
             } else {
-                let names = cs.names_in(ctx.catalog, alloc);
+                let names = cs.names_in(ctx.catalog);
                 let mut list = CompactVec::with_capacity(names.len().min(MAX_PREALLOC));
                 for n in names.iter() {
                     list.push(PipelineValue::Text(CompactString::from(n.as_str())));
@@ -2656,7 +2643,7 @@ fn eval_crate_set_method<H: PipelineHost>(
         "check" => {
             let opt_rec = match args.len() {
                 0 | 1 => Ok(args.as_slice().first()),
-                _ => Err(PipelineError::new_in("`.check([.{ ... }])` takes 0 or 1 arguments", alloc)),
+                _ => Err(PipelineError::new_in("`.check([.{ ... }])` takes 0 or 1 arguments")),
             };
             match opt_rec {
                 Err(e) => Err(e),
@@ -2667,7 +2654,7 @@ fn eval_crate_set_method<H: PipelineHost>(
         "build" => {
             let opt_rec = match args.len() {
                 0 | 1 => Ok(args.as_slice().first()),
-                _ => Err(PipelineError::new_in("`.build([.{ ... }])` takes 0 or 1 arguments", alloc)),
+                _ => Err(PipelineError::new_in("`.build([.{ ... }])` takes 0 or 1 arguments")),
             };
             match opt_rec {
                 Err(e) => Err(e),
@@ -2678,7 +2665,7 @@ fn eval_crate_set_method<H: PipelineHost>(
         "test" => {
             let opt_rec = match args.len() {
                 0 | 1 => Ok(args.as_slice().first()),
-                _ => Err(PipelineError::new_in("`.test([.{ ... }])` takes 0 or 1 arguments", alloc)),
+                _ => Err(PipelineError::new_in("`.test([.{ ... }])` takes 0 or 1 arguments")),
             };
             match opt_rec {
                 Err(e) => Err(e),
@@ -2718,7 +2705,7 @@ fn filter_cycle_rows(
         if keep {
             let mut row = CompactVec::with_capacity(r.len().min(MAX_PREALLOC));
             for cell in r.iter() {
-                row.push(cell.clone_in(alloc));
+                row.push(cell.clone_in());
             }
             rows.push(row);
         }
@@ -2735,7 +2722,6 @@ fn eval_store_usage_call<H: PipelineHost>(
     if ctx.in_pure_callback {
         return Err(PipelineError::new_in(
             "`store.usage(...)` cannot be called inside a pure `.where(...)` / `.fixpoint(...)` callback",
-            alloc,
         ));
     }
     let args = parse_call_args(p, ctx, alloc)?;
@@ -2746,7 +2732,6 @@ fn eval_store_usage_call<H: PipelineHost>(
     } else {
         Err(PipelineError::new_in(
             "`store.usage(...)` expects 0 or 1 options record (e.g. `store.usage(.{ depth: 2, by: .Kind })`)",
-            alloc,
         ))
     };
     args.drop_with_alloc_elems(alloc);
@@ -2767,7 +2752,7 @@ fn integer_option<T: Copy + TryFrom<i64, Error = core::num::TryFromIntError>>(
     alloc: Alloc<'_>,
 ) -> Result<T, PipelineError> {
     let PipelineValue::Int(n) = value else {
-        return Err(PipelineError::new_in(requirement, alloc));
+        return Err(PipelineError::new_in(requirement));
     };
     match T::try_from(*n) {
         Ok(number) => {
@@ -2776,12 +2761,12 @@ fn integer_option<T: Copy + TryFrom<i64, Error = core::num::TryFromIntError>>(
             }
             let mut message = CompactString::from(requirement);
             message.push_str(", got ");
-            push_i64(&mut message, *n, alloc);
+            push_i64(&mut message, *n);
             Err(PipelineError { message })
         }
         Err(err) => {
             let message = blaze_own::text::format(alloc, core::format_args!("{requirement}, got {n}: {err}"));
-            Err(PipelineError::new_in(message.as_str(), alloc))
+            Err(PipelineError::new_in(message.as_str()))
         }
     }
 }
@@ -2793,13 +2778,11 @@ fn decode_store_usage_query(
     let PipelineValue::Record { type_tag, fields } = val else {
         return Err(PipelineError::new_in(
             "`store.usage(...)` expects an options record `.{ depth: 2, by: .Kind, top: 24 }`",
-            alloc,
         ));
     };
     if type_tag.as_ref().is_some_and(|tag| tag.as_str() != "StoreUsageQuery") {
         return Err(PipelineError::new_in(
             "`store.usage(...)` expects an untagged record `.{ ... }` or `StoreUsageQuery { ... }`",
-            alloc,
         ));
     }
     let mut query = StoreUsageQuery::default();
@@ -2825,13 +2808,11 @@ fn decode_store_usage_query(
                 let PipelineValue::Text(s) = &f.value else {
                     return Err(PipelineError::new_in(
                         "`store.usage` `by` must be `.Hybrid`, `.Kind`, `.Path`, or `.Crate`",
-                        alloc,
                     ));
                 };
                 query.by = StoreUsageBy::parse(s.as_str()).ok_or_else(|| {
                     PipelineError::new_in(
                         "invalid `store.usage` `by` mode (valid: `.Hybrid`, `.Kind`, `.Path`, `.Crate`)",
-                        alloc,
                     )
                 })?;
             }
@@ -2855,7 +2836,6 @@ fn eval_runs_method_call<H: PipelineHost>(
     if ctx.in_pure_callback {
         return Err(PipelineError::new_in(
             "`runs.*` cannot be called inside a pure `.where(...)` / `.fixpoint(...)` callback",
-            alloc,
         ));
     }
     let args = parse_call_args(p, ctx, alloc)?;
@@ -2865,7 +2845,7 @@ fn eval_runs_method_call<H: PipelineHost>(
         }
         "last" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`runs.last()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`runs.last()` takes 0 arguments"))
             } else {
                 match ctx.host.load_run_telemetry(alloc) {
                     Ok(telemetry) => {
@@ -2879,7 +2859,7 @@ fn eval_runs_method_call<H: PipelineHost>(
         }
         "spans" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`runs.spans()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`runs.spans()` takes 0 arguments"))
             } else {
                 match ctx.host.load_run_telemetry(alloc) {
                     Ok(telemetry) => {
@@ -2900,13 +2880,11 @@ fn eval_runs_method_call<H: PipelineHost>(
                 } else {
                     Err(PipelineError::new_in(
                         "`runs.kpis(crate_name)` expects a crate name string (e.g. `runs.kpis(\"blaze-cli\")`)",
-                        alloc,
                     ))
                 }
             } else {
                 Err(PipelineError::new_in(
                     "`runs.kpis(...)` expects 0 or 1 crate name string argument",
-                    alloc,
                 ))
             };
             match filter_res {
@@ -2927,11 +2905,10 @@ fn eval_runs_method_call<H: PipelineHost>(
             if args.len() != 1 {
                 Err(PipelineError::new_in(
                     "`runs.ab(...)` expects 1 options record (e.g. `runs.ab(.{ a: \"main\", b: \"HEAD\", cmd: \"blaze check\", pairs: 6 })`)",
-                    alloc,
                 ))
             } else {
                 match args.as_slice().first()
-                    .ok_or_else(|| PipelineError::new_in("missing runs.ab options", alloc))
+                    .ok_or_else(|| PipelineError::new_in("missing runs.ab options"))
                     .and_then(|options| decode_ab_request(options, alloc))
                 {
                     Err(e) => Err(e),
@@ -2948,7 +2925,7 @@ fn eval_runs_method_call<H: PipelineHost>(
                             }) {
                                 Ok(PipelineValue::Table(analyze_ab_table(&req, obs.as_slice(), alloc)))
                             } else {
-                                Err(PipelineError::new_in("invalid or incomplete runs.ab observations", alloc))
+                                Err(PipelineError::new_in("invalid or incomplete runs.ab observations"))
                             };
                             obs.free(alloc);
                             req.free(alloc);
@@ -2982,13 +2959,11 @@ fn decode_ab_request(
     let PipelineValue::Record { type_tag, fields } = val else {
         return Err(PipelineError::new_in(
             "`runs.ab(...)` expects an options record `.{ a: \"main\", b: \"HEAD\", cmd: \"...\", pairs: 6 }`",
-            alloc,
         ));
     };
     if type_tag.as_ref().is_some_and(|tag| tag.as_str() != "AbRequest") {
         return Err(PipelineError::new_in(
             "`runs.ab(...)` expects an untagged record `.{ ... }` or `AbRequest { ... }`",
-            alloc,
         ));
     }
     let mut rev_a: Option<&str> = None;
@@ -3000,7 +2975,7 @@ fn decode_ab_request(
     for f in fields.iter() {
         match f.key.as_str() {
             "a" => {
-                let invalid = || PipelineError::new_in("`runs.ab` `a` must be a non-empty revision string", alloc);
+                let invalid = || PipelineError::new_in("`runs.ab` `a` must be a non-empty revision string");
                 let PipelineValue::Text(s) = &f.value else { return Err(invalid()) };
                 if s.is_empty() {
                     return Err(invalid());
@@ -3008,7 +2983,7 @@ fn decode_ab_request(
                 rev_a = Some(s.as_str());
             }
             "b" => {
-                let invalid = || PipelineError::new_in("`runs.ab` `b` must be a non-empty revision string", alloc);
+                let invalid = || PipelineError::new_in("`runs.ab` `b` must be a non-empty revision string");
                 let PipelineValue::Text(s) = &f.value else { return Err(invalid()) };
                 if s.is_empty() {
                     return Err(invalid());
@@ -3016,7 +2991,7 @@ fn decode_ab_request(
                 rev_b = Some(s.as_str());
             }
             "cmd" => {
-                let invalid = || PipelineError::new_in("`runs.ab` `cmd` must be a non-empty command string", alloc);
+                let invalid = || PipelineError::new_in("`runs.ab` `cmd` must be a non-empty command string");
                 let PipelineValue::Text(s) = &f.value else { return Err(invalid()) };
                 if s.is_empty() {
                     return Err(invalid());
@@ -3049,13 +3024,13 @@ fn decode_ab_request(
     }
 
     let Some(a) = rev_a else {
-        return Err(PipelineError::new_in("`runs.ab` requires `a` revision string", alloc));
+        return Err(PipelineError::new_in("`runs.ab` requires `a` revision string"));
     };
     let Some(b) = rev_b else {
-        return Err(PipelineError::new_in("`runs.ab` requires `b` revision string", alloc));
+        return Err(PipelineError::new_in("`runs.ab` requires `b` revision string"));
     };
     let Some(c) = cmd else {
-        return Err(PipelineError::new_in("`runs.ab` requires `cmd` command string", alloc));
+        return Err(PipelineError::new_in("`runs.ab` requires `cmd` command string"));
     };
     Ok(AbRequest {
         rev_a: CompactString::from(a),
@@ -3088,7 +3063,6 @@ fn eval_fixpoint_call<H: PipelineHost>(
                 args.drop_with_alloc_elems(alloc);
                 return Err(PipelineError::new_in(
                     "`fixpoint(seed, |s| ...)` expects a CrateSet as its first argument",
-                    alloc,
                 ));
             };
             (s.clone_in(alloc), 1)
@@ -3099,7 +3073,6 @@ fn eval_fixpoint_call<H: PipelineHost>(
                 args.drop_with_alloc_elems(alloc);
                 return Err(PipelineError::new_in(
                     "`crates.fixpoint(seed, |s| ...)` expects a CrateSet seed",
-                    alloc,
                 ));
             };
             (s.clone_in(alloc), 1)
@@ -3109,7 +3082,6 @@ fn eval_fixpoint_call<H: PipelineHost>(
             args.drop_with_alloc_elems(alloc);
             return Err(PipelineError::new_in(
                 "`fixpoint` expects `(seed, |s| step)` or `seed.fixpoint(|s| step)`",
-                alloc,
             ));
         }
     };
@@ -3119,7 +3091,6 @@ fn eval_fixpoint_call<H: PipelineHost>(
         args.drop_with_alloc_elems(alloc);
         return Err(PipelineError::new_in(
             "`fixpoint` step must be a 1-argument closure `|s| ...`",
-            alloc,
         ));
     };
     let [param] = cl.params.as_slice() else {
@@ -3127,7 +3098,6 @@ fn eval_fixpoint_call<H: PipelineHost>(
         args.drop_with_alloc_elems(alloc);
         return Err(PipelineError::new_in(
             "`fixpoint` closure must take exactly 1 parameter (`|s| ...`)",
-            alloc,
         ));
     };
 
@@ -3141,7 +3111,6 @@ fn eval_fixpoint_call<H: PipelineHost>(
             ctx.push_local(
                 param.as_str(),
                 LocalValue::Pipeline(PipelineValue::CrateSet(current.clone_in(alloc))),
-                alloc,
             );
             let step_val = eval_snippet_expr(cl.body_src.as_str(), ctx, alloc);
             ctx.pop_locals(base, alloc);
@@ -3187,7 +3156,6 @@ fn eval_reachable_from_call<H: PipelineHost>(
                 args.drop_with_alloc_elems(alloc);
                 return Err(PipelineError::new_in(
                     "`reachable_from(seed, edge)` expects a CrateSet as its first argument",
-                    alloc,
                 ));
             };
             (s.clone_in(alloc), 1)
@@ -3198,7 +3166,6 @@ fn eval_reachable_from_call<H: PipelineHost>(
                 args.drop_with_alloc_elems(alloc);
                 return Err(PipelineError::new_in(
                     "`crates.reachable_from(seed, edge)` expects a CrateSet seed",
-                    alloc,
                 ));
             };
             (s.clone_in(alloc), 1)
@@ -3208,7 +3175,6 @@ fn eval_reachable_from_call<H: PipelineHost>(
             args.drop_with_alloc_elems(alloc);
             return Err(PipelineError::new_in(
                 "`reachable_from` expects `(seed, edge)` where edge is \"deps\"|\"rdeps\"|\"both\" or `|a, b| ...`",
-                alloc,
             ));
         }
     };
@@ -3217,7 +3183,7 @@ fn eval_reachable_from_call<H: PipelineHost>(
     let Some(edge) = args.as_slice().get(edge_idx) else {
         seed.free(alloc);
         args.drop_with_alloc_elems(alloc);
-        return Err(PipelineError::new_in("missing reachable_from edge", alloc));
+        return Err(PipelineError::new_in("missing reachable_from edge"));
     };
     let res = match edge {
         PipelineValue::Text(mode) => match mode.as_str() {
@@ -3239,12 +3205,12 @@ fn eval_reachable_from_call<H: PipelineHost>(
                     &seed,
                     |a, b| {
                         let base = ctx.locals.len();
-                        ctx.push_local(left.as_str(), LocalValue::CrateIdx(a), alloc);
-                        ctx.push_local(right.as_str(), LocalValue::CrateIdx(b), alloc);
+                        ctx.push_local(left.as_str(), LocalValue::CrateIdx(a));
+                        ctx.push_local(right.as_str(), LocalValue::CrateIdx(b));
                         let val = eval_snippet_expr(cl.body_src.as_str(), ctx, alloc);
                         ctx.pop_locals(base, alloc);
                         let v = val?;
-                        let keep = as_bool(&v, alloc);
+                        let keep = as_bool(&v);
                         v.free(alloc);
                         keep
                     },
@@ -3255,7 +3221,6 @@ fn eval_reachable_from_call<H: PipelineHost>(
             } else {
                 Err(PipelineError::new_in(
                     "`reachable_from` edge closure must take 2 parameters (`|a, b| ...`)",
-                    alloc,
                 ))
             }
         }
@@ -3263,7 +3228,6 @@ fn eval_reachable_from_call<H: PipelineHost>(
         | PipelineValue::List(_) | PipelineValue::CrateSet(_) | PipelineValue::Table(_)
         | PipelineValue::Record { .. } | PipelineValue::EphemeralHandle { .. } => Err(PipelineError::new_in(
             "`reachable_from` edge must be \"deps\", \"rdeps\", \"both\", or a closure `|a, b| ...`",
-            alloc,
         )),
     };
 
@@ -3279,7 +3243,7 @@ fn eval_crate_where<H: PipelineHost>(
     alloc: Alloc<'_>,
 ) -> Result<CrateSet, PipelineError> {
     let [param] = cl.params.as_slice() else {
-        return Err(PipelineError::new_in("`.where(|c| ...)` closure must take 1 parameter", alloc));
+        return Err(PipelineError::new_in("`.where(|c| ...)` closure must take 1 parameter"));
     };
     let param = param.as_str();
     let body = cl.body_src.as_str();
@@ -3287,7 +3251,7 @@ fn eval_crate_where<H: PipelineHost>(
     let mut kept = CompactVec::new();
     for &idx in cs.indices() {
         let base = ctx.locals.len();
-        ctx.push_local(param, LocalValue::CrateIdx(idx), alloc);
+        ctx.push_local(param, LocalValue::CrateIdx(idx));
         let res = eval_snippet_expr(body, ctx, alloc);
         ctx.pop_locals(base, alloc);
         let v = match res {
@@ -3298,7 +3262,7 @@ fn eval_crate_where<H: PipelineHost>(
                 return Err(e);
             }
         };
-        let pass = match as_bool(&v, alloc) {
+        let pass = match as_bool(&v) {
             Ok(b) => b,
             Err(e) => {
                 v.free(alloc);
@@ -3334,17 +3298,17 @@ fn eval_table_method<H: PipelineHost>(
     let res: Result<PipelineValue, PipelineError> = match method {
         "where" => {
             if args.len() != 1 {
-                Err(PipelineError::new_in("`Table.where(|r| ...)` expects 1 closure argument", alloc))
+                Err(PipelineError::new_in("`Table.where(|r| ...)` expects 1 closure argument"))
             } else if let Some(PipelineValue::Closure(cl)) = args.as_slice().first() {
                 eval_table_where(&tb, cl, ctx, alloc).map(PipelineValue::Table)
             } else {
-                Err(PipelineError::new_in("`Table.where(...)` expects a closure `|r| ...`", alloc))
+                Err(PipelineError::new_in("`Table.where(...)` expects a closure `|r| ...`"))
             }
         }
         "sort_by" | "sort_by_desc" => {
             let desc = method == "sort_by_desc";
             if args.len() != 1 {
-                Err(PipelineError::new_in("`sort_by(col)` expects 1 column name argument", alloc))
+                Err(PipelineError::new_in("`sort_by(col)` expects 1 column name argument"))
             } else if let Some(PipelineValue::Text(col)) = args.as_slice().first() {
                 if !tb.sort_by_col(col.as_str(), desc) {
                     let mut msg = CompactString::from("unknown table column `");
@@ -3352,63 +3316,62 @@ fn eval_table_method<H: PipelineHost>(
                     msg.push('`');
                     Err(PipelineError { message: msg })
                 } else {
-                    let mut out = tb.clone_rows_in(alloc);
+                    let mut out = tb.clone_rows_in();
                     let mut step = CompactString::from("Sort(");
                     step.push_str(col.as_str());
                     step.push_str(if desc { " DESC)" } else { " ASC)" });
-                    out.push_plan_step(step.as_str(), alloc);
+                    out.push_plan_step(step.as_str());
                     step.free(alloc);
                     Ok(PipelineValue::Table(out))
                 }
             } else {
-                Err(PipelineError::new_in("`sort_by(col)` expects a column name string", alloc))
+                Err(PipelineError::new_in("`sort_by(col)` expects a column name string"))
             }
         }
         "take" => {
             if args.len() != 1 {
-                Err(PipelineError::new_in("`take(n)` expects 1 non-negative integer argument", alloc))
+                Err(PipelineError::new_in("`take(n)` expects 1 non-negative integer argument"))
             } else if let Some(PipelineValue::Int(n)) = args.as_slice().first() {
                 let n = *n;
                 match usize::try_from(n) {
                     Ok(count) => {
                         tb.take_rows(count, alloc);
-                        let mut out = tb.clone_rows_in(alloc);
+                        let mut out = tb.clone_rows_in();
                         let mut step = CompactString::from("Limit(");
-                        push_i64(&mut step, n, alloc);
+                        push_i64(&mut step, n);
                         step.push(')');
-                        out.push_plan_step(step.as_str(), alloc);
+                        out.push_plan_step(step.as_str());
                         step.free(alloc);
                         Ok(PipelineValue::Table(out))
                     }
                     Err(_) => Err(PipelineError::new_in(
                         "`take(n)` expects a non-negative integer within usize range",
-                        alloc,
                     )),
                 }
             } else {
-                Err(PipelineError::new_in("`take(n)` expects a non-negative integer", alloc))
+                Err(PipelineError::new_in("`take(n)` expects a non-negative integer"))
             }
         }
         "count" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`count()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`count()` takes 0 arguments"))
             } else {
                 Ok(PipelineValue::Int(i64::try_from(tb.row_count()).unwrap_or(i64::MAX)))
             }
         }
         "distinct" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`distinct()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`distinct()` takes 0 arguments"))
             } else {
                 let mut out = tb.distinct(alloc);
-                out.copy_plan_from(&tb, alloc);
-                out.push_plan_step("Distinct()", alloc);
+                out.copy_plan_from(&tb);
+                out.push_plan_step("Distinct()");
                 Ok(PipelineValue::Table(out))
             }
         }
         "project" => {
             if args.len() != 1 {
-                Err(PipelineError::new_in("`project([\"col1\", ...])` expects 1 list argument", alloc))
+                Err(PipelineError::new_in("`project([\"col1\", ...])` expects 1 list argument"))
             } else if let Some(PipelineValue::List(items)) = args.as_slice().first() {
                 let mut cols = CompactVec::with_capacity(items.len().min(MAX_PREALLOC));
                 let mut ok = true;
@@ -3421,9 +3384,9 @@ fn eval_table_method<H: PipelineHost>(
                     }
                 }
                 let out = if !ok {
-                    Err(PipelineError::new_in("`project` expects a list of column name strings", alloc))
+                    Err(PipelineError::new_in("`project` expects a list of column name strings"))
                 } else if let Some(mut proj) = tb.project(cols.as_slice(), alloc) {
-                    proj.copy_plan_from(&tb, alloc);
+                    proj.copy_plan_from(&tb);
                     let mut step = CompactString::from("Project([");
                     for (i, &c) in cols.iter().enumerate() {
                         if i > 0 {
@@ -3432,21 +3395,21 @@ fn eval_table_method<H: PipelineHost>(
                         step.push_str(c);
                     }
                     step.push_str("])");
-                    proj.push_plan_step(step.as_str(), alloc);
+                    proj.push_plan_step(step.as_str());
                     step.free(alloc);
                     Ok(PipelineValue::Table(proj))
                 } else {
-                    Err(PipelineError::new_in("`project`: unknown column name", alloc))
+                    Err(PipelineError::new_in("`project`: unknown column name"))
                 };
                 cols.free(alloc);
                 out
             } else {
-                Err(PipelineError::new_in("`project` expects a list of column name strings", alloc))
+                Err(PipelineError::new_in("`project` expects a list of column name strings"))
             }
         }
         "join" => {
             if args.len() != 3 {
-                Err(PipelineError::new_in("`join(other, left_col, right_col)` expects 3 arguments", alloc))
+                Err(PipelineError::new_in("`join(other, left_col, right_col)` expects 3 arguments"))
             } else if let [
                 PipelineValue::Table(other),
                 PipelineValue::Text(lcol),
@@ -3455,31 +3418,29 @@ fn eval_table_method<H: PipelineHost>(
             {
                 match tb.equi_join(other, lcol.as_str(), rcol.as_str(), alloc) {
                     Some(mut joined) => {
-                        joined.copy_plan_from(&tb, alloc);
+                        joined.copy_plan_from(&tb);
                         let mut step = CompactString::from("HashJoin(");
                         step.push_str(lcol.as_str());
                         step.push_str(" == ");
                         step.push_str(rcol.as_str());
                         step.push(')');
-                        joined.push_plan_step(step.as_str(), alloc);
+                        joined.push_plan_step(step.as_str());
                         step.free(alloc);
                         Ok(PipelineValue::Table(joined))
                     }
                     None => Err(PipelineError::new_in(
                         "`join`: unknown join column name, ambiguous columns, malformed row, or output limit exceeded",
-                        alloc,
                     )),
                 }
             } else {
                 Err(PipelineError::new_in(
                     "`join(other, left_col, right_col)` expects `(Table, String, String)`",
-                    alloc,
                 ))
             }
         }
         "bottlenecks" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`bottlenecks()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`bottlenecks()` takes 0 arguments"))
             } else {
                 rank_bottlenecks_table(&tb, alloc)
                     .map(PipelineValue::Table)
@@ -3499,38 +3460,36 @@ fn eval_table_method<H: PipelineHost>(
                 } else {
                     Err(PipelineError::new_in(
                         "`changepoints(metric)` expects a metric column name string (default: \"cold_ms\")",
-                        alloc,
                     ))
                 }
             } else {
                 Err(PipelineError::new_in(
                     "`changepoints(...)` expects 0 or 1 metric name argument",
-                    alloc,
                 ))
             }
         }
         "explain" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`explain()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`explain()` takes 0 arguments"))
             } else {
                 Ok(PipelineValue::Text(tb.explain_in(alloc)))
             }
         }
         "to_tab" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`to_tab()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`to_tab()` takes 0 arguments"))
             } else {
                 Ok(PipelineValue::Text(tb.render_tab_in(alloc)))
             }
         }
         "to_json" => {
             if !args.is_empty() {
-                Err(PipelineError::new_in("`to_json()` takes 0 arguments", alloc))
+                Err(PipelineError::new_in("`to_json()` takes 0 arguments"))
             } else {
                 let val = tb.to_data_value(alloc);
                 match to_string_in(&val, JsonWriteOptions::COMPACT, alloc) {
                     Ok(s) => Ok(PipelineValue::Text(CompactString::from(s.as_str()))),
-                    Err(_) => Err(PipelineError::new_in("failed to encode table as JSON", alloc)),
+                    Err(_) => Err(PipelineError::new_in("failed to encode table as JSON")),
                 }
             }
         }
@@ -3556,7 +3515,7 @@ fn eval_table_where<H: PipelineHost>(
     alloc: Alloc<'_>,
 ) -> Result<TableValue, PipelineError> {
     let [param] = cl.params.as_slice() else {
-        return Err(PipelineError::new_in("`Table.where(|r| ...)` closure must take 1 parameter", alloc));
+        return Err(PipelineError::new_in("`Table.where(|r| ...)` closure must take 1 parameter"));
     };
     let param = param.as_str();
     let body = cl.body_src.as_str();
@@ -3575,10 +3534,10 @@ fn eval_table_where<H: PipelineHost>(
         }
         let mut rcells = CompactVec::with_capacity(r.len().min(MAX_PREALLOC));
         for cell in r.iter() {
-            rcells.push(cell.clone_in(alloc));
+            rcells.push(cell.clone_in());
         }
         let base = ctx.locals.len();
-        ctx.push_local(param, LocalValue::TableRow { columns: rcols, cells: rcells }, alloc);
+        ctx.push_local(param, LocalValue::TableRow { columns: rcols, cells: rcells });
         let res = eval_snippet_expr(body, ctx, alloc);
         ctx.pop_locals(base, alloc);
         let v = match res {
@@ -3589,7 +3548,7 @@ fn eval_table_where<H: PipelineHost>(
                 return Err(e);
             }
         };
-        let keep = match as_bool(&v, alloc) {
+        let keep = match as_bool(&v) {
             Ok(b) => b,
             Err(e) => {
                 v.free(alloc);
@@ -3602,7 +3561,7 @@ fn eval_table_where<H: PipelineHost>(
         if keep {
             let mut row = CompactVec::with_capacity(r.len().min(MAX_PREALLOC));
             for cell in r.iter() {
-                row.push(cell.clone_in(alloc));
+                row.push(cell.clone_in());
             }
             rows.push(row);
         }
@@ -3610,11 +3569,11 @@ fn eval_table_where<H: PipelineHost>(
 
     ctx.pop_locals(outer, alloc);
     let mut out = TableValue::new(columns, rows);
-    out.copy_plan_from(tb, alloc);
+    out.copy_plan_from(tb);
     let mut step = CompactString::from("Filter(pure: ");
     step.push_str(body);
     step.push(')');
-    out.push_plan_step(step.as_str(), alloc);
+    out.push_plan_step(step.as_str());
     step.free(alloc);
     Ok(out)
 }
@@ -3625,7 +3584,7 @@ fn eval_snippet_expr<H: PipelineHost>(
     alloc: Alloc<'_>,
 ) -> Result<PipelineValue, PipelineError> {
     if usize::from(ctx.depth) >= MAX_PIPELINE_DEPTH || !charge_bytes(&mut ctx.remaining, src.len()) {
-        return Err(PipelineError::new_in("pipeline callback size or depth limit exceeded", alloc));
+        return Err(PipelineError::new_in("pipeline callback size or depth limit exceeded"));
     }
     let toks = pipeline_tokens(src, alloc)?;
     let mut p = Parser::new(src, toks.as_slice());
@@ -3655,8 +3614,8 @@ fn eval_snippet_expr<H: PipelineHost>(
 // Batched parallel DAG action dispatch (ONE invocation per action!)
 // ---------------------------------------------------------------------------
 
-fn batch_crate_count(count: usize, alloc: Alloc<'_>) -> Result<u16, PipelineError> {
-    u16::try_from(count).map_err(|_| PipelineError::new_in("action batch exceeds u16 crate count", alloc))
+fn batch_crate_count(count: usize) -> Result<u16, PipelineError> {
+    u16::try_from(count).map_err(|_| PipelineError::new_in("action batch exceeds u16 crate count"))
 }
 
 fn dispatch_check_batch<H: PipelineHost>(
@@ -3668,7 +3627,6 @@ fn dispatch_check_batch<H: PipelineHost>(
     if ctx.in_pure_callback {
         return Err(PipelineError::new_in(
             "`.check(...)` cannot be called inside a pure predicate or fixpoint step",
-            alloc,
         ));
     }
     let spec = build_check_spec_from_value(cs, ctx.catalog, opt_rec, alloc)?;
@@ -3688,7 +3646,7 @@ fn dispatch_check_batch<H: PipelineHost>(
         );
         return Ok(());
     }
-    let crates_count = batch_crate_count(spec.packages.len(), alloc)?;
+    let crates_count = batch_crate_count(spec.packages.len())?;
     let exec = ctx.host.execute_check(&spec, alloc);
     ctx.action_log.push(
         ActionLogRow {
@@ -3712,7 +3670,6 @@ fn dispatch_build_batch<H: PipelineHost>(
     if ctx.in_pure_callback {
         return Err(PipelineError::new_in(
             "`.build(...)` cannot be called inside a pure predicate or fixpoint step",
-            alloc,
         ));
     }
     let spec = build_spec_from_value(cs, ctx.catalog, opt_rec, alloc)?;
@@ -3732,7 +3689,7 @@ fn dispatch_build_batch<H: PipelineHost>(
         );
         return Ok(());
     }
-    let crates_count = batch_crate_count(spec.packages.len(), alloc)?;
+    let crates_count = batch_crate_count(spec.packages.len())?;
     let mode_label = CompactString::from(spec.emit.cli_str());
     let exec = ctx.host.execute_build(&spec, alloc);
     ctx.action_log.push(
@@ -3757,7 +3714,6 @@ fn dispatch_test_batch<H: PipelineHost>(
     if ctx.in_pure_callback {
         return Err(PipelineError::new_in(
             "`.test(...)` cannot be called inside a pure predicate or fixpoint step",
-            alloc,
         ));
     }
     let spec = build_test_spec_from_value(cs, ctx.catalog, opt_rec, alloc)?;
@@ -3777,7 +3733,7 @@ fn dispatch_test_batch<H: PipelineHost>(
         );
         return Ok(());
     }
-    let crates_count = batch_crate_count(spec.packages.len(), alloc)?;
+    let crates_count = batch_crate_count(spec.packages.len())?;
     let mode_label = match &spec.filter {
         Some(f) => CompactString::from(f.as_str()),
         None => CompactString::from("all"),
@@ -3809,7 +3765,7 @@ fn build_spec_from_value<'a>(
     let mut spec = BuildSpec::default_in(alloc);
     for &idx in cs.indices() {
         let krate = catalog.get(idx).ok_or_else(|| {
-            PipelineError::new_in("stale CrateSet index outside the current workspace", alloc)
+            PipelineError::new_in("stale CrateSet index outside the current workspace")
         })?;
         spec.packages.push(DataString::from_str_in(krate.name.as_str(), alloc));
     }
@@ -3819,13 +3775,11 @@ fn build_spec_from_value<'a>(
     let PipelineValue::Record { type_tag, fields } = val else {
         return Err(PipelineError::new_in(
             "`.build(...)` expects a record `.{ emit: ..., profile: ... }` or `BuildSpec { ... }`",
-            alloc,
         ));
     };
     if type_tag.as_ref().is_some_and(|tag| tag.as_str() != "BuildSpec") {
         return Err(PipelineError::new_in(
             "`.build(...)` expects an untagged record `.{ ... }` or `BuildSpec { ... }`",
-            alloc,
         ));
     }
 
@@ -3833,10 +3787,10 @@ fn build_spec_from_value<'a>(
     for f in fields.iter() {
         if f.key.as_str() == "profile" {
             let PipelineValue::Text(ref s) = f.value else {
-                return Err(PipelineError::new_in("`profile` must be `Dev` or `Release`", alloc));
+                return Err(PipelineError::new_in("`profile` must be `Dev` or `Release`"));
             };
             spec.profile = Profile::parse(s.as_str()).ok_or_else(|| {
-                PipelineError::new_in("invalid `profile` (valid: `Dev`/`\"dev\"`, `Release`/`\"release\"`)", alloc)
+                PipelineError::new_in("invalid `profile` (valid: `Dev`/`\"dev\"`, `Release`/`\"release\"`)")
             })?;
         }
     }
@@ -3846,7 +3800,7 @@ fn build_spec_from_value<'a>(
         match f.key.as_str() {
             "profile" => {}
             "emit" => {
-                spec.emit = decode_emit_from_pipeline_value(&f.value, spec.profile, alloc)?;
+                spec.emit = decode_emit_from_pipeline_value(&f.value, spec.profile)?;
             }
             "bin" => {
                 spec.bin = if let PipelineValue::Text(s) = &f.value {
@@ -3854,7 +3808,7 @@ fn build_spec_from_value<'a>(
                 } else if matches!(&f.value, PipelineValue::Null) {
                     None
                 } else {
-                    return Err(PipelineError::new_in("`bin` must be a string", alloc));
+                    return Err(PipelineError::new_in("`bin` must be a string"));
                 };
             }
             "out" => {
@@ -3863,7 +3817,7 @@ fn build_spec_from_value<'a>(
                 } else if matches!(&f.value, PipelineValue::Null) {
                     None
                 } else {
-                    return Err(PipelineError::new_in("`out` must be a string", alloc));
+                    return Err(PipelineError::new_in("`out` must be a string"));
                 };
             }
             "out_dir" => {
@@ -3872,7 +3826,7 @@ fn build_spec_from_value<'a>(
                 } else if matches!(&f.value, PipelineValue::Null) {
                     None
                 } else {
-                    return Err(PipelineError::new_in("`out_dir` must be a string", alloc));
+                    return Err(PipelineError::new_in("`out_dir` must be a string"));
                 };
             }
             "pgo_profile" => {
@@ -3881,29 +3835,29 @@ fn build_spec_from_value<'a>(
                 } else if matches!(&f.value, PipelineValue::Null) {
                     None
                 } else {
-                    return Err(PipelineError::new_in("`pgo_profile` must be a string", alloc));
+                    return Err(PipelineError::new_in("`pgo_profile` must be a string"));
                 };
             }
             "targets" => {
                 let PipelineValue::List(items) = &f.value else {
-                    return Err(PipelineError::new_in("`targets` must be a list of target triples", alloc));
+                    return Err(PipelineError::new_in("`targets` must be a list of target triples"));
                 };
                 for it in items.iter() {
                     let PipelineValue::Text(s) = it else {
-                        return Err(PipelineError::new_in("`targets` entries must be strings", alloc));
+                        return Err(PipelineError::new_in("`targets` entries must be strings"));
                     };
                     spec.targets.push(DataString::from_str_in(s.as_str(), alloc));
                 }
             }
             "opt_all" => {
                 let PipelineValue::Bool(b) = f.value else {
-                    return Err(PipelineError::new_in("`opt_all` must be a boolean", alloc));
+                    return Err(PipelineError::new_in("`opt_all` must be a boolean"));
                 };
                 spec.opt_all = b;
             }
             "allow_unsafe" => {
                 let PipelineValue::Bool(b) = f.value else {
-                    return Err(PipelineError::new_in("`allow_unsafe` must be a boolean", alloc));
+                    return Err(PipelineError::new_in("`allow_unsafe` must be a boolean"));
                 };
                 spec.allow_unsafe = b;
             }
@@ -3912,7 +3866,7 @@ fn build_spec_from_value<'a>(
             }
             "stats" => {
                 let PipelineValue::Bool(b) = f.value else {
-                    return Err(PipelineError::new_in("`stats` must be a boolean", alloc));
+                    return Err(PipelineError::new_in("`stats` must be a boolean"));
                 };
                 spec.debug.stats = b;
             }
@@ -3939,19 +3893,17 @@ fn build_spec_from_value<'a>(
 
 fn decode_emit_from_pipeline_value(
     val: &PipelineValue,
-    profile: Profile,
-    alloc: Alloc<'_>,
+    profile: Profile
 ) -> Result<EmitMode, PipelineError> {
     match val {
         PipelineValue::Text(s) => {
-            EmitMode::parse_cli_shorthand(s.as_str(), profile).map_err(|e| PipelineError::new_in(e, alloc))
+            EmitMode::parse_cli_shorthand(s.as_str(), profile).map_err(|e| PipelineError::new_in(e))
         }
         PipelineValue::Record { type_tag, fields } => {
             let tag_is_standalone = type_tag.as_ref().is_some_and(|t| t.as_str() == "Standalone");
             if type_tag.is_some() && !tag_is_standalone {
                 return Err(PipelineError::new_in(
                     "invalid `emit` record tag (expected `Standalone { link: Full | Incremental }`)",
-                    alloc,
                 ));
             }
             let kind_field = fields.iter().find(|f| f.key.as_str() == "kind");
@@ -3962,13 +3914,11 @@ fn decode_emit_from_pipeline_value(
             if kind_field.is_some() && !kind_is_standalone {
                 return Err(PipelineError::new_in(
                     "invalid `emit` record `kind` (expected `\"standalone\"`)",
-                    alloc,
                 ));
             }
             if !tag_is_standalone && !kind_is_standalone {
                 return Err(PipelineError::new_in(
                     "invalid `emit` record (expected `Jit`, `Precompiled`, `Bundle`, or `Standalone { link: Full | Incremental, lto: Thin | Full }`)",
-                    alloc,
                 ));
             }
             let mut link = LinkMode::default_for_profile(profile);
@@ -3978,18 +3928,18 @@ fn decode_emit_from_pipeline_value(
                     "kind" => {}
                     "link" => {
                         let PipelineValue::Text(ref ls) = f.value else {
-                            return Err(PipelineError::new_in("`Standalone.link` must be `Full` or `Incremental`", alloc));
+                            return Err(PipelineError::new_in("`Standalone.link` must be `Full` or `Incremental`"));
                         };
                         link = LinkMode::parse(ls.as_str()).ok_or_else(|| {
-                            PipelineError::new_in("invalid `link` mode (valid: `Full`, `Incremental`)", alloc)
+                            PipelineError::new_in("invalid `link` mode (valid: `Full`, `Incremental`)")
                         })?;
                     }
                     "lto" => {
                         let PipelineValue::Text(ref ls) = f.value else {
-                            return Err(PipelineError::new_in("`Standalone.lto` must be `Thin` or `Full`", alloc));
+                            return Err(PipelineError::new_in("`Standalone.lto` must be `Thin` or `Full`"));
                         };
                         lto = LtoMode::parse(ls.as_str()).ok_or_else(|| {
-                            PipelineError::new_in("invalid `lto` mode (valid: `Thin`, `Full`)", alloc)
+                            PipelineError::new_in("invalid `lto` mode (valid: `Thin`, `Full`)")
                         })?;
                     }
                     unknown => {
@@ -4006,7 +3956,6 @@ fn decode_emit_from_pipeline_value(
         | PipelineValue::List(_) | PipelineValue::CrateSet(_) | PipelineValue::Table(_)
         | PipelineValue::Closure(_) | PipelineValue::EphemeralHandle { .. } => Err(PipelineError::new_in(
             "`emit` must be `Jit`, `Precompiled`, `Bundle`, or `Standalone { link: Full | Incremental, lto: Thin | Full }`",
-            alloc,
         )),
     }
 }
@@ -4020,7 +3969,7 @@ fn build_test_spec_from_value<'a>(
     let mut spec = TestSpec::default_in(alloc);
     for &idx in cs.indices() {
         let krate = catalog.get(idx).ok_or_else(|| {
-            PipelineError::new_in("stale CrateSet index outside the current workspace", alloc)
+            PipelineError::new_in("stale CrateSet index outside the current workspace")
         })?;
         spec.packages.push(DataString::from_str_in(krate.name.as_str(), alloc));
     }
@@ -4030,13 +3979,11 @@ fn build_test_spec_from_value<'a>(
     let PipelineValue::Record { type_tag, fields } = val else {
         return Err(PipelineError::new_in(
             "`.test(...)` expects a record `.{ filter: \"...\", workers: ... }` or `TestSpec { ... }`",
-            alloc,
         ));
     };
     if type_tag.as_ref().is_some_and(|tag| tag.as_str() != "TestSpec") {
         return Err(PipelineError::new_in(
             "`.test(...)` expects an untagged record `.{ ... }` or `TestSpec { ... }`",
-            alloc,
         ));
     }
     for f in fields.iter() {
@@ -4044,12 +3991,12 @@ fn build_test_spec_from_value<'a>(
             "filter" => {
                 spec.filter = if let PipelineValue::Text(s) = &f.value {
                     blaze_api::validate_test_filter(s.as_str())
-                        .map_err(|msg| PipelineError::new_in(msg, alloc))?;
+                        .map_err(|msg| PipelineError::new_in(msg))?;
                     Some(DataString::from_str_in(s.as_str(), alloc))
                 } else if matches!(&f.value, PipelineValue::Null) {
                     None
                 } else {
-                    return Err(PipelineError::new_in("`filter` must be a string", alloc));
+                    return Err(PipelineError::new_in("`filter` must be a string"));
                 };
             }
             "workers" => {
@@ -4057,31 +4004,31 @@ fn build_test_spec_from_value<'a>(
             }
             "lib" => {
                 let PipelineValue::Bool(b) = f.value else {
-                    return Err(PipelineError::new_in("`lib` must be a boolean", alloc));
+                    return Err(PipelineError::new_in("`lib` must be a boolean"));
                 };
                 spec.lib = b;
             }
             "doc" => {
                 let PipelineValue::Bool(b) = f.value else {
-                    return Err(PipelineError::new_in("`doc` must be a boolean", alloc));
+                    return Err(PipelineError::new_in("`doc` must be a boolean"));
                 };
                 spec.doc = b;
             }
             "fail_fast" => {
                 let PipelineValue::Bool(b) = f.value else {
-                    return Err(PipelineError::new_in("`fail_fast` must be a boolean", alloc));
+                    return Err(PipelineError::new_in("`fail_fast` must be a boolean"));
                 };
                 spec.fail_fast = Some(b);
             }
             "allow_unsafe" => {
                 let PipelineValue::Bool(b) = f.value else {
-                    return Err(PipelineError::new_in("`allow_unsafe` must be a boolean", alloc));
+                    return Err(PipelineError::new_in("`allow_unsafe` must be a boolean"));
                 };
                 spec.allow_unsafe = b;
             }
             "stats" => {
                 let PipelineValue::Bool(b) = f.value else {
-                    return Err(PipelineError::new_in("`stats` must be a boolean", alloc));
+                    return Err(PipelineError::new_in("`stats` must be a boolean"));
                 };
                 spec.debug.stats = b;
             }
@@ -4107,7 +4054,7 @@ fn build_check_spec_from_value<'a>(
     let mut spec = CheckSpec::default_in(alloc);
     for &idx in cs.indices() {
         let krate = catalog.get(idx).ok_or_else(|| {
-            PipelineError::new_in("stale CrateSet index outside the current workspace", alloc)
+            PipelineError::new_in("stale CrateSet index outside the current workspace")
         })?;
         spec.packages.push(DataString::from_str_in(krate.name.as_str(), alloc));
     }
@@ -4115,38 +4062,37 @@ fn build_check_spec_from_value<'a>(
         return Ok(spec);
     };
     let PipelineValue::Record { type_tag, fields } = val else {
-        return Err(PipelineError::new_in("`.check(...)` expects a record `.{ ... }`", alloc));
+        return Err(PipelineError::new_in("`.check(...)` expects a record `.{ ... }`"));
     };
     if type_tag.as_ref().is_some_and(|tag| tag.as_str() != "CheckSpec") {
         return Err(PipelineError::new_in(
             "`.check(...)` expects an untagged record `.{ ... }` or `CheckSpec { ... }`",
-            alloc,
         ));
     }
     for f in fields.iter() {
         match f.key.as_str() {
             "targets" => {
                 let PipelineValue::List(items) = &f.value else {
-                    return Err(PipelineError::new_in("`targets` must be a list of target triples", alloc));
+                    return Err(PipelineError::new_in("`targets` must be a list of target triples"));
                 };
                 for it in items.iter() {
                     let PipelineValue::Text(s) = it else {
-                        return Err(PipelineError::new_in("`targets` entries must be strings", alloc));
+                        return Err(PipelineError::new_in("`targets` entries must be strings"));
                     };
                     blaze_api::validate_target_entry(s.as_str())
-                        .map_err(|msg| PipelineError::new_in(msg, alloc))?;
+                        .map_err(|msg| PipelineError::new_in(msg))?;
                     spec.targets.push(DataString::from_str_in(s.as_str(), alloc));
                 }
             }
             "verify" => {
                 let PipelineValue::Bool(b) = f.value else {
-                    return Err(PipelineError::new_in("`verify` must be a boolean", alloc));
+                    return Err(PipelineError::new_in("`verify` must be a boolean"));
                 };
                 spec.verify = Some(b);
             }
             "certify" => {
                 let PipelineValue::Bool(b) = f.value else {
-                    return Err(PipelineError::new_in("`certify` must be a boolean", alloc));
+                    return Err(PipelineError::new_in("`certify` must be a boolean"));
                 };
                 spec.certify = b;
             }
@@ -4154,19 +4100,17 @@ fn build_check_spec_from_value<'a>(
                 let PipelineValue::Text(s) = &f.value else {
                     return Err(PipelineError::new_in(
                         "`matrix` must be `Default` or `AllCfgs`",
-                        alloc,
                     ));
                 };
                 spec.matrix = CfgMatrixMode::parse(s.as_str()).ok_or_else(|| {
                     PipelineError::new_in(
                         "invalid `matrix` mode (valid: `Default`/`\"default\"`, `AllCfgs`/`\"all_cfgs\"`)",
-                        alloc,
                     )
                 })?;
             }
             "allow_unsafe" => {
                 let PipelineValue::Bool(b) = f.value else {
-                    return Err(PipelineError::new_in("`allow_unsafe` must be a boolean", alloc));
+                    return Err(PipelineError::new_in("`allow_unsafe` must be a boolean"));
                 };
                 spec.allow_unsafe = b;
             }
@@ -4175,7 +4119,7 @@ fn build_check_spec_from_value<'a>(
             }
             "stats" => {
                 let PipelineValue::Bool(b) = f.value else {
-                    return Err(PipelineError::new_in("`stats` must be a boolean", alloc));
+                    return Err(PipelineError::new_in("`stats` must be a boolean"));
                 };
                 spec.debug.stats = b;
             }
@@ -4307,11 +4251,11 @@ pub fn decode_session_snapshot_json(
     alloc: Alloc<'_>,
 ) -> Result<RestoredSession, PipelineError> {
     if json.len() > crate::MAX_SESSION_FRAME_BYTES {
-        return Err(PipelineError::new_in("session snapshot exceeds 4 MiB", alloc));
+        return Err(PipelineError::new_in("session snapshot exceeds 4 MiB"));
     }
     let val = read_in(json.as_bytes(), JsonLimits::SHIPPED, alloc).map_err(|err| {
         let message = blaze_own::text::format(alloc, core::format_args!("corrupt `.blzrepl` snapshot: {err}"));
-        PipelineError::new_in(message.as_str(), alloc)
+        PipelineError::new_in(message.as_str())
     })?;
     let cursor = Cursor::root(&val, alloc);
 
@@ -4402,7 +4346,7 @@ pub fn decode_session_snapshot_json(
     match parsed {
         Ok(()) => {
             let (edition, turn, workspace_fingerprint, env) = built_snapshot
-                .ok_or_else(|| PipelineError::new_in("missing session snapshot", alloc))?;
+                .ok_or_else(|| PipelineError::new_in("missing session snapshot"))?;
             Ok(RestoredSession {
                 edition,
                 turn,
@@ -4905,8 +4849,7 @@ fn value_to_cell<B: Allocator>(
 // ---------------------------------------------------------------------------
 
 fn as_bool(
-    v: &PipelineValue,
-    alloc: Alloc<'_>,
+    v: &PipelineValue
 ) -> Result<bool, PipelineError> {
     let PipelineValue::Bool(b) = v else {
         let mut msg = CompactString::from("expected Bool, found ");
@@ -4919,30 +4862,29 @@ fn as_bool(
 fn compare_pipeline_values(
     lhs: &PipelineValue,
     rhs: &PipelineValue,
-    op: &str,
-    alloc: Alloc<'_>,
+    op: &str
 ) -> Result<bool, PipelineError> {
     match (lhs, rhs) {
         (PipelineValue::Bool(a), PipelineValue::Bool(b)) => match op {
             "==" => Ok(a == b),
             "!=" => Ok(a != b),
-            _ => Err(PipelineError::new_in("ordered comparison not valid on Bool", alloc)),
+            _ => Err(PipelineError::new_in("ordered comparison not valid on Bool")),
         },
-        (PipelineValue::Int(a), PipelineValue::Int(b)) => cmp_ord_op(a.cmp(b), op, alloc),
+        (PipelineValue::Int(a), PipelineValue::Int(b)) => cmp_ord_op(a.cmp(b), op),
         (PipelineValue::Float(a), PipelineValue::Float(b)) => {
-            cmp_ord_op(canonical_f64(*a).total_cmp(&canonical_f64(*b)), op, alloc)
+            cmp_ord_op(canonical_f64(*a).total_cmp(&canonical_f64(*b)), op)
         }
         (PipelineValue::Float(a), PipelineValue::Int(b)) => {
-            cmp_ord_op(cmp_i64_f64(*b, canonical_f64(*a)).reverse(), op, alloc)
+            cmp_ord_op(cmp_i64_f64(*b, canonical_f64(*a)).reverse(), op)
         }
         (PipelineValue::Int(a), PipelineValue::Float(b)) => {
-            cmp_ord_op(cmp_i64_f64(*a, canonical_f64(*b)), op, alloc)
+            cmp_ord_op(cmp_i64_f64(*a, canonical_f64(*b)), op)
         }
-        (PipelineValue::Text(a), PipelineValue::Text(b)) => cmp_ord_op(a.as_str().cmp(b.as_str()), op, alloc),
+        (PipelineValue::Text(a), PipelineValue::Text(b)) => cmp_ord_op(a.as_str().cmp(b.as_str()), op),
         (PipelineValue::Null, PipelineValue::Null) => match op {
             "==" => Ok(true),
             "!=" => Ok(false),
-            _ => Err(PipelineError::new_in("ordered comparison not valid on Null", alloc)),
+            _ => Err(PipelineError::new_in("ordered comparison not valid on Null")),
         },
         (
             PipelineValue::Null | PipelineValue::Bool(_) | PipelineValue::Int(_) | PipelineValue::Float(_)
@@ -4968,7 +4910,7 @@ fn compare_pipeline_values(
     }
 }
 
-fn cmp_ord_op(ord: core::cmp::Ordering, op: &str, alloc: Alloc<'_>) -> Result<bool, PipelineError> {
+fn cmp_ord_op(ord: core::cmp::Ordering, op: &str) -> Result<bool, PipelineError> {
     Ok(match op {
         "==" => ord == core::cmp::Ordering::Equal,
         "!=" => ord != core::cmp::Ordering::Equal,
@@ -4976,7 +4918,7 @@ fn cmp_ord_op(ord: core::cmp::Ordering, op: &str, alloc: Alloc<'_>) -> Result<bo
         "<=" => ord != core::cmp::Ordering::Greater,
         ">" => ord == core::cmp::Ordering::Greater,
         ">=" => ord != core::cmp::Ordering::Less,
-        _ => return Err(PipelineError::new_in("invalid comparison operator", alloc)),
+        _ => return Err(PipelineError::new_in("invalid comparison operator")),
     })
 }
 
@@ -5005,7 +4947,7 @@ fn unescape_str_literal(
     alloc: Alloc<'_>,
 ) -> Result<CompactString, PipelineError> {
     let inner = lit.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
-        .ok_or_else(|| PipelineError::new_in("unterminated string literal", alloc))?;
+        .ok_or_else(|| PipelineError::new_in("unterminated string literal"))?;
     let mut out = CompactString::new();
     let mut chars = inner.chars();
     while let Some(c) = chars.next() {
@@ -5022,7 +4964,7 @@ fn unescape_str_literal(
                 }
                 None => {
                     out.free(alloc);
-                    return Err(PipelineError::new_in("unterminated string literal", alloc));
+                    return Err(PipelineError::new_in("unterminated string literal"));
                 }
             }
         } else {

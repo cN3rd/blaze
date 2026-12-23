@@ -138,7 +138,7 @@ fn fsst_estimate(strs: &[&[u8]], alloc: Alloc<'_>) -> Result<(Table, usize), Enc
     let table = Table::build(&sample, alloc)?;
     let mut codes = super::scratch(0, alloc)?;
     for s in sample.iter() {
-        table.encode(s, &mut codes, alloc)?;
+        table.encode(s, &mut codes)?;
     }
     // Repeated references can make the product overflow even when the
     // estimated size after division fits. Preserve the chooser's exact ratio.
@@ -182,7 +182,7 @@ fn write_fsst(
     let mut codes = super::scratch(0, alloc)?;
     ends.push(0u64);
     for s in strs {
-        table.encode(s, &mut codes, alloc)?;
+        table.encode(s, &mut codes)?;
         ends.push(codes.len().widen_to::<u64>());
     }
     out.put(&[KIND_FSST], alloc)?;

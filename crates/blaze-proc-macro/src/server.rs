@@ -552,7 +552,7 @@ impl Server {
             return Err(ServerError::Limit(ProcLimit::Output));
         }
         let written = |stream: &TokenStream<'_>| {
-            { let alloc = scratch;
+            { 
                 let mut out = guard(CapVec::with_capacity(stream.tokens().len()), scratch);
                 for token in stream.tokens() {
                     out.0.push(token.ctx.root_edition().is_some());
@@ -738,7 +738,7 @@ impl Server {
                     let (kind, sym) = match kind {
                         LitKind::DocStrRaw(_) => {
                             let mut escaped = guard(CapString::new(), self.scratch);
-                            { let alloc = self.scratch;
+                            { 
                                 for ch in body.escape_debug() {
                                     if ch.len_utf8() > self.limits.text - self.text.len() - escaped.0.len() {
                                         return Err(ServerError::Limit(ProcLimit::Output));

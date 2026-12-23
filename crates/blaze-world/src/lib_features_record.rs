@@ -287,15 +287,14 @@ impl core::error::Error for FeatureKeyError<'_> {}
 /// see the module's words for what it covers. Made from the world alone: no file is read.
 pub fn features_key<'w>(world: &World<'w>, phases: &[Phase<'_>], triple: &str, tool: ContentId, alloc: Alloc<'_>) -> Result<ContentId, FeatureKeyError<'w>> {
     let mut bytes = crate::Scoped::new(Vec::new(), alloc);
-    write_features_key(world, phases, triple, tool, &mut bytes, alloc)
+    write_features_key(world, phases, triple, tool, &mut bytes)
 }
 
 fn write_features_key<'w>(
-    world: &World<'w>, phases: &[Phase<'_>], triple: &str, tool: ContentId, bytes: &mut Vec<u8>,
-    alloc: Alloc<'_>,
+    world: &World<'w>, phases: &[Phase<'_>], triple: &str, tool: ContentId, bytes: &mut Vec<u8>
 ) -> Result<ContentId, FeatureKeyError<'w>> {
     bytes.extend_from_slice(&tool.0);
-    part(bytes, triple.as_bytes(), alloc);
+    part(bytes, triple.as_bytes());
     // A presence byte per row and a zero terminator delimit each variable table.
     // A literal separator alone could also be a tree index followed by digest bytes.
     for (at, origin) in world.texts.origins().iter().enumerate() {
@@ -313,13 +312,13 @@ fn write_features_key<'w>(
         }
         bytes.push(1);
         bytes.extend_from_slice(&tree.to_le_bytes());
-        part(bytes, path.as_bytes(), alloc);
+        part(bytes, path.as_bytes());
         bytes.extend_from_slice(&ContentId::of(CORRECTED_DOMAIN, text.as_bytes()).0);
     }
     bytes.push(0);
     bytes.extend_from_slice(&crate::len_bytes(phases.len()));
     for phase in phases {
-        part(bytes, phase.needs.krate().as_bytes(), alloc);
+        part(bytes, phase.needs.krate().as_bytes());
         bytes.extend_from_slice(&crate::len_bytes(phase.crates.len()));
         for &at in phase.crates.iter() {
             let krate = phase.krate(world, at)?;
@@ -327,21 +326,21 @@ fn write_features_key<'w>(
             if shelf_tree(&world.texts, input.root).is_none() {
                 return Err(FeatureKeyError::NotOnShelf { krate: input.name, root: input.root });
             }
-            part(bytes, input.root.as_bytes(), alloc);
+            part(bytes, input.root.as_bytes());
             bytes.extend_from_slice(&crate::len_bytes(input.cfg.len()));
             for (name, value) in input.cfg {
-                part(bytes, name.as_bytes(), alloc);
+                part(bytes, name.as_bytes());
                 match value {
                     None => bytes.push(0),
                     Some(value) => {
                         bytes.push(1);
-                        part(bytes, value.as_bytes(), alloc);
+                        part(bytes, value.as_bytes());
                     }
                 }
             }
             bytes.extend_from_slice(&crate::len_bytes(input.features.len()));
             for feature in input.features {
-                part(bytes, feature.as_bytes(), alloc);
+                part(bytes, feature.as_bytes());
             }
         }
     }
@@ -349,7 +348,7 @@ fn write_features_key<'w>(
 }
 
 /// A length-prefixed part, so `("ab", "c")` and `("a", "bc")` are two keys.
-fn part(bytes: &mut Vec<u8>, part: &[u8], alloc: Alloc<'_>) {
+fn part(bytes: &mut Vec<u8>, part: &[u8]) {
     bytes.extend_from_slice(&crate::len_bytes(part.len()));
     bytes.extend_from_slice(part);
 }

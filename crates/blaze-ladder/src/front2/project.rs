@@ -3026,7 +3026,7 @@ fn lower_effect_ir_in<'n, 'a, S: NamesSource<'n>>(
                 Callee::FnItem { args, .. } | Callee::Method { args, .. } | Callee::Intrinsic { args, .. },
                 blaze_build::CalleeTarget::Direct(instance),
             ) = (callee, target) {
-                { let alloc = output; calls.push((args, instance.args)); }
+                {  calls.push((args, instance.args)); }
             }
         }
         let mut drops = Covariant::new(Vec::new(), output);
@@ -3042,7 +3042,7 @@ fn lower_effect_ir_in<'n, 'a, S: NamesSource<'n>>(
                     .ok_or(blaze_build::BuildError::Malformed { what: "effect AIR drop context type" })?;
                 let args = ground.intern_list(&[*place_ty, *context_ty])
                     .map_err(|_| blaze_build::BuildError::Malformed { what: "effect AIR contextual drop arguments" })?;
-                { let alloc = output; drops.push(((place, context), args)); }
+                {  drops.push(((place, context), args)); }
             }
         }
         Ok(EffectAir { layout, air, ground, calls, drops, callbacks })
@@ -3298,7 +3298,7 @@ fn resolve_effect_call<'n, 'a, S: NamesSource<'n>>(
     scratch: Alloc<'_>,
 ) -> ResolvedCallEntry {
     let trait_origin = effect_trait_member(r, callee).map(|(container, name)| {
-        let name = Covariant::new({ let alloc = scratch; String::from(name) }, scratch);
+        let name = Covariant::new({  String::from(name) }, scratch);
         (container, name)
     });
 
@@ -3735,18 +3735,18 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                     let mut subst = Covariant::new(Vec::new(), scratch);
                     if let Some(caller_args) = caller.type_args() {
                         if let Ok(slice) = r.store.tys.view().list(caller_args) {
-                            { let alloc = scratch; subst.extend_from_slice(slice); }
+                            {  subst.extend_from_slice(slice); }
                         }
                     }
                     let caller_tys = caller_air?.ground.view();
                     let raw = caller_tys.list(args).ok()?;
                     let store_alloc = r.store.tys.alloc();
-                    let mut copied = Covariant::new({ let alloc = scratch; Vec::with_capacity(raw.len()) }, scratch);
+                    let mut copied = Covariant::new({  Vec::with_capacity(raw.len()) }, scratch);
                     for &ty in raw {
                         let ty = super::drop_with::copy_ty_into_portable(
                             caller_tys, ty, &subst, &mut r.store.tys, store_alloc, 0,
                         )?;
-                        { let alloc = scratch; copied.push(ty); }
+                        {  copied.push(ty); }
                     }
                     Some(resolve_effect_call(r, crates, callee, &copied, &mut inst_args_cache, &mut inst_counts, alloc, scratch))
                 }) else {
@@ -3778,7 +3778,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                 let Some(entry) = with_effect_scratch(r, diagnostics, alloc, |r, scratch| {
                     let mut copied_args = Covariant::new(Vec::new(), scratch);
                     if let Ok(slice) = r.store.tys.view().list(args) {
-                        { let alloc = scratch; copied_args.extend_from_slice(slice); }
+                        {  copied_args.extend_from_slice(slice); }
                     }
                     resolve_effect_call(r, crates, callee, &copied_args, &mut inst_args_cache, &mut inst_counts, alloc, scratch)
                 }) else {

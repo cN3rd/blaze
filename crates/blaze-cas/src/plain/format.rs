@@ -1123,8 +1123,7 @@ pub(super) fn check_index<P: Par, A: core::alloc::Allocator + Copy>(
         // Stop at the first repeat so even forged lengths cost O(file size).
         let units = (index_at - header_len) / ALIGN;
         let words = crate::ceil_ratio_u64(units, 64).narrow_or_stop::<usize>();
-        let owner = Erased::new(alloc);
-        { let alloc = owner.handle();
+        { 
             let mut occupied = CapVec::new();
             occupied.try_reserve_exact(words).map_err(|_| StoreError::Other {
                 what: "the segment payload overlap bitmap could not be reserved",
@@ -1398,8 +1397,7 @@ pub(crate) fn find_ranged(
     let (mut lower, mut upper): (Option<ContentId>, Option<ContentId>) = (None, None);
     let mut reads = 0;
     let max_window = PROBE_WINDOW.min(u64::from(count)).narrow_or_stop::<usize>();
-    let owner = Erased::new(Global);
-    { let alloc = owner.handle();
+    { 
         let mut bytes = CapVec::with_capacity(max_window * ENTRY);
         bytes.resize(max_window * ENTRY, 0);
         while lo < hi {
@@ -1776,9 +1774,8 @@ impl Manifest {
         }
         let len = out.len() - start;
         if (MANIFEST_COMPRESS_MIN..=MANIFEST_COMPRESS_MAX).contains(&len) {
-            let owner = Erased::new(Global);
-            { let alloc = owner.handle();
-                let compressed = match rans::encode(out.split_at(start + MANIFEST_PREFIX).1, alloc) {
+            { 
+                let compressed = match rans::encode(out.split_at(start + MANIFEST_PREFIX).1) {
                     Ok(bytes) => bytes,
                     Err(error) => return Err(StoreError::Manifest {
                         generation: self.generation, what: rans_why(error), at: MANIFEST_PREFIX.widen_to::<u64>(),
@@ -1847,8 +1844,7 @@ impl Manifest {
         if u32_at(bytes, 4) != FORMAT {
             return Err(StoreError::Format { what: "a plain store's manifest", found: u32_at(bytes, 4), wanted: FORMAT });
         }
-        let owner = Erased::new(Global);
-        { let alloc = owner.handle();
+        { 
             let mut decoded = CapVec::new();
             let bytes = if compressed {
                 if bytes.len() < MANIFEST_COMPRESSED_HEADER {
@@ -2719,9 +2715,7 @@ use super::{
     #[test]
     fn digest_cannot_certify_overlapping_payloads() {
         let root = test_root();
-        let owner = Erased::new(&root);
-        let alloc = owner.handle();
-        with_test_segment(&[16, 16], 1, alloc, |entries, payloads, pads, index_at| {
+        with_test_segment(&[16, 16], 1, |entries, payloads, pads, index_at| {
             // A carry can put the second key first in the payload area.
             let mut rows = [entries[0], entries[1]];
             let payloads = [payloads[1], payloads[0]];
@@ -2732,7 +2726,7 @@ use super::{
                 );
                 {
                     let mut bytes = CapVec::with_capacity(must_ok(usize::try_from(sealed.len), "test value fits"));
-                    materialize_segment(&sealed, rows, &payloads, pads, &mut bytes, alloc);
+                    materialize_segment(&sealed, rows, &payloads, pads, &mut bytes);
                     check_segment(bytes.as_slice())
                 }
             };
@@ -3110,7 +3104,6 @@ use super::{
     fn with_test_segment(
         record_lens: &[usize],
         seed: u64,
-        alloc: blaze_own::Alloc<'_>,
         inspect: impl FnOnce(&[Entry], &[&[u8]], &[u8], u64),
     ) {
         {
@@ -3154,8 +3147,7 @@ use super::{
         entries: &[Entry],
         payloads: &[&[u8]],
         pads: &[u8],
-        bytes: &mut CapVec<u8>,
-        alloc: blaze_own::Alloc<'_>,
+        bytes: &mut CapVec<u8>
     ) {
         bytes.extend_from_slice(&sealed.header);
         for (payload, &pad) in payloads.iter().zip(pads.iter()) {
@@ -3185,9 +3177,7 @@ use super::{
             &index_spanning_stripes,
         ];
         for (case, lens) in cases.into_iter().enumerate() {
-            let owner = Erased::new(&root);
-            let alloc = owner.handle();
-            with_test_segment(lens, case.widen_to::<u64>(), alloc, |entries, payloads, pads, index_at| {
+            with_test_segment(lens, case.widen_to::<u64>(), |entries, payloads, pads, index_at| {
                 {
                     let mut pieces = CapVec::with_capacity(entries.len());
                     let mut run = CapVec::with_capacity(entries.len() * ENTRY);
@@ -3230,10 +3220,8 @@ use super::{
             if i == 300 { 600_000 } else if i % 11 == 0 { 0 } else { (i * 97) % 2_503 }
         });
 
-        let owner = Erased::new(&root);
-        let alloc = owner.handle();
         for (case_idx, lens) in [small_lens.as_slice(), med_lens.as_slice(), big_lens.as_slice()].iter().enumerate() {
-            with_test_segment(lens, 100 + case_idx.widen_to::<u64>(), alloc, |entries, slice_refs, pad_refs, index_at| {
+            with_test_segment(lens, 100 + case_idx.widen_to::<u64>(), |entries, slice_refs, pad_refs, index_at| {
                 let want = seal_entries(
                     ns,
                     Temperature::Hot,
@@ -3274,7 +3262,7 @@ use super::{
                 let total = must_ok(usize::try_from(got_par.len), "segment len fits");
                 {
                     let mut seg_bytes = CapVec::with_capacity(total);
-                    materialize_segment(&got_par, entries, slice_refs, pad_refs, &mut seg_bytes, alloc);
+                    materialize_segment(&got_par, entries, slice_refs, pad_refs, &mut seg_bytes);
                     let mut contiguous = Vec::new_in(&root);
                     let whole = seal_into(
                         ns,

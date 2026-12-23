@@ -519,8 +519,7 @@ impl ResourceSolver {
     /// Emits a self-contained [`ResourceProof`] checked by [`ProofKernel::verify_resource`].
     pub fn emit_proof(
         &self,
-        boundary: &BoundaryContract,
-        alloc: Alloc<'_>,
+        boundary: &BoundaryContract
     ) -> Result<ResourceProof, ResourceError> {
         for loan in self.loans.as_slice() {
             if loan.active {
@@ -586,7 +585,7 @@ impl ProofProducer for ResourceSolver {
         query: &Self::Query,
         alloc: Alloc<'_>,
     ) -> Result<KernelProof, Self::Error> {
-        let proof = self.emit_proof(&query.boundary, alloc)?;
+        let proof = self.emit_proof(&query.boundary)?;
         Ok(KernelProof::Resource(proof))
     }
 }

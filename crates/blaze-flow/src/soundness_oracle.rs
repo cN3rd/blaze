@@ -256,7 +256,7 @@ impl fmt::Debug for HoleDescription<'_> {
 
 impl fmt::Write for HoleDescription<'_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        { let alloc = self.text.1;
+        { 
             self.text.0.push_str(text);
         }
         Ok(())
@@ -1093,8 +1093,7 @@ impl BranchState {
 fn push_branch_capped(
     out: &mut Vec<BranchState>,
     branch: &BranchState,
-    cap: usize,
-    alloc: Alloc<'_>,
+    cap: usize
 ) {
     if out.len() < cap {
         out.push(*branch);
@@ -1138,7 +1137,7 @@ fn apply_operand_frontier<A: Allocator>(
             if deep && li < MAX_TRACKED_LOCALS {
                 updated.incoming_loans |= br.state.local_loans[li];
             }
-            push_branch_capped(next_frontier, &updated, branch_cap, alloc);
+            push_branch_capped(next_frontier, &updated, branch_cap);
             continue;
         }
         for res in resolved.0.iter() {
@@ -1182,7 +1181,7 @@ fn apply_operand_frontier<A: Allocator>(
                     }
                 }
             }
-            push_branch_capped(next_frontier, &updated, branch_cap, alloc);
+            push_branch_capped(next_frontier, &updated, branch_cap);
         }
     }
     blaze_own::swap_linear(frontier, next_frontier);
@@ -1226,7 +1225,7 @@ fn apply_dest_frontier<A: Allocator>(
                     updated.state.local_loans[dest_li] |= filtered;
                 }
             }
-            push_branch_capped(next_frontier, &updated, branch_cap, alloc);
+            push_branch_capped(next_frontier, &updated, branch_cap);
             continue;
         }
         for res in resolved.0.iter() {
@@ -1265,7 +1264,7 @@ fn apply_dest_frontier<A: Allocator>(
                     updated.state.local_loans[dest_li] |= filtered;
                 }
             }
-            push_branch_capped(next_frontier, &updated, branch_cap, alloc);
+            push_branch_capped(next_frontier, &updated, branch_cap);
         }
     }
     blaze_own::swap_linear(frontier, next_frontier);
@@ -1459,7 +1458,7 @@ fn explore<'a, A: Allocator>(
                             if through_deref && place_li < MAX_TRACKED_LOCALS {
                                 updated.incoming_loans |= updated.state.local_loans[place_li];
                             }
-                            push_branch_capped(&mut next_frontier, &updated, branch_cap, alloc);
+                            push_branch_capped(&mut next_frontier, &updated, branch_cap);
                             continue;
                         }
                         for res in resolved_borrow.0.iter() {
@@ -1510,7 +1509,7 @@ fn explore<'a, A: Allocator>(
                             if through_deref && place_li < MAX_TRACKED_LOCALS {
                                 updated.incoming_loans |= updated.state.local_loans[place_li];
                             }
-                            push_branch_capped(&mut next_frontier, &updated, branch_cap, alloc);
+                            push_branch_capped(&mut next_frontier, &updated, branch_cap);
                         }
                     }
                     blaze_own::swap_linear(&mut frontier, &mut next_frontier);
@@ -1651,7 +1650,7 @@ fn explore<'a, A: Allocator>(
                 next_frontier.clear();
                 for br in frontier.iter() {
                     if resolved.0.is_empty() {
-                        push_branch_capped(&mut next_frontier, br, branch_cap, alloc);
+                        push_branch_capped(&mut next_frontier, br, branch_cap);
                         continue;
                     }
                     for res in resolved.0.iter() {
@@ -1703,7 +1702,7 @@ fn explore<'a, A: Allocator>(
                             }
                             updated.state.clear_cells(flow, place, res.cell_mask);
                         }
-                        push_branch_capped(&mut next_frontier, &updated, branch_cap, alloc);
+                        push_branch_capped(&mut next_frontier, &updated, branch_cap);
                     }
                 }
                 blaze_own::swap_linear(&mut frontier, &mut next_frontier);
@@ -1803,7 +1802,7 @@ fn explore<'a, A: Allocator>(
                         ));
                     }
                     if resolved.0.is_empty() {
-                        push_branch_capped(&mut next_frontier, br, branch_cap, alloc);
+                        push_branch_capped(&mut next_frontier, br, branch_cap);
                         continue;
                     }
                     for res in resolved.0.iter() {
@@ -1837,7 +1836,7 @@ fn explore<'a, A: Allocator>(
                                 except: None,
                             },
                         );
-                        push_branch_capped(&mut next_frontier, &updated, branch_cap, alloc);
+                        push_branch_capped(&mut next_frontier, &updated, branch_cap);
                     }
                 }
                 blaze_own::swap_linear(&mut frontier, &mut next_frontier);

@@ -118,7 +118,7 @@ fn a_record_missing_a_declaration_is_seen() {
     let omitted = cut.uses.pop().expect("bar import");
     assert_eq!(cut.uses.len(), 1);
     let bytes = cut.write(k.root, &w.modules[&k.root], Alloc::global()).unwrap_or_else(|e| panic!("{e}"));
-    { let alloc = Alloc::global(); cut.uses.push(omitted); }
+    {  cut.uses.push(omitted); }
     mem.insert(Fact::ModuleDecls, &bytes).unwrap_or_else(|e| panic!("{e}"));
     let mem: &'static MemSurface<'static> = Box::leak(Box::new(mem));
     let facts = RecordFacts::new_in(mem, Alloc::global());

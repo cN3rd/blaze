@@ -19,7 +19,7 @@ pub(super) struct Bytes(LinearGuard<Vec<u8>, fn(Vec<u8>)>);
 
 impl Bytes {
     pub(super) fn copy(bytes: &[u8]) -> Self {
-        { let alloc = heap(); Self::own(<[_]>::to_vec(bytes)) }
+        {  Self::own(<[_]>::to_vec(bytes)) }
     }
 
     pub(super) fn own(#[blaze::consumes] bytes: Vec<u8>) -> Self {
@@ -279,7 +279,7 @@ fn a_shelf_refuses_a_changed_pack_before_and_after_reading() {
     let Some(core) = view.with_role(Role::Core) else { panic!("core") };
     // One byte longer: refused by its size, before a byte is read.
     let Some(bytes) = shelf.0.get_mut(&core.pack) else { panic!("there") };
-    { let alloc = heap(); bytes.0.push(0) };
+    {  bytes.0.push(0) };
     let Err(error) = shelf::open_pack(&mut shelf, id, &core) else { panic!("longer") };
     assert!(matches!(error.why, Why::Size { .. }));
     // Same size, one byte of a file changed: refused by its digest.

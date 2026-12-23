@@ -675,7 +675,7 @@ fn listing(cx: &Cx, root: &Dir<ReadWrite>, path: &str, frame: &Frame) -> Result<
                 root.stat(cx, &Path::new(joined.as_str())?)?.map_or(false, |meta| meta.dir)
             }
         };
-        { let alloc = erased.handle(); entries.push((name, is_dir)); }
+        {  entries.push((name, is_dir)); }
     }
     Ok(script_sandbox::listing_answer(entries.iter().map(|(name, is_dir)| (name.as_bytes(), *is_dir))))
 }
@@ -1069,7 +1069,7 @@ fn read_coverage<'t, D: Driver, S: Sharing>(cx: &Cx, store: &mut CommandStore<'_
             tree,
             place,
         };
-        { let alloc = scratch; kept.push((question, answer)); }
+        {  kept.push((question, answer)); }
     }
     Ok(Ok(kept))
 }
@@ -1123,7 +1123,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         self.journal = journal.checkout_place().map(|now| {
             let mut ignored = None;
             let covered = journal.checkout_changes(frame).filter(|changes| changes.now == now).map(|changes| {
-                let changed = { let alloc = scratch;
+                let changed = { 
                     let mut changed = guard(ChangedPaths { paths: Vec::with_capacity(changes.changed.len()) }, scratch);
                     for path in changes.changed.iter() {
                         changed.0.paths.push(str::to_owned(path));
@@ -1221,7 +1221,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             coverage.push(flags);
             { let alloc = self.scratch;
                 bytes.clear();
-                status_answer(GuardedString::from_str(answer.text.as_str(), alloc)).digest_bytes(&mut bytes, alloc);
+                status_answer(GuardedString::from_str(answer.text.as_str(), alloc)).digest_bytes(&mut bytes);
             }
             let record = status_answer_key(*digest);
             store.put(cx, record, &bytes)?;

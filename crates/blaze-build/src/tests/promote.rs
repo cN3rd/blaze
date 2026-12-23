@@ -84,7 +84,7 @@ fn a_promoted_autoref_uses_constant_row_not_frame_temporary() {
     let imp_u32 = ItemKey(200);
     let imp_ref = ItemKey(201);
     let u32_ref_ty = w.ty(u32_ref);
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         w.methods.0.push((
                 blaze_typeck::Shape::Uint(blaze_typeck::UintTy::U32),
                 blaze_typeck::Name::of("read_ref"),

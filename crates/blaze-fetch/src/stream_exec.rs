@@ -2814,7 +2814,7 @@ impl<'id> StreamExecMachine<'id> {
         let chunk_count = header_guard.chunks().len();
         let erased = Erased::new(alloc.alloc());
         let mut chunk_states = LinearGuard::new(
-            { let alloc = erased.handle(); blaze_own::cap::try_from_elem(ChunkState::Missing, chunk_count) }
+            {  blaze_own::cap::try_from_elem(ChunkState::Missing, chunk_count) }
                 .map_err(StreamExecError::allocation)?,
             |v| v.drop_with(erased.handle()),
         );
@@ -3977,7 +3977,7 @@ use blaze_own::testing::{Counting, TestHeap};
             );
             let mut bad_hdr = LinearGuard::new(
                 must_ok(
-                    { let alloc = erased.handle(); blaze_own::cap::try_to_vec(bundle.header_bytes()) },
+                    {  blaze_own::cap::try_to_vec(bundle.header_bytes()) },
                     "copy hdr",
                 ),
                 |v| v.drop_with(erased.handle()),
@@ -4664,11 +4664,11 @@ use blaze_own::testing::{Counting, TestHeap};
         BrandedAlloc::scope(&counting, |alloc| {
             let erased = Erased::new(&counting);
             let mut big_a = LinearGuard::new(
-                must_ok({ let alloc = erased.handle(); blaze_own::cap::try_from_elem(0xABu8, 64 * 1024) }, "big_a"),
+                must_ok({  blaze_own::cap::try_from_elem(0xABu8, 64 * 1024) }, "big_a"),
                 |v| v.drop_with(erased.handle()),
             );
             let big_b = LinearGuard::new(
-                must_ok({ let alloc = erased.handle(); blaze_own::cap::try_from_elem(0xCDu8, 32 * 1024) }, "big_b"),
+                must_ok({  blaze_own::cap::try_from_elem(0xCDu8, 32 * 1024) }, "big_b"),
                 |v| v.drop_with(erased.handle()),
             );
             big_a.as_mut_slice()[0] = 0x42;
@@ -4897,7 +4897,7 @@ use blaze_own::testing::{Counting, TestHeap};
             // 0 = cold, 1 = shared deps pre-cached (monorepo 2nd binary), 2 = random subset, 3 = 100% cached (DirectMmap).
             let cache_mode = tape.below(4, "local_cache_mode");
             let mut pre_cached = LinearGuard::new(
-                { let alloc = erased.handle(); blaze_own::cap::try_from_elem(false, chunk_count) }
+                {  blaze_own::cap::try_from_elem(false, chunk_count) }
                     .map_err(|cause| Broke::Oracle(format!("alloc pre_cached because {}", cause)))?,
                 |v: CapVec<bool>| v.drop_with(erased.handle()),
             );
@@ -4922,12 +4922,12 @@ use blaze_own::testing::{Counting, TestHeap};
 
             // Track ground-truth verified chunks (locally pre-cached OR cryptographically verified).
             let mut oracle_verified = LinearGuard::new(
-                { let alloc = erased.handle(); blaze_own::cap::try_to_vec(pre_cached.as_slice()) }
+                {  blaze_own::cap::try_to_vec(pre_cached.as_slice()) }
                     .map_err(|cause| Broke::Oracle(format!("alloc oracle_verified because {}", cause)))?,
                 |v: CapVec<bool>| v.drop_with(erased.handle()),
             );
             let mut oracle_mapped = LinearGuard::new(
-                { let alloc = erased.handle(); blaze_own::cap::try_from_elem(false, chunk_count) }
+                {  blaze_own::cap::try_from_elem(false, chunk_count) }
                     .map_err(|cause| Broke::Oracle(format!("alloc oracle_mapped because {}", cause)))?,
                 |v: CapVec<bool>| v.drop_with(erased.handle()),
             );
@@ -5006,7 +5006,7 @@ use blaze_own::testing::{Counting, TestHeap};
 
             // Build a random permutation of chunk IDs for out-of-order delivery.
             let mut order = LinearGuard::new(
-                { let alloc = erased.handle(); <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(chunk_count) }
+                {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(chunk_count) }
                     .map_err(|cause| Broke::Oracle(format!("alloc order because {}", cause)))?,
                 |v: CapVec<u32>| v.drop_with(erased.handle()),
             );

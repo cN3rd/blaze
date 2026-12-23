@@ -1415,7 +1415,6 @@ fn crate_digest<'a>(
     bump: Bump<'a>,
 ) -> Result<StageDigest, BootstrapError<'a>> {
     let mut hash = StageHasher::crate_sources(name, manifest_bytes);
-    let alloc = bump.alloc();
     let mut files = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| v.drop_in_bump());
     let mut pending = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| v.drop_in_bump());
     let build = joined(dir, "build.rs", bump);
@@ -1486,7 +1485,6 @@ fn stage_crates<'a>(
             return Err(invalid_manifest("Cargo.toml", bump));
         }
     }
-    let alloc = bump.alloc();
     let mut pending = LinearGuard::new(cap::Vec::<(&'a str, &'a str)>::new(), |v| v.drop_in_bump());
     let mut edges = LinearGuard::new(cap::Vec::<(&'a str, &'a str)>::new(), |v| v.drop_in_bump());
     for spec in SPECS {
@@ -1543,7 +1541,6 @@ pub fn compute_cli_stage_envs<'a>(
     let manifest_digest = manifests.finalize();
     let crates = stage_crates(fs, workspace, bump)?;
     let mut drivers: StageMap<'a, &'a str, StageDigest> = StageMap::new_in(bump);
-    let alloc = bump.alloc();
     let mut vars = LinearGuard::new(cap::Vec::<(&'a str, &'a str)>::new(), |v| v.drop_in_bump());
     let mut pending = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| v.drop_in_bump());
     vars.push(("BLAZE_STAGE_SCHEMA", "1"));

@@ -1748,7 +1748,7 @@ fn validate_live_ins(
                 && live_in_epoch.get(pb) != Some(&epoch)
             {
                 *live_in_epoch.get_mut(pb).ok_or(MRaError::FunctionTooLarge)? = epoch;
-                { let alloc = stack.allocator(); stack.0.push(pred); }
+                {  stack.0.push(pred); }
             }
         }
     }
@@ -1850,7 +1850,7 @@ fn compute_sparse_vreg_liveness_with<'a>(
                 if track_hot && slice_at(block_is_hot, bi, false) {
                     crosses_hot = true;
                 }
-                { let alloc = bfs_stack.allocator(); bfs_stack.0.push(MBlock(ub)); }
+                {  bfs_stack.0.push(MBlock(ub)); }
             }
         }
 
@@ -1869,7 +1869,7 @@ fn compute_sparse_vreg_liveness_with<'a>(
                     def_and_live_out_pairs.0.truncate(def_start);
                     // Keep the unexpanded frontier, including this block, for
                     // the definition check. Already expanded blocks stay marked.
-                    { let alloc = bfs_stack.allocator(); bfs_stack.0.push(blk); }
+                    {  bfs_stack.0.push(blk); }
                     break;
                 }
                 // Each bank has at most 32 architectural registers (2K <= 64).
@@ -1905,7 +1905,7 @@ fn compute_sparse_vreg_liveness_with<'a>(
                     if track_hot && slice_at(block_is_hot, pb, false) {
                         crosses_hot = true;
                     }
-                    { let alloc = bfs_stack.allocator(); bfs_stack.0.push(pred); }
+                    {  bfs_stack.0.push(pred); }
                 }
             }
         }
@@ -2019,7 +2019,7 @@ fn range_list_add(
         }
     }
     let idx = u32_of(nodes.len()).unwrap_or(NONE_U32);
-    { let alloc = nodes.allocator(); nodes.0.push(RangeNode { start: s, end: e, next: *head }); }
+    {  nodes.0.push(RangeNode { start: s, end: e, next: *head }); }
     *head = idx;
 }
 
@@ -2332,7 +2332,7 @@ impl<'a> RewriteOut<'a> {
     fn push(&mut self, op: MOp, flags: MInstFlags, vdef: u32, vuse: u32, note: u32) {
         // The checked block end rejects oversized output before it is published.
         self.writes.record(&op);
-        { let alloc = self.spill_flags.allocator();
+        { 
             self.ops.push(op);
             self.flags.push(flags);
             self.vflag_def.push(vdef);
@@ -2611,7 +2611,7 @@ fn lower_parallel_copy(
             return Err(MRaError::InvalidParallelCopy { inst });
         }
         // Keep identities until the scheduler checks for duplicate destinations.
-        { let alloc = pending.allocator(); pending.0.push((dst, src)); }
+        {  pending.0.push((dst, src)); }
     }
 
     mra_fast::lower_parallel_copy_locs(inst, pending, workspace, protected, |dst, src, live| {
@@ -2911,7 +2911,7 @@ fn propagate_phys(
             f.set(BlockRaFlags::IN_ORDER);
             if slice_at(send, b, 0) != 0 && !f.has(BlockRaFlags::IN_WORKLIST) {
                 f.set(BlockRaFlags::IN_WORKLIST);
-                { let alloc = worklist.allocator(); worklist.0.push(blk); }
+                {  worklist.0.push(blk); }
             }
         }
     }
@@ -2953,7 +2953,7 @@ fn propagate_phys(
                 slice_set(send, i, sent | fresh);
                 if !f.has(BlockRaFlags::IN_WORKLIST) {
                     f.set(BlockRaFlags::IN_WORKLIST);
-                    { let alloc = worklist.allocator(); worklist.0.push(next); }
+                    {  worklist.0.push(next); }
                 }
             }
         }
@@ -3537,7 +3537,7 @@ pub(super) fn allocate_mfunc_with<'a, const PLANT_SKIP_CONFLICT_EDGE: bool>(
                     && smeta.bank == meta.bank)
                 {
                     let w = block_eff_weight(opts.block_weights, MBlock(meta.def_block));
-                    { let alloc = raw_copy_edges.allocator(); raw_copy_edges.0.push((vd.0, vs.0, w)); }
+                    {  raw_copy_edges.0.push((vd.0, vs.0, w)); }
                 }
             }
         }
@@ -3936,7 +3936,7 @@ fn collect_copy_hints(
             let di = to_idx(vd.0);
             let si = to_idx(vs.0);
             if matches!((vreg_meta.get(di), vreg_meta.get(si)), (Some(dm), Some(sm)) if dm.bank == sm.bank) {
-                { let alloc = raw_copy_edges.allocator(); raw_copy_edges.0.push((vd.0, vs.0, v_w)); }
+                {  raw_copy_edges.0.push((vd.0, vs.0, v_w)); }
             }
         }
         (MReg::V(v), MReg::P(p)) | (MReg::P(p), MReg::V(v)) => {
@@ -6148,14 +6148,14 @@ mod tests {
             func.begin_block(b_detached);
             func.push_inst(MOp::B { target: b_b }, MInstFlags::TERMINATOR);
             func.end_block(b_detached);
-            { let alloc = func.allocator(); assert_eq!(func.block_order.pop(), Some(b_detached)); }
+            {  assert_eq!(func.block_order.pop(), Some(b_detached)); }
 
             let weights = [2u32, 32, 32, 1, 1, 64];
             func.rebuild_cfg(alloc);
             assert_sparse_matches_dense_oracle("irreducible_and_detached", &func, &weights, alloc);
 
             // Restore `b_detached` in `block_order` so `mverify` accepts the full function for `allocate_mfunc`.
-            { let alloc = func.allocator(); func.block_order.push(b_detached); }
+            {  func.block_order.push(b_detached); }
             func.rebuild_cfg(alloc);
             assert_sparse_matches_dense_oracle("irreducible_all_in_order", &func, &weights, alloc);
             must_ok(allocate_mfunc(
@@ -6457,12 +6457,12 @@ mod tests {
                     for dst in 0u8..4 {
                         let src = must_ok(u8::try_from(code % 5));
                         code /= 5;
-                        { let alloc = pending.allocator(); pending.0.push((reg(dst), reg(src))); }
+                        {  pending.0.push((reg(dst), reg(src))); }
                         expected[usize::from(dst)] = usize::from(src);
                     }
                     if padded {
                         for r in (5u8..=15).chain([19, 20]) {
-                            { let alloc = pending.allocator(); pending.0.push((reg(r), reg(r))); }
+                            {  pending.0.push((reg(r), reg(r))); }
                         }
                     }
                     must_ok(lower_parallel_copy_locs(MInst(0), &mut pending, &mut workspace, 0, |d, s, _| {
@@ -6474,8 +6474,8 @@ mod tests {
                     assert!(pending.is_empty());
                 }
             }
-            { let alloc = pending.allocator(); pending.0.push((reg(0), reg(1))); }
-            { let alloc = pending.allocator(); pending.0.push((reg(1), reg(0))); }
+            {  pending.0.push((reg(0), reg(1))); }
+            {  pending.0.push((reg(1), reg(0))); }
             assert_eq!(
                 lower_parallel_copy_locs(MInst(1), &mut pending, &mut workspace, u64::MAX, |_, _, _| {
                     panic!("no scratch can be overwritten")
@@ -6506,9 +6506,9 @@ mod tests {
             let mut values = [0u32; 20];
             for i in 0..swaps {
                 values[to_idx(i)] = i + 1;
-                { let alloc = pending.allocator(); pending.0.push((slot(i), slot(i ^ 1))); }
+                {  pending.0.push((slot(i), slot(i ^ 1))); }
             }
-            { let alloc = pending.allocator(); pending.0.push((slot(swaps), slot(0))); }
+            {  pending.0.push((slot(swaps), slot(0))); }
             must_ok(lower_parallel_copy_locs(MInst(7), &mut pending, &mut workspace, 1 << 16, |d, s, _| {
                 values[index(d)] = values[index(s)];
                 Ok(())
@@ -6520,9 +6520,9 @@ mod tests {
             assert_eq!(values[to_idx(swaps)], 1);
         }
         for i in 0..17 {
-            { let alloc = pending.allocator(); pending.0.push((slot(i), slot(i + 1))); }
+            {  pending.0.push((slot(i), slot(i + 1))); }
         }
-        { let alloc = pending.allocator(); pending.0.push((slot(0), slot(2))); }
+        {  pending.0.push((slot(0), slot(2))); }
         assert_eq!(
             lower_parallel_copy_locs(MInst(8), &mut pending, &mut workspace, 0, |_, _, _| {
                 panic!("duplicate destination must fail before emission")
@@ -6544,12 +6544,12 @@ mod tests {
         let slot = CopyLoc::Spill { off: 8, size: MemSize::X64 };
         for padding in [0u8, 15] {
             let mut pending = guard_scratch(Vec::new(), alloc);
-            { let alloc = pending.allocator(); pending.0.push((sp, x0)); }
-            { let alloc = pending.allocator(); pending.0.push((x0, slot)); }
+            {  pending.0.push((sp, x0)); }
+            {  pending.0.push((x0, slot)); }
             // Exercise both scheduler paths with the same dependencies.
             for r in 1..=padding {
                 let reg = CopyLoc::Reg(PReg::Gpr(r));
-                { let alloc = pending.allocator(); pending.0.push((reg, reg)); }
+                {  pending.0.push((reg, reg)); }
             }
             let mut trace = guard_scratch(Vec::new(), alloc);
             must_ok(lower_parallel_copy_locs(MInst(0), &mut pending, &mut workspace, 0, |dst, src, live| {

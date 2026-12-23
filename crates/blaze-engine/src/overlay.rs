@@ -1889,7 +1889,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
             let mut names = try_guarded_column(members.len(), cap)?;
             for &(one, key) in members.iter() {
                 let name = self.name_of(one, file)?;
-                { let alloc = cap; names.push(name) };
+                {  names.push(name) };
                 if let Some(key) = key {
                     standing.try_reserve(1)?;
                     standing.insert(NameKey(name), key);

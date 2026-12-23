@@ -124,7 +124,7 @@ impl<'a> DmaBuf<'a> {
     }
 
     fn append(&mut self, src: &[u8]) {
-        { let alloc = self.alloc; self.bytes.extend_from_slice(src); }
+        {  self.bytes.extend_from_slice(src); }
     }
 
     fn fill_from(&mut self, src: &[u8], requested: usize) -> Option<ByteLen> {
@@ -190,7 +190,7 @@ impl<'a> DmaBuf<'a> {
     #[inline]
     pub fn resize_zero(&mut self, len: usize) {
         self.bytes.clear();
-        { let alloc = self.alloc; self.bytes.resize(len, 0); }
+        {  self.bytes.resize(len, 0); }
     }
 
     /// Consumes this linear buffer explicitly (freeing through its named allocator).

@@ -277,8 +277,7 @@ impl<A: Allocator + Copy> EGraph<A> {
         if cid.0 == u32::MAX {
             return cid;
         }
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
+        { 
             let mut list = Vec::new();
             list.push(canon);
             self.classes.reserve(1);
@@ -317,8 +316,7 @@ impl<A: Allocator + Copy> EGraph<A> {
         } else {
             (keep_idx, merge_len)
         };
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
+        { 
             let Some(grow) = self.classes.get_mut_at(grow_idx) else { return false };
             grow.reserve(add_len);
             let Some(parent) = self.parent.get_mut(merge_idx) else { return false };
@@ -349,7 +347,7 @@ impl<A: Allocator + Copy> EGraph<A> {
 
     /// Deterministic hashcons congruence closure: re-canonicalizes every live e-class in
     /// class-id order and merges any two classes whose canonicalized e-nodes collide in `hashcons`.
-    fn rebuild(&mut self, budget: &mut RewriteBudget, alloc: Alloc<'_>) -> Result<(), AlgebraError> {
+    fn rebuild(&mut self, budget: &mut RewriteBudget) -> Result<(), AlgebraError> {
         let mut changed = true;
         // A merge can invalidate the parent keys built in this pass. Only
         // report success after a pass with no merges, even for deep DAGs.
@@ -423,8 +421,7 @@ impl<A: Allocator + Copy> EGraph<A> {
     fn saturate_once(
         &mut self,
         opts: SimplifyOpts,
-        budget: &mut RewriteBudget,
-        alloc: Alloc<'_>,
+        budget: &mut RewriteBudget
     ) -> Result<bool, AlgebraError> {
         let SimplifyOpts { max_enodes, mode, cost_model, .. } = opts;
         let fast = mode == RewriteMode::FastMath;
@@ -892,7 +889,7 @@ impl<A: Allocator + Copy> EGraph<A> {
             }
         }
         if any {
-            self.rebuild(budget, alloc)?;
+            self.rebuild(budget)?;
         }
         Ok(any)
     }
@@ -978,8 +975,7 @@ impl<A: Allocator + Copy> EGraph<A> {
         root: EClassId,
         best: &[Option<ENode>],
         g: &mut ExprGraph<A>,
-        memo: &mut [Option<ExprId>],
-        alloc: Alloc<'_>,
+        memo: &mut [Option<ExprId>]
     ) -> Option<ExprId> {
         enum Frame {
             Enter(EClassId),
@@ -1252,8 +1248,7 @@ fn insert_expr<A: Allocator + Copy>(
     g: &ExprGraph<A>,
     root: ExprId,
     eg: &mut EGraph<A>,
-    memo: &mut Vec<Option<EClassId>>,
-    alloc: Alloc<'_>,
+    memo: &mut Vec<Option<EClassId>>
 ) -> Result<EClassId, AlgebraError> {
     let get_cid = |memo: &[Option<EClassId>], e: ExprId| -> EClassId {
         memo.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(EClassId(0))
@@ -1444,8 +1439,7 @@ impl<A: Allocator + Copy> EGraph<A> {
         pat_idx: usize,
         class_id: EClassId,
         out: &mut Vec<Subst>,
-        budget: &mut RewriteBudget,
-        alloc: Alloc<'_>,
+        budget: &mut RewriteBudget
     ) -> Result<(), AlgebraError> {
         let mut goal_pool = Vec::new();
         let mut work = Vec::new();
@@ -1561,8 +1555,7 @@ impl<A: Allocator + Copy> EGraph<A> {
         root: usize,
         subst: &Subst,
         results: &mut [Option<EClassId>],
-        max_enodes: usize,
-        alloc: Alloc<'_>,
+        max_enodes: usize
     ) -> Option<EClassId> {
         results.fill(None);
         let mut stack = Vec::new();
@@ -1664,7 +1657,7 @@ impl<A: Allocator + Copy> EGraph<A> {
                 }
                 let me = EClassId(usize_to_u32(cid));
                 matches.clear();
-                self.ematch_node(rule.lhs, lhs_root, me, &mut matches, budget, alloc)?;
+                self.ematch_node(rule.lhs, lhs_root, me, &mut matches, budget)?;
                 for subst in matches.iter() {
                     if self.total_enodes >= max_enodes {
                         break;
@@ -1672,7 +1665,6 @@ impl<A: Allocator + Copy> EGraph<A> {
                     budget.charge(rule.rhs.len())?;
                     if let Some(rhs_cid) = self.instantiate_pat(
                         rule.rhs, rhs_root, subst, results.as_mut_slice(), max_enodes,
-                        alloc,
                     ) {
                         pending.push((me, rhs_cid));
                     }
@@ -1686,7 +1678,7 @@ impl<A: Allocator + Copy> EGraph<A> {
             }
         }
         if any {
-            self.rebuild(budget, alloc)?;
+            self.rebuild(budget)?;
         }
         Ok(any)
     }
@@ -1726,13 +1718,13 @@ pub fn simplify_with_rules<A: Allocator + Copy>(
     let storage = Erased::new(g.alloc());
     { let alloc = storage.handle();
         let mut memo = crate::filled_table(n, None, alloc)?;
-        let root_cid = insert_expr(g, root, &mut eg, &mut memo, alloc)?;
+        let root_cid = insert_expr(g, root, &mut eg, &mut memo)?;
 
         let mut budget = RewriteBudget::new(eg.total_enodes);
         let mut iterations = 0usize;
         for _ in 0..opts.max_iters {
             iterations += 1;
-            let builtin_changed = eg.saturate_once(opts, &mut budget, alloc)?;
+            let builtin_changed = eg.saturate_once(opts, &mut budget)?;
             let custom_changed = eg.apply_custom_rules(custom_rules, opts.max_enodes, &mut budget, alloc)?;
             if !builtin_changed && !custom_changed {
                 break;
@@ -1762,7 +1754,7 @@ pub fn simplify_with_rules<A: Allocator + Copy>(
             let mut best = crate::filled_table(eg.classes.len(), None, alloc)?;
             eg.compute_best(opts.cost_model, best.as_mut_slice(), alloc)?;
             let mut extracted_ids = crate::filled_table(best.len(), None, alloc)?;
-            eg.extract_into(root_cid, best.as_slice(), g, extracted_ids.as_mut_slice(), alloc).unwrap_or(root)
+            eg.extract_into(root_cid, best.as_slice(), g, extracted_ids.as_mut_slice()).unwrap_or(root)
         };
         let cost_after = expr_cost_with(g, extracted, opts.cost_model)?;
         let chosen = if cost_after <= cost_before { extracted } else { root };

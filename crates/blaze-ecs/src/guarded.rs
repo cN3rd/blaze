@@ -435,7 +435,7 @@ pub fn f64_to_f32_no_cast(v: f64) -> Option<f32> {
 #[test]
 fn bump_and_arena_drain_each_element_once_in_reverse() -> Result<(), AllocFailure> {
     blaze_own::testing::with_arena(|arena| {
-        { let alloc = arena.alloc();
+        { 
             let items = blaze_own::cap::try_to_vec(&[1, 2, 3])?;
             let mut expected = [3, 2, 1].into_iter();
             arena.bump().drain(items, |item| assert_eq!(expected.next(), Some(item)));

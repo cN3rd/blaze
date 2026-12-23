@@ -85,7 +85,7 @@ impl<'a> RenderBuffer<'a> {
 
     fn push_str(&mut self, value: &str) {
         let Ok((text, alloc)) = &mut self.state else { return };
-        let result = { let alloc = *alloc; Ok::<_, blaze_own::AllocFailure>(text.push_str(value)) };
+        let result = {  Ok::<_, blaze_own::AllocFailure>(text.push_str(value)) };
         if let Err(err) = result {
             // Failed writes make the partial text unreachable. Release it now.
             if let Ok((partial, owner)) = replace_linear(&mut self.state, Err(err)) {

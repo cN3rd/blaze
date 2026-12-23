@@ -186,7 +186,7 @@ fn filled<A: Allocator + Clone>(check: Check, ty: PTy, layouts: &mut Layouts<A>,
             | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => return Err(refuse(Refusal::Malformed("a validity assertion's type the layout lays out but no rule names"))),
         };
         parts.clear();
-        layouts.field_types(t, cx, &mut parts, alloc)?;
+        layouts.field_types(t, cx, &mut parts)?;
         let fields = match held {
             None => parts.as_slice(),
             Some(r) => crate::checked_lookup::list(&parts, r).ok_or(refuse(Refusal::Malformed("a variant's fields past their column")))?,
@@ -269,7 +269,7 @@ fn inhabited<A: Allocator + Clone>(ty: PTy, layouts: &mut Layouts<A>, cx: &mut L
         };
         parts.clear();
         if matches!(form, Form::All | Form::Any | Form::AnyVariant(_)) {
-            layouts.field_types(t, cx, &mut parts, alloc)?;
+            layouts.field_types(t, cx, &mut parts)?;
         }
         if cur == UNSEEN {
             state.set(t, OPEN);

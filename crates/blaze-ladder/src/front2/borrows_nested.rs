@@ -906,7 +906,7 @@ pub(crate) fn apply_closure_env<'a>(
         let Some(entry) = externals.get_mut(idx) else { return false };
         entry.1 = External::Capture(pos);
     }
-    { let alloc = forbid_env_escape.get().1;
+    { 
         forbid_env_escape.extend_from_slice(&forbidden.0);
     }
     true

@@ -176,7 +176,7 @@ impl<'alloc, N> NameList<'alloc, N> {
     }
 
     pub fn push(&mut self, name: N) {
-        { let alloc = self.alloc; self.names.push(name); }
+        {  self.names.push(name); }
     }
 }
 

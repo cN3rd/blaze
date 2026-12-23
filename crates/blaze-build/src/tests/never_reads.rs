@@ -36,7 +36,7 @@ fn a_read_of_never_coerced_ends_the_block() {
     w.func(1, "fmt", &[r_never], I32);
     let mut b = BodyBuf::new();
     let p = b.bind("p");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.params.0.push(p);
     }
     let p_e = b.local(p);
@@ -58,7 +58,7 @@ fn dead_wide_ref_reborrow_preserves_none_instead_of_thin_scalar() {
     w.func(1, "dead_wide_reborrow", &[PNode::Bool], I32);
     let mut b = BodyBuf::new();
     let c = b.bind("c");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.params.0.push(c);
     }
 
@@ -70,7 +70,7 @@ fn dead_wide_ref_reborrow_preserves_none_instead_of_thin_scalar() {
     // Dead code: `let s: &str = if c { "hi" } else { return 0 };`
     let c_e = b.local(c);
     let hi = b.e(Expr::Lit(Lit::Str));
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.strs.0.push((hi, "hi"));
     }
     let zero = b.int(0, Some(IntSuffix::Int(IntTy::I32)));

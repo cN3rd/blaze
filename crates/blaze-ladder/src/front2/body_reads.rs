@@ -83,7 +83,7 @@ fn digest_rows(list: &ReadList<'_>, scratch: Alloc<'_>, mut keep: Option<&mut Co
         h.part(&bytes);
         h.update(&answer.to_le_bytes());
         if let Some(keep) = keep.as_deref_mut() {
-            { let alloc = keep.get().1;
+            { 
                 keep.push(KeptRow { question: question_print(&bytes), answer: *answer });
             }
         }

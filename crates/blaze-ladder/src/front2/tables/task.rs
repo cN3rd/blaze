@@ -1384,11 +1384,11 @@ pub fn check_body_item<'n, 'w>(
 fn check_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, work: Alloc<'w>, out: SharedAlloc<'a>, coverage: Coverage) -> Result<BodyChecked<'a, 'w>, TaskError> {
     let BodyReads { out: digest, failed, findings, reads, bytes, held, said, goal_hits, read_tally, work: mut work_bytes, typed, .. } = record_body(tables, task, frame, work, coverage, true)?;
     let mut made = SVec::new_in(out);
-    let mut cells = { let alloc = work; Covariant::new(CapVec::with_capacity(reads.len()), work) };
+    let mut cells = {  Covariant::new(CapVec::with_capacity(reads.len()), work) };
     for read in &reads {
         let Some(id) = cell_id(tables, *read)? else { continue };
         let saw = make.make(&id, &mut made).map_err(TaskError::Make)?;
-        { let alloc = work; cells.push((id, saw)) };
+        {  cells.push((id, saw)) };
     }
     cells.sort_unstable_by_key(|pair| pair.0);
     crate::guarded::dedup_sorted_by(&mut cells, |a, b| a.0 == b.0);
@@ -2276,7 +2276,7 @@ fn collect_body_reads<'v, 'n, 'w>(
     held.sort_unstable();
     recorder.checking(Some("the body's constant definition reads"));
     let world_const_texts = world.take_const_texts().map_err(TaskError::Full)?;
-    let const_texts = { let alloc = frame.alloc;
+    let const_texts = { 
         Covariant::new(<[_]>::to_vec(world_const_texts.as_slice()), frame.alloc)
     };
     drop(world_const_texts);
@@ -4519,7 +4519,7 @@ pub fn body_4(x: u8) -> u8 {
             assert!(obs_ext.error.borrow().is_none());
             let (batch, tally) = crate::must_ok(rec_ext.take_item(), "take_item");
             total_ext_offers += tally.offered;
-            { let alloc = all_ext_reads.get().1; all_ext_reads.extend_from_slice(&batch) };
+            {  all_ext_reads.extend_from_slice(&batch) };
             if item_idx == 0 {
                 assert_eq!(tally.offered, 7, "item 0 offers each of 5 cells + 2 bindings once");
             } else {

@@ -596,10 +596,10 @@ pub fn flat<A: Allocator + Copy>(tape: &Tape, vocab: &Vocab, alloc: A) -> Result
         blocks.push(b.create_block(BlockKind::Normal));
     }
     let mut block_params = crate::scratch_vec(n, scratch);
-    block_params.push(guard_vec({ let alloc = scratch; <[_]>::to_vec(&params) }, scratch));
+    block_params.push(guard_vec({  <[_]>::to_vec(&params) }, scratch));
     for _ in 1..n {
         let drawn = tape.vec(0..=3, "block parameters", |tape| *tape.one_of(vocab.ints, "block parameter"));
-        block_params.push(guard_vec({ let alloc = scratch; <[_]>::to_vec(&drawn) }, scratch));
+        block_params.push(guard_vec({  <[_]>::to_vec(&drawn) }, scratch));
     }
     let mut loops = crate::scratch_vec(n, scratch);
     for at in 0..n {
@@ -670,8 +670,7 @@ pub fn flat<A: Allocator + Copy>(tape: &Tape, vocab: &Vocab, alloc: A) -> Result
     }
     let func = g.b.finish_checked()?;
     let args = {
-        let out_arena = Erased::new(func.allocator());
-        { let alloc = out_arena.handle();
+        { 
             blaze_own::cap::try_to_vec(args.as_slice()).map_err(|cause| BuildError::Allocation {
                 inst: func.view().len(),
                 table: "flat program arguments",

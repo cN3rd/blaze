@@ -95,232 +95,232 @@ struct Printer<'t, 'a> {
 }
 
 impl Printer<'_, '_> {
-    fn push(&mut self, i: Item, alloc: Alloc<'_>) {
+    fn push(&mut self, i: Item) {
         self.stack.push(i);
     }
 
     /// Pushes, to come out in this order, `items` (pushed in reverse).
-    fn seq(&mut self, items: &[Item], alloc: Alloc<'_>) {
+    fn seq(&mut self, items: &[Item]) {
         for &i in items.iter().rev() {
             self.stack.push(i);
         }
     }
 
     /// Pushes a list's elements `from..to` with `sep` between them.
-    fn list(&mut self, l: List, from: u32, to: u32, sep: &'static str, alloc: Alloc<'_>) {
+    fn list(&mut self, l: List, from: u32, to: u32, sep: &'static str) {
         let mut i = to;
         while i > from {
             i -= 1;
             if let Some(a) = self.tys.list_get(l, i) {
-                self.push(Item::Node(a.node()), alloc);
+                self.push(Item::Node(a.node()));
             }
             if i > from {
-                self.push(Item::Text(sep), alloc);
+                self.push(Item::Text(sep));
             }
         }
     }
 
     /// `<args>` if there are any.
-    fn args(&mut self, l: List, from: u32, alloc: Alloc<'_>) {
+    fn args(&mut self, l: List, from: u32) {
         let len = self.tys.list_len(l);
         if len > from {
-            self.push(Item::Text(">"), alloc);
-            self.list(l, from, len, ", ", alloc);
-            self.push(Item::Text("<"), alloc);
+            self.push(Item::Text(">"));
+            self.list(l, from, len, ", ");
+            self.push(Item::Text("<"));
         }
     }
 
     /// `name<args>`, pushed so it comes out next.
-    fn path(&mut self, d: Def, l: List, from: u32, alloc: Alloc<'_>) {
-        self.args(l, from, alloc);
-        self.push(Item::Def(d), alloc);
+    fn path(&mut self, d: Def, l: List, from: u32) {
+        self.args(l, from);
+        self.push(Item::Def(d));
     }
 
-    fn ty(&mut self, n: Node, alloc: Alloc<'_>) {
+    fn ty(&mut self, n: Node) {
         let t = n.ty();
         use Item::{Node as N, Num, Text};
         match self.tys.ty_kind(t) {
-            TyKind::Bool => self.push(Text("bool"), alloc),
-            TyKind::Char => self.push(Text("char"), alloc),
-            TyKind::Int(i) => self.push(Text(["isize", "i8", "i16", "i32", "i64", "i128"][crate::ids::ix(i.code())]), alloc),
-            TyKind::Uint(u) => self.push(Text(["usize", "u8", "u16", "u32", "u64", "u128"][crate::ids::ix(u.code())]), alloc),
-            TyKind::Float(f) => self.push(Text(["f16", "f32", "f64", "f128"][crate::ids::ix(f.code())]), alloc),
+            TyKind::Bool => self.push(Text("bool")),
+            TyKind::Char => self.push(Text("char")),
+            TyKind::Int(i) => self.push(Text(["isize", "i8", "i16", "i32", "i64", "i128"][crate::ids::ix(i.code())])),
+            TyKind::Uint(u) => self.push(Text(["usize", "u8", "u16", "u32", "u64", "u128"][crate::ids::ix(u.code())])),
+            TyKind::Float(f) => self.push(Text(["f16", "f32", "f64", "f128"][crate::ids::ix(f.code())])),
             TyKind::SubByteInt(sb) => {
-                self.seq(&[Text(if sb.signed { "i" } else { "u" }), Num(u128::from(sb.bits))], alloc);
+                self.seq(&[Text(if sb.signed { "i" } else { "u" }), Num(u128::from(sb.bits))]);
             }
-            TyKind::SmallFloat(sf) => self.push(Text(sf.name()), alloc),
-            TyKind::Str => self.push(Text("str"), alloc),
-            TyKind::Never => self.push(Text("!"), alloc),
-            TyKind::Adt(d, l) | TyKind::FnDef(d, l) => self.path(d, l, 0, alloc),
-            TyKind::Foreign(d) => self.push(Item::Def(d), alloc),
-            TyKind::Array(e, c) => self.seq(&[Text("["), N(e.node()), Text("; "), N(c.node()), Text("]")], alloc),
-            TyKind::Slice(e) => self.seq(&[Text("["), N(e.node()), Text("]")], alloc),
-            TyKind::Pat(b, l) => self.seq(&[Text("pattern_type!("), N(b.node()), Text(" is "), N(l.node()), Text(")")], alloc),
+            TyKind::SmallFloat(sf) => self.push(Text(sf.name())),
+            TyKind::Str => self.push(Text("str")),
+            TyKind::Never => self.push(Text("!")),
+            TyKind::Adt(d, l) | TyKind::FnDef(d, l) => self.path(d, l, 0),
+            TyKind::Foreign(d) => self.push(Item::Def(d)),
+            TyKind::Array(e, c) => self.seq(&[Text("["), N(e.node()), Text("; "), N(c.node()), Text("]")]),
+            TyKind::Slice(e) => self.seq(&[Text("["), N(e.node()), Text("]")]),
+            TyKind::Pat(b, l) => self.seq(&[Text("pattern_type!("), N(b.node()), Text(" is "), N(l.node()), Text(")")]),
             TyKind::RawPtr(e, m) => {
                 let p = if m == Mutability::Mut { "*mut " } else { "*const " };
-                self.seq(&[Text(p), N(e.node())], alloc);
+                self.seq(&[Text(p), N(e.node())]);
             }
             TyKind::Ref(r, e, m) => {
                 let mt = if m == Mutability::Mut { " mut " } else { " " };
-                self.seq(&[Text("&"), N(r.node()), Text(mt), N(e.node())], alloc);
+                self.seq(&[Text("&"), N(r.node()), Text(mt), N(e.node())]);
             }
             TyKind::OutRef(r, e) => {
-                self.seq(&[Text("&"), N(r.node()), Text(" out "), N(e.node())], alloc);
+                self.seq(&[Text("&"), N(r.node()), Text(" out "), N(e.node())]);
             }
             TyKind::FnPtr(sig, h) => {
                 if let Some(effs) = h.declared_effects() {
-                    self.push(Item::Effects(effs), alloc);
-                    self.push(Text(" "), alloc);
+                    self.push(Item::Effects(effs));
+                    self.push(Text(" "));
                 }
                 let len = self.tys.list_len(sig);
                 let out = len.saturating_sub(1);
                 if let Some(o) = self.tys.list_get(sig, out) {
-                    self.push(N(o.node()), alloc);
+                    self.push(N(o.node()));
                 }
-                self.push(Text(") -> "), alloc);
-                self.list(sig, 0, out, ", ", alloc);
-                self.push(Text(if h.is_unsafe() { "unsafe fn(" } else { "fn(" }), alloc);
+                self.push(Text(") -> "));
+                self.list(sig, 0, out, ", ");
+                self.push(Text(if h.is_unsafe() { "unsafe fn(" } else { "fn(" }));
             }
             TyKind::Dynamic(preds, r) => {
-                self.seq(&[N(r.node())], alloc);
-                self.push(Text(" + "), alloc);
+                self.seq(&[N(r.node())]);
+                self.push(Text(" + "));
                 let len = self.tys.list_len(preds);
-                self.list(preds, 0, len, " + ", alloc);
-                self.push(Text("dyn "), alloc);
+                self.list(preds, 0, len, " + ");
+                self.push(Text("dyn "));
             }
-            TyKind::Closure(d, l) => self.wrapped("{closure ", d, l, alloc),
-            TyKind::CoroutineClosure(d, l) => self.wrapped("{async closure ", d, l, alloc),
-            TyKind::Coroutine(d, l) => self.wrapped("{coroutine ", d, l, alloc),
-            TyKind::CoroutineWitness(d, l) => self.wrapped("{witness ", d, l, alloc),
+            TyKind::Closure(d, l) => self.wrapped("{closure ", d, l),
+            TyKind::CoroutineClosure(d, l) => self.wrapped("{async closure ", d, l),
+            TyKind::Coroutine(d, l) => self.wrapped("{coroutine ", d, l),
+            TyKind::CoroutineWitness(d, l) => self.wrapped("{witness ", d, l),
             TyKind::Tuple(l) => {
                 let len = self.tys.list_len(l);
-                self.push(Text(if len == 1 { ",)" } else { ")" }), alloc);
-                self.list(l, 0, len, ", ", alloc);
-                self.push(Text("("), alloc);
+                self.push(Text(if len == 1 { ",)" } else { ")" }));
+                self.list(l, 0, len, ", ");
+                self.push(Text("("));
             }
             TyKind::Record(_, l) => {
                 let len = self.tys.list_len(l);
-                self.push(Text("}"), alloc);
-                self.list(l, 0, len, ", ", alloc);
-                self.push(Text("{"), alloc);
+                self.push(Text("}"));
+                self.list(l, 0, len, ", ");
+                self.push(Text("{"));
             }
             TyKind::Union(l) => {
                 let len = self.tys.list_len(l);
-                self.list(l, 0, len, " | ", alloc);
+                self.list(l, 0, len, " | ");
             }
             // Rigid aliases print as the others: rigidness is the solver's knowledge.
             TyKind::Alias { kind, rigid: _, def, args } => {
                 match kind {
                     AliasKind::Projection | AliasKind::Inherent => {
                         // `<Self as ..>::Item<rest>`: the item's path, its arguments, `Self` first.
-                        self.push(Text(">"), alloc);
-                        self.args(args, 0, alloc);
-                        self.push(Item::Def(def), alloc);
-                        self.push(Text("<"), alloc);
+                        self.push(Text(">"));
+                        self.args(args, 0);
+                        self.push(Item::Def(def));
+                        self.push(Text("<"));
                     }
                     AliasKind::Opaque => {
-                        self.push(Text("}"), alloc);
-                        self.path(def, args, 0, alloc);
-                        self.push(Text("{opaque "), alloc);
+                        self.push(Text("}"));
+                        self.path(def, args, 0);
+                        self.push(Text("{opaque "));
                     }
-                    AliasKind::Free => self.path(def, args, 0, alloc),
+                    AliasKind::Free => self.path(def, args, 0),
                 }
             }
-            TyKind::Param(i) => self.push(Item::TyParam(i), alloc),
-            TyKind::Bound(d, v) => self.seq(&[Text("^"), Num(u128::from(d)), Text("_"), Num(u128::from(v))], alloc),
-            TyKind::Canonical(v) => self.seq(&[Text("^c"), Num(u128::from(v))], alloc),
-            TyKind::Placeholder(u, v) => self.seq(&[Text("!"), Num(u128::from(u.0)), Text("_"), Num(u128::from(v))], alloc),
-            TyKind::TyVar(v) => self.seq(&[Text("?"), Num(u128::from(v)), Text("t")], alloc),
-            TyKind::IntVar(v) => self.seq(&[Text("?"), Num(u128::from(v)), Text("i")], alloc),
-            TyKind::FloatVar(v) => self.seq(&[Text("?"), Num(u128::from(v)), Text("f")], alloc),
-            TyKind::Error => self.push(Text("{type error}"), alloc),
-            TyKind::NotAType => self.pred(t, alloc),
+            TyKind::Param(i) => self.push(Item::TyParam(i)),
+            TyKind::Bound(d, v) => self.seq(&[Text("^"), Num(u128::from(d)), Text("_"), Num(u128::from(v))]),
+            TyKind::Canonical(v) => self.seq(&[Text("^c"), Num(u128::from(v))]),
+            TyKind::Placeholder(u, v) => self.seq(&[Text("!"), Num(u128::from(u.0)), Text("_"), Num(u128::from(v))]),
+            TyKind::TyVar(v) => self.seq(&[Text("?"), Num(u128::from(v)), Text("t")]),
+            TyKind::IntVar(v) => self.seq(&[Text("?"), Num(u128::from(v)), Text("i")]),
+            TyKind::FloatVar(v) => self.seq(&[Text("?"), Num(u128::from(v)), Text("f")]),
+            TyKind::Error => self.push(Text("{type error}")),
+            TyKind::NotAType => self.pred(t),
         }
     }
 
-    fn wrapped(&mut self, open: &'static str, d: Def, l: List, alloc: Alloc<'_>) {
-        self.push(Item::Text("}"), alloc);
-        self.path(d, l, 0, alloc);
-        self.push(Item::Text(open), alloc);
+    fn wrapped(&mut self, open: &'static str, d: Def, l: List) {
+        self.push(Item::Text("}"));
+        self.path(d, l, 0);
+        self.push(Item::Text(open));
     }
 
-    fn pred(&mut self, t: crate::ids::Ty, alloc: Alloc<'_>) {
+    fn pred(&mut self, t: crate::ids::Ty) {
         use Item::{Node as N, Text};
         let Some(p) = self.tys.as_pred(t) else { return };
         let a = |x: Arg| N(x.node());
         match self.tys.pred_kind(p) {
             PredKind::Trait(d, l) | PredKind::NotTrait(d, l) => {
                 let neg = matches!(self.tys.pred_kind(p), PredKind::NotTrait(..));
-                self.path(d, l, 1, alloc);
+                self.path(d, l, 1);
                 if neg {
-                    self.push(Text("!"), alloc);
+                    self.push(Text("!"));
                 }
-                self.push(Text(": "), alloc);
+                self.push(Text(": "));
                 if let Some(s) = self.tys.list_get(l, 0) {
-                    self.push(a(s), alloc);
+                    self.push(a(s));
                 }
             }
             PredKind::Projection(x, y) | PredKind::NormalizesTo(x, y) | PredKind::AliasEq(x, y) => {
-                self.seq(&[a(x), Text(" == "), a(y)], alloc);
+                self.seq(&[a(x), Text(" == "), a(y)]);
             }
-            PredKind::RegionOutlives(x, y) => self.seq(&[N(x.node()), Text(": "), N(y.node())], alloc),
-            PredKind::TypeOutlives(x, y) => self.seq(&[N(x.node()), Text(": "), N(y.node())], alloc),
-            PredKind::WellFormed(x) => self.seq(&[Text("wf("), a(x), Text(")")], alloc),
-            PredKind::ConstHasType(c, x) => self.seq(&[N(c.node()), Text(": "), N(x.node())], alloc),
-            PredKind::ConstEvaluatable(c) => self.seq(&[Text("evaluatable("), N(c.node()), Text(")")], alloc),
-            PredKind::Subtype(x, y) | PredKind::AliasSub(x, y) => self.seq(&[N(x.node()), Text(" <: "), N(y.node())], alloc),
-            PredKind::Coerce(x, y) => self.seq(&[N(x.node()), Text(" -> "), N(y.node())], alloc),
-            PredKind::DynCompatible(d) => self.seq(&[Text("dyn-compatible("), Item::Def(d), Text(")")], alloc),
-            PredKind::ConstEquate(x, y) => self.seq(&[N(x.node()), Text(" == "), N(y.node())], alloc),
-            PredKind::Ambiguous => self.push(Text("{ambiguous}"), alloc),
-            PredKind::ExTrait(d, l) => self.path(d, l, 0, alloc),
+            PredKind::RegionOutlives(x, y) => self.seq(&[N(x.node()), Text(": "), N(y.node())]),
+            PredKind::TypeOutlives(x, y) => self.seq(&[N(x.node()), Text(": "), N(y.node())]),
+            PredKind::WellFormed(x) => self.seq(&[Text("wf("), a(x), Text(")")]),
+            PredKind::ConstHasType(c, x) => self.seq(&[N(c.node()), Text(": "), N(x.node())]),
+            PredKind::ConstEvaluatable(c) => self.seq(&[Text("evaluatable("), N(c.node()), Text(")")]),
+            PredKind::Subtype(x, y) | PredKind::AliasSub(x, y) => self.seq(&[N(x.node()), Text(" <: "), N(y.node())]),
+            PredKind::Coerce(x, y) => self.seq(&[N(x.node()), Text(" -> "), N(y.node())]),
+            PredKind::DynCompatible(d) => self.seq(&[Text("dyn-compatible("), Item::Def(d), Text(")")]),
+            PredKind::ConstEquate(x, y) => self.seq(&[N(x.node()), Text(" == "), N(y.node())]),
+            PredKind::Ambiguous => self.push(Text("{ambiguous}")),
+            PredKind::ExTrait(d, l) => self.path(d, l, 0),
             PredKind::ExProjection(d, l) => {
                 let len = self.tys.list_len(l);
                 let last = len.saturating_sub(1);
                 if let Some(term) = self.tys.list_get(l, last) {
-                    self.push(a(term), alloc);
+                    self.push(a(term));
                 }
-                self.push(Text(" = "), alloc);
+                self.push(Text(" = "));
                 if last > 0 {
-                    self.push(Text(">"), alloc);
-                    self.list(l, 0, last, ", ", alloc);
-                    self.push(Text("<"), alloc);
+                    self.push(Text(">"));
+                    self.list(l, 0, last, ", ");
+                    self.push(Text("<"));
                 }
-                self.push(Item::Def(d), alloc);
+                self.push(Item::Def(d));
             }
-            PredKind::ExAuto(d) => self.push(Item::Def(d), alloc),
+            PredKind::ExAuto(d) => self.push(Item::Def(d)),
             PredKind::NotAPred => {}
         }
     }
 
-    fn region(&mut self, n: Node, alloc: Alloc<'_>) {
+    fn region(&mut self, n: Node) {
         use Item::{Num, Text};
         match self.tys.region_kind(n.region()) {
-            RegionKind::EarlyParam(i) => self.seq(&[Text("'"), Item::RegionParam(i)], alloc),
-            RegionKind::Bound(d, v) => self.seq(&[Text("'^"), Num(u128::from(d)), Text("_"), Num(u128::from(v))], alloc),
-            RegionKind::LateParam(d, v) => self.seq(&[Text("'{"), Item::Def(d), Text(" "), Num(u128::from(v)), Text("}")], alloc),
-            RegionKind::Static => self.push(Text("'static"), alloc),
-            RegionKind::Var(v) => self.seq(&[Text("'?"), Num(u128::from(v))], alloc),
+            RegionKind::EarlyParam(i) => self.seq(&[Text("'"), Item::RegionParam(i)]),
+            RegionKind::Bound(d, v) => self.seq(&[Text("'^"), Num(u128::from(d)), Text("_"), Num(u128::from(v))]),
+            RegionKind::LateParam(d, v) => self.seq(&[Text("'{"), Item::Def(d), Text(" "), Num(u128::from(v)), Text("}")]),
+            RegionKind::Static => self.push(Text("'static")),
+            RegionKind::Var(v) => self.seq(&[Text("'?"), Num(u128::from(v))]),
             RegionKind::Placeholder(u, v) => {
-                self.seq(&[Text("'!"), Num(u128::from(u.0)), Text("_"), Num(u128::from(v))], alloc);
+                self.seq(&[Text("'!"), Num(u128::from(u.0)), Text("_"), Num(u128::from(v))]);
             }
-            RegionKind::Erased => self.push(Text("'_"), alloc),
-            RegionKind::Error => self.push(Text("'{region error}"), alloc),
-            RegionKind::Canonical(v) => self.seq(&[Text("'^c"), Num(u128::from(v))], alloc),
+            RegionKind::Erased => self.push(Text("'_")),
+            RegionKind::Error => self.push(Text("'{region error}")),
+            RegionKind::Canonical(v) => self.seq(&[Text("'^c"), Num(u128::from(v))]),
         }
     }
 
-    fn konst(&mut self, n: Node, alloc: Alloc<'_>) {
+    fn konst(&mut self, n: Node) {
         use Item::{Num, Text};
         match self.tys.const_kind(n.konst()) {
-            ConstKind::Param(i) => self.push(Item::ConstParam(i), alloc),
-            ConstKind::Var(v) => self.seq(&[Text("?"), Num(u128::from(v)), Text("c")], alloc),
-            ConstKind::Bound(d, v) => self.seq(&[Text("^"), Num(u128::from(d)), Text("_"), Num(u128::from(v))], alloc),
-            ConstKind::Placeholder(u, v) => self.seq(&[Text("!"), Num(u128::from(u.0)), Text("_"), Num(u128::from(v))], alloc),
-            ConstKind::Value(_, v) => self.push(Num(v), alloc),
-            ConstKind::Unevaluated(d, l) => self.wrapped("{const ", d, l, alloc),
-            ConstKind::Error => self.push(Text("{const error}"), alloc),
-            ConstKind::Canonical(v) => self.seq(&[Text("^c"), Num(u128::from(v))], alloc),
+            ConstKind::Param(i) => self.push(Item::ConstParam(i)),
+            ConstKind::Var(v) => self.seq(&[Text("?"), Num(u128::from(v)), Text("c")]),
+            ConstKind::Bound(d, v) => self.seq(&[Text("^"), Num(u128::from(d)), Text("_"), Num(u128::from(v))]),
+            ConstKind::Placeholder(u, v) => self.seq(&[Text("!"), Num(u128::from(u.0)), Text("_"), Num(u128::from(v))]),
+            ConstKind::Value(_, v) => self.push(Num(v)),
+            ConstKind::Unevaluated(d, l) => self.wrapped("{const ", d, l),
+            ConstKind::Error => self.push(Text("{const error}")),
+            ConstKind::Canonical(v) => self.seq(&[Text("^c"), Num(u128::from(v))]),
         }
     }
 }
@@ -332,7 +332,7 @@ pub fn print(tys: &Tys<'_>, n: Node, names: &mut dyn Names, out: &mut dyn Out) {
     let mut stack = guard(Vec::new(), alloc);
     {
         let mut p = Printer { tys, stack: &mut stack.0 };
-        p.push(Item::Node(n), alloc);
+        p.push(Item::Node(n));
         while let Some(i) = p.stack.pop() {
             match i {
                 Item::Text(s) => out.str(s),
@@ -343,16 +343,16 @@ pub fn print(tys: &Tys<'_>, n: Node, names: &mut dyn Names, out: &mut dyn Out) {
                 Item::RegionParam(i) => names.region_param(i, out),
                 Item::ConstParam(i) => names.const_param(i, out),
                 Item::Node(n) => match n.tag() {
-                    TAG_TY => p.ty(n, alloc),
-                    TAG_REGION => p.region(n, alloc),
-                    TAG_CONST => p.konst(n, alloc),
+                    TAG_TY => p.ty(n),
+                    TAG_REGION => p.region(n),
+                    TAG_CONST => p.konst(n),
                     _ => {
                         debug_assert!(n.tag() == TAG_LIST);
                         let l = n.list();
                         let len = tys.list_len(l);
-                        p.push(Item::Text("]"), alloc);
-                        p.list(l, 0, len, ", ", alloc);
-                        p.push(Item::Text("["), alloc);
+                        p.push(Item::Text("]"));
+                        p.list(l, 0, len, ", ");
+                        p.push(Item::Text("["));
                     }
                 },
             }

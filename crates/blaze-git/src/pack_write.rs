@@ -189,7 +189,7 @@ pub fn encode_delta(
                         back += 1;
                     }
                     pending_lit_len -= back;
-                    if !flush_insert(target, pending_lit_start, pending_lit_len, out, alloc)? { return Ok(false); }
+                    if !flush_insert(target, pending_lit_start, pending_lit_len, out)? { return Ok(false); }
                     pending_lit_len = 0;
 
                     // Extend match forwards up to 0x10000 bytes (single copy instruction).
@@ -204,7 +204,7 @@ pub fn encode_delta(
                     let Ok(offset) = u32::try_from(b_off) else { return Ok(false) };
                     let Ok(size) = u32::try_from(mlen) else { return Ok(false) };
                     out.try_reserve(8).map_err(|why| pack_alloc_error(out.len(), why.into()))?;
-                    emit_copy(offset, size, out, alloc);
+                    emit_copy(offset, size, out);
                     tpos += mlen;
                     pending_lit_start = tpos;
                     continue;
@@ -217,7 +217,7 @@ pub fn encode_delta(
         pending_lit_len += 1;
         tpos += 1;
     }
-    if !flush_insert(target, pending_lit_start, pending_lit_len, out, alloc)? { return Ok(false); }
+    if !flush_insert(target, pending_lit_start, pending_lit_len, out)? { return Ok(false); }
     Ok(out.len() + 8 < target.len())
 }
 
@@ -228,7 +228,7 @@ fn hash16(b: &[u8]) -> Option<u64> {
     Some(lo.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ hi.rotate_left(29).wrapping_mul(0xBF58_476D_1CE4_E5B9))
 }
 
-fn flush_insert(target: &[u8], start: usize, len: usize, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<bool, GitError>
+fn flush_insert(target: &[u8], start: usize, len: usize, out: &mut Vec<u8>) -> Result<bool, GitError>
 {
     let Some(literals) = target.get(start..).and_then(|rest| rest.get(..len)) else { return Ok(false) };
     let chunks = literals.chunks(127);
@@ -241,7 +241,7 @@ fn flush_insert(target: &[u8], start: usize, len: usize, out: &mut Vec<u8>, allo
     Ok(true)
 }
 
-fn emit_copy(offset: u32, size: u32, out: &mut Vec<u8>, alloc: Alloc<'_>) {
+fn emit_copy(offset: u32, size: u32, out: &mut Vec<u8>) {
     let [a, b, c, d] = offset.to_le_bytes();
     let enc_size = if size == 0x10000 { 0 } else { size };
     let [e, f, g, _] = enc_size.to_le_bytes();

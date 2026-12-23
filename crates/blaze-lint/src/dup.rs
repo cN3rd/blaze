@@ -144,7 +144,7 @@ fn source_prefix(text: &str, limit: u32) -> &str {
     &text[..end]
 }
 
-fn lex(text: &str, alloc: Alloc<'_>) -> Vec<Tok> {
+fn lex(text: &str) -> Vec<Tok> {
     let text = source_prefix(text, u32::MAX);
     // A large comment may produce no tokens at all.
     let mut toks = Vec::with_capacity((text.len() / 5 + 8).min(64 * 1024));
@@ -240,7 +240,7 @@ fn value_name(word: &str) -> bool {
         && !word.strip_prefix("r#").unwrap_or(word).as_bytes().first().is_some_and(u8::is_ascii_uppercase)
 }
 
-fn seed_params<'a>(params: &[Tok], text: &'a str, locals: &mut Vec<Binding<'a>>, alloc: Alloc<'_>) {
+fn seed_params<'a>(params: &[Tok], text: &'a str, locals: &mut Vec<Binding<'a>>) {
     let mut depth = 0usize;
     let mut in_type = false;
     for (i, tok) in params.iter().enumerate() {
@@ -268,8 +268,7 @@ fn local_id<'a>(
     i: usize,
     depth: usize,
     locals: &mut Vec<Binding<'a>>,
-    active: &BTreeMap<(&'a str, usize), ()>,
-    alloc: Alloc<'_>,
+    active: &BTreeMap<(&'a str, usize), ()>
 ) -> Option<usize> {
     let word = toks[i].spelling(text);
     let prev = toks[i - 1].kind;
@@ -333,7 +332,7 @@ fn fingerprint_file_into(
     out: &mut Vec<FnFingerprint>,
     alloc: Alloc<'_>,
 ) {
-    let toks = lex(text, alloc);
+    let toks = lex(text);
     let mut locals = Vec::new();
     // Keep every active shadow by id. Lookup and block exit stay logarithmic
     // even in a generated function with thousands of distinct locals.
@@ -370,7 +369,7 @@ fn fingerprint_file_into(
         if body_tokens >= min_tokens {
             locals.clear();
             active.clear(alloc);
-            seed_params(&toks[params], text, &mut locals, alloc);
+            seed_params(&toks[params], text, &mut locals);
             for (id, binding) in locals.iter().enumerate() {
                 let _previous = active.insert((binding.word, id), (), alloc);
             }
@@ -404,7 +403,7 @@ fn fingerprint_file_into(
                     depth -= 1;
                 }
                 if tok.ident() {
-                    if let Some(id) = local_id(&toks, text, j, depth, &mut locals, &active, alloc) {
+                    if let Some(id) = local_id(&toks, text, j, depth, &mut locals, &active) {
                         let id = crate::low_u32(id);
                         hasher.update(&[0]).update(&id.to_le_bytes());
                         norm_ids.push(mix64(0xCAFE_BABE ^ u64::from(id)));
@@ -604,7 +603,7 @@ struct HealthBlock {
 pub fn analyze_health(text: &str, limits: HealthLimits, alloc: Alloc<'_>) -> Vec<HealthFinding> {
     let mut out = Vec::new();
 
-    let toks = lex(text, alloc);
+    let toks = lex(text);
 
     // One branch prefix counter and a stack of subtree maxima let nested
     // functions contribute to their parents without rescanning their bodies.

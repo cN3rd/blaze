@@ -952,7 +952,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let ask = Ask::new(facts);
         let init_cap = clauses.len().saturating_mul(2).min(MAX_ENV);
         let storage = self.alloc;
-        let mut clauses_buf = { let alloc = storage; guard(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(init_cap).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?, storage) };
+        let mut clauses_buf = {  guard(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(init_cap).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?, storage) };
         let all = &mut clauses_buf.0;
         let mut seen = { let alloc = storage;
             guard(blaze_hash::cap::Set::<Clause>::try_with_capacity(init_cap, alloc).map_err(SolveError::Allocation)?, storage)
@@ -1319,7 +1319,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         }
         let mut terms = guard(CapVec::new(), self.alloc);
         pred_terms(&*tys, f.goal.pred, &mut |t| {
-            { let alloc = self.alloc; terms.0.push(t); }
+            {  terms.0.push(t); }
             Ok(())
         })?;
         let alias = if let Pred::Projection { alias, .. } | Pred::NormalizesTo { alias, .. } = f.goal.pred {
@@ -1435,7 +1435,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                     let count = self.reads.seg.from(reads_lo).len();
                     if marker.is_some() {
                         self.marker_reads.try_reserve(1).map_err(SolveError::Allocation)?;
-                        { let alloc = self.alloc;
+                        { 
                             self.marker_pool.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
                         }
                     }
@@ -1542,7 +1542,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let EmptyEnvMarker { ty, marker } = key;
         let s = self.marker_pool.len();
         let rs = self.reads.seg.from(reads_lo);
-        { let alloc = self.alloc; self.marker_pool.extend_from_slice(rs); }
+        {  self.marker_pool.extend_from_slice(rs); }
         self.marker_reads.insert((ty.0, marker.code()), (s, rs.len(), holds));
         let k = tys.markers(ty).with(marker, holds);
         tys.set_markers(ty, k);
@@ -1617,7 +1617,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                 };
                 let key = crate::search::hash_words(tail) ^ env.rotate_left(17) ^ u64::from(*mode_word);
                 if let Some(keys) = &mut self.root_keys {
-                    { let alloc = self.alloc; keys.push(key); }
+                    {  keys.push(key); }
                 }
             }
         }
@@ -1654,8 +1654,8 @@ impl<'a, E: Emit> Solver<'a, E> {
         self.share_new.clear();
         self.share_refused_pending = [0; 6];
         self.steps_at = self.steps_now();
-        let mut snaps = { let alloc = self.alloc; guard(CapVec::with_capacity(16), self.alloc) };
-        let mut probes = { let alloc = self.alloc; guard(CapVec::with_capacity(16), self.alloc) };
+        let mut snaps = {  guard(CapVec::with_capacity(16), self.alloc) };
+        let mut probes = {  guard(CapVec::with_capacity(16), self.alloc) };
         let r = self.push_frame(tys, &mut snaps.0, &mut probes.0, input, mode, self.limit, PathKind::Inductive)
             .and_then(|()| self.drive(tys, src, &mut snaps.0, &mut probes.0));
         self.sharing = false;
@@ -1829,7 +1829,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             return Err(SolveError::Limit(Limit::CanonicalSize));
         }
         out.clear();
-        { let alloc = self.alloc;
+        { 
             out.push(share::SOLVER_CODE_ID);
             out.push(self.limit);
             out.push(*mode);
@@ -1859,7 +1859,7 @@ impl<'a, E: Emit> Solver<'a, E> {
 
     fn copy_reads(&self, ids: &[u32], out: &mut CapVec<Read>) -> Result<(), SolveError> {
         out.clear();
-        { let alloc = self.alloc;
+        { 
             for &id in ids {
                 out.push(self.reads.read(id).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?);
             }
@@ -1876,7 +1876,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             && self.copy_reads(self.reads.seg.from(root_lo), &mut got.0.reads).is_ok()
         {
             got.0.words.clear();
-            { let alloc = self.alloc; got.0.words.extend_from_slice(self.resps.words_of(ans)); }
+            {  got.0.words.extend_from_slice(self.resps.words_of(ans)); }
             self.learn_projection(facts, &key.0, self.resps.certainty(ans), &got.0.words, &got.0.reads, depth);
         }
         swap_linear(&mut self.share_key, &mut key.0);
@@ -1926,7 +1926,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                 {
                     return;
                 }
-                if equal && self.congruence.explain_equivalence(alias, output, &mut premises.0, alloc).is_err() {
+                if equal && self.congruence.explain_equivalence(alias, output, &mut premises.0).is_err() {
                     return;
                 }
                 premises.0.sort_unstable();
@@ -2076,7 +2076,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let mut digest = key.digest;
         got.clear();
         let Some(table) = src.goals() else { return Ok(Shared::Miss) };
-        let exact = match table.get(key, &mut |g| { let alloc = self.alloc; got.fill(g, alloc) }) {
+        let exact = match table.get(key, &mut |g| {  got.fill(g) }) {
             Ok(found) => found,
             Err(ShareRefused::Collision { digest }) => return Err(Stop::Error(SolveError::Share(ShareError::Collision { digest }))),
             Err(ShareRefused::Full { .. }) => false,
@@ -2098,7 +2098,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             self.key_words(representative, &mut words.0)?;
             digest = share::key_digest(&words.0);
             let rep = GoalKey { digest, words: &words.0 };
-            match table.get(rep, &mut |g| { let alloc = self.alloc; got.fill(g, alloc) }) {
+            match table.get(rep, &mut |g| {  got.fill(g) }) {
                 Ok(true) => {}
                 Ok(false) | Err(ShareRefused::Full { .. }) => return Ok(Shared::Miss),
                 Err(ShareRefused::Collision { digest }) => return Err(Stop::Error(SolveError::Share(ShareError::Collision { digest }))),
@@ -2132,7 +2132,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                 let Some(reads) = self.congruence_reads.get(proof.reads_lo..proof.reads_hi) else {
                     return Ok(Shared::Miss);
                 };
-                { let alloc = self.alloc; got.reads.extend_from_slice(reads); }
+                {  got.reads.extend_from_slice(reads); }
             }
             if got.required_depth >= self.limit {
                 return Ok(Shared::Miss);
@@ -2190,14 +2190,14 @@ impl<'a, E: Emit> Solver<'a, E> {
             }
         }
         self.scratch.stats.shared_hits += 1;
-        { let alloc = self.alloc;
+        { 
             self.share_hits.push(GoalHit { key: digest, reads_digest: representative_reads_digest });
         }
         if opts.audit {
             // THE AUDIT: the hit is solved again by the caller (`evaluate_root`), the fresh
             // solve's reads are the ones recorded, and `share_after` compares.
             let hit_reads = if plant || opts.one_read_only { share::reads_digest(&[]) } else { got.reads_digest };
-            let words = { let alloc = self.alloc; guard(<[_]>::to_vec(&got.words), self.alloc) };
+            let words = {  guard(<[_]>::to_vec(&got.words), self.alloc) };
             return Ok(Shared::Audit(Audit { key: digest, ans: got.ans, words, reads_digest: got.reads_digest, hit_reads }));
         }
         let ans = match got.ans {
@@ -2208,7 +2208,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             if matches!(replay_mode, share::ReplayMode::Standard) {
                 for &r in got.reads.iter() {
                     let id = self.reads.intern(r)?;
-                    { let alloc = self.alloc; self.share_ids.push(id); }
+                    {  self.share_ids.push(id); }
                 }
             }
             // SOUND WITH TODAY'S ENGINE (plan row A4, this piece): the hit ALSO appends the
@@ -2269,7 +2269,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                                 id
                             }
                         };
-                        { let alloc = self.alloc; self.share_ids.push(id); }
+                        {  self.share_ids.push(id); }
                     }
                     continue;
                 }
@@ -2285,7 +2285,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                         let mut cached_id = None;
                         if same_scope && record_ids {
                             let id = self.reads.intern(*r)?;
-                            { let alloc = self.alloc; self.share_ids.push(id); }
+                            {  self.share_ids.push(id); }
                             cached_id = Some(id);
                         }
                         if same_scope
@@ -2461,7 +2461,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let nested_lo = crate::error::row(self.nested_ids.len())?;
         *self.inputs.on_stack.get_mut(crate::index(input)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))? = at;
         self.scratch.stats.frames += 1;
-        { let alloc = self.alloc;
+        { 
             snaps.push(tys.snapshot());
             probes.push(None);
             self.frames.push(Frame {
@@ -2747,7 +2747,7 @@ impl<'a, E: Emit> Solver<'a, E> {
 
     /// Moves the goals a rule added into the pending list.
     fn take_added(&mut self) -> Result<(), SolveError> {
-        { let alloc = self.alloc;
+        { 
             self.goals.try_reserve(self.added.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             for a in self.added.iter() {
                 self.goals.push(Pending { pred: a.pred, bound: a.bound, source: a.source, via_only: a.via_only, done: false, reach: a.reach });
@@ -3221,7 +3221,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         }
         let identity = self.resps.vars_identity(r);
         let c = self.resps.certainty(r);
-        { let alloc = self.alloc;
+        { 
             self.goals.try_reserve(self.resp_goals.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             for g in self.resp_goals.iter() {
                 self.goals.push(Pending { pred: g.pred, bound: g.bound, source: g.source, via_only: false, done: false, reach: Reach::Nth(u32::MAX) });
@@ -3621,7 +3621,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                     Some(Refuse::Overflow) => *overflow += 1,
                     Some(Refuse::Scope) => *scope += 1,
                     Some(Refuse::Full) => *full += 1,
-                    None => { let alloc = self.alloc;
+                    None => { 
                         self.share_new.push(NewGoal { input: f.input, entry });
                     },
                 }
@@ -4095,7 +4095,7 @@ fn step_for_fields_structural<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, conta
                 return Ok(Step::No);
             }
             let mut fields = guard(CapVec::new(), cx.alloc);
-            ({ let alloc = cx.alloc; crate::builtin::adt_fields(cx, adt_def, adt_args, &mut fields.0, alloc) })?;
+            ({  crate::builtin::adt_fields(cx, adt_def, adt_args, &mut fields.0) })?;
             add_for_fields_goals(cx, trait_, args_after_self, &fields.0, true)?;
             Ok(Step::Done(Certainty::Yes))
         }

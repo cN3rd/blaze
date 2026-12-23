@@ -377,7 +377,7 @@ pub fn reduce_mod_ivs<A: Allocator + Copy>(
     let mut incoming = scratch_vec(0, scratch);
     let empty = Edge { block: NONE, args: None, ordinal: NONE };
     if !build_csr::<(u32, Edge), _>(
-        &mut offsets, &mut *incoming, |v, n| { let alloc = scratch; v.resize(n, (NONE, empty)) },
+        &mut offsets, &mut *incoming, |v, n| {  v.resize(n, (NONE, empty)) },
         |emit| {
             for b in 0..view.blocks() {
                 let source = to_u32(b);

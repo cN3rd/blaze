@@ -512,7 +512,7 @@ fn placeholder(
     Ok((index, modifier))
 }
 
-fn push_text(pieces: &mut Vec<(Node, Range)>, from: u32, to: u32, cooked: bool, alloc: Alloc<'_>) {
+fn push_text(pieces: &mut Vec<(Node, Range)>, from: u32, to: u32, cooked: bool) {
     if to > from {
         let r = Range::new(from, to);
         pieces.push((AsmPiece::Text { text: BodyRange::building(r), cooked }.encode(), r));
@@ -543,7 +543,7 @@ fn template_pieces(
     };
     let limit = offset(s.len())?;
     if raw {
-        push_text(pieces, at, limit, cooked, alloc);
+        push_text(pieces, at, limit, cooked);
         return Ok(());
     }
     // Parse the literal's value, but emit ranges into the original spelling. Text
@@ -576,12 +576,12 @@ fn template_pieces(
         let after = i + 1;
         match byte {
             b'{' | b'}' if bytes.peek().is_some_and(|&(_, b)| b == byte) => {
-                push_text(pieces, abs(from)?, end(after)?, cooked, alloc);
+                push_text(pieces, abs(from)?, end(after)?, cooked);
                 let (second, _) = bytes.next().ok_or(malformed)?;
                 from = second + 1;
             }
             b'{' => {
-                push_text(pieces, abs(from)?, end(i)?, cooked, alloc);
+                push_text(pieces, abs(from)?, end(i)?, cooked);
                 let Some((j, b'}')) = bytes.find(|&(_, b)| matches!(b, b'}' | b'{')) else {
                     return Err(Refusal::Rule(AsmRule::UnclosedPlaceholder, Range::new(abs(i)?, end(s.len())?)));
                 };
@@ -598,7 +598,7 @@ fn template_pieces(
             _ => {}
         }
     }
-    push_text(pieces, abs(from)?, end(s.len())?, cooked, alloc);
+    push_text(pieces, abs(from)?, end(s.len())?, cooked);
     Ok(())
 }
 
@@ -785,7 +785,7 @@ impl Machine<'_, '_, '_, '_> {
             self.diag(DiagKind::Asm(rule), r);
             node.e = BROKEN;
         }
-        { let alloc = self.scratch_allocator(); self.vals.0.push(Val { v: V::Row(node.tag), id: NONE, node, range: r }) };
+        {  self.vals.0.push(Val { v: V::Row(node.tag), id: NONE, node, range: r }) };
     }
 
     /// The name of a string token's contents (an explicit register, an ABI).

@@ -1647,8 +1647,7 @@ fn eval_expr_across_corpus(
     num_params: usize,
     corpus_len: usize,
     pool: &ObsEquivPool<'_>,
-    scratch_outs: &mut Vec<u64>,
-    alloc: Alloc<'_>,
+    scratch_outs: &mut Vec<u64>
 ) -> Option<()> {
     scratch_outs.clear();
     let mask = width_mask(width);
@@ -1836,7 +1835,7 @@ fn enumerate_candidate_for_corpus<'a>(
     // Every depth shares one corpus, pool, and budget. Stop at the first passing candidate.
     let mut consider = |expr, store: bool, pool: &mut ObsEquivPool<'a>, checked: &mut u32| {
         *checked = checked.checked_add(1)?;
-        eval_expr_across_corpus(expr, out_width, corpus, num_params, corpus_len, pool, scratch_outs, alloc)?;
+        eval_expr_across_corpus(expr, out_width, corpus, num_params, corpus_len, pool, scratch_outs)?;
         if scratch_outs.len() != corpus_len {
             return None;
         }

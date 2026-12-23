@@ -1302,7 +1302,7 @@ use super::*;
         {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
-            let input = graph.input(0, Shape::d2(3, 5), ScalarTy::F32, policy, alloc);
+            let input = graph.input(0, Shape::d2(3, 5), ScalarTy::F32, policy);
             let out = graph.push_node(ComputeNode {
                 op: ComputeOp::FusedMapReduce {
                     input, map_op: ElemOp::NegInfMask, reduce_op: MonoidOp::Max, axis: 0,
@@ -1310,8 +1310,7 @@ use super::*;
                 shape: Shape::d1(5),
                 ty: ScalarTy::F32,
                 policy,
-            },
-            alloc);
+            });
             graph.set_output(out, alloc);
             let mut src = String::new();
             assert!(emit_compute_ptx(
@@ -1327,8 +1326,8 @@ use super::*;
             assert!(src.as_str().contains("setp.gt.f32     %p_mask, %f_acc, %f_mapped;"));
             assert!(src.as_str().contains("selp.f32        %f_acc, %f_acc, %f_mapped, %p_mask;"));
             src.clear();
-            let tensor = graph.input(1, Shape::d3(2, 3, 4), ScalarTy::F32, policy, alloc);
-            let reduced = graph.reduce(tensor, MonoidOp::Min, 1, policy, alloc);
+            let tensor = graph.input(1, Shape::d3(2, 3, 4), ScalarTy::F32, policy);
+            let reduced = graph.reduce(tensor, MonoidOp::Min, 1, policy);
             graph.set_output(reduced, alloc);
             assert_eq!(emit_compute_ptx(&graph, None, "minimum", ComputePtxOpts::HOPPER, &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("%p_oob, %r_row, 8;"));
@@ -1349,10 +1348,10 @@ use super::*;
         let alloc = erased.handle();
         {
             let mut graph = ComputeGraph::new();
-            let input = graph.input(0, Shape::d2(2, 3), ScalarTy::F32, NumericPolicy::STRICT, alloc);
+            let input = graph.input(0, Shape::d2(2, 3), ScalarTy::F32, NumericPolicy::STRICT);
             let mut src = String::new();
             for policy in [NumericPolicy::STRICT, NumericPolicy::RELAXED] {
-                let softmax = graph.softmax(input, 1, policy, alloc);
+                let softmax = graph.softmax(input, 1, policy);
                 graph.set_output(softmax, alloc);
                 let result = emit_compute_ptx(
                     &graph, None, "softmax", ComputePtxOpts::HOPPER, &mut Sink(&mut src, alloc),
@@ -1382,11 +1381,11 @@ use super::*;
         {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
-            let input = graph.input(0, Shape::d2(1, u32::MAX), ScalarTy::F32, policy, alloc);
-            let mapped = graph.map_unary(input, ElemOp::NegInfMask, policy, alloc);
-            let softmax = graph.softmax(input, 0, NumericPolicy::RELAXED, alloc);
-            let wide = graph.input(1, Shape::d2(1, 1 << 30), ScalarTy::F32, policy, alloc);
-            let stencil = graph.stencil2d(wide, 4, BoundaryMode::Neumann, policy, alloc);
+            let input = graph.input(0, Shape::d2(1, u32::MAX), ScalarTy::F32, policy);
+            let mapped = graph.map_unary(input, ElemOp::NegInfMask, policy);
+            let softmax = graph.softmax(input, 0, NumericPolicy::RELAXED);
+            let wide = graph.input(1, Shape::d2(1, 1 << 30), ScalarTy::F32, policy);
+            let stencil = graph.stencil2d(wide, 4, BoundaryMode::Neumann, policy);
             let mut src = String::new();
             for (node, conversion) in [
                 (input, "cvt.sat.u32.u64 %r_idx"),
@@ -1418,9 +1417,9 @@ use super::*;
         {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
-            let a = graph.input(0, Shape::d2(2, 17), ScalarTy::F32, policy, alloc);
-            let b = graph.input(1, Shape::d2(65, 17), ScalarTy::F32, policy, alloc);
-            let product = graph.matmul(a, b, true, policy, alloc);
+            let a = graph.input(0, Shape::d2(2, 17), ScalarTy::F32, policy);
+            let b = graph.input(1, Shape::d2(65, 17), ScalarTy::F32, policy);
+            let product = graph.matmul(a, b, true, policy);
             graph.set_output(product, alloc);
             let mut src = String::new();
             assert_eq!(emit_compute_ptx(&graph, None, "mm", ComputePtxOpts::HOPPER, &mut Sink(&mut src, alloc)), Ok(()));
@@ -1430,10 +1429,10 @@ use super::*;
             assert!(src.as_str().contains("ld.global.f32   %f_bv, [%rd_gb];"));
             assert!(src.as_str().contains("%r_kb, %r_kb, %r_k_len;"));
             src.clear();
-            let cast = graph.cast(a, ScalarTy::I32, policy, alloc);
-            let huge = graph.input(2, Shape::d2(65536, 65536), ScalarTy::F32, policy, alloc);
+            let cast = graph.cast(a, ScalarTy::I32, policy);
+            let huge = graph.input(2, Shape::d2(65536, 65536), ScalarTy::F32, policy);
             let shape = Shape::d2(1, 6145);
-            let q = graph.input(3, shape, ScalarTy::F32, NumericPolicy::FLASH_F32, alloc);
+            let q = graph.input(3, shape, ScalarTy::F32, NumericPolicy::FLASH_F32);
             let attention = graph.push_node(ComputeNode {
                 op: ComputeOp::FusedFlashAttention {
                     q, k: q, v: q, seq_len: 1, head_dim: 6145, causal: false,
@@ -1442,11 +1441,10 @@ use super::*;
                 shape,
                 ty: ScalarTy::F32,
                 policy: NumericPolicy::FLASH_F32,
-            },
-            alloc);
-            let exp = graph.map_unary(a, ElemOp::Exp, policy, alloc);
-            let packed = graph.input(4, Shape::d1(3), ScalarTy::F16, policy, alloc);
-            let widen = graph.cast(packed, ScalarTy::F32, policy, alloc);
+            });
+            let exp = graph.map_unary(a, ElemOp::Exp, policy);
+            let packed = graph.input(4, Shape::d1(3), ScalarTy::F16, policy);
+            let widen = graph.cast(packed, ScalarTy::F32, policy);
             for output in [cast, huge, attention, exp, packed, widen] {
                 graph.set_output(output, alloc);
                 assert!(graph.verify().is_ok());

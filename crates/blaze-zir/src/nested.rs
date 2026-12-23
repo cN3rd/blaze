@@ -698,8 +698,7 @@ fn visit_cfg_gates(
         body: &str,
         base: usize,
         preds: &mut Vec<Range>,
-        visit: &mut impl FnMut(&[Range], usize, Range),
-        alloc: Alloc<'_>,
+        visit: &mut impl FnMut(&[Range], usize, Range)
     ) {
         #[derive(Clone, Copy)]
         enum Part {
@@ -877,7 +876,7 @@ fn visit_cfg_gates(
                         if let (TokenKind::CloseBracket, Some(body)) =
                             (kind, slice.get(body_start..t_start))
                         {
-                            walk(body, r_start + body_start, &mut preds, &mut visit, alloc);
+                            walk(body, r_start + body_start, &mut preds, &mut visit);
                         }
                         State::Idle
                     } else {

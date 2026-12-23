@@ -1496,13 +1496,13 @@ impl<'p> RequestTable<'p> {
                 for chunk in existing.chunks_exact(32) {
                     let mut key = [0u8; 32];
                     key.copy_from_slice(chunk);
-                    { let alloc = g; keys.push(Key(ContentId(key))); }
+                    {  keys.push(Key(ContentId(key))); }
                 }
             } else if self.had_root && self.listed_from_root > 0 {
                 return Err(CliError::Text { what: "the dependency heads' root expired before merge (engine_seeds.rs `merge`)" });
             }
             if !self.added_listed.is_empty() {
-                { let alloc = g; keys.extend_from_slice(&self.added_listed); }
+                {  keys.extend_from_slice(&self.added_listed); }
                 keys.sort_unstable();
                 keys.dedup();
             }

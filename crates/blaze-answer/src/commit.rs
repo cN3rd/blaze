@@ -99,7 +99,6 @@ impl<'m> Effects<'m> {
 
     fn push_segment(&mut self, kind: SegmentKind, #[blaze::consumes] bytes: Vec<u8>) {
         let buffers = &mut *self.buffers;
-        let alloc = buffers.alloc;
         {
             // Own the bytes locally until neither table can fail to grow.
             let segment = bytes;
@@ -115,10 +114,9 @@ impl<'m> Effects<'m> {
         // Contiguous groups let the sink expand a shared record once regardless
         // of the order in which its tasks completed.
         buffers.records.sort_unstable_by_key(|&(name, record)| (name.kind, record, name.subject));
-        let alloc = buffers.alloc;
         {
             buffers.writes.reserve(1);
-            let bytes = encode_root(self.serial, tree, &self.lines, summary, &buffers.segments, alloc);
+            let bytes = encode_root(self.serial, tree, &self.lines, summary, &buffers.segments);
             buffers.writes.push(Write::Root { bytes });
             if plant == Plant::RootFirst {
                 buffers.writes.as_mut_slice().rotate_right(1);
@@ -232,7 +230,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
 
     /// The plans, findings and owed changes of `task` going from `old` to `new` (its file, flags
     /// and findings; `None`: retired): kinds 5 to 7 derived from the rows, never given apart.
-    fn index(&mut self, task: TaskId, old: Option<RowView<'_>>, new: Option<(TaskId, Flags, u32)>, alloc: Alloc<'_>) {
+    fn index(&mut self, task: TaskId, old: Option<RowView<'_>>, new: Option<(TaskId, Flags, u32)>) {
         let was = old.and_then(|row| plan_of(row.file(), row.flags()));
         let now = new.and_then(|(file, flags, _)| plan_of(file, flags));
         if was != now {
@@ -313,7 +311,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             return Err(AnswerError::Cap { what: "task ids", cap: u64::from(MAX_TASKS) });
         }
         let task = TaskId(self.tasks());
-        { let alloc = self.buffers.alloc; self.buffers.dict.push_task(name, alloc); }
+        {  self.buffers.dict.push_task(name); }
         self.new_tasks.insert(name, task);
         Ok(task)
     }
@@ -328,7 +326,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             return Err(AnswerError::Cap { what: "cell numbers", cap: u64::from(MAX_CELLS) });
         }
         let no = CellNo(self.cells());
-        { let alloc = self.buffers.alloc; self.buffers.dict.push_cell(definer, cell, alloc); }
+        {  self.buffers.dict.push_cell(definer, cell); }
         self.new_cells.insert((definer, cell.0), no);
         Ok(no)
     }
@@ -436,7 +434,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             let width = if reads.is_empty() { 0 } else { bits(top - base) };
             let mut packed = Vec::with_capacity(4 + packed_bytes(reads.len(), width));
             packed.extend_from_slice(&base.to_le_bytes());
-            pack(&mut packed, reads.iter().map(|cell| cell.0), base, width, alloc);
+            pack(&mut packed, reads.iter().map(|cell| cell.0), base, width);
             let meta = read_count | (width << 24);
             let head = RowHead {
                 task: task.0,
@@ -455,7 +453,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             if row.record != Key::default() {
                 self.buffers.records.push((name, row.record));
             }
-            self.index(task, old, Some((row.file, row.flags, row.findings)), alloc);
+            self.index(task, old, Some((row.file, row.flags, row.findings)));
             Ok(())
         }
     }
@@ -471,9 +469,9 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
                 self.moves(task, cell, CellDigest::ABSENT);
             }
         }
-        { let alloc = self.buffers.alloc;
-            self.buffers.rows.tomb(task, alloc);
-            self.index(task, Some(old), None, alloc);
+        { 
+            self.buffers.rows.tomb(task);
+            self.index(task, Some(old), None);
         }
         Ok(())
     }
@@ -555,7 +553,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
         {
             let buffers = &mut *self.buffers;
             for (kind, entries) in [(SegmentKind::Run, &mut buffers.entries), (SegmentKind::Plans, &mut buffers.plans), (SegmentKind::Findings, &mut buffers.findings)] {
-                let run = encode_run(kind, entries, RunSums::Request, self.plant, serial, alloc)?;
+                let run = encode_run(kind, entries, RunSums::Request, self.plant, serial)?;
                 if let Some(run) = run {
                     effects.push_segment(kind, run);
                 }
@@ -563,23 +561,23 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             if !self.moved.is_empty() {
                 let mut moved = Vec::with_capacity(self.moved.len().min(4096));
                 moved.extend_from_iter(self.moved.iter().map(|(cell, at)| (*cell, *at)), alloc);
-                effects.push_segment(SegmentKind::Cells, encode_cells(SegmentKind::Cells, &moved, serial, alloc)?);
+                effects.push_segment(SegmentKind::Cells, encode_cells(SegmentKind::Cells, &moved, serial)?);
             }
             // The whole sets: written when they changed, the last's then dropped from the root; an
             // emptied set is an empty segment, so it shadows the last's.
             let owed = self.owed_after(alloc);
             if !owed.iter().copied().eq(self.last.owed().map(|task| task.0)) {
-                effects.push_segment(SegmentKind::Owed, encode_owed(&owed, serial, alloc)?);
+                effects.push_segment(SegmentKind::Owed, encode_owed(&owed, serial)?);
             }
             if let Some(cells) = self.buffers.owed_cells.as_ref() {
                 let changed = !cells.iter().copied().eq(self.last.owed_cells().map(|(cell, at)| (cell.0, at.0)));
                 let dropped = self.plant == Plant::OwedCellsEmptyDropped && cells.is_empty();
                 if changed && !dropped {
-                    effects.push_segment(SegmentKind::OwedCells, encode_cells(SegmentKind::OwedCells, cells, serial, alloc)?);
+                    effects.push_segment(SegmentKind::OwedCells, encode_cells(SegmentKind::OwedCells, cells, serial)?);
                 }
             }
             if !self.buffers.rows.is_empty() {
-                let bytes = self.buffers.rows.encode(serial, alloc)?;
+                let bytes = self.buffers.rows.encode(serial)?;
                 // Zero-width read lists can exceed a 32-bit count across otherwise valid segments.
                 if usize::BITS == 32 {
                     let rows = crate::segment::RowsView::open(&bytes, 0)?;
@@ -621,7 +619,7 @@ pub fn compact<'m>(last: &AnswerView<'_>, plant: Plant, alloc: Alloc<'m>) -> Res
         for t in 0..last.tasks() {
             let task = TaskId(t);
             let name = last.name(task).ok_or(AnswerError::UnknownTask { task })?;
-            dict.push_task(name, alloc);
+            dict.push_task(name);
             let Some(row) = last.row(task) else { continue };
             let head = RowHead {
                 task: t,
@@ -647,7 +645,7 @@ pub fn compact<'m>(last: &AnswerView<'_>, plant: Plant, alloc: Alloc<'m>) -> Res
         for c in 0..last.cells() {
             let cell = CellNo(c);
             let (definer, key) = last.cell_key(cell).ok_or(AnswerError::UnknownCell { cell })?;
-            dict.push_cell(definer, key, alloc);
+            dict.push_cell(definer, key);
             let at = last.moved(cell);
             if at.0 > 0 {
                 moved.push((c, at.0));
@@ -659,26 +657,26 @@ pub fn compact<'m>(last: &AnswerView<'_>, plant: Plant, alloc: Alloc<'m>) -> Res
             for run in last.runs(kind) {
                 entries.extend_from_iter(run.all(), alloc);
             }
-            let run = encode_run(kind, &mut entries, RunSums::Whole, plant, serial, alloc)?;
+            let run = encode_run(kind, &mut entries, RunSums::Whole, plant, serial)?;
             if let Some(run) = run {
                 effects.push_segment(kind, run);
             }
         }
         if !moved.is_empty() {
-            effects.push_segment(SegmentKind::Cells, encode_cells(SegmentKind::Cells, &moved, serial, alloc)?);
+            effects.push_segment(SegmentKind::Cells, encode_cells(SegmentKind::Cells, &moved, serial)?);
         }
         let mut owed = Vec::new();
         owed.extend_from_iter(last.owed().map(|task| task.0), alloc);
         if !owed.is_empty() {
-            effects.push_segment(SegmentKind::Owed, encode_owed(&owed, serial, alloc)?);
+            effects.push_segment(SegmentKind::Owed, encode_owed(&owed, serial)?);
         }
         let mut owed_cells = Vec::new();
         owed_cells.extend_from_iter(last.owed_cells().map(|(cell, at)| (cell.0, at.0)), alloc);
         if !owed_cells.is_empty() {
-            effects.push_segment(SegmentKind::OwedCells, encode_cells(SegmentKind::OwedCells, &owed_cells, serial, alloc)?);
+            effects.push_segment(SegmentKind::OwedCells, encode_cells(SegmentKind::OwedCells, &owed_cells, serial)?);
         }
         if !rows.is_empty() {
-            effects.push_segment(SegmentKind::Rows, rows.encode(serial, alloc)?);
+            effects.push_segment(SegmentKind::Rows, rows.encode(serial)?);
         }
         if dict.tasks() > 0 || dict.cells() > 0 {
             effects.push_segment(SegmentKind::Dict, dict.encode(serial, alloc));

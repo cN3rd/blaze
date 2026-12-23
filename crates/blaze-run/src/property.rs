@@ -348,14 +348,14 @@ impl<'a> Property<'a> {
     }
 
     /// The first child is gone and `board` is its board, opened; `how` is how it ended.
-    pub fn ended(&mut self, board: &Board<'_>, how: ChildEnd, out: &mut Vec<PropAct>, alloc: Alloc<'_>) -> Result<(), PropertyError> {
+    pub fn ended(&mut self, board: &Board<'_>, how: ChildEnd, out: &mut Vec<PropAct>) -> Result<(), PropertyError> {
         if self.phase != Phase::First {
             return Err(PropertyError::NotFirst);
         }
         let shape = board.shape();
         let (counts, case, fault) = match board.progress() {
-            Progress::Untouched => return self.done(PropVerdict::Opaque { how }, out, alloc),
-            Progress::Begun(_) => return self.done(PropVerdict::FailedOutside { how }, out, alloc),
+            Progress::Untouched => return self.done(PropVerdict::Opaque { how }, out),
+            Progress::Begun(_) => return self.done(PropVerdict::FailedOutside { how }, out),
             Progress::Running { counts, case, tape } => {
                 if how == ChildEnd::Exited(0) {
                     return Err(PropertyError::ExitedInCase { check: counts.check, case });
@@ -370,9 +370,9 @@ impl<'a> Property<'a> {
             }
             Progress::Ended { counts, case, end, .. } => match end {
                 End::Passed if how == ChildEnd::Exited(0) => {
-                    return self.done(PropVerdict::Passed { cases: counts.tally.passed }, out, alloc);
+                    return self.done(PropVerdict::Passed { cases: counts.tally.passed }, out);
                 }
-                End::Passed => return self.done(PropVerdict::FailedOutside { how }, out, alloc),
+                End::Passed => return self.done(PropVerdict::FailedOutside { how }, out),
                 End::Failed { origin, record, text, .. } => {
                     if record.cut {
                         return Err(PropertyError::RecordCut { check: counts.check, case, cap: shape.record_cap });
@@ -382,17 +382,17 @@ impl<'a> Property<'a> {
                     self.text.push_str(text);
                     (counts, case, Fault::Returned(origin))
                 }
-                End::DrewNothing => return self.done(PropVerdict::Vacuous(Vacuity::DrewNothing { cases: case }), out, alloc),
+                End::DrewNothing => return self.done(PropVerdict::Vacuous(Vacuity::DrewNothing { cases: case }), out),
                 End::AllDiscarded => {
-                    return self.done(PropVerdict::Vacuous(Vacuity::AllDiscarded { cases: case }), out, alloc);
+                    return self.done(PropVerdict::Vacuous(Vacuity::AllDiscarded { cases: case }), out);
                 }
                 End::Unreached { missing, .. } => {
                     self.text.clear();
                     self.text.push_str(missing);
-                    return self.done(PropVerdict::Vacuous(Vacuity::Unreached { cases: case }), out, alloc);
+                    return self.done(PropVerdict::Vacuous(Vacuity::Unreached { cases: case }), out);
                 }
                 End::Misfit { clamped, unused } => {
-                    return self.done(PropVerdict::Vacuous(Vacuity::Misfit { clamped, unused }), out, alloc);
+                    return self.done(PropVerdict::Vacuous(Vacuity::Misfit { clamped, unused }), out);
                 }
             },
         };
@@ -408,11 +408,11 @@ impl<'a> Property<'a> {
         // Run IDs start at one. Reserve the last ID for the mandatory replay.
         let runs = counts.declared.shrink_runs.min(self.dispatch.shrink_runs()).min(u32::MAX - 1);
         self.shrinker = Some(Shrinker::new(&self.record, runs));
-        self.propose(out, alloc)
+        self.propose(out)
     }
 
     /// Run `id` (a candidate or the replay) is gone; `board` is its board, opened.
-    pub fn ran(&mut self, id: u32, board: &Board<'_>, how: ChildEnd, out: &mut Vec<PropAct>, alloc: Alloc<'_>) -> Result<(), PropertyError> {
+    pub fn ran(&mut self, id: u32, board: &Board<'_>, how: ChildEnd, out: &mut Vec<PropAct>) -> Result<(), PropertyError> {
         let (rerun, replay) = match self.phase {
             Phase::Shrinking(run) => (run, false),
             Phase::Replay(run) => (run, true),
@@ -440,14 +440,14 @@ impl<'a> Property<'a> {
         };
         if !replay {
             shrinker.ran(&self.record, same);
-            return self.propose(out, alloc);
+            return self.propose(out);
         }
         let verdict = if same {
             PropVerdict::Failed { check: first.check, case: first.case, fault: first.fault, shrink_runs: shrinker.runs() }
         } else {
             PropVerdict::CaseNotAFunction { check: first.check, case: first.case, fault: first.fault, replay: seen }
         };
-        self.done(verdict, out, alloc)
+        self.done(verdict, out)
     }
 
     /// The verdict's line, for the run report: `FAILED <path>: least tape <tape>` with the
@@ -482,7 +482,7 @@ impl<'a> Property<'a> {
     }
 
     /// The shrinker's next candidate, or the least tape's replay when it has none.
-    fn propose(&mut self, out: &mut Vec<PropAct>, alloc: Alloc<'_>) -> Result<(), PropertyError> {
+    fn propose(&mut self, out: &mut Vec<PropAct>) -> Result<(), PropertyError> {
         let Some(first) = self.first else { return Err(PropertyError::NotFirst) };
         let Some(shrinker) = self.shrinker.as_mut() else { return Err(PropertyError::NotFirst) };
         let id = shrinker.runs() + 1;
@@ -515,7 +515,7 @@ impl<'a> Property<'a> {
         Ok(())
     }
 
-    fn done(&mut self, verdict: PropVerdict, out: &mut Vec<PropAct>, alloc: Alloc<'_>) -> Result<(), PropertyError> {
+    fn done(&mut self, verdict: PropVerdict, out: &mut Vec<PropAct>) -> Result<(), PropertyError> {
         self.phase = Phase::Done;
         out.push(PropAct::Done(verdict));
         Ok(())

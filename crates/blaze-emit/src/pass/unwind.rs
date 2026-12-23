@@ -88,7 +88,7 @@ impl<A: Allocator> Rows<A> {
 }
 
 /// Writes the frame word and the rows into `record` (emit_record's one hook).
-pub(crate) fn into_record<A: Allocator>(rows: &Rows<A>, record: &mut Emitted<'_>, alloc: blaze_own::Alloc<'_>) -> Result<(), EmitError> {
+pub(crate) fn into_record<A: Allocator>(rows: &Rows<A>, record: &mut Emitted<'_>) -> Result<(), EmitError> {
     let Ok(word) = Frame::PLAIN.word() else {
         return Err(EmitError::Record { why: "the plain frame sets unused register-pair bits in its unwind word" });
     };
@@ -120,7 +120,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
             };
         };
         rows.cleanup.clear();
-        { let alloc = rows.alloc.handle(); rows.cleanup.resize(blocks, false); }
+        {  rows.cleanup.resize(blocks, false); }
         let scratch = self.scratch;
         let mut todo = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<Block>::new(), |v| {
             { let alloc = scratch; v.free(alloc); }
@@ -128,7 +128,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         for (block, cleanup) in (0..count).map(Block).zip(rows.cleanup.iter_mut()) {
             if matches!(view.block_kind(block), BlockKind::Cleanup | BlockKind::Terminate) {
                 *cleanup = true;
-                { let alloc = scratch; todo.push(block); }
+                {  todo.push(block); }
             }
         }
         while let Some(block) = todo.pop() {
@@ -142,7 +142,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 };
                 if !*cleanup && !view.block_kind(next).is_landing() {
                     *cleanup = true;
-                    { let alloc = scratch; todo.push(next); }
+                    {  todo.push(next); }
                 }
             });
             successors?;
@@ -195,7 +195,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 }
             },
         };
-        { let alloc = rows.alloc.handle(); rows.calls.push(Call { at, landing }); }
+        {  rows.calls.push(Call { at, landing }); }
     }
 
     /// After an `invoke`'s call and its results: the edge to the block it returns to.
@@ -221,7 +221,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         // `call_routine` ends with the `blr`.
         let at = self.here() - INST;
         if let Some(form) = self.record.as_deref_mut() {
-            { let alloc = form.unwind.alloc.handle(); form.unwind.calls.push(Call { at, landing: None }); }
+            {  form.unwind.calls.push(Call { at, landing: None }); }
         }
     }
 
@@ -252,7 +252,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     Row { start: call.at, len: INST, landing, action }
                 }
             };
-            { let alloc = rows.alloc.handle(); rows.rows.push(row); }
+            {  rows.rows.push(row); }
         }
         Ok(())
     }

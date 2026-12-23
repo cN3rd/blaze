@@ -763,13 +763,13 @@ pub fn filter_specialized_impls(
     let storage = m.resps.scratch.alloc;
     let mut maximal = guard(CapVec::<(usize, Def)>::new(), storage);
     let mut keep = guard(CapVec::<bool>::new(), storage);
-    { let alloc = storage;
+    { 
         keep.0.try_reserve(cands.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
         maximal.0.try_reserve(cands.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
     }
     for (i, row) in cands.iter().enumerate() {
         let Source::Impl(a) = row.cand.source else {
-            { let alloc = storage; keep.0.push(true); }
+            {  keep.0.push(true); }
             continue;
         };
         let mut retain = true;
@@ -798,9 +798,9 @@ pub fn filter_specialized_impls(
             }
             j += 1;
         }
-        { let alloc = storage; keep.0.push(retain); }
+        {  keep.0.push(retain); }
         if retain {
-            { let alloc = storage; maximal.0.push((i, a)); }
+            {  maximal.0.push((i, a)); }
         }
     }
     let mut flags = keep.0.iter();

@@ -3233,7 +3233,7 @@ use std::panic;
 
         let shared = ok(crate::SharedBump::new(1 << 20, Tag::Other));
         let shared_arena = shared.arena();
-        { let alloc = shared_arena.alloc();
+        { 
             let mut s = cap::String::new();
             let appended = Ok::<_, blaze_own::AllocFailure>(s.push_str("shared"));
             let matches = s.as_str() == "shared";

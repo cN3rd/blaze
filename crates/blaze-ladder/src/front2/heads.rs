@@ -1038,7 +1038,7 @@ impl Maps {
 
     pub(super) fn noted_const_result(&mut self, key: LibKey) {
         if let Some(proofs) = &mut self.const_proofs {
-            { let alloc = proofs.filled.get().1;
+            { 
                 proofs.filled.push(key);
             }
         }
@@ -5969,7 +5969,7 @@ impl<'n> Store<'n> {
         self.require_stable_tys(want)?;
         let work = self.work_alloc();
         let mut stack = guard(CapVec::new(), work);
-        { let alloc = work; stack.0.push(HeadFrame::new(want)); }
+        {  stack.0.push(HeadFrame::new(want)); }
         self.ensure_seeded_in(names, keys, &mut stack.0, noted, seed)
     }
 
@@ -7921,7 +7921,7 @@ impl<'n> Store<'n> {
         // The members' needs: the first as a step's need, the rest made before it (`ensure_noting`).
         if let Some((&first, rest)) = needs.0.split_first() {
             self.more_needs.clear();
-            { let alloc = self.more_needs.get().1;
+            { 
                 self.more_needs.extend_from_slice(rest);
             }
             return Err(Why::Need(first));

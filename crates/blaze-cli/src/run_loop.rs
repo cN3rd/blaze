@@ -802,7 +802,6 @@ mod tests {
             loop {
                 match peer.end().read_some(&mut buf, Deadline::PASSED, &self.clock) {
                     Ok(channel::Read::Bytes(n)) if n > 0 => {
-                        let alloc = self.alloc;
                         self.peer_got.extend_from_slice(&buf[..n]);
                         if !drain_all {
                             break;

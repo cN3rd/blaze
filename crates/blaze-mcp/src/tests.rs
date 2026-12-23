@@ -607,7 +607,7 @@ fn driver_helpers_resolve_home_parse_diagnostics_and_format_summaries() {
             },
             diagnostics: DataVec::new_in(&counting),
         };
-        let rpc_text = format_rpc_summary_in(&rpc_err, alloc);
+        let rpc_text = format_rpc_summary_in(&rpc_err);
         assert_eq!(rpc_text.as_str(), "check_error: no Cargo.toml found");
         rpc_text.free(alloc);
 
@@ -620,7 +620,7 @@ fn driver_helpers_resolve_home_parse_diagnostics_and_format_summaries() {
             tab: None,
             stats: None,
         };
-        let summary = format_rpc_summary_in(&rpc_failed, alloc);
+        let summary = format_rpc_summary_in(&rpc_failed);
         assert_eq!(summary.as_str(), "failed (exit_code=-2147483648)");
         summary.free(alloc);
     }
@@ -662,7 +662,7 @@ fn rpc_failure_summary_surfaces_diagnostic_code_despite_stdout() {
         ) else {
             panic!("expected a typed RPC response with an error diagnostic");
         };
-        let summary = format_rpc_summary_in(&response, alloc);
+        let summary = format_rpc_summary_in(&response);
         assert_eq!(summary.as_str(), "failed (exit_code=1)\nerror[E0308]: mismatch");
         summary.free(alloc);
     }
@@ -680,7 +680,7 @@ fn rpc_failure_without_error_keeps_output_before_diagnostics() {
         ) else {
             panic!("expected a typed RPC response with link failure output");
         };
-        let summary = format_rpc_summary_in(&response, alloc);
+        let summary = format_rpc_summary_in(&response);
         assert_eq!(
             summary.as_str(),
             "failed (exit_code=2)\nlink failed\npartial\nwarning: unused\nnote: details",

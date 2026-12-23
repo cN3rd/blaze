@@ -335,7 +335,7 @@ fn build_records() -> (&'static Names<'static>, &'static Records<'static>) {
     let mut kept = Covariant::new(Vec::new(), g);
     let mut keys = Covariant::new(Vec::new(), g);
     let mut crate_names = Covariant::new(Vec::new(), g);
-    { let alloc = g;
+    { 
         for c in names.crates() {
             let mut files = Covariant::new(Vec::new(), g);
             for f in c.files.iter() {
@@ -416,7 +416,7 @@ fn fn_key(names: &'static Names<'static>, records: &'static Records<'static>, na
 fn issues(out: &BodyOut<'_>) -> Covariant<'static, Vec<Covariant<'static, String>>> {
     let g = a();
     let mut rows = Covariant::new(Vec::new(), g);
-    { let alloc = g;
+    { 
         for s in out.said.iter() {
             rows.push(format_covariant(g, format_args!("{:?}: {}", s.what, s.words.as_str())));
         }

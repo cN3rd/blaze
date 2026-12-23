@@ -593,7 +593,7 @@ fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Resu
     }
     drop(names);
     // The declared rows by symbol, equal rows merged, their names after the C names.
-    declared::seal_rows(&mut e, &text, alloc)?;
+    declared::seal_rows(&mut e, &text)?;
     drop(text);
     let unwind_word = match e.unwind_frame {
         Some(frame) => frame.word().map_err(FormError::Unwind)?,
@@ -668,10 +668,10 @@ impl RecordSink for RecordBytes<'_> {
         RecordBytes::as_slice(self)
     }
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        { let alloc = self.1; self.0.extend_from_slice(bytes) }
+        {  self.0.extend_from_slice(bytes) }
     }
     fn push(&mut self, byte: u8) {
-        { let alloc = self.1; self.0.push(byte) }
+        {  self.0.push(byte) }
     }
 }
 

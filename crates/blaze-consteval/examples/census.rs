@@ -113,7 +113,7 @@ struct Writer<'s>(&'s mut String, Alloc<'static>);
 
 impl core::fmt::Write for Writer<'_> {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
-        { let alloc = self.1; self.0.push_str(text) };
+        {  self.0.push_str(text) };
         Ok(())
     }
 }

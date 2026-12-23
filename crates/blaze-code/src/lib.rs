@@ -65,7 +65,7 @@ impl ByteSink for (&mut blaze_own::cap::Vec<u8>, blaze_own::Alloc<'_>) {
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        { let alloc = self.1; self.0.extend_from_slice(bytes) }
+        {  self.0.extend_from_slice(bytes) }
     }
 }
 

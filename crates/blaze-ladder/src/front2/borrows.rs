@@ -1120,8 +1120,7 @@ fn trait_self_supers(
     def: &super::heads::TraitExtra,
     tys: tc::PTys<'_>,
     direct: &mut Vec<u128>,
-    self_outlives: &mut Vec<tc::regions::Region>,
-    alloc: Alloc<'_>,
+    self_outlives: &mut Vec<tc::regions::Region>
 ) {
     direct.clear();
     self_outlives.clear();
@@ -1763,7 +1762,7 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
     }
     gather_adt_rows(r, ctx, &adts, adt_facts.as_ref(), &mut g, alloc);
     gather_inst_drop_and_copy(r, ctx, adt_facts.as_ref(), owner_copy_adts.as_slice(), &mut g, alloc);
-    ensure_deref_selected_impls(r, &mut g, &mut work.selected, alloc);
+    ensure_deref_selected_impls(r, &mut g, &mut work.selected);
     // From here the records are only read. Each head's regions (D148) are its head record's,
     // read in place through ONE reader (head_record.rs `RegionReader` over `Store::regions`):
     // no fn's text is read here, and a head whose regions were not made (no record, the head
@@ -1918,7 +1917,7 @@ impl<'a> CopySupers<'a> {
             }
             return false;
         };
-        trait_self_supers(def, r.store.tys.view(), &mut self.direct, &mut self.outlives, alloc);
+        trait_self_supers(def, r.store.tys.view(), &mut self.direct, &mut self.outlives);
         if self.recorded.insert(t, alloc) {
             g.reads.push(copy_supertrait_read(t.0, Some((&self.direct, &self.outlives))));
         }
@@ -2455,7 +2454,7 @@ fn shared_view<'n, S: NamesSource<'n>>(
     let mut store = super::tables::head::store_boxed(r.store.sized, r.store.pointers, frame, work);
     // Even a seed or lowering can evaluate a constant with a stalled
     // async witness. Such a nested gather must not enter this flight.
-    { let alloc = store.method_views.active.get().1; store.method_views.active.push(method.key); }
+    {  store.method_views.active.push(method.key); }
     let host: Option<&'n ViewSources<'n>> = r.store.sources.map(|inner| &*frame.alloc(ViewSources { inner, observed: core::cell::Cell::new(false) }));
     if let Some(host) = host { store.sources = Some(host); }
     store.prepared = r.store.prepared;
@@ -2585,7 +2584,7 @@ fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method
         None
     };
     if let Some(host) = host { r.store.sources = Some(host); }
-    { let alloc = r.store.method_views.active.get().1; r.store.method_views.active.push(key); }
+    {  r.store.method_views.active.push(key); }
     // A transitive edge can come from another worker's probe. Its local
     // signatures and member key origins do not travel with the summary.
     let result = r.with_callee_facts(|r| {
@@ -3170,8 +3169,7 @@ fn gather_rpitit_metadata<'n, 'a, S: NamesSource<'n>>(
                 if let tc::PNode::Opaque(ok, _) = node {
                     opaques.push(ok.0);
                 }
-            },
-            alloc);
+            });
         } else {
             g.reads.push(head_read(impl_fn.0, HeadAnswer::NotMade));
         }
@@ -3194,8 +3192,7 @@ fn gather_rpitit_metadata<'n, 'a, S: NamesSource<'n>>(
 // The budgets count occurrences per root. Reuse storage, but keep the old LIFO
 // order even when two paths share a child near the cutoff.
 fn walk_bounded(
-    tys: tc::PTys<'_>, root: tc::PTy, stack: &mut Vec<tc::PTy>, limit: u32, mut visit: impl FnMut(tc::PNode),
-    alloc: Alloc<'_>,
+    tys: tc::PTys<'_>, root: tc::PTy, stack: &mut Vec<tc::PTy>, limit: u32, mut visit: impl FnMut(tc::PNode)
 ) {
     stack.clear();
     stack.push(root);
@@ -3294,8 +3291,7 @@ fn collect_body_adts<'n, 'a, S: NamesSource<'n>>(
             if let tc::PNode::Adt(a, _) = node {
                 adts.push(a.0);
             }
-        },
-        alloc);
+        });
     });
     adts.sort_unstable();
     dedup_sorted(&mut adts);
@@ -3440,7 +3436,7 @@ fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
     // ADT's row too (rule 21).
     let variances = match adt_facts {
         None => None,
-        Some(t) => adt_variances_in(t, k, &mut g.variance_list, alloc),
+        Some(t) => adt_variances_in(t, k, &mut g.variance_list),
     };
     if let Some((lo, hi)) = variances {
         g.variance_at.push((k, lo, hi));
@@ -3638,8 +3634,7 @@ fn gather_inst_drop_and_copy<'n, 'a, S: NamesSource<'n>>(
 fn ensure_deref_selected_impls<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     g: &mut BorrowFacts<'a>,
-    selected: &mut Vec<(u128, Option<tc::Name>)>,
-    alloc: Alloc<'a>,
+    selected: &mut Vec<(u128, Option<tc::Name>)>
 ) {
     let target_name = tc::Name::of("Target");
     let prev_selected_len = selected.len();
@@ -3782,7 +3777,7 @@ fn gather_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
 ) {
     let GatherCtx { owner, c, plant, .. } = ctx;
     for &node in c.types.view().nodes() {
-        count_node(node, g, alloc);
+        count_node(node, g);
     }
     walk_store_trait_and_alias_counts(r, owner, work, roots, regions, g, alloc);
     for p in c.selected.iter() {
@@ -3820,7 +3815,7 @@ fn gather_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
     }
 }
 
-fn count_node(node: tc::PNode, g: &mut BorrowFacts<'_>, alloc: Alloc<'_>) {
+fn count_node(node: tc::PNode, g: &mut BorrowFacts<'_>) {
     if let tc::PNode::ExTrait(tr, _) = node {
         g.trait_counts.push((tr.0, None));
     } else if let tc::PNode::Alias { trait_, name, .. } | tc::PNode::ExProj { trait_, name, .. } = node {
@@ -3984,7 +3979,7 @@ fn walk_store_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
             }
         }
     }
-    walk.visit(tys, None, |node| count_node(node, g, alloc), alloc);
+    walk.visit(tys, None, |node| count_node(node, g), alloc);
 }
 
 // Synthetic RPITIT associated types (`async fn` / `-> impl Trait` in traits) are not
@@ -4228,7 +4223,7 @@ const MOST_RPITIT_STEPS: u32 = 256;
 /// `None`: its facts were refused (its head unmade, a field's column unread, an ADT it names
 /// refused): the ADT gets no row, and the lowering records each relation through it as
 /// `Unified::VarianceUnknown` (blaze-borrow variance.rs), never a silent `In`.
-fn adt_variances_in(table: &super::adt_facts::AdtFactsTable<'_>, key: u128, list: &mut Vec<blaze_typeck::borrow_air::Variance>, alloc: Alloc<'_>) -> Option<(u32, u32)> {
+fn adt_variances_in(table: &super::adt_facts::AdtFactsTable<'_>, key: u128, list: &mut Vec<blaze_typeck::borrow_air::Variance>) -> Option<(u32, u32)> {
     let given = table.variances(key)?;
     let lo = u32::try_from(list.len()).ok()?;
     let hi = lo.checked_add(u32::try_from(given.len()).ok()?)?;
@@ -5052,7 +5047,7 @@ fn file_flow<'a>(
         let endpoint = |origin| externals?.iter().find(|(o, _)| *o == origin).map(|&(_, end)| end);
         for m in record.moves.iter() {
             let (code, text) = move_words(m.kind);
-            { let alloc = verdict.findings.get().1; verdict.findings.push(BorrowDiagnostic { start: m.span.lo, end: m.span.hi, code, text, borrowed: None, kept: None }); }
+            {  verdict.findings.push(BorrowDiagnostic { start: m.span.lo, end: m.span.hi, code, text, borrowed: None, kept: None }); }
         }
         // Keep the first placeholder for each origin, as the parameter list does.
         let mut by_origin = Covariant::new(Map::new(), alloc);
@@ -5121,7 +5116,7 @@ fn file_flow<'a>(
                 Some(blaze_flow::Kept::Signature { .. }) => KeptAt::Signature,
                 Some(blaze_flow::Kept::Unfound) | None => KeptAt::Unfound,
             });
-            { let alloc = verdict.findings.get().1; verdict.findings.push(BorrowDiagnostic { start: span.lo, end: span.hi, code, text, borrowed, kept }); }
+            {  verdict.findings.push(BorrowDiagnostic { start: span.lo, end: span.hi, code, text, borrowed, kept }); }
         }
     }
     if verdict.refused.is_some() {
@@ -9000,7 +8995,7 @@ mod opaque_output_free_regions_tests {
 
     impl core::fmt::Write for ShowBuffer<'_, '_> {
         fn write_str(&mut self, text: &str) -> core::fmt::Result {
-            { let alloc = self.1;
+            { 
                 self.0.push_str(text);
             }
             Ok(())

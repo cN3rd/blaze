@@ -13,7 +13,7 @@ pub fn decode_entities(src: &str, alloc: Alloc<'_>) -> Result<String, AllocFailu
 }
 
 /// Append `src` with HTML character references decoded into `out`.
-pub fn decode_entities_into(src: &str, out: &mut String, alloc: Alloc<'_>) {
+pub fn decode_entities_into(src: &str, out: &mut String) {
     match decode_to(src, |text| {
         out.push_str(text);
         Ok::<(), core::convert::Infallible>(())

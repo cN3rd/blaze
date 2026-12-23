@@ -376,7 +376,7 @@ impl<S: ByteSink> State<'_, S> {
         }
     }
 
-    fn record_sym(&mut self, disp_at: usize, sym: u32, alloc: Alloc<'_>) -> Result<(), &'static str> {
+    fn record_sym(&mut self, disp_at: usize, sym: u32) -> Result<(), &'static str> {
         let Ok(disp_at) = u32::try_from(disp_at) else {
             return Err("an x86-64 `asm!` symbol displacement offset past u32");
         };
@@ -620,7 +620,7 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>, alloc: Alloc<'_>) -
                 (false, true) => x64::jmp_rip_got(st.code),
                 (false, false) => x64::jmp_rel32(st.code),
             };
-            st.record_sym(disp_at, sym, alloc)?;
+            st.record_sym(disp_at, sym)?;
             return Ok(());
         }
         if !is_call {

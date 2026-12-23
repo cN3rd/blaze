@@ -518,7 +518,7 @@ pub(super) fn mencode_preverified_with_metering<'a>(
             if is_relaxed {
                 encoded.relaxed_branches = encoded.relaxed_branches.saturating_add(1);
             }
-            { encode_inst(op, inst, word_idx, is_relaxed, block_word_off, words, alloc)?; }
+            { encode_inst(op, inst, word_idx, is_relaxed, block_word_off, words)?; }
         }
     }
 
@@ -1253,8 +1253,7 @@ fn encode_inst(
     word_idx: u32,
     is_relaxed: bool,
     block_word_off: &[u32],
-    out: &mut cap::Vec<u32>,
-    alloc: Alloc<'_>,
+    out: &mut cap::Vec<u32>
 ) -> Result<(), MEncodeError> {
     match *op {
         MOp::Mov { dst, src, wide } => {

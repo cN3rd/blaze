@@ -298,15 +298,14 @@ pub(crate) fn parse_entry_in<C: Compress, F: Feed>(
         file.source_len = source_len;
         // Keep original spellings at the start of the pool for macro token ranges.
         file.strings.try_extend_from_slice(text.as_bytes(), alloc).map_err(ParseError::allocation)?;
-        append_lexed_tokens(file, &lexed, alloc)
+        append_lexed_tokens(file, &lexed)
     },
     alloc)?;
     lower_tokens_in::<C, F>(file, entry, outline, recover, Some(&lexed), false, scratch, alloc)
 }
 
 pub(crate) fn append_lexed_tokens(
-    file: &mut ZirFile, lexed: &LexedStr<'_>,
-    alloc: Alloc<'_>,
+    file: &mut ZirFile, lexed: &LexedStr<'_>
 ) -> Result<(), ParseError> {
     // Upper bound on non-trivia tokens (+ 4 EOF pad words for parsing): avoids interleaved
     // bump-arena doubling reallocations on `raw_tokens` and `token_ranges`.
@@ -430,7 +429,7 @@ fn lower_columns<C: Compress, F: Feed>(
     file.inst_item.try_reserve(est_insts).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
     // Scratch can be reused with a different output allocator.
     let scratch_alloc = spans.alloc();
-    let reserved = { let alloc = scratch_alloc; spans.try_reserve(est_insts) };
+    let reserved = {  spans.try_reserve(est_insts) };
     reserved.map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
     let mut at = 0u32;
     let mut current_item = NONE;
@@ -478,9 +477,9 @@ fn lower_columns<C: Compress, F: Feed>(
                         let node = topology.open().map_err(ParseError::topology)?;
                         if node == 0 {
                             let count = surface.as_ref().map_or_else(|| (token_count / 32).max(8), |s| s.len());
-                            reserve_items(file, count, alloc)?;
+                            reserve_items(file, count)?;
                         }
-                        current_item = add_item(file, item_kind, current_item, at, alloc)?;
+                        current_item = add_item(file, item_kind, current_item, at)?;
                         if node != current_item {
                             return Err(ParseError::BadExpansion("inconsistent item topology"));
                         }
@@ -735,7 +734,7 @@ fn push_inst(file: &mut ZirFile, spans: &mut Guarded<'_, Vec<ItemSpan>>, tag: Zi
     Ok(inst)
 }
 
-fn reserve_items(file: &mut ZirFile, count: usize, alloc: Alloc<'_>) -> Result<(), ParseError> {
+fn reserve_items(file: &mut ZirFile, count: usize) -> Result<(), ParseError> {
     file.item_kind.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
     file.item_flags.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
     file.item_parent.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(ParseError::allocation)?;
@@ -752,14 +751,14 @@ fn reserve_items(file: &mut ZirFile, count: usize, alloc: Alloc<'_>) -> Result<(
 }
 
 #[blaze::max_complexity(O(1))]
-fn add_item(file: &mut ZirFile, kind: ItemKind, parent: u32, token: u32, alloc: Alloc<'_>) -> Result<u32, ParseError> {
+fn add_item(file: &mut ZirFile, kind: ItemKind, parent: u32, token: u32) -> Result<u32, ParseError> {
     let item = offset(file.item_kind.len())?;
     if item == NONE { return Err(ParseError::TooLarge); }
     let start = offset(file.tags.len())?;
     let name = offset(file.extra.len())?;
     name.checked_add(2).ok_or(ParseError::TooLarge)?;
     // item_name is an index of an offset+length pair in the shared extra pool.
-    reserve_items(file, 1, alloc)?;
+    reserve_items(file, 1)?;
     file.extra.extend_from_slice(&[0, 0]);
     file.item_kind.push(kind.byte()); file.item_flags.push(0); file.item_parent.push(parent);
     file.item_metadata.push(ItemMetadata::default());

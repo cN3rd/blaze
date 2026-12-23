@@ -392,7 +392,6 @@ impl<A: Allocator + Copy, B: Allocator + Copy> CloneIn<B> for Monomial<A> {
     type In = Monomial<B>;
 
     fn try_clone_in(&self, alloc: B) -> Result<Monomial<B>, AllocFailure> {
-        let storage = Erased::new(alloc);
         let powers = self.powers.clone();
         Ok(Monomial { powers, alloc })
     }
@@ -414,8 +413,7 @@ impl<A: Allocator + Copy> Monomial<A> {
     pub fn var_in(var: VarId, exp: u32, alloc: A) -> Self {
         let mut out = Self::one_in(alloc);
         if exp > 0 {
-            let storage = Erased::new(alloc);
-            { let alloc = storage.handle(); out.powers.push((var, exp)); }
+            {  out.powers.push((var, exp)); }
         }
         out
     }
@@ -470,8 +468,7 @@ impl<A: Allocator + Copy> Monomial<A> {
 
     pub fn mul_in<B: Allocator + Copy>(&self, other: &Self, alloc: B) -> Result<Monomial<B>, PolyError> {
         let mut out = Monomial::one_in(alloc);
-        let storage = Erased::new(alloc);
-        { let alloc = storage.handle();
+        { 
             out.powers.reserve_exact(self.powers.len() + other.powers.len());
             let a = self.powers.as_slice();
             let b = other.powers.as_slice();
@@ -516,8 +513,7 @@ impl<A: Allocator + Copy> Monomial<A> {
     fn without_one_power_in<B: Allocator + Copy>(&self, var: VarId, alloc: B) -> Option<(u32, Monomial<B>)> {
         let mut found = None;
         let mut out = Monomial::one_in(alloc);
-        let storage = Erased::new(alloc);
-        { let alloc = storage.handle();
+        { 
             out.powers.reserve_exact(self.powers.len());
             for &(v, e) in self.powers.iter() {
                 if v == var {
@@ -588,16 +584,14 @@ impl<A: Allocator + Copy> Poly<A> {
     pub fn constant_in(c: Rat, alloc: A) -> Self {
         let mut out = Self::zero_in(alloc);
         if !c.is_zero() {
-            let storage = Erased::new(alloc);
-            { let alloc = storage.handle(); out.terms.push((Monomial::one_in(out.alloc), c)); }
+            {  out.terms.push((Monomial::one_in(out.alloc), c)); }
         }
         out
     }
 
     pub fn var_in(var: VarId, alloc: A) -> Self {
         let mut out = Self::zero_in(alloc);
-        let storage = Erased::new(alloc);
-        { let alloc = storage.handle();
+        { 
             out.terms.push((Monomial::var_in(var, 1, out.alloc), Rat::ONE));
         }
         out
@@ -700,8 +694,7 @@ impl<A: Allocator + Copy> Poly<A> {
         // suffix toward the same intermediate term budget as insertion.
         let capacity = (self.term_count() + rhs.term_count()).min(MAX_POLY_TERMS);
         let mut out = Self::zero_in(self.alloc);
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
+        { 
             out.terms.reserve_exact(capacity);
             let mut left = self.terms.as_slice();
             for (m, c) in rhs.terms.iter() {
@@ -753,8 +746,7 @@ impl<A: Allocator + Copy> Poly<A> {
 
     fn map_coefficients(&self, op: impl Fn(Rat) -> Result<Rat, PolyError>) -> Result<Self, PolyError> {
         let mut out = Self::zero_in(self.alloc);
-        let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle();
+        { 
             out.terms.reserve_exact(self.terms.len());
             for (m, c) in self.terms.iter() {
                 out.terms.push((m.clone_in(self.alloc), op(*c)?));
@@ -804,7 +796,6 @@ impl<A: Allocator + Copy> Poly<A> {
     /// Exact polynomial differentiation with [`PolyPlant`] for oracle controls.
     pub fn diff_with_plant(&self, var: VarId, plant: PolyPlant) -> Result<Self, PolyError> {
         let mut out = Self::zero_in(self.alloc);
-        let storage = Erased::new(self.alloc);
         for (m, c) in self.terms.iter() {
             if let Some((e, reduced_m)) = m.without_one_power_in(var, self.alloc) {
                 let factor = if plant == PolyPlant::WrongPolyDiffCoeff {
@@ -815,7 +806,7 @@ impl<A: Allocator + Copy> Poly<A> {
                 let new_c = c.checked_mul(factor)?;
                 // Removing the same power preserves graded lexicographic order.
                 if !new_c.is_zero() {
-                    { let alloc = storage.handle(); out.terms.push((reduced_m, new_c)); }
+                    {  out.terms.push((reduced_m, new_c)); }
                 }
             }
         }

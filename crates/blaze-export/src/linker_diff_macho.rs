@@ -53,7 +53,7 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> R
         signed_end = signed_end.max(span.end);
         match kind {
             LC_SEGMENT_64 => {
-                let seg = segment(file, command, image, alloc)?;
+                let seg = segment(file, command, image)?;
                 let vm_size = rd_u64(command, 32).ok_or(DiffError::Malformed("Mach-O segment virtual size"))?;
                 if vm_size != 0 {
                     extents.push((true, seg.vaddr, seg.vaddr + vm_size));
@@ -109,7 +109,7 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> R
     }
     disjoint(extents.as_mut_slice(), "overlapping Mach-O sections")?;
     if let Some(command) = symbol_command {
-        symtab(file, command, image, &mut budget, alloc)?;
+        symtab(file, command, image, &mut budget)?;
     }
     sort_symbols_by(&mut image.symbols, |a, b| {
         (a.name.as_str(), a.kind, a.addr).cmp(&(b.name.as_str(), b.kind, b.addr))
@@ -138,7 +138,7 @@ fn fixed_name(field: &[u8]) -> Result<&str, DiffError> {
     core::str::from_utf8(name).map_err(|cause| DiffError::Encoding { field: "Mach-O name encoding", cause })
 }
 
-fn segment(file: &[u8], command: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> Result<Segment, DiffError> {
+fn segment(file: &[u8], command: &[u8], image: &mut BinaryImage) -> Result<Segment, DiffError> {
     let header = range(command, 0, 72, "Mach-O segment command")?;
     let count = u64::from(rd_u32(header, 64).ok_or(DiffError::Malformed("Mach-O section count"))?);
     let rows = range(command, 72, count * 80, "Mach-O section headers")?;
@@ -197,7 +197,7 @@ fn linkedit_blob<'a>(file: &'a [u8], command: &[u8]) -> Result<&'a [u8], DiffErr
     range(file, u64::from(offset), u64::from(size), "Mach-O linkedit data")
 }
 
-fn symtab(file: &[u8], command: &[u8], image: &mut BinaryImage, budget: &mut NameBudget, alloc: Alloc<'_>) -> Result<(), DiffError> {
+fn symtab(file: &[u8], command: &[u8], image: &mut BinaryImage, budget: &mut NameBudget) -> Result<(), DiffError> {
     let row = range(command, 0, 24, "Mach-O symbol table command")?;
     let symbol_offset = rd_u32(row, 8).ok_or(DiffError::Malformed("Mach-O symbol offset"))?;
     let count = rd_u32(row, 12).ok_or(DiffError::Malformed("Mach-O symbol count"))?;

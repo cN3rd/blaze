@@ -203,7 +203,7 @@ use super::{
         }
 
         fn keep_err(&self, words: &str) -> CallerError {
-            { let alloc = self.heap.alloc();
+            { 
                 CallerError(heap_owner(str::to_owned(words), self.heap))
             }
         }
@@ -443,8 +443,8 @@ use super::{
             let mut crate_names = heap_owner(Vec::new(), self.heap);
             for (at, key, name, module) in entries {
                 procs.add_crate(key, name, "0.1.0", module);
-                { let alloc = self.heap.alloc(); keys.0.push((at, key)); }
-                { let alloc = self.heap.alloc();
+                {  keys.0.push((at, key)); }
+                { 
                     crate_names.0.push((key, heap_owner(str::to_owned(name), self.heap)));
                 }
             }

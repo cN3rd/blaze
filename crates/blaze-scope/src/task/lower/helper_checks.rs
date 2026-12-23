@@ -45,7 +45,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                 continue;
             };
             let pos = self.next_pos();
-            { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Derive, pos, item: Some(idx.0), role: CallRole::Call }); }
+            {  self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Derive, pos, item: Some(idx.0), role: CallRole::Call }); }
             let src = CallSrc { module: self.module, owner: None, name: path, input, kind: CallShape::Derive, loc: self.loc(at), written: self.written, depth: self.depth, place, tokens, answered: 0, on };
             self.out.calls.push((call, src));
         }
@@ -134,7 +134,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
             let role = if derives_before < upto { CallRole::AfterDeriveBeforeDerive } else { CallRole::AfterDerive };
             let call = self.key(self.owner, "attr after derive", name);
             let pos = self.next_pos();
-            { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role }); }
+            {  self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role }); }
             let src = CallSrc { module: self.module, owner: None, name, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, place, tokens, answered: 0, on: None };
             self.out.calls.push((call, src));
         }
@@ -144,7 +144,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
         };
         let call = self.key(self.owner, "kept after derive", KEEP_PATH);
         let pos = self.next_pos();
-        { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Keep }); }
+        {  self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Keep }); }
         let src = CallSrc { module: self.module, owner: None, name: KEEP_PATH, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, place, tokens, answered: answered_here, on: None };
         self.out.calls.push((call, src));
         if upto == attrs.derives.len() {
@@ -208,7 +208,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
             };
             let call = self.key(self.owner, "helper check", name);
             let pos = self.next_pos();
-            { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
+            {  self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
             // No input: a check is never expanded (`Cells::called` refuses an attribute macro in
             // a helper's place); only its place is read, for an error's location.
             let src = CallSrc { module: self.module, owner: None, name, input: "", kind: CallShape::Attr, loc: self.loc(offset), written: self.written, depth: self.depth, place: None, tokens: crate::nested_input::CallTokens::Text, answered: 0, on: None };

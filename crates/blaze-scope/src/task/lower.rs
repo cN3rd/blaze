@@ -3573,7 +3573,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
             };
             let call = self.key(self.owner, "attr check", path);
             let pos = self.next_pos();
-            { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
+            {  self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
             // No input: a check is never `Called`, so never expanded; only its place is read
             // (an error's location, blaze-cli names.rs).
             let src = CallSrc { module: self.module, owner: None, name: path, input: "", kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, place: None, tokens: crate::nested_input::CallTokens::Text, answered: 0, on: None };
@@ -3655,7 +3655,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
     }
 
     fn declare(&mut self, name: &'t str, ns: Namespace, key: ItemKey, kind: DefKind, vis: WrittenVis<Path<'a, &'t str>>) {
-        { let alloc = self.alloc; self.out.decls.0.items.push(DeclaredItem { name, ns, def: Def { key, kind }, vis }); }
+        {  self.out.decls.0.items.push(DeclaredItem { name, ns, def: Def { key, kind }, vis }); }
     }
 
     /// The macro the function `function` exports (the Reference, "Procedural Macros"): bound
@@ -3739,7 +3739,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                 return false;
             };
             let pos = self.next_pos();
-            { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
+            {  self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
             let place = self.call_in_text(idx, item, whole);
             let tokens = self.call_tokens(whole, crate::nested_input::InputCut::Whole);
         let src = CallSrc { module: self.module, owner: None, name: path, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, place, tokens, answered: 0, on: None };
@@ -3932,7 +3932,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                         loc,
                     });
                     let vis = self.vis(item);
-                    { let alloc = self.alloc; self.out.decls.0.mods.push(ChildModDecl { name, module: key, vis, macro_use: attrs.macro_use, pos }); }
+                    {  self.out.decls.0.mods.push(ChildModDecl { name, module: key, vis, macro_use: attrs.macro_use, pos }); }
                     return false;
                 }
                 let module = key_of(self.krate, self.module, "mod", name, 0);
@@ -3943,7 +3943,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                 let pos = self.next_pos();
                 let vis = self.vis(item);
                 let macro_use = attrs.macro_use || self.walked.macro_use(module);
-                { let alloc = self.alloc;
+                { 
                     self.out.decls.0.mods.push(ChildModDecl { name, module, vis, macro_use, pos });
                 }
             }
@@ -3974,7 +3974,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                     let first_mark = leaf.segments.first().and_then(|s| self.mark_of(s));
                     let path = to_path_marked(leaf.abs, &leaf.segments, first_mark, self.krate, self.alloc);
                     let vis = self.vis(item);
-                    { let alloc = self.alloc; self.out.decls.0.uses.push(UseDecl { path, leaf: leaf.form, vis, pos }); }
+                    {  self.out.decls.0.uses.push(UseDecl { path, leaf: leaf.form, vis, pos }); }
                     let loc = self.loc(at);
                     self.out.use_locs.push(loc);
                 }
@@ -4009,7 +4009,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                     }
                 }
                 let vis = self.vis(item);
-                { let alloc = self.alloc; self.out.decls.0.extern_crates.push(ExternCrateDecl { target, rename, vis, macro_use, pos }); }
+                {  self.out.decls.0.extern_crates.push(ExternCrateDecl { target, rename, vis, macro_use, pos }); }
             }
             ItemDetail::ExternBlock { .. } => return true,
             ItemDetail::MacroRules { exported } => {
@@ -4034,7 +4034,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                 let pos = self.next_pos();
                 let export = exported || attrs.macro_export;
                 let shapes = if attrs.builtin { MacroShapes::FN_LIKE } else { rules_shapes(body, self.edition, self.scratch) };
-                { let alloc = self.alloc; self.out.decls.0.macro_rules.push(MacroRulesDecl { name, def: key, pos, export, shapes }); }
+                {  self.out.decls.0.macro_rules.push(MacroRulesDecl { name, def: key, pos, export, shapes }); }
                 let body = if attrs.builtin { MacroBody::BuiltinFn(attrs.builtin_name.unwrap_or(name)) } else { MacroBody::Rules(body) };
                 let src = MacroSrc { name, body, module: self.module, export, local_inner: attrs.local_inner, dollar_crate };
                 self.out.macros.push((key, src));
@@ -4141,7 +4141,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
             return;
         };
         let pos = self.next_pos();
-        { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::FnLike, pos, item: None, role: CallRole::Call }); }
+        {  self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::FnLike, pos, item: None, role: CallRole::Call }); }
         let tokens = self.call_tokens(inside(item.text(text, input)), crate::nested_input::InputCut::Inside);
         let src = CallSrc {
             tokens,
@@ -4204,7 +4204,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                     continue;
                 };
                 let pos = self.next_pos();
-                { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
+                {  self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
                 let place = self.call_in_text(idx, item, whole);
                 let tokens = self.call_tokens(whole, crate::nested_input::InputCut::Whole);
                 let src = CallSrc { module: self.module, owner: Some(parent_key), name: path, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, place, tokens, answered: 0, on: None };

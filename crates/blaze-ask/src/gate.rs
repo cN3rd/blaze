@@ -61,8 +61,7 @@ impl<A: Allocator> GateSet<A> {
     /// The set of `needs`, sorted and each once.
     pub fn of(needs: impl IntoIterator<Item = Need>, alloc: A) -> GateSet<A> {
         let mut set = GateSet { needs: Vec::new(), alloc };
-        let erased = Erased::new(&set.alloc);
-        { let alloc = erased.handle();
+        { 
             for n in needs {
                 set.needs.push(n);
             }

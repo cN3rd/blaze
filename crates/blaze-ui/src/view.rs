@@ -195,8 +195,7 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
             return Err(UiError::CapacityExceeded);
         }
         let w = advance.max(0.0);
-        let storage = Erased::new(self.alloc);
-        let glyphs = { let alloc = storage.handle(); blaze_own::cap::try_to_vec(glyphs) }?;
+        let glyphs = {  blaze_own::cap::try_to_vec(glyphs) }?;
         let shaped = ShapedText { alloc: self.alloc, glyphs, size, adv_em };
         let ent = self.spawn_entity(LayoutStyle::default(), WidgetKind::Label, alloc)?;
         self.world.set(ent, shaped, alloc)?;

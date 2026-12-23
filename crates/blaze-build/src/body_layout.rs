@@ -458,7 +458,7 @@ fn materialize_air_stage_b<A: Allocator + Copy>(
                     // Reconstruction cannot unwind or run user code.
                     let affected = cx.drops.flags().affected;
                     if let Some(&range) = affected.get(dest.index()) {
-                        { let alloc = cx.layout_cx.scratch;
+                        { 
                             cx.work.0.split_flags.extend_from_slice(affected);
                             cx.work.0.split_flags.resize(reply.index(), blaze_typeck::typed_body::Range::EMPTY);
                             cx.work.0.split_flags.push(range);
@@ -473,7 +473,7 @@ fn materialize_air_stage_b<A: Allocator + Copy>(
         lower_lowering_to_b_with_allocator(body, cx.hints, &mut cx, opts, alloc, scratch)
     };
     if let Some(out) = slot_locals_out {
-        { let alloc = scratch; out.extend_from_slice(&cx.work.0.local_slots); }
+        {  out.extend_from_slice(&cx.work.0.local_slots); }
     }
     if let Some(error) = cx.failure {
         return Err(error);
@@ -825,7 +825,7 @@ enum ArrayLiteralTys<'b, 'g> {
     Collected(Guarded<'g, CapVec<u64>>),
 }
 
-pub(super) fn mark_array_ty(bits: &mut CapVec<u64>, ty: AirTy, alloc: Alloc<'_>) {
+pub(super) fn mark_array_ty(bits: &mut CapVec<u64>, ty: AirTy) {
     let word = ty.index() / 64;
     let mask = 1u64 << (ty.0 % 64);
     if let Some(slot) = bits.get_mut(word) {
@@ -979,7 +979,7 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
                         value: Value::Aggregate { kind: AggregateKind::Array, ty, .. },
                         ..
                     } = view.statement_at(index).kind {
-                        { let alloc = scratch; mark_array_ty(&mut array_literal_tys.0, ty, alloc); }
+                        {  mark_array_ty(&mut array_literal_tys.0, ty); }
                     }
                 }
                 (
@@ -1278,8 +1278,8 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
         if self.adts.lang_adt(LangItem::OwnedBox) != Some(item) {
             return Err(bad());
         }
-        ({ let alloc = self.layout_cx.scratch;
-            crate::shims::box_pointer_offset(ground, &mut self.layouts, &mut self.layout_cx, &mut self.work.0.field_types, alloc)
+        ({ 
+            crate::shims::box_pointer_offset(ground, &mut self.layouts, &mut self.layout_cx, &mut self.work.0.field_types)
         })
             .map_err(|error| {
                 self.failure = Some(error);
@@ -1343,7 +1343,7 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
             return Ok(place);
         }
         self.refs.push(instance);
-        { let alloc = self.layout_cx.scratch; self.work.0.ref_tracks_caller.push(None); }
+        {  self.work.0.ref_tracks_caller.push(None); }
         self.ref_slots.record_push(&self.refs, reference, hash, |&row| {
             crate::instance::hash_instance(row)
         });
@@ -1533,11 +1533,11 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
                     let layout_error = crate::shims::layout_error;
                     let source_id = self.layouts.of(from, &mut self.layout_cx).map_err(layout_error)?;
                     let dest_id = self.layouts.of(to, &mut self.layout_cx).map_err(layout_error)?;
-                    ({ let alloc = self.layout_cx.scratch;
-                        self.layouts.field_types(from, &mut self.layout_cx, &mut source_fields, alloc)
+                    ({ 
+                        self.layouts.field_types(from, &mut self.layout_cx, &mut source_fields)
                     }).map_err(layout_error)?;
-                    ({ let alloc = self.layout_cx.scratch;
-                        self.layouts.field_types(to, &mut self.layout_cx, &mut dest_fields, alloc)
+                    ({ 
+                        self.layouts.field_types(to, &mut self.layout_cx, &mut dest_fields)
                     }).map_err(layout_error)?;
                     if source_fields.len() != dest_fields.len() {
                         return Err(BuildError::Malformed { what: "an AIR unsizing with unequal struct field counts" });
@@ -1564,7 +1564,7 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
                                 dest: dest_pointer + dest_offset,
                                 size: source_size,
                             };
-                            { let alloc = self.layout_cx.scratch; self.work.0.unsize_copies.push(copy); }
+                            {  self.work.0.unsize_copies.push(copy); }
                         } else if unsized_field.replace((source, dest, source_offset, dest_offset)).is_some() {
                             return Err(BuildError::UnsupportedSig {
                                 what: "an AIR unsizing that changes more than one nonzero struct field",
@@ -1630,7 +1630,7 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
         let unit = self.layout_cx.ground.intern(PNode::Tuple(List::EMPTY)).map_err(BuildError::Erasure)?;
         let view = self.layout_cx.ground.view();
         let args = view.list(args).map_err(BuildError::Erasure)?;
-        let mut thin_args = { let alloc = self.layout_cx.scratch;
+        let mut thin_args = { 
             scratch_vec(<[_]>::to_vec(args), self.layout_cx.scratch)
         };
         let pointee = thin_args.first_mut().ok_or_else(|| malformed("a boxed dynamic receiver without its pointee"))?;
@@ -1738,7 +1738,7 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
         let args: &[PTy] = if args.is_empty() {
             &[]
         } else {
-            copied = { let alloc = cx.scratch; guard(<[_]>::to_vec(args), cx.scratch) };
+            copied = {  guard(<[_]>::to_vec(args), cx.scratch) };
             copied.0.as_slice()
         };
         let index = u32::try_from(index).map_err(|_| Refusal::TooLarge)?;
@@ -1783,13 +1783,13 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
         if end > self.work.0.field_types.len() {
             return Err(StageBError::Layout { ty: owner });
         }
-        ({ let alloc = self.layout_cx.scratch; self.work.0.fields.try_reserve(count) })
+        ({  self.work.0.fields.try_reserve(count) })
             .map_err(|cause| StageBError::LayoutAllocation { ty: owner, cause: blaze_own::AllocFailure::from(cause) })?;
         for (index, at) in (first..end).enumerate() {
             let ty = *self.work.0.field_types.get(at).ok_or(StageBError::Layout { ty: owner })?;
             let index = u32::try_from(index).map_err(|_| StageBError::Layout { ty: owner })?;
             let field = self.field_row(id, index, ty, owner)?;
-            { let alloc = self.layout_cx.scratch; self.work.0.fields.push(field); }
+            {  self.work.0.fields.push(field); }
         }
         Ok(())
     }
@@ -1863,8 +1863,8 @@ impl<'b, 'g, 't, A: Allocator + Copy> LowerCx<'b, 'g, 't, A> {
         let offset = self.layouts.field_offset(id, projection.field)
             .ok_or_else(|| malformed("an untouched field without a layout offset"))?;
         self.work.0.field_types.clear();
-        ({ let alloc = self.layout_cx.scratch;
-            self.layouts.field_types(owner, &mut self.layout_cx, &mut self.work.0.field_types, alloc)
+        ({ 
+            self.layouts.field_types(owner, &mut self.layout_cx, &mut self.work.0.field_types)
         })
             .map_err(crate::shims::layout_error)?;
         let field = self.work.0.field_types.get(u32_to_usize(index)).copied()
@@ -2355,7 +2355,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
         for piece in template.iter().filter(|piece| piece.kind == ASM_CONST_PIECE) {
             let bits = self.scalar_constant(ConstId(piece.a))?;
             let decimal = asm_decimal(bits, piece.b).ok_or_else(|| unsupported("inline assembly constant format"))?;
-            { let alloc = scratch; constants.push(decimal); }
+            {  constants.push(decimal); }
         }
         let mut constants = constants.iter();
         let mut pieces = scratch_vec(CapVec::new(), scratch);
@@ -2384,7 +2384,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                 },
                 AsmPieceRec::OPERAND | 3.. => return Err(unsupported("inline assembly template operand")),
             };
-            { let alloc = scratch; pieces.push(piece); }
+            {  pieces.push(piece); }
         }
         let mut operands = scratch_vec(CapVec::new(), scratch);
         let mut members = scratch_vec(CapVec::new(), scratch);
@@ -2417,7 +2417,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                         None => return Err(unsupported("inline assembly discarded register")),
                     },
                 };
-                { let alloc = scratch; members.push(ty); }
+                {  members.push(ty); }
             }
             let operand = AsmOperand {
                 kind,
@@ -2425,7 +2425,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                 reg,
                 aux: operand.aux,
             };
-            { let alloc = scratch; operands.push(operand); }
+            {  operands.push(operand); }
         }
         if input_types.next().is_some() || output_types.next().is_some() {
             return Err(unsupported("inline assembly operand count"));
@@ -2540,7 +2540,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
         let mut type_args = body.tys().list(args)
             .ok_or_else(|| refuse("an AIR intrinsic's generic arguments past the type table"))?;
         let scratch = self.layout_cx.scratch;
-        let mut generics = { let alloc = scratch;
+        let mut generics = { 
             scratch_vec(CapVec::with_capacity(type_args.len()), scratch)
         };
         let first = type_args.next();
@@ -2563,7 +2563,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
             let (before, after) = check.message();
             let mut message = scratch_vec(CapVec::new(), scratch);
             for part in [before, name.as_str(), after] {
-                { let alloc = scratch; message.extend_from_slice(part.as_bytes()); }
+                {  message.extend_from_slice(part.as_bytes()); }
             }
             let target = self.lang_target("panic_nounwind", List::EMPTY).map_err(|error| {
                 self.failure = Some(error);
@@ -2645,10 +2645,10 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                 | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_)
                 | PNode::Foreign(_) => GenericArg::Ty(ground),
             };
-            { let alloc = scratch; generics.push(arg); }
+            {  generics.push(arg); }
         }
 
-        let mut args = { let alloc = scratch;
+        let mut args = { 
             scratch_vec(CapVec::with_capacity(request.inputs.len()), scratch)
         };
         let mut va_list = VaListAbi::Ptr;
@@ -2684,7 +2684,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                     None => Arg::Place(address),
                 },
             };
-            { let alloc = scratch; args.push(arg); }
+            {  args.push(arg); }
         }
 
         let ret = match request.result {
@@ -2889,8 +2889,8 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                 if encoding == TagEncoding::TbiTopByte {
                     return Err(StageBError::Layout { ty });
                 }
-                ({ let alloc = self.layout_cx.scratch;
-                    self.layouts.field_types(field_owner, &mut self.layout_cx, &mut self.work.0.field_types, alloc)
+                ({ 
+                    self.layouts.field_types(field_owner, &mut self.layout_cx, &mut self.work.0.field_types)
                 })
                     .map_err(|error| {
                         self.failure = Some(crate::shims::layout_error(error));
@@ -2913,11 +2913,11 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                     let start = self.work.0.fields.len();
                     self.field_rows(variant_id, field_start, u32_to_usize(len), ty)?;
                     let end = self.work.0.fields.len();
-                    { let alloc = self.layout_cx.scratch; self.work.0.variants.push(start..end); }
+                    {  self.work.0.variants.push(start..end); }
                     first += u32_to_usize(len);
                     let logical =
                         self.layouts.discriminant(id, variant).ok_or(StageBError::Layout { ty })?;
-                    { let alloc = self.layout_cx.scratch; self.work.0.discriminants.push(u128::from_ne_bytes(logical.to_ne_bytes())); }
+                    {  self.work.0.discriminants.push(u128::from_ne_bytes(logical.to_ne_bytes())); }
                     let bits = match (encoding, self.layouts.tag_write(id, variant)) {
                         (_, Some(write)) => write.value,
                         // The data variant and absent variants outside the niche interval have no tag.
@@ -2926,7 +2926,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                             return Err(StageBError::Layout { ty });
                         }
                     };
-                    { let alloc = self.layout_cx.scratch; self.work.0.tags.push(bits); }
+                    {  self.work.0.tags.push(bits); }
                 }
                 let (tag_ty, signed) = crate::intrinsics::lir(tag.prim);
                 let tag = match encoding {
@@ -2963,10 +2963,10 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                             if reserve > self.body.view().operands.len() {
                                 return Err(StageBError::Layout { ty });
                             }
-                            ({ let alloc = self.layout_cx.scratch; self.work.0.fields.try_reserve(reserve) })
+                            ({  self.work.0.fields.try_reserve(reserve) })
                                 .map_err(|cause| StageBError::LayoutAllocation { ty, cause: blaze_own::AllocFailure::from(cause) })?;
                             for index in 0..count {
-                                { let alloc = self.layout_cx.scratch; self.work.0.fields.push(FieldLayout::byte(field, index * stride)); }
+                                {  self.work.0.fields.push(FieldLayout::byte(field, index * stride)); }
                             }
                         }
                     }
@@ -2978,8 +2978,8 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                             | PortableTy::RawConst(_)
                             | PortableTy::RawMut(_)
                     ) => {
-                        ({ let alloc = self.layout_cx.scratch;
-                            self.layouts.field_types(field_owner, &mut self.layout_cx, &mut self.work.0.field_types, alloc)
+                        ({ 
+                            self.layouts.field_types(field_owner, &mut self.layout_cx, &mut self.work.0.field_types)
                         })
                             .map_err(|error| {
                                 self.failure = Some(crate::shims::layout_error(error));
@@ -3114,14 +3114,14 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
             *next += 1;
             Some(offset)
         } else {
-            { let alloc = self.layout_cx.scratch; self.work.0.rest_cursors.push((base, 1)); }
+            {  self.work.0.rest_cursors.push((base, 1)); }
             Some(base)
         }
     }
 
     fn note_local_slot(&mut self, local: Local, slot: SlotId) {
         if self.coroutine.is_some() {
-            { let alloc = self.layout_cx.scratch; self.work.0.local_slots.push((slot.0, local)); }
+            {  self.work.0.local_slots.push((slot.0, local)); }
         }
     }
 
@@ -3197,12 +3197,12 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                 let reference = self.reference(instance)?;
                 let tracks_caller = self.reference_tracks_caller(reference)?;
                 let target = DropTarget { reference, conv: Conv::C, tracks_caller };
-                { let alloc = self.layout_cx.scratch; self.work.0.box_drop_calls.push(BoxDropCall { offset: 0, target }); }
+                {  self.work.0.box_drop_calls.push(BoxDropCall { offset: 0, target }); }
             }
             let id = self.layouts.of(ground, &mut self.layout_cx).map_err(crate::shims::layout_error)?;
             let mut fields = scratch_vec(CapVec::new(), self.layout_cx.scratch);
-            ({ let alloc = self.layout_cx.scratch;
-                self.layouts.field_types(ground, &mut self.layout_cx, &mut fields, alloc)
+            ({ 
+                self.layouts.field_types(ground, &mut self.layout_cx, &mut fields)
             })
                 .map_err(crate::shims::layout_error)?;
             for (index, &field) in fields.iter().enumerate() {
@@ -3214,7 +3214,7 @@ impl<A: Allocator + Copy> StageBLowerCx for LowerCx<'_, '_, '_, A> {
                     BuildError::Malformed { what: "a shallow Box drop field without an offset" }
                 )?;
                 let target = self.drop_in_place_target(field)?;
-                { let alloc = self.layout_cx.scratch; self.work.0.box_drop_calls.push(BoxDropCall { offset, target }); }
+                {  self.work.0.box_drop_calls.push(BoxDropCall { offset, target }); }
             }
             Ok(())
         })();

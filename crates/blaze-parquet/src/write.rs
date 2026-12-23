@@ -188,7 +188,7 @@ impl Plan {
 fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec<SchemaElement<A>>, ParquetError> {
     let storage = Erased::new(&alloc);
     let element = |name: &str| -> Result<SchemaElement<A>, ParquetError> {
-        let name = { let alloc = storage.handle();
+        let name = { 
             match blaze_own::cap::try_to_owned(name) {
                 Ok(name) => name,
                 Err(error) => return Err(refused_alloc(error)),
@@ -1004,8 +1004,7 @@ impl<A: Allocator + Copy> Drop for Writer<A> {
 impl<A: Allocator + Copy> Writer<A> {
     pub fn new(fields: &[Field<A>], options: Options, alloc: A) -> Result<Self, ParquetError> {
         let state = WriteState::new(fields, options, alloc)?;
-        let storage = Erased::new(&alloc);
-        { let alloc = storage.handle();
+        { 
             match blaze_own::cap::try_to_vec(&MAGIC) {
                 Ok(out) => Ok(Self { state, out, failure: None }),
                 Err(error) => Err(refused_alloc(error)),
@@ -1149,8 +1148,7 @@ impl<A: Allocator + Copy> WriteState<A> {
                 path.try_push(String::try_from_str_in("list", self.alloc).map_err(refused_alloc)?).map_err(|r| refused_alloc(r.why))?;
                 path.try_push(String::try_from_str_in("element", self.alloc).map_err(refused_alloc)?).map_err(|r| refused_alloc(r.why))?;
             }
-            let storage = Erased::new(&self.alloc);
-            let encodings = { let alloc = storage.handle();
+            let encodings = { 
                 let mut encodings = match <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(chunk.encodings.len().saturating_add(2)) {
                     Ok(encodings) => encodings,
                     Err(error) => return Err(refused_alloc(error)),
@@ -1228,7 +1226,7 @@ impl<A: Allocator + Copy> WriteState<A> {
             created_by: None,
             column_orders: self.fields.len(),
         };
-        { let alloc = storage.handle();
+        { 
             let creator = match blaze_own::cap::try_to_owned(self.options.created_by) {
                 Ok(creator) => creator,
                 Err(error) => return Err(refused_alloc(error)),

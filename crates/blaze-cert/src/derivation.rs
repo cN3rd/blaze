@@ -416,7 +416,7 @@ impl<'a> Builder<'a> {
             By::AliasBound { bound } => bound,
         };
         // Every check passed (the caps bound each length below `u32::MAX`): commit.
-        { let alloc = self.goal_words.allocator();
+        { 
             if let Some(d) = def {
                 self.defs.get_mut().push(d);
             }
@@ -450,7 +450,7 @@ impl<'a> Builder<'a> {
 
     /// Writes the certificate's bytes to `out` (cleared first): the same steps give the same
     /// bytes on every machine (rule 25).
-    pub fn finish(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), BuildError> {
+    pub fn finish(&self, out: &mut CapVec<u8>) -> Result<(), BuildError> {
         if let Some(e) = self.spent {
             return Err(e);
         }

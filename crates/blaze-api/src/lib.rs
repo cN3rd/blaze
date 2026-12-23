@@ -1485,19 +1485,18 @@ pub type TabEncoding<'a> = Result<cap::String, ApiEncodeError<blaze_tab::WriteEr
 
 // Both codecs own their allocator-bound scratch text. Copy only the finished output.
 fn finish_encoding<E>(
-    encoded: Result<String<Alloc<'_>>, E>,
-    alloc: Alloc<'_>,
+    encoded: Result<String<Alloc<'_>>, E>
 ) -> Result<cap::String, ApiEncodeError<E>> {
     let text = encoded.map_err(ApiEncodeError::Write)?;
     blaze_own::cap::try_to_owned(text.as_str()).map_err(ApiEncodeError::Alloc)
 }
 
 fn encode_json<'a, T: ToValue<Alloc<'a>>>(value: &T, alloc: Alloc<'a>) -> JsonEncoding<'a> {
-    finish_encoding(to_string_of_in(value, JsonWriteOptions::COMPACT, alloc), alloc)
+    finish_encoding(to_string_of_in(value, JsonWriteOptions::COMPACT, alloc))
 }
 
 fn encode_tab<'a, T: ToValue<Alloc<'a>>>(value: &T, alloc: Alloc<'a>) -> TabEncoding<'a> {
-    finish_encoding(write_typed(value, alloc), alloc)
+    finish_encoding(write_typed(value, alloc))
 }
 
 /// Encode `request` as deterministic LLM-first `blaze-tab` text in `alloc`.

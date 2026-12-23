@@ -292,7 +292,7 @@ const _: () = assert!(core::mem::size_of::<Event>() == pump::EVENT_BYTES);
 
 /// `event`'s bytes as it lies in memory (`#[repr(C)]`, no padding: the page reads them so),
 /// appended to `into`.
-fn push_event(into: &mut CapVec<u8>, event: &Event, alloc: Alloc<'_>) {
+fn push_event(into: &mut CapVec<u8>, event: &Event) {
     into.push(event.kind);
     into.push(event.flags);
     into.extend_from_slice(&event.cpu.to_ne_bytes());
@@ -306,7 +306,7 @@ fn push_event(into: &mut CapVec<u8>, event: &Event, alloc: Alloc<'_>) {
 
 impl Ring for Mapped {
     fn drain_into(&mut self, most: usize, into: &mut CapVec<u8>, alloc: Alloc<'_>) -> usize {
-        self.0.ring().drain(most, |event| { push_event(into, &event, alloc) })
+        self.0.ring().drain(most, |event| { push_event(into, &event) })
     }
 
     fn stats(&self) -> RingStats {
@@ -428,10 +428,10 @@ impl<'a> Loop<'a> {
             if self.pump.stopped() {
                 return Ended::Expired;
             }
-            let watched = { let alloc = self.alloc;
+            let watched = { 
                 self.fds.get_mut().0.clear();
                 self.fds.get_mut().0.push(watch::pollin(Fd::new(self.listener.as_raw_fd())));
-                self.watch.poll_fds(&mut self.fds.get_mut().0, alloc);
+                self.watch.poll_fds(&mut self.fds.get_mut().0);
                 let watched = self.fds.as_slice().len();
                 for conn in self.conns.get().0.iter() {
                     let events =
@@ -536,7 +536,7 @@ impl<'a> Loop<'a> {
     /// The runs directory's rings and builds, to the core.
     fn list(&mut self) -> io::Result<()> {
         let entries = fs::read_dir(Path::new(OsStr::from_bytes(self.runs_dir.get().0.as_slice())))?;
-        { let alloc = self.alloc;
+        { 
             let mut names = guard(CapVec::new(), self.alloc);
             let mut over = 0usize;
             for entry in entries {
@@ -648,7 +648,7 @@ impl<'a> Loop<'a> {
         let listener_ready = self.fds.as_slice().first().is_some_and(|fd| fd.found() != PollEvents::NONE);
         if let Some(polled) = self.fds.as_slice().get(1..watched) {
             self.seen.get_mut().0.clear();
-            let result = { let alloc = self.alloc; self.watch.take(polled, &mut self.seen.get_mut().0, alloc) };
+            let result = {  self.watch.take(polled, &mut self.seen.get_mut().0) };
             if let Err(error) = result {
                 return Some(Ended::Watch(error));
             }
@@ -703,7 +703,7 @@ impl<'a> Loop<'a> {
             }
             let id = ConnId(self.next_conn);
             self.next_conn = self.next_conn.wrapping_add(1);
-            { let alloc = self.alloc;
+            { 
                 self.conns.get_mut().0.push(Conn {
                     id,
                     stream,
@@ -1013,7 +1013,7 @@ fn unmask(masked: &[u8], mask: [u8; 4], into: &mut [u8]) -> usize {
 }
 
 /// A server-to-client (unmasked) RFC 6455 frame (`0x81` text, `0x82` binary), appended to `out`.
-fn push_ws_frame(out: &mut CapVec<u8>, sent: usize, fin_opcode: u8, payload: &[u8], alloc: Alloc<'_>) -> bool {
+fn push_ws_frame(out: &mut CapVec<u8>, sent: usize, fin_opcode: u8, payload: &[u8]) -> bool {
     let len = payload.len();
     let header = if len <= 125 { 2 } else if len <= 65535 { 4 } else { 10 };
     let room = MOST_QUEUED.saturating_sub(out.len().saturating_sub(sent));
@@ -1040,8 +1040,8 @@ fn queue_frame(conn: &mut Conn<'_>, fin_opcode: u8, payload: &[u8]) {
         return;
     }
     let queued = conn.outbox.get().0.len().saturating_sub(conn.sent);
-    let accepted = { let alloc = conn.outbox.get().1;
-        push_ws_frame(&mut conn.outbox.get_mut().0, conn.sent, fin_opcode, payload, alloc)
+    let accepted = { 
+        push_ws_frame(&mut conn.outbox.get_mut().0, conn.sent, fin_opcode, payload)
     };
     if !accepted {
         report(format_args!("blaze viewer: viewer {} is {queued} bytes behind: closed", conn.id.0));
@@ -1412,7 +1412,7 @@ mod tests {
         for (len, header) in [(0usize, 2usize), (125, 2), (126, 4), (65535, 4), (65536, 10)] {
             let mut out = guard(CapVec::new(), alloc);
             let payload = guard(CapVec::from_iter(core::iter::repeat_n(7u8, len)), alloc);
-            assert!(push_ws_frame(&mut out.get_mut().0, 0, 0x82, payload.as_slice(), alloc));
+            assert!(push_ws_frame(&mut out.get_mut().0, 0, 0x82, payload.as_slice()));
             assert_eq!(out.as_slice().len(), header + len, "a frame of {len} bytes");
         }
     }
@@ -1458,10 +1458,10 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut out = guard(CapVec::from_iter(core::iter::repeat_n(0u8, MOST_QUEUED - 3)), alloc);
-            assert!(!push_ws_frame(&mut out.get_mut().0, 0, 0x8a, b"hi", alloc));
+            assert!(!push_ws_frame(&mut out.get_mut().0, 0, 0x8a, b"hi"));
             assert_eq!(out.as_slice().len(), MOST_QUEUED - 3);
-            assert!(push_ws_frame(&mut out.get_mut().0, 1, 0x8a, b"hi", alloc));
-            assert!(!push_ws_frame(&mut out.get_mut().0, 1, 0x88, &[], alloc));
+            assert!(push_ws_frame(&mut out.get_mut().0, 1, 0x8a, b"hi"));
+            assert!(!push_ws_frame(&mut out.get_mut().0, 1, 0x88, &[]));
         }
     }
 
@@ -1490,10 +1490,10 @@ mod tests {
         {
             let mut fds = guard(CapVec::new(), alloc);
             let mut seen = guard(CapVec::new(), alloc);
-            watch.poll_fds(&mut fds.get_mut().0, alloc);
+            watch.poll_fds(&mut fds.get_mut().0);
             for _ in 0..2 {
                 assert_eq!(blaze_sys::posix::io::poll(fds.as_mut_slice(), Some(blaze_sys::Timespec::ZERO)), Ok(1));
-                watch.take(fds.as_slice(), &mut seen.get_mut().0, alloc).expect("read notifications");
+                watch.take(fds.as_slice(), &mut seen.get_mut().0).expect("read notifications");
                 assert_eq!(seen.as_slice(), &[Seen::DirChanged]);
                 seen.get_mut().0.clear();
             }

@@ -84,7 +84,7 @@ impl<'a> Rows<'a> {
     }
 
     #[inline]
-    fn push(&mut self, v: crate::index::Vacant, kind: u8, a: u32, b: u32, flags: Flags, alloc: Alloc<'_>) -> u32 {
+    fn push(&mut self, v: crate::index::Vacant, kind: u8, a: u32, b: u32, flags: Flags) -> u32 {
         let Some(id) = row(self.rows.len()) else { full(self.name) };
         self.rows.push(Row { a, b, kind, flags });
         let rows = &self.rows;
@@ -556,7 +556,7 @@ impl<'a> Tys<'a> {
                     assert!(crate::quant_ty::SubByteInt::of_code(a).is_some(), "blaze-ty: invalid integer payload");
                 }
                 let f = self.row_flags(kind::ty_d(kind), kind == ty::BOUND, a, b);
-                let id = { self.ty.push(v, kind, a, b, f, self.alloc) };
+                let id = { self.ty.push(v, kind, a, b, f) };
                 self.markers.push(0);
                 self.init_props(Ty(id));
                 Ty(id)
@@ -570,7 +570,7 @@ impl<'a> Tys<'a> {
             Probe::Found(id) => Region(id),
             Probe::Vacant(v) => {
                 let f = self.row_flags(kind::re_d(kind), kind == re::BOUND, a, b);
-                Region(self.re.push(v, kind, a, b, f, self.alloc))
+                Region(self.re.push(v, kind, a, b, f))
             }
         }
     }
@@ -581,7 +581,7 @@ impl<'a> Tys<'a> {
             Probe::Found(id) => Const(id),
             Probe::Vacant(v) => {
                 let f = self.row_flags(kind::ct_d(kind), kind == ct::BOUND, a, b);
-                Const(self.ct.push(v, kind, a, b, f, self.alloc))
+                Const(self.ct.push(v, kind, a, b, f))
             }
         }
     }

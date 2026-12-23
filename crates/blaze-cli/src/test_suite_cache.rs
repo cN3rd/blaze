@@ -659,7 +659,7 @@ impl<'h> SuiteCache<'h> {
                 return Err(ParentError::SpecialStatic { symbol: symbol.0 });
             }
             let mut named = { let alloc = self.tables; CapScratch::new(alloc) };
-            each_static_named(entry, |s| { let alloc = self.tables; named.push(Symbol(s.0)) })
+            each_static_named(entry, |s| {  named.push(Symbol(s.0)) })
                 .map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
             named.sort_unstable();
             dedup_sorted(&mut named);
@@ -669,7 +669,7 @@ impl<'h> SuiteCache<'h> {
                     .walk
                     .root::<LadderRunError>(self.list.row(i), MOST_WALKED)
                     .map_err(|why| ParentError::Walk { symbol: symbol.0, why })?;
-                { let alloc = self.tables; declares.push(Symbol(self.walk.symbol(callee).0)); }
+                {  declares.push(Symbol(self.walk.symbol(callee).0)); }
             }
             let record_id = RecordId(blaze_blake3::hash(record));
             let bytes = { let alloc = self.tables; copy_bytes(record, alloc) };
@@ -697,7 +697,7 @@ impl<'h> SuiteCache<'h> {
             // Do not add per-test C entry shims to `warm_order`.
             let is_entry_shim = symbol.0 == head.line.symbol.0;
             if !is_entry_shim && symbol.0 != test_entry && self.warm_order.len() < WARM_CAP {
-                { let alloc = self.tables; self.warm_order.push(symbol); }
+                {  self.warm_order.push(symbol); }
             }
             return Ok(EnsureCached::Ready(StepCounts { made: usize::from(!made.found), found: usize::from(made.found), unkeyed: 0 }));
         };
@@ -735,12 +735,12 @@ impl<'h> SuiteCache<'h> {
         for &callee in self.walk.declared(row) {
             let callee = usize::try_from(callee).unwrap_or(0);
             match self.walk.kind(callee) {
-                RowKind::Instance => { let alloc = self.tables; declares.push(Symbol(self.walk.symbol(callee).0)) },
+                RowKind::Instance => {  declares.push(Symbol(self.walk.symbol(callee).0)) },
                 RowKind::Static | RowKind::ThreadLocal => { static_work.push(callee) },
             }
         }
         let mut named = { let alloc = self.tables; CapScratch::new(alloc) };
-        each_static_named(entry, |s| { let alloc = self.tables; named.push(Symbol(s.0)) })
+        each_static_named(entry, |s| {  named.push(Symbol(s.0)) })
             .map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
         named.sort_unstable();
         dedup_sorted(&mut named);
@@ -797,11 +797,11 @@ impl<'h> SuiteCache<'h> {
             for &callee in self.walk.declared(at) {
                 let callee = usize::try_from(callee).unwrap_or(0);
                 if matches!(self.walk.kind(callee), RowKind::Instance) {
-                    { let alloc = self.tables; s_declares.push(Symbol(self.walk.symbol(callee).0)); }
+                    {  s_declares.push(Symbol(self.walk.symbol(callee).0)); }
                 }
             }
             let mut s_named = { let alloc = self.tables; CapScratch::new(alloc) };
-            each_static_named(s_entry, |s| { let alloc = self.tables; s_named.push(Symbol(s.0)) })
+            each_static_named(s_entry, |s| {  s_named.push(Symbol(s.0)) })
                 .map_err(|why| ParentError::Entry { symbol: static_sym, why })?;
             s_named.sort_unstable();
             dedup_sorted(&mut s_named);
@@ -826,7 +826,7 @@ impl<'h> SuiteCache<'h> {
             };
             let s_unkeyed = s_unkeyed_step || s_entered.is_none();
             let (s_purity, s_purity_detail) = if s_unkeyed {
-                let detail = { let alloc = self.tables; Covariant::new(str::to_owned("unkeyed static datum"), self.tables) };
+                let detail = {  Covariant::new(str::to_owned("unkeyed static datum"), self.tables) };
                 (Err(NotKept::Untraced), Some(detail))
             } else {
                 match check_datum_purity_detail(s_datum) {
@@ -872,7 +872,7 @@ impl<'h> SuiteCache<'h> {
         };
         let unkeyed = unkeyed_step || entered.is_none();
         let (purity, purity_detail) = if unkeyed {
-            let detail = { let alloc = self.tables; Covariant::new(str::to_owned("unkeyed code entry"), self.tables) };
+            let detail = {  Covariant::new(str::to_owned("unkeyed code entry"), self.tables) };
             (Err(NotKept::Untraced), Some(detail))
         } else {
             let grant = self.std_purity_grant(tabled, ids)?;
@@ -902,7 +902,7 @@ impl<'h> SuiteCache<'h> {
             },
         );
         if symbol.0 != test_entry && self.warm_order.len() < WARM_CAP {
-            { let alloc = self.tables; self.warm_order.push(symbol); }
+            {  self.warm_order.push(symbol); }
         }
         Ok(EnsureCached::Ready(counts))
     }
@@ -925,8 +925,8 @@ impl<'h> SuiteCache<'h> {
                     for i in 0..view.targets() {
                         let t = view.target(i);
                         match t.space {
-                            Space::Func => { let alloc = tables; declares.push(Symbol(t.symbol.0)) },
-                            Space::Static | Space::Vtable | Space::Tls => { let alloc = tables; named.push(Symbol(t.symbol.0)) },
+                            Space::Func => {  declares.push(Symbol(t.symbol.0)) },
+                            Space::Static | Space::Vtable | Space::Tls => {  named.push(Symbol(t.symbol.0)) },
                             Space::Outside | Space::WeakOutside => {}
                         }
                     }
@@ -1447,8 +1447,7 @@ impl<'h> SuiteCache<'h> {
         out_entered: &mut Vec<&'s CachedEntered>,
         any_unkeyed: &mut bool,
         datums_purity: &mut Result<(), NotKept>,
-        datums_purity_detail: &mut Option<&'s str>,
-        alloc: Alloc<'_>,
+        datums_purity_detail: &mut Option<&'s str>
     ) -> Result<Option<&'s CachedPub>, ParentError> {
         let Some(entry) = self.pubs.get(&symbol.0) else {
             return Ok(None);
@@ -1583,7 +1582,7 @@ impl<'h> SuiteCache<'h> {
             let mut any_unkeyed = false;
             let mut datums_purity = Ok(());
             let mut datums_purity_detail = None;
-            let gathered = { let alloc = scratch_alloc;
+            let gathered = { 
                 self.gather_for_child(
                     sym,
                     head,
@@ -1596,7 +1595,6 @@ impl<'h> SuiteCache<'h> {
                     &mut any_unkeyed,
                     &mut datums_purity,
                     &mut datums_purity_detail,
-                    alloc,
                 )
             };
             let Some(entry) = gathered? else {
@@ -1743,7 +1741,7 @@ impl<'h> SuiteCache<'h> {
         let mut syms = { let alloc = scratch; CapScratch::with_capacity(warm.len(), alloc) };
         for &sym in warm {
             if self.pubs.contains_key(&sym.0) {
-                { let alloc = scratch;
+                { 
                     syms.push(sym.0);
                 }
             }
@@ -1776,7 +1774,7 @@ impl<'h> SuiteCache<'h> {
                 if s.0 == tls_desc_sym {
                     names_tls_desc = true;
                 } else {
-                    { let alloc = scratch;
+                    { 
                         queue.push(s.0);
                     }
                 }
@@ -1786,7 +1784,7 @@ impl<'h> SuiteCache<'h> {
                 match target.space {
                     Space::Tls => {
                         names_tls_desc = true;
-                        { let alloc = scratch;
+                        { 
                             queue.push(target.symbol.0);
                         }
                     }
@@ -1794,7 +1792,7 @@ impl<'h> SuiteCache<'h> {
                         if target.symbol.0 == tls_desc_sym {
                             names_tls_desc = true;
                         } else {
-                            { let alloc = scratch;
+                            { 
                                 queue.push(target.symbol.0);
                             }
                         }
@@ -1821,14 +1819,14 @@ impl<'h> SuiteCache<'h> {
                 };
                 let dview = DatumView::read(datum.bytes.as_slice())
                     .map_err(|why| crate::boot_image::BootImageError::DecodeDatum { symbol: static_sym, why })?;
-                { let alloc = scratch;
+                { 
                     flat_datums.push(DatumInput { symbol: static_sym, bytes: datum.bytes.as_slice() });
                 }
                 for &s in datum.named.iter() {
                     if s.0 == tls_desc_sym {
                         names_tls_desc = true;
                     } else {
-                        { let alloc = scratch;
+                        { 
                             queue.push(s.0);
                         }
                     }
@@ -1839,7 +1837,7 @@ impl<'h> SuiteCache<'h> {
                         if target.symbol.0 == tls_desc_sym {
                             names_tls_desc = true;
                         } else {
-                            { let alloc = scratch;
+                            { 
                                 queue.push(target.symbol.0);
                             }
                         }
@@ -1850,7 +1848,7 @@ impl<'h> SuiteCache<'h> {
                 flat_datums.truncate(datum_from);
                 continue;
             }
-            { let alloc = scratch;
+            { 
                 group_meta.push((sym, entry, datum_from, flat_datums.len(), names_tls_desc, code_view.verified_bytes()));
             }
         }
@@ -1861,7 +1859,7 @@ impl<'h> SuiteCache<'h> {
 
         let mut inputs = { let alloc = scratch; CapScratch::with_capacity(group_meta.len(), alloc) };
         for &(sym, entry, from, to, names_tls_desc, proof) in group_meta.iter() {
-            { let alloc = scratch;
+            { 
                 inputs.push(GroupInput {
                     symbol: sym,
                     record_id: entry.record.0,
@@ -1912,7 +1910,7 @@ impl<'h> SuiteCache<'h> {
                         .map_err(|why| ParentError::Walk { symbol: [0; 32], why })?
                 }
             };
-            { let alloc = scratch;
+            { 
                 walk_rows.push(walk_row);
             }
         }
@@ -2199,7 +2197,7 @@ impl Resolve for ChildResolver<'_, '_, '_, '_> {
         let mut datums_purity = Ok(());
         let mut datums_purity_detail = None;
         let head = self.roots.head();
-        let gathered = { let alloc = self.alloc;
+        let gathered = { 
             cache.gather_for_child(
                 *symbol,
                 head,
@@ -2212,20 +2210,18 @@ impl Resolve for ChildResolver<'_, '_, '_, '_> {
                 &mut any_unkeyed,
                 &mut datums_purity,
                 &mut datums_purity_detail,
-                alloc,
             )
         };
         let Some(entry) = gathered? else {
             self.requested = Some(ChildAnswer::Unresolved(*symbol));
             return Ok(Resolved::Unknown);
         };
-        let owner = values.get().1;
-        { let alloc = owner;
+        { 
             values.extend_from_slice(entry.values.as_slice());
         }
         self.sent_records.clear();
         self.sent_bytes.clear();
-        { let alloc = self.alloc;
+        { 
             for &(rec, bytes) in inline.iter() {
                 self.sent_bytes.extend_from_slice(bytes);
                 self.sent_records.push((rec.0, self.sent_bytes.len()));
@@ -2248,7 +2244,7 @@ impl Resolve for ChildResolver<'_, '_, '_, '_> {
                     .as_ref().map(|detail| detail.as_str())
                     .or(datums_purity_detail)
                     .unwrap_or("unkeyed code entry");
-                *self.keep_detail = Some({ let alloc = cache.tables; Covariant::new(str::to_owned(detail), cache.tables) });
+                *self.keep_detail = Some({  Covariant::new(str::to_owned(detail), cache.tables) });
             } else if let Err(why) = combined_purity {
                 *self.keep = Err(why);
                 let detail = if entry.purity.is_err() {
@@ -2257,7 +2253,7 @@ impl Resolve for ChildResolver<'_, '_, '_, '_> {
                     datums_purity_detail
                 };
                 if let Some(detail) = detail {
-                    *self.keep_detail = Some({ let alloc = cache.tables; Covariant::new(str::to_owned(detail), cache.tables) });
+                    *self.keep_detail = Some({  Covariant::new(str::to_owned(detail), cache.tables) });
                 }
             } else {
                 { let alloc = self.cache_alloc;
@@ -2322,7 +2318,7 @@ fn preflight_entry_wire_bytes(
     let mut seen_records: Set<[u8; 32], BuildKeyHasher, Alloc<'_>> =
         Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc: scratch_alloc, capacity: None });
     let mut work_named: CapScratch<'_, Symbol> = { let alloc = scratch_alloc; CapScratch::with_capacity(entry.named.len(), alloc) };
-    { let alloc = scratch_alloc; work_named.extend_from_slice(entry.named.as_slice()); }
+    {  work_named.extend_from_slice(entry.named.as_slice()); }
 
     let mut total = 0usize;
     if !child.sent_records.contains(&entry.record.0) && seen_records.insert(entry.record.0) {
@@ -2351,7 +2347,7 @@ fn preflight_entry_wire_bytes(
         if !child.sent_records.contains(&datum.record.0) && seen_records.insert(datum.record.0) {
             total = total.saturating_add(inline_bytes_cost(datum.bytes.len()));
         }
-        { let alloc = scratch_alloc; work_named.extend_from_slice(datum.named.as_slice()); }
+        {  work_named.extend_from_slice(datum.named.as_slice()); }
     }
 
     total = total.saturating_add(FRAME_OVERHEAD.saturating_add(declares_count.saturating_mul(DECLARE_PAIR_BYTES)));

@@ -365,7 +365,7 @@ pub fn export_flat_pic(
     out.extend_from_slice(&stub);
     out.extend_from_slice(laid.text.as_slice());
     if rodata_len > 0 {
-        crate::par::extend_zeros(out, rodata_pad, alloc).map_err(FlatPicError::Export)?;
+        crate::par::extend_zeros(out, rodata_pad).map_err(FlatPicError::Export)?;
         out.extend_from_slice(laid.konst.as_slice());
     }
 

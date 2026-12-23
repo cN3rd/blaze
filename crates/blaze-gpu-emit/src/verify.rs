@@ -3319,7 +3319,7 @@ fn constant_tensor_load_checks_logical_extent() {
                 alloc,
             );
             m.seal_region(root, &[literal, load], &[], alloc);
-            m.push_func("tensor_load", root, true, [1, 1, 1], alloc);
+            m.push_func("tensor_load", root, true, [1, 1, 1]);
             assert_eq!(verify_module(&m, alloc).is_ok(), index < 6);
             m.free(alloc);
         }
@@ -3352,7 +3352,7 @@ fn constant_integer_division_rejects_zero_and_signed_overflow() {
                     alloc,
                 );
                 m.seal_region(root, &[a, b, c], &[], alloc);
-                m.push_func("division", root, true, [1, 1, 1], alloc);
+                m.push_func("division", root, true, [1, 1, 1]);
                 assert_eq!(verify_module(&m, alloc).is_ok(), divisor == 1);
                 m.free(alloc);
             }
@@ -3410,7 +3410,7 @@ fn switch_cases_are_unique_at_selector_width() {
                 alloc,
             );
             m.seal_region(root, &[switch], &[], alloc);
-            m.push_func("cases", root, true, [1, 1, 1], alloc);
+            m.push_func("cases", root, true, [1, 1, 1]);
             if ty == AirGpuTy::I32 {
                 assert!(matches!(
                     verify_module(&m, alloc),

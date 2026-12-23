@@ -132,8 +132,7 @@ pub fn workspace_hash_hex(workspace_root: &str) -> [u8; WORKSPACE_HASH_HEX_LEN] 
 fn session_path(
     ws_hex: &[u8; WORKSPACE_HASH_HEX_LEN],
     name: &str,
-    suffix: &str,
-    alloc: Alloc<'_>,
+    suffix: &str
 ) -> Result<CompactString, &'static str> {
     if !ws_hex.iter().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')) {
         return Err("workspace hash must be 12 lowercase ASCII hex characters");
@@ -154,20 +153,18 @@ fn session_path(
 /// `repl/<12-hex-ws>-<name>.blzrepl`.
 pub fn session_snapshot_rel(
     ws_hex: &[u8; WORKSPACE_HASH_HEX_LEN],
-    name: &str,
-    alloc: Alloc<'_>,
+    name: &str
 ) -> Result<CompactString, &'static str> {
-    session_path(ws_hex, name, ".blzrepl", alloc)
+    session_path(ws_hex, name, ".blzrepl")
 }
 
 /// Relative path beneath `~/.blaze/` for the optional private `0600` Unix socket:
 /// `repl/<12-hex-ws>-<name>.sock`.
 pub fn session_socket_rel(
     ws_hex: &[u8; WORKSPACE_HASH_HEX_LEN],
-    name: &str,
-    alloc: Alloc<'_>,
+    name: &str
 ) -> Result<CompactString, &'static str> {
-    session_path(ws_hex, name, ".sock", alloc)
+    session_path(ws_hex, name, ".sock")
 }
 
 /// Validate decoded source before dispatching an eval that may reset the session.
@@ -179,7 +176,7 @@ pub fn validate_session_code(code: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn session_line<'a>(frame: &'a [u8], alloc: Alloc<'_>) -> Result<&'a [u8], CompactString> {
+fn session_line<'a>(frame: &'a [u8]) -> Result<&'a [u8], CompactString> {
     // The socket reader strips LF itself. Accept its residual CR, but discount
     // the terminator from the byte budget only when LF proves it is complete.
     let line = frame.strip_suffix(b"\n").unwrap_or(frame);
@@ -317,7 +314,7 @@ pub fn decode_session_request(
     frame: &[u8],
     alloc: Alloc<'_>,
 ) -> Result<SessionRequest, CompactString> {
-    let frame = session_line(frame, alloc)?;
+    let frame = session_line(frame)?;
     let val = read_frame(frame, 1, alloc).map_err(|err| {
         CompactString::from(blaze_own::text::format(alloc, core::format_args!("{err}")).as_str())
     })?;
@@ -450,7 +447,7 @@ pub fn decode_session_reply(
     frame: &[u8],
     alloc: Alloc<'_>,
 ) -> Result<SessionReply, CompactString> {
-    let frame = session_line(frame, alloc)?;
+    let frame = session_line(frame)?;
     let val = read_frame(frame, 4, alloc).map_err(|err| {
         CompactString::from(blaze_own::text::format(alloc, core::format_args!("{err}")).as_str())
     })?;

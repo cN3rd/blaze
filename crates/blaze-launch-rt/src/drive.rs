@@ -309,7 +309,7 @@ pub struct Driver {
 
 impl blaze_launch::sink::Items<Write> for SharedBuffer<Write> {
     fn push(&mut self, write: Write) {
-        { let alloc = self.alloc(); self.get_mut().push(write); }
+        {  self.get_mut().push(write); }
     }
 }
 
@@ -454,7 +454,7 @@ impl Driver {
         if let Some(entry) = self.initial_targets.get_mut().as_mut_slice().get_mut(idx) {
             *entry = Some(body_addr);
         } else {
-            { let alloc = self.initial_targets.alloc();
+            { 
                 self.initial_targets.get_mut().resize(idx, None);
                 self.initial_targets.get_mut().push(Some(body_addr));
             }

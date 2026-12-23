@@ -125,7 +125,7 @@ fn many_strings_are_one_buffer() {
     use crate::text::FixedString;
     let (_io, cx) = task();
     let erased = Erased::new(cx.frame());
-    { let alloc = erased.handle();
+    { 
         let mut s = CapString::from("blaze");
         s.push_str("-cap");
         assert_eq!(s.as_str(), "blaze-cap");
@@ -690,7 +690,7 @@ fn unified_using_alloc_soa_table_and_columnar_primitives_round_trip() -> Result<
         plain_soa.drop_with(handle);
 
         let mut table = Table::<Point>::new();
-        let r0 = table.push(Point { x: 7, y: 9 }, alloc);
+        let r0 = table.push(Point { x: 7, y: 9 });
         assert_eq!((table[r0].x, table[r0].y), (7, 9));
         table.drop_with(handle);
 

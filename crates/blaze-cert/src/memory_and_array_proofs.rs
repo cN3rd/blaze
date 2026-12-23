@@ -118,7 +118,7 @@ impl<'a> ArrayTheory<'a> {
         if idx_width == 0 || node_id == u32::MAX {
             return Self::INVALID;
         }
-        { let alloc = self.alloc;
+        { 
             self.nodes.get_mut().push(ArrayNode::Store { prev: arr, store_idx, store_val, idx_width, elem_width });
         }
         ArrId(node_id)
@@ -148,7 +148,7 @@ impl<'a> ArrayTheory<'a> {
                     if bv.term_width(store_idx) != idx_width || bv.term_width(store_val) != elem_width {
                         return bv.invalid_term();
                     }
-                    { let alloc = self.alloc;
+                    { 
                         layers.get_mut().push((store_idx, store_val));
                     }
                     cur = prev;
@@ -222,7 +222,7 @@ impl<'a> ArrayTheory<'a> {
             self.ackermann_axioms = self.ackermann_axioms.saturating_add(1);
         }
 
-        { let alloc = self.alloc;
+        { 
             base.reads.get_mut().push((query_idx, fresh_val));
         }
         fresh_val

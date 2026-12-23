@@ -122,7 +122,7 @@ pub(super) struct TextSink<'s, 'a>(pub(super) &'s mut cap::String, pub(super) Al
 
 impl Put for TextSink<'_, '_> {
     fn put_str(&mut self, text: &str) {
-        { let alloc = self.1; self.0.push_str(text) }
+        {  self.0.push_str(text) }
     }
 }
 
@@ -469,11 +469,11 @@ pub fn write_document<A: Allocator, B: Allocator + Clone>(
 ) -> Result<(), WriteError<B>> {
     let erased = Erased::new(out.allocator().clone());
     let scratch = erased.handle();
-    { let alloc = scratch;
+    { 
         let mut steps = LinearGuard::new(Vec::<Step<'_>>::new(), |v| v.drop_with(scratch));
         let mut stack = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
         let root = Path { depth: 0 };
-        plain(map, root, out, options, &mut steps, alloc)?;
+        plain(map, root, out, options, &mut steps)?;
         stack.push(Table { map, next: 0, element: 0 });
         while let Some((top, parents)) = stack.as_mut_slice().split_last_mut() {
             let table = *top;
@@ -520,7 +520,7 @@ pub fn write_document<A: Allocator, B: Allocator + Clone>(
             if array {
                 steps.push(Step::Index(table.element));
             }
-            plain(child, path, out, options, &mut steps, alloc)?;
+            plain(child, path, out, options, &mut steps)?;
             stack.push(Table { map: child, next: 0, element: 0 });
         }
         Ok(())
@@ -553,8 +553,7 @@ fn plain<'v, A: Allocator, B: Allocator + Clone>(
     path: Path,
     out: &mut String<B>,
     options: DocumentOptions,
-    steps: &mut Vec<Step<'v>>,
-    alloc: Alloc<'_>,
+    steps: &mut Vec<Step<'v>>
 ) -> Result<(), WriteError<B>> {
     for (key, value) in map.iter() {
         if let Entry::Plain = entry(value, path.child(), options, 0) {

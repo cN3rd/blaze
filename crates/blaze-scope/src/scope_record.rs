@@ -266,7 +266,7 @@ fn put(strings: &mut RecordBytes<'_>, s: &str) -> Result<(u32, u32), BuildError>
 
 /// Computes the canonical 128-bit export Bloom mask for `module`'s encoded `ModuleScope` bytes,
 /// copying into `scratch` if `scope` is not 16-byte aligned.
-fn scope_export_bloom(module: ItemKey, scope: &[u8], scratch: &mut Vec<u128>, alloc: Alloc<'_>) -> u128 {
+fn scope_export_bloom(module: ItemKey, scope: &[u8], scratch: &mut Vec<u128>) -> u128 {
     let view = if scope.as_ptr().align_offset(ALIGN) == 0 {
         ScopeView::read(scope)
     } else {
@@ -298,7 +298,7 @@ pub(crate) fn write<'b>(parts: &Parts<'_>, alloc: Alloc<'b>) -> Result<RecordByt
     let mut scratch = guard(Vec::new(), alloc);
     assemble(parts, |i| {
         let m = &parts.modules[i];
-        scope_export_bloom(m.key, m.scope, &mut scratch.0, alloc)
+        scope_export_bloom(m.key, m.scope, &mut scratch.0)
     }, Some(&[]),
     alloc)
 }
@@ -1472,7 +1472,7 @@ mod bzcs_v12_export_bloom_tests {
         let check = |scope: Builder<'_>, expected: u128| {
             let record = encoded(root, scope, scope.write(alloc).expect("encode scope"));
             let mut scratch = guard(Vec::new(), alloc);
-            let actual = { scope_export_bloom(root, &record.bytes, &mut scratch.0, alloc) };
+            let actual = { scope_export_bloom(root, &record.bytes, &mut scratch.0) };
             assert_eq!(record.bloom, actual);
             assert_eq!(record.bloom, expected);
         };

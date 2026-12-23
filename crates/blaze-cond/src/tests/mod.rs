@@ -410,7 +410,6 @@ impl blaze_sim::Limits for Limits {
 /// its cap, and a refusal is the cap's own, at the cap.
 fn under_drawn_limits(tape: &Tape) -> Result<(), Broken<CondBroken>> {
     let frame = case_frame()?;
-    let arena = frame.arena();
     let limits: Limits = tape.limits();
     let n = 1 + tape.index(8, "variables");
     let mut bdd = Bdd::new(n, limits).map_err(harness)?;
@@ -639,7 +638,6 @@ fn malformed_portable_rows_are_refused_by_name() {
 
 #[test]
 fn the_node_cap_is_a_typed_refusal() {
-    let arena = blaze_own::testing::arena();
     let mut bdd = Bdd::new(8, Limits { nodes: 6, cache_bits: 4 }).unwrap();
     let mut acc = Cond::FALSE;
     let mut refused = None;

@@ -184,7 +184,7 @@ fn parse_rendered_items(
         file.strings.try_extend_from_slice(items.text.as_bytes(), alloc).map_err(ParseError::allocation)?;
         lexed = match items.columns {
             Some(columns) => {
-                file_items::copy_rendered_tokens(file, items.text, columns, &mut items.scratch.surface, alloc)
+                file_items::copy_rendered_tokens(file, items.text, columns, &mut items.scratch.surface)
                     .map_err(|error| {
                         use crate::file_items::TokensRefused;
                         match error {
@@ -202,7 +202,7 @@ fn parse_rendered_items(
             }
             None => {
                 let lexed = parser::LexedStr::new(file.edition, items.text);
-                lower::append_lexed_tokens(file, &lexed, alloc)?;
+                lower::append_lexed_tokens(file, &lexed)?;
                 Some(lexed)
             }
         };

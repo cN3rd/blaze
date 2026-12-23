@@ -650,9 +650,8 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
         default_weight: u64,
         alloc: A,
     ) -> PgoSiteTable<A> {
-        let owner = Erased::new(alloc);
         let mut table = Self::empty(default_weight, alloc);
-        { let alloc = owner.handle();
+        { 
             table.sites.extend_from_slice(raw_sites);
             table.bodies.extend_from_slice(raw_bodies);
             table.indirect_sites.reserve_exact(raw_indirect.len());
@@ -1133,9 +1132,8 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
         alloc: A,
     ) -> PgoSiteTable<A> {
         let den = u128::from(decay_den);
-        let owner = Erased::new(alloc);
         let mut table = Self::empty(fresh.default_weight, alloc);
-        { let alloc = owner.handle();
+        { 
             table.sites.reserve_exact(self.sites.len().saturating_add(fresh.sites.len()));
             for s in self.sites.iter() {
                 let decayed = scale_count(s.weight, decay_num, den);
@@ -1305,9 +1303,8 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
             return Err(PgoRecordError::BadDigest);
         }
 
-        let owner = Erased::new(alloc);
         let mut table = Self::empty(default_weight, alloc);
-        { let alloc = owner.handle();
+        { 
             table.sites.try_reserve_exact(nsites).map_err(blaze_own::AllocFailure::from).map_err(PgoRecordError::Allocation)?;
             for _ in 0..nsites {
                 let caller = BodyId(take(&mut input)?);

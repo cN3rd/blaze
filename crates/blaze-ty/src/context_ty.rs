@@ -267,7 +267,7 @@ impl<A: Allocator> ContextClause<A> {
             });
         }
         let mut clause = Self::empty_in(alloc);
-        { let alloc = clause.storage.handle();
+        { 
             clause.params.reserve_exact(raw.len());
             for &param in raw {
                 clause.params.push(ContextParam { ty: canonical_ty(param.ty), ..param });
@@ -377,7 +377,7 @@ impl<A: Allocator> ContextClause<A> {
         let a = self.params.as_slice();
         let b = other.params.as_slice();
         let mut out = ContextClause::empty_in(alloc);
-        { let alloc = out.storage.handle();
+        { 
             out.params.reserve_exact(a.len().saturating_add(b.len()));
         }
         let mut i: usize = 0;
@@ -419,7 +419,7 @@ impl<A: Allocator> ContextClause<A> {
                     limit: MAX_CONTEXT_PARAMS,
                 });
             }
-            { let alloc = out.storage.handle(); out.params.push(merged); }
+            {  out.params.push(merged); }
         }
         while let Some(&pa) = a.get(i) {
             if out.len() >= MAX_CONTEXT_PARAMS {
@@ -428,7 +428,7 @@ impl<A: Allocator> ContextClause<A> {
                     limit: MAX_CONTEXT_PARAMS,
                 });
             }
-            { let alloc = out.storage.handle(); out.params.push(pa); }
+            {  out.params.push(pa); }
             i += 1;
         }
         while let Some(&pb) = b.get(j) {
@@ -438,7 +438,7 @@ impl<A: Allocator> ContextClause<A> {
                     limit: MAX_CONTEXT_PARAMS,
                 });
             }
-            { let alloc = out.storage.handle(); out.params.push(pb); }
+            {  out.params.push(pb); }
             j += 1;
         }
         Ok(out)
@@ -546,7 +546,7 @@ impl<A: Allocator> ContextLoweringPlan<A> {
         let hidden = Cast::<usize, u32>::truncate(params.len());
         assert!(explicit_param_count <= u32::MAX - hidden, "context ABI parameter count exceeds u32");
         let mut plan = Self { position, explicit_param_count, slots: Vec::new(), storage: Erased::new(alloc) };
-        { let alloc = plan.storage.handle(); plan.slots.reserve_exact(params.len()); }
+        {  plan.slots.reserve_exact(params.len()); }
         let reg_limit = Cast::<u8, u32>::widen(ABI_REGISTER_SLOTS);
 
         for (ordinal, &param) in (0..hidden).zip(params) {
@@ -560,7 +560,7 @@ impl<A: Allocator> ContextLoweringPlan<A> {
             } else {
                 ContextPassMode::StackSlot(abi_param_index - reg_limit)
             };
-            { let alloc = plan.storage.handle();
+            { 
                 plan.slots.push(LoweredContextSlot { param, abi_param_index, passing_mode });
             }
         }
@@ -698,7 +698,7 @@ impl<A: Allocator + Copy> ContextScope<A> {
             next_id: 0,
             storage: Erased::new(alloc),
         };
-        { let alloc = scope.storage.handle();
+        { 
             scope.frame_marks.reserve_exact(8);
             scope.frame_marks.push(0);
         }
@@ -744,7 +744,7 @@ impl<A: Allocator> ContextScope<A> {
             return Err(ContextError::ScopeDepthExceeded { limit: MAX_SCOPE_DEPTH });
         }
         let new_depth = self.depth();
-        { let alloc = self.storage.handle(); self.frame_marks.push(self.bindings.len()); }
+        {  self.frame_marks.push(self.bindings.len()); }
         Ok(new_depth)
     }
 
@@ -771,7 +771,7 @@ impl<A: Allocator> ContextScope<A> {
             limit: Cast::<u32, usize>::widen(u32::MAX),
         })?;
         let depth = self.depth() - 1;
-        { let alloc = self.storage.handle(); self.bindings.push(ScopeBinding { id, param, depth }); }
+        {  self.bindings.push(ScopeBinding { id, param, depth }); }
         Ok(id)
     }
 

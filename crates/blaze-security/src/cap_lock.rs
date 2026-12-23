@@ -621,7 +621,7 @@ fn hash_lock_entries(hash: &mut crate::ProofHash, order: &[&CapLockEntry]) {
     }
 }
 
-fn sorted_entries<'a>(entries: &'a [CapLockEntry], alloc: Alloc<'_>) -> Vec<&'a CapLockEntry>
+fn sorted_entries<'a>(entries: &'a [CapLockEntry]) -> Vec<&'a CapLockEntry>
 {
     let mut order = Vec::<&CapLockEntry>::with_capacity(entries.len());
     for entry in entries {
@@ -638,7 +638,7 @@ fn build_sorted_index<'a>(
 ) -> Result<Vec<&'a CapLockEntry>, CapEscalationError>
 {
     let cap = alloc;
-    let order = LinearGuard::new(sorted_entries(entries, alloc), |v| v.drop_with(cap));
+    let order = LinearGuard::new(sorted_entries(entries), |v| v.drop_with(cap));
 
     let mut previous = None;
     for &e in order.as_slice() {
@@ -852,21 +852,21 @@ pub fn verify_lock_transition_with_approvals(
     })
 }
 
-fn push_u16(out: &mut Vec<u8>, v: u16, alloc: Alloc<'_>)
+fn push_u16(out: &mut Vec<u8>, v: u16)
 {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
-fn push_u32(out: &mut Vec<u8>, v: u32, alloc: Alloc<'_>)
+fn push_u32(out: &mut Vec<u8>, v: u32)
 {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
-fn push_str(out: &mut Vec<u8>, s: &str, alloc: Alloc<'_>) -> Result<(), CapLockCodecError>
+fn push_str(out: &mut Vec<u8>, s: &str) -> Result<(), CapLockCodecError>
 {
     let len = u32::try_from(s.len())
         .map_err(|cause| CapLockCodecError::StringLengthOverflow { len: s.len(), cause })?;
-    push_u32(out, len, alloc);
+    push_u32(out, len);
     out.extend_from_slice(s.as_bytes());
     Ok(())
 }
@@ -883,7 +883,7 @@ pub fn encode_cap_lock(entries: &[CapLockEntry], alloc: Alloc<'_>) -> Result<Vec
         return Err(CapLockCodecError::TooManyEntries { count });
     }
 
-    let order = LinearGuard::new(sorted_entries(entries, alloc), |v| v.drop_with(cap));
+    let order = LinearGuard::new(sorted_entries(entries), |v| v.drop_with(cap));
 
     // Validate every entry and compute the exact encoded payload length BEFORE allocating `out`.
     let mut total_bytes = CAP_LOCK_MAGIC.len() + 1 + 4;
@@ -928,13 +928,13 @@ pub fn encode_cap_lock(entries: &[CapLockEntry], alloc: Alloc<'_>) -> Result<Vec
     let mut out = LinearGuard::new(Vec::<u8>::with_capacity(total_bytes), |v| v.drop_with(cap));
     out.extend_from_slice(&CAP_LOCK_MAGIC);
     out.push(CAP_LOCK_VERSION);
-    push_u32(&mut out, count_u32, alloc);
+    push_u32(&mut out, count_u32);
 
     for &e in order.as_slice() {
-        push_str(&mut out, e.crate_name.as_str(), alloc)?;
-        push_str(&mut out, e.version.as_str(), alloc)?;
+        push_str(&mut out, e.crate_name.as_str())?;
+        push_str(&mut out, e.version.as_str())?;
         out.extend_from_slice(&e.blake3_tree_hash);
-        push_u16(&mut out, e.granted_caps.bits(), alloc);
+        push_u16(&mut out, e.granted_caps.bits());
         match e.unsafe_digest {
             Some(digest) => {
                 out.push(1);
@@ -985,8 +985,8 @@ pub fn decode_cap_lock(bytes: &[u8], alloc: Alloc<'_>) -> Result<Vec<CapLockEntr
         v.drop_with_alloc_elems(cap);
     });
     for entry_index in 0..count {
-        let crate_name = LinearGuard::new(cur.take_str(invalid_utf8, alloc)?, |s| s.drop_with(cap));
-        let version_str = LinearGuard::new(cur.take_str(invalid_utf8, alloc)?, |s| s.drop_with(cap));
+        let crate_name = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
+        let version_str = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
         let blake3_tree_hash = cur.take_exact::<32>()?;
         let raw_bits = cur.take_u16()?;
         let granted_caps = CapMask::from_raw(raw_bits)

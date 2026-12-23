@@ -555,7 +555,7 @@ impl<'a> Layout<'a> {
             None => Answer::Missing,
         };
         self.by_path.insert(path.clone_in(self.alloc), id.0);
-        { let alloc = self.alloc;
+        { 
             self.manifests.push((path, answer));
         }
         Ok(())

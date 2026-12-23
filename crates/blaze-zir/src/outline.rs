@@ -129,13 +129,13 @@ impl<'a> Outline<'a> {
             if raw.iter().any(|&word| !crate::body::valid_word(word)
                 || parser::word_kind(word).is_trivia())
             {
-                errors.push(Range::new(start, start), ErrorOrigin::Parser, "invalid deferred body tokens", alloc);
+                errors.push(Range::new(start, start), ErrorOrigin::Parser, "invalid deferred body tokens");
                 break;
             }
             while existing.peek().is_some_and(|error| error.origin == ErrorOrigin::Parser && error.range.start <= start) {
                 let Some(error) = existing.next() else { break };
                 if let Some(file) = self.file_items {
-                    errors.push(error.range, error.origin, file.message(&error), alloc);
+                    errors.push(error.range, error.origin, file.message(&error));
                 }
             }
             words.clear();
@@ -152,7 +152,7 @@ impl<'a> Outline<'a> {
                         let byte = if at == range.start { start } else {
                             self.view.token_ranges.get(wide(at.saturating_sub(1))).map_or(start, |row| row.end)
                         };
-                        errors.push(Range::new(byte, byte), ErrorOrigin::Parser, msg, alloc);
+                        errors.push(Range::new(byte, byte), ErrorOrigin::Parser, msg);
                     }
                     OutlineStep::Step(Step::Token { n_input_tokens, .. }) => at = at.saturating_add(u32::from(n_input_tokens)).min(range.end),
                     OutlineStep::Step(Step::FloatSplit { .. }) => at = at.saturating_add(1).min(range.end),
@@ -162,7 +162,7 @@ impl<'a> Outline<'a> {
         }
         for error in existing {
             if let Some(file) = self.file_items {
-                errors.push(error.range, error.origin, file.message(&error), alloc);
+                errors.push(error.range, error.origin, file.message(&error));
             }
         }
         errors
@@ -256,7 +256,7 @@ pub struct OutlineErrors<'a> {
 }
 
 impl OutlineErrors<'_> {
-    fn push(&mut self, range: Range, origin: ErrorOrigin, message: &str, alloc: Alloc<'_>) {
+    fn push(&mut self, range: Range, origin: ErrorOrigin, message: &str) {
         let Ok(start) = u32::try_from(self.messages.len()) else { return };
         // Retain the diagnostic location even when its message cannot fit.
         let end = if let Ok(len) = u32::try_from(message.len()) {

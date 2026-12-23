@@ -630,7 +630,7 @@ pub fn analyze_complexity_with(
 /// An outlined local function contributes its attributes and name to the
 /// caller's callee table. Its body, including its private declarations, is
 /// visible only to its own unit. Keep modules and impls for qualified calls.
-fn child_declarations(text: &str, hole: Span, line: u32, toks: &mut Vec<Tok>, alloc: Alloc<'_>) {
+fn child_declarations(text: &str, hole: Span, line: u32, toks: &mut Vec<Tok>) {
     let mut pos = hole.start;
     let mut depth = 0usize;
     let mut after_fn = false;
@@ -709,7 +709,7 @@ fn analyze_unit(
         }
         if !hole.is_empty() {
             if read_callees {
-                child_declarations(text, hole, line, &mut toks, alloc);
+                child_declarations(text, hole, line, &mut toks);
             }
             // Never join attributes, expressions or same-line proof comments
             // across an omitted item. Line numbers are private proof keys.
@@ -1004,7 +1004,7 @@ fn discover_functions<'t>(
                     Owner::Free | Owner::Module(_) | Owner::Method(_) | Owner::AnyMethod => block,
                 };
                 let (max_complexity, suppress_mask, comptime) =
-                    scan_fn_outer_attrs(text, toks, match_pos, i, name_span, out, alloc);
+                    scan_fn_outer_attrs(text, toks, match_pos, i, name_span, out);
                 // Keep malformed contract diagnostics, but neither charge a compile-time
                 // body to its caller nor index it as a runtime callee.
                 if comptime {
@@ -1061,8 +1061,7 @@ fn scan_fn_outer_attrs(
     match_pos: &[u32],
     fn_idx: usize,
     fn_name: Span,
-    out: &mut Vec<ComplexityFinding>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<ComplexityFinding>
 ) -> (Option<ComplexityClass>, u8, bool) {
     let mut cur = fn_idx;
     let mut comptime = false;
@@ -1286,7 +1285,7 @@ fn analyze_function(
                     if !is_small_const {
                         non_const_loop_depth = non_const_loop_depth.saturating_add(1);
                         if check_pushes {
-                            pushes.enter(alloc);
+                            pushes.enter();
                         }
                     }
                     if !is_small_const && !has_proof {
@@ -1528,7 +1527,6 @@ fn analyze_function(
                         declared,
                         item,
                         out,
-                        alloc,
                     );
                 }
             }
@@ -2644,8 +2642,7 @@ struct Fork {
 // For each suffix, index the next block's close and its whole else-chain
 // join. Delimiter jumps skip parenthesized and bracketed conditions.
 fn index_branch_ends(
-    text: &str, toks: &[Tok], match_pos: &[u32], ends: &mut Vec<(usize, usize)>,
-    alloc: Alloc<'_>,
+    text: &str, toks: &[Tok], match_pos: &[u32], ends: &mut Vec<(usize, usize)>
 ) {
     let end = toks.len();
     ends.resize(end + 1, (0, 0));
@@ -2690,7 +2687,7 @@ impl PushWalk {
         Self { seen: PushPaths::new(), forks: Vec::new(), outer: Vec::new() }
     }
 
-    fn enter(&mut self, alloc: Alloc<'_>) {
+    fn enter(&mut self) {
         let before = replace_linear(&mut self.seen, PushPaths::new());
         self.outer.push((before, self.forks.len()));
     }
@@ -2710,7 +2707,7 @@ impl PushWalk {
                 .is_some_and(|&next| is_ident(text, next, "else"));
         if is_match || has_else {
             if ends.is_empty() {
-                index_branch_ends(text, toks, match_pos, ends, alloc);
+                index_branch_ends(text, toks, match_pos, ends);
             }
             let (close, join) = ends[i];
             let split = if has_else && join > close {
@@ -2935,8 +2932,7 @@ fn check_callee_complexity(
     effective_loop_depth: u32,
     declared: ComplexityClass,
     item: FnItem<'_>,
-    out: &mut Vec<ComplexityFinding>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<ComplexityFinding>
 ) {
     let tok = toks[ident_idx];
     let name = tok_str(text, tok);

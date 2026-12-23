@@ -293,8 +293,7 @@ impl<'a> ReactiveGraph<'a> {
     pub fn set<T: PartialEq + 'static>(
         &mut self,
         sig: Signal<T>,
-        value: T,
-        alloc: Alloc<'_>,
+        value: T
     ) -> Result<bool, EcsError>
 {
         self.update(sig, |cur| {
@@ -303,16 +302,14 @@ impl<'a> ReactiveGraph<'a> {
             }
             *cur = value;
             true
-        },
-        alloc)
+        })
     }
 
     /// Mutate a [`Signal<T>`] in place; `f` returns `true` iff the value changed.
     pub fn update<T: 'static, F: FnOnce(&mut T) -> bool>(
         &mut self,
         sig: Signal<T>,
-        f: F,
-        alloc: Alloc<'_>,
+        f: F
     ) -> Result<bool, EcsError>
 {
         let idx = u32_to_usize(sig.id.0);
@@ -336,7 +333,7 @@ impl<'a> ReactiveGraph<'a> {
             if let Some(node) = self.nodes.get_mut_at(idx) {
                 node.value_epoch = self.epoch;
             }
-            self.mark_subscribers(sig.id, alloc);
+            self.mark_subscribers(sig.id);
         }
         Ok(changed)
     }
@@ -349,7 +346,7 @@ impl<'a> ReactiveGraph<'a> {
     ) -> Result<Memo<T>, EcsError>
 {
         let id = NodeId(usize_to_u32(self.nodes.len()).ok_or(EcsError::EntityCapacityExceeded)?);
-        self.reserve_propagation(alloc)?;
+        self.reserve_propagation()?;
         let boxed_cell = OwnBox::try_new_in(TypedCell { val: None::<T> }, alloc)
             .map_err(|r| EcsError::Alloc(r.why))?;
         let cell: OwnBox<dyn AnyValueCell + 'a, Alloc<'a>> = boxed_cell;
@@ -405,7 +402,7 @@ impl<'a> ReactiveGraph<'a> {
 {
         let id = NodeId(usize_to_u32(self.nodes.len()).ok_or(EcsError::EntityCapacityExceeded)?);
         self.prepare_memos(alloc)?;
-        self.reserve_propagation(alloc)?;
+        self.reserve_propagation()?;
         let boxed = OwnBox::try_new_in(TypedEffectFn(f), alloc).map_err(|r| EcsError::Alloc(r.why))?;
         let effect_fn: OwnBox<dyn AnyEffectFn<'a> + 'a, Alloc<'a>> = boxed;
         let node = ReactiveNode {
@@ -453,7 +450,7 @@ impl<'a> ReactiveGraph<'a> {
 
     /// Dispose an effect or memo, cleanly unlinking it from all upstream subscriber lists.
     pub fn dispose(&mut self, id: NodeId, alloc: Alloc<'_>) {
-        self.mark_subscribers(id, alloc);
+        self.mark_subscribers(id);
         let idx = u32_to_usize(id.0);
         let mut old_deps = guard(cap::Vec::<(NodeId, u64)>::new(), alloc);
         if let Some(node) = self.nodes.get_mut_at(idx) {
@@ -475,7 +472,7 @@ impl<'a> ReactiveGraph<'a> {
     // One queue entry per node, even across multiple writes before a flush.
     // Reserve before publishing a new subscriber so invalidation cannot fail
     // halfway through a write or disposal.
-    fn reserve_propagation(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
+    fn reserve_propagation(&mut self) -> Result<(), EcsError> {
         let bound = self.nodes.len().checked_add(1).ok_or(EcsError::EntityCapacityExceeded)?;
         self.push_stack.try_reserve(bound).map_err(blaze_own::AllocFailure::from)?;
         let memos = self.pending_memos.len();
@@ -485,7 +482,7 @@ impl<'a> ReactiveGraph<'a> {
         Ok(())
     }
 
-    fn mark_subscribers(&mut self, root: NodeId, alloc: Alloc<'_>) {
+    fn mark_subscribers(&mut self, root: NodeId) {
         let mut current = Some(root);
         while let Some(id) = current {
             if let Some(node) = self.nodes.get(u32_to_usize(id.0)) {
@@ -811,7 +808,7 @@ impl<K: Ord + Copy> IncrementalCount<K> {
             (true, false) => self.count = self.count.saturating_sub(1),
             (false, false) | (true, true) => return Ok(false),
         }
-        graph.set(self.signal, self.count, alloc)
+        graph.set(self.signal, self.count)
     }
 
     pub fn remove<'a>(
@@ -829,7 +826,7 @@ impl<K: Ord + Copy> IncrementalCount<K> {
         };
         if prev {
             self.count = self.count.saturating_sub(1);
-            return graph.set(self.signal, self.count, alloc);
+            return graph.set(self.signal, self.count);
         }
         Ok(false)
     }
@@ -917,7 +914,7 @@ impl<K: Ord + Copy> IncrementalFilter<K> {
                 }
             }
         }
-        graph.set(self.version, next_v, alloc)
+        graph.set(self.version, next_v)
     }
 
     /// Free the backing buffers with the active allocator.

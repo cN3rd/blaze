@@ -129,12 +129,12 @@ impl<'a> CallBoundsTable<'a> {
                 make(tc::ItemKey(k), &h.bounds, c, tys, regions, future, extra_outlives, alloc)
             },
         };
-        { let alloc = self.reads.get().1;
+        { 
             self.reads.push(call_bounds_read(k, made.as_ref().map_err(|e| *e)));
         }
         if let Ok(buf) = made {
             if self.rows.last().map_or(true, |(last, _)| *last < k) {
-                { let alloc = self.rows.get().1;
+                { 
                     self.rows.push((k, buf));
                 }
             }

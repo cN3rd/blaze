@@ -285,7 +285,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut v = crate::scratch_vec::<Ty>(self.alloc);
         let n = self.ty.list_len(parent);
         let total = n.checked_add(count).ok_or(CheckError::Limit(Limit::Table))?;
-        ({ let alloc = self.alloc; v.try_reserve(crate::u32_to_usize(total).min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        ({  v.try_reserve(crate::u32_to_usize(total).min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for i in 0..n {
             ({ let alloc = self.alloc; v.try_push(self.ty.list_get(parent, i), alloc) }).map_err(|r| table_alloc(r.why))?;
         }
@@ -391,7 +391,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let len = crate::u32_to_usize(n.checked_add(m).ok_or(CheckError::Limit(Limit::Table))?);
         let mut v = crate::scratch_vec::<Ty>(self.alloc);
-        ({ let alloc = self.alloc; v.try_reserve(len.min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        ({  v.try_reserve(len.min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for i in 0..n {
             ({ let alloc = self.alloc; v.try_push(self.ty.list_get(parent, i), alloc) }).map_err(|r| table_alloc(r.why))?;
         }
@@ -451,7 +451,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let bp = self.body.path(path)?;
         let segs = self.body.segment_list(bp.segments)?;
         let mut names = crate::scratch_vec::<Name>(self.alloc);
-        ({ let alloc = self.alloc; names.try_reserve(segs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        ({  names.try_reserve(segs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for s in segs {
             ({ let alloc = self.alloc; names.try_push(s.name, alloc) }).map_err(|r| table_alloc(r.why))?;
         }
@@ -692,7 +692,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let tbp = self.body.path(tpath)?;
         let tsegs = self.body.segment_list(tbp.segments)?;
         let mut names = crate::scratch_vec::<Name>(self.alloc);
-        ({ let alloc = self.alloc; names.try_reserve(tsegs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        ({  names.try_reserve(tsegs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for s in tsegs {
             ({ let alloc = self.alloc; names.try_push(s.name, alloc) }).map_err(|r| table_alloc(r.why))?;
         }

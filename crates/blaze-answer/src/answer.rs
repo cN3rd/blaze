@@ -209,19 +209,19 @@ fn root_limits_are_checked_before_following_children() {
 }
 
 /// The root's bytes: the commit record of one answer.
-pub(crate) fn encode_root(serial: Serial, tree: &TreeDigest, lines: &LinesKey, summary: &[u8], segments: &[SegmentRef], alloc: Alloc<'_>) -> CapVec<u8> {
+pub(crate) fn encode_root(serial: Serial, tree: &TreeDigest, lines: &LinesKey, summary: &[u8], segments: &[SegmentRef]) -> CapVec<u8> {
     let mut out = CapVec::with_capacity(ROOT_HEAD + summary.len().min(MAX_SUMMARY) + 4 + ROOT_ENTRY * segments.len().min(MAX_SEGMENTS));
     out.extend_from_slice(&ROOT_MAGIC);
-    put_u32(&mut out, FORMAT, alloc);
-    put_u64(&mut out, serial.0, alloc);
+    put_u32(&mut out, FORMAT);
+    put_u64(&mut out, serial.0);
     out.extend_from_slice(&tree.0);
     out.extend_from_slice(&lines.0);
-    put_u32(&mut out, u32::try_from(summary.len()).unwrap_or(u32::MAX), alloc);
+    put_u32(&mut out, u32::try_from(summary.len()).unwrap_or(u32::MAX));
     out.extend_from_slice(summary);
-    put_u32(&mut out, u32::try_from(segments.len()).unwrap_or(u32::MAX), alloc);
+    put_u32(&mut out, u32::try_from(segments.len()).unwrap_or(u32::MAX));
     for one in segments.iter() {
         out.push(one.kind.as_u8());
-        put_u64(&mut out, one.len, alloc);
+        put_u64(&mut out, one.len);
         out.extend_from_slice(&one.id.0);
     }
     out
@@ -337,7 +337,6 @@ impl<'a> AnswerView<'a> {
         alloc: SharedAlloc<'a>,
     ) -> Result<AnswerView<'a>, AnswerError> {
         let mut view = AnswerView::empty(plant, alloc);
-        let alloc = alloc.local();
         view.serial = parsed.serial;
         view.tree = parsed.tree;
         view.lines = parsed.lines;
@@ -509,14 +508,14 @@ impl<'a> AnswerView<'a> {
     /// The tasks `file`'s plan lists, ascending: every plans run's entries for the file, summed.
     pub fn file_tasks<'m>(&self, file: TaskId, alloc: Alloc<'m>) -> Result<Vec<TaskId, Alloc<'m>>, AnswerError> {
         let mut tasks = Vec::new_in(alloc);
-        summed(SegmentKind::Plans, &self.tables.plans, file.0, |task| tasks.push(task), alloc)?;
+        summed(SegmentKind::Plans, &self.tables.plans, file.0, |task| tasks.push(task))?;
         Ok(tasks)
     }
 
     /// The tasks whose row made findings or failed, ascending: every findings run, summed.
     pub fn with_findings<'m>(&self, alloc: Alloc<'m>) -> Result<Vec<TaskId, Alloc<'m>>, AnswerError> {
         let mut tasks = Vec::new_in(alloc);
-        summed(SegmentKind::Findings, &self.tables.findings, 0, |task| tasks.push(task), alloc)?;
+        summed(SegmentKind::Findings, &self.tables.findings, 0, |task| tasks.push(task))?;
         Ok(tasks)
     }
 
@@ -595,7 +594,7 @@ impl<'a> AnswerView<'a> {
     /// 0 or 1 is [`AnswerError::ReadersSum`].
     pub fn readers<'m>(&self, cell: CellNo, alloc: Alloc<'m>) -> Result<Vec<TaskId, Alloc<'m>>, AnswerError> {
         let mut tasks = Vec::new_in(alloc);
-        summed(SegmentKind::Run, &self.tables.runs, cell.0, |task| tasks.push(task), alloc)?;
+        summed(SegmentKind::Run, &self.tables.runs, cell.0, |task| tasks.push(task))?;
         Ok(tasks)
     }
 
@@ -726,7 +725,7 @@ impl RowsBytes {
 /// binary search a run), summed per task. Keep one cursor per matching run. The leaves of the
 /// tournament hold their current postings, and each internal node holds its smallest child.
 /// Advancing one cursor updates only its path to the root.
-fn summed(kind: SegmentKind, runs: &[(u32, RunView<'_>)], key: u32, mut emit: impl FnMut(TaskId), alloc: Alloc<'_>) -> Result<(), AnswerError> {
+fn summed(kind: SegmentKind, runs: &[(u32, RunView<'_>)], key: u32, mut emit: impl FnMut(TaskId)) -> Result<(), AnswerError> {
     // A posting uses bit 31 for its sign, so no decoded TaskId can be u32::MAX.
     const END: (u32, usize, i32) = (u32::MAX, 0, 0);
     let cap = AnswerError::Cap { what: "runs a root", cap: len64(MAX_RUNS) };
@@ -787,16 +786,15 @@ fn summed(kind: SegmentKind, runs: &[(u32, RunView<'_>)], key: u32, mut emit: im
 fn a_disordered_posting_slice_names_its_segment() {
     use crate::segment::{RunSums, encode_run};
 
-    let alloc = blaze_own::testing::heap().alloc();
     {
         let mut entries = [(7, 1, 1), (7, 3, 1)];
-        let bytes = encode_run(SegmentKind::Run, &mut entries, RunSums::Request, Plant::None, Serial(1), alloc);
+        let bytes = encode_run(SegmentKind::Run, &mut entries, RunSums::Request, Plant::None, Serial(1));
         let mut bytes = must_some(must_ok(bytes, "encode postings"), "nonempty run");
         let last = bytes.len() - 4;
         bytes[last..].copy_from_slice(&0u32.to_le_bytes());
         let run = must_ok(RunView::open(&bytes, SegmentKind::Run, 5), "open run");
         assert_eq!(
-            summed(SegmentKind::Run, &[(5, run)], 7, |_| {}, alloc),
+            summed(SegmentKind::Run, &[(5, run)], 7, |_| {}),
             Err(AnswerError::Unsorted { segment: 5, section: "matched run slice", at: 1 })
         );
     }
@@ -806,11 +804,10 @@ fn a_disordered_posting_slice_names_its_segment() {
 #[test]
 fn parsed_directory_still_authenticates_and_checks_child_ids() {
     let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
     {
-        let mut child = must_ok(crate::segment::encode_owed(&[0], Serial(1), alloc), "encode child");
+        let mut child = must_ok(crate::segment::encode_owed(&[0], Serial(1)), "encode child");
         let one = SegmentRef::of(SegmentKind::Owed, &child);
-        let root = encode_root(Serial(1), &TreeDigest::default(), &LinesKey::default(), &[], &[one], alloc);
+        let root = encode_root(Serial(1), &TreeDigest::default(), &LinesKey::default(), &[], &[one]);
         let parsed = must_ok(RootView::parse(&root), "parse root");
         let error = AnswerView::from_root(parsed, |_| Some(&child), Plant::None, heap.shared()).err();
         assert_eq!(error, Some(AnswerError::Bounds { segment: 0, section: "owed task", at: 0 }));
@@ -828,14 +825,14 @@ fn owed_tasks_must_exist_at_their_request_serial() {
     let alloc = heap.alloc();
     {
         let mut dict = DictBuilder::new(0, 0);
-        dict.push_task(Name { kind: blaze_drive::key::Kind::FileItems, subject: ContentId([9; 32]) }, alloc);
+        dict.push_task(Name { kind: blaze_drive::key::Kind::FileItems, subject: ContentId([9; 32]) });
         let names = dict.encode(Serial(2), alloc);
         let dictionary = SegmentRef::of(SegmentKind::Dict, &names);
         for (serial, dict_first) in [(Serial(1), true), (Serial(2), true), (Serial(2), false)] {
-            let owed = must_ok(encode_owed(&[0], serial, alloc), "encode owed tasks");
+            let owed = must_ok(encode_owed(&[0], serial), "encode owed tasks");
             let tasks = SegmentRef::of(SegmentKind::Owed, &owed);
             let refs = if dict_first { [dictionary, tasks] } else { [tasks, dictionary] };
-            let root = encode_root(Serial(2), &TreeDigest::default(), &LinesKey::default(), &[], &refs, alloc);
+            let root = encode_root(Serial(2), &TreeDigest::default(), &LinesKey::default(), &[], &refs);
             let result = AnswerView::open(&root, |child| {
                 if child == &dictionary { Some(names.as_slice()) } else { Some(owed.as_slice()) }
             }, Plant::None, heap.shared());
@@ -859,9 +856,9 @@ fn dictionary_extensions_cannot_reassign_names_or_cells() {
         {
             let mut dict = DictBuilder::new(first, first);
             if add_name {
-                dict.push_task(name, alloc);
+                dict.push_task(name);
             }
-            dict.push_cell(TaskId(0), Cell([1; 16]), alloc);
+            dict.push_cell(TaskId(0), Cell([1; 16]));
             dict.encode(Serial(1 + u64::from(first)), alloc)
         }
     };
@@ -882,11 +879,10 @@ fn dictionary_extensions_cannot_reassign_names_or_cells() {
 fn later_addition_cannot_hide_an_initial_removal() {
     use crate::segment::{RunSums, encode_run};
     let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
     let kind = SegmentKind::Run;
     let make = |sign, serial| {
         {
-            let bytes = encode_run(kind, &mut [(0, 0, sign)], RunSums::Request, Plant::None, Serial(serial), alloc);
+            let bytes = encode_run(kind, &mut [(0, 0, sign)], RunSums::Request, Plant::None, Serial(serial));
             must_some(must_ok(bytes, "encode postings"), "nonempty run")
         }
     };
@@ -926,12 +922,12 @@ fn a_row_cannot_define_another_tasks_cell() {
             flags: 0, wave: 0, source: [0; 32], findings: 0, record: [0; 32],
         };
         for id in 0..2 {
-            dict.push_task(Name { kind: blaze_drive::key::Kind::FileItems, subject: ContentId([id; 32]) }, alloc);
+            dict.push_task(Name { kind: blaze_drive::key::Kind::FileItems, subject: ContentId([id; 32]) });
         }
-        dict.push_cell(TaskId(0), Cell([1; 16]), alloc);
+        dict.push_cell(TaskId(0), Cell([1; 16]));
         let names = dict.encode(Serial(1), alloc);
         rows.push(head, 0, &[0; 4], core::iter::once((0, [1; 32])), alloc);
-        let bytes = must_ok(rows.encode(Serial(1), alloc), "encode rows");
+        let bytes = must_ok(rows.encode(Serial(1)), "encode rows");
         let mut view = AnswerView::empty(Plant::None, heap.shared());
         view.tasks = 2;
         view.cell_count = 1;

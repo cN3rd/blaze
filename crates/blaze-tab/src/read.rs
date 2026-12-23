@@ -294,7 +294,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                             }
                             self.at += 1;
                             let start = self.names.len();
-                            { let alloc = *self.build.alloc(); self.names.push_str(key.as_str()) };
+                            {  self.names.push_str(key.as_str()) };
                             if let Some(frame) = self.frames.as_mut_slice().last_mut() {
                                 *frame = Frame::MapValue { key: start..self.names.len() };
                             }
@@ -342,7 +342,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                             self.charge_value()?;
                             self.at += 1;
                             self.build.start_map(0);
-                            { let alloc = *self.build.alloc(); self.frames.push(Frame::TableRow { col_index: 0 }) };
+                            {  self.frames.push(Frame::TableRow { col_index: 0 }) };
                         }
                     }
                 }
@@ -469,7 +469,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                 }
                 self.at += 1;
                 self.build.start_map(0);
-                { let alloc = *self.build.alloc(); self.frames.push(Frame::Map { need_sep: false }) };
+                {  self.frames.push(Frame::Map { need_sep: false }) };
                 Ok(())
             }
             Some(b'[') => {
@@ -485,7 +485,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                 } else {
                     self.at += 1;
                     self.build.start_list(0);
-                    { let alloc = *self.build.alloc(); self.frames.push(Frame::List { next_index: 0 }) };
+                    {  self.frames.push(Frame::List { next_index: 0 }) };
                     Ok(())
                 }
             }

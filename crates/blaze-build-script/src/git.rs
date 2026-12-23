@@ -810,7 +810,7 @@ pub struct Answer<'a> {
 impl Answer<'_> {
     /// The answer's bytes as a read's digest hashes them: the exit code, then stdout and stderr,
     /// each length-first (D54: the record lists the question and this, not the files behind it).
-    pub fn digest_bytes(&self, out: &mut Vec<u8>, alloc: Alloc<'_>) {
+    pub fn digest_bytes(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.code.to_le_bytes());
         for part in [self.stdout.as_bytes(), self.stderr.as_bytes()] {
             out.extend_from_slice(&crate::wire_len(part.len()).to_le_bytes());
@@ -820,7 +820,7 @@ impl Answer<'_> {
 }
 
 /// Both log and date formats split UTF-8 at ASCII `%`, so each literal run is whole text.
-pub(crate) fn flush_literal(out: &mut CapString, run: &mut Scratch<'_, u8>, alloc: Alloc<'_>) -> Result<(), Refused> {
+pub(crate) fn flush_literal(out: &mut CapString, run: &mut Scratch<'_, u8>) -> Result<(), Refused> {
     let text = core::str::from_utf8(run).map_err(Refused::FormatUtf8)?;
     out.push_str(text);
     run.clear();
@@ -921,12 +921,12 @@ pub fn answer<'a>(question: Question, folder: &str, vcs: Vcs, files: &mut impl G
                     match *piece {
                         Piece::Byte(byte) => run.push(byte),
                         Piece::Placeholder(which) => {
-                            flush_literal(&mut stdout.0, &mut run, alloc)?;
-                            crate::git_objects::placeholder(&mut stdout.0, &mut run, which, format.date(), parsed, &commit, alloc)?;
+                            flush_literal(&mut stdout.0, &mut run)?;
+                            crate::git_objects::placeholder(&mut stdout.0, &mut run, which, format.date(), parsed, &commit)?;
                         }
                     }
                 }
-                flush_literal(&mut stdout.0, &mut run, alloc)?;
+                flush_literal(&mut stdout.0, &mut run)?;
                 // `format:` separates commits: no newline after the one commit; `tformat:`
                 // (`--format=`) ends it with one.
                 if format.terminated() {

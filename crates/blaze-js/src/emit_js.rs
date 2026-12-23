@@ -325,7 +325,7 @@ fn emit_using_destructure<'src>(
     if f.using_params.is_empty() {
         return Ok(());
     }
-    push_indent(out, indent, alloc)?;
+    push_indent(out, indent)?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str("const { "))?;
     let mut first = true;
     for u in f.using_params.as_slice() {
@@ -413,7 +413,7 @@ fn emit_block_contents<'src>(
                     Ok::<_, blaze_own::AllocFailure>(val_buf.push_str("undefined"))?;
                 }
                 Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
-                push_indent(out, indent, alloc)?;
+                push_indent(out, indent)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
                 TextSink::write(out, alloc, |sink| write_js_ident(sink, ctx.cst.trimmed_text(name_node)))?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
@@ -473,7 +473,7 @@ fn emit_let_stmt<'src>(
         Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
 
         let tmp = scoped(ctx.next_temp("__letelse_", alloc)?, alloc);
-        push_indent(out, indent, alloc)?;
+        push_indent(out, indent)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
@@ -484,14 +484,14 @@ fn emit_let_stmt<'src>(
         let mut binds = scoped(String::new(), alloc);
         emit_pattern_match_check(ctx, pat_node, tmp.as_str(), &mut cond, &mut binds, indent, alloc)?;
 
-        push_indent(out, indent, alloc)?;
+        push_indent(out, indent)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("if (!("))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(cond.as_str()))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(")) {\n"))?;
         if let Some(else_blk) = ctx.cst.child_of_kind(else_node, SyntaxKind::BLOCK_EXPR) {
             emit_block_contents(ctx, else_blk, out, indent + 1, Target::Discard, depth + 1, alloc)?;
         }
-        push_indent(out, indent, alloc)?;
+        push_indent(out, indent)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(binds.as_str()))?;
         return Ok(());
@@ -507,7 +507,7 @@ fn emit_let_stmt<'src>(
             if let Some(ident) = ident_pat_name(ctx.cst, pat_node) {
                 let mut js_name = scoped(String::new(), alloc);
                 TextSink::write(&mut js_name, alloc, |sink| write_js_ident(sink, ident))?;
-                push_indent(out, indent, alloc)?;
+                push_indent(out, indent)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("let "))?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str(js_name.as_str()))?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
@@ -533,7 +533,7 @@ fn emit_let_stmt<'src>(
     }
 
     Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
-    push_indent(out, indent, alloc)?;
+    push_indent(out, indent)?;
     if ctx.cst.kind(pat_node) == SyntaxKind::WILDCARD_PAT {
         if !init_buf.is_empty() {
             Ok::<_, blaze_own::AllocFailure>(out.push_str(init_buf.as_str()))?;
@@ -590,12 +590,12 @@ fn emit_expr_into_target<'src>(
             let mut buf = scoped(String::new(), alloc);
             emit_expr(ctx, e, &mut buf, &mut prelude, indent, depth + 1, alloc)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
-            push_indent(out, indent, alloc)?;
+            push_indent(out, indent)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str("return "))?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str(buf.as_str()))?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
         } else {
-            push_indent(out, indent, alloc)?;
+            push_indent(out, indent)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str("return;\n"))?;
         }
         return Ok(());
@@ -606,20 +606,20 @@ fn emit_expr_into_target<'src>(
         emit_while_stmt(ctx, expr, out, indent, depth + 1, alloc)?;
         return Ok(());
     } else if kind == SyntaxKind::LOOP_EXPR {
-        push_indent(out, indent, alloc)?;
+        push_indent(out, indent)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("while (true) {\n"))?;
         if let Some(blk) = ctx.cst.child_of_kind(expr, SyntaxKind::BLOCK_EXPR) {
             emit_block_contents(ctx, blk, out, indent + 1, Target::Discard, depth + 1, alloc)?;
         }
-        push_indent(out, indent, alloc)?;
+        push_indent(out, indent)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
         return Ok(());
     } else if kind == SyntaxKind::BREAK_EXPR {
-        push_indent(out, indent, alloc)?;
+        push_indent(out, indent)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("break;\n"))?;
         return Ok(());
     } else if kind == SyntaxKind::CONTINUE_EXPR {
-        push_indent(out, indent, alloc)?;
+        push_indent(out, indent)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("continue;\n"))?;
         return Ok(());
     }
@@ -629,7 +629,7 @@ fn emit_expr_into_target<'src>(
     emit_expr(ctx, expr, &mut buf, &mut prelude, indent, depth + 1, alloc)?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
 
-    push_indent(out, indent, alloc)?;
+    push_indent(out, indent)?;
     match target {
         Target::Discard => {
             Ok::<_, blaze_own::AllocFailure>(out.push_str(buf.as_str()))?;
@@ -712,7 +712,7 @@ fn emit_if_stmt<'src>(
             Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
 
             let tmp = scoped(ctx.next_temp("__iflet_", alloc)?, alloc);
-            push_indent(out, indent, alloc)?;
+            push_indent(out, indent)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
@@ -731,7 +731,7 @@ fn emit_if_stmt<'src>(
                 alloc,
             )?;
 
-            push_indent(out, indent, alloc)?;
+            push_indent(out, indent)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str("if ("))?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str(check.as_str()))?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str(") {\n"))?;
@@ -740,7 +740,7 @@ fn emit_if_stmt<'src>(
                 emit_block_contents(ctx, tb, out, indent + 1, target_copy(&target), depth + 1, alloc)?;
             }
             if let Some(eb) = else_branch {
-                push_indent(out, indent, alloc)?;
+                push_indent(out, indent)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("} else {\n"))?;
                 if ctx.cst.kind(eb) == SyntaxKind::IF_EXPR {
                     emit_if_stmt(ctx, eb, out, indent + 1, target, depth + 1, alloc)?;
@@ -748,7 +748,7 @@ fn emit_if_stmt<'src>(
                     emit_block_contents(ctx, eb, out, indent + 1, target, depth + 1, alloc)?;
                 }
             }
-            push_indent(out, indent, alloc)?;
+            push_indent(out, indent)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
             return Ok(());
         }
@@ -759,7 +759,7 @@ fn emit_if_stmt<'src>(
     emit_expr(ctx, cond, &mut cond_buf, &mut prelude, indent, depth + 1, alloc)?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
 
-    push_indent(out, indent, alloc)?;
+    push_indent(out, indent)?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str("if ("))?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str(cond_buf.as_str()))?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str(") {\n"))?;
@@ -768,14 +768,14 @@ fn emit_if_stmt<'src>(
     }
     if let Some(eb) = else_branch {
         if ctx.cst.kind(eb) == SyntaxKind::IF_EXPR && !if_is_let(ctx.cst, eb) {
-            push_indent(out, indent, alloc)?;
+            push_indent(out, indent)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str("} else "))?;
             let mut else_if_buf = scoped(String::new(), alloc);
             emit_if_stmt(ctx, eb, &mut else_if_buf, indent, target, depth + 1, alloc)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str(else_if_buf.as_str().trim_start()))?;
             return Ok(());
         }
-        push_indent(out, indent, alloc)?;
+        push_indent(out, indent)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("} else {\n"))?;
         if ctx.cst.kind(eb) == SyntaxKind::IF_EXPR {
             emit_if_stmt(ctx, eb, out, indent + 1, target, depth + 1, alloc)?;
@@ -783,7 +783,7 @@ fn emit_if_stmt<'src>(
             emit_block_contents(ctx, eb, out, indent + 1, target, depth + 1, alloc)?;
         }
     }
-    push_indent(out, indent, alloc)?;
+    push_indent(out, indent)?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
     Ok(())
 }
@@ -839,7 +839,7 @@ fn emit_match_stmt<'src>(
     Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
 
     let tmp = scoped(ctx.next_temp("__match_", alloc)?, alloc);
-    push_indent(out, indent, alloc)?;
+    push_indent(out, indent)?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
@@ -861,7 +861,7 @@ fn emit_match_stmt<'src>(
         && all_arms_switchable_literal(ctx, arms.as_slice());
 
     if can_switch_tag {
-        push_indent(out, indent, alloc)?;
+        push_indent(out, indent)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("switch ("))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(".tag) {\n"))?;
@@ -871,11 +871,11 @@ fn emit_match_stmt<'src>(
                 continue;
             };
             if is_wildcard_or_catchall_pat(ctx, pat) {
-                push_indent(out, indent + 1, alloc)?;
+                push_indent(out, indent + 1)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("default: {\n"))?;
                 if ctx.cst.kind(pat) == SyntaxKind::IDENT_PAT {
                     if let Some(ident) = ident_pat_name(ctx.cst, pat) {
-                        push_indent(out, indent + 2, alloc)?;
+                        push_indent(out, indent + 2)?;
                         Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
                         TextSink::write(out, alloc, |sink| write_js_ident(sink, ident))?;
                         Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
@@ -885,7 +885,7 @@ fn emit_match_stmt<'src>(
                 }
             } else {
                 let tag = extract_variant_tag(ctx, pat).unwrap_or("Unknown");
-                push_indent(out, indent + 1, alloc)?;
+                push_indent(out, indent + 1)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("case \""))?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str(tag))?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("\": {\n"))?;
@@ -901,20 +901,20 @@ fn emit_match_stmt<'src>(
                 alloc,
             )?;
             if !matches!(target, Target::Return) {
-                push_indent(out, indent + 2, alloc)?;
+                push_indent(out, indent + 2)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("break;\n"))?;
             }
-            push_indent(out, indent + 1, alloc)?;
+            push_indent(out, indent + 1)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
         }
 
-        push_indent(out, indent, alloc)?;
+        push_indent(out, indent)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
         return Ok(());
     }
 
     if can_switch_lit {
-        push_indent(out, indent, alloc)?;
+        push_indent(out, indent)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("switch ("))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(") {\n"))?;
@@ -924,11 +924,11 @@ fn emit_match_stmt<'src>(
                 continue;
             };
             if is_wildcard_or_catchall_pat(ctx, pat) {
-                push_indent(out, indent + 1, alloc)?;
+                push_indent(out, indent + 1)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("default: {\n"))?;
                 if ctx.cst.kind(pat) == SyntaxKind::IDENT_PAT {
                     if let Some(ident) = ident_pat_name(ctx.cst, pat) {
-                        push_indent(out, indent + 2, alloc)?;
+                        push_indent(out, indent + 2)?;
                         Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
                         TextSink::write(out, alloc, |sink| write_js_ident(sink, ident))?;
                         Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
@@ -945,7 +945,7 @@ fn emit_match_stmt<'src>(
                 }
                 let last_idx = sub_pats.len().saturating_sub(1);
                 for (i, &sp) in sub_pats.as_slice().iter().enumerate() {
-                    push_indent(out, indent + 1, alloc)?;
+                    push_indent(out, indent + 1)?;
                     Ok::<_, blaze_own::AllocFailure>(out.push_str("case "))?;
                     emit_literal_pat(ctx.cst, sp, out, alloc)?;
                     if i == last_idx {
@@ -955,7 +955,7 @@ fn emit_match_stmt<'src>(
                     }
                 }
             } else {
-                push_indent(out, indent + 1, alloc)?;
+                push_indent(out, indent + 1)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("case "))?;
                 emit_literal_pat(ctx.cst, pat, out, alloc)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str(": {\n"))?;
@@ -970,21 +970,21 @@ fn emit_match_stmt<'src>(
                 alloc,
             )?;
             if !matches!(target, Target::Return) {
-                push_indent(out, indent + 2, alloc)?;
+                push_indent(out, indent + 2)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("break;\n"))?;
             }
-            push_indent(out, indent + 1, alloc)?;
+            push_indent(out, indent + 1)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
         }
 
-        push_indent(out, indent, alloc)?;
+        push_indent(out, indent)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
         return Ok(());
     }
 
     // Bind the pattern before evaluating its guard. A failed guard falls through to
     // the next arm, while a successful arm leaves the labelled block.
-    push_indent(out, indent, alloc)?;
+    push_indent(out, indent)?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str(": {\n"))?;
     for &arm in arms.as_slice() {
@@ -994,7 +994,7 @@ fn emit_match_stmt<'src>(
         let mut cond = scoped(String::new(), alloc);
         let mut binds = scoped(String::new(), alloc);
         emit_pattern_match_check(ctx, pat, tmp.as_str(), &mut cond, &mut binds, indent + 2, alloc)?;
-        push_indent(out, indent + 1, alloc)?;
+        push_indent(out, indent + 1)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("if ("))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(cond.as_str()))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(") {\n"))?;
@@ -1007,25 +1007,25 @@ fn emit_match_stmt<'src>(
             })?;
             let mut g_buf = scoped(String::new(), alloc);
             emit_expr(ctx, g_expr, &mut g_buf, out, body_indent, depth + 1, alloc)?;
-            push_indent(out, body_indent, alloc)?;
+            push_indent(out, body_indent)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str("if ("))?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str(g_buf.as_str()))?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str(") {\n"))?;
             body_indent += 1;
         }
         emit_expr_into_target(ctx, body_expr, out, body_indent, target_copy(&target), depth + 1, alloc)?;
-        push_indent(out, body_indent, alloc)?;
+        push_indent(out, body_indent)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("break "))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
         if guard.is_some() {
-            push_indent(out, indent + 2, alloc)?;
+            push_indent(out, indent + 2)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
         }
-        push_indent(out, indent + 1, alloc)?;
+        push_indent(out, indent + 1)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
     }
-    push_indent(out, indent, alloc)?;
+    push_indent(out, indent)?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
     Ok(())
 }
@@ -1182,7 +1182,7 @@ fn emit_variant_bindings<'src>(
         }
         if let &[p] = sub_pats.as_slice() {
             if ctx.cst.kind(p) != SyntaxKind::WILDCARD_PAT {
-                push_indent(out, indent, alloc)?;
+                push_indent(out, indent)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
                 emit_binding_pattern(ctx.cst, p, out, alloc)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
@@ -1198,7 +1198,7 @@ fn emit_variant_bindings<'src>(
                 if ctx.cst.kind(p) == SyntaxKind::WILDCARD_PAT {
                     continue;
                 }
-                push_indent(out, indent, alloc)?;
+                push_indent(out, indent)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("const "))?;
                 emit_binding_pattern(ctx.cst, p, out, alloc)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
@@ -1217,7 +1217,7 @@ fn emit_variant_bindings<'src>(
                 }
             }
             if !fields.is_empty() {
-                push_indent(out, indent, alloc)?;
+                push_indent(out, indent)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("const { "))?;
                 let mut first = true;
                 for &f in fields.as_slice() {
@@ -1265,7 +1265,7 @@ fn emit_pattern_match_check<'src>(
         } else {
             Ok::<_, blaze_own::AllocFailure>(cond_out.push_str("true"))?;
             if let Some(name) = ident_pat_name(ctx.cst, pat) {
-                push_indent(binds_out, indent, alloc)?;
+                push_indent(binds_out, indent)?;
                 Ok::<_, blaze_own::AllocFailure>(binds_out.push_str("const "))?;
                 TextSink::write(binds_out, alloc, |sink| write_js_ident(sink, name))?;
                 Ok::<_, blaze_own::AllocFailure>(binds_out.push_str(" = "))?;
@@ -1426,7 +1426,7 @@ fn emit_for_stmt<'src>(
             emit_expr(ctx, ee, &mut e_buf, &mut prelude, indent, depth + 1, alloc)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
 
-            push_indent(out, indent, alloc)?;
+            push_indent(out, indent)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str("for (let "))?;
             TextSink::write(out, alloc, |sink| write_js_ident(sink, var_name))?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str(" = "))?;
@@ -1441,7 +1441,7 @@ fn emit_for_stmt<'src>(
             if let Some(blk) = body {
                 emit_block_contents(ctx, blk, out, indent + 1, Target::Discard, depth + 1, alloc)?;
             }
-            push_indent(out, indent, alloc)?;
+            push_indent(out, indent)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
             return Ok(());
         }
@@ -1452,7 +1452,7 @@ fn emit_for_stmt<'src>(
     emit_expr(ctx, iter_node, &mut iter_buf, &mut prelude, indent, depth + 1, alloc)?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
 
-    push_indent(out, indent, alloc)?;
+    push_indent(out, indent)?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str("for (const "))?;
     emit_binding_pattern(ctx.cst, pat_node, out, alloc)?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str(" of "))?;
@@ -1461,7 +1461,7 @@ fn emit_for_stmt<'src>(
     if let Some(blk) = body {
         emit_block_contents(ctx, blk, out, indent + 1, Target::Discard, depth + 1, alloc)?;
     }
-    push_indent(out, indent, alloc)?;
+    push_indent(out, indent)?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
     Ok(())
 }
@@ -1493,7 +1493,7 @@ fn emit_while_stmt<'src>(
     let mut prelude = scoped(String::new(), alloc);
     let mut cond_buf = scoped(String::new(), alloc);
     emit_expr(ctx, cond_expr, &mut cond_buf, &mut prelude, indent + 1, depth + 1, alloc)?;
-    push_indent(out, indent, alloc)?;
+    push_indent(out, indent)?;
     if prelude.is_empty() {
         Ok::<_, blaze_own::AllocFailure>(out.push_str("while ("))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(cond_buf.as_str()))?;
@@ -1502,7 +1502,7 @@ fn emit_while_stmt<'src>(
         // Recompute the entire condition on every iteration, including after continue.
         Ok::<_, blaze_own::AllocFailure>(out.push_str("while (true) {\n"))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(prelude.as_str()))?;
-        push_indent(out, indent + 1, alloc)?;
+        push_indent(out, indent + 1)?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str("if (!("))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(cond_buf.as_str()))?;
         Ok::<_, blaze_own::AllocFailure>(out.push_str(")) break;\n"))?;
@@ -1510,7 +1510,7 @@ fn emit_while_stmt<'src>(
     if let Some(blk) = body {
         emit_block_contents(ctx, blk, out, indent + 1, Target::Discard, depth + 1, alloc)?;
     }
-    push_indent(out, indent, alloc)?;
+    push_indent(out, indent)?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str("}\n"))?;
     Ok(())
 }
@@ -1592,14 +1592,14 @@ fn emit_expr<'src>(
                 let mut inner_buf = scoped(String::new(), alloc);
                 emit_expr(ctx, inner, &mut inner_buf, prelude, indent, depth + 1, alloc)?;
                 let tmp = scoped(ctx.next_temp("__try_", alloc)?, alloc);
-                push_indent(prelude, indent, alloc)?;
+                push_indent(prelude, indent)?;
                 Ok::<_, blaze_own::AllocFailure>(prelude.push_str("const "))?;
                 Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
                 Ok::<_, blaze_own::AllocFailure>(prelude.push_str(" = "))?;
                 Ok::<_, blaze_own::AllocFailure>(prelude.push_str(inner_buf.as_str()))?;
                 Ok::<_, blaze_own::AllocFailure>(prelude.push_str(";\n"))?;
 
-                push_indent(prelude, indent, alloc)?;
+                push_indent(prelude, indent)?;
                 match ctx.ret_wrapper {
                     ReturnWrapper::Option => {
                         Ok::<_, blaze_own::AllocFailure>(prelude.push_str("if ("))?;
@@ -1716,7 +1716,7 @@ fn emit_expr<'src>(
                 return Ok(());
             }
             let tmp = scoped(ctx.next_temp("__if_", alloc)?, alloc);
-            push_indent(prelude, indent, alloc)?;
+            push_indent(prelude, indent)?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str("let "))?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(";\n"))?;
@@ -1734,7 +1734,7 @@ fn emit_expr<'src>(
         SyntaxKind::MATCH_EXPR => {
             // Expression-position `match`: hoist temp into prelude (supports `await` & `return`!).
             let tmp = scoped(ctx.next_temp("__match_val_", alloc)?, alloc);
-            push_indent(prelude, indent, alloc)?;
+            push_indent(prelude, indent)?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str("let "))?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(";\n"))?;
@@ -1755,11 +1755,11 @@ fn emit_expr<'src>(
                 emit_expr(ctx, single, out, prelude, indent, depth + 1, alloc)?;
             } else {
                 let tmp = scoped(ctx.next_temp("__blk_", alloc)?, alloc);
-                push_indent(prelude, indent, alloc)?;
+                push_indent(prelude, indent)?;
                 Ok::<_, blaze_own::AllocFailure>(prelude.push_str("let "))?;
                 Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
                 Ok::<_, blaze_own::AllocFailure>(prelude.push_str(";\n"))?;
-                push_indent(prelude, indent, alloc)?;
+                push_indent(prelude, indent)?;
                 Ok::<_, blaze_own::AllocFailure>(prelude.push_str("{\n"))?;
                 emit_block_contents(
                     ctx,
@@ -1770,7 +1770,7 @@ fn emit_expr<'src>(
                     depth + 1,
                     alloc,
                 )?;
-                push_indent(prelude, indent, alloc)?;
+                push_indent(prelude, indent)?;
                 Ok::<_, blaze_own::AllocFailure>(prelude.push_str("}\n"))?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
             }
@@ -2732,23 +2732,23 @@ fn emit_bin_expr<'src>(
             Ok::<_, blaze_own::AllocFailure>(out.push_str(right.as_str()))?;
         } else {
             let tmp = scoped(ctx.next_temp("$condition_", alloc)?, alloc);
-            push_indent(prelude, indent, alloc)?;
+            push_indent(prelude, indent)?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str("let "))?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(" = "))?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(left.as_str()))?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(";\n"))?;
-            push_indent(prelude, indent, alloc)?;
+            push_indent(prelude, indent)?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(if op_text == "&&" { "if (" } else { "if (!" }))?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(") {\n"))?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(conditional.as_str()))?;
-            push_indent(prelude, indent + 1, alloc)?;
+            push_indent(prelude, indent + 1)?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(tmp.as_str()))?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(" = "))?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(right.as_str()))?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str(";\n"))?;
-            push_indent(prelude, indent, alloc)?;
+            push_indent(prelude, indent)?;
             Ok::<_, blaze_own::AllocFailure>(prelude.push_str("}\n"))?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str(tmp.as_str()))?;
         }
@@ -2800,7 +2800,7 @@ fn emit_closure_expr<'src>(
         if ctx.cst.kind(b) == SyntaxKind::BLOCK_EXPR {
             Ok::<_, blaze_own::AllocFailure>(out.push_str("{\n"))?;
             emit_block_contents(ctx, b, out, indent + 1, Target::Return, depth + 1, alloc)?;
-            push_indent(out, indent, alloc)?;
+            push_indent(out, indent)?;
             Ok::<_, blaze_own::AllocFailure>(out.push_str("}"))?;
         } else {
             let mut inner_pre = scoped(String::new(), alloc);
@@ -2811,11 +2811,11 @@ fn emit_closure_expr<'src>(
             } else {
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("{\n"))?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str(inner_pre.as_str()))?;
-                push_indent(out, indent + 1, alloc)?;
+                push_indent(out, indent + 1)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("return "))?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str(inner_buf.as_str()))?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str(";\n"))?;
-                push_indent(out, indent, alloc)?;
+                push_indent(out, indent)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("}"))?;
             }
         }
@@ -3325,7 +3325,7 @@ fn arg_or<'a>(args: &'a [String], idx: usize, default: &'a str) -> &'a str {
     }
 }
 
-fn push_indent(out: &mut String, level: usize, alloc: Alloc<'_>) -> Result<(), JsEmitError> {
+fn push_indent(out: &mut String, level: usize) -> Result<(), JsEmitError> {
     let mut i = 0usize;
     while i < level {
         Ok::<_, blaze_own::AllocFailure>(out.push_str("  "))?;

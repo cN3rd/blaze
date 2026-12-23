@@ -127,7 +127,7 @@ struct Writer<'s, 'a>(&'s mut String, Alloc<'a>);
 
 impl fmt::Write for Writer<'_, '_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        { let alloc = self.1;
+        { 
             self.0.push_str(text);
         }
         Ok(())

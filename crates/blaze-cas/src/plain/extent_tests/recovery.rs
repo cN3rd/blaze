@@ -319,7 +319,7 @@ fn tier_merge_keeps_extents_separate_and_sweep_restores_the_original_singleton()
     // Interleave ordinary records with singletons that need different amounts
     // of padding when coalesced. The writer's lease keeps both streams live.
     let sizes = [1, 127, 128, 129, PAGE + 1];
-    { let alloc = Alloc::of(&root);
+    { 
         let mut keys = cap::Vec::with_capacity(sizes.len());
         for (n, size) in (1u8..).zip(sizes) {
             must_ok(writer.put(Key(ContentId([n; 32])), NS, Tag(1), &[n]), "write ordinary record");

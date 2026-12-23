@@ -274,7 +274,7 @@ struct ActiveCell {
 const _: () = assert!(core::mem::size_of::<ActiveCell>() == 8);
 
 #[inline]
-fn heap_push(heap: &mut cap::Vec<ActiveCell>, item: ActiveCell, alloc: Alloc<'_>) {
+fn heap_push(heap: &mut cap::Vec<ActiveCell>, item: ActiveCell) {
     heap.push(item);
     let mut i = heap.len().saturating_sub(1);
     while i > 0 {
@@ -368,7 +368,7 @@ pub(crate) fn layout_cells<'a>(
         } else {
             CellClass::W8
         };
-        { let alloc = scratch;
+        { 
             class.0.push(c);
             lo.0.push(inst_u32);
             hi.0.push(inst_u32);
@@ -581,8 +581,8 @@ pub(crate) fn layout_cells<'a>(
                 CellClass::None => continue,
             };
             set_u32(cell_at.as_mut_slice(), v, slot);
-            { let alloc = scratch;
-                heap_push(&mut active.0, ActiveCell { hi: get_u32(hi.as_slice(), v), value }, alloc);
+            { 
+                heap_push(&mut active.0, ActiveCell { hi: get_u32(hi.as_slice(), v), value });
             }
         }
     }
@@ -731,8 +731,8 @@ impl<'a> SlotFlow<'a> {
     }
 
     pub(crate) fn edge(&mut self, block: u32, source: u32, target: u32, param: u32) {
-        { let alloc = self.edges.allocator(); self.edges.0.push((source, target, param)); }
-        { let alloc = self.events.allocator(); self.events.0.push((block, SlotEvent::Use { value: source, escapes: false })); }
+        {  self.edges.0.push((source, target, param)); }
+        {  self.events.0.push((block, SlotEvent::Use { value: source, escapes: false })); }
     }
 
     /// Record a pointer-producing instruction or an explicit lifetime marker.
@@ -742,7 +742,7 @@ impl<'a> SlotFlow<'a> {
     ) -> Result<bool, &'static str> {
         if matches!(op, Op::SlotLive | Op::SlotDead) {
             let marker = (*words.first().ok_or("missing slot operand")? << 1) | u32::from(op == Op::SlotDead);
-            { let alloc = self.events.allocator(); self.events.0.push((block, SlotEvent::Marker(marker))); }
+            {  self.events.0.push((block, SlotEvent::Marker(marker))); }
             return Ok(true);
         }
         if !ty.is_ptr() {
@@ -754,21 +754,21 @@ impl<'a> SlotFlow<'a> {
             SlotSet::EMPTY
         } else if op == Op::Select {
             for &source in words.get(1..3).ok_or("missing select inputs")? {
-                { let alloc = self.copies.allocator(); self.copies.0.push((source, value)); }
-                { let alloc = self.events.allocator(); self.events.0.push((block, SlotEvent::Use { value: source, escapes: false })); }
+                {  self.copies.0.push((source, value)); }
+                {  self.events.0.push((block, SlotEvent::Use { value: source, escapes: false })); }
             }
             SlotSet::EMPTY
         } else if matches!(op, Op::PtrAdd | Op::Freeze | Op::PtrWithAddr | Op::AddrSpaceCast) {
-            { let alloc = self.copies.allocator(); self.copies.0.push((*words.first().ok_or("missing slot operand")?, value)); }
+            {  self.copies.0.push((*words.first().ok_or("missing slot operand")?, value)); }
             SlotSet::EMPTY
         } else {
             return Ok(false);
         };
         if self.node.len() <= idx(value) {
-            { let alloc = self.node.allocator(); self.node.0.resize(idx(value) + 1, NONE); }
+            {  self.node.0.resize(idx(value) + 1, NONE); }
         }
         *self.node.as_mut_slice().get_mut(idx(value)).ok_or("missing slot node")? = u32_of(self.sets.len());
-        { let alloc = self.sets.allocator(); self.sets.0.push(set); }
+        {  self.sets.0.push(set); }
         Ok(true)
     }
 
@@ -790,7 +790,7 @@ impl<'a> SlotFlow<'a> {
                     .and_then(|i| words.get(1).and_then(|&sig| tables.sig(blaze_lir::func::SigId(sig)).params.get(i)))
                     .and_then(|p| tables.facts(p))
                     .is_some_and(|f| f.bits & blaze_lir::func::ParamFactsRec::CAPTURES_NONE != 0));
-        { let alloc = self.events.allocator(); self.events.0.push((block, SlotEvent::Use { value, escapes: !local })); }
+        {  self.events.0.push((block, SlotEvent::Use { value, escapes: !local })); }
     }
 
     pub(crate) fn resolve(
@@ -801,11 +801,11 @@ impl<'a> SlotFlow<'a> {
     ) -> Result<(), &'static str> {
         let alloc = self.sets.allocator();
         let escape_sink = self.sets.len();
-        { let alloc = self.sets.allocator(); self.sets.0.push(SlotSet::Unknown); }
+        {  self.sets.0.push(SlotSet::Unknown); }
         for &(source, target, param) in self.edges.as_slice().iter() {
             let start = first_param(target).ok_or("slot edge target")?;
             let dst = if start != NONE && param != NONE { start.checked_add(param) } else { None };
-            { let alloc = self.copies.allocator(); self.copies.0.push((source, dst.unwrap_or(NONE))); }
+            {  self.copies.0.push((source, dst.unwrap_or(NONE))); }
         }
         // Build outgoing adjacency lists. Unknown inputs include entry parameters,
         // globals and loaded pointers. A block parameter with incoming edges starts
@@ -936,7 +936,7 @@ pub(crate) fn pack_slots_from_events<'a>(
     };
     for (i, s) in slots.iter().enumerate() {
         if s.size > 0 {
-            { let alloc = scratch; nonzero.0.push(u32_of(i)); }
+            {  nonzero.0.push(u32_of(i)); }
         }
     }
     nonzero.as_mut_slice().sort_unstable_by_key(|&s| {
@@ -984,7 +984,7 @@ pub(crate) fn pack_slots_from_events<'a>(
     let mut queued = { let alloc = scratch; filled(blocks, true, alloc) };
     let mut work = { let alloc = scratch; super::scratch_vec(cap::Vec::with_capacity(blocks), alloc) };
     for &b in rpo.iter().rev() {
-        { let alloc = scratch; work.0.push(b); }
+        {  work.0.push(b); }
     }
 
     while let Some(b_u32) = { work.0.pop() } {
@@ -1038,7 +1038,7 @@ pub(crate) fn pack_slots_from_events<'a>(
                     if let Some(q) = queued.as_mut_slice().get_mut(to_usize) {
                         if !*q {
                             *q = true;
-                            { let alloc = scratch; work.0.push(u32_of(to_usize)); }
+                            {  work.0.push(u32_of(to_usize)); }
                         }
                     }
                 }
@@ -1131,7 +1131,7 @@ pub(crate) fn pack_slots_from_events<'a>(
                     sorted = false;
                 }
                 prev_start = u_s;
-                { let alloc = scratch; blocked.0.push((u_s, u_e)); }
+                {  blocked.0.push((u_s, u_e)); }
             }
         }
         if !sorted {
@@ -1273,7 +1273,7 @@ pub(crate) fn pack_slots<'a>(
         |b| view.block_starts.get(idx(b)).copied(),
         never_kill.as_mut_slice(),
         |block, event| {
-            { let alloc = scratch;
+            { 
                 while event_start.len() <= idx(block) {
                     event_start.0.push(u32_of(events.len()));
                 }
@@ -1282,7 +1282,7 @@ pub(crate) fn pack_slots<'a>(
         },
     ).map_err(|what| EmitError::TooLarge { what })?;
     while event_start.len() <= blocks {
-        { let alloc = scratch; event_start.0.push(u32_of(events.len())); }
+        {  event_start.0.push(u32_of(events.len())); }
     }
 
     pack_slots_from_events(

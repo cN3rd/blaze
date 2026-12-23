@@ -110,7 +110,7 @@ impl CredentialProcess for ScriptedProcess {
     ) -> Result<ProcessOutput, ProcessFailure> {
         let a = self::alloc();
         self.last_program = Some(OwnString::from_str_in(program, a));
-        { let alloc = a;
+        { 
             self.last_args.clear();
             for &s in args {
                 self.last_args.push(OwnString::from_str_in(s, a));
@@ -596,7 +596,7 @@ fn index_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
                 }
                 let IndexEffect::Http { ask, authorization, .. } = effect else { unreachable!() };
                 let sent = authorization.map(|t| OwnString::from_str_in(t.as_header_value(), a));
-                { let alloc = a; pending.push((ask, sent)); }
+                {  pending.push((ask, sent)); }
             }
             Some(IndexEffect::Write { file, .. }) => index.written(file, Ok(())),
             None if !pending.is_empty() => {

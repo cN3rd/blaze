@@ -773,10 +773,10 @@ fn image_rows<'a, T: Copy + Send>(
             let mut scratch = { let alloc = heap.local(); Scratch::new(alloc) };
             // Only the shared allocator may cross the worker boundary.
             let shared = *heap;
-            let mut chunk = { let alloc = shared.local();
+            let mut chunk = { 
                 LinearGuard::new(CapVec::<T>::with_capacity(hi - lo), move |v| v.drop_with(shared.local()))
             };
-            { let alloc = shared.local();
+            { 
                 for i in lo..hi {
                     chunk.push(row(i, &mut (&mut *scratch, shared.local()))?);
                 }
@@ -3429,7 +3429,7 @@ mod tests {
         let cert = Certificate::for_tests([9; 32]);
         let name = start_list::ListName::of(&ContentId([10; 32]));
         let mut bytes = { Scratch::new(alloc) };
-        ({ start_list::encode(&cert, head, &[missing, good], &mut bytes, alloc) }).expect("encode");
+        ({ start_list::encode(&cert, head, &[missing, good], &mut bytes) }).expect("encode");
         start_list::write(&lent, &name, None, &bytes).expect("write list");
         let key = ImageKey::full(&cert, head, &bytes, geom, isa, None);
         let saved = save_cas(&lent, key, &image).expect("save image");

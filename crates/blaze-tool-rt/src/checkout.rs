@@ -41,7 +41,7 @@ pub fn checkout<A: Allocator>(raw: Option<&str>, alloc: A) -> Result<Checkout, P
     }
     let erased = Erased::new(alloc);
     let mut canonical = guard(String::new(), erased.handle());
-    { let alloc = erased.handle();
+    { 
         for part in raw.split('/').filter(|part| !part.is_empty() && *part != ".") {
             if !canonical.is_empty() {
                 canonical.0.push('/');

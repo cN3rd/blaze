@@ -373,7 +373,7 @@ impl<'a> CodePool<'a> {
             #[cfg(test)]
             plant: Plant::None,
         };
-        { let alloc = a.local();
+        { 
             pool.children.try_reserve_exact(opts.children).map_err(|cause| Error::Allocation { column: "children", cause: cause.into() })?;
             pool.workers.try_reserve_exact(opts.workers).map_err(|cause| Error::Allocation { column: "workers", cause: cause.into() })?;
             pool.worker_affinity.try_reserve_exact(opts.workers).map_err(|cause| Error::Allocation { column: "affinity", cause: cause.into() })?;
@@ -439,7 +439,7 @@ impl<'a> CodePool<'a> {
         out.try_reserve(1).map_err(|cause| Error::Allocation { column: "actions", cause: cause.into() })?;
         let id = self.rows.len();
         let a = self.opts.alloc;
-        { let alloc = a.local();
+        { 
             self.rows.try_reserve(1).map_err(|cause| Error::Allocation { column: "rows", cause: cause.into() })?;
             let probe = Probe { key, seed: self.opts.hash_seed };
             if let Some(previous) = self.index.insert(probe, id).map_err(Error::Index)? {

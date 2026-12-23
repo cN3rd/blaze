@@ -65,7 +65,7 @@ pub fn record<'a>(arch: Arch, message: &str, alloc: Alloc<'a>) -> Result<Sealed<
 
 fn encode_arm64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubError> {
     let mut rec = Emitted::new_in(alloc);
-    push_message(&mut rec, message, alloc)?;
+    push_message(&mut rec, message)?;
     let len = u16::try_from(rec.relro.len())
         .map_err(|why| StubError::MessageLength { len: rec.relro.len(), why })?;
     let mov_w2_len = 0x5280_0002u32 | (u32::from(len) << 5);
@@ -103,7 +103,7 @@ fn encode_arm64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubE
 fn encode_x86_64<'a>(message: &str, alloc: Alloc<'a>) -> Result<Sealed<'a>, StubError> {
     let mut e = Emitted::new_in(alloc);
     e.is_x86_64 = true;
-    push_message(&mut e, message, alloc)?;
+    push_message(&mut e, message)?;
     let len_u32 = u32::try_from(e.relro.len())
         .map_err(|why| StubError::MessageLength { len: e.relro.len(), why })?;
     let write_idx = e.outside("write");
@@ -157,7 +157,7 @@ pub fn reason(bytes: &[u8]) -> &str {
 
 /// `message` (cut to [`MOST_MESSAGE`] at a char boundary, with a note saying so) and a closing
 /// newline, onto `relro`.
-fn push_message(record: &mut Emitted<'_>, message: &str, alloc: Alloc<'_>) -> Result<(), StubError> {
+fn push_message(record: &mut Emitted<'_>, message: &str) -> Result<(), StubError> {
     let relro = &mut record.relro;
     let head = bstd::safety::truncate_utf8(message, MOST_MESSAGE);
     let kept = head.len();

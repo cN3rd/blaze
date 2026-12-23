@@ -202,7 +202,7 @@ pub struct EvalDiagnostic {
 
 impl EvalDiagnostic {
     /// Convert from a [`blaze_api::Diagnostic`] into compact storage.
-    pub fn from_api<B: Allocator>(diag: &Diagnostic<B>, alloc: Alloc<'_>) -> Self {
+    pub fn from_api<B: Allocator>(diag: &Diagnostic<B>) -> Self {
         Self {
             severity: diag.severity,
             code: diag.code.as_ref().map(|s| CompactString::from(s.as_str())),
@@ -376,7 +376,7 @@ fn decode_eval_response<'a>(
             diagnostics.reserve(dc.list()?.len().min(MAX_PREALLOC));
             dc.each(|item| {
                 let diag: Diagnostic<Alloc<'a>> = item.get()?;
-                diagnostics.push(EvalDiagnostic::from_api(&diag, alloc));
+                diagnostics.push(EvalDiagnostic::from_api(&diag));
                 Ok::<(), ShapeError<Alloc<'a>>>(())
             })?;
         }

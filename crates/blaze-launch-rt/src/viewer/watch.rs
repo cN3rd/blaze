@@ -208,7 +208,7 @@ mod linux {
         }
 
         /// The descriptors to poll for reads: the inotify descriptor, then each pidfd.
-        pub(crate) fn poll_fds(&self, into: &mut Vec<PollFd>, alloc: Alloc<'_>) {
+        pub(crate) fn poll_fds(&self, into: &mut Vec<PollFd>) {
             into.push(pollin(self.inotify.fd()));
             for (_, pidfd) in self.exits.iter().flatten() {
                 into.push(pollin(pidfd.fd()));
@@ -234,7 +234,7 @@ mod linux {
 
         /// What is ready, read without waiting, appended to `seen`; `polled` is what
         /// [`Watch::poll_fds`] pushed, after the poll.
-        pub(crate) fn take(&mut self, polled: &[PollFd], seen: &mut Vec<Seen>, alloc: Alloc<'_>) -> Result<(), WatchError> {
+        pub(crate) fn take(&mut self, polled: &[PollFd], seen: &mut Vec<Seen>) -> Result<(), WatchError> {
             let Some((inotify, pidfds)) = polled.split_first() else {
                 return Ok(());
             };

@@ -558,7 +558,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                     }
                     ACT_LAB_EDIT_ONE => {
                         self.lab_edit_seq = self.lab_edit_seq.saturating_add(1);
-                        let _ = self.ui.set_signal(self.lab_edit_count, self.lab_edit_seq, alloc)?;
+                        let _ = self.ui.set_signal(self.lab_edit_count, self.lab_edit_seq)?;
                         if let Some(&first_row) = self.lab_vlist.pool.first() {
                             let mut txt = FixedString::<48>::new();
                             write!(txt, "Row #000000 · patched edit #{}", self.lab_edit_seq)?;
@@ -567,7 +567,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                     }
                     ACT_LAB_NOOP_WRITE => {
                         // Equality-guarded no-op write: 0 dirty entities, 0 layout, 0 GPU bytes!
-                        let _ = self.ui.set_signal(self.lab_edit_count, self.lab_edit_seq, alloc)?;
+                        let _ = self.ui.set_signal(self.lab_edit_count, self.lab_edit_seq)?;
                     }
                     ACT_LAB_TOGGLE_UNREAD => {
                         let k = self.lab_toggle_cursor % 32;

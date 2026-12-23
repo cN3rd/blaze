@@ -2012,6 +2012,99 @@ def own_edits(diagnostics):
 MARKER = re.compile(rb"Ok::<_, ((?:blaze_own|crate)::)AllocFailure>")
 
 
+UNUSED_NAME = re.compile(r"(?i)alloc|arena|scratch|heap|^(?:erased|owner|storage|provider)$")
+# Reads with no side effect: fields, tuple indices, and argument-free calls from a list of
+# accessors (never `take()`, `pop()`, `lock()`, ...), optionally wrapped once in a handle maker.
+_PURE_CALL = r"(?:alloc|handle|allocator|get|clone|shared|local|heap|arena|scratch|global|root|erased|as_ref|copied)\(\)"
+_PLACE = rf"[&*]*\s*(?:{_PURE_CALL}|[A-Za-z_]\w*)(?:(?:::|\.)(?:{_PURE_CALL}|[A-Za-z_]\w*|\d+))*"
+UNUSED_INIT = re.compile(rf"{_PLACE}|(?:\w+::)*(?:Erased::new|Alloc::of|handle)\(\s*{_PLACE}\s*\)")
+
+
+def unparam_site(node, source):
+    """The (start, end) bytes to delete for an unused allocator named by `node`, or None.
+
+    A parameter goes only from a free function or an inherent method (a trait or a trait
+    impl fixes its signature; a closure's is fixed by its caller), and only when it is typed
+    as an allocator. A `let` goes only when it binds a plain name to a place or a chain of
+    argument-free calls, so no side effect is lost. A parameter's callers then fail with
+    E0061, which `own-diags` answers by removing the allocator argument."""
+    name = source[node.start_byte:node.end_byte].decode()
+    if node.type != "identifier" or not UNUSED_NAME.search(name):
+        return None
+    up = node.parent
+    if up is not None and up.type == "mut_pattern":
+        up = up.parent
+    if up is not None and up.type == "parameter" and up.child_by_field_name("pattern") in (node, node.parent):
+        kind = up.child_by_field_name("type")
+        fn = up.parent.parent if up.parent is not None else None
+        if kind is None or fn is None or fn.type != "function_item":
+            return None
+        if not ALLOC_TYPE.search(source[kind.start_byte:kind.end_byte].decode()):
+            return None
+        holder = fn.parent
+        if holder is not None and holder.type == "declaration_list":
+            owner = holder.parent
+            if owner.type == "trait_item" or (owner.type == "impl_item" and owner.child_by_field_name("trait") is not None):
+                return None
+        if fn.prev_named_sibling is not None and fn.prev_named_sibling.type == "attribute_item":
+            text = source[fn.prev_named_sibling.start_byte:fn.prev_named_sibling.end_byte]
+            if b"no_mangle" in text or b"export_name" in text:
+                return None
+        nxt, prev = up.next_sibling, up.prev_sibling
+        after_comma = prev is not None and prev.type == ","
+        if nxt is not None and nxt.type == ",":
+            end = nxt.end_byte
+            while end < len(source) and source[end:end + 1] in b" \t\r\n":
+                end += 1
+            if source[end:end + 1] != b")":
+                return up.start_byte, end
+            # The last parameter, with a trailing comma: keep the line layout.
+            return (prev.start_byte if after_comma else up.start_byte), nxt.end_byte
+        return (prev.start_byte if after_comma else up.start_byte), up.end_byte
+    if up is not None and up.type == "let_declaration" and up.child_by_field_name("pattern") in (node, node.parent):
+        value = up.child_by_field_name("value")
+        if value is None or up.child_by_field_name("alternative") is not None:
+            return None
+        if not UNUSED_INIT.fullmatch(source[value.start_byte:value.end_byte].decode().strip()):
+            return None
+        start, end = up.start_byte, up.end_byte
+        head = source.rfind(b"\n", 0, start) + 1
+        tail = source.find(b"\n", end)
+        if source[head:start].strip() == b"" and (tail < 0 or source[end:tail].strip() == b""):
+            return head, (len(source) if tail < 0 else tail + 1)
+        return start, end
+    return None
+
+
+def own_unparam_edits(diagnostics):
+    """{path: [(start, end, "")]}: unused allocator parameters and bindings from
+    `unused_variables` warnings (see `unparam_site`)."""
+    edits, trees, seen = {}, {}, set()
+    for line in diagnostics.read_text().splitlines():
+        if not line.startswith("{"):
+            continue
+        record = json.loads(line)
+        msg = record.get("message") if record.get("reason") == "compiler-message" else None
+        if not msg or (msg.get("code") or {}).get("code") != "unused_variables":
+            continue
+        span = next((s for s in msg["spans"] if s.get("is_primary")), None)
+        if span is None or span.get("expansion") or not span_fresh(span):
+            continue
+        path = Path(os.path.normpath(span["file_name"]))
+        if (path, span["byte_start"]) in seen:
+            continue
+        seen.add((path, span["byte_start"]))
+        if path not in trees:
+            source = path.read_bytes()
+            trees[path] = (PARSER.parse(source).root_node, source)
+        root, source = trees[path]
+        node = root.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+        site = unparam_site(node, source) if node is not None else None
+        if site is not None:
+            edits.setdefault(path, []).append((site[0], site[1], ""))
+    return edits
+
+
 def own_refallible(source):
     """Restore the refusal own-diags lost: `Ok::<_, AllocFailure>(T::with_capacity(n))` and its
     `from_iter(repeat_n(..))`, `<[_]>::to_vec(..)` and string forms become the fallible
@@ -2052,7 +2145,7 @@ def own_refallible(source):
     return apply_edits(source, edits), []
 
 
-RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible}
+RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible, "own-unparam": None}
 
 
 def rust_files(paths):
@@ -2080,10 +2173,10 @@ def main():
         names += [n for n in args.files_from.read_bytes().decode().split("\0") if n]
     if not names:
         ap.error("no paths given")
-    if args.rule in ("rustc-args", "retired-calls", "own-diags"):
+    if args.rule in ("rustc-args", "retired-calls", "own-diags", "own-unparam"):
         total = 0
         for diag in names:
-            found = {"rustc-args": rustc_edits, "retired-calls": retired_edits, "own-diags": own_edits}[args.rule](Path(diag))
+            found = {"rustc-args": rustc_edits, "retired-calls": retired_edits, "own-diags": own_edits, "own-unparam": own_unparam_edits}[args.rule](Path(diag))
             for path, path_edits in found.items():
                 source = path.read_bytes()
                 # Two diagnostics may touch one span (two names of one list); the later edit

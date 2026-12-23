@@ -209,15 +209,15 @@ mod c {
     pub(super) const NAME_AT: [u32; 8] = [0, 1, 7, 15, 23, 37, 49, 61];
 }
 
-fn u16le(out: &mut cap::Vec<u8>, value: u16, alloc: Alloc<'_>) {
+fn u16le(out: &mut cap::Vec<u8>, value: u16) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-fn u32le(out: &mut cap::Vec<u8>, value: u32, alloc: Alloc<'_>) {
+fn u32le(out: &mut cap::Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-fn u64le(out: &mut cap::Vec<u8>, value: u64, alloc: Alloc<'_>) {
+fn u64le(out: &mut cap::Vec<u8>, value: u64) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
@@ -407,19 +407,19 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
     let mut out_owner = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(JitError::Allocation)?, alloc);
     let out = &mut out_owner.get_mut().0;
     out.extend_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    u16le(out, c::ET_EXEC, alloc);
-    u16le(out, em, alloc);
-    u32le(out, 1, alloc);
-    u64le(out, 0, alloc);
-    u64le(out, 0, alloc);
-    u64le(out, crate::wide(shoff), alloc);
-    u32le(out, 0, alloc);
-    u16le(out, u16::try_from(c::EHDR).map_err(|_| too_large)?, alloc);
-    u16le(out, 0, alloc);
-    u16le(out, 0, alloc);
-    u16le(out, u16::try_from(c::SHDR).map_err(|_| too_large)?, alloc);
-    u16le(out, 8, alloc);
-    u16le(out, 7, alloc);
+    u16le(out, c::ET_EXEC);
+    u16le(out, em);
+    u32le(out, 1);
+    u64le(out, 0);
+    u64le(out, 0);
+    u64le(out, crate::wide(shoff));
+    u32le(out, 0);
+    u16le(out, u16::try_from(c::EHDR).map_err(|_| too_large)?);
+    u16le(out, 0);
+    u16le(out, 0);
+    u16le(out, u16::try_from(c::SHDR).map_err(|_| too_large)?);
+    u16le(out, 8);
+    u16le(out, 7);
     for (&offset, part) in offsets.iter().zip(parts.iter()) {
         out.resize(offset, 0);
         out.extend_from_slice(part);
@@ -438,16 +438,16 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
         (c::SHT_STRTAB, 0, 0, names_off, crate::wide(c::SHSTRTAB.len()), 0, 0, 1, 0),
     ];
     for (name, &(kind, flags, addr, offset, size, link, sh_info, align, entsize)) in c::NAME_AT.into_iter().zip(headers.iter()) {
-        u32le(out, name, alloc);
-        u32le(out, kind, alloc);
-        u64le(out, flags, alloc);
-        u64le(out, addr, alloc);
-        u64le(out, offset, alloc);
-        u64le(out, size, alloc);
-        u32le(out, link, alloc);
-        u32le(out, sh_info, alloc);
-        u64le(out, align, alloc);
-        u64le(out, entsize, alloc);
+        u32le(out, name);
+        u32le(out, kind);
+        u64le(out, flags);
+        u64le(out, addr);
+        u64le(out, offset);
+        u64le(out, size);
+        u32le(out, link);
+        u32le(out, sh_info);
+        u64le(out, align);
+        u64le(out, entsize);
     }
     Ok(out_owner.dismiss().0)
 }
@@ -529,7 +529,7 @@ impl Jit {
             guard(object, heap)
         } else {
             let source = guard(object, alloc);
-            { let alloc = heap; guard(blaze_own::cap::try_to_vec(source.as_slice()).map_err(JitError::Allocation)?, heap) }
+            {  guard(blaze_own::cap::try_to_vec(source.as_slice()).map_err(JitError::Allocation)?, heap) }
         };
         let entry = CodeEntry { next: null_mut(), prev: null_mut(), symfile_addr: object.as_slice().as_ptr(), symfile_size: crate::wide(object.as_slice().len()) };
         let mut entry = { let alloc = heap; guard(cap::Box::try_new(entry, alloc).map_err(|err| JitError::Allocation(err.why))?, heap) };

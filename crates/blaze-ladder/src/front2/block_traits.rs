@@ -183,7 +183,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
     /// appended to `out` (checker keys, unsorted).
     fn row(&self, owner: ItemKey, row: &Row<'n>, out: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> Result<(), LocalGap> {
         match row.kind {
-            LocalKind::Trait => return self.declared(row, out, alloc),
+            LocalKind::Trait => return self.declared(row, out),
             LocalKind::Use => {}
             LocalKind::Fn | LocalKind::Const | LocalKind::Static | LocalKind::Struct | LocalKind::Enum | LocalKind::Union
             | LocalKind::TypeAlias | LocalKind::Impl | LocalKind::Mod | LocalKind::ExternBlock | LocalKind::ExternCrate
@@ -294,7 +294,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
     /// whose module the library did not make ([`LocalKind::unplaced`]), a trait alias
     /// ([`LOCAL_TRAIT_ALIAS`]), and a name the module does not read as a trait
     /// ([`LOCAL_TRAIT`]).
-    fn declared(&self, row: &Row<'n>, out: &mut Vec<ItemKey>, alloc: Alloc<'_>) -> Result<(), LocalGap> {
+    fn declared(&self, row: &Row<'n>, out: &mut Vec<ItemKey>) -> Result<(), LocalGap> {
         let Some(module) = row.module else { return Err(Self::gap(row, row.kind.unplaced())) };
         let segments = [row.name];
         let w = Written { kind: PathKind::Plain, segments: &segments };
@@ -369,7 +369,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
 }
 
 /// Appends `list` to `keys` unless the last kept list is equal: its range.
-fn keep_list(keys: &mut Vec<ItemKey>, last: &mut Option<(usize, usize)>, list: &[ItemKey], alloc: Alloc<'_>) -> At {
+fn keep_list(keys: &mut Vec<ItemKey>, last: &mut Option<(usize, usize)>, list: &[ItemKey]) -> At {
     if let Some((s, e)) = *last {
         if keys.as_slice().get(s..e) == Some(list) {
             return At::Traits { start: s, end: e };
@@ -422,7 +422,7 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
     out.default = match base_refused {
         Some(g) => Some(At::Refused(g)),
         None if base.as_slice() == module_traits => None,
-        None => Some(keep_list(&mut out.keys, &mut last, base.as_slice(), alloc)),
+        None => Some(keep_list(&mut out.keys, &mut last, base.as_slice())),
     };
     let Some(b) = body else { return out };
     // Each block's own rows, read once: `own[s]` is its range in `own_keys` and its refusal.
@@ -478,7 +478,7 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
             None => {
                 list.sort_unstable();
                 dedup_sorted(&mut list);
-                if list.as_slice() == base.as_slice() { None } else { Some(keep_list(&mut out.keys, &mut last, list.as_slice(), alloc)) }
+                if list.as_slice() == base.as_slice() { None } else { Some(keep_list(&mut out.keys, &mut last, list.as_slice())) }
             }
         };
         answer.0.push(a);

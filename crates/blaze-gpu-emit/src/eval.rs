@@ -182,7 +182,7 @@ fn eval_graph(
                 let a = operand(a_id)?;
                 let b = if arity == 2 { operand(b_id)? } else { a };
                 let [_, cols, ..] = node.shape.dims;
-                eval_map(a, b, kind, u32_to_usize(cols), node.ty, alloc)?
+                eval_map(a, b, kind, u32_to_usize(cols), node.ty)?
             }
             ComputeOp::MatMul { lhs, rhs, n, k, transpose_rhs, .. } => eval_matmul(
                 operand(lhs)?,
@@ -191,18 +191,16 @@ fn eval_graph(
                 u32_to_usize(n),
                 u32_to_usize(k),
                 transpose_rhs,
-                alloc,
             )?,
             ComputeOp::Softmax { input, axis, cols, .. } => eval_softmax(
                 operand(input)?,
                 node.shape.rank,
                 axis,
                 u32_to_usize(cols),
-                alloc,
             )?,
             ComputeOp::Reduce { input, op, axis } => {
                 let in_shape = graph.node(input).ok_or(EvalError::ProofGraphMismatch)?.shape;
-                eval_reduce(operand(input)?, in_shape, op, axis, None, alloc)?
+                eval_reduce(operand(input)?, in_shape, op, axis, None)?
             }
             ComputeOp::FusedMapReduce { input, map_op, reduce_op, axis } => {
                 let in_shape = graph.node(input).ok_or(EvalError::ProofGraphMismatch)?.shape;
@@ -212,7 +210,6 @@ fn eval_graph(
                     reduce_op,
                     axis,
                     Some((map_op, node.ty)),
-                    alloc,
                 )?
             }
             ComputeOp::FusedFlashAttention {
@@ -290,8 +287,7 @@ fn eval_map(
     b: &[f32],
     kind: ElemOp,
     cols_2d: usize,
-    target_ty: ScalarTy,
-    alloc: Alloc<'_>,
+    target_ty: ScalarTy
 ) -> Result<Vec<f32>, EvalError> {
     let mut out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(a.len()).map_err(blaze_own::AllocFailure::from).map_err(EvalError::Allocation)?;
     match kind {
@@ -344,8 +340,7 @@ fn eval_matmul(
     output_len: usize,
     n: usize,
     k: usize,
-    transpose_rhs: bool,
-    alloc: Alloc<'_>,
+    transpose_rhs: bool
 ) -> Result<Vec<f32>, EvalError> {
     let mut out = blaze_own::cap::try_from_elem(0.0_f32, output_len).map_err(EvalError::Allocation)?;
     if out.is_empty() || k == 0 {
@@ -373,8 +368,7 @@ fn eval_softmax(
     input: &[f32],
     rank: u8,
     axis: u8,
-    cols: usize,
-    alloc: Alloc<'_>,
+    cols: usize
 ) -> Result<Vec<f32>, EvalError> {
     let mut out = blaze_own::cap::try_from_elem(0.0_f32, input.len()).map_err(EvalError::Allocation)?;
     if input.is_empty() {
@@ -460,8 +454,7 @@ fn eval_reduce(
     in_shape: Shape,
     op: MonoidOp,
     axis: u8,
-    fused_map: Option<(ElemOp, ScalarTy)>,
-    alloc: Alloc<'_>,
+    fused_map: Option<(ElemOp, ScalarTy)>
 ) -> Result<Vec<f32>, EvalError> {
     let (outer, axis_len, inner) = reduce_strides(in_shape, axis)?;
     let count = outer.checked_mul(inner).ok_or(EvalError::ProofGraphMismatch)?;

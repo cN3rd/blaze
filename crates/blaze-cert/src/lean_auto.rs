@@ -2757,7 +2757,7 @@ fn collect_backward_candidates<'a>(
     }
 
     if !has_unassigned_non_prop {
-        { let alloc = env.alloc();
+        { 
             out.push(BackwardCandidate {
                 source_name,
                 expr,
@@ -2816,7 +2816,7 @@ fn collect_backward_candidates<'a>(
                 let binders_copy = { let alloc = env.alloc();
                     guard(<[_]>::to_vec(binders.as_slice()), alloc)
                 };
-                { let alloc = env.alloc();
+                { 
                     out.push(BackwardCandidate {
                         source_name,
                         expr,

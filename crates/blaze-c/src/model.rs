@@ -3280,7 +3280,7 @@ impl<'a> DeclsBuilder<'a> {
                 Some(bits) => (bits.width, units_start.checked_add(bits.unit).ok_or(ModelError::TooLarge { what: "units" })?, 1),
                 None => (0, NONE, 0),
             };
-            { let alloc = self.alloc;
+            { 
                 self.fields.push(FieldRow {
                     offset_bits: field.offset_bits,
                     name: field.name.map_or(NONE, |n| n.0),
@@ -3414,7 +3414,7 @@ impl<'a> DeclsBuilder<'a> {
         let start = count(self.name_lists.len(), "parameter names")?;
         check_growth(self.name_lists.len(), f.param_names.len(), "parameter names")?;
         for name in f.param_names {
-            { let alloc = self.alloc; self.name_lists.push(name.map_or(NONE, |n| n.0)); }
+            {  self.name_lists.push(name.map_or(NONE, |n| n.0)); }
         }
         let (header, at, len) = origin_parts(f.origin);
         self.fns.push(FnRow {

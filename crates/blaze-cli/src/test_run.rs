@@ -645,7 +645,6 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
     }
 
     fn run(&mut self, suite: SuiteId, test: TestId, row: u32, deadline: Nanos) -> Result<(), RunError> {
-        let alloc = self.alloc;
         if self.suite != Some(suite) {
             self.end_zygote()?;
             self.begin_suite(suite)?;
@@ -812,7 +811,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
                 Heard::Closed => (3, 0, 0),
                 Heard::Exited(_) => (4, 0, 0),
             };
-            { let alloc = self.alloc;
+            { 
                 self.order.push((rank, deadline, row, at));
             }
         }
@@ -1017,7 +1016,7 @@ fn ended<'a, 'r>(
                     Some(other) => other.killed = true,
                     None => return Err(RunError::KillUnasked { suite, test }),
                 },
-                other => { let alloc = machine.alloc(); out.push(other); },
+                other => {  out.push(other); },
             }
         }
         if !killed {

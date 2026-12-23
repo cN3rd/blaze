@@ -132,7 +132,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     self.mem(true, size, X0, X9, off);
                     self.mem(true, size, X1, X10, off);
                     self.put(enc::cmp(X0, X1));
-                    { let alloc = scratch; to_end.push(self.here()); }
+                    {  to_end.push(self.here()); }
                     self.put(enc::b_cond(Cond::Ne, 0));
                 }
                 for &at in to_end.iter() {

@@ -376,7 +376,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
         let start = self.at;
         let text = match self.peek() {
             Some(b'"') => self.basic(false, alloc)?,
-            Some(b'\'') => self.literal(false, alloc)?,
+            Some(b'\'') => self.literal(false)?,
             Some(b) if bare(b) => {
                 while self.peek().is_some_and(bare) {
                     self.at += 1;
@@ -660,7 +660,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
             }
             Some(b'\'') => {
                 let multi = self.doc.text.as_bytes().get(start..).is_some_and(|tail| tail.starts_with(b"'''"));
-                let text = self.literal(multi, alloc)?;
+                let text = self.literal(multi)?;
                 (Kind::String, pack(text.at, text.len))
             }
             Some(b't') => (Kind::Bool, self.word("true", 1)?),
@@ -699,7 +699,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
 
     /// The text's bytes `piece` appended to the arena; the allocator's refusal is the error at
     /// the cursor, never a panic (rule 20: the caller's job fails, not the process).
-    fn arena_str(&mut self, piece: core::ops::Range<usize>, alloc: Alloc<'_>) -> Result<(), Error> {
+    fn arena_str(&mut self, piece: core::ops::Range<usize>) -> Result<(), Error> {
         let at = self.at;
         let text = self.doc.text.get(piece).ok_or_else(|| self.unexpected(at, Expected::Quote))?;
         Ok::<_, blaze_own::AllocFailure>(self.doc.arena.push_str(text)).map_err(|why| Error { at, what: What::Memory(why) })
@@ -724,7 +724,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
                 None => return Err(self.err(self.at, What::End { expected: Expected::Quote })),
                 Some(b'"') => {
                     if !multi {
-                        self.arena_str(run..self.at, alloc)?;
+                        self.arena_str(run..self.at)?;
                         self.at += 1;
                         break;
                     }
@@ -736,12 +736,12 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
                     if quotes > 5 {
                         return Err(self.unexpected(self.at + 5, Expected::EndOfLine));
                     }
-                    self.arena_str(run..self.at + quotes - 3, alloc)?;
+                    self.arena_str(run..self.at + quotes - 3)?;
                     self.at += quotes;
                     break;
                 }
                 Some(b'\\') => {
-                    self.arena_str(run..self.at, alloc)?;
+                    self.arena_str(run..self.at)?;
                     self.escape(multi, alloc)?;
                     run = self.at;
                 }
@@ -833,7 +833,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
     }
 
     /// A literal string (`'...'`, or `'''...'''` when `multi`) copied into the arena.
-    fn literal(&mut self, multi: bool, alloc: Alloc<'_>) -> Result<Text, Error> {
+    fn literal(&mut self, multi: bool) -> Result<Text, Error> {
         let arena_start = self.doc.arena.len();
         self.at += if multi { 3 } else { 1 };
         if multi {
@@ -845,7 +845,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
                 None => return Err(self.err(self.at, What::End { expected: Expected::Quote })),
                 Some(b'\'') => {
                     if !multi {
-                        self.arena_str(start..self.at, alloc)?;
+                        self.arena_str(start..self.at)?;
                         self.at += 1;
                         break;
                     }
@@ -857,7 +857,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
                     if quotes > 5 {
                         return Err(self.unexpected(self.at + 5, Expected::EndOfLine));
                     }
-                    self.arena_str(start..self.at + quotes - 3, alloc)?;
+                    self.arena_str(start..self.at + quotes - 3)?;
                     self.at += quotes;
                     break;
                 }

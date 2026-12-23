@@ -145,8 +145,7 @@ impl<C: Id, K: Hash + Eq, A: Allocator + Clone> Dict<C, K, A> {
         let old = self.slots.words.len();
         let slots = old.checked_mul(2).ok_or_else(|| overflow(type_name::<Self>(), old, old))?.max(MIN_SLOTS);
         let alloc = self.slots.alloc.clone();
-        let erased = Erased::new(&alloc);
-        let words = { let alloc = erased.handle(); blaze_own::cap::try_from_elem(EMPTY, slots) }?;
+        let words = {  blaze_own::cap::try_from_elem(EMPTY, slots) }?;
         let mut table = TableWords { words, alloc };
         for &slot in self.slots.words.iter().filter(|&&slot| slot != EMPTY) {
             let hash = (slot >> 32).truncate_to::<u32>();
@@ -288,8 +287,7 @@ fn colliding_keys_survive_a_full_probe_and_growth() {
     for raw in 0..8u32 {
         dict.values.push(Key(raw));
         dict.codes.push(raw);
-        let erased = Erased::new(&dict.slots.alloc);
-        { let alloc = erased.handle(); dict.slots.words.push((u64::from(hash) << 32) | u64::from(raw)) };
+        {  dict.slots.words.push((u64::from(hash) << 32) | u64::from(raw)) };
     }
     assert_eq!(dict.code_of(&Key(8)), None);
     assert_eq!(dict.push(Key(8)), 8);

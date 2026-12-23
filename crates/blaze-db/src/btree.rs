@@ -45,7 +45,7 @@ type Entries = Vec<(Vec<u8>, Vec<u8>)>;
 
 // Reserve before moving any linear element. Both vectors belong to nodes in
 // this traversal, so either owner can tear down its portion after an error.
-fn move_suffix<T>(from: &mut Vec<T>, at: usize, to: &mut Vec<T>, alloc: Alloc<'_>) -> Result<(), DbError> {
+fn move_suffix<T>(from: &mut Vec<T>, at: usize, to: &mut Vec<T>) -> Result<(), DbError> {
     let len = from.len().checked_sub(at).ok_or(DbError::IntegerOverflow)?;
     let start = to.len();
     to.try_reserve_exact(len).map_err(blaze_own::AllocFailure::from)?;
@@ -203,7 +203,7 @@ impl<'a> LeafNode<'a> {
 
     fn split(&mut self, at: usize) -> Result<Self, DbError> {
         let mut right = Self { alloc: self.alloc, entries: Vec::new() };
-        { let alloc = self.alloc; move_suffix(&mut self.entries, at, &mut right.entries, alloc)?; }
+        {  move_suffix(&mut self.entries, at, &mut right.entries)?; }
         Ok(right)
     }
 
@@ -468,8 +468,8 @@ fn insert_recursive<D: BlockDriver, A: Allocator + Copy>(
                     let mid = internal.split_index();
                     let right_len = internal.keys.len().checked_sub(mid + 1).ok_or(DbError::IntegerOverflow)?;
                     let mut right_internal = InternalNode::new(right_len, alloc)?;
-                    move_suffix(&mut internal.keys, mid + 1, &mut right_internal.keys, alloc)?;
-                    move_suffix(&mut internal.children, mid + 1, &mut right_internal.children, alloc)?;
+                    move_suffix(&mut internal.keys, mid + 1, &mut right_internal.keys)?;
+                    move_suffix(&mut internal.children, mid + 1, &mut right_internal.children)?;
                     let promoted_key = internal.keys.pop().ok_or(DbError::CorruptPage {
                         page: node_pba.pba,
                         reason: "missing promoted separator",
@@ -651,7 +651,7 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
             let combined = left_bytes.saturating_add(right_bytes);
             if combined <= NODE_BODY_LEN {
                 // Coalesce right leaf into left leaf and remove separator key.
-                move_suffix(&mut right.entries, 0, &mut left.entries, alloc)?;
+                move_suffix(&mut right.entries, 0, &mut left.entries)?;
                 let merged_pba = write_leaf_node(pager, &left)?;
                 pager.retire_page(left_pba.pba)?;
                 pager.retire_page(right_pba.pba)?;
@@ -722,8 +722,8 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
             if combined <= NODE_BODY_LEN {
                 left.keys.try_reserve(right.keys.len() + 1).map_err(blaze_own::AllocFailure::from)?;
                 left.keys.push(internal.keys.remove_shift(left_idx));
-                move_suffix(&mut right.keys, 0, &mut left.keys, alloc)?;
-                move_suffix(&mut right.children, 0, &mut left.children, alloc)?;
+                move_suffix(&mut right.keys, 0, &mut left.keys)?;
+                move_suffix(&mut right.children, 0, &mut left.children)?;
                 pager.retire_page(left_pba.pba)?;
                 pager.retire_page(right_pba.pba)?;
                 let merged_pba = write_internal_node(pager, &left)?;

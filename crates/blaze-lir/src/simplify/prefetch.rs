@@ -442,7 +442,7 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
         }
 
         set_at(&mut planned_body, body_i, plans.len());
-        { let alloc = wave_alloc; plans.push(LoopPrefetchPlan {
+        {  plans.push(LoopPrefetchPlan {
             iv,
             bound,
             lookahead_delta: lookahead.saturating_mul(step),

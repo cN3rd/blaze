@@ -168,7 +168,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub fn reserve(&mut self, additional: usize) {
-        { let alloc = self.1; self.0.reserve(additional) }
+        {  self.0.reserve(additional) }
     }
 
     #[inline]
@@ -243,7 +243,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub fn push(&mut self, value: T) {
-        { let alloc = self.1; self.0.push(value) }
+        {  self.0.push(value) }
     }
 
     #[inline]
@@ -251,7 +251,7 @@ impl<'a, T> GuardedVec<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.extend_from_slice(values) }
+        {  self.0.extend_from_slice(values) }
     }
 
     #[inline]
@@ -259,7 +259,7 @@ impl<'a, T> GuardedVec<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.resize(len, value) }
+        {  self.0.resize(len, value) }
     }
 
     #[inline]

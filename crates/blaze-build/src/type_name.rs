@@ -141,7 +141,7 @@ pub fn type_name_text<A: Allocator + Copy>(tys: PTys<'_>, ty: PTy, names: &dyn T
                 }
                 Piece::Ty(t) => {
                     seq.0.clear();
-                    node(tys, t, &mut out, &mut seq.0, cap_alloc)?;
+                    node(tys, t, &mut out, &mut seq.0)?;
                     for &p in seq.0.iter().rev() {
                         // Strict descent prevents a malformed cycle from
                         // allocating pending siblings up to the text limit.
@@ -161,7 +161,7 @@ pub fn type_name_text<A: Allocator + Copy>(tys: PTys<'_>, ty: PTy, names: &dyn T
 }
 
 /// Writes `t`'s leaves straight into `out`, or puts its pieces in `seq` in reading order.
-fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<Piece>, alloc: blaze_own::Alloc<'_>) -> Result<(), TypeNameError> {
+fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<Piece>) -> Result<(), TypeNameError> {
     let past = TypeNameError::PastTable { ty: t };
     let list = |l| tys.list(l).map_err(|_| past);
     let not = |what| Err(TypeNameError::NotGround { ty: t, what });
@@ -234,7 +234,7 @@ fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<
         }
         PNode::Adt(item, l) | PNode::FnDef(item, l) => {
             seq.push(Piece::Path(item));
-            args(seq, list(l)?, alloc);
+            args(seq, list(l)?);
         }
         PNode::Closure { owner, .. } | PNode::Coroutine { owner, .. } => {
             seq.push(Piece::Path(owner));
@@ -357,7 +357,7 @@ fn node<A: Allocator>(tys: PTys<'_>, t: PTy, out: &mut String<A>, seq: &mut Vec<
 }
 
 /// `<a, b>` after a path, nothing for no arguments.
-fn args(seq: &mut Vec<Piece>, list: &[PTy], alloc: blaze_own::Alloc<'_>) {
+fn args(seq: &mut Vec<Piece>, list: &[PTy]) {
     if list.is_empty() {
         return;
     }

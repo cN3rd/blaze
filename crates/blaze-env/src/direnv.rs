@@ -183,7 +183,7 @@ pub fn compute_shell_delta<'a>(
 
     // Verified locks have sorted unique keys. Overlay repo values once.
     let repo = opts.active_repo_lock.map(|v| v.lock().vars.as_slice()).unwrap_or(&[]);
-    let mut desired_vars = { let alloc = arena.alloc(); ArenaGuard::try_from_slice(repo, alloc) }?;
+    let mut desired_vars = {  ArenaGuard::try_from_slice(repo) }?;
     if let Some(global) = opts.global_lock {
         for &var in global.lock().vars.as_slice() {
             if repo.binary_search_by_key(&var.key, |v| v.key).is_err() {
@@ -195,8 +195,8 @@ pub fn compute_shell_delta<'a>(
 
     // Validate the prior snapshot before using it for binary searches. A duplicate
     // key could otherwise suppress an export depending on which row was found.
-    let mut prior = { let alloc = arena.alloc();
-        ArenaGuard::try_from_slice(opts.prev_state.applied_vars.as_slice(), alloc)
+    let mut prior = { 
+        ArenaGuard::try_from_slice(opts.prev_state.applied_vars.as_slice())
     }?;
     prior.as_mut_slice().sort_unstable_by_key(|v| v.key);
     let mut unsets: ArenaGuard<'a, &'a str> = ArenaGuard::new();

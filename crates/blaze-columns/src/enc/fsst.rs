@@ -221,7 +221,7 @@ impl Table {
     }
 
     /// Appends `s` cut into the table's codes.
-    pub fn encode(&self, s: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), EncError> {
+    pub fn encode(&self, s: &[u8], out: &mut Vec<u8>) -> Result<(), EncError> {
         let worst = s.len().checked_mul(2).ok_or(EncError::TooLong {
             what: "an escaped FSST string",
             len: s.len(),

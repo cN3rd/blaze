@@ -412,8 +412,7 @@ impl<'a> DropWith<Alloc<'a>> for UtterancePlan {
 
 fn push_bounded_str(
     out: &mut CompactString,
-    s: &str,
-    alloc: Alloc<'_>,
+    s: &str
 ) -> Result<(), TtsError> {
     if out.len().saturating_add(s.len()) > MAX_NORMALIZED_BYTES {
         return Err(TtsError::OutputLimitExceeded {
@@ -424,23 +423,22 @@ fn push_bounded_str(
     Ok::<_, blaze_own::AllocFailure>(out.push_str(s)).map_err(TtsError::Allocation)
 }
 
-fn push_word_sep(out: &mut CompactString, alloc: Alloc<'_>) -> Result<(), TtsError> {
+fn push_word_sep(out: &mut CompactString) -> Result<(), TtsError> {
     if !out.is_empty() && !out.as_str().ends_with(' ') {
-        push_bounded_str(out, " ", alloc)?;
+        push_bounded_str(out, " ")?;
     }
     Ok(())
 }
 
 fn push_word(
     out: &mut CompactString,
-    word: &str,
-    alloc: Alloc<'_>,
+    word: &str
 ) -> Result<(), TtsError> {
     if word.is_empty() {
         return Ok(());
     }
-    push_word_sep(out, alloc)?;
-    push_bounded_str(out, word, alloc)
+    push_word_sep(out)?;
+    push_bounded_str(out, word)
 }
 
 const ONES: [&str; 20] = [
@@ -472,33 +470,32 @@ const TENS: [&str; 10] = [
 
 fn expand_under_1000(
     n: u32,
-    out: &mut CompactString,
-    alloc: Alloc<'_>,
+    out: &mut CompactString
 ) -> Result<(), TtsError> {
     let hundreds = n / 100;
     let rem = n % 100;
     if hundreds > 0 {
         let idx = u32_to_usize(hundreds).unwrap_or(0);
         if let Some(&word) = ONES.get(idx) {
-            push_word(out, word, alloc)?;
-            push_word(out, "hundred", alloc)?;
+            push_word(out, word)?;
+            push_word(out, "hundred")?;
         }
     }
     if rem >= 20 {
         let ten = u32_to_usize(rem / 10).unwrap_or(0);
         let one = u32_to_usize(rem % 10).unwrap_or(0);
         if let Some(&tw) = TENS.get(ten) {
-            push_word(out, tw, alloc)?;
+            push_word(out, tw)?;
         }
         if one > 0 {
             if let Some(&word) = ONES.get(one) {
-                push_word(out, word, alloc)?;
+                push_word(out, word)?;
             }
         }
     } else if rem > 0 {
         let idx = u32_to_usize(rem).unwrap_or(0);
         if let Some(&ow) = ONES.get(idx) {
-            push_word(out, ow, alloc)?;
+            push_word(out, ow)?;
         }
     }
     Ok(())
@@ -506,30 +503,29 @@ fn expand_under_1000(
 
 fn expand_u32_words(
     n: u32,
-    out: &mut CompactString,
-    alloc: Alloc<'_>,
+    out: &mut CompactString
 ) -> Result<(), TtsError> {
     if n == 0 {
-        return push_word(out, "zero", alloc);
+        return push_word(out, "zero");
     }
     let billions = n / 1_000_000_000;
     let millions = (n / 1_000_000) % 1_000;
     let thousands = (n / 1_000) % 1_000;
     let rest = n % 1_000;
     if billions > 0 {
-        expand_under_1000(billions, out, alloc)?;
-        push_word(out, "billion", alloc)?;
+        expand_under_1000(billions, out)?;
+        push_word(out, "billion")?;
     }
     if millions > 0 {
-        expand_under_1000(millions, out, alloc)?;
-        push_word(out, "million", alloc)?;
+        expand_under_1000(millions, out)?;
+        push_word(out, "million")?;
     }
     if thousands > 0 {
-        expand_under_1000(thousands, out, alloc)?;
-        push_word(out, "thousand", alloc)?;
+        expand_under_1000(thousands, out)?;
+        push_word(out, "thousand")?;
     }
     if rest > 0 {
-        expand_under_1000(rest, out, alloc)?;
+        expand_under_1000(rest, out)?;
     }
     Ok(())
 }
@@ -551,14 +547,13 @@ fn parse_u32_ascii(bytes: &[u8]) -> Option<u32> {
 
 fn expand_digit_by_digit(
     digits: &[u8],
-    out: &mut CompactString,
-    alloc: Alloc<'_>,
+    out: &mut CompactString
 ) -> Result<(), TtsError> {
     for &b in digits {
         if b.is_ascii_digit() {
             let idx = usize::from(b - b'0');
             if let Some(&word) = ONES.get(idx) {
-                push_word(out, word, alloc)?;
+                push_word(out, word)?;
             }
         }
     }
@@ -567,8 +562,7 @@ fn expand_digit_by_digit(
 
 fn expand_numeric_token(
     token: &str,
-    out: &mut CompactString,
-    alloc: Alloc<'_>,
+    out: &mut CompactString
 ) -> Result<bool, TtsError> {
     let signless = token.strip_prefix('-');
     let body = signless.unwrap_or(token);
@@ -586,24 +580,24 @@ fn expand_numeric_token(
     }
 
     if signless.is_some() {
-        push_word(out, "minus", alloc)?;
+        push_word(out, "minus")?;
     }
     let int_part = integer.as_bytes();
     if let Some(val) = parse_u32_ascii(int_part) {
-        expand_u32_words(val, out, alloc)?;
+        expand_u32_words(val, out)?;
     } else {
-        expand_digit_by_digit(int_part, out, alloc)?;
+        expand_digit_by_digit(int_part, out)?;
     }
     if let Some(frac) = fraction {
-        push_word(out, "point", alloc)?;
-        expand_digit_by_digit(frac.as_bytes(), out, alloc)?;
+        push_word(out, "point")?;
+        expand_digit_by_digit(frac.as_bytes(), out)?;
     }
 
     if !suffix_str.is_empty() {
         if let Some(expanded) = expand_abbreviation(suffix_str) {
-            push_word(out, expanded, alloc)?;
+            push_word(out, expanded)?;
         } else {
-            push_lowercase_word(suffix_str, out, alloc)?;
+            push_lowercase_word(suffix_str, out)?;
         }
     }
     Ok(true)
@@ -649,18 +643,17 @@ fn expand_abbreviation(token: &str) -> Option<&'static str> {
 
 fn push_lowercase_word(
     word: &str,
-    out: &mut CompactString,
-    alloc: Alloc<'_>,
+    out: &mut CompactString
 ) -> Result<(), TtsError> {
     let mut first = true;
     for &b in word.as_bytes() {
         if b.is_ascii_alphabetic() || b == b'\'' {
             if first {
-                push_word_sep(out, alloc)?;
+                push_word_sep(out)?;
                 first = false;
             }
             let mut buf = [0u8; 4];
-            push_bounded_str(out, char::from(b.to_ascii_lowercase()).encode_utf8(&mut buf), alloc)?;
+            push_bounded_str(out, char::from(b.to_ascii_lowercase()).encode_utf8(&mut buf))?;
         }
     }
     Ok(())
@@ -700,26 +693,26 @@ pub fn normalize_text(input: &str, alloc: Alloc<'_>) -> Result<CompactString, Tt
             .and_then(|tail| tail.chars().rfind(|&c| is_clause_punct(c)));
         if !core_tok.is_empty() {
             if let Some(expanded) = expand_abbreviation(core_tok) {
-                push_word(&mut out, expanded, alloc)?;
-            } else if expand_numeric_token(core_tok, &mut out, alloc)? {
+                push_word(&mut out, expanded)?;
+            } else if expand_numeric_token(core_tok, &mut out)? {
                 // Already emitted number (and optional attached unit).
             } else if core_tok.contains('-') {
                 // Hyphenated compound word -> speak each component.
                 for part in core_tok.split('-') {
                     if let Some(exp) = expand_abbreviation(part) {
-                        push_word(&mut out, exp, alloc)?;
-                    } else if !expand_numeric_token(part, &mut out, alloc)? {
-                        push_lowercase_word(part, &mut out, alloc)?;
+                        push_word(&mut out, exp)?;
+                    } else if !expand_numeric_token(part, &mut out)? {
+                        push_lowercase_word(part, &mut out)?;
                     }
                 }
             } else {
-                push_lowercase_word(core_tok, &mut out, alloc)?;
+                push_lowercase_word(core_tok, &mut out)?;
             }
         }
 
         if let Some(p) = trailing_punct {
             let mut buf = [0u8; 4];
-            push_bounded_str(&mut out, p.encode_utf8(&mut buf), alloc)?;
+            push_bounded_str(&mut out, p.encode_utf8(&mut buf))?;
         }
     }
 

@@ -53,7 +53,7 @@ impl RunTelemetry {
         Self { profile_txt: None, start_txt: None, logical_cores }
     }
 
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+    pub fn clone_in(&self) -> Self {
         Self {
             profile_txt: self.profile_txt.as_ref().map(|s| CompactString::from(s.as_str())),
             start_txt: self.start_txt.as_ref().map(|s| CompactString::from(s.as_str())),
@@ -89,7 +89,7 @@ impl KpiLedger {
         Self { repo_tab: None, local_tab: None }
     }
 
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+    pub fn clone_in(&self) -> Self {
         Self {
             repo_tab: self.repo_tab.as_ref().map(|s| CompactString::from(s.as_str())),
             local_tab: self.local_tab.as_ref().map(|s| CompactString::from(s.as_str())),
@@ -122,7 +122,7 @@ pub struct AbRequest {
 }
 
 impl AbRequest {
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+    pub fn clone_in(&self) -> Self {
         Self {
             rev_a: CompactString::from(self.rev_a.as_str()),
             rev_b: CompactString::from(self.rev_b.as_str()),
@@ -162,8 +162,7 @@ pub struct AbPairObs {
 /// The `runs.ab` parser limits requests to [`MAX_AB_PAIRS`]. Direct callers get one entry per pair.
 pub fn interleaved_schedule_in(
     pairs: usize,
-    seed: u64,
-    alloc: Alloc<'_>,
+    seed: u64
 ) -> CompactVec<bool> {
     let mut state = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
     let mut schedule = CompactVec::with_capacity(pairs.min(MAX_AB_PAIRS));
@@ -246,9 +245,9 @@ pub fn parse_run_last_table(
 ) -> TableValue {
     let cores = f64::from(telemetry.logical_cores.max(1));
     let spans = parse_all_spans(telemetry, false, alloc);
-    let mut tbl = build_bottleneck_table_from_spans(&spans, cores, false, alloc);
+    let mut tbl = build_bottleneck_table_from_spans(&spans, cores, false);
     spans.drop_with_alloc_elems(alloc);
-    tbl.push_plan_step("Scan(runs.last, cols=10)", alloc);
+    tbl.push_plan_step("Scan(runs.last, cols=10)");
     tbl
 }
 
@@ -260,9 +259,9 @@ pub fn parse_run_spans_table(
 ) -> TableValue {
     let cores = f64::from(telemetry.logical_cores.max(1));
     let spans = parse_all_spans(telemetry, true, alloc);
-    let mut tbl = build_bottleneck_table_from_spans(&spans, cores, true, alloc);
+    let mut tbl = build_bottleneck_table_from_spans(&spans, cores, true);
     spans.drop_with_alloc_elems(alloc);
-    tbl.push_plan_step("Scan(runs.spans, cols=11)", alloc);
+    tbl.push_plan_step("Scan(runs.spans, cols=11)");
     tbl
 }
 
@@ -379,8 +378,8 @@ pub fn rank_bottlenecks_table(
     });
 
     let mut out = TableValue::new(columns, rows);
-    out.copy_plan_from(tb, alloc);
-    out.push_plan_step("Bottlenecks(rank max_recoverable_ms DESC)", alloc);
+    out.copy_plan_from(tb);
+    out.push_plan_step("Bottlenecks(rank max_recoverable_ms DESC)");
     Ok(out)
 }
 
@@ -465,8 +464,7 @@ fn contains_any(haystack: &str, needles: &[&str]) -> bool {
 fn build_bottleneck_table_from_spans(
     spans: &CompactVec<ParsedSpan>,
     cores: f64,
-    include_group: bool,
-    alloc: Alloc<'_>,
+    include_group: bool
 ) -> TableValue {
     let mut columns = CompactVec::with_capacity(if include_group { 11 } else { 10 });
     columns.push(CompactString::from("phase"));
@@ -570,7 +568,7 @@ fn parse_all_spans(
                     if let Some(ms) = parse_kv_ms(rest, key).filter(|ms| *ms > 0.0) {
                         let cpu = lookup_cpu_or_default(&phase_cpu, key, ms, beside_cpu_total);
                         let leak = lto_cold_fast_leak && key == "lto";
-                        push_span(&mut spans, key, SpanGroup::Build, ms, cpu, leak, alloc);
+                        push_span(&mut spans, key, SpanGroup::Build, ms, cpu, leak);
                     }
                 }
             } else if let Some(rest) = line.strip_prefix("lto phases") {
@@ -581,7 +579,7 @@ fn parse_all_spans(
                             name.push_str(key);
                             let leak = lto_cold_fast_leak && key == "emit";
                             let cpu = lookup_cpu_or_default(&phase_cpu, key, ms, 0.0);
-                            push_span(&mut spans, name.as_str(), SpanGroup::Lto, ms, cpu, leak, alloc);
+                            push_span(&mut spans, name.as_str(), SpanGroup::Lto, ms, cpu, leak);
                             name.free(alloc);
                         }
                     }
@@ -595,7 +593,7 @@ fn parse_all_spans(
                         if let Some(ms) = parse_kv_ms(rest, key).filter(|ms| *ms > 0.0) {
                             let mut name = CompactString::from("link.");
                             name.push_str(key);
-                            push_span(&mut spans, name.as_str(), SpanGroup::Link, ms, ms, false, alloc);
+                            push_span(&mut spans, name.as_str(), SpanGroup::Link, ms, ms, false);
                             name.free(alloc);
                         }
                     }
@@ -608,7 +606,7 @@ fn parse_all_spans(
                 ] {
                     if let Some(ms) = parse_kv_u64(rest, key).filter(|&v| v > 0).map(count_f64) {
                         let leak = jit_cold_fast_leak && key == "jit_loop_ms";
-                        push_span(&mut spans, label, SpanGroup::Run, ms, ms, leak, alloc);
+                        push_span(&mut spans, label, SpanGroup::Run, ms, ms, leak);
                     }
                 }
             } else if let Some(rest) = line.strip_prefix("run jit") {
@@ -620,7 +618,7 @@ fn parse_all_spans(
                     ] {
                         if let Some(ms) = parse_kv_u64(rest, key).filter(|&v| v > 0).map(count_f64) {
                             let leak = jit_cold_fast_leak && key == "make_ms";
-                            push_span(&mut spans, label, SpanGroup::Jit, ms, ms, leak, alloc);
+                            push_span(&mut spans, label, SpanGroup::Jit, ms, ms, leak);
                         }
                     }
                 }
@@ -631,7 +629,6 @@ fn parse_all_spans(
                     beside_cpu_total,
                     lto_cold_fast_leak,
                     &mut spans,
-                    alloc,
                 );
             }
         }
@@ -653,7 +650,7 @@ fn parse_all_spans(
             if let Some(ms) = parse_duration_ms(v.trim()).filter(|ms| *ms > 0.0) {
                 let mut name = CompactString::from("start.");
                 name.push_str(k.trim());
-                push_span(&mut spans, name.as_str(), SpanGroup::Start, ms, ms, false, alloc);
+                push_span(&mut spans, name.as_str(), SpanGroup::Start, ms, ms, false);
                 name.free(alloc);
             }
         }
@@ -690,8 +687,7 @@ fn parse_main_phases_line(
     phase_cpu: &BTreeMap<&str, f64>,
     beside_cpu_total: f64,
     lto_cold_fast_leak: bool,
-    spans: &mut CompactVec<ParsedSpan>,
-    alloc: Alloc<'_>,
+    spans: &mut CompactVec<ParsedSpan>
 ) {
     // Strip trailing `(ns; ...)` note.
     let body = rest.split('(').next().unwrap_or(rest);
@@ -709,7 +705,7 @@ fn parse_main_phases_line(
             let wall_ms = count_f64(ns) / 1_000_000.0;
             let cpu_ms = lookup_cpu_or_default(phase_cpu, name, wall_ms, beside_cpu_total);
             let leak = lto_cold_fast_leak && (name.contains("lto") || name.contains("emit"));
-            push_span(spans, name, SpanGroup::Phase, wall_ms, cpu_ms, leak, alloc);
+            push_span(spans, name, SpanGroup::Phase, wall_ms, cpu_ms, leak);
         }
     }
 }
@@ -720,8 +716,7 @@ fn push_span(
     group: SpanGroup,
     wall_ms: f64,
     cpu_ms: f64,
-    cold_fast_leak: bool,
-    alloc: Alloc<'_>,
+    cold_fast_leak: bool
 ) {
     // Until sorting, spans are append-only. CompactVec has a u32 length, so
     // the last stored index is at most u32::MAX - 1 and its successor fits.
@@ -948,7 +943,7 @@ pub fn parse_kpis_table(
             let thermal = map_str(map, "thermal").unwrap_or("nominal");
             let ts_epoch_s = map_i64(map, "ts_epoch_s").unwrap_or(0);
 
-            let stratum = format_stratum_in(warm_vs_cold, cores, cpu_load_milli, alloc);
+            let stratum = format_stratum_in(warm_vs_cold, cores, cpu_load_milli);
 
             let mut row = CompactVec::with_capacity(cols.len());
             row.push(CellValue::Text(CompactString::from(rev)));
@@ -974,7 +969,7 @@ pub fn parse_kpis_table(
     }
 
     let mut tbl = TableValue::new(columns, rows);
-    tbl.push_plan_step("Scan(runs.kpis, cols=17)", alloc);
+    tbl.push_plan_step("Scan(runs.kpis, cols=17)");
     Ok(tbl)
 }
 
@@ -1358,8 +1353,8 @@ pub fn detect_changepoints_table(
     values.free(alloc);
 
     let mut out = TableValue::new(columns, rows);
-    out.copy_plan_from(tb, alloc);
-    out.push_plan_step("BocpdChangepoints(NIG+PearlBackdoor)", alloc);
+    out.copy_plan_from(tb);
+    out.push_plan_step("BocpdChangepoints(NIG+PearlBackdoor)");
     Ok(out)
 }
 
@@ -1534,7 +1529,6 @@ pub fn analyze_ab_table(
         crate::session::push_u64(
             &mut schedule,
             u64::try_from(s.pair_index).unwrap_or(u64::MAX),
-            alloc,
         );
         schedule.push_str(if s.order_ab { ":AB" } else { ":BA" });
         let a = finite_or(s.a_wall_ms, 0.0);
@@ -1607,7 +1601,7 @@ pub fn analyze_ab_table(
     rows.push(row);
 
     let mut tbl = TableValue::new(columns, rows);
-    tbl.push_plan_step("InterleavedAB(BF10+HodgesLehmann)", alloc);
+    tbl.push_plan_step("InterleavedAB(BF10+HodgesLehmann)");
     tbl
 }
 
@@ -1860,8 +1854,7 @@ fn ident_eq_norm(a: &str, b: &str) -> bool {
 fn format_stratum_in(
     warm_vs_cold: &str,
     cores: i64,
-    cpu_load_milli: i64,
-    alloc: Alloc<'_>,
+    cpu_load_milli: i64
 ) -> CompactString {
     let bucket = if cpu_load_milli < 250 {
         "idle"
@@ -1872,7 +1865,7 @@ fn format_stratum_in(
     };
     let mut s = CompactString::from(warm_vs_cold);
     s.push_str(":c");
-    push_i64(&mut s, cores, alloc);
+    push_i64(&mut s, cores);
     s.push(':');
     s.push_str(bucket);
     s

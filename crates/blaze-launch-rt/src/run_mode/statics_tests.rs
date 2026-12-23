@@ -89,7 +89,6 @@ struct Store {
 impl Store {
     fn put(&mut self, bytes: Guarded<'static, cap::Vec<u8>>) -> RecordId {
         let id = RecordId(blaze_blake3::hash(bytes.as_slice()));
-        let alloc = self.records.get().1;
         self.records.get_mut().0.push((id, bytes));
         id
     }

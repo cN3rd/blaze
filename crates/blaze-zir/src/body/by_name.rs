@@ -739,7 +739,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     .filter(|path| !path.is_empty()).ok_or(Refused::Unknown(NoMacro::NotAPath))?;
                 let (path_start, path_end) = (path.start, path.end);
                 let mut child_path = string(alloc);
-                push_path_text(&current.input, path_start, path_end, &mut child_path, alloc);
+                push_path_text(&current.input, path_start, path_end, &mut child_path);
                 let inner = token_range(&current.input, crate::wide(n.args.start), crate::wide(n.args.end), true)
                     .ok_or(Refused::Failed(Failure::NoDelimiters))?;
                 let mut args = current
@@ -822,7 +822,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                                 return Err(Refused::Failed(Failure::EagerAgain { depth: current.depth }));
                             }
                             let mut next_path = string(alloc);
-                            push_path_text(&tokens, next_call.path.0, next_call.path.1, &mut next_path, alloc);
+                            push_path_text(&tokens, next_call.path.0, next_call.path.1, &mut next_path);
                             let mut next_args = tokens
                                 .copy_in(next_call.open + 1..next_call.close, self.alloc)
                                 .map_err(|e| Refused::Failed(Failure::Stream(e)))?;
@@ -917,7 +917,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     // `TokenStream` stores the unquoted body of `LitKind::Str` and wraps it in
                     // `"` quotes on print (matching `blaze_expand::builtin::push_str_literal`).
                     let mut text = string(self.alloc);
-                    { let alloc = self.alloc;
+                    { 
                         for ch in value.chars() {
                             match ch {
                                 '\\' => text.push_str("\\\\"),
@@ -1182,7 +1182,7 @@ fn one_call(stream: &TokenStream<'_>) -> Option<EagerCall> {
 
 /// Appends the path `stream`'s tokens `start..end` write (`a::b`, `$crate::b`, `::core::concat`)
 /// to `out`, skipping `Delim::Invisible` wrappers.
-fn push_path_text(stream: &TokenStream<'_>, start: usize, end: usize, out: &mut cap::String, alloc: Alloc<'_>) {
+fn push_path_text(stream: &TokenStream<'_>, start: usize, end: usize, out: &mut cap::String) {
     for at in start..end {
         match stream.tokens().get(at).map(|t| t.kind) {
             Some(TokenKind::Ident { .. }) => out.push_str(stream.text_at(at)),
@@ -1227,7 +1227,7 @@ impl<'d: 'a, 'a, C: ExpandCx> Expand for ByName<'d, 'a, C> {
                 out.key = key;
                 out.words = blaze_expand::body_words(&tokens, hygiene, alloc);
                 out.non_local = non_local;
-                { let alloc = self.alloc;
+                { 
                     self.buffers.expansions.reserve(1);
                     self.buffers.expansions.push((hygiene, tokens));
                 }

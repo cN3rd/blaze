@@ -191,7 +191,7 @@ pub(crate) fn digest<C: Compress, F: Feed>(
             let raw = F::by_bytes(item) || item.parent.is_some_and(|p| by_bytes.get(p.at()).copied().unwrap_or(true));
             by_bytes.push(raw);
         }
-        entry_digests::<C>(own, syntax, &mut out.items, bytes, held, by_bytes, alloc);
+        entry_digests::<C>(own, syntax, &mut out.items, bytes, held, by_bytes);
         // Last: an entry's names digest may take its `signature_hash`.
         crate::names_digest::names_digests::<C>(
             text,
@@ -335,7 +335,7 @@ fn key_batch<C: Compress>(
         let key = ContentId(key);
         let Some(item) = out.items.get_mut(at) else { return };
         if item.parent.is_none() {
-            { let alloc = out.keys.alloc();
+            { 
                 let Ok(index) = u32::try_from(at) else { return };
                 out.keys.push((ItemIndex(index), key));
             }
@@ -359,8 +359,7 @@ fn entry_digests<C: Compress>(
     items: &mut [Item],
     scratch: &mut Guarded<'_, Vec<u8>>,
     held: &mut Vec<u8>,
-    by_bytes: &[bool],
-    alloc: Alloc<'_>,
+    by_bytes: &[bool]
 ) {
     scratch.clear();
     let mut batch = Batch {
@@ -463,7 +462,7 @@ pub(crate) trait Sink {
 
 impl Sink for Guarded<'_, Vec<u8>> {
     fn put(&mut self, bytes: &[u8]) {
-        { let alloc = self.alloc(); self.extend_from_slice(bytes) }
+        {  self.extend_from_slice(bytes) }
     }
 }
 

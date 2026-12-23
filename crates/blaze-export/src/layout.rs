@@ -1227,17 +1227,17 @@ fn lay_out_const_and_data<'r>(
     );
     let const_head = usize::try_from(plan.const_head)
         .map_err(|cause| ExportError::Integer { cause, what: "const region header", len: plan.const_head })?;
-    resize_zero(&mut konst, const_head, alloc)?;
+    resize_zero(&mut konst, const_head)?;
     pad_to(&mut konst, const_at, 8, alloc)?;
     let got_len = usize::try_from(got_len).map_err(|cause| ExportError::Integer { cause, what: "the GOT", len: got_len })?;
-    extend_zeros(&mut konst, got_len, alloc)?;
+    extend_zeros(&mut konst, got_len)?;
     let mut data_home = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0, data.len())), move |v| v.drop_with(alloc));
     let fixed_bytes = init_plan.fixed_slot_bytes();
     let tls_init_at = init_plan.tls_init_fn.map(|_| inits_start);
     let bootstrap_init_at = init_plan.bootstrap_init_fn.map(|_| inits_start + (fixed_bytes - 8));
     let fixed_len = usize::try_from(fixed_bytes)
         .map_err(|cause| ExportError::Integer { cause, what: "initializer slots", len: fixed_bytes })?;
-    extend_zeros(&mut konst, fixed_len, alloc)?;
+    extend_zeros(&mut konst, fixed_len)?;
     for &d in sorted_inits.iter() {
         let idx = to_idx(d);
         let datum = layout_row(data, idx, "initializer datum")?;
@@ -1249,7 +1249,7 @@ fn lay_out_const_and_data<'r>(
         let at = const_at + u64::try_from(konst.len()).unwrap_or(u64::MAX);
         let tail_usize = usize::try_from(native_tail_len)
             .map_err(|cause| ExportError::Integer { cause, what: "native Inits tail", len: native_tail_len })?;
-        extend_zeros(&mut konst, tail_usize, alloc)?;
+        extend_zeros(&mut konst, tail_usize)?;
         Some(at)
     } else {
         None
@@ -1267,7 +1267,7 @@ fn lay_out_const_and_data<'r>(
     }
     let tls_rows_at = const_at + u64::try_from(konst.len()).unwrap_or(u64::MAX);
     let tls_rows_offset = konst.len();
-    extend_zeros(&mut konst, tls_rows_len, alloc)?;
+    extend_zeros(&mut konst, tls_rows_len)?;
     let mut relro_at = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0, n)), move |v| v.drop_with(alloc));
     for (pos, &i) in order.iter().enumerate() {
         let r = to_idx(*layout_row(rep, pos, "representative")?);
@@ -1335,7 +1335,7 @@ fn lay_out_const_and_data<'r>(
             match datum.place {
                 DataPlace::Zeroed { len } => {
                     let add = usize::try_from(len).map_err(|cause| ExportError::Integer { cause, what: "a custom section datum", len })?;
-                    extend_zeros(&mut konst, add, alloc)?;
+                    extend_zeros(&mut konst, add)?;
                 }
                 DataPlace::ReadOnly | DataPlace::Writable => konst.extend_from_slice(datum.bytes),
             }
@@ -1414,7 +1414,7 @@ fn lay_out_const_and_data<'r>(
             match datum.place {
                 DataPlace::Zeroed { len } => {
                     let add = usize::try_from(len).map_err(|cause| ExportError::Integer { cause, what: "a custom section datum", len })?;
-                    extend_zeros(&mut bytes, add, alloc)?;
+                    extend_zeros(&mut bytes, add)?;
                 }
                 DataPlace::ReadOnly | DataPlace::Writable => bytes.extend_from_slice(datum.bytes),
             }
@@ -4423,7 +4423,7 @@ impl SlotRows {
         guarded
     }
 
-    fn index_relocs(&mut self, alloc: Alloc<'_>) {
+    fn index_relocs(&mut self) {
         // Both dimensions are u32 on wire, so all intermediate sums fit in u64.
         for meta in self.slot_meta.iter() {
             self.reloc_sums.push(u64::from(meta.reloc_count));
@@ -4995,7 +4995,7 @@ impl<'a> SlotTable<'a> {
             rows.0.slots.push(entry);
             rows.0.slot_meta.push(*meta);
         }
-        rows.0.index_relocs(alloc);
+        rows.0.index_relocs();
         for imp in laid.imports.iter() {
             rows.0.got_imports.push(GotSlot { symbol: imp.symbol, weak: imp.weak });
         }
@@ -5483,7 +5483,7 @@ impl<'a> SlotTable<'a> {
             }
         }
 
-        { rows.0.index_relocs(alloc); }
+        { rows.0.index_relocs(); }
 
         let mut prev_got: Option<Symbol> = None;
         for _ in 0..got_len {
@@ -5760,7 +5760,6 @@ impl<'a> SlotTable<'a> {
     }
 
     pub(crate) fn replace_free_holes(&mut self, holes: impl Iterator<Item = FreeHole>) {
-        let alloc = self.rows.1;
         let dest = &mut self.rows.0.free_holes;
         dest.clear();
         for hole in holes {

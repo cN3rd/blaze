@@ -1731,7 +1731,7 @@ impl<'t> TomlCursor<'t> {
                     }
                     continue;
                 }
-                self.parse_escape(&mut out, alloc)?;
+                self.parse_escape(&mut out)?;
             } else {
                 out.push(self.next_char()?);
             }
@@ -1739,7 +1739,7 @@ impl<'t> TomlCursor<'t> {
         Err(self.err(start))
     }
 
-    fn parse_escape(&mut self, out: &mut CapString, alloc: Alloc<'_>) -> Result<(), AuthError> {
+    fn parse_escape(&mut self, out: &mut CapString) -> Result<(), AuthError> {
         let pos = self.at;
         let Some(b) = self.peek() else { return Err(self.err(pos)) };
         self.at += 1;

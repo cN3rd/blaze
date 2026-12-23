@@ -304,7 +304,7 @@ pub struct Writer<'w> {
 const COUNT_AT: usize = 8 + 32 + 32 + 8;
 
 /// Writer offsets are payload-relative. Full verification uses absolute directory offsets.
-fn index_member(offsets: &mut Vec<MemberOffset>, m: &Member<'_>, span: (u32, u32), alloc: Alloc<'_>) {
+fn index_member(offsets: &mut Vec<MemberOffset>, m: &Member<'_>, span: (u32, u32)) {
     let (offset, len) = span;
     let unit = MemberOffset { key: m.unit.name, at: m.at, offset, len };
     offsets.push(unit);
@@ -340,61 +340,60 @@ impl<'w> Writer<'w> {
 
     /// One member, after every member before it in the crate list.
     pub fn member(&mut self, m: &Member<'_>) {
-        let alloc = self.alloc;
-        self.write_member(m, alloc);
+        self.write_member(m);
     }
 
-    fn write_member(&mut self, m: &Member<'_>, alloc: Alloc<'_>) {
+    fn write_member(&mut self, m: &Member<'_>) {
         debug_assert!(self.last.map_or(true, |last| last < m.at), "members are written in the crate list's order");
         self.last = Some(m.at);
         let rel_start = self.payloads.len();
-        fn count(into: &mut Vec<u8>, n: usize, alloc: Alloc<'_>) {
+        fn count(into: &mut Vec<u8>, n: usize) {
             into.extend_from_slice(&u32::try_from(n).unwrap_or(u32::MAX).to_le_bytes());
         }
-        fn bytes(into: &mut Vec<u8>, b: &[u8], alloc: Alloc<'_>) {
-            count(into, b.len(), alloc);
+        fn bytes(into: &mut Vec<u8>, b: &[u8]) {
+            count(into, b.len());
             into.extend_from_slice(b);
         }
-        fn name(into: &mut Vec<u8>, name: Name, alloc: Alloc<'_>) {
+        fn name(into: &mut Vec<u8>, name: Name) {
             into.push(name.kind.wire_byte());
             into.extend_from_slice(&name.subject.0);
         }
         {
             let into = &mut *self.payloads;
             into.extend_from_slice(&m.at.to_le_bytes());
-            name(into, m.unit.name, alloc);
+            name(into, m.unit.name);
             into.extend_from_slice(&m.unit.prefix);
             into.push(u8::from(m.unit.test));
             match &m.state {
                 MemberState::Held(held) => {
                     into.push(0u8);
-                    name(into, held.names, alloc);
+                    name(into, held.names);
                     into.extend_from_slice(&held.names_out.0);
                     into.extend_from_slice(&held.row.0.0);
                     into.extend_from_slice(&held.uncovered.to_le_bytes());
-                    count(into, held.named.len(), alloc);
+                    count(into, held.named.len());
                     for label in held.named.iter() {
-                        bytes(into, label.as_bytes(), alloc);
+                        bytes(into, label.as_bytes());
                     }
-                    count(into, held.held.len(), alloc);
+                    count(into, held.held.len());
                     for h in held.held.iter() {
                         into.extend_from_slice(&h.file.to_le_bytes());
-                        name(into, h.slot, alloc);
-                        bytes(into, h.path, alloc);
+                        name(into, h.slot);
+                        bytes(into, h.path);
                         into.extend_from_slice(&h.entries.0);
                     }
                 }
                 MemberState::CutScope(cut) => {
                     into.push(4u8);
-                    name(into, cut.names, alloc);
+                    name(into, cut.names);
                     into.extend_from_slice(&cut.names_out.0);
-                    name(into, cut.missing, alloc);
+                    name(into, cut.missing);
                     into.push(u8::from(cut.missing_failed));
-                    count(into, cut.held.len(), alloc);
+                    count(into, cut.held.len());
                     for h in cut.held.iter() {
                         into.extend_from_slice(&h.file.to_le_bytes());
-                        name(into, h.slot, alloc);
-                        bytes(into, h.path, alloc);
+                        name(into, h.slot);
+                        bytes(into, h.path);
                         into.extend_from_slice(&h.entries.0);
                     }
                 }
@@ -402,9 +401,9 @@ impl<'w> Writer<'w> {
                 MemberState::Refused(RefusedWhy::NoNamesTask) => into.push(2u8),
                 MemberState::Refused(RefusedWhy::Unstood) => into.push(3u8),
             }
-            count(into, m.not_held.len(), alloc);
+            count(into, m.not_held.len());
             for n in m.not_held.iter() {
-                name(into, *n, alloc);
+                name(into, *n);
             }
 
             let rel_len = self.payloads.len().saturating_sub(rel_start);
@@ -412,7 +411,7 @@ impl<'w> Writer<'w> {
             let len = u32::try_from(rel_len).unwrap_or(u32::MAX);
             self.dir.push(DirEntry { at: m.at, rel_offset, len });
 
-            index_member(&mut self.offsets, m, (rel_offset, len), alloc);
+            index_member(&mut self.offsets, m, (rel_offset, len));
         }
     }
 
@@ -929,7 +928,7 @@ impl<'r> View<'r> {
                 return Err(MembersRefused::IndexBounds { at: entry_pos });
             }
             let member = indexed.decode_slice(offset, len, at, alloc)?;
-            index_member(&mut expected, &member, (offset, len), alloc);
+            index_member(&mut expected, &member, (offset, len));
             members.push(member);
         }
         if expected_off < bytes.len() {

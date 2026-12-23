@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn long_tail_never_enters_or_duplicates_the_cycle() -> Result<(), StallError> {
-        { let alloc = blaze_own::testing::heap().alloc();
+        { 
             let mut rows = cap::Vec::<WaitRow>::new();
             for thread in 1..4096 {
                 rows.push(row(thread, 0, Some(thread + 1)));

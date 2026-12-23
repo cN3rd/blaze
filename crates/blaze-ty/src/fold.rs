@@ -337,7 +337,7 @@ fn run_on<H: Hook>(
                         st.stack.push(Frame { op: ALIAS, ..f });
                         st.stack.push(Frame { node: n, op: ENTER, rule: RULE_SAME, def: 0, ..f });
                     }
-                    Step::Descend => descend(st, tys, vo, f, alloc),
+                    Step::Descend => descend(st, tys, vo, f),
                 }
             }
             EXIT => {
@@ -415,7 +415,7 @@ fn run_on<H: Hook>(
 
 /// Pushes `f`'s exit and its children's entries, last child first.
 #[inline]
-fn descend(st: &mut Stacks<'_>, tys: &Tys<'_>, vo: &mut dyn VarianceOf, f: Frame, alloc: Alloc<'_>) {
+fn descend(st: &mut Stacks<'_>, tys: &Tys<'_>, vo: &mut dyn VarianceOf, f: Frame) {
     let n = f.node;
     let Some(base) = crate::ids::row(st.out.len()) else { panic!("blaze-ty: a fold's result stack is full (rule 18)") };
     st.stack.push(Frame { op: EXIT, base, ..f });

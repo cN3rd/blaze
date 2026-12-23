@@ -1713,7 +1713,7 @@ impl AirGpuModule {
     // ---- Builder mutation helpers ----
 
     /// Interns a function name string and returns its [`RangeU32`].
-    pub fn push_name(&mut self, name: &str, alloc: Alloc<'_>) -> RangeU32 {
+    pub fn push_name(&mut self, name: &str) -> RangeU32 {
         let start = usize_to_u32_sat(self.names.len());
         if Ok::<_, blaze_own::AllocFailure>(self.names.push_str(name)).is_err() {
             return RangeU32::INVALID;
@@ -1852,13 +1852,12 @@ impl AirGpuModule {
         name: &str,
         root_region: RegionId,
         is_gpu_kernel: bool,
-        workgroup_size: [u32; 3],
-        alloc: Alloc<'_>,
+        workgroup_size: [u32; 3]
     ) -> usize {
         if self.funcs.try_reserve(1).is_err() {
             return usize::MAX;
         }
-        let name_range = self.push_name(name, alloc);
+        let name_range = self.push_name(name);
         let idx = self.funcs.len();
         self.funcs.push(
             AirGpuFunc { name: name_range, root_region, is_gpu_kernel, workgroup_size },

@@ -371,8 +371,7 @@ impl<A: Allocator> Drop for RelPathBuf<A> {
 impl<A: Allocator> RelPathBuf<A> {
     fn from_parts(parts: &[&str], alloc: A) -> Result<Self, BootstrapError> {
         let mut path = Self { text: CapString::new(), alloc };
-        let erased = Erased::new(&path.alloc);
-        { let alloc = erased.handle();
+        { 
             path.text.try_reserve(parts.iter().fold(0usize, |n, s| n.saturating_add(s.len()))).map_err(blaze_own::AllocFailure::from)?;
             for part in parts {
                 Ok::<_, blaze_own::AllocFailure>(path.text.push_str(part))?;
@@ -1035,7 +1034,7 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
         let alloc = self.alloc;
         let total_wire_bytes = self.decoder.bytes_fed();
         let erased = Erased::new(alloc);
-        let dir_entries = { let alloc = erased.handle();
+        let dir_entries = { 
             blaze_own::cap::try_to_vec(self.decoder.directory().unwrap_or_default())?
         };
         let dir_entries = LinearGuard::new(dir_entries, |entries| entries.drop_with(erased.handle()));
@@ -1165,7 +1164,7 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
         self.cached_flags.clear();
         self.seen_segment_ids.clear();
         let erased = Erased::new(alloc);
-        { let alloc = erased.handle();
+        { 
             self.cached_flags.try_reserve(dir.len()).map_err(blaze_own::AllocFailure::from)?;
             self.seen_segment_ids.try_reserve(dir.len()).map_err(blaze_own::AllocFailure::from)?;
         }

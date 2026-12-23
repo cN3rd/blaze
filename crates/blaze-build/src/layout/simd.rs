@@ -70,7 +70,7 @@ impl<A: Allocator + Clone> Layouts<A> {
             .ok_or(refuse(Refusal::Malformed("a struct's fields past their column")))?;
         let [field] = fields else { return Err(refuse(Refusal::Malformed("a laid-out vector without exactly one field"))) };
         let list = view.list(l).map_err(|e| refuse(Refusal::checked_type(e)))?;
-        let args = { let alloc = cx.scratch;
+        let args = { 
             crate::guarded::guard(<[_]>::to_vec(list), cx.scratch)
         };
         let array = ground(adt.types, field.ty, args.0.as_slice(), cx.ground, cx.scratch, facts).map_err(|e| refuse(Refusal::Ground(e)))?;

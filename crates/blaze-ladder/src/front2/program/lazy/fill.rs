@@ -509,7 +509,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             return;
         }
         *row = None;
-        { let alloc = self.alloc; self.free_live.push(slot); }
+        {  self.free_live.push(slot); }
         self.counts.live = self.counts.live.saturating_sub(1);
     }
 
@@ -994,7 +994,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         let path_span = span(path)?;
         let symbol_span = span(symbol)?;
         let export_span = export.map(span).transpose()?;
-        { let alloc = self.rows.text.get().1;
+        { 
             self.rows.text.push_str(path);
             self.rows.text.push_str(symbol);
             if let Some(name) = export {
@@ -1816,7 +1816,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             slot
         } else {
             let slot = u32::try_from(self.live.len()).map_err(|_| invalid("body slot exceeds u32"))?;
-            { let alloc = self.alloc; self.live.push(Some(live)); }
+            {  self.live.push(Some(live)); }
             slot
         };
         *target = Some(slot);

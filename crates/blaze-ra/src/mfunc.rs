@@ -1531,7 +1531,7 @@ impl<'a> MFunc<'a> {
     /// Copy shared tables before appending the source's instructions.
     pub fn copy_metadata_from(&mut self, src: &MFunc<'_>) {
         self.build_limit_exceeded |= src.build_limit_exceeded;
-        { let alloc = self.metadata.alloc;
+        { 
             self.metadata.notes.extend_from_slice(src.notes());
             self.metadata.vreg_class.extend_from_slice(src.vreg_class());
             self.copy_pairs.extend_from_slice(src.copy_pairs.as_slice());
@@ -1544,7 +1544,7 @@ impl<'a> MFunc<'a> {
             self.build_limit_exceeded = true;
             return;
         }
-        { let alloc = self.metadata.alloc; self.metadata.notes.push(note); }
+        {  self.metadata.notes.push(note); }
     }
 
     /// Declared ABI result registers, excluding callee-saved live-outs.
@@ -1600,7 +1600,7 @@ impl<'a> MFunc<'a> {
             ret_live_fps: 0,
             entry_live_phys: 0,
         };
-        { let alloc = func.allocator();
+        { 
             func.ops.reserve_exact(inst_cap);
             func.flags.reserve_exact(inst_cap);
             func.vflag_def.reserve_exact(inst_cap);
@@ -1677,7 +1677,7 @@ impl<'a> MFunc<'a> {
             self.build_limit_exceeded = true;
             return VReg(u32::MAX);
         };
-        { let alloc = self.metadata.alloc; self.metadata.vreg_class.push(class); }
+        {  self.metadata.vreg_class.push(class); }
         VReg(id)
     }
 
@@ -1688,7 +1688,7 @@ impl<'a> MFunc<'a> {
             self.build_limit_exceeded = true;
             return MBlock(u32::MAX);
         };
-        { let alloc = self.allocator();
+        { 
             self.block_insts.push((0, 0));
             self.block_align16.push(align16);
         }
@@ -1705,7 +1705,7 @@ impl<'a> MFunc<'a> {
         if let Some(slot) = self.block_insts.get_mut(to_idx(block.0)) {
             *slot = (cur, cur);
         }
-        { let alloc = self.allocator(); self.block_order.push(block); }
+        {  self.block_order.push(block); }
     }
 
     /// Closes `block` at the current instruction cursor.
@@ -1732,7 +1732,7 @@ impl<'a> MFunc<'a> {
     #[inline]
     pub fn try_push_inst(&mut self, op: MOp, flags: MInstFlags) -> Option<MInst> {
         let idx = u32_of(self.ops.len()).filter(|&idx| idx != u32::MAX)?;
-        { let alloc = self.allocator();
+        { 
             self.ops.push(op);
             self.flags.push(flags);
             self.vflag_def.push(NO_VFLAG);
@@ -1769,7 +1769,7 @@ impl<'a> MFunc<'a> {
             self.build_limit_exceeded = true;
             return;
         };
-        { let alloc = self.metadata.alloc; self.metadata.notes.push(MNote { kind, next }); }
+        {  self.metadata.notes.push(MNote { kind, next }); }
         *head = idx;
     }
 
@@ -1791,7 +1791,7 @@ impl<'a> MFunc<'a> {
         let Ok(len) = u16::try_from(pairs.len()) else { return None };
         start.checked_add(u32::from(len))?;
         let inst = self.try_push_inst(MOp::ParallelCopy { start, len }, flags)?;
-        { let alloc = self.allocator(); self.copy_pairs.extend_from_slice(pairs); }
+        {  self.copy_pairs.extend_from_slice(pairs); }
         Some(inst)
     }
 
@@ -1858,7 +1858,7 @@ impl<'a> MFunc<'a> {
             }
         }
 
-        { let alloc = self.allocator();
+        { 
             // Pass 1: build `block_succs_off` / `block_succs_data` and count predecessors.
             self.block_succs_off.reserve(num_blocks + 1);
             self.block_succs_data.reserve(num_blocks.saturating_mul(2));
@@ -3079,7 +3079,7 @@ mod tests {
     #[test]
     fn rejects_nonzero_predecessor_prefix() {
         let mut func = single_block();
-        { let alloc = func.allocator();
+        { 
             func.block_preds_off.extend_from_slice(&[1, 1]);
             func.block_preds_data.push(MBlock(1));
         }
@@ -3089,7 +3089,7 @@ mod tests {
     #[test]
     fn rejects_nonzero_successor_prefix() {
         let mut func = single_block();
-        { let alloc = func.allocator();
+        { 
             func.block_succs_off.extend_from_slice(&[1, 1]);
             func.block_succs_data.push(MBlock(1));
         }

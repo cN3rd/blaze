@@ -195,7 +195,7 @@ fn defer_runs_in_lifo_order_on_break_from_labeled_block() {
     for s in [d2, d3, write_4, Stmt::Expr { expr: brk, semi: true }] {
         let Ok(index) = u32::try_from(b.stmts.0.len()) else { panic!("fixture fits u32") };
         let id = blaze_typeck::StmtId(index);
-        { let alloc = blaze_own::testing::heap().alloc();
+        { 
             b.stmts.0.push(s);
             b.stmt_lists.0.push(id);
         }
@@ -272,7 +272,7 @@ fn defer_runs_in_lifo_order_on_early_return() {
     let mut hb = BodyBuf::new();
     let out_p = hb.bind("out");
     let early_p = hb.bind("early");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         hb.params.0.push(out_p);
         hb.params.0.push(early_p);
     }

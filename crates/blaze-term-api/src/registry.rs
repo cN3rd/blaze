@@ -181,7 +181,7 @@ impl<'a> TermRegistry<'a> {
             },
         };
 
-        let record_rev = self.next_revision(alloc)?;
+        let record_rev = self.next_revision()?;
         let storage = self.records.alloc;
         let name = { blaze_own::cap::try_to_owned(name) }.map_err(ApiError::Allocation)?;
         let name = LinearGuard::new(name, |s| s.drop_with(storage));
@@ -266,7 +266,7 @@ impl<'a> TermRegistry<'a> {
             return Err(ApiError::CapacityExceeded { kind: "entities", max: MAX_ENTITIES });
         }
 
-        let revision = self.next_revision(alloc)?;
+        let revision = self.next_revision()?;
         let storage = self.records.alloc;
         let stored = if alloc.same(storage) {
             LinearGuard::dismiss(meta)
@@ -352,7 +352,7 @@ impl<'a> TermRegistry<'a> {
         protocol::decode_snapshot(raw, alloc)
     }
 
-    fn next_revision(&self, alloc: Alloc<'_>) -> Result<u64, ApiError> {
+    fn next_revision(&self) -> Result<u64, ApiError> {
         self.revision.checked_add(1).ok_or_else(|| ApiError::InvalidField {
             field: "revision",
             reason: core::convert::identity::<&str>("registry revision exhausted").into(),
@@ -561,8 +561,7 @@ pub(crate) fn resolve_entity_id(
     kind: EntityKind,
     id: Option<&str>,
     dev: Option<u64>,
-    ino: Option<u64>,
-    alloc: Alloc<'_>,
+    ino: Option<u64>
 ) -> Result<EntityId, ApiError> {
     if dev.is_some() || ino.is_some() {
         if let (EntityKind::File, Some(d), Some(i)) = (kind, dev, ino) {

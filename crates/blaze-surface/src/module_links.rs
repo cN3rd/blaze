@@ -265,7 +265,7 @@ impl<'n> LinksBuilder<'n> {
 
     /// The cell `(ns, name)` (its key `cell`) is the definition `def`.
     #[expect(clippy::too_many_arguments, reason = "one row's fields, each named at the call")]
-    pub fn def(&mut self, cell: [u8; CELL], ns: Namespace, name: &'n str, def: Def, vis: Visibility, origin: Origin, expansion: u16, alloc: Alloc<'_>) {
+    pub fn def(&mut self, cell: [u8; CELL], ns: Namespace, name: &'n str, def: Def, vis: Visibility, origin: Origin, expansion: u16) {
         self.names.push(NameRow { cell, ns, name, to: To::Def(def), vis, origin, expansion, order: 0, first: 0, written: None });
     }
 
@@ -292,13 +292,13 @@ impl<'n> LinksBuilder<'n> {
     /// A `Textual` row: `name`'s last `macro_rules!` in the module's textual sequence, at place
     /// `order` there; `first` is the place of its first one (a child whose mark is at or before
     /// it sees none of them).
-    pub fn textual(&mut self, cell: [u8; CELL], name: &'n str, def: Def, expansion: u16, order: u32, first: u32, alloc: Alloc<'_>) {
+    pub fn textual(&mut self, cell: [u8; CELL], name: &'n str, def: Def, expansion: u16, order: u32, first: u32) {
         let row = NameRow { cell, ns: Namespace::Macros, name, to: To::Def(def), vis: Visibility::Public, origin: Origin::Declared, expansion, order, first, written: None };
         self.names.push(row);
     }
 
     /// A `Textual` mark row: `child`'s `mod` line falls after the first `len` entries.
-    pub fn mark(&mut self, child: ItemKey, len: u32, alloc: Alloc<'_>) {
+    pub fn mark(&mut self, child: ItemKey, len: u32) {
         let row = NameRow {
             cell: mark_cell(child),
             ns: Namespace::Types,
@@ -333,7 +333,7 @@ impl<'n> LinksBuilder<'n> {
     }
 
     /// A glob link whose source the writer knows by identity (a module or an enum).
-    pub fn glob_def(&mut self, source: Def, vis: Visibility, expansion: u16, alloc: Alloc<'_>) {
+    pub fn glob_def(&mut self, source: Def, vis: Visibility, expansion: u16) {
         self.globs.push(GlobRow { to: To::Def(source), vis, expansion });
     }
 
@@ -402,8 +402,8 @@ impl<'n> LinksBuilder<'n> {
             scratch.clear();
             scratch.extend_from_slice(&row[16..24]);
             scratch.extend_from_slice(&row[40..112]);
-            text_part(&mut scratch, r.name, alloc)?;
-            self.path_part(&mut scratch, r.written.unwrap_or(r.to), alloc)?;
+            text_part(&mut scratch, r.name)?;
+            self.path_part(&mut scratch, r.written.unwrap_or(r.to))?;
             row[112..].copy_from_slice(&ContentId::of(LINK_DOMAIN, &scratch).0);
             rows.extend_from_slice(&row);
         }
@@ -415,7 +415,7 @@ impl<'n> LinksBuilder<'n> {
             scratch.clear();
             scratch.extend_from_slice(&row[16..24]);
             scratch.extend_from_slice(&row[48..112]);
-            self.path_part(&mut scratch, g.to, alloc)?;
+            self.path_part(&mut scratch, g.to)?;
             globs.push((ContentId::of(LINK_DOMAIN, &scratch).0, g));
         }
         // Two equal digests are one link written twice (`use a::*;` twice): one fact, one row.
@@ -477,11 +477,11 @@ impl<'n> LinksBuilder<'n> {
     }
 
     /// The text of a path link's segments, length-prefixed, for its digest.
-    fn path_part(&self, scratch: &mut ScratchVec<'_, u8>, to: To, alloc: Alloc<'_>) -> Result<(), BuildError> {
+    fn path_part(&self, scratch: &mut ScratchVec<'_, u8>, to: To) -> Result<(), BuildError> {
         if let To::Path { at, len, .. } = to {
             scratch.extend_from_slice(&len32(len, "ModuleLinks path")?.to_le_bytes());
             for &s in self.segs[at..at + len].iter() {
-                text_part(scratch, s, alloc)?;
+                text_part(scratch, s)?;
             }
         }
         Ok(())
@@ -499,7 +499,7 @@ fn len32(n: usize, table: &'static str) -> Result<u32, BuildError> {
     u32::try_from(n).map_err(|_| BuildError::TooLarge { table })
 }
 
-fn text_part(scratch: &mut ScratchVec<'_, u8>, text: &str, alloc: Alloc<'_>) -> Result<(), BuildError> {
+fn text_part(scratch: &mut ScratchVec<'_, u8>, text: &str) -> Result<(), BuildError> {
     scratch.extend_from_slice(&len32(text.len(), "ModuleLinks name")?.to_le_bytes());
     scratch.extend_from_slice(text.as_bytes());
     Ok(())
@@ -846,28 +846,28 @@ impl<'a> ImportsBuilder<'a> {
 
     /// The `use` at `index` binds the cell `(ns, ..)` (key `cell`) to `def`, as visible as `vis`.
     pub fn resolved(&mut self, cell: [u8; CELL], ns: Namespace, def: Def, vis: Visibility, index: u32) {
-        { let alloc = self.rows.alloc();
+        { 
             self.rows.push((cell, ns, def, vis, index));
         }
     }
 
     /// A trait whose methods are in scope here (declared, imported, `as _`).
     pub fn trait_in_scope(&mut self, def: ItemKey) {
-        { let alloc = self.traits.alloc();
+        { 
             self.traits.push(def);
         }
     }
 
     /// A glob's source module or enum: its traits are in scope here too.
     pub fn glob_source(&mut self, source: ItemKey) {
-        { let alloc = self.sources.alloc();
+        { 
             self.sources.push(source);
         }
     }
 
     /// The `use` at `index` failed at `segment`.
     pub fn finding(&mut self, index: u32, segment: u32, why: Unresolved) {
-        { let alloc = self.findings.alloc();
+        { 
             self.findings.push((index, segment, why));
         }
     }
@@ -1105,7 +1105,7 @@ mod tests {
         {
             let mut b = LinearGuard::new(LinksBuilder::new(module(1), Table::Outline), |table| table.drop_with(alloc));
             let def = Def { key: module(9), kind: DefKind::Other };
-            b.def(cell(3), Namespace::Types, "Three", def, Visibility::Public, Origin::Declared, 0, alloc);
+            b.def(cell(3), Namespace::Types, "Three", def, Visibility::Public, Origin::Declared, 0);
             let mut b = LinearGuard::new(with_local_name(LinearGuard::dismiss(b), "one", alloc), |table| table.drop_with(alloc));
             let Ok(bytes) = b.write(alloc) else { panic!("failed to write links") };
             let Ok(view) = LinksView::open(&bytes) else { panic!("failed to open links") };
@@ -1130,7 +1130,7 @@ mod tests {
             assert_ne!(globs, row.digest);
             assert_eq!(links_part(&with_glob, cell(3)), Ok(CellSeen::Is(row.digest)), "a found cell is unmoved by a glob");
             // Two rows of one cell are refused.
-            b.def(cell(3), Namespace::Types, "Three", def, Visibility::Public, Origin::Declared, 0, alloc);
+            b.def(cell(3), Namespace::Types, "Three", def, Visibility::Public, Origin::Declared, 0);
             assert!(matches!(b.write(alloc), Err(BuildError::Twice { .. })));
         }
     }

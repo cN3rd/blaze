@@ -349,7 +349,7 @@ pub struct Built<'b> {
 impl Built<'_> {
     /// Appends to `out` the rows of a stream whose tokens were interned as `interned` (the
     /// ids [`AtomsBuilder::intern`] gave, in the stream's order).
-    pub fn rows(&self, interned: &[u32], out: &mut CapVec<u8>, alloc: Alloc<'_>) {
+    pub fn rows(&self, interned: &[u32], out: &mut CapVec<u8>) {
         // An unknown id must produce a row that every table rejects.
         for &id in interned {
             let mapped = self.ids.get(wide(id)).copied().unwrap_or(u32::MAX);
@@ -433,7 +433,7 @@ impl<'b> AtomsBuilder<'b> {
     }
 
     /// Twice the slots (16 at first), every atom placed again.
-    fn grow(&mut self, alloc: Alloc<'_>) -> Result<(), AtomsError> {
+    fn grow(&mut self) -> Result<(), AtomsError> {
         let current = self.made.0.len().max(self.slots.0.len());
         let slots = current.checked_mul(2).and_then(usize::checked_next_power_of_two)
             .ok_or(AtomsError::TooLarge)?.max(16);
@@ -460,19 +460,19 @@ impl<'b> AtomsBuilder<'b> {
     /// [`AtomsBuilder::intern`] of text given as bytes that are a whole `str` (a stream's own
     /// [`TokenStream::bytes_at`]).
     fn intern_bytes(&mut self, kind: TokenKind, text: &[u8]) -> Result<u32, AtomsError> {
-        { let alloc = self.made.1;
-            self.intern_bytes_in(kind, text, alloc)
+        { 
+            self.intern_bytes_in(kind, text)
         }
     }
 
-    fn intern_bytes_in(&mut self, kind: TokenKind, text: &[u8], alloc: Alloc<'_>) -> Result<u32, AtomsError> {
+    fn intern_bytes_in(&mut self, kind: TokenKind, text: &[u8]) -> Result<u32, AtomsError> {
         let (word, suffix_len) = word_of(kind);
         let word = match self.plant {
             AtomPlant::None => word,
             AtomPlant::SpacingDropped => word & !SPACING_BITS,
         };
         if self.made.0.len() >= self.slots.0.len() / 2 {
-            self.grow(alloc)?;
+            self.grow()?;
         }
         let at = self.slot(word, suffix_len, text).ok_or(AtomsError::TooLarge)?;
         let slot = self.slots.0.get_mut(at).ok_or(AtomsError::TooLarge)?;
@@ -492,7 +492,7 @@ impl<'b> AtomsBuilder<'b> {
     }
 
     /// Interns every token of `stream`, appending each one's id to `interned` in order.
-    pub fn intern_stream(&mut self, stream: &TokenStream<'_>, interned: &mut CapVec<u32>, alloc: Alloc<'_>) -> Result<(), AtomsError> {
+    pub fn intern_stream(&mut self, stream: &TokenStream<'_>, interned: &mut CapVec<u32>) -> Result<(), AtomsError> {
         interned.try_reserve(stream.len()).map_err(blaze_own::AllocFailure::from)?;
         let old_ids = interned.len();
         let old_atoms = self.len();
@@ -649,7 +649,7 @@ mod tests {
         }
         let built = builder.finish();
         let mut rows = guard(CapVec::<u8>::new(), alloc);
-        built.rows(&interned.0, &mut rows.0, alloc);
+        built.rows(&interned.0, &mut rows.0);
         Ok((built, rows))
     }
 
@@ -734,7 +734,7 @@ mod tests {
         assert_eq!(builder.intern(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "caf\u{e9}"), Ok(a));
         let built = builder.finish();
         let mut rows = guard(CapVec::<u8>::new(), alloc);
-        built.rows(&[a, b, a], &mut rows.0, alloc);
+        built.rows(&[a, b, a], &mut rows.0);
         let atoms = crate::ok(Atoms::of(&built.atoms, &built.text));
         assert_eq!(atoms.len(), 2);
         assert_eq!(atoms.atom(built.ids[0]), Some((TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "caf\u{e9}")));

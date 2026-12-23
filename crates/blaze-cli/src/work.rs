@@ -708,7 +708,7 @@ impl<'h> Failures<'h> {
             Some(detail) => Some(self.text_of(detail.as_bytes())?),
             None => None,
         };
-        { let alloc = self.heap;
+        { 
             self.rows.try_reserve(1).map_err(|why| CliError::Text { what: match blaze_own::AllocFailure::from(why) {
                 blaze_own::AllocFailure::CapacityOverflow { .. } => "the failed tasks' rows exceed the address space",
                 blaze_own::AllocFailure::Refused { .. } => FAILURES_REFUSED,

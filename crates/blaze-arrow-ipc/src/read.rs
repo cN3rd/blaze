@@ -123,7 +123,7 @@ fn read_schema<A: Allocator + Clone>(schema: Tab<'_>, alloc: &A) -> Result<Schem
         leaves: cap::Vec::new(),
     };
     let storage = Erased::new(&layout.storage);
-    { let alloc = storage.handle(); layout.leaves.try_reserve_exact(tables.len().min(256)).map_err(blaze_own::AllocFailure::from)?; }
+    {  layout.leaves.try_reserve_exact(tables.len().min(256)).map_err(blaze_own::AllocFailure::from)?; }
     for at in 0..tables.len() {
         let field = tables.nth(at)?;
         let name = Name::Owned(String::try_from_str_in(field.bounded_string(0, &mut remaining)?.unwrap_or(""), alloc.clone())?);

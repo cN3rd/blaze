@@ -100,7 +100,7 @@ impl<K: Copy + Ord> ZSet<K> {
     }
 
     /// Creates a singleton Z-set (empty if `weight == 0`).
-    pub fn singleton(key: K, weight: ZWeight, alloc: Alloc<'_>) -> Self {
+    pub fn singleton(key: K, weight: ZWeight) -> Self {
         if weight == 0 {
             return Self::new();
         }
@@ -196,7 +196,7 @@ impl<K: Copy + Ord> ZSet<K> {
 
     /// DBSP `distinct` support projection: maps every entry with `weight > 0` to `weight = 1`
     /// and drops entries with `weight <= 0`.
-    pub fn distinct(&self, alloc: Alloc<'_>) -> Self {
+    pub fn distinct(&self) -> Self {
         let mut out = Vec::with_capacity(self.len().min(4096));
         for &(key, weight) in self.as_slice() {
             if weight > 0 {
@@ -321,7 +321,7 @@ where
     F: Fn(K1, K2) -> Out,
 {
     ZSet::from_wide_unsorted(|wide| {
-        append_join_product(wide, a, b, &matches, &project, alloc);
+        append_join_product(wide, a, b, &matches, &project);
     },
     alloc)
 }
@@ -348,9 +348,9 @@ where
         return Ok(ZSet::new());
     }
     ZSet::from_wide_unsorted(|wide| {
-        append_join_product(wide, da, b, &matches, &project, alloc);
-        append_join_product(wide, a, db, &matches, &project, alloc);
-        append_join_product(wide, da, db, &matches, &project, alloc);
+        append_join_product(wide, da, b, &matches, &project);
+        append_join_product(wide, a, db, &matches, &project);
+        append_join_product(wide, da, db, &matches, &project);
     },
     alloc)
 }
@@ -360,8 +360,7 @@ fn append_join_product<K1, K2, Out, P, F>(
     lhs: &ZSet<K1>,
     rhs: &ZSet<K2>,
     matches: &P,
-    project: &F,
-    alloc: Alloc<'_>,
+    project: &F
 )
 where
     K1: Copy + Ord,
@@ -1469,7 +1468,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         let mut discovered = guard(Vec::<CoherenceConflict>::new(), alloc);
         update_bucket(&mut self.impl_table, entry.trait_id, OrderMap::new, |classes| {
             update_bucket(classes, impl_class(entry), TraitImplBucket::new, |rows| rows.insert(entry, alloc), alloc);
-            Self::collect_conflicts(classes, entry, flags, coherent, false, &mut discovered.0, alloc);
+            Self::collect_conflicts(classes, entry, flags, coherent, false, &mut discovered.0);
         },
         alloc);
         for &conflict in discovered.0.as_slice() {
@@ -1483,8 +1482,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         flags: TraitFlags,
         coherent: bool,
         rebuilding: bool,
-        out: &mut Vec<CoherenceConflict>,
-        alloc: Alloc<'_>,
+        out: &mut Vec<CoherenceConflict>
     ) {
         let class = impl_class(entry);
         if class.1 && coherent {
@@ -1539,7 +1537,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         for rows in classes.0.values() {
             for by_id in rows.0.by_head.values() {
                 for &entry in by_id.0.values() {
-                    Self::collect_conflicts(&classes.0, entry, flags, coherent, true, &mut discovered.0, alloc);
+                    Self::collect_conflicts(&classes.0, entry, flags, coherent, true, &mut discovered.0);
                 }
             }
         }

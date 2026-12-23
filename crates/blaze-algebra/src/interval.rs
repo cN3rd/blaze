@@ -41,7 +41,7 @@ pub fn eval_intervals<A: Allocator + Copy>(
 ) -> Result<cap::Vec<Option<Interval>>, AlgebraError> {
     g.node(root)?;
     let mut memo = filled_table(g.len(), None, alloc)?;
-    eval_interval_iter(g, root, var_bounds, &mut memo, alloc)?;
+    eval_interval_iter(g, root, var_bounds, &mut memo)?;
     Ok(memo)
 }
 
@@ -54,7 +54,7 @@ pub fn eval_interval<A: Allocator + Copy>(
     let storage = Erased::new(g.alloc());
     { let alloc = storage.handle();
         let mut memo = filled_table(g.root_len(root)?, None, alloc)?;
-        eval_interval_iter(g, root, var_bounds, &mut memo, alloc)?;
+        eval_interval_iter(g, root, var_bounds, &mut memo)?;
         Ok(memo.get(u32_to_usize(root.0)).copied().flatten().unwrap_or(Interval::ENTIRE))
     }
 }
@@ -63,8 +63,7 @@ fn eval_interval_iter<A: Allocator + Copy>(
     g: &ExprGraph<A>,
     root: ExprId,
     var_bounds: &[Interval],
-    memo: &mut [Option<Interval>],
-    alloc: Alloc<'_>,
+    memo: &mut [Option<Interval>]
 ) -> Result<(), AlgebraError> {
     let get_iv = |memo: &[Option<Interval>], e: ExprId| -> Interval {
         memo.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(Interval::ENTIRE)
@@ -271,9 +270,9 @@ pub fn prune_branches<A: Allocator + Copy>(
     let storage = Erased::new(g.alloc());
     { let alloc = storage.handle();
         let mut intervals = filled_table(n, None, alloc)?;
-        eval_interval_iter(g, root, var_bounds, &mut intervals, alloc)?;
+        eval_interval_iter(g, root, var_bounds, &mut intervals)?;
         let mut memo = filled_table(n, None, alloc)?;
-        prune_iter(g, root, &intervals, &mut memo, alloc)
+        prune_iter(g, root, &intervals, &mut memo)
     }
 }
 
@@ -281,8 +280,7 @@ fn prune_iter<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     root: ExprId,
     intervals: &[Option<Interval>],
-    memo: &mut [Option<ExprId>],
-    alloc: Alloc<'_>,
+    memo: &mut [Option<ExprId>]
 ) -> Result<ExprId, AlgebraError> {
     let iv_of = |e: ExprId| -> Interval {
         intervals.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(Interval::ENTIRE)

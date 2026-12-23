@@ -750,11 +750,11 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
         s.free(alloc)
     });
     let pinned_exports = LinearGuard::new(
-        sorted_export_symbols(program.exports, &[], alloc)?, move |v| v.drop_with(alloc),
+        sorted_export_symbols(program.exports, &[])?, move |v| v.drop_with(alloc),
     );
     let init_plan = InitPlan::for_export(program, start.tls_init, platform, sections, pinned_exports.as_slice())?;
     let mut members = LinearGuard::new(
-        combined_vec::<Member<'_>>(program.functions.len(), start.records.len(), "export members", alloc)?,
+        combined_vec::<Member<'_>>(program.functions.len(), start.records.len(), "export members")?,
         move |v| v.drop_with(alloc));
     for f in program.functions {
         members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) });
@@ -1136,7 +1136,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
     );
     let tls_init_sym = tls_init_rec.as_ref().map(|(sym, _)| *sym);
     let pinned_exports = LinearGuard::new(
-        sorted_export_symbols(program.exports, exported_symbols, alloc)?, move |v| v.drop_with(alloc),
+        sorted_export_symbols(program.exports, exported_symbols)?, move |v| v.drop_with(alloc),
     );
     let init_plan = InitPlan::for_export(program, tls_init_sym, platform, sections, pinned_exports.as_slice())?;
     let layout_entry = exported_symbols
@@ -1151,7 +1151,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
         .ok_or(ExportError::NoEntry { symbol: main_of(program.entry) })?;
 
     let mut members = LinearGuard::new(
-        combined_vec::<Member<'_>>(program.functions.len(), usize::from(tls_init_rec.is_some()), "export members", alloc)?,
+        combined_vec::<Member<'_>>(program.functions.len(), usize::from(tls_init_rec.is_some()), "export members")?,
         move |v| v.drop_with(alloc));
     for f in program.functions {
         members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) });
@@ -1475,7 +1475,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
     })
 }
 
-fn combined_vec<T>(a: usize, b: usize, what: &'static str, alloc: Alloc<'_>) -> Result<Vec<T>, ExportError> {
+fn combined_vec<T>(a: usize, b: usize, what: &'static str) -> Result<Vec<T>, ExportError> {
     let count = a.checked_add(b).ok_or(ExportError::TooLarge { what, len: u64::MAX })?;
     <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(|cause| ExportError::Allocation { what, cause: cause.into() })
 }
@@ -1485,13 +1485,13 @@ fn combined_vec<T>(a: usize, b: usize, what: &'static str, alloc: Alloc<'_>) -> 
 fn combined_vec_rejects_count_and_allocation_overflow() {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let count = combined_vec::<u8>(usize::MAX, 1, "count", alloc).map(move |v| v.drop_with(alloc));
+        let count = combined_vec::<u8>(usize::MAX, 1, "count").map(move |v| v.drop_with(alloc));
         assert!(matches!(count, Err(ExportError::TooLarge { .. })));
-        let layout = combined_vec::<Symbol>(usize::MAX / 2, 0, "layout", alloc).map(move |v| v.drop_with(alloc));
+        let layout = combined_vec::<Symbol>(usize::MAX / 2, 0, "layout").map(move |v| v.drop_with(alloc));
         assert!(matches!(layout, Err(ExportError::Allocation {
             cause: blaze_own::AllocFailure::CapacityOverflow { .. }, ..
         })));
-        let Ok(storage) = combined_vec::<Symbol>(1, 2, "layout", alloc) else {
+        let Ok(storage) = combined_vec::<Symbol>(1, 2, "layout") else {
             panic!("failed to allocate space for three symbols");
         };
         let symbols = LinearGuard::new(storage, move |v| v.drop_with(alloc));
@@ -1501,10 +1501,9 @@ fn combined_vec_rejects_count_and_allocation_overflow() {
 
 fn sorted_export_symbols(
     exports: &[CExport<'_>],
-    exported_symbols: &[(&str, Symbol)],
-    alloc: Alloc<'_>,
+    exported_symbols: &[(&str, Symbol)]
 ) -> Result<Vec<Symbol>, ExportError> {
-    let mut symbols = combined_vec::<Symbol>(exports.len(), exported_symbols.len(), "export symbols", alloc)?;
+    let mut symbols = combined_vec::<Symbol>(exports.len(), exported_symbols.len(), "export symbols")?;
     for export in exports {
         symbols.push(export.symbol);
     }

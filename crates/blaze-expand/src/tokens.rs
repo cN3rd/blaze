@@ -396,9 +396,9 @@ impl<'a> Ident<'a> {
         }
         let arena = scratch.allocator();
         let mut parts = guard(CapVec::<char>::new(), arena);
-        { let alloc = arena;
+        { 
             for c in blaze_unicode::nfd_chars(self.0) {
-                reserve_table(&mut parts.0, 1, Table::Text, alloc)?;
+                reserve_table(&mut parts.0, 1, Table::Text)?;
                 parts.0.push(c);
             }
         }
@@ -484,8 +484,7 @@ pub(crate) fn probe_row(
     len: usize,
     hash: u64,
     row_hash: impl Fn(usize) -> u64,
-    equal: impl Fn(usize) -> bool,
-    alloc: Alloc<'_>,
+    equal: impl Fn(usize) -> bool
 ) -> usize {
     if len >= slots.len() / 2 {
         let mut size = 8usize;
@@ -540,7 +539,7 @@ impl Sink for blaze_ids::Hasher {
 
 impl Sink for (CapVec<u8>, Alloc<'_>) {
     fn put(&mut self, bytes: &[u8]) {
-        { let alloc = self.1; self.0.extend_from_slice(bytes) }
+        {  self.0.extend_from_slice(bytes) }
     }
 }
 
@@ -980,7 +979,7 @@ impl<'a> TokenStream<'a> {
     /// Bound both tables before allocating either, even for compressed atom rows.
     pub(crate) fn try_reserve(&mut self, tokens: usize, text: usize) -> Result<(), StreamError> {
         self.check_growth(tokens, text)?;
-        { let alloc = self.allocator();
+        { 
             self.tables.0.tokens.try_reserve(tokens).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
             self.tables.0.text.try_reserve(text).map_err(|_| StreamError::TooLarge { table: Table::Text })?;
         }
@@ -1017,7 +1016,7 @@ impl<'a> TokenStream<'a> {
             }
         }
         self.try_reserve(1, len)?;
-        { let alloc = self.allocator();
+        { 
             let tables = &mut self.tables.0;
             if !head.is_empty() {
                 tables.text.push_str(head);
@@ -1037,7 +1036,7 @@ impl<'a> TokenStream<'a> {
             return Err(error);
         }
         self.tables.0.spelled += charge;
-        { let alloc = self.allocator();
+        { 
             self.tables.0.tokens.push(token);
         }
         Ok(())
@@ -1081,12 +1080,11 @@ impl<'a> TokenStream<'a> {
         if matches!(node.parent.node(), Some(at) if wide(at) >= self.contexts().len()) {
             return Err(StreamError::NoSuchContext { ctx: node.parent.0 });
         }
-        let alloc = self.allocator();
         let tables = &mut self.tables.0;
         let rows = &tables.contexts;
         // Streams with a single context need no index allocation.
         if rows.is_empty() {
-            reserve_table(&mut tables.contexts, 1, Table::Contexts, alloc)?;
+            reserve_table(&mut tables.contexts, 1, Table::Contexts)?;
             tables.context_slots.clear();
             tables.contexts.push(node);
             return Ctx::of_node(0);
@@ -1096,14 +1094,14 @@ impl<'a> TokenStream<'a> {
         }
         let slot = probe_row(
             &mut tables.context_slots, rows.len(), hash_node(node),
-            |at| rows.get(at).copied().map_or(0, hash_node), |at| rows.get(at) == Some(&node), alloc,
+            |at| rows.get(at).copied().map_or(0, hash_node), |at| rows.get(at) == Some(&node),
         );
         let place = tables.context_slots.get_mut(slot).ok_or(StreamError::TooLarge { table: Table::Contexts })?;
         if let Some(at) = place.checked_sub(1) {
             return Ctx::of_node(at);
         }
         let ctx = Ctx::of_node(Table::Contexts.index(rows.len())?)?;
-        reserve_table(&mut tables.contexts, 1, Table::Contexts, alloc)?;
+        reserve_table(&mut tables.contexts, 1, Table::Contexts)?;
         tables.contexts.push(node);
         *place = index(tables.contexts.len());
         Ok(ctx)
@@ -1130,7 +1128,7 @@ impl<'a> TokenStream<'a> {
                 return self.context(node);
             }
             {
-                reserve_table(&mut marks.0, 1, Table::Contexts, alloc)?;
+                reserve_table(&mut marks.0, 1, Table::Contexts)?;
                 marks.0.push(node.mark);
             }
             cur = node.parent;
@@ -1943,7 +1941,7 @@ use blaze_ids::{ContentId, Hasher};
         let alloc = blaze_own::testing::heap().alloc();
         let mut slots = guard(CapVec::<u32>::new(), alloc);
         for row in 0..64 {
-            let slot = probe_row(&mut slots.0, row, u64::MAX, |_| u64::MAX, |i| i == row, alloc);
+            let slot = probe_row(&mut slots.0, row, u64::MAX, |_| u64::MAX, |i| i == row);
             assert_eq!(slots.0[slot], 0);
             slots.0[slot] = index(row) + 1;
         }
@@ -2277,10 +2275,10 @@ use blaze_ids::{ContentId, Hasher};
 
             let mut builder = AtomsBuilder::new_in(alloc, tape.below(u64::MAX, "seed"));
             let mut interned = guard(CapVec::<u32>::new(), alloc);
-            ok(builder.intern_stream(&stream, &mut interned.0, alloc));
+            ok(builder.intern_stream(&stream, &mut interned.0));
             let built = builder.finish();
             let mut rows = guard(CapVec::<u8>::new(), alloc);
-            built.rows(&interned.0, &mut rows.0, alloc);
+            built.rows(&interned.0, &mut rows.0);
             let atoms = ok(Atoms::of(&built.atoms, &built.text));
             let back = ok(TokenStream::from_rows(&atoms, &rows.0, ctx, alloc));
             reads_back(&back, want, "from_rows");

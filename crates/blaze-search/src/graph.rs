@@ -94,8 +94,7 @@ impl<A: Allocator + Clone> EntityGraph<A> {
             return;
         }
         self.authority_doc_count = None;
-        let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle(); self.edges.push(edge); }
+        {  self.edges.push(edge); }
     }
 
     /// Links every distinct pair in `docs` with bidirectional [`EdgeKind::CoChange`] edges.
@@ -107,8 +106,7 @@ impl<A: Allocator + Clone> EntityGraph<A> {
             return;
         }
         let capped = docs.get(..docs.len().min(self.max_cochange_group)).unwrap_or(&[]);
-        let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle();
+        { 
             let mut peers_in_group = <[_]>::to_vec(capped);
             peers_in_group.as_mut_slice().sort_unstable();
             peers_in_group.dedup();
@@ -140,16 +138,15 @@ impl<A: Allocator + Clone> EntityGraph<A> {
         doc_count: usize,
         damping: f32,
         max_iters: usize,
-        eps: f32,
-        alloc: Alloc<'_>,
+        eps: f32
     ) -> cap::Vec<f32> {
-        self.personalized_pagerank(doc_count, &[], damping, max_iters, eps, alloc)
+        self.personalized_pagerank(doc_count, &[], damping, max_iters, eps)
     }
 
     pub(crate) fn refresh_authority(&mut self, count: usize, damping: f32, iters: usize, eps: f32) {
         let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle();
-            let ranks = self.compute_pagerank(count, damping, iters, eps, alloc);
+        { 
+            let ranks = self.compute_pagerank(count, damping, iters, eps);
             replace_linear(&mut self.authority, ranks).drop_with(storage.handle());
         }
         self.authority_doc_count = Some(count);
@@ -167,8 +164,7 @@ impl<A: Allocator + Clone> EntityGraph<A> {
         seeds: &[(DocId, f32)],
         damping: f32,
         max_iters: usize,
-        eps: f32,
-        alloc: Alloc<'_>,
+        eps: f32
     ) -> cap::Vec<f32> {
         if doc_count == 0 || doc_count > MAX_RANK_DOCS {
             return cap::Vec::new();

@@ -690,7 +690,7 @@ impl<'n, S: NamesSource<'n>> LazySeed<'n, S> {
             if asked.contains(&c) || asked.len() == MOST_FREEZE_CONSTS {
                 return Err(());
             }
-            { let alloc = self.alloc; asked.push(c); }
+            {  asked.push(c); }
             if self.names.seeded_text_of(c).is_some() && !state.store.made(Want::Fn(c))
                 && (state.keys.item(c).is_err() || state.store.ensure(self.names, &mut state.keys, Want::Fn(c)).is_err())
             {
@@ -1134,7 +1134,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// Must be called before any body is checked; resets cached export bindings.
     pub fn set_export_override_crates(&mut self, crates: &[usize]) {
         self.export_override_crates.clear();
-        { let alloc = self.alloc; self.export_override_crates.extend_from_slice(crates); }
+        {  self.export_override_crates.extend_from_slice(crates); }
         self.export_override_crates.sort_unstable();
         dedup_sorted(&mut self.export_override_crates);
         self.export_roots = export_roots(self.front.names.crate_count(), self.export_override_crates.as_slice(), self.alloc);

@@ -233,7 +233,7 @@ fn a_tampered_archive_in_cargos_cache_is_refused_and_named() {
     let env = env(&io, CHECKOUT);
     let mut cargo = CargoCache::new();
     let mut tries = { let alloc = env.heap.alloc(); crate::guarded::Scratch::new(alloc) };
-    { let alloc = env.heap.alloc(); tries.push(Try { place: STORE_PLACE, miss: Miss::Absent }); }
+    {  tries.push(Try { place: STORE_PLACE, miss: Miss::Absent }); }
     let adopted = adopt_local(&cx, &root, &mut cargo, &env, unit, &mut tries).expect("no error of the tool's");
     assert!(!adopted, "a tampered archive is never adopted");
     assert!(held_bytes(&cx, &root, unit).is_none(), "nothing is written at the unit's key");
@@ -519,7 +519,7 @@ fn a_git_db_without_the_pinned_commit_or_tampered_is_refused_and_named() {
     let env = env(&io, CHECKOUT);
     let mut cargo = CargoCache::new();
     let mut tries = { let alloc = env.heap.alloc(); crate::guarded::Scratch::new(alloc) };
-    { let alloc = env.heap.alloc(); tries.push(Try { place: STORE_PLACE, miss: Miss::Absent }); }
+    {  tries.push(Try { place: STORE_PLACE, miss: Miss::Absent }); }
     let adopted = adopt_local(&cx, &root, &mut cargo, &env, unit, &mut tries).expect("no tool error");
     assert!(!adopted, "missing and tampered git dbs are never adopted");
     assert!(held_bytes(&cx, &root, unit).is_none(), "nothing written to sources store");

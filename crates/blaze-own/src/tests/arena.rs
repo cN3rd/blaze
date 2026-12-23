@@ -152,7 +152,7 @@ fn arena_string_matches_std() {
     const PIECES: [&str; 6] = ["", "a", "é", "日本", "🦀", "xyz"];
     blaze_sim::check(cases(300), |tape: &Tape| -> Result<(), Broke> {
         testing::with_arena(|arena| {
-            { let alloc = arena.alloc();
+            { 
                 let mut ours = cap::String::new();
                 let mut model = StdString::new();
                 for _ in 0..tape.index(40, "steps") {

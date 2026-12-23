@@ -677,7 +677,7 @@ fn symbol_to_value<'a>(record: &SymbolRecord, alloc: Alloc<'a>) -> Value<Alloc<'
             }
             insert_u64(&mut map, "glyph_codepoint", u64::from(*codepoint), alloc);
             if let Some(rgba) = tint {
-                let color = LinearGuard::new(format_hex_color(*rgba, alloc), |s| s.drop_with(alloc));
+                let color = LinearGuard::new(format_hex_color(*rgba), |s| s.drop_with(alloc));
                 insert_str(&mut map, "tint", color.as_str(), alloc);
             }
         }
@@ -712,7 +712,7 @@ fn entity_to_value<'a>(meta: &EntityMeta, alloc: Alloc<'a>) -> Value<Alloc<'a>> 
         insert_str(&mut map, "display_name", dn.as_str(), alloc);
     }
     if let Some(rgba) = meta.color {
-        let color = LinearGuard::new(format_hex_color(rgba, alloc), |s| s.drop_with(alloc));
+        let color = LinearGuard::new(format_hex_color(rgba), |s| s.drop_with(alloc));
         insert_str(&mut map, "color", color.as_str(), alloc);
     }
     if let Some(badge) = &meta.badge {
@@ -788,7 +788,7 @@ fn parse_entity_id_from_map<'a>(
     let id = opt_str(map, "id", alloc)?;
     let dev = opt_u64(map, "dev", alloc)?;
     let ino = opt_u64(map, "ino", alloc)?;
-    resolve_entity_id(kind, id, dev, ino, alloc)
+    resolve_entity_id(kind, id, dev, ino)
 }
 
 fn parse_entity<'a>(

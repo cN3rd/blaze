@@ -629,7 +629,7 @@ fn expanded_len(current: usize, additional: usize) -> Result<usize, ItemComptime
         })
 }
 
-fn append_expansion(out: &mut CapString, text: &str, alloc: Alloc<'_>) -> Result<(), ItemComptimeForError>
+fn append_expansion(out: &mut CapString, text: &str) -> Result<(), ItemComptimeForError>
 {
     expanded_len(out.len(), text.len())?;
     Ok::<_, blaze_own::AllocFailure>(out.push_str(text))?;
@@ -719,7 +719,6 @@ fn expand_block_into(
         substituted.clear();
         render_substitutions(
             block.body_text, bindings, sites.as_slice(), &mut substituted,
-            alloc,
         )?;
 
         // Recursively expand any nested item-level `comptime for` inside the substituted body.
@@ -739,7 +738,7 @@ fn expand_block_into(
                 let mut cursor = 0usize;
                 for &inner in nested_blocks.as_slice() {
                     let (before, hi) = before_block(src, cursor, inner.full_byte_range)?;
-                    append_expansion(&mut nested_out, before, alloc)?;
+                    append_expansion(&mut nested_out, before)?;
                     expand_block_into(
                         cx,
                         inner,
@@ -752,7 +751,7 @@ fn expand_block_into(
                     )?;
                     cursor = hi;
                 }
-                append_expansion(&mut nested_out, src.get(cursor..).ok_or_else(invalid_block_range)?, alloc)?;
+                append_expansion(&mut nested_out, src.get(cursor..).ok_or_else(invalid_block_range)?)?;
                 emit_with_outer_attrs(
                     nested_out.as_str(),
                     block.outer_attrs,
@@ -789,8 +788,8 @@ fn emit_with_outer_attrs(
         return Ok(());
     }
     if outer_attrs.is_empty() {
-        append_expansion(out, trimmed, alloc)?;
-        append_expansion(out, "\n", alloc)?;
+        append_expansion(out, trimmed)?;
+        append_expansion(out, "\n")?;
         return Ok(());
     }
     let lowered = scratch::guard(
@@ -804,15 +803,15 @@ fn emit_with_outer_attrs(
             continue;
         }
         let item_src = view.item_source_text(i).ok_or_else(invalid_block_range)?;
-        append_expansion(out, outer_attrs, alloc)?;
-        append_expansion(out, "\n", alloc)?;
-        append_expansion(out, item_src, alloc)?;
-        append_expansion(out, "\n", alloc)?;
+        append_expansion(out, outer_attrs)?;
+        append_expansion(out, "\n")?;
+        append_expansion(out, item_src)?;
+        append_expansion(out, "\n")?;
         emitted = true;
     }
     if !emitted {
-        append_expansion(out, trimmed, alloc)?;
-        append_expansion(out, "\n", alloc)?;
+        append_expansion(out, trimmed)?;
+        append_expansion(out, "\n")?;
     }
     Ok(())
 }
@@ -1046,7 +1045,7 @@ pub fn substitute_type_bindings(
     alloc: Alloc<'_>,
 ) -> Result<(), ItemComptimeForError> {
     if bindings.is_empty() {
-        return append_expansion(out, body, alloc);
+        return append_expansion(out, body);
     }
     if bindings.len() > MAX_ITEM_FOR_TUPLE_ARITY {
         return Err(ItemComptimeForError::InvalidBinding {
@@ -1060,7 +1059,7 @@ pub fn substitute_type_bindings(
             parser::VerificationEnabled::Disabled, TopEntryPoint::MacroStmts,
             alloc,
         )?, cx);
-        render_substitutions(body, bindings, sites.as_slice(), out, alloc)
+        render_substitutions(body, bindings, sites.as_slice(), out)
     })
 }
 
@@ -1068,8 +1067,7 @@ fn render_substitutions(
     body: &str,
     bindings: &[(&str, &str)],
     sites: &[Substitution],
-    out: &mut CapString,
-    alloc: Alloc<'_>,
+    out: &mut CapString
 ) -> Result<(), ItemComptimeForError> {
     scratch::try_append(out, |out| {
         let invalid = ItemComptimeForError::ExpandedLoweringFailed {
@@ -1077,19 +1075,19 @@ fn render_substitutions(
         };
         let mut copied = 0;
         for site in sites {
-            append_expansion(out, body.get(copied..site.start).ok_or(invalid)?, alloc)?;
+            append_expansion(out, body.get(copied..site.start).ok_or(invalid)?)?;
             body.get(site.start..site.end).ok_or(invalid)?;
             let replacement = bindings.get(site.slot).ok_or(invalid)?.1;
             if site.qualifier && needs_angle_brackets_before_colon2(replacement) {
-                append_expansion(out, "<", alloc)?;
-                append_expansion(out, replacement, alloc)?;
-                append_expansion(out, ">", alloc)?;
+                append_expansion(out, "<")?;
+                append_expansion(out, replacement)?;
+                append_expansion(out, ">")?;
             } else {
-                append_expansion(out, replacement, alloc)?;
+                append_expansion(out, replacement)?;
             }
             copied = site.end;
         }
-        append_expansion(out, body.get(copied..).ok_or(invalid)?, alloc)
+        append_expansion(out, body.get(copied..).ok_or(invalid)?)
     })
 }
 

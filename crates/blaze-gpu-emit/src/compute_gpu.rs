@@ -4491,10 +4491,10 @@ use super::*;
         {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
-            let input = graph.input(0, Shape::d2(1, u32::MAX), ScalarTy::F32, policy, alloc);
+            let input = graph.input(0, Shape::d2(1, u32::MAX), ScalarTy::F32, policy);
             let mut src = String::new();
             for mode in [BoundaryMode::Clamp, BoundaryMode::Wrap, BoundaryMode::Neumann] {
-                let stencil = graph.stencil2d(input, 4, mode, policy, alloc);
+                let stencil = graph.stencil2d(input, 4, mode, policy);
                 graph.set_output(stencil, alloc);
                 for metal in [true, false] {
                     if metal {
@@ -4527,9 +4527,9 @@ use super::*;
         {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
-            let a = graph.input(0, Shape::d2(32, 16), ScalarTy::F32, policy, alloc);
-            let b = graph.input(1, Shape::d2(16, 64), ScalarTy::F32, policy, alloc);
-            let c = graph.matmul(a, b, false, policy, alloc);
+            let a = graph.input(0, Shape::d2(32, 16), ScalarTy::F32, policy);
+            let b = graph.input(1, Shape::d2(16, 64), ScalarTy::F32, policy);
+            let c = graph.matmul(a, b, false, policy);
             graph.set_output(c, alloc);
             let mut src = String::new();
             for (target, mode) in [
@@ -4573,7 +4573,7 @@ use super::*;
         {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
-            let input = graph.input(0, Shape::d2(3, 65), ScalarTy::F32, policy, alloc);
+            let input = graph.input(0, Shape::d2(3, 65), ScalarTy::F32, policy);
             let masked = graph.push_node(ComputeNode {
                 op: ComputeOp::FusedMapReduce {
                     input, map_op: ElemOp::NegInfMask, reduce_op: MonoidOp::Min, axis: 0,
@@ -4581,8 +4581,7 @@ use super::*;
                 shape: Shape::d1(65),
                 ty: ScalarTy::F32,
                 policy,
-            },
-            alloc);
+            });
             graph.set_output(masked, alloc);
             assert_eq!(msl_dispatch_grid(&graph, None), ([2, 1, 1], [64, 1, 1]));
             let mut src = String::new();
@@ -4605,8 +4604,8 @@ use super::*;
                 assert!(src.as_str().contains("mask_col > mask_row"));
                 src.clear();
             }
-            let tensor = graph.input(1, Shape::d3(2, 3, 4), ScalarTy::F32, policy, alloc);
-            let reduced = graph.reduce(tensor, MonoidOp::Max, 1, policy, alloc);
+            let tensor = graph.input(1, Shape::d3(2, 3, 4), ScalarTy::F32, policy);
+            let reduced = graph.reduce(tensor, MonoidOp::Max, 1, policy);
             graph.set_output(reduced, alloc);
             assert_eq!(emit_compute_wgsl(&graph, None, "maximum", &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("else if (!(acc > mapped))"));
@@ -4626,8 +4625,8 @@ use super::*;
         {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
-            let input = graph.input(0, Shape::d1(3), ScalarTy::F32, policy, alloc);
-            let scaled = graph.map_unary(input, ElemOp::Scale(0x7fc01234), policy, alloc);
+            let input = graph.input(0, Shape::d1(3), ScalarTy::F32, policy);
+            let scaled = graph.map_unary(input, ElemOp::Scale(0x7fc01234), policy);
             graph.set_output(scaled, alloc);
             let mut src = String::new();
             assert_eq!(emit_compute_msl(&graph, None, "scaled", &mut Sink(&mut src, alloc)), Ok(()));
@@ -4637,12 +4636,12 @@ use super::*;
             assert!(src.as_str().contains("bitcast<f32>(0x7fc01234u | (arrayLength(&out0) & 0u))"));
             assert_eq!(src.as_str().matches("fn blaze_f32_bits(").count(), 1);
             src.clear();
-            let limit = graph.scale(input, f32::MAX, policy, alloc);
+            let limit = graph.scale(input, f32::MAX, policy);
             graph.set_output(limit, alloc);
             assert_eq!(emit_compute_wgsl(&graph, None, "limit", &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("bitcast<f32>(0x7f7fffffu)"));
             src.clear();
-            let softmax = graph.softmax(input, 0, policy, alloc);
+            let softmax = graph.softmax(input, 0, policy);
             graph.set_output(softmax, alloc);
             assert_eq!(emit_compute_msl(&graph, None, "normalize", &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("sum_exp != 0.0f"));
@@ -4650,11 +4649,11 @@ use super::*;
             assert_eq!(emit_compute_wgsl(&graph, None, "normalize", &mut Sink(&mut src, alloc)), Ok(()));
             assert!(src.as_str().contains("sum_exp != 0.0)"));
             src.clear();
-            let cast = graph.cast(input, ScalarTy::I32, policy, alloc);
-            let large = graph.input(1, Shape::d2(65536, 65536), ScalarTy::F32, policy, alloc);
-            let sum = graph.reduce(large, MonoidOp::Add, 0, policy, alloc);
-            let packed = graph.input(2, Shape::d1(3), ScalarTy::F16, policy, alloc);
-            let widen = graph.cast(packed, ScalarTy::F32, policy, alloc);
+            let cast = graph.cast(input, ScalarTy::I32, policy);
+            let large = graph.input(1, Shape::d2(65536, 65536), ScalarTy::F32, policy);
+            let sum = graph.reduce(large, MonoidOp::Add, 0, policy);
+            let packed = graph.input(2, Shape::d1(3), ScalarTy::F16, policy);
+            let widen = graph.cast(packed, ScalarTy::F32, policy);
             for output in [cast, large, sum, packed, widen] {
                 graph.set_output(output, alloc);
                 assert_eq!(msl_dispatch_grid(&graph, None).0, [0, 0, 0]);
@@ -4680,8 +4679,8 @@ use super::*;
         ] {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
-            let input = graph.input(0, shape, ScalarTy::F32, policy, alloc);
-            let fft = graph.fft2d(input, false, policy, alloc);
+            let input = graph.input(0, shape, ScalarTy::F32, policy);
+            let fft = graph.fft2d(input, false, policy);
             graph.set_output(fft, alloc);
             let mut src = String::new();
             let msl = emit_compute_msl(&graph, None, "fft", &mut Sink(&mut src, alloc));
@@ -4708,15 +4707,14 @@ use super::*;
             for seq_len in [65, 129] {
                 let mut graph = ComputeGraph::new();
                 let shape = Shape::d2(seq_len, 32);
-                let input = graph.input(0, shape, ScalarTy::F32, policy, alloc);
+                let input = graph.input(0, shape, ScalarTy::F32, policy);
                 let output = graph.push_node(ComputeNode {
                     op: ComputeOp::FusedFlashAttention {
                         q: input, k: input, v: input, seq_len, head_dim: 32, causal: true,
                         tile_k: 64, scale_bits: 1.0_f32.to_bits(),
                     },
                     shape, ty: ScalarTy::F32, policy,
-                },
-                alloc);
+                });
                 graph.set_output(output, alloc);
                 let mut src = String::new();
                 for (name, mode) in [
@@ -4753,15 +4751,14 @@ use super::*;
                 let mut graph = ComputeGraph::new();
                 let seq_len = if head_dim == 1 { u32::MAX } else { 65 };
                 let shape = Shape::d2(seq_len, head_dim);
-                let input = graph.input(0, shape, ScalarTy::F32, policy, alloc);
+                let input = graph.input(0, shape, ScalarTy::F32, policy);
                 let output = graph.push_node(ComputeNode {
                     op: ComputeOp::FusedFlashAttention {
                         q: input, k: input, v: input, seq_len, head_dim, causal: false,
                         tile_k: 64, scale_bits: 1.0_f32.to_bits(),
                     },
                     shape, ty: ScalarTy::F32, policy,
-                },
-                alloc);
+                });
                 graph.set_output(output, alloc);
                 let mut src = String::new();
                 let wgsl = emit_compute_wgsl(&graph, None, "attention", &mut Sink(&mut src, alloc));
@@ -4808,9 +4805,9 @@ use super::*;
         {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
-            let a = graph.input(0, Shape::d2(17, 19), ScalarTy::F32, policy, alloc);
-            let b = graph.input(1, Shape::d2(19, 23), ScalarTy::F32, policy, alloc);
-            let product = graph.matmul(a, b, false, policy, alloc);
+            let a = graph.input(0, Shape::d2(17, 19), ScalarTy::F32, policy);
+            let b = graph.input(1, Shape::d2(19, 23), ScalarTy::F32, policy);
+            let product = graph.matmul(a, b, false, policy);
             graph.set_output(product, alloc);
             let mut src = String::new();
             assert_eq!(emit_compute_wgsl(&graph, None, "mm", &mut Sink(&mut src, alloc)), Ok(()));

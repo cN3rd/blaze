@@ -54,7 +54,7 @@ impl<'a, T> GuardedVec<'a, T> {
     // Leave element parameters unmarked so Blaze rejects raw linear values.
     // Teardown runs ordinary element drops and only frees the outer buffer.
     pub fn push(&mut self, value: T) {
-        { let alloc = self.alloc(); self.0.0.push(value) }
+        {  self.0.0.push(value) }
     }
 
     pub fn pop(&mut self) -> Option<T> {
@@ -113,11 +113,11 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
     }
 
     pub fn extend_from_slice(&mut self, values: &[T]) {
-        { let alloc = self.alloc(); self.0.0.extend_from_slice(values) }
+        {  self.0.0.extend_from_slice(values) }
     }
 
     pub fn resize(&mut self, len: usize, value: T) {
-        { let alloc = self.alloc(); self.0.0.resize(len, value) }
+        {  self.0.0.resize(len, value) }
     }
 }
 
@@ -221,7 +221,7 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn push_str(&mut self, text: &str) {
-        { let alloc = self.0.1; self.0.0.push_str(text) }
+        {  self.0.0.push_str(text) }
     }
 
     pub fn clear(&mut self) {
@@ -231,11 +231,11 @@ impl<'a> GuardedString<'a> {
 
 impl<'a, T> GuardedVec<'a, T> {
     pub fn reserve(&mut self, additional: usize) {
-        { let alloc = self.alloc(); self.0.0.reserve(additional) }
+        {  self.0.0.reserve(additional) }
     }
 
     pub fn try_reserve(&mut self, additional: usize) -> Result<(), blaze_own::AllocFailure> {
-        { let alloc = self.alloc(); self.0.0.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
+        {  self.0.0.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
     }
 
     pub fn try_push(&mut self, value: T) -> Result<(), blaze_own::Refused<T>> {

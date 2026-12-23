@@ -231,7 +231,7 @@ impl MuGraph {
         self.output
     }
 
-    fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), MuGraphError> {
+    fn reserve(&mut self, additional: usize) -> Result<(), MuGraphError> {
         let Ok(()) = self.ops.try_reserve(additional)
             .and_then(|()| self.shapes.try_reserve(additional))
             .and_then(|()| self.levels.try_reserve(additional))
@@ -322,8 +322,7 @@ impl MuGraph {
         &mut self,
         op: MuOp,
         level: MemLevel,
-        layout: CuteLayout,
-        alloc: Alloc<'_>,
+        layout: CuteLayout
     ) -> Result<NodeId, MuGraphError> {
         let id = NodeId::from_index(self.ops.len())?;
         let shape = self.infer(op)?;
@@ -331,7 +330,7 @@ impl MuGraph {
             return Err(MuGraphError::InvalidLayout);
         }
         let degree = self.node_degree(op);
-        self.reserve(1, alloc)?;
+        self.reserve(1)?;
         self.ops.push(op);
         self.shapes.push(shape);
         self.levels.push(level);
@@ -603,13 +602,13 @@ impl TensorArithmetic for FieldTrial {
     }
 }
 
-fn filled<T: Copy>(count: usize, value: T, alloc: Alloc<'_>) -> Result<Vec<T>, MuGraphError> {
+fn filled<T: Copy>(count: usize, value: T) -> Result<Vec<T>, MuGraphError> {
     blaze_own::cap::try_from_elem(value, count).map_err(|_| MuGraphError::Allocation)
 }
 
 fn live_nodes(graph: &MuGraph, output: NodeId, alloc: Alloc<'_>) -> Result<Vec<bool>, MuGraphError>
 {
-    let mut live = LinearGuard::new(filled(graph.ops.len(), false, alloc)?, |v: Vec<bool>| v.drop_with(alloc));
+    let mut live = LinearGuard::new(filled(graph.ops.len(), false)?, |v: Vec<bool>| v.drop_with(alloc));
     *live.as_mut_slice().get_mut(output.index()).ok_or(MuGraphError::InvalidOperand(output))? = true;
     for i in (0..=output.index()).rev() {
         if *live.get(i).ok_or(MuGraphError::ShapeMismatch)? {
@@ -673,7 +672,7 @@ fn evaluate<A: TensorArithmetic>(
     trial: u8,
     alloc: Alloc<'_>,
 ) -> Result<Vec<A::Value>, MuGraphError> {
-    let mut offsets = LinearGuard::new(filled(graph.ops.len(), 0usize, alloc)?, |v: Vec<usize>| v.drop_with(alloc));
+    let mut offsets = LinearGuard::new(filled(graph.ops.len(), 0usize)?, |v: Vec<usize>| v.drop_with(alloc));
     let mut total = 0usize;
     for (i, &needed) in live.iter().enumerate() {
         if needed {
@@ -683,7 +682,7 @@ fn evaluate<A: TensorArithmetic>(
             total = total.checked_add(count).ok_or(MuGraphError::Allocation)?;
         }
     }
-    let mut values = LinearGuard::new(filled(total, A::ZERO, alloc)?, |v: Vec<A::Value>| v.drop_with(alloc));
+    let mut values = LinearGuard::new(filled(total, A::ZERO)?, |v: Vec<A::Value>| v.drop_with(alloc));
     for (i, &needed) in live.iter().enumerate() {
         if !needed {
             continue;
@@ -1234,7 +1233,7 @@ fn remapped(ids: &[NodeId], id: NodeId) -> NodeId {
 
 fn compact(graph: &MuGraph, output: NodeId, alloc: Alloc<'_>) -> Result<MuGraph, MuGraphError> {
     let live = LinearGuard::new(live_nodes(graph, output, alloc)?, |v: Vec<bool>| v.drop_with(alloc));
-    let mut ids = LinearGuard::new(filled(graph.ops.len(), NodeId(u32::MAX), alloc)?, |v: Vec<NodeId>| {
+    let mut ids = LinearGuard::new(filled(graph.ops.len(), NodeId(u32::MAX))?, |v: Vec<NodeId>| {
         v.drop_with(alloc);
     });
     let mut result = LinearGuard::new(MuGraph::new(), |v: MuGraph| v.drop_with(alloc));
@@ -1244,7 +1243,7 @@ fn compact(graph: &MuGraph, output: NodeId, alloc: Alloc<'_>) -> Result<MuGraph,
             let level = *graph.levels.get(i).ok_or(MuGraphError::ShapeMismatch)?;
             let layout = *graph.layouts.get(i).ok_or(MuGraphError::ShapeMismatch)?;
             *ids.as_mut_slice().get_mut(i).ok_or(MuGraphError::ShapeMismatch)? =
-                result.push_node(op, level, layout, alloc)?;
+                result.push_node(op, level, layout)?;
         }
     }
     result.set_output(*ids.get(output.index()).ok_or(MuGraphError::InvalidOperand(output))?)?;
@@ -1260,7 +1259,7 @@ fn candidate(
     alloc: Alloc<'_>,
 ) -> Result<MuGraph, MuGraphError> {
     let mut result = LinearGuard::new(MuGraph::new(), |v: MuGraph| v.drop_with(alloc));
-    let mut ids = LinearGuard::new(filled(graph.ops.len(), NodeId(u32::MAX), alloc)?, |v: Vec<NodeId>| {
+    let mut ids = LinearGuard::new(filled(graph.ops.len(), NodeId(u32::MAX))?, |v: Vec<NodeId>| {
         v.drop_with(alloc);
     });
     let mut scores_id = None;
@@ -1328,7 +1327,6 @@ fn candidate(
                         MuOp::TileSplit { src: mapped(src), axis: 1, tile_size },
                         MemLevel::Shared,
                         layout,
-                        alloc,
                     )?;
                     original.map(|input| if input == src { staged } else { mapped(input) })
                 }
@@ -1345,7 +1343,6 @@ fn candidate(
                             MuOp::Transpose { src: mapped(src) },
                             MemLevel::Register,
                             policy.register(shape),
-                            alloc,
                         )
                     };
                     MuOp::MatMul { lhs: transpose(rhs)?, rhs: transpose(lhs)? }
@@ -1355,7 +1352,6 @@ fn candidate(
                         MuOp::ElemWise { op, lhs: mapped(lhs), rhs: None },
                         MemLevel::Register,
                         policy.register(shape_of(lhs)?),
-                        alloc,
                     )?;
                     MuOp::MatMul { lhs, rhs: mapped(rhs) }
                 }
@@ -1364,7 +1360,6 @@ fn candidate(
                         MuOp::MatMul { lhs: mapped(lhs), rhs: mapped(rhs) },
                         MemLevel::Register,
                         policy.register(shape),
-                        alloc,
                     )?;
                     MuOp::ElemWise { op, lhs: src, rhs: None }
                 }
@@ -1376,14 +1371,13 @@ fn candidate(
                         MuOp::Reduce { kind, src: mapped(src), axis },
                         MemLevel::Register,
                         shape.transposed().layout(),
-                        alloc,
                     )?;
                     MuOp::Transpose { src }
                 }
             };
         }
         *ids.as_mut_slice().get_mut(i).ok_or(MuGraphError::InvalidOperand(id))? =
-            result.push_node(op, level, layout, alloc)?;
+            result.push_node(op, level, layout)?;
     }
     let output = *ids.get(old_output.index()).ok_or(MuGraphError::InvalidOperand(old_output))?;
     compact(&result, output, alloc)
@@ -1563,34 +1557,32 @@ mod tests {
         result
     }
 
-    fn push(graph: &mut MuGraph, op: MuOp, shape: TensorShape, alloc: Alloc<'_>) -> Result<NodeId, MuGraphError> {
-        graph.push_node(op, MemLevel::Global, shape.layout(), alloc)
+    fn push(graph: &mut MuGraph, op: MuOp, shape: TensorShape) -> Result<NodeId, MuGraphError> {
+        graph.push_node(op, MemLevel::Global, shape.layout())
     }
 
-    fn input(graph: &mut MuGraph, slot: u16, rows: u32, cols: u32, alloc: Alloc<'_>) -> Result<NodeId, MuGraphError> {
+    fn input(graph: &mut MuGraph, slot: u16, rows: u32, cols: u32) -> Result<NodeId, MuGraphError> {
         let shape = TensorShape { rows, cols };
-        push(graph, MuOp::Input { slot, shape }, shape, alloc)
+        push(graph, MuOp::Input { slot, shape }, shape)
     }
 
     fn attention_graph(width: u32, alloc: Alloc<'_>) -> Result<MuGraph, MuGraphError> {
         let mut graph = LinearGuard::new(MuGraph::new(), |v: MuGraph| v.drop_with(alloc));
-        let q = input(&mut graph, 0, 3, 4, alloc)?;
-        let k = input(&mut graph, 1, 4, width, alloc)?;
-        let v = input(&mut graph, 2, width, 5, alloc)?;
+        let q = input(&mut graph, 0, 3, 4)?;
+        let k = input(&mut graph, 1, 4, width)?;
+        let v = input(&mut graph, 2, width, 5)?;
         let scores = TensorShape { rows: 3, cols: width };
-        let qk = push(&mut graph, MuOp::MatMul { lhs: q, rhs: k }, scores, alloc)?;
+        let qk = push(&mut graph, MuOp::MatMul { lhs: q, rhs: k }, scores)?;
         let qk = push(
             &mut graph,
             MuOp::ElemWise { op: ElemOp::Scale { numer: 1, denom: 4 }, lhs: qk, rhs: None },
             scores,
-            alloc,
         )?;
-        let lhs = push(&mut graph, MuOp::SoftMax { src: qk }, scores, alloc)?;
+        let lhs = push(&mut graph, MuOp::SoftMax { src: qk }, scores)?;
         let output = push(
             &mut graph,
             MuOp::MatMul { lhs, rhs: v },
             TensorShape { rows: 3, cols: 5 },
-            alloc,
         )?;
         graph.set_output(output)?;
         Ok(LinearGuard::dismiss(graph))
@@ -1598,25 +1590,24 @@ mod tests {
 
     fn mlp_graph(width: u32, alloc: Alloc<'_>) -> Result<MuGraph, MuGraphError> {
         let mut graph = LinearGuard::new(MuGraph::new(), |v: MuGraph| v.drop_with(alloc));
-        let x = input(&mut graph, 0, width, width, alloc)?;
-        let w = input(&mut graph, 1, width, width, alloc)?;
-        let b = input(&mut graph, 2, 1, width, alloc)?;
+        let x = input(&mut graph, 0, width, width)?;
+        let w = input(&mut graph, 1, width, width)?;
+        let b = input(&mut graph, 2, 1, width)?;
         let shape = TensorShape { rows: width, cols: width };
-        let lhs = push(&mut graph, MuOp::MatMul { lhs: x, rhs: w }, shape, alloc)?;
-        let lhs = push(&mut graph, MuOp::ElemWise { op: ElemOp::Bias, lhs, rhs: Some(b) }, shape, alloc)?;
-        let output = push(&mut graph, MuOp::ElemWise { op: ElemOp::Silu, lhs, rhs: None }, shape, alloc)?;
+        let lhs = push(&mut graph, MuOp::MatMul { lhs: x, rhs: w }, shape)?;
+        let lhs = push(&mut graph, MuOp::ElemWise { op: ElemOp::Bias, lhs, rhs: Some(b) }, shape)?;
+        let output = push(&mut graph, MuOp::ElemWise { op: ElemOp::Silu, lhs, rhs: None }, shape)?;
         graph.set_output(output)?;
         Ok(LinearGuard::dismiss(graph))
     }
 
     fn reduce_graph(width: u32, alloc: Alloc<'_>) -> Result<MuGraph, MuGraphError> {
         let mut graph = LinearGuard::new(MuGraph::new(), |v: MuGraph| v.drop_with(alloc));
-        let src = input(&mut graph, 0, width, width, alloc)?;
+        let src = input(&mut graph, 0, width, width)?;
         let output = push(
             &mut graph,
             MuOp::Reduce { kind: ReduceKind::Sum, src, axis: 0 },
             TensorShape { rows: 1, cols: width },
-            alloc,
         )?;
         graph.set_output(output)?;
         Ok(LinearGuard::dismiss(graph))
@@ -1699,12 +1690,12 @@ mod tests {
         let alloc = erased.handle();
         {
             let mut graph = LinearGuard::new(MuGraph::new(), move |v: MuGraph| v.drop_with(alloc));
-            let lhs = input(&mut graph, 0, 3, 2, alloc)?;
-            let rhs = input(&mut graph, 1, 2, 5, alloc)?;
+            let lhs = input(&mut graph, 0, 3, 2)?;
+            let rhs = input(&mut graph, 1, 2, 5)?;
             let shape = TensorShape { rows: 3, cols: 5 };
-            let src = push(&mut graph, MuOp::MatMul { lhs, rhs }, shape, alloc)?;
+            let src = push(&mut graph, MuOp::MatMul { lhs, rhs }, shape)?;
             let scale = ElemOp::Scale { numer: -3, denom: 4 };
-            let output = push(&mut graph, MuOp::ElemWise { op: scale, lhs: src, rhs: None }, shape, alloc)?;
+            let output = push(&mut graph, MuOp::ElemWise { op: scale, lhs: src, rhs: None }, shape)?;
             graph.set_output(output)?;
             let optimized = superoptimize_mugraph(&graph, &TargetModel::APPLE_M4, SuperoptBudget {
                 max_candidates: 1,
@@ -1733,14 +1724,14 @@ mod tests {
         {
             let target = TargetModel::APPLE_M4;
             let mut graph = LinearGuard::new(MuGraph::new(), move |v: MuGraph| v.drop_with(alloc));
-            let src = input(&mut graph, 0, 4, 4, alloc)?;
-            let rhs = input(&mut graph, 1, 4, 5, alloc)?;
+            let src = input(&mut graph, 0, 4, 4)?;
+            let rhs = input(&mut graph, 1, 4, 5)?;
             let row = TensorShape { rows: 1, cols: 4 };
-            let lhs = push(&mut graph, MuOp::Reduce { kind: ReduceKind::Sum, src, axis: 0 }, row, alloc)?;
+            let lhs = push(&mut graph, MuOp::Reduce { kind: ReduceKind::Sum, src, axis: 0 }, row)?;
             let shape = TensorShape { rows: 1, cols: 5 };
-            let product = push(&mut graph, MuOp::MatMul { lhs, rhs }, shape, alloc)?;
-            let transposed = push(&mut graph, MuOp::Transpose { src: product }, shape.transposed(), alloc)?;
-            let output = push(&mut graph, MuOp::Transpose { src: transposed }, shape, alloc)?;
+            let product = push(&mut graph, MuOp::MatMul { lhs, rhs }, shape)?;
+            let transposed = push(&mut graph, MuOp::Transpose { src: product }, shape.transposed())?;
+            let output = push(&mut graph, MuOp::Transpose { src: transposed }, shape)?;
             graph.set_output(output)?;
             let optimized = superoptimize_mugraph(&graph, &target, SuperoptBudget::RELEASE_DEFAULT, alloc)?;
             let optimized = LinearGuard::new(optimized, move |v: VerifiedMuGraph| v.drop_with(alloc));

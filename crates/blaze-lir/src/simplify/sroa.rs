@@ -984,7 +984,7 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
                     step1_ok = false;
                     break;
                 }
-                { let alloc = wave_alloc; incoming_slot_offs.push((slot, offset)) };
+                {  incoming_slot_offs.push((slot, offset)) };
             }
             if !step1_ok || incoming_slot_offs.is_empty() {
                 continue;
@@ -1001,7 +1001,7 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
             set_at(&mut derived_epoch, at, derived_epoch_cur);
             set_at(&mut derived_val, at, 0i128);
             bfs_work.clear();
-            { let alloc = wave_alloc; bfs_work.push(to_u32(at)) };
+            {  bfs_work.push(to_u32(at)) };
             phi_loads.clear();
             phi_ptr_adds.clear();
             let mut uses_ok = true;
@@ -1033,8 +1033,8 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
                                         if at_u32(&derived_epoch, inst) != derived_epoch_cur {
                                             set_at(&mut derived_epoch, inst, derived_epoch_cur);
                                             set_at(&mut derived_val, inst, new_off);
-                                            { let alloc = wave_alloc; phi_ptr_adds.push(ue.user) };
-                                            { let alloc = wave_alloc; bfs_work.push(ue.user) };
+                                            {  phi_ptr_adds.push(ue.user) };
+                                            {  bfs_work.push(ue.user) };
                                         }
                                     }
                                     None => {
@@ -1057,7 +1057,7 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
                                 break;
                             } else if let Some(total_off) = base_off.checked_add(load_off) {
                                 if total_off >= 0 && i32::try_from(total_off).is_ok() {
-                                    { let alloc = wave_alloc; phi_loads.push((ue.user, total_off, load_ty)) };
+                                    {  phi_loads.push((ue.user, total_off, load_ty)) };
                                 } else {
                                     uses_ok = false;
                                     break;
@@ -1124,7 +1124,7 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
                 let sj = to_idx(slot_j);
                 if at_u32(&in_set_epoch, sj) != in_epoch {
                     set_at(&mut in_set_epoch, sj, in_epoch);
-                    { let alloc = wave_alloc; in_slots.push(slot_j) };
+                    {  in_slots.push(slot_j) };
                 }
             }
             slot_accesses.clear();
@@ -1236,7 +1236,7 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
                                                 && doff.checked_add(len).is_some_and(|e| e <= dsz)
                                                 && soff.checked_add(len).is_some_and(|e| e <= ssz) =>
                                         {
-                                            { let alloc = wave_alloc; copy_partners.push((s, s_off, other_s, other_off, len)) };
+                                            {  copy_partners.push((s, s_off, other_s, other_off, len)) };
                                         }
                                         Some(_) | None => slots_ok = false,
                                     }
@@ -1252,7 +1252,7 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
                                             && base >= 0
                                             && base.checked_add(len).is_some_and(|e| e <= slot_size) =>
                                     {
-                                        { let alloc = wave_alloc; slot_zerosets.push((s, base, len)) };
+                                        {  slot_zerosets.push((s, base, len)) };
                                     }
                                     (Some(_), Some(_)) | (None, Some(_)) | (Some(_), None) | (None, None) => slots_ok = false,
                                 }
@@ -1349,10 +1349,10 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
             let field_len = to_u32(unique_fields.len());
             for &(total_off, ty_raw) in unique_fields.iter() {
                 let off_i32 = i32::try_from(total_off).unwrap_or(0);
-                { let alloc = wave_alloc; plan_fields.push((off_i32, Ty(ty_raw))) };
+                {  plan_fields.push((off_i32, Ty(ty_raw))) };
             }
             let plan_idx = to_u32(plans.len());
-            { let alloc = wave_alloc; plans.push(PlanMeta { param_idx, param_inst: to_u32(at), field_start, field_len }) };
+            {  plans.push(PlanMeta { param_idx, param_inst: to_u32(at), field_start, field_len }) };
             set_at(&mut block_plan, m_idx, plan_idx);
             set_at(&mut drop_inst, at, true);
             for &pa in phi_ptr_adds.iter() {
@@ -1448,7 +1448,7 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
                             out.value(arg_val, at);
                             out.func.extra.push(u32::from_ne_bytes(off_i32.to_ne_bytes()));
                             let ld = out.raw(Op::Load, 0, load_ty.0, extra_start, 0, term_loc);
-                            { let alloc = wave_alloc; edge_loads.push(ld) };
+                            {  edge_loads.push(ld) };
                         }
                     }
                 })?;
@@ -2128,7 +2128,7 @@ fn find<'a, A: Allocator + Copy>(w: Walk<'_, 'a>, cfg: &Cfg<'_, A>, wave_alloc: 
                             if new_fields.len() >= MAX_PROP_FIELDS {
                                 break 'rounds;
                             }
-                            { let alloc = wave_alloc; new_fields.push((to, mapped, ty)) };
+                            {  new_fields.push((to, mapped, ty)) };
                         }
                     }
                 }
@@ -2605,7 +2605,7 @@ fn place<'a, A: Allocator + Copy>(view: &View<'_>, cfg: &Cfg<'_, A>, found: &mut
         while u < uses.len() && uses.get(u).ok_or_else(|| layout_error(0))?.0 == f {
             let b = uses.get(u).ok_or_else(|| layout_error(0))?.1;
             *live.get_mut(to_idx(b)).ok_or_else(|| layout_error(0))? = (f, NONE);
-            { let alloc = wave_alloc; work.push(b) };
+            {  work.push(b) };
             u += 1;
         }
         // Even a live-in predecessor can redefine the field after its first read.
@@ -2616,19 +2616,19 @@ fn place<'a, A: Allocator + Copy>(view: &View<'_>, cfg: &Cfg<'_, A>, found: &mut
                 let (tag, head) = live.get(i).copied().ok_or_else(|| layout_error(0))?;
                 let next = if tag == f { head } else { NONE };
                 *live.get_mut(i).ok_or_else(|| layout_error(0))? = (f, to_u32(edges.len()));
-                { let alloc = wave_alloc; edges.push((b, next)) };
+                {  edges.push((b, next)) };
                 if next == NONE {
                     if def_mark.get(i).copied().ok_or_else(|| layout_error(0))? == f || resets.binary_search(&(slot, p)).is_ok() {
                         *work_mark.get_mut(i).ok_or_else(|| layout_error(0))? = f;
                         { let alloc = wave_alloc; roots.push((Reverse(cfg.inner.dom_level(p)), p), alloc) };
                     } else if tag != f {
-                        { let alloc = wave_alloc; work.push(p) };
+                        {  work.push(p) };
                     }
                 }
             }
         }
         while let Some((Reverse(level), root)) = roots.pop() {
-            { let alloc = wave_alloc; work.push(root) };
+            {  work.push(root) };
             while let Some(x) = work.pop() {
                 // The root dominates x. Since idom(y) dominates x for any edge x -> y
                 // (y != entry), y is strictly under the root iff its level is deeper.
@@ -2653,7 +2653,7 @@ fn place<'a, A: Allocator + Copy>(view: &View<'_>, cfg: &Cfg<'_, A>, found: &mut
                         }
                     } else if work_mark.get(i).copied().ok_or_else(|| layout_error(0))? != f {
                         *work_mark.get_mut(i).ok_or_else(|| layout_error(0))? = f;
-                        { let alloc = wave_alloc; work.push(y) };
+                        {  work.push(y) };
                     }
                 }
             }
@@ -2826,7 +2826,7 @@ fn rename<'a, A: Allocator + Copy>(
                         copy_snap.clear();
                         for (from, to) in src.zip(dst) {
                             let value = cur.read(src_slot, from)?;
-                            { let alloc = wave_alloc; copy_snap.push((to, value)) };
+                            {  copy_snap.push((to, value)) };
                         }
                         for &(to, value) in copy_snap.iter() {
                             cur.write(access.slot, to, value)?;
@@ -2857,7 +2857,7 @@ fn rename<'a, A: Allocator + Copy>(
                 }
                 Ok(())
             })?;
-            { let alloc = wave_alloc; stack.push((b, mark, 0u32)) };
+            {  stack.push((b, mark, 0u32)) };
         }
         let Some(top) = stack.last_mut() else { break };
         let (b, mark, next) = *top;
@@ -3131,7 +3131,7 @@ impl<'a, A: Allocator + Copy> Out<'a, A> {
 
     /// A value of `ty` whose bits nothing wrote, made once per block: `iconst 0` for a
     /// scalar integer (the evaluator runs it), `uninit` otherwise.
-    fn undef(&mut self, cache: &mut blaze_own::cap::Vec<(u16, u32)>, ty: Ty, loc: u32, alloc: blaze_own::Alloc<'_>) -> u32
+    fn undef(&mut self, cache: &mut blaze_own::cap::Vec<(u16, u32)>, ty: Ty, loc: u32) -> u32
 {
         if let Some(&(_, at)) = cache.iter().find(|it| it.0 == ty.0) {
             return at;
@@ -3143,7 +3143,7 @@ impl<'a, A: Allocator + Copy> Out<'a, A> {
     }
 
     /// A zero-byte scalar of `ty`, made once per block.
-    fn zero_scalar(&mut self, cache: &mut blaze_own::cap::Vec<(u16, u32)>, ty: Ty, loc: u32, alloc: blaze_own::Alloc<'_>) -> u32
+    fn zero_scalar(&mut self, cache: &mut blaze_own::cap::Vec<(u16, u32)>, ty: Ty, loc: u32) -> u32
 {
         if let Some(&(_, at)) = cache.iter().find(|it| it.0 == ty.0) {
             return at;
@@ -3171,18 +3171,18 @@ impl<'a, A: Allocator + Copy> Out<'a, A> {
     }
 
     /// A zero-byte scalar or native 128-bit vector of `ty` (from `memset(_, 0, _)`), made once per block.
-    fn zero(&mut self, cache: &mut blaze_own::cap::Vec<(u16, u32)>, ty: Ty, loc: u32, alloc: blaze_own::Alloc<'_>) -> u32
+    fn zero(&mut self, cache: &mut blaze_own::cap::Vec<(u16, u32)>, ty: Ty, loc: u32) -> u32
 {
         if let Some(&(_, at)) = cache.iter().find(|it| it.0 == ty.0) {
             return at;
         }
         if is_native_vec128(ty) {
-            let lane_zero = self.zero_scalar(cache, ty.lane(), loc, alloc);
+            let lane_zero = self.zero_scalar(cache, ty.lane(), loc);
             let at = self.raw(Op::Splat, 0, ty.0, lane_zero, 0, loc);
             cache.push((ty.0, at));
             return at;
         }
-        self.zero_scalar(cache, ty, loc, alloc)
+        self.zero_scalar(cache, ty, loc)
     }
 
     /// A value word of input instruction `inst`, appended to `extra` and fixed up later.
@@ -3603,11 +3603,11 @@ fn emit<A: Allocator + Copy>(
                                         }
                                     }
                                     Def::Undef => {
-                                        let u = { let alloc = wave_alloc; out.undef(&mut cache, Ty(at_u16(view.tys, at)), loc, alloc) };
+                                        let u = {  out.undef(&mut cache, Ty(at_u16(view.tys, at)), loc) };
                                         set_at(&mut map, at, u);
                                     }
                                     Def::Zero => {
-                                        let z = { let alloc = wave_alloc; out.zero(&mut zero_cache, Ty(at_u16(view.tys, at)), loc, alloc) };
+                                        let z = {  out.zero(&mut zero_cache, Ty(at_u16(view.tys, at)), loc) };
                                         set_at(&mut map, at, z);
                                     }
                                 }
@@ -3651,14 +3651,14 @@ fn emit<A: Allocator + Copy>(
                             Def::Phi(param) => (to_u32(n) + param, true),
                             Def::Undef => {
                                 let ty = found.fields.get(to_idx(phis.field.get(to_idx(k)).copied().ok_or_else(|| layout_error(at))?)).ok_or_else(|| layout_error(at))?.ty;
-                                ({ let alloc = wave_alloc; out.undef(&mut cache, ty, loc, alloc) }, false)
+                                ({  out.undef(&mut cache, ty, loc) }, false)
                             }
                             Def::Zero => {
                                 let ty = found.fields.get(to_idx(phis.field.get(to_idx(k)).copied().ok_or_else(|| layout_error(at))?)).ok_or_else(|| layout_error(at))?.ty;
-                                ({ let alloc = wave_alloc; out.zero(&mut zero_cache, ty, loc, alloc) }, false)
+                                ({  out.zero(&mut zero_cache, ty, loc) }, false)
                             }
                         };
-                        { let alloc = wave_alloc; extras.push(extra) };
+                        {  extras.push(extra) };
                     }
                     Ok(())
                 })?;
@@ -4328,25 +4328,25 @@ use super::scalar_replace;
         let wave_allocator_lefts = blaze_own::Erased::new(alloc);
         let wave_alloc_lefts = wave_allocator_lefts.handle();
         let mut lefts = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_lefts; blaze_own::cap::Vec::with_capacity(STAGES) },
+            {  blaze_own::cap::Vec::with_capacity(STAGES) },
             move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_lefts; v.free(alloc) },
         );
         let wave_allocator_rights = blaze_own::Erased::new(alloc);
         let wave_alloc_rights = wave_allocator_rights.handle();
         let mut rights = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_rights; blaze_own::cap::Vec::with_capacity(STAGES) },
+            {  blaze_own::cap::Vec::with_capacity(STAGES) },
             move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_rights; v.free(alloc) },
         );
         let wave_allocator_merges = blaze_own::Erased::new(alloc);
         let wave_alloc_merges = wave_allocator_merges.handle();
         let mut merges = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_merges; blaze_own::cap::Vec::with_capacity(STAGES) },
+            {  blaze_own::cap::Vec::with_capacity(STAGES) },
             move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_merges; v.free(alloc) },
         );
         for _ in 0..STAGES {
-            { let alloc = wave_alloc_lefts; lefts.push(b.create_block(BlockKind::Normal)) };
-            { let alloc = wave_alloc_rights; rights.push(b.create_block(BlockKind::Normal)) };
-            { let alloc = wave_alloc_merges; merges.push(b.create_block(BlockKind::Normal)) };
+            {  lefts.push(b.create_block(BlockKind::Normal)) };
+            {  rights.push(b.create_block(BlockKind::Normal)) };
+            {  merges.push(b.create_block(BlockKind::Normal)) };
         }
         let esc_left = b.create_block(BlockKind::Normal);
         let esc_right = b.create_block(BlockKind::Normal);

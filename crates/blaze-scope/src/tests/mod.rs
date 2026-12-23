@@ -294,7 +294,7 @@ impl World {
         let mut cr = guard(CrateRootBuilder::new(head, Alloc::global()), Alloc::global());
         // Built-in attributes only: `derive` and `test` are the prelude's attribute macros
         // (blaze_surface::builtin_attrs), never in the built-in attribute scope.
-        { let alloc = Alloc::global(); cr.0.builtin_attrs.extend_from_slice(&["inline"]); }
+        {  cr.0.builtin_attrs.extend_from_slice(&["inline"]); }
         self.roots.insert(krate, cr);
         root
     }
@@ -309,7 +309,7 @@ impl World {
     pub(crate) fn dep(&mut self, root: ItemKey, name: N, dep_root: ItemKey) {
         let krate = self.modules[&dep_root].krate;
         let cr = self.cr(root);
-        { let alloc = Alloc::global();
+        { 
             cr.extern_prelude.push((name, dep_root));
             cr.deps.push(Dep { name, krate, root: dep_root });
         }
@@ -340,13 +340,13 @@ impl World {
         self.modules.insert(module, ModuleInfo { krate, parent: Some(parent), name: Some(name), no_implicit_prelude });
         self.decls.insert(module, guard(DeclsBuilder::new(), Alloc::global()));
         let pos = self.next_pos(at);
-        { let alloc = Alloc::global(); self.d(at).mods.push(ChildModDecl { name, module, vis: vis.decl(), macro_use, pos }); }
+        {  self.d(at).mods.push(ChildModDecl { name, module, vis: vis.decl(), macro_use, pos }); }
         module
     }
 
     pub(crate) fn item(&mut self, at: ItemKey, name: N, ns: Namespace, kind: DefKind, vis: V) -> ItemKey {
         let key = self.key(World::krate_byte(at));
-        { let alloc = Alloc::global(); self.d(at).items.push(DeclaredItem { name, ns, def: Def { key, kind }, vis: vis.decl() }); }
+        {  self.d(at).items.push(DeclaredItem { name, ns, def: Def { key, kind }, vis: vis.decl() }); }
         key
     }
 
@@ -372,22 +372,22 @@ impl World {
 
     fn use_leaf(&mut self, at: ItemKey, p: &'static str, leaf: UseForm<N>, vis: V) {
         let pos = self.next_pos(at);
-        { let alloc = Alloc::global(); self.d(at).uses.push(UseDecl { path: path(p), leaf, vis: vis.decl(), pos }); }
+        {  self.d(at).uses.push(UseDecl { path: path(p), leaf, vis: vis.decl(), pos }); }
     }
 
     pub(crate) fn extern_crate(&mut self, at: ItemKey, target: ExternTarget<N>, rename: Rename<N>, vis: V) {
         let pos = self.next_pos(at);
-        { let alloc = Alloc::global(); self.d(at).extern_crates.push(ExternCrateDecl { target, rename, vis: vis.decl(), macro_use: crate::MacroUse::None, pos }); }
+        {  self.d(at).extern_crates.push(ExternCrateDecl { target, rename, vis: vis.decl(), macro_use: crate::MacroUse::None, pos }); }
     }
 
     pub(crate) fn extern_crate_macro_use(&mut self, at: ItemKey, target: ExternTarget<N>, rename: Rename<N>, vis: V) {
         let pos = self.next_pos(at);
-        { let alloc = Alloc::global(); self.d(at).extern_crates.push(ExternCrateDecl { target, rename, vis: vis.decl(), macro_use: crate::MacroUse::All, pos }); }
+        {  self.d(at).extern_crates.push(ExternCrateDecl { target, rename, vis: vis.decl(), macro_use: crate::MacroUse::All, pos }); }
     }
 
     pub(crate) fn extern_crate_macro_use_only(&mut self, at: ItemKey, target: ExternTarget<N>, rename: Rename<N>, vis: V, names: &[N]) {
         let pos = self.next_pos(at);
-        { let alloc = Alloc::global();
+        { 
             let list = NameList::from_iter_in(names.iter().copied(), Alloc::global());
             self.d(at).extern_crates.push(ExternCrateDecl { target, rename, vis: vis.decl(), macro_use: crate::MacroUse::Only(list), pos });
         }
@@ -402,7 +402,7 @@ impl World {
     pub(crate) fn rules_with(&mut self, at: ItemKey, name: N, export: bool) -> ItemKey {
         let def = self.key(World::krate_byte(at));
         let pos = self.next_pos(at);
-        { let alloc = Alloc::global(); self.d(at).macro_rules.push(MacroRulesDecl { name, def, pos, export, shapes: crate::MacroShapes::FN_LIKE }); }
+        {  self.d(at).macro_rules.push(MacroRulesDecl { name, def, pos, export, shapes: crate::MacroShapes::FN_LIKE }); }
         def
     }
 
@@ -427,7 +427,7 @@ impl World {
     pub(crate) fn call_on(&mut self, at: ItemKey, p: &'static str, kind: CallShape, item: Option<u32>) -> ItemKey {
         let call = self.key(World::krate_byte(at));
         let pos = self.next_pos(at);
-        { let alloc = Alloc::global(); self.d(at).calls.push(MacroCallDecl { call, path: path(p), kind, pos, item, role: blaze_surface::CallRole::Call }); }
+        {  self.d(at).calls.push(MacroCallDecl { call, path: path(p), kind, pos, item, role: blaze_surface::CallRole::Call }); }
         let module = self.module_of(at);
         self.owner.insert(call, module);
         self.decls.insert(call, guard(DeclsBuilder::new(), Alloc::global()));

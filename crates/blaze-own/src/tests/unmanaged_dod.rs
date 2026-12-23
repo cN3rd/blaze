@@ -380,7 +380,6 @@ fn cap_buckets_single_allocation_and_drop_safety() {
         assert_eq!(drops.load(Relaxed), 8);
 
         // Path 2: One-pass arena-scratch `BucketBuilder` -> 1 exact-size heap allocation!
-        let allocs_before = counting.allocations();
         let inline = Inline::<16384>::new();
         let erased = Erased::new(CountingBump::new(&inline));
         let arena = Arena::of_frame(&erased);

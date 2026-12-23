@@ -338,12 +338,12 @@ impl Files {
         self.buckets[self.bucket(path)].iter().copied().find(|&i| &self.slots[i].path[..] == path)
     }
 
-    fn index(&mut self, i: usize, alloc: Alloc<'_>) {
+    fn index(&mut self, i: usize) {
         let bucket = self.bucket(&self.slots[i].path);
         self.buckets[bucket].push(i);
     }
 
-    fn rebuild(&mut self, alloc: Alloc<'_>) {
+    fn rebuild(&mut self) {
         for bucket in self.buckets.iter_mut() {
             bucket.clear();
         }
@@ -352,7 +352,7 @@ impl Files {
         }
         for i in 0..self.slots.len() {
             if !self.slots[i].path.is_empty() {
-                self.index(i, alloc);
+                self.index(i);
             }
         }
     }
@@ -419,7 +419,7 @@ struct Var {
 }
 
 impl Var {
-    fn assign(&mut self, name: &[u8], value: &[u8], set: bool, alloc: Alloc<'_>) {
+    fn assign(&mut self, name: &[u8], value: &[u8], set: bool) {
         self.text.clear();
         self.text.extend_from_slice(name);
         self.text.push(b'=');
@@ -731,7 +731,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             return Err(self.broke(Fault::Guest(error)));
         }
         { let alloc = self.buffers.1;
-            let got = match self.take(alloc) {
+            let got = match self.take() {
                 Ok(got) => got,
                 Err(fault) => return Err(self.broke(fault)),
             };
@@ -828,7 +828,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     /// The path `raw` (from `at`: a directory descriptor or `AT_FDCWD`) as it crosses:
     /// absolute, resolved, in `self.buffers.0.path`.
-    fn resolve_into_path(&mut self, at: i32, raw: &[u8], alloc: Alloc<'_>) -> Result<(), Errno> {
+    fn resolve_into_path(&mut self, at: i32, raw: &[u8]) -> Result<(), Errno> {
         if raw.is_empty() {
             return Err(Errno::NoEnt);
         }
@@ -883,7 +883,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     }
 
     /// The answer, owned: bytes moved into `self.buffers.0.scratch` (one copy, from the guest's frame).
-    fn take(&mut self, alloc: Alloc<'_>) -> Result<Got, Fault> {
+    fn take(&mut self) -> Result<Got, Fault> {
         let answer = self.guest.answer()?;
         let buffers = &mut self.buffers.0;
         let scratch = &mut buffers.scratch;
@@ -932,7 +932,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     }
 
     fn path_owned(&self) -> Vec<u8> {
-        { let alloc = self.buffers.1; <[_]>::to_vec(&self.buffers.0.path) }
+        {  <[_]>::to_vec(&self.buffers.0.path) }
     }
 
     /// The host has confirmed the open. Only now publish truncation to every alias.
@@ -970,9 +970,9 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 }
             };
             if files.slots.len() > files.buckets.len() {
-                files.rebuild(alloc);
+                files.rebuild();
             } else {
-                files.index(i, alloc);
+                files.index(i);
             }
             self.held += len;
             i
@@ -1108,7 +1108,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     files.detach(i, alloc);
                     if self.pending == Pending::Rename {
                         swap_linear(&mut files.slots[i].path, &mut buffers.path2);
-                        files.index(i, alloc);
+                        files.index(i);
                     }
                 } else {
                     let from = &buffers.path[..];
@@ -1125,7 +1125,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                         for file in files.slots.iter_mut() {
                             relocate(&mut file.path, from, to, alloc);
                         }
-                        files.rebuild(alloc);
+                        files.rebuild();
                     }
                 }
                 self.finish(Ok(Ret::Int(0)))
@@ -1246,7 +1246,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 Pending::SpawnForward { sinks, status, stderr: None },
             ),
             (Pending::SpawnForward { sinks, status, stderr: None }, Got::Done) => {
-                self.deliver_pipes(sinks, alloc);
+                self.deliver_pipes(sinks);
                 let Ok(index) = i32::try_from(self.buffers.0.children.len()) else {
                     return self.finish(Err(Errno::Again));
                 };
@@ -1289,7 +1289,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     fn bind(&mut self, number: usize, open: u32) {
         while self.buffers.0.fds.len() <= number {
-            { let alloc = self.buffers.1; self.buffers.0.fds.push(None); }
+            {  self.buffers.0.fds.push(None); }
         }
         let buffers = &mut self.buffers.0;
         buffers.fds[number] = Some(open);
@@ -1318,7 +1318,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     desc.drop_with(self.buffers.1);
                     return Err(Errno::MFile);
                 };
-                { let alloc = self.buffers.1; self.buffers.0.opens.push(Some(Open { desc, refs: 1 })); }
+                {  self.buffers.0.opens.push(Some(Open { desc, refs: 1 })); }
                 at
             }
         };
@@ -1389,7 +1389,6 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         if self.state == SysState::Asking {
             return Err(Errno::Again);
         }
-        let alloc = self.buffers.1;
         let at = self.buffers.0.fds.get(fd.index()?).copied().flatten().ok_or(Errno::BadF)?;
         let Ok(min) = usize::try_from(min) else { return Err(Errno::Inval) };
         if min >= native(self.limits.most_fds) {
@@ -1611,7 +1610,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     pub fn open(&mut self, at: i32, path: &[u8], flags: i32) -> Result<(), Fault> {
         self.begin()?;
         let c = consts(self.os);
-        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(at, path, alloc) };
+        let resolved = {  self.resolve_into_path(at, path) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
@@ -1788,7 +1787,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     fn look(&mut self, at: i32, path: &[u8], pending: Pending) -> Result<(), Fault> {
         self.begin()?;
-        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(at, path, alloc) };
+        let resolved = {  self.resolve_into_path(at, path) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
@@ -1948,7 +1947,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     pub fn rename(&mut self, from_at: i32, from: &[u8], to_at: i32, to: &[u8]) -> Result<(), Fault> {
         self.begin()?;
-        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(to_at, to, alloc) };
+        let resolved = {  self.resolve_into_path(to_at, to) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
@@ -1956,7 +1955,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         // can reuse `self.buffers.0.path` and `self.buffers.0.path2` for `from` without any heap allocation.
         let buffers = &mut self.buffers.0;
         swap_linear(&mut buffers.path, &mut buffers.scratch);
-        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(from_at, from, alloc) };
+        let resolved = {  self.resolve_into_path(from_at, from) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
@@ -1978,7 +1977,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     fn path_call(&mut self, at: i32, path: &[u8], call: impl for<'p> Fn(&'p [u8]) -> Call<'p>) -> Result<(), Fault> {
         self.begin()?;
-        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(at, path, alloc) };
+        let resolved = {  self.resolve_into_path(at, path) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
@@ -2029,7 +2028,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     fn remember(&mut self, value: &[u8], set: bool, alloc: Alloc<'_>) -> Result<u32, Fault> {
         if let Some(at) = self.find_var(&self.buffers.0.path2) {
             let buffers = &mut self.buffers.0;
-            buffers.vars[at].assign(&buffers.path2, value, set, alloc);
+            buffers.vars[at].assign(&buffers.path2, value, set);
             return self.env_index(at);
         }
         if self.buffers.0.vars.len() >= native(self.limits.most_env) {
@@ -2037,7 +2036,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         }
         // `self.buffers.0.path2` holds the name the call asked (see `getenv`).
         let mut var = Var { previous: None, text: Vec::new(), name_len: 0, set };
-        var.assign(&self.buffers.0.path2, value, set, alloc);
+        var.assign(&self.buffers.0.path2, value, set);
         self.buffers.0.insert_var(var, alloc);
         self.env_index(self.buffers.0.vars.len() - 1)
     }
@@ -2061,7 +2060,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             return self.finish(Err(Errno::NameTooLong));
         }
         self.buffers.0.path2.clear();
-        { let alloc = self.buffers.1; self.buffers.0.path2.extend_from_slice(name); }
+        {  self.buffers.0.path2.extend_from_slice(name); }
         self.ask(&call, Pending::Getenv)
     }
 
@@ -2083,7 +2082,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 return Ok(());
             }
             {
-                self.buffers.0.vars[at].assign(name, value.unwrap_or(&[]), value.is_some(), alloc);
+                self.buffers.0.vars[at].assign(name, value.unwrap_or(&[]), value.is_some());
             }
             take_option(&mut self.buffers.0.env_all).drop_with(alloc);
             return Ok(());
@@ -2096,7 +2095,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         }
         {
             let mut var = Var { previous: None, text: Vec::new(), name_len: 0, set: false };
-            var.assign(name, value.unwrap_or(&[]), value.is_some(), alloc);
+            var.assign(name, value.unwrap_or(&[]), value.is_some());
             self.buffers.0.insert_var(var, alloc);
         }
         take_option(&mut self.buffers.0.env_all).drop_with(alloc);
@@ -2226,7 +2225,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             }
             None => {
                 let Ok(index) = u32::try_from(self.buffers.0.pipes.len()) else { return Err(Errno::MFile) };
-                { let alloc = self.buffers.1; self.buffers.0.pipes.push(Pipe { bytes: Vec::new(), at: 0, writers: 1, readers: 1 }); }
+                {  self.buffers.0.pipes.push(Pipe { bytes: Vec::new(), at: 0, writers: 1, readers: 1 }); }
                 index
             }
         };
@@ -2260,7 +2259,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         };
         let fresh = Actions { dup2: Vec::new(), chdir: None };
         if index == len {
-            { let alloc = self.buffers.1; self.buffers.0.actions.push(Some(fresh)); }
+            {  self.buffers.0.actions.push(Some(fresh)); }
         } else {
             replace_linear(&mut self.buffers.0.actions[index], Some(fresh)).drop_with(self.buffers.1);
         }
@@ -2279,7 +2278,6 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         if fd < 0 || to < 0 || fd.cast_unsigned() >= self.limits.most_fds || to.cast_unsigned() >= self.limits.most_fds {
             return Err(Errno::BadF);
         }
-        let alloc = self.buffers.1;
         let action = self.buffers.0.actions.get_mut_at(native(actions)).and_then(Option::as_mut).ok_or(Errno::Inval)?;
         action.dup2.push((fd, to));
         Ok(())
@@ -2354,7 +2352,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             buffers.scratch.clear();
             buffers.scratch.extend_from_slice(path);
             let raw = self.scratch_owned();
-            let res = { self.resolve_into_path(consts(self.os).at_fdcwd, &raw, alloc) };
+            let res = { self.resolve_into_path(consts(self.os).at_fdcwd, &raw) };
             replace_linear(&mut self.buffers.0.scratch, raw).drop_with(alloc);
             if let Err(errno) = res {
                 return self.finish(Err(errno));
@@ -2453,7 +2451,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     /// Publish bytes only once every inherited write succeeded. While asking, readers
     /// may consume old bytes but the descriptor bindings and writer caps cannot change.
-    fn deliver_pipes(&mut self, sinks: [Sink; 2], alloc: Alloc<'_>) {
+    fn deliver_pipes(&mut self, sinks: [Sink; 2]) {
         let split = self.spawned_split;
         let len = self.buffers.0.spawned.len();
         for (sink, range) in [(sinks[0], 0..split), (sinks[1], split..len)] {

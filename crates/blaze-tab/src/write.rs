@@ -237,11 +237,11 @@ impl Output for CapOutput<'_, '_> {
     }
 
     fn push(&mut self, ch: char) {
-        { let alloc = self.alloc; self.text.push(ch) };
+        {  self.text.push(ch) };
     }
 
     fn push_str(&mut self, text: &str) {
-        { let alloc = self.alloc; self.text.push_str(text) };
+        {  self.text.push_str(text) };
     }
 
     fn push_hex(&mut self, bytes: &[u8]) {

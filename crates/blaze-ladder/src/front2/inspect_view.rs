@@ -237,7 +237,7 @@ pub fn collect_import_hints<A: Allocator + Copy>(
     let output_erased = Erased::new(alloc);
     let scratch = output_erased.handle();
     let mut parents = guard(Vec::new(), scratch);
-    { let alloc = scratch; parents.0.push(None) };
+    {  parents.0.push(None) };
     let mut steps = 0usize;
     while let Some(parent) = parents.0.pop() {
         if steps >= MAX_SCAN_STEPS {
@@ -250,7 +250,7 @@ pub fn collect_import_hints<A: Allocator + Copy>(
             }
             match item.detail {
                 ItemDetail::Mod { inline: true, .. } => {
-                    { let alloc = scratch; parents.0.push(Some(idx)) };
+                    {  parents.0.push(Some(idx)) };
                 }
                 ItemDetail::Mod { inline: false, path } => {
                     if let Some(name_r) = item.name {
@@ -812,7 +812,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
     scratch: Alloc<'mem>,
 ) {
     let mut work = guard(Vec::new(), scratch);
-    { let alloc = scratch;
+    { 
         work.0.push(FrameItem { parent: None, container: None, container_kind: None, depth: 0 });
     }
     let mut children = guard(Vec::new(), scratch);
@@ -848,7 +848,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
 
             if kind == ItemKind::Use {
                 if is_local {
-                    { let alloc = scratch; out_use_ranges.push((byte_start, byte_end)) };
+                    {  out_use_ranges.push((byte_start, byte_end)) };
                     if let ItemDetail::Use { tree: Some(tree_r) } = item.detail {
                         expand_use_tree(item.text(source, tree_r), out_imports, scratch);
                     }
@@ -901,7 +901,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
 
             // Outline includes top-level items plus methods/associated items inside impl/trait/mod (not struct fields).
             if is_local && !matches!(kind, ItemKind::Field | ItemKind::Variant) && frame.depth <= 1 {
-                { let alloc = scratch;
+                { 
                     out_outline.push(OutlineEntry {
                         kind: kind_str,
                         name: OwnString::from_str_in(qualified.as_str(), output_alloc),
@@ -958,7 +958,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
 
         // Push nested frames in reverse so popping visits them in source order.
         while let Some(nf) = next_frames.0.pop() {
-            { let alloc = scratch; work.0.push(nf) };
+            {  work.0.push(nf) };
         }
     }
 
@@ -1146,7 +1146,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
                 while i < slice_end && bytes.get(i).copied().is_some_and(is_ident_cont) {
                     i += 1;
                 }
-                { let alloc = scratch; segs.0.push((s_start, i)) };
+                {  segs.0.push((s_start, i)) };
                 // Check for `::` chaining (ignoring spaces only? standard Rust paths rarely split `::`, check exact `::`).
                 if bytes.get(i) == Some(&b':')
                     && bytes.get(i + 1) == Some(&b':')
@@ -1401,7 +1401,7 @@ fn extract_doc_from_slice<'mem>(
             None => attr.range.of(source),
         }
         .trim();
-        append_cleaned_doc_attr(raw, &mut out, &mut chars, max_chars, &mut truncated, alloc);
+        append_cleaned_doc_attr(raw, &mut out, &mut chars, max_chars, &mut truncated);
         if truncated {
             break;
         }
@@ -1424,12 +1424,11 @@ fn append_cleaned_doc_attr(
     out: &mut String,
     chars: &mut usize,
     max_chars: usize,
-    truncated: &mut bool,
-    alloc: Alloc<'_>,
+    truncated: &mut bool
 ) {
     if let Some(rest) = raw.strip_prefix("///").or_else(|| raw.strip_prefix("//!")) {
         let line = rest.strip_prefix(' ').unwrap_or(rest).trim_end();
-        push_doc_line(line, out, chars, max_chars, truncated, alloc);
+        push_doc_line(line, out, chars, max_chars, truncated);
         return;
     }
     if let Some(rest) = raw.strip_prefix("/**").or_else(|| raw.strip_prefix("/*!")) {
@@ -1437,7 +1436,7 @@ fn append_cleaned_doc_attr(
         for raw_line in inner.lines() {
             let t = raw_line.trim_start();
             let stripped = t.strip_prefix('*').map_or(t, |s| s.strip_prefix(' ').unwrap_or(s)).trim_end();
-            push_doc_line(stripped, out, chars, max_chars, truncated, alloc);
+            push_doc_line(stripped, out, chars, max_chars, truncated);
             if *truncated {
                 return;
             }
@@ -1449,7 +1448,7 @@ fn append_cleaned_doc_attr(
         let rhs = rhs.trim().trim_end_matches(']').trim();
         let unquoted = unquote_basic_str(rhs);
         for line in unquoted.lines() {
-            push_doc_line(line.trim_end(), out, chars, max_chars, truncated, alloc);
+            push_doc_line(line.trim_end(), out, chars, max_chars, truncated);
             if *truncated {
                 return;
             }
@@ -1462,8 +1461,7 @@ fn push_doc_line(
     out: &mut String,
     chars: &mut usize,
     max_chars: usize,
-    truncated: &mut bool,
-    alloc: Alloc<'_>,
+    truncated: &mut bool
 ) {
     if line.is_empty() && out.is_empty() {
         return;
@@ -1531,7 +1529,7 @@ fn expand_use_tree<'src, 'mem>(
         let s = trimmed.trim_end();
         if s.is_empty() || s == "*" {
             if !entry.prefix.is_empty() {
-                { let alloc = scratch; out.push(UseBinding { path: entry.prefix, alias: "*" }) };
+                {  out.push(UseBinding { path: entry.prefix, alias: "*" }) };
             }
             continue;
         }
@@ -1559,13 +1557,13 @@ fn expand_use_tree<'src, 'mem>(
                         b'{' => depth = depth.saturating_add(1),
                         b'}' => depth = depth.saturating_sub(1),
                         b',' if depth == 0 => {
-                            { let alloc = scratch; parts.0.push((part_start, idx)) };
+                            {  parts.0.push((part_start, idx)) };
                             part_start = idx + 1;
                         }
                         _ => {}
                     }
                 }
-                { let alloc = scratch; parts.0.push((part_start, inner.len())) };
+                {  parts.0.push((part_start, inner.len())) };
                 for &(ps, pe) in parts.0.iter().rev() {
                     { let alloc = scratch;
                         stack.0.push(UseTreeEntry {
@@ -1587,12 +1585,12 @@ fn expand_use_tree<'src, 'mem>(
         let mut full = entry.prefix;
         for seg in path_part.split("::").map(|seg| seg.trim()).filter(|p| !p.is_empty()) {
             if seg != "self" {
-                { let alloc = scratch; full.push(seg) };
+                {  full.push(seg) };
             }
         }
         let alias_str = explicit_alias.or_else(|| full.last().copied()).unwrap_or("");
         if !full.is_empty() && !alias_str.is_empty() && alias_str != "_" {
-            { let alloc = scratch; out.push(UseBinding { path: full, alias: alias_str }) };
+            {  out.push(UseBinding { path: full, alias: alias_str }) };
         }
     }
 }

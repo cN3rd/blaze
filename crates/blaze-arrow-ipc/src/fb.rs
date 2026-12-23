@@ -42,8 +42,7 @@ impl<A: Allocator> Builder<A> {
 
     /// Zeros until `extra` more bytes leave the position a multiple of `align`.
     fn pad(&mut self, align: usize, extra: usize) {
-        let erased = Erased::new(&self.storage);
-        { let alloc = erased.handle();
+        { 
             while (self.rev.len() + extra) % align != 0 {
                 self.rev.push(0);
             }

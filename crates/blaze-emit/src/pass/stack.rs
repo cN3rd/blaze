@@ -219,7 +219,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
     /// (the unwinder restored `sp` to its value at the call, lower by an open area). The two
     /// `sub`s are patched with the frame's size in `finish` ([`Pass::patch_restores`]).
     pub(super) fn restore_sp(&mut self) {
-        { let alloc = self.scratch; self.sp_fixes.push(self.here()); }
+        {  self.sp_fixes.push(self.here()); }
         self.put(enc::sub_imm(X16, FP, 0, true));
         self.put(enc::sub_imm(X16, X16, 0, false));
         if self.most_align > 16 {

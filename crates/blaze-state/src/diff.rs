@@ -327,7 +327,7 @@ impl<A: Allocator> RenameConflict<A> {
         name: &str,
         storage: Alloc<'_>,
     ) -> Result<(), StateError> {
-        let name = { let alloc = storage; blaze_own::cap::try_to_owned(name) }?;
+        let name = {  blaze_own::cap::try_to_owned(name) }?;
         push_item(storage, names, name)
     }
 
@@ -357,8 +357,7 @@ impl<A: Allocator> Drop for RenameConflict<A> {
 impl<A: Allocator + Clone> Clone for RenameConflict<A> {
     fn clone(&self) -> Self {
         let mut copy = Self::new(self.alloc.clone());
-        let erased = Erased::new(&copy.alloc);
-        { let alloc = erased.handle();
+        { 
             copy.path.push_str(self.path());
             for (source, target) in [(self.removed(), &mut copy.removed), (self.added(), &mut copy.added)] {
                 target.reserve_exact(source.len());
@@ -975,7 +974,7 @@ fn plan_text<'a>(
     text: &str,
     storage: Alloc<'a>,
 ) -> Result<LinearGuard<cap::String, impl FnOnce(cap::String) + 'a>, StateError> {
-    let name = { let alloc = storage; blaze_own::cap::try_to_owned(text) }?;
+    let name = {  blaze_own::cap::try_to_owned(text) }?;
     Ok(LinearGuard::new(name, move |s| s.drop_with(storage)))
 }
 
@@ -988,7 +987,7 @@ fn join_dotted<'a>(
     if !parent.is_empty() {
         ({ let alloc = storage; out.try_push('.', alloc) })?;
     }
-    ({ let alloc = storage; Ok::<_, blaze_own::AllocFailure>(out.push_str(child)) })?;
+    ({  Ok::<_, blaze_own::AllocFailure>(out.push_str(child)) })?;
     Ok(out)
 }
 
@@ -1079,7 +1078,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                     }
                     DirectTypeCheck::NeedsWalk => match (v1_ty, v2_ty) {
                         (TypeDesc::Option(a), TypeDesc::Option(b)) => {
-                            ({ let alloc = storage; Ok::<_, blaze_own::AllocFailure>(path.push_str(".?")) })?;
+                            ({  Ok::<_, blaze_own::AllocFailure>(path.push_str(".?")) })?;
                             push_item(storage, &mut stack, DiffTask::CompareTypes {
                                 v1_ty: a.get()?,
                                 v2_ty: b.get()?,
@@ -1087,7 +1086,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                             })?;
                         }
                         (TypeDesc::List(a), TypeDesc::List(b)) => {
-                            ({ let alloc = storage; Ok::<_, blaze_own::AllocFailure>(path.push_str("[*]")) })?;
+                            ({  Ok::<_, blaze_own::AllocFailure>(path.push_str("[*]")) })?;
                             push_item(storage, &mut stack, DiffTask::CompareTypes {
                                 v1_ty: a.get()?,
                                 v2_ty: b.get()?,
@@ -1105,7 +1104,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                                     path: LinearGuard::dismiss(path),
                                 })?;
                             } else {
-                                ({ let alloc = storage; Ok::<_, blaze_own::AllocFailure>(path.push_str(".*")) })?;
+                                ({  Ok::<_, blaze_own::AllocFailure>(path.push_str(".*")) })?;
                                 push_item(storage, &mut stack, DiffTask::CompareTypes {
                                     v1_ty: va.get()?,
                                     v2_ty: vb.get()?,
@@ -1243,7 +1242,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
     } else {
         let auto_ops_count = auto_ops.len();
         let mut prompt_deltas = plan_items(storage);
-        ({ let alloc = storage; prompt_deltas.try_reserve_exact(breaking.len()) }).map_err(blaze_own::AllocFailure::from)?;
+        ({  prompt_deltas.try_reserve_exact(breaking.len()) }).map_err(blaze_own::AllocFailure::from)?;
         for delta in breaking.as_slice() {
             let copy = { let alloc = storage; delta.clone_in(alloc) };
             push_item(storage, &mut prompt_deltas, copy)?;
@@ -1338,13 +1337,13 @@ fn diff_field_list<'a, A: Allocator + Copy>(
     }
 
     if !conflict.added.is_empty() {
-        ({ let alloc = storage; Ok::<_, blaze_own::AllocFailure>(conflict.path.push_str(parent_path)) })?;
+        ({  Ok::<_, blaze_own::AllocFailure>(conflict.path.push_str(parent_path)) })?;
         push_item(storage, breaking, BreakingDelta::AmbiguousRenameOrSplit { conflict })?;
         return Ok(());
     }
 
     let mut v1_matched = scratch(storage);
-    ({ let alloc = storage; v1_matched.try_reserve_exact(v1_fields.len().min(256)) }).map_err(blaze_own::AllocFailure::from)?;
+    ({  v1_matched.try_reserve_exact(v1_fields.len().min(256)) }).map_err(blaze_own::AllocFailure::from)?;
     for _ in 0..v1_fields.len() {
         push_scratch(storage, &mut v1_matched, false)?;
     }
@@ -1440,7 +1439,7 @@ fn diff_field_list<'a, A: Allocator + Copy>(
     }
 
     if !added_required.is_empty() && !unmatched_removed.is_empty() {
-        ({ let alloc = storage; Ok::<_, blaze_own::AllocFailure>(conflict.path.push_str(parent_path)) })?;
+        ({  Ok::<_, blaze_own::AllocFailure>(conflict.path.push_str(parent_path)) })?;
         for f1 in unmatched_removed.as_slice() {
             RenameConflict::<A>::push_name(&mut conflict.removed, f1.name.as_str(), storage)?;
         }

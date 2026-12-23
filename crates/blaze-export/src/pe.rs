@@ -467,8 +467,7 @@ fn write_data_directories(
     import: (u32, u32),
     exception: (u32, u32),
     reloc: (u32, u32),
-    iat: (u32, u32),
-    alloc: Alloc<'_>,
+    iat: (u32, u32)
 ) {
     for index in 0..NUM_DATA_DIRECTORIES {
         let (rva, size) = match index {
@@ -479,8 +478,8 @@ fn write_data_directories(
             DIR_IAT => iat,
             _ => (0, 0),
         };
-        bytes::u32(out, rva, alloc);
-        bytes::u32(out, size, alloc);
+        bytes::u32(out, rva);
+        bytes::u32(out, size);
     }
 }
 
@@ -852,7 +851,6 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
             rdata_rva,
             data_rva,
             &mut edata_bytes,
-            alloc,
         )?;
         edata_size = u32::try_from(edata_bytes.len())
             .map_err(|cause| PeEmitError::Integer { what: ".edata size", cause })?;
@@ -910,7 +908,6 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
             &sorted_unwind,
             &mut pdata_bytes,
             &mut xdata_bytes,
-            alloc,
         )?;
         let xdata_size = u32::try_from(xdata_bytes.len())
             .map_err(|cause| PeEmitError::Integer { what: ".xdata size", cause })?;
@@ -1004,55 +1001,54 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     out.extend_from_slice(&DOS_STUB);
 
     // PE\0\0 Signature (0x80..0x84)
-    bytes::u32(out, PE_SIGNATURE, alloc);
+    bytes::u32(out, PE_SIGNATURE);
 
     // COFF File Header (0x84..0x98)
     let mut file_chars = IMAGE_FILE_EXECUTABLE_IMAGE | IMAGE_FILE_LARGE_ADDRESS_AWARE;
     if spec.kind == PeKind::Dll {
         file_chars |= IMAGE_FILE_DLL;
     }
-    bytes::u16(out, spec.arch.machine(), alloc);
-    bytes::u16(out, section_count, alloc);
-    bytes::u32(out, 0, alloc); // Deterministic TimeDateStamp = 0
-    bytes::u32(out, 0, alloc); // PointerToSymbolTable
-    bytes::u32(out, 0, alloc); // NumberOfSymbols
+    bytes::u16(out, spec.arch.machine());
+    bytes::u16(out, section_count);
+    bytes::u32(out, 0); // Deterministic TimeDateStamp = 0
+    bytes::u32(out, 0); // PointerToSymbolTable
+    bytes::u32(out, 0); // NumberOfSymbols
     bytes::u16(out, u16::try_from(OPTIONAL_HEADER_LEN)
-        .map_err(|cause| PeEmitError::Integer { what: "optional header size", cause })?,
-        alloc);
-    bytes::u16(out, file_chars, alloc);
+        .map_err(|cause| PeEmitError::Integer { what: "optional header size", cause })?);
+    bytes::u16(out, file_chars);
 
     // PE32+ Optional Header (0x98..0x188)
     let opt_start = out.len();
-    bytes::u16(out, PE32_PLUS_MAGIC, alloc);
-    bytes::u8(out, 14, alloc); // MajorLinkerVersion
-    bytes::u8(out, 0, alloc); // MinorLinkerVersion
-    bytes::u32(out, text_raw_size, alloc); // SizeOfCode
-    bytes::u32(out, size_of_init_data, alloc); // SizeOfInitializedData
-    bytes::u32(out, spec.bss_size, alloc); // SizeOfUninitializedData
-    bytes::u32(out, entry_rva, alloc); // AddressOfEntryPoint
-    bytes::u32(out, text_rva, alloc); // BaseOfCode
-    bytes::u64(out, image_base, alloc); // ImageBase
-    bytes::u32(out, SECTION_ALIGNMENT, alloc); // SectionAlignment
-    bytes::u32(out, FILE_ALIGNMENT, alloc); // FileAlignment
-    bytes::u16(out, 6, alloc); // MajorOperatingSystemVersion
-    bytes::u16(out, 0, alloc); // MinorOperatingSystemVersion
-    bytes::u16(out, 0, alloc); // MajorImageVersion
-    bytes::u16(out, 0, alloc); // MinorImageVersion
-    bytes::u16(out, 6, alloc); // MajorSubsystemVersion
-    bytes::u16(out, 0, alloc); // MinorSubsystemVersion
-    bytes::u32(out, 0, alloc); // Win32VersionValue
-    bytes::u32(out, size_of_image, alloc); // SizeOfImage
-    bytes::u32(out, size_of_headers, alloc); // SizeOfHeaders
+    bytes::u16(out, PE32_PLUS_MAGIC);
+    bytes::u8(out, 14); // MajorLinkerVersion
+    bytes::u8(out, 0); // MinorLinkerVersion
+    bytes::u32(out, text_raw_size); // SizeOfCode
+    bytes::u32(out, size_of_init_data); // SizeOfInitializedData
+    bytes::u32(out, spec.bss_size); // SizeOfUninitializedData
+    bytes::u32(out, entry_rva); // AddressOfEntryPoint
+    bytes::u32(out, text_rva); // BaseOfCode
+    bytes::u64(out, image_base); // ImageBase
+    bytes::u32(out, SECTION_ALIGNMENT); // SectionAlignment
+    bytes::u32(out, FILE_ALIGNMENT); // FileAlignment
+    bytes::u16(out, 6); // MajorOperatingSystemVersion
+    bytes::u16(out, 0); // MinorOperatingSystemVersion
+    bytes::u16(out, 0); // MajorImageVersion
+    bytes::u16(out, 0); // MinorImageVersion
+    bytes::u16(out, 6); // MajorSubsystemVersion
+    bytes::u16(out, 0); // MinorSubsystemVersion
+    bytes::u32(out, 0); // Win32VersionValue
+    bytes::u32(out, size_of_image); // SizeOfImage
+    bytes::u32(out, size_of_headers); // SizeOfHeaders
     let checksum_offset = out.len();
-    bytes::u32(out, 0, alloc); // CheckSum (patched after full emission)
-    bytes::u16(out, spec.subsystem.to_u16(), alloc); // Subsystem
-    bytes::u16(out, DEFAULT_DLL_CHARACTERISTICS, alloc); // DllCharacteristics
-    bytes::u64(out, 0x0010_0000, alloc); // SizeOfStackReserve (1 MiB)
-    bytes::u64(out, 0x1000, alloc); // SizeOfStackCommit (4 KiB)
-    bytes::u64(out, 0x0010_0000, alloc); // SizeOfHeapReserve (1 MiB)
-    bytes::u64(out, 0x1000, alloc); // SizeOfHeapCommit (4 KiB)
-    bytes::u32(out, 0, alloc); // LoaderFlags
-    bytes::u32(out, NUM_DATA_DIRECTORIES_U32, alloc);
+    bytes::u32(out, 0); // CheckSum (patched after full emission)
+    bytes::u16(out, spec.subsystem.to_u16()); // Subsystem
+    bytes::u16(out, DEFAULT_DLL_CHARACTERISTICS); // DllCharacteristics
+    bytes::u64(out, 0x0010_0000); // SizeOfStackReserve (1 MiB)
+    bytes::u64(out, 0x1000); // SizeOfStackCommit (4 KiB)
+    bytes::u64(out, 0x0010_0000); // SizeOfHeapReserve (1 MiB)
+    bytes::u64(out, 0x1000); // SizeOfHeapCommit (4 KiB)
+    bytes::u32(out, 0); // LoaderFlags
+    bytes::u32(out, NUM_DATA_DIRECTORIES_U32);
 
     // 16 Data Directory entries (8 bytes each).
     write_data_directories(
@@ -1062,7 +1058,6 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
         (pdata_rva, pdata_size),
         (reloc_rva, reloc_size),
         (iat_rva, iat_size),
-        alloc,
     );
     // Sanity invariant: opt header is exactly 240 bytes and checksum is at opt_start + 64.
     if out.len() - opt_start != OPTIONAL_HEADER_LEN || checksum_offset - opt_start != CHECKSUM_OPT_OFFSET {
@@ -1072,15 +1067,15 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     // Section Headers (40 bytes each).
     for sec in sections {
         out.extend_from_slice(&sec.name);
-        bytes::u32(out, sec.virtual_size, alloc);
-        bytes::u32(out, sec.virtual_address, alloc);
-        bytes::u32(out, sec.size_of_raw_data, alloc);
-        bytes::u32(out, sec.pointer_to_raw_data, alloc);
-        bytes::u32(out, 0, alloc); // PointerToRelocations
-        bytes::u32(out, 0, alloc); // PointerToLinenumbers
-        bytes::u16(out, 0, alloc); // NumberOfRelocations
-        bytes::u16(out, 0, alloc); // NumberOfLinenumbers
-        bytes::u32(out, sec.characteristics, alloc);
+        bytes::u32(out, sec.virtual_size);
+        bytes::u32(out, sec.virtual_address);
+        bytes::u32(out, sec.size_of_raw_data);
+        bytes::u32(out, sec.pointer_to_raw_data);
+        bytes::u32(out, 0); // PointerToRelocations
+        bytes::u32(out, 0); // PointerToLinenumbers
+        bytes::u16(out, 0); // NumberOfRelocations
+        bytes::u16(out, 0); // NumberOfLinenumbers
+        bytes::u32(out, sec.characteristics);
     }
     let headers_len = usize::try_from(size_of_headers)
         .map_err(|cause| PeEmitError::Integer { what: "aligned header size", cause })?;
@@ -1248,7 +1243,7 @@ fn build_idata(
                         .checked_add(hn_off_u32)
                         .ok_or(PeEmitError::ImageTooLarge)?;
                     slot_values.push(u64::from(hn_rva));
-                    bytes::u16(&mut tail, hint, alloc);
+                    bytes::u16(&mut tail, hint);
                     tail.extend_from_slice(name.as_bytes());
                     tail.push(0);
                     if (tail.len() & 1) != 0 {
@@ -1278,7 +1273,7 @@ fn build_idata(
 
     // 1. IAT
     for &val in slot_values.iter() {
-        bytes::u64(out, val, alloc);
+        bytes::u64(out, val);
     }
 
     // 2. IDT (one 20-byte descriptor per DLL + 20-byte null terminator)
@@ -1306,17 +1301,17 @@ fn build_idata(
             .checked_add(dll_iat_off)
             .ok_or(PeEmitError::ImageTooLarge)?;
 
-        bytes::u32(out, original_first_thunk, alloc);
-        bytes::u32(out, 0, alloc); // TimeDateStamp
-        bytes::u32(out, 0, alloc); // ForwarderChain
-        bytes::u32(out, name_rva, alloc);
-        bytes::u32(out, first_thunk, alloc);
+        bytes::u32(out, original_first_thunk);
+        bytes::u32(out, 0); // TimeDateStamp
+        bytes::u32(out, 0); // ForwarderChain
+        bytes::u32(out, name_rva);
+        bytes::u32(out, first_thunk);
 
         cur_slot += dll.symbols.len() + 1;
     }
     // Null terminator descriptor
     for _ in 0..5 {
-        bytes::u32(out, 0, alloc);
+        bytes::u32(out, 0);
     }
 
     // Pad between IDT and ILT to 8-byte alignment
@@ -1326,7 +1321,7 @@ fn build_idata(
 
     // 3. ILT (exact mirror of IAT)
     for &val in slot_values.iter() {
-        bytes::u64(out, val, alloc);
+        bytes::u64(out, val);
     }
 
     // 4. Hint/Name + DLL Name strings
@@ -1358,8 +1353,7 @@ fn build_edata(
     text_rva: u32,
     rdata_rva: u32,
     data_rva: u32,
-    out: &mut Vec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<u8>
 ) -> Result<(), PeEmitError> {
     let count = sorted_exports.len();
     let ordinal_count = u16::try_from(count)
@@ -1401,17 +1395,17 @@ fn build_edata(
     out.try_reserve_exact(strings_off).map_err(blaze_own::AllocFailure::from).map_err(PeEmitError::Alloc)?;
 
     // IMAGE_EXPORT_DIRECTORY (40 bytes)
-    bytes::u32(out, 0, alloc); // Characteristics
-    bytes::u32(out, 0, alloc); // TimeDateStamp (deterministic)
-    bytes::u16(out, 0, alloc); // MajorVersion
-    bytes::u16(out, 0, alloc); // MinorVersion
-    bytes::u32(out, dll_name_rva, alloc); // Name
-    bytes::u32(out, ordinal_base, alloc); // Base
-    bytes::u32(out, count_u32, alloc); // NumberOfFunctions
-    bytes::u32(out, count_u32, alloc); // NumberOfNames
-    bytes::u32(out, eat_rva, alloc); // AddressOfFunctions
-    bytes::u32(out, name_ptrs_rva, alloc); // AddressOfNames
-    bytes::u32(out, ordinals_rva, alloc); // AddressOfNameOrdinals
+    bytes::u32(out, 0); // Characteristics
+    bytes::u32(out, 0); // TimeDateStamp (deterministic)
+    bytes::u16(out, 0); // MajorVersion
+    bytes::u16(out, 0); // MinorVersion
+    bytes::u32(out, dll_name_rva); // Name
+    bytes::u32(out, ordinal_base); // Base
+    bytes::u32(out, count_u32); // NumberOfFunctions
+    bytes::u32(out, count_u32); // NumberOfNames
+    bytes::u32(out, eat_rva); // AddressOfFunctions
+    bytes::u32(out, name_ptrs_rva); // AddressOfNames
+    bytes::u32(out, ordinals_rva); // AddressOfNameOrdinals
 
     // Export Address Table (EAT)
     for sym in sorted_exports {
@@ -1423,7 +1417,7 @@ fn build_edata(
         let target_rva = base_rva
             .checked_add(sym.offset)
             .ok_or(PeEmitError::ImageTooLarge)?;
-        bytes::u32(out, target_rva, alloc);
+        bytes::u32(out, target_rva);
     }
 
     // Export Name Pointer Table
@@ -1436,7 +1430,7 @@ fn build_edata(
             .checked_add(u32::try_from(cur_str_off)
                 .map_err(|cause| PeEmitError::Integer { what: "export name offset", cause })?)
             .ok_or(PeEmitError::ImageTooLarge)?;
-        bytes::u32(out, rva, alloc);
+        bytes::u32(out, rva);
         cur_str_off = cur_str_off
             .checked_add(sym.name.len())
             .and_then(|v| v.checked_add(1))
@@ -1445,7 +1439,7 @@ fn build_edata(
 
     // Export Ordinal Table (0-based indices into EAT)
     for ord in 0..ordinal_count {
-        bytes::u16(out, ord, alloc);
+        bytes::u16(out, ord);
     }
 
     let total_size = u32::try_from(cur_str_off)
@@ -1471,8 +1465,7 @@ fn build_unwind_tables(
     xdata_rva: u32,
     sorted_unwind: &[PeUnwindEntry],
     pdata_out: &mut Vec<u8>,
-    xdata_out: &mut Vec<u8>,
-    alloc: Alloc<'_>,
+    xdata_out: &mut Vec<u8>
 ) -> Result<(), PeEmitError> {
     let (pdata_stride, xdata_stride) = match arch {
         PeArch::X86_64 => (12, 4),
@@ -1501,15 +1494,15 @@ fn build_unwind_tables(
         match arch {
             PeArch::X86_64 => {
                 // 4-byte UNWIND_INFO stub: Version=1, Flags=0, SizeOfProlog, CountOfCodes=0, FrameReg=0.
-                bytes::u8(xdata_out, 0x01, alloc);
-                bytes::u8(xdata_out, u.prolog_size, alloc);
-                bytes::u8(xdata_out, 0x00, alloc);
-                bytes::u8(xdata_out, 0x00, alloc);
+                bytes::u8(xdata_out, 0x01);
+                bytes::u8(xdata_out, u.prolog_size);
+                bytes::u8(xdata_out, 0x00);
+                bytes::u8(xdata_out, 0x00);
 
                 // 12-byte RUNTIME_FUNCTION entry.
-                bytes::u32(pdata_out, begin_rva, alloc);
-                bytes::u32(pdata_out, end_rva, alloc);
-                bytes::u32(pdata_out, stub_rva, alloc);
+                bytes::u32(pdata_out, begin_rva);
+                bytes::u32(pdata_out, end_rva);
+                bytes::u32(pdata_out, stub_rva);
             }
             PeArch::Aarch64 => {
                 // 8-byte ARM64 .xdata record:
@@ -1519,13 +1512,13 @@ fn build_unwind_tables(
                     return Err(PeEmitError::UnwindOutOfBounds);
                 }
                 let header_word: u32 = func_words | (1u32 << 21) | (1u32 << 27);
-                bytes::u32(xdata_out, header_word, alloc);
+                bytes::u32(xdata_out, header_word);
                 // Word 1: unwind code 0xE4 (end) + 0xE3 (nop) padding.
                 xdata_out.extend_from_slice(&[0xE4, 0xE3, 0xE3, 0xE3]);
 
                 // 8-byte ARM64 RUNTIME_FUNCTION entry (UnwindData bits [1:0] == 0b00 => .xdata RVA).
-                bytes::u32(pdata_out, begin_rva, alloc);
-                bytes::u32(pdata_out, stub_rva, alloc);
+                bytes::u32(pdata_out, begin_rva);
+                bytes::u32(pdata_out, stub_rva);
             }
         }
     }
@@ -1574,16 +1567,16 @@ fn build_base_relocs(
         let block_size = u32::try_from(block_len)
             .map_err(|cause| PeEmitError::Integer { what: "relocation block size", cause })?;
         out.try_reserve(block_len).map_err(blaze_own::AllocFailure::from).map_err(PeEmitError::Alloc)?;
-        bytes::u32(out, page_rva, alloc);
-        bytes::u32(out, block_size, alloc);
+        bytes::u32(out, page_rva);
+        bytes::u32(out, block_size);
         for &rva in remaining.get(..count).ok_or(PeEmitError::ImageTooLarge)? {
             let page_off = u16::try_from(rva & (SECTION_ALIGNMENT - 1))
                 .map_err(|cause| PeEmitError::Integer { what: "relocation page offset", cause })?;
             let entry: u16 = (IMAGE_REL_BASED_DIR64 << 12) | page_off;
-            bytes::u16(out, entry, alloc);
+            bytes::u16(out, entry);
         }
         if pad_entry == 1 {
-            bytes::u16(out, IMAGE_REL_BASED_ABSOLUTE << 12, alloc);
+            bytes::u16(out, IMAGE_REL_BASED_ABSOLUTE << 12);
         }
         remaining = remaining.get(count..).ok_or(PeEmitError::ImageTooLarge)?;
     }
@@ -3015,7 +3008,6 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
             rdata_rva,
             data_rva,
             &mut edata_bytes,
-            alloc,
         )
         .map_err(ExportError::PeEmit)?;
         edata_size = u32::try_from(edata_bytes.len())
@@ -3073,7 +3065,6 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
             &unwind_entries,
             &mut pdata_bytes,
             &mut xdata_bytes,
-            alloc,
         )
         .map_err(ExportError::PeEmit)?;
         let xdata_size = u32::try_from(xdata_bytes.len())
@@ -3176,56 +3167,55 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     let out = &mut *header;
 
     out.extend_from_slice(&DOS_STUB);
-    bytes::u32(out, PE_SIGNATURE, alloc);
+    bytes::u32(out, PE_SIGNATURE);
 
     let mut file_chars = IMAGE_FILE_EXECUTABLE_IMAGE | IMAGE_FILE_LARGE_ADDRESS_AWARE;
     if kind == PeKind::Dll {
         file_chars |= IMAGE_FILE_DLL;
     }
-    bytes::u16(out, arch.machine(), alloc);
-    bytes::u16(out, section_count, alloc);
-    bytes::u32(out, 0, alloc); // Deterministic TimeDateStamp = 0
-    bytes::u32(out, 0, alloc); // PointerToSymbolTable
-    bytes::u32(out, 0, alloc); // NumberOfSymbols
+    bytes::u16(out, arch.machine());
+    bytes::u16(out, section_count);
+    bytes::u32(out, 0); // Deterministic TimeDateStamp = 0
+    bytes::u32(out, 0); // PointerToSymbolTable
+    bytes::u32(out, 0); // NumberOfSymbols
     bytes::u16(
         out,
         u16::try_from(OPTIONAL_HEADER_LEN)
             .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "optional header size", cause }))?,
-            alloc,
     );
-    bytes::u16(out, file_chars, alloc);
+    bytes::u16(out, file_chars);
 
     let opt_start = out.len();
-    bytes::u16(out, PE32_PLUS_MAGIC, alloc);
-    bytes::u8(out, 14, alloc);
-    bytes::u8(out, 0, alloc);
-    bytes::u32(out, text_raw_size, alloc);
-    bytes::u32(out, size_of_init_data, alloc);
-    bytes::u32(out, bss_size, alloc);
-    bytes::u32(out, entry_rva, alloc);
-    bytes::u32(out, text_rva, alloc);
-    bytes::u64(out, image_base, alloc);
-    bytes::u32(out, SECTION_ALIGNMENT, alloc);
-    bytes::u32(out, FILE_ALIGNMENT, alloc);
-    bytes::u16(out, 6, alloc);
-    bytes::u16(out, 0, alloc);
-    bytes::u16(out, 0, alloc);
-    bytes::u16(out, 0, alloc);
-    bytes::u16(out, 6, alloc);
-    bytes::u16(out, 0, alloc);
-    bytes::u32(out, 0, alloc);
-    bytes::u32(out, size_of_image, alloc);
-    bytes::u32(out, size_of_headers, alloc);
+    bytes::u16(out, PE32_PLUS_MAGIC);
+    bytes::u8(out, 14);
+    bytes::u8(out, 0);
+    bytes::u32(out, text_raw_size);
+    bytes::u32(out, size_of_init_data);
+    bytes::u32(out, bss_size);
+    bytes::u32(out, entry_rva);
+    bytes::u32(out, text_rva);
+    bytes::u64(out, image_base);
+    bytes::u32(out, SECTION_ALIGNMENT);
+    bytes::u32(out, FILE_ALIGNMENT);
+    bytes::u16(out, 6);
+    bytes::u16(out, 0);
+    bytes::u16(out, 0);
+    bytes::u16(out, 0);
+    bytes::u16(out, 6);
+    bytes::u16(out, 0);
+    bytes::u32(out, 0);
+    bytes::u32(out, size_of_image);
+    bytes::u32(out, size_of_headers);
     let checksum_offset = out.len();
-    bytes::u32(out, 0, alloc); // CheckSum patched after full image emission
-    bytes::u16(out, PeSubsystem::WindowsCui.to_u16(), alloc);
-    bytes::u16(out, DEFAULT_DLL_CHARACTERISTICS, alloc);
-    bytes::u64(out, 0x0010_0000, alloc);
-    bytes::u64(out, 0x1000, alloc);
-    bytes::u64(out, 0x0010_0000, alloc);
-    bytes::u64(out, 0x1000, alloc);
-    bytes::u32(out, 0, alloc);
-    bytes::u32(out, NUM_DATA_DIRECTORIES_U32, alloc);
+    bytes::u32(out, 0); // CheckSum patched after full image emission
+    bytes::u16(out, PeSubsystem::WindowsCui.to_u16());
+    bytes::u16(out, DEFAULT_DLL_CHARACTERISTICS);
+    bytes::u64(out, 0x0010_0000);
+    bytes::u64(out, 0x1000);
+    bytes::u64(out, 0x0010_0000);
+    bytes::u64(out, 0x1000);
+    bytes::u32(out, 0);
+    bytes::u32(out, NUM_DATA_DIRECTORIES_U32);
 
     write_data_directories(
         out,
@@ -3234,7 +3224,6 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
         (pdata_rva, pdata_size),
         (reloc_rva, reloc_size),
         (iat_rva, iat_size),
-        alloc,
     );
     if out.len() - opt_start != OPTIONAL_HEADER_LEN || checksum_offset - opt_start != CHECKSUM_OPT_OFFSET {
         return Err(ExportError::PeEmit(PeEmitError::ImageTooLarge));
@@ -3242,15 +3231,15 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
 
     for sec in sections {
         out.extend_from_slice(&sec.name);
-        bytes::u32(out, sec.virtual_size, alloc);
-        bytes::u32(out, sec.virtual_address, alloc);
-        bytes::u32(out, sec.size_of_raw_data, alloc);
-        bytes::u32(out, sec.pointer_to_raw_data, alloc);
-        bytes::u32(out, 0, alloc);
-        bytes::u32(out, 0, alloc);
-        bytes::u16(out, 0, alloc);
-        bytes::u16(out, 0, alloc);
-        bytes::u32(out, sec.characteristics, alloc);
+        bytes::u32(out, sec.virtual_size);
+        bytes::u32(out, sec.virtual_address);
+        bytes::u32(out, sec.size_of_raw_data);
+        bytes::u32(out, sec.pointer_to_raw_data);
+        bytes::u32(out, 0);
+        bytes::u32(out, 0);
+        bytes::u16(out, 0);
+        bytes::u16(out, 0);
+        bytes::u32(out, sec.characteristics);
     }
     let headers_len = usize::try_from(size_of_headers)
         .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "aligned header size", cause }))?;

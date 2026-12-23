@@ -1669,7 +1669,7 @@ fn stubs_read<'s, 'w>(cx: &Cx, asked: &[Asked<'s>], sdk: Option<blaze_apple_sdk:
         installs.push(at.linked(bytes.as_slice()).map_err(|why| refused(StubWhy::Form(why)))?);
         let mut entry = blaze_ids::Hasher::new("blaze-cli Darwin SDK relative stub and content 1");
         entry.part(at.folder().as_bytes()).part(file_name.as_str().as_bytes()).part(bytes.as_slice());
-        { let alloc = erased.handle(); entries.push(entry.finish()); }
+        {  entries.push(entry.finish()); }
     }
     // program_libraries deduplicates by kind and name. Sort only the fixed-width hashes,
     // preserving the link order of the borrowed install names.

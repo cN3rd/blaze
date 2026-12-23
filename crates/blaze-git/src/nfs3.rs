@@ -131,7 +131,6 @@ impl<'a> Nfs3Conn<'a> {
             self.rx_buf.0.truncate(pending);
             self.rx_pos = 0;
         }
-        let alloc = self.rx_buf.1;
         self.rx_buf.0.extend_from_slice(bytes);
     }
 
@@ -173,7 +172,7 @@ impl<'a> Nfs3Conn<'a> {
                 // Fast path: single-fragment record (99.9% of NFSv3 RPCs), zero copy!
                 fragment
             } else {
-                { let alloc = self.assembled.1;
+                { 
                     self.assembled.0.extend_from_slice(fragment);
                 }
                 if !is_last {
@@ -237,45 +236,45 @@ pub fn handle_rpc_call<'a>(
     let Some(proc_id) = r.u32() else { return };
     // Skip `cred` and `verf` (`opaque_auth = flavor:u32 + opaque`).
     if call.len() > MOST_RPC_RECORD_BYTES || r.auth().is_none() || r.auth().is_none() {
-        write_rpc_reply_header(xid, ACCEPT_GARBAGE_ARGS, out, alloc);
+        write_rpc_reply_header(xid, ACCEPT_GARBAGE_ARGS, out);
         return;
     }
     if rpcvers != RPC_VERSION {
         // RPC version mismatch.
-        put_u32(out, xid, alloc);
-        put_u32(out, RPC_REPLY, alloc);
-        put_u32(out, 1, alloc); // MSG_DENIED
-        put_u32(out, 0, alloc); // RPC_MISMATCH
-        put_u32(out, RPC_VERSION, alloc);
-        put_u32(out, RPC_VERSION, alloc);
+        put_u32(out, xid);
+        put_u32(out, RPC_REPLY);
+        put_u32(out, 1); // MSG_DENIED
+        put_u32(out, 0); // RPC_MISMATCH
+        put_u32(out, RPC_VERSION);
+        put_u32(out, RPC_VERSION);
         return;
     }
 
     match prog {
         PROG_MOUNT | PROG_NFS if vers != 3 => {
-            write_rpc_reply_header(xid, ACCEPT_PROG_MISMATCH, out, alloc);
-            put_u32(out, 3, alloc);
-            put_u32(out, 3, alloc);
+            write_rpc_reply_header(xid, ACCEPT_PROG_MISMATCH, out);
+            put_u32(out, 3);
+            put_u32(out, 3);
         }
         PROG_MOUNT => {
-            if handle_mount3(xid, proc_id, &mut r, out, alloc).is_none() {
+            if handle_mount3(xid, proc_id, &mut r, out).is_none() {
                 out.clear();
-                write_rpc_reply_header(xid, ACCEPT_GARBAGE_ARGS, out, alloc);
+                write_rpc_reply_header(xid, ACCEPT_GARBAGE_ARGS, out);
             }
         }
         PROG_NFS => {
             if handle_nfs3(xid, proc_id, &mut r, vfs, store, now_sec, out, alloc).is_none() {
                 out.clear();
-                write_rpc_reply_header(xid, ACCEPT_GARBAGE_ARGS, out, alloc);
+                write_rpc_reply_header(xid, ACCEPT_GARBAGE_ARGS, out);
             }
         }
         _ => {
-            write_rpc_reply_header(xid, ACCEPT_PROG_UNAVAIL, out, alloc);
+            write_rpc_reply_header(xid, ACCEPT_PROG_UNAVAIL, out);
         }
     }
 }
 
-fn handle_mount3(xid: u32, proc_id: u32, r: &mut XdrReader<'_>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Option<()>
+fn handle_mount3(xid: u32, proc_id: u32, r: &mut XdrReader<'_>, out: &mut CapVec<u8>) -> Option<()>
 {
     if matches!(proc_id, MNT_PROC_MNT | MNT_PROC_UMNT) && r.opaque()? != b"/" {
         return None;
@@ -285,29 +284,29 @@ fn handle_mount3(xid: u32, proc_id: u32, r: &mut XdrReader<'_>, out: &mut CapVec
     }
     match proc_id {
         MNT_PROC_NULL => {
-            write_rpc_reply_header(xid, ACCEPT_SUCCESS, out, alloc);
+            write_rpc_reply_header(xid, ACCEPT_SUCCESS, out);
         }
         MNT_PROC_MNT => {
-            write_rpc_reply_header(xid, ACCEPT_SUCCESS, out, alloc);
-            put_u32(out, 0, alloc); // MNT3_OK
-            put_fh(out, ROOT_INO, alloc);
+            write_rpc_reply_header(xid, ACCEPT_SUCCESS, out);
+            put_u32(out, 0); // MNT3_OK
+            put_fh(out, ROOT_INO);
             // auth_flavors: [AUTH_UNIX (1), AUTH_NONE (0)]
-            put_u32(out, 2, alloc);
-            put_u32(out, 1, alloc);
-            put_u32(out, 0, alloc);
+            put_u32(out, 2);
+            put_u32(out, 1);
+            put_u32(out, 0);
         }
         MNT_PROC_UMNT | MNT_PROC_UMNTALL => {
-            write_rpc_reply_header(xid, ACCEPT_SUCCESS, out, alloc);
+            write_rpc_reply_header(xid, ACCEPT_SUCCESS, out);
         }
         MNT_PROC_EXPORT => {
-            write_rpc_reply_header(xid, ACCEPT_SUCCESS, out, alloc);
-            put_u32(out, 1, alloc); // opt_next = Some
-            put_opaque(out, b"/", alloc)?; // ex_dir
-            put_u32(out, 0, alloc); // ex_groups = None (world/localhost)
-            put_u32(out, 0, alloc); // next = None
+            write_rpc_reply_header(xid, ACCEPT_SUCCESS, out);
+            put_u32(out, 1); // opt_next = Some
+            put_opaque(out, b"/")?; // ex_dir
+            put_u32(out, 0); // ex_groups = None (world/localhost)
+            put_u32(out, 0); // next = None
         }
         _ => {
-            write_rpc_reply_header(xid, ACCEPT_PROC_UNAVAIL, out, alloc);
+            write_rpc_reply_header(xid, ACCEPT_PROC_UNAVAIL, out);
         }
     }
     Some(())
@@ -326,18 +325,18 @@ fn handle_nfs3<'a>(
 ) -> Option<()> {
     match proc_id {
         NFS_PROC_NULL => {
-            r.accept(xid, out, alloc)?;
+            r.accept(xid, out)?;
         }
 
         NFS_PROC_GETATTR => {
             let ino = r.fh()?;
-            r.accept(xid, out, alloc)?;
+            r.accept(xid, out)?;
             match vfs.getattr(ino, store) {
                 Ok(attr) => {
-                    put_u32(out, NFS3_OK, alloc);
-                    put_fattr3(out, attr, alloc);
+                    put_u32(out, NFS3_OK);
+                    put_fattr3(out, attr);
                 }
-                Err(e) => put_u32(out, vfs_err_to_nfs3(e), alloc),
+                Err(e) => put_u32(out, vfs_err_to_nfs3(e)),
             }
         }
 
@@ -346,48 +345,48 @@ fn handle_nfs3<'a>(
             let sattr = r.sattr3(now_sec)?;
             // guard: sattrguard3 (bool + optional nfstime3)
             let guard = if r.boolean()? { Some(r.time()?) } else { None };
-            r.accept(xid, out, alloc)?;
+            r.accept(xid, out)?;
             if let Some(expected) = guard {
                 match vfs.getattr(ino, store) {
                     Ok(attr) => {
                         if expected != (attr.ctime_sec, 0) {
-                            put_u32(out, NFS3ERR_NOT_SYNC, alloc);
-                            put_wcc_data(out, Some(attr), alloc);
+                            put_u32(out, NFS3ERR_NOT_SYNC);
+                            put_wcc_data(out, Some(attr));
                             return Some(());
                         }
                     }
                     Err(e) => {
-                        put_u32(out, vfs_err_to_nfs3(e), alloc);
-                        put_wcc_data(out, None, alloc);
+                        put_u32(out, vfs_err_to_nfs3(e));
+                        put_wcc_data(out, None);
                         return Some(());
                     }
                 }
             }
             match vfs.setattr(ino, sattr.mode, sattr.size, sattr.mtime_sec, now_sec, store) {
                 Ok(attr) => {
-                    put_u32(out, NFS3_OK, alloc);
-                    put_wcc_data(out, Some(attr), alloc);
+                    put_u32(out, NFS3_OK);
+                    put_wcc_data(out, Some(attr));
                 }
                 Err(e) => {
-                    put_u32(out, vfs_err_to_nfs3(e), alloc);
-                    put_wcc_data(out, vfs.getattr(ino, store).ok(), alloc);
+                    put_u32(out, vfs_err_to_nfs3(e));
+                    put_wcc_data(out, vfs.getattr(ino, store).ok());
                 }
             }
         }
 
         NFS_PROC_LOOKUP => {
             let (dir_ino, name) = r.lookup_args()?;
-            r.accept(xid, out, alloc)?;
+            r.accept(xid, out)?;
             match vfs.lookup(dir_ino, name, store) {
                 Ok((child_ino, child_attr)) => {
-                    put_u32(out, NFS3_OK, alloc);
-                    put_fh(out, child_ino, alloc);
-                    put_post_op_attr(out, Some(child_attr), alloc);
-                    put_post_op_attr(out, vfs.getattr(dir_ino, store).ok(), alloc);
+                    put_u32(out, NFS3_OK);
+                    put_fh(out, child_ino);
+                    put_post_op_attr(out, Some(child_attr));
+                    put_post_op_attr(out, vfs.getattr(dir_ino, store).ok());
                 }
                 Err(e) => {
-                    put_u32(out, vfs_err_to_nfs3(e), alloc);
-                    put_post_op_attr(out, vfs.getattr(dir_ino, store).ok(), alloc);
+                    put_u32(out, vfs_err_to_nfs3(e));
+                    put_post_op_attr(out, vfs.getattr(dir_ino, store).ok());
                 }
             }
         }
@@ -395,7 +394,7 @@ fn handle_nfs3<'a>(
         NFS_PROC_ACCESS => {
             let ino = r.fh()?;
             let want = r.u32()?;
-            r.accept(xid, out, alloc)?;
+            r.accept(xid, out)?;
             match vfs.getattr(ino, store) {
                 Ok(attr) => {
                     let mut allowed = ACCESS3_READ | ACCESS3_LOOKUP;
@@ -405,34 +404,34 @@ fn handle_nfs3<'a>(
                     if !vfs.opts().read_only {
                         allowed |= ACCESS3_MODIFY | ACCESS3_EXTEND | ACCESS3_DELETE;
                     }
-                    put_u32(out, NFS3_OK, alloc);
-                    put_post_op_attr(out, Some(attr), alloc);
-                    put_u32(out, want & allowed, alloc);
+                    put_u32(out, NFS3_OK);
+                    put_post_op_attr(out, Some(attr));
+                    put_u32(out, want & allowed);
                 }
                 Err(e) => {
-                    put_u32(out, vfs_err_to_nfs3(e), alloc);
-                    put_post_op_attr(out, None, alloc);
+                    put_u32(out, vfs_err_to_nfs3(e));
+                    put_post_op_attr(out, None);
                 }
             }
         }
 
         NFS_PROC_READLINK => {
             let ino = r.fh()?;
-            r.accept(xid, out, alloc)?;
+            r.accept(xid, out)?;
             let mut target = Scratch::new(alloc);
-            match vfs.readlink(ino, store, &mut target, alloc) {
+            match vfs.readlink(ino, store, &mut target) {
                 Ok(()) if target.len() > 1024 => {
-                    put_u32(out, NFS3ERR_INVAL, alloc);
-                    put_post_op_attr(out, vfs.getattr(ino, store).ok(), alloc);
+                    put_u32(out, NFS3ERR_INVAL);
+                    put_post_op_attr(out, vfs.getattr(ino, store).ok());
                 }
                 Ok(()) => {
-                    put_u32(out, NFS3_OK, alloc);
-                    put_post_op_attr(out, vfs.getattr(ino, store).ok(), alloc);
-                    put_opaque(out, &target, alloc)?;
+                    put_u32(out, NFS3_OK);
+                    put_post_op_attr(out, vfs.getattr(ino, store).ok());
+                    put_opaque(out, &target)?;
                 }
                 Err(e) => {
-                    put_u32(out, vfs_err_to_nfs3(e), alloc);
-                    put_post_op_attr(out, vfs.getattr(ino, store).ok(), alloc);
+                    put_u32(out, vfs_err_to_nfs3(e));
+                    put_post_op_attr(out, vfs.getattr(ino, store).ok());
                 }
             }
         }
@@ -442,19 +441,19 @@ fn handle_nfs3<'a>(
             let offset = r.u64()?;
             let count = r.u32()?;
             let clamped = usize::try_from(count.min(MAX_TRANSFER_BYTES)).ok()?;
-            r.accept(xid, out, alloc)?;
+            r.accept(xid, out)?;
             let mut data = Scratch::new(alloc);
-            match vfs.read(ino, offset, clamped, store, &mut data, alloc) {
+            match vfs.read(ino, offset, clamped, store, &mut data) {
                 Ok(eof) => {
-                    put_u32(out, NFS3_OK, alloc);
-                    put_post_op_attr(out, vfs.getattr(ino, store).ok(), alloc);
-                    put_u32(out, u32::try_from(data.len()).ok()?, alloc);
-                    put_u32(out, u32::from(eof), alloc);
-                    put_opaque(out, &data, alloc)?;
+                    put_u32(out, NFS3_OK);
+                    put_post_op_attr(out, vfs.getattr(ino, store).ok());
+                    put_u32(out, u32::try_from(data.len()).ok()?);
+                    put_u32(out, u32::from(eof));
+                    put_opaque(out, &data)?;
                 }
                 Err(e) => {
-                    put_u32(out, vfs_err_to_nfs3(e), alloc);
-                    put_post_op_attr(out, vfs.getattr(ino, store).ok(), alloc);
+                    put_u32(out, vfs_err_to_nfs3(e));
+                    put_post_op_attr(out, vfs.getattr(ino, store).ok());
                 }
             }
         }
@@ -468,18 +467,18 @@ fn handle_nfs3<'a>(
             if stable > 2 || count > MAX_TRANSFER_BYTES || data.len() != usize::try_from(count).ok()? {
                 return None;
             }
-            r.accept(xid, out, alloc)?;
+            r.accept(xid, out)?;
             match vfs.write(ino, offset, data, now_sec, store) {
                 Ok(attr) => {
-                    put_u32(out, NFS3_OK, alloc);
-                    put_wcc_data(out, Some(attr), alloc);
-                    put_u32(out, count, alloc);
-                    put_u32(out, 0, alloc); // UNSTABLE
+                    put_u32(out, NFS3_OK);
+                    put_wcc_data(out, Some(attr));
+                    put_u32(out, count);
+                    put_u32(out, 0); // UNSTABLE
                     out.extend_from_slice(&WRITE_VERF);
                 }
                 Err(e) => {
-                    put_u32(out, vfs_err_to_nfs3(e), alloc);
-                    put_wcc_data(out, vfs.getattr(ino, store).ok(), alloc);
+                    put_u32(out, vfs_err_to_nfs3(e));
+                    put_wcc_data(out, vfs.getattr(ino, store).ok());
                 }
             }
         }
@@ -496,7 +495,7 @@ fn handle_nfs3<'a>(
                     }
                     _ => return None,
                 };
-                r.accept(xid, out, alloc)?;
+                r.accept(xid, out)?;
                 // A nonexclusive VFS create implicitly truncates. NFS UNCHECKED
                 // may resize an existing file only when size was supplied.
                 if attrs.size.unwrap_or(0) > crate::offset(vfs.opts().limits.most_file_bytes) {
@@ -525,49 +524,49 @@ fn handle_nfs3<'a>(
             } else {
                 r.sattr3(now_sec)?;
                 if proc_id == NFS_PROC_MKDIR {
-                    r.accept(xid, out, alloc)?;
+                    r.accept(xid, out)?;
                     vfs.mkdir(dir_ino, name, now_sec, store)
                 } else {
                     let target = r.opaque()?;
                     if target.len() > 1024 {
                         return None;
                     }
-                    r.accept(xid, out, alloc)?;
+                    r.accept(xid, out)?;
                     vfs.symlink(dir_ino, name, target, now_sec, store)
                 }
             };
             match result {
                 Ok((child_ino, child_attr)) => {
-                    put_u32(out, NFS3_OK, alloc);
-                    put_u32(out, 1, alloc); // post_op_fh3 present
-                    put_fh(out, child_ino, alloc);
-                    put_post_op_attr(out, Some(child_attr), alloc);
+                    put_u32(out, NFS3_OK);
+                    put_u32(out, 1); // post_op_fh3 present
+                    put_fh(out, child_ino);
+                    put_post_op_attr(out, Some(child_attr));
                 }
-                Err(e) => put_u32(out, vfs_err_to_nfs3(e), alloc),
+                Err(e) => put_u32(out, vfs_err_to_nfs3(e)),
             }
-            put_wcc_data(out, vfs.getattr(dir_ino, store).ok(), alloc);
+            put_wcc_data(out, vfs.getattr(dir_ino, store).ok());
         }
 
         NFS_PROC_REMOVE | NFS_PROC_RMDIR => {
             let (dir_ino, name) = r.diropargs()?;
-            r.accept(xid, out, alloc)?;
+            r.accept(xid, out)?;
             let result = if proc_id == NFS_PROC_REMOVE {
                 vfs.remove(dir_ino, name, now_sec, store)
             } else {
                 vfs.rmdir(dir_ino, name, now_sec, store)
             };
-            put_u32(out, result.map_or_else(vfs_err_to_nfs3, |()| NFS3_OK), alloc);
-            put_wcc_data(out, vfs.getattr(dir_ino, store).ok(), alloc);
+            put_u32(out, result.map_or_else(vfs_err_to_nfs3, |()| NFS3_OK));
+            put_wcc_data(out, vfs.getattr(dir_ino, store).ok());
         }
 
         NFS_PROC_RENAME => {
             let (from_dir, from_name) = r.diropargs()?;
             let (to_dir, to_name) = r.diropargs()?;
-            r.accept(xid, out, alloc)?;
+            r.accept(xid, out)?;
             let result = vfs.rename(from_dir, from_name, to_dir, to_name, now_sec, store);
-            put_u32(out, result.map_or_else(vfs_err_to_nfs3, |()| NFS3_OK), alloc);
-            put_wcc_data(out, vfs.getattr(from_dir, store).ok(), alloc);
-            put_wcc_data(out, vfs.getattr(to_dir, store).ok(), alloc);
+            put_u32(out, result.map_or_else(vfs_err_to_nfs3, |()| NFS3_OK));
+            put_wcc_data(out, vfs.getattr(from_dir, store).ok());
+            put_wcc_data(out, vfs.getattr(to_dir, store).ok());
         }
 
         NFS_PROC_READDIR | NFS_PROC_READDIRPLUS => {
@@ -581,7 +580,7 @@ fn handle_nfs3<'a>(
                 (usize::MAX, 2048, 0)
             };
             let count = usize::try_from(r.u32()?).ok()?;
-            r.accept(xid, out, alloc)?;
+            r.accept(xid, out)?;
             // Status, post_op_attr, cookie verifier, list terminator and EOF.
             let overhead = 4 + 88 + 8 + 8;
             let mut budget = count.saturating_sub(overhead);
@@ -593,12 +592,12 @@ fn handle_nfs3<'a>(
                         None => 0,
                     };
                     if count < overhead || first > dir_budget || first > budget.saturating_sub(extra) {
-                        put_u32(out, NFS3ERR_TOOSMALL, alloc);
-                        put_post_op_attr(out, vfs.getattr(dir_ino, store).ok(), alloc);
+                        put_u32(out, NFS3ERR_TOOSMALL);
+                        put_post_op_attr(out, vfs.getattr(dir_ino, store).ok());
                         return Some(());
                     }
-                    put_u32(out, NFS3_OK, alloc);
-                    put_post_op_attr(out, vfs.getattr(dir_ino, store).ok(), alloc);
+                    put_u32(out, NFS3_OK);
+                    put_post_op_attr(out, vfs.getattr(dir_ino, store).ok());
                     out.extend_from_slice(&[0u8; 8]); // cookieverf
                     for e in entries.iter() {
                         let size = pad4(e.name.len())?.checked_add(24)?;
@@ -609,76 +608,76 @@ fn handle_nfs3<'a>(
                         }
                         dir_budget -= size;
                         budget -= total;
-                        put_u32(out, 1, alloc); // value_follows
-                        put_u64(out, e.ino, alloc);
-                        put_opaque(out, e.name.as_bytes(), alloc)?;
-                        put_u64(out, e.cookie, alloc);
+                        put_u32(out, 1); // value_follows
+                        put_u64(out, e.ino);
+                        put_opaque(out, e.name.as_bytes())?;
+                        put_u64(out, e.cookie);
                         if plus {
-                            put_post_op_attr(out, Some(e.attr), alloc);
-                            put_u32(out, 1, alloc); // name_handle present
-                            put_fh(out, e.ino, alloc);
+                            put_post_op_attr(out, Some(e.attr));
+                            put_u32(out, 1); // name_handle present
+                            put_fh(out, e.ino);
                         }
                     }
-                    put_u32(out, 0, alloc); // end of list
-                    put_u32(out, u32::from(eof), alloc);
+                    put_u32(out, 0); // end of list
+                    put_u32(out, u32::from(eof));
                 }
                 Err(e) => {
-                    put_u32(out, vfs_err_to_nfs3(e), alloc);
-                    put_post_op_attr(out, vfs.getattr(dir_ino, store).ok(), alloc);
+                    put_u32(out, vfs_err_to_nfs3(e));
+                    put_post_op_attr(out, vfs.getattr(dir_ino, store).ok());
                 }
             }
         }
 
         NFS_PROC_FSSTAT => {
             let ino = r.fh()?;
-            r.accept(xid, out, alloc)?;
-            if !put_fs_status(out, vfs.getattr(ino, store), alloc) {
+            r.accept(xid, out)?;
+            if !put_fs_status(out, vfs.getattr(ino, store)) {
                 return Some(());
             }
             let total_bytes: u64 = 1u64 << 40; // 1 TiB virtual capacity
             let free_bytes: u64 = if vfs.opts().read_only { 0 } else { total_bytes / 2 };
-            put_u64(out, total_bytes, alloc);
-            put_u64(out, free_bytes, alloc);
-            put_u64(out, free_bytes, alloc);
+            put_u64(out, total_bytes);
+            put_u64(out, free_bytes);
+            put_u64(out, free_bytes);
             let total = crate::offset(vfs.opts().limits.most_inodes);
             let free = total.saturating_sub(vfs.stats().total_inodes);
-            put_u64(out, total, alloc);
-            put_u64(out, free, alloc);
-            put_u64(out, free, alloc);
-            put_u32(out, 0, alloc); // invarsec
+            put_u64(out, total);
+            put_u64(out, free);
+            put_u64(out, free);
+            put_u32(out, 0); // invarsec
         }
 
         NFS_PROC_FSINFO => {
             let ino = r.fh()?;
-            r.accept(xid, out, alloc)?;
-            if !put_fs_status(out, vfs.getattr(ino, store), alloc) {
+            r.accept(xid, out)?;
+            if !put_fs_status(out, vfs.getattr(ino, store)) {
                 return Some(());
             }
-            put_u32(out, MAX_TRANSFER_BYTES, alloc); // rtmax
-            put_u32(out, 65_536, alloc); // rtpref
-            put_u32(out, 4096, alloc); // rtmult
-            put_u32(out, MAX_TRANSFER_BYTES, alloc); // wtmax
-            put_u32(out, 65_536, alloc); // wtpref
-            put_u32(out, 4096, alloc); // wtmult
-            put_u32(out, 65_536, alloc); // dtpref
-            put_u64(out, crate::offset(vfs.opts().limits.most_file_bytes), alloc); // maxfilesize
-            put_u32(out, 1, alloc); // time_delta.seconds
-            put_u32(out, 0, alloc); // time_delta.nseconds
-            put_u32(out, 0x001a, alloc); // FSF3_SYMLINK | FSF3_HOMOGENEOUS | FSF3_CANSETTIME
+            put_u32(out, MAX_TRANSFER_BYTES); // rtmax
+            put_u32(out, 65_536); // rtpref
+            put_u32(out, 4096); // rtmult
+            put_u32(out, MAX_TRANSFER_BYTES); // wtmax
+            put_u32(out, 65_536); // wtpref
+            put_u32(out, 4096); // wtmult
+            put_u32(out, 65_536); // dtpref
+            put_u64(out, crate::offset(vfs.opts().limits.most_file_bytes)); // maxfilesize
+            put_u32(out, 1); // time_delta.seconds
+            put_u32(out, 0); // time_delta.nseconds
+            put_u32(out, 0x001a); // FSF3_SYMLINK | FSF3_HOMOGENEOUS | FSF3_CANSETTIME
         }
 
         NFS_PROC_PATHCONF => {
             let ino = r.fh()?;
-            r.accept(xid, out, alloc)?;
-            if !put_fs_status(out, vfs.getattr(ino, store), alloc) {
+            r.accept(xid, out)?;
+            if !put_fs_status(out, vfs.getattr(ino, store)) {
                 return Some(());
             }
-            put_u32(out, 32_767, alloc); // linkmax
-            put_u32(out, 255, alloc); // name_max
-            put_u32(out, 1, alloc); // no_trunc = true
-            put_u32(out, 1, alloc); // chown_restricted = true
-            put_u32(out, 0, alloc); // case_insensitive = false
-            put_u32(out, 1, alloc); // case_preserving = true
+            put_u32(out, 32_767); // linkmax
+            put_u32(out, 255); // name_max
+            put_u32(out, 1); // no_trunc = true
+            put_u32(out, 1); // chown_restricted = true
+            put_u32(out, 0); // case_insensitive = false
+            put_u32(out, 1); // case_preserving = true
         }
 
         NFS_PROC_COMMIT => {
@@ -686,22 +685,22 @@ fn handle_nfs3<'a>(
             let ino = r.fh()?;
             r.u64()?;
             r.u32()?;
-            r.accept(xid, out, alloc)?;
+            r.accept(xid, out)?;
             match vfs.getattr(ino, store) {
                 Ok(attr) => {
-                    put_u32(out, NFS3_OK, alloc);
-                    put_wcc_data(out, Some(attr), alloc);
+                    put_u32(out, NFS3_OK);
+                    put_wcc_data(out, Some(attr));
                     out.extend_from_slice(&WRITE_VERF);
                 }
                 Err(e) => {
-                    put_u32(out, vfs_err_to_nfs3(e), alloc);
-                    put_wcc_data(out, None, alloc);
+                    put_u32(out, vfs_err_to_nfs3(e));
+                    put_wcc_data(out, None);
                 }
             }
         }
 
         _ => {
-            write_rpc_reply_header(xid, ACCEPT_PROC_UNAVAIL, out, alloc);
+            write_rpc_reply_header(xid, ACCEPT_PROC_UNAVAIL, out);
         }
     }
     Some(())
@@ -771,9 +770,9 @@ impl<'b> XdrReader<'b> {
         (self.at == self.buf.len()).then_some(())
     }
 
-    fn accept(&self, xid: u32, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Option<()> {
+    fn accept(&self, xid: u32, out: &mut CapVec<u8>) -> Option<()> {
         self.finish()?;
-        write_rpc_reply_header(xid, ACCEPT_SUCCESS, out, alloc);
+        write_rpc_reply_header(xid, ACCEPT_SUCCESS, out);
         Some(())
     }
 
@@ -859,17 +858,17 @@ fn pad4(len: usize) -> Option<usize> {
 }
 
 #[inline]
-fn put_u32(out: &mut CapVec<u8>, v: u32, alloc: Alloc<'_>) {
+fn put_u32(out: &mut CapVec<u8>, v: u32) {
     out.extend_from_slice(&v.to_be_bytes());
 }
 
 #[inline]
-fn put_u64(out: &mut CapVec<u8>, v: u64, alloc: Alloc<'_>) {
+fn put_u64(out: &mut CapVec<u8>, v: u64) {
     out.extend_from_slice(&v.to_be_bytes());
 }
 
-fn put_opaque(out: &mut CapVec<u8>, data: &[u8], alloc: Alloc<'_>) -> Option<()> {
-    put_u32(out, u32::try_from(data.len()).ok()?, alloc);
+fn put_opaque(out: &mut CapVec<u8>, data: &[u8]) -> Option<()> {
+    put_u32(out, u32::try_from(data.len()).ok()?);
     out.extend_from_slice(data);
     let pad = (4 - (data.len() & 3)) & 3;
     for _ in 0..pad {
@@ -878,21 +877,21 @@ fn put_opaque(out: &mut CapVec<u8>, data: &[u8], alloc: Alloc<'_>) -> Option<()>
     Some(())
 }
 
-fn put_fh(out: &mut CapVec<u8>, ino: u64, alloc: Alloc<'_>) {
-    put_u32(out, 8, alloc);
+fn put_fh(out: &mut CapVec<u8>, ino: u64) {
+    put_u32(out, 8);
     out.extend_from_slice(&ino.to_be_bytes());
 }
 
-fn write_rpc_reply_header(xid: u32, accept_stat: u32, out: &mut CapVec<u8>, alloc: Alloc<'_>) {
-    put_u32(out, xid, alloc);
-    put_u32(out, RPC_REPLY, alloc);
-    put_u32(out, MSG_ACCEPTED, alloc);
-    put_u32(out, 0, alloc); // AUTH_NONE flavor
-    put_u32(out, 0, alloc); // AUTH_NONE len
-    put_u32(out, accept_stat, alloc);
+fn write_rpc_reply_header(xid: u32, accept_stat: u32, out: &mut CapVec<u8>) {
+    put_u32(out, xid);
+    put_u32(out, RPC_REPLY);
+    put_u32(out, MSG_ACCEPTED);
+    put_u32(out, 0); // AUTH_NONE flavor
+    put_u32(out, 0); // AUTH_NONE len
+    put_u32(out, accept_stat);
 }
 
-fn put_fattr3(out: &mut CapVec<u8>, a: VfsAttr, alloc: Alloc<'_>) {
+fn put_fattr3(out: &mut CapVec<u8>, a: VfsAttr) {
     let ftype = match a.kind {
         VfsKind::File => NF3REG,
         VfsKind::Dir => NF3DIR,
@@ -900,51 +899,51 @@ fn put_fattr3(out: &mut CapVec<u8>, a: VfsAttr, alloc: Alloc<'_>) {
     };
     let blocks = a.size / 4096 + u64::from(a.size % 4096 != 0);
     let used = blocks.saturating_mul(4096);
-    put_u32(out, ftype, alloc);
-    put_u32(out, a.mode & 0o7777, alloc);
-    put_u32(out, a.nlink, alloc);
-    put_u32(out, a.uid, alloc);
-    put_u32(out, a.gid, alloc);
-    put_u64(out, a.size, alloc);
-    put_u64(out, used, alloc);
-    put_u32(out, 0, alloc); // rdev.specdata1
-    put_u32(out, 0, alloc); // rdev.specdata2
-    put_u64(out, 1, alloc); // fsid
-    put_u64(out, a.ino, alloc); // fileid
-    put_u32(out, a.mtime_sec, alloc); // atime.sec
-    put_u32(out, 0, alloc); // atime.nsec
-    put_u32(out, a.mtime_sec, alloc); // mtime.sec
-    put_u32(out, 0, alloc); // mtime.nsec
-    put_u32(out, a.ctime_sec, alloc); // ctime.sec
-    put_u32(out, 0, alloc); // ctime.nsec
+    put_u32(out, ftype);
+    put_u32(out, a.mode & 0o7777);
+    put_u32(out, a.nlink);
+    put_u32(out, a.uid);
+    put_u32(out, a.gid);
+    put_u64(out, a.size);
+    put_u64(out, used);
+    put_u32(out, 0); // rdev.specdata1
+    put_u32(out, 0); // rdev.specdata2
+    put_u64(out, 1); // fsid
+    put_u64(out, a.ino); // fileid
+    put_u32(out, a.mtime_sec); // atime.sec
+    put_u32(out, 0); // atime.nsec
+    put_u32(out, a.mtime_sec); // mtime.sec
+    put_u32(out, 0); // mtime.nsec
+    put_u32(out, a.ctime_sec); // ctime.sec
+    put_u32(out, 0); // ctime.nsec
 }
 
-fn put_post_op_attr(out: &mut CapVec<u8>, attr: Option<VfsAttr>, alloc: Alloc<'_>) {
+fn put_post_op_attr(out: &mut CapVec<u8>, attr: Option<VfsAttr>) {
     match attr {
         Some(a) => {
-            put_u32(out, 1, alloc);
-            put_fattr3(out, a, alloc);
+            put_u32(out, 1);
+            put_fattr3(out, a);
         }
-        None => put_u32(out, 0, alloc),
+        None => put_u32(out, 0),
     }
 }
 
-fn put_fs_status(out: &mut CapVec<u8>, result: Result<VfsAttr, VfsError>, alloc: Alloc<'_>) -> bool {
+fn put_fs_status(out: &mut CapVec<u8>, result: Result<VfsAttr, VfsError>) -> bool {
     match result {
         Ok(attr) => {
-            put_u32(out, NFS3_OK, alloc);
-            put_post_op_attr(out, Some(attr), alloc);
+            put_u32(out, NFS3_OK);
+            put_post_op_attr(out, Some(attr));
             true
         }
         Err(e) => {
-            put_u32(out, vfs_err_to_nfs3(e), alloc);
-            put_post_op_attr(out, None, alloc);
+            put_u32(out, vfs_err_to_nfs3(e));
+            put_post_op_attr(out, None);
             false
         }
     }
 }
 
-fn put_wcc_data(out: &mut CapVec<u8>, post: Option<VfsAttr>, alloc: Alloc<'_>) {
-    put_u32(out, 0, alloc); // pre_op_attr = None
-    put_post_op_attr(out, post, alloc);
+fn put_wcc_data(out: &mut CapVec<u8>, post: Option<VfsAttr>) {
+    put_u32(out, 0); // pre_op_attr = None
+    put_post_op_attr(out, post);
 }

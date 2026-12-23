@@ -314,8 +314,7 @@ impl SpawnAnswer {
                 None => None,
             };
             Ok(Written { path: LinearGuard::dismiss(path), bytes })
-        },
-        alloc)?;
+        })?;
         take.record_list(&mut answer.seen, |take| {
             let kind = take.u8()?;
             let path = take.str("seen")?;
@@ -325,8 +324,7 @@ impl SpawnAnswer {
                 3 => Ok(Seen::List { digest: take.id()?, path: blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)? }),
                 0 | 4..=u8::MAX => Err(Malformed::NotCanonical { field: "seen" }),
             }
-        },
-        alloc)?;
+        })?;
         take.end()?;
         if !strictly_sorted_written(&answer.written) {
             return Err(Malformed::Unsorted { field: "written" });

@@ -176,7 +176,7 @@ fn run_bijective_dag_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
 
         // Commit 1 (initial) + Commit 2 (extra headers: encoding + gpgsig) + Commit 3 (merge).
         let mut c1_buf = Scratch::new_in(alloc);
-        encode_commit_into(root_tree_oid, &[], test_sig(1_700_000_001), test_sig(1_700_000_001), "init\n", &mut c1_buf, alloc);
+        encode_commit_into(root_tree_oid, &[], test_sig(1_700_000_001), test_sig(1_700_000_001), "init\n", &mut c1_buf);
         let c1_oid = git_src.write_object(ObjectKind::Commit, &c1_buf).expect("c1");
         all_src_oids.push(c1_oid);
 
@@ -203,7 +203,6 @@ fn run_bijective_dag_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
             test_sig(1_700_000_003),
             "merge\n",
             &mut c3_buf,
-            alloc,
         );
         let c3_oid = git_src.write_object(ObjectKind::Commit, &c3_buf).expect("c3");
         all_src_oids.push(c3_oid);
@@ -272,7 +271,7 @@ fn run_bijective_dag_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
             let view = { dual_store.read_tree_b3_into(&edited_root.b3, &mut tree_buf, alloc) }
                 .expect("read edited tree")
                 .expect("present");
-            ({ encode_git_tree_from_b3(&view, &mut edited_git_tree, alloc) })
+            ({ encode_git_tree_from_b3(&view, &mut edited_git_tree) })
                 .expect("encode git tree");
             // Check canonical Git tree sort order invariant!
             let mut iter = TreeIter::new(edited_root.sha1, &edited_git_tree);
@@ -860,13 +859,13 @@ impl<'a> SimCrashDisk<'a> {
 
     fn sync_wal(&mut self) {
         self.durable_wal.clear();
-        { let alloc = self.alloc; self.durable_wal.extend_from_slice(&self.live_wal); }
+        {  self.durable_wal.extend_from_slice(&self.live_wal); }
     }
 
     fn commit_bgws_atomic(&mut self, bytes: &[u8]) {
         self.live_bgws.clear();
         self.durable_bgws.clear();
-        { let alloc = self.alloc;
+        { 
             self.live_bgws.extend_from_slice(bytes);
             self.durable_bgws.extend_from_slice(bytes);
         }
@@ -955,14 +954,14 @@ impl<'a, P: Planted<GitEnginePlant>> DualObjectStore<'a> for RecoveredCrashStore
     ) -> Result<Option<(ObjectKind, SlabPayload<'s>)>, crate::GitError> {
         if let Some(e) = self.wal_by_b3.0.get(id) {
             let wal = WalReader::parse(&self.disk.live_wal, self.wal_valid_len)?;
-            let rec = wal.read_at_planted(e.offset, 16 << 20, alloc, out, self.plant)?;
+            let rec = wal.read_at_planted(e.offset, 16 << 20, out, self.plant)?;
             return Ok(Some((rec.kind, rec.payload)));
         }
         if let Some(row) = self.index.and_then(|idx| idx.lookup_b3(id)) {
             let (_, slab_bytes) = self.disk.durable_slabs.iter().find(|(sid, _)| *sid == row.slab_id)
                 .ok_or(crate::GitError { file: crate::GitFile::Slab, at: row.offset, kind: ErrorKind::Missing })?;
             let reader = SlabV2Reader::parse(slab_bytes.as_slice())?;
-            let rec = reader.read_at(row.offset, 16 << 20, alloc, out)?;
+            let rec = reader.read_at(row.offset, 16 << 20, out)?;
             if rec.id != row.id || rec.raw_len != row.raw_len {
                 return Err(crate::GitError { file: crate::GitFile::Slab, at: row.offset, kind: ErrorKind::ChecksumMismatch });
             }
@@ -1070,7 +1069,6 @@ fn wal_replay_verifies_identity_and_rolls_back_partial_results() {
         for _ in 0..2 {
             encode_record_v2(
                 id, ObjectKind::Blob, b"blob", SlabCompression::RawOnly, crate::GitFile::Wal, &mut wal,
-                alloc,
             ).expect("append blob");
         }
         let end = wal.len();
@@ -1099,7 +1097,6 @@ fn dual_index_rejects_rebound_proofs_and_invalid_row_numbers() {
         encode_record_v2(
             crate::merkle::blob_dual_id(b"a"), ObjectKind::Blob, b"a",
             SlabCompression::RawOnly, crate::GitFile::Wal, &mut wal,
-            alloc,
         ).expect("append blob");
         let reader = WalReader::parse(&wal, crate::offset(wal.len())).expect("WAL");
         let mut bytes = compact_wal_to_slab_v2(None, reader, 1, alloc).expect("compact").index_bytes;
@@ -1123,7 +1120,6 @@ fn wal_compaction_rejects_reuse_of_last_indexed_slab() {
         encode_record_v2(
             crate::merkle::blob_dual_id(b"first"), ObjectKind::Blob, b"first",
             SlabCompression::RawOnly, crate::GitFile::Wal, &mut wal,
-            alloc,
         ).expect("append first blob");
         let reader = WalReader::parse(&wal, crate::offset(wal.len())).expect("first WAL");
         let first = compact_wal_to_slab_v2(None, reader, u16::MAX, alloc).expect("last free slab");
@@ -1132,7 +1128,6 @@ fn wal_compaction_rejects_reuse_of_last_indexed_slab() {
         encode_record_v2(
             crate::merkle::blob_dual_id(b"second"), ObjectKind::Blob, b"second",
             SlabCompression::RawOnly, crate::GitFile::Wal, &mut next,
-            alloc,
         ).expect("append second blob");
         let reader = WalReader::parse(&next, crate::offset(next.len())).expect("second WAL");
         let result = compact_wal_to_slab_v2(Some(index), reader, u16::MAX, alloc);
@@ -1193,7 +1188,7 @@ fn run_wal_crash_recovery_dst<P: Planted<GitEnginePlant>>(plant: P) {
                 }
                 {
                     let kind = mem.read_canonical_into(&d.b3, &mut obj_buf, alloc).expect("read").expect("present");
-                    encode_record_v2(*d, kind, &obj_buf, comp, crate::GitFile::Wal, &mut disk.live_wal, alloc)
+                    encode_record_v2(*d, kind, &obj_buf, comp, crate::GitFile::Wal, &mut disk.live_wal)
                         .expect("wal append");
                 }
             }

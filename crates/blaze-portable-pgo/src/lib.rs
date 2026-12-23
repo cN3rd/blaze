@@ -551,7 +551,7 @@ impl<'a> VerifiedPortablePgo<'a> {
         let scratch_allocator = Erased::new(alloc.alloc());
         let scratch_alloc = scratch_allocator.handle();
         let mut bodies = LinearGuard::new(
-            alloc_vec(alloc, self.body_count)?,
+            alloc_vec(self.body_count)?,
             move |v: Vec<BodyObservation>| { v.free(scratch_alloc) },
         );
         for obs in self.bodies() {
@@ -559,7 +559,7 @@ impl<'a> VerifiedPortablePgo<'a> {
         }
 
         let mut calls = LinearGuard::new(
-            alloc_vec(alloc, self.call_count)?,
+            alloc_vec(self.call_count)?,
             move |v: Vec<CallSiteObservation>| { v.free(scratch_alloc) },
         );
         for obs in self.calls() {
@@ -567,7 +567,7 @@ impl<'a> VerifiedPortablePgo<'a> {
         }
 
         let mut indirects = LinearGuard::new(
-            alloc_vec(alloc, self.indirect_count)?,
+            alloc_vec(self.indirect_count)?,
             move |v: Vec<IndirectObservation>| { v.free(scratch_alloc) },
         );
         for obs in self.indirects() {
@@ -575,7 +575,7 @@ impl<'a> VerifiedPortablePgo<'a> {
         }
 
         let mut branches = LinearGuard::new(
-            alloc_vec(alloc, self.branch_count)?,
+            alloc_vec(self.branch_count)?,
             move |v: Vec<BranchObservation>| { v.free(scratch_alloc) },
         );
         for obs in self.branches() {
@@ -1512,12 +1512,9 @@ fn project_iters<'id, A: Allocator>(
 // ---------------------------------------------------------------------------
 
 #[inline]
-fn alloc_vec<'id, T, A: Allocator>(
-    alloc: &BrandedAlloc<'id, A>,
+fn alloc_vec<T>(
     cap: usize,
 ) -> Result<Vec<T>, PortablePgoError> {
-    let scratch_allocator = Erased::new(alloc.alloc());
-    let scratch_alloc = scratch_allocator.handle();
     let Ok(rows) = ({ <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap) }) else {
         return Err(PortablePgoError::AllocFailure);
     };
@@ -1550,7 +1547,7 @@ fn canonicalize_bodies<'id, A: Allocator>(
         let scratch_allocator = Erased::new(alloc.alloc());
         let scratch_alloc = scratch_allocator.handle();
     let mut out = LinearGuard::new(
-        alloc_vec(alloc, raw.len())?,
+        alloc_vec(raw.len())?,
         move |v: Vec<BodyObservation>| { v.free(scratch_alloc) },
     );
     for &obs in raw {
@@ -1579,7 +1576,7 @@ fn canonicalize_calls<'id, A: Allocator>(
         let scratch_allocator = Erased::new(alloc.alloc());
         let scratch_alloc = scratch_allocator.handle();
     let mut out = LinearGuard::new(
-        alloc_vec(alloc, raw.len())?,
+        alloc_vec(raw.len())?,
         move |v: Vec<CallSiteObservation>| { v.free(scratch_alloc) },
     );
     for &obs in raw {
@@ -1608,7 +1605,7 @@ fn canonicalize_indirects<'id, A: Allocator>(
         let scratch_allocator = Erased::new(alloc.alloc());
         let scratch_alloc = scratch_allocator.handle();
     let mut out = LinearGuard::new(
-        alloc_vec(alloc, raw.len())?,
+        alloc_vec(raw.len())?,
         move |v: Vec<IndirectObservation>| { v.free(scratch_alloc) },
     );
     for &obs in raw {
@@ -1637,7 +1634,7 @@ fn canonicalize_branches<'id, A: Allocator>(
         let scratch_allocator = Erased::new(alloc.alloc());
         let scratch_alloc = scratch_allocator.handle();
     let mut out = LinearGuard::new(
-        alloc_vec(alloc, raw.len())?,
+        alloc_vec(raw.len())?,
         move |v: Vec<BranchObservation>| { v.free(scratch_alloc) },
     );
     for &obs in raw {
@@ -1705,7 +1702,7 @@ fn join_sorted<'id, T: Copy, A: Allocator>(
         let scratch_alloc = scratch_allocator.handle();
     let max_out = lhs.len().saturating_add(rhs.len()).min(cap_limit);
     let mut out = LinearGuard::new(
-        alloc_vec(alloc, max_out)?,
+        alloc_vec(max_out)?,
         move |v: Vec<T>| { v.free(scratch_alloc) },
     );
     let mut i: usize = 0;

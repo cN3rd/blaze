@@ -273,7 +273,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
             }
             self.walk.clear();
             self.counter = 0;
-            self.enter(r, alloc).ok_or(SolveError::TooManyInstances)?;
+            self.enter(r).ok_or(SolveError::TooManyInstances)?;
         }
         while let Some(&(n, k)) = self.walk.last() {
             let node = self.nodes.get(usize_of(n)).ok_or(SolveError::TooManyInstances)?;
@@ -289,7 +289,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                 if self.settled.get(usize_of(c)).ok_or(SolveError::TooManyInstances)?.is_none() {
                     let mark = self.nodes.get(usize_of(c)).ok_or(SolveError::TooManyInstances)?.mark;
                     match mark {
-                        None => self.enter(c, alloc),
+                        None => self.enter(c),
                         Some(m) => self.lower(n, m.index),
                     }
                     .ok_or(SolveError::TooManyInstances)?;
@@ -337,7 +337,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         Ok(Answer::Have(()))
     }
 
-    fn enter(&mut self, n: u32, alloc: Alloc<'_>) -> Option<()> {
+    fn enter(&mut self, n: u32) -> Option<()> {
         if self.stack.try_reserve(1).is_err() || self.walk.try_reserve(1).is_err() {
             return None;
         }

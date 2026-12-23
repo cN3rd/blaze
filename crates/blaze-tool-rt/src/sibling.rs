@@ -228,7 +228,7 @@ fn parent_dir(exe_path: &str, sep: char) -> Option<&str> {
     }
 }
 
-fn join_path(out: &mut String, dir: &str, parts: &[&str], sep: char, suffix: &str, alloc: Alloc<'_>)
+fn join_path(out: &mut String, dir: &str, parts: &[&str], sep: char, suffix: &str)
 {
     out.clear();
     out.push_str(dir.trim_end_matches(['/', sep]));
@@ -300,7 +300,7 @@ pub fn candidate_paths<'a>(
         let mut paths: Scratch<'a, Guarded<'a, String>> = Scratch::with_capacity(2, alloc);
         for (dir, parts) in [local, home].into_iter().flatten() {
             let mut path = guard(String::new(), alloc);
-            join_path(&mut path.0, dir, parts, sep, exe_suffix, alloc);
+            join_path(&mut path.0, dir, parts, sep, exe_suffix);
             if !paths.as_slice().iter().any(|seen| seen.as_str() == path.as_str()) {
                 paths.push(path);
             }
@@ -313,7 +313,7 @@ pub fn candidate_paths<'a>(
             let normalized = dir.trim_end_matches(['/', sep]);
             if seen.0.insert(normalized, alloc) {
                 let mut path = guard(String::new(), alloc);
-                join_path(&mut path.0, dir, parts, sep, exe_suffix, alloc);
+                join_path(&mut path.0, dir, parts, sep, exe_suffix);
                 if !paths.as_slice().iter().take(preferred).any(|p| p.as_str() == path.as_str()) {
                     paths.push(path);
                 }

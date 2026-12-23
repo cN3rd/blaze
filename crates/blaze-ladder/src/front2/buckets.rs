@@ -926,7 +926,7 @@ fn file_by_text<'n, S: NamesSource<'n>>(names: S, module: LibKey, trait_text: &s
 /// with its segments and returns whether it is global. `None` for a segment that is no plain
 /// identifier (`r#a`, a macro's `$crate`): such an impl is filed from its header's text, where
 /// the lowering spells the segment.
-fn row_path_into<'p>(path: &'p str, out: &mut CapVec<&'p str>, alloc: blaze_own::Alloc<'_>) -> Option<bool> {
+fn row_path_into<'p>(path: &'p str, out: &mut CapVec<&'p str>) -> Option<bool> {
     out.clear();
     let (abs, rest) = match path.strip_prefix("::") {
         Some(rest) => (true, rest),
@@ -1012,7 +1012,7 @@ fn file_row<'n, S: NamesSource<'n>>(names: S, row: &ImplRow<'n>, kept: &mut RowN
     let trait_ = match kept.run {
         Some((path, module, root, trait_)) if path == trait_path && module == row.module && root == row.trait_root => trait_,
         None | Some(_) => {
-            let trait_ = match { let alloc = kept.alloc; row_path_into(trait_path, &mut kept.path_buf, alloc) } {
+            let trait_ = match {  row_path_into(trait_path, &mut kept.path_buf) } {
                 None => Err(RowMiss::TraitPath),
                 Some(abs) => match paths.path_with(row.module, row.trait_root, abs, &kept.path_buf, Ns::Type) {
                     Ok(f) if f.kind == Kind::Trait && usize::try_from(f.consumed).ok() == Some(kept.path_buf.len()) => Ok((checker_of(f.key), names.crate_of(f.key))),
@@ -1066,7 +1066,7 @@ fn row_self<'n, S: NamesSource<'n>>(names: S, row: &ImplRow<'n>, kept: &mut RowN
                 Some(at) => at,
                 None => {
                     // The arms of `shape_step`'s path case, over the row's path.
-                    let at = match { let alloc = kept.alloc; row_path_into(written, &mut kept.path_buf, alloc) } {
+                    let at = match {  row_path_into(written, &mut kept.path_buf) } {
                         None => SelfAt::Text,
                         Some(abs) => match paths.path_with(row.module, row.self_root, abs, &kept.path_buf, Ns::Type) {
                             Ok(f) if usize::try_from(f.consumed).ok() == Some(kept.path_buf.len()) => match f.kind {
@@ -2344,7 +2344,7 @@ impl BucketIndex {
                 continue;
             }
             let mut rows = Covariant::new(CapVec::new(), self.alloc);
-            if !self.no_rows && names.each_impl_row(krate, &mut |row| { let alloc = self.alloc; rows.push(row) }) {
+            if !self.no_rows && names.each_impl_row(krate, &mut |row| {  rows.push(row) }) {
                 let mut aliases = self.alias_shapes.take();
                 let alloc = self.alloc;
                 let counts = file_rows_in(names, krate, &rows, aliases.as_mut(), alloc, &mut |f| self.take(names, krate, f));
@@ -2353,7 +2353,7 @@ impl BucketIndex {
             } else {
                 // Every impl of a source with no impl rows is read from its header's text.
                 let mut impls = Covariant::new(CapVec::new(), self.alloc);
-                names.each_impl(krate, &mut |at| { let alloc = self.alloc; impls.push(at) });
+                names.each_impl(krate, &mut |at| {  impls.push(at) });
                 // By key: the order impls are filed in is a function of the records.
                 impls.sort_by_key(|at| at.key);
                 self.filed_from_text = self.filed_from_text.saturating_add(u32::try_from(impls.len()).unwrap_or(u32::MAX));
@@ -2712,7 +2712,7 @@ impl Buckets {
                         }
                     }
                     if fits(head, shape) {
-                        { let alloc = work_alloc; rows.push((key, h)); }
+                        {  rows.push((key, h)); }
                     }
                 }
             }
@@ -2734,7 +2734,7 @@ impl Buckets {
             let list = self.provisional_answers.get_or_init(|| RefCell::new(Covariant::new(CapVec::new(), self.alloc)));
             let mut list = list.borrow_mut();
             if !list.iter().any(|&a| a == asked) {
-                { let alloc = self.alloc; list.push(asked); }
+                {  list.push(asked); }
             }
         }
         Ok(())

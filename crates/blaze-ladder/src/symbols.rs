@@ -114,7 +114,7 @@ pub struct CallContextKey {
     pub type_arg_shape_digest: ContentId,
 }
 
-pub(crate) fn append_witness_context(name: &mut CapVec<u8>, context: CallContextKey, specialized: bool, alloc: Alloc<'_>)
+pub(crate) fn append_witness_context(name: &mut CapVec<u8>, context: CallContextKey, specialized: bool)
 {
     name.extend_from_slice(if specialized { WITNESS_SPECIALIZATION_TAG } else { WITNESS_OBSERVATION_TAG });
     name.extend_from_slice(&context.caller_body_digest.0);
@@ -313,7 +313,7 @@ fn probe(slots: &[u32], hash: u64, mut is: impl FnMut(usize) -> bool) -> Result<
 
 /// `slots` made long enough (16 at first, doubled) for `rows + 1` rows at most half full, every
 /// row filed again by `hash_of` when it grows.
-fn room(slots: &mut CapVec<u32>, rows: usize, hash_of: impl Fn(usize) -> Option<u64>, alloc: Alloc<'_>) -> Result<(), SymbolError>
+fn room(slots: &mut CapVec<u32>, rows: usize, hash_of: impl Fn(usize) -> Option<u64>) -> Result<(), SymbolError>
 {
     let needed = rows.checked_add(1).and_then(|n| n.checked_mul(2)).ok_or(SymbolError::TableFull)?;
     if needed <= slots.len() {
@@ -363,10 +363,10 @@ impl<'s> Forest<'s> {
         Some(memo.get(row)?.1)
     }
 
-    fn memo_put(&mut self, t: PTy, node: u32, alloc: Alloc<'_>) -> Result<(), SymbolError> {
+    fn memo_put(&mut self, t: PTy, node: u32) -> Result<(), SymbolError> {
         let Forest { memo, by_ty, .. } = self;
         let rows = memo.as_slice();
-        room(by_ty, rows.len(), |row| Some(ty_hash(rows.get(row)?.0)), alloc)?;
+        room(by_ty, rows.len(), |row| Some(ty_hash(rows.get(row)?.0)))?;
         if let Err(at) = probe(by_ty, ty_hash(t), |row| rows.get(row).is_some_and(|m| m.0 == t)) {
             *by_ty.as_mut_slice().get_mut(at).ok_or(SymbolError::TableFull)? =
                 u32::try_from(memo.len() + 1).map_err(|_| SymbolError::TableFull)?;
@@ -398,13 +398,13 @@ impl<'s> Forest<'s> {
             }
             // Every child is written: this node, by its head and its children's references.
             self.node.clear();
-            head(f.node, &mut self.node, alloc)?;
+            head(f.node, &mut self.node)?;
             self.node.extend_from_slice(&f.kids_len.to_le_bytes());
             for &r in self.done.as_slice().get(blaze_own::blaze_int::idx(f.done_at)..).ok_or(SymbolError::TableFull)? {
                 self.node.extend_from_slice(&r.to_le_bytes());
             }
-            let node = self.write(out, base, alloc)?;
-            self.memo_put(f.ty, node, alloc)?;
+            let node = self.write(out, base)?;
+            self.memo_put(f.ty, node)?;
             self.kids.truncate(blaze_own::blaze_int::idx(f.kids_at));
             self.done.truncate(blaze_own::blaze_int::idx(f.done_at));
             self.frames.pop();
@@ -421,7 +421,7 @@ impl<'s> Forest<'s> {
         let node = ground.node(t).map_err(|_| SymbolError::NotGround { what: "a type past the ground table" })?;
         // Refused here, before any child is walked, when it has no ground form.
         self.node.clear();
-        head(node, &mut self.node, alloc)?;
+        head(node, &mut self.node)?;
         let kids_at = self.kids.len();
         ground.children_of(node, &mut ExtendScratch(&mut self.kids, alloc))
             .map_err(|_| SymbolError::NotGround { what: "a type's list past the ground table" })?;
@@ -435,7 +435,7 @@ impl<'s> Forest<'s> {
 
     /// The node whose bytes are `self.node`: the one already written with these bytes, or a
     /// new one appended to `out` (its nodes start at `base`), within the caps.
-    fn write(&mut self, out: &mut CapVec<u8>, base: usize, alloc: Alloc<'_>) -> Result<u32, SymbolError> {
+    fn write(&mut self, out: &mut CapVec<u8>, base: usize) -> Result<u32, SymbolError> {
         let Forest { spans, by_bytes, node, .. } = self;
         let found = {
             let written = out.as_slice().get(base..).ok_or(SymbolError::Truncated { at: base })?;
@@ -446,7 +446,7 @@ impl<'s> Forest<'s> {
             };
             // FNV-1a: fixed and seedless, it decides only where a node is looked for, never
             // what is written.
-            room(by_bytes, rows.len(), |row| Some(blaze_hash::fnv1a_64(at(row)?)), alloc)?;
+            room(by_bytes, rows.len(), |row| Some(blaze_hash::fnv1a_64(at(row)?)))?;
             probe(by_bytes, blaze_hash::fnv1a_64(node.as_slice()), |row| at(row) == Some(node.as_slice()))
         };
         match found {
@@ -471,7 +471,7 @@ impl<'s> Forest<'s> {
 
 /// Appends `node`'s tag and payload (the module doc's table), or refuses a type with no ground
 /// form by name.
-fn head(node: PNode, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), SymbolError> {
+fn head(node: PNode, out: &mut CapVec<u8>) -> Result<(), SymbolError> {
     match node {
         PNode::Bool => out.push(0),
         PNode::Char => out.push(1),
@@ -801,7 +801,7 @@ pub fn vtable_trees(table: VtableRef, ground: PTys<'_>, out: &mut CapVec<u8>, al
 /// The symbol of the vtable of `principal` whose trees are `trees` ([`vtable_trees`]): what a
 /// declared `Vtable` row (blaze-tier record/declared.rs) holds, hashed as [`vtable_symbol`] does.
 pub fn vtable_symbol_of_parts(principal: ItemKey, trees: &[u8], scratch: Alloc<'_>) -> Symbol {
-    { let alloc = scratch;
+    { 
         let mut name = guard(CapVec::with_capacity(16 + trees.len()), scratch);
         name.0.extend_from_slice(&principal.0.to_le_bytes());
         name.0.extend_from_slice(trees);

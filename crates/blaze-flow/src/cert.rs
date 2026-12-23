@@ -1812,7 +1812,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
             }
             let mut squared = None;
             if s_subs.len() >= min_subset_edges && (2..=256).contains(&num_origins) {
-                let mut adjacency_data = guarded(scratch_words(bit_matrix_words(num_origins, num_origins), alloc)?, alloc);
+                let mut adjacency_data = guarded(scratch_words(bit_matrix_words(num_origins, num_origins))?, alloc);
                 let mut adjacency = BitMatrixMut::new(num_origins, num_origins, &mut adjacency_data)?;
                 for &(from, into) in s_subs {
                     if from.index() < num_origins && into.index() < num_origins {
@@ -1826,7 +1826,6 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
                     BitMatrixView::new(num_origins, num_origins, &closure)?,
                     &post_ol,
                     lw_loan,
-                    alloc,
                 )?,
                 alloc));
                 subset_closures = subset_closures.saturating_add(1);

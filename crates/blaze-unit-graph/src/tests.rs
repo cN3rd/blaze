@@ -85,9 +85,9 @@ fn join<S: AsRef<str>>(parts: &[S], sep: &str) -> Buffer {
     let mut out = buffer();
     for (at, part) in parts.iter().enumerate() {
         if at > 0 {
-            { let alloc = a(); out.push_str(sep); }
+            {  out.push_str(sep); }
         }
-        { let alloc = a(); out.push_str(part.as_ref()); }
+        {  out.push_str(part.as_ref()); }
     }
     out
 }
@@ -341,7 +341,7 @@ impl P {
 /// requirement fits.
 fn lock_text(world: &[P]) -> Buffer {
     let mut out = buffer();
-    { let alloc = a(); out.push_str("version = 4\n"); }
+    {  out.push_str("version = 4\n"); }
     // Fixtures use literal version prefixes and the first matching world element.
     let mut prefixes = blaze_own::BTreeMap::new_in(a());
     let mut counts = blaze_own::BTreeMap::new_in(a());
@@ -353,10 +353,10 @@ fn lock_text(world: &[P]) -> Buffer {
         prefixes.entry((q.name.as_str(), q.version.as_str())).or_insert(q);
     }
     for p in world {
-        { let alloc = a(); out.push_str(&crate::format_cap(a(), format_args!("\n[[package]]\nname = \"{}\"\nversion = \"{}\"\n", p.name, p.version))); }
+        {  out.push_str(&crate::format_cap(a(), format_args!("\n[[package]]\nname = \"{}\"\nversion = \"{}\"\n", p.name, p.version))); }
         if !p.member {
-            { let alloc = a(); out.push_str("source = \"registry+https://github.com/rust-lang/crates.io-index\"\n"); }
-            { let alloc = a(); out.push_str("checksum = \"0000000000000000000000000000000000000000000000000000000000000000\"\n"); }
+            {  out.push_str("source = \"registry+https://github.com/rust-lang/crates.io-index\"\n"); }
+            {  out.push_str("checksum = \"0000000000000000000000000000000000000000000000000000000000000000\"\n"); }
         }
         let mut entries: Vs<Txt> = scratch(a());
         for d in p.deps.iter() {
@@ -375,11 +375,11 @@ fn lock_text(world: &[P]) -> Buffer {
         entries.as_mut_slice().sort_unstable();
         entries.dedup();
         if !entries.is_empty() {
-            { let alloc = a(); out.push_str("dependencies = [\n"); }
+            {  out.push_str("dependencies = [\n"); }
             for e in entries.iter() {
-                { let alloc = a(); out.push_str(&crate::format_cap(a(), format_args!(" \"{e}\",\n"))); }
+                {  out.push_str(&crate::format_cap(a(), format_args!(" \"{e}\",\n"))); }
             }
-            { let alloc = a(); out.push_str("]\n"); }
+            {  out.push_str("]\n"); }
         }
     }
     out
@@ -1203,12 +1203,12 @@ fn large_parent_row_selects_registry_versions_and_git_urls() {
     let mut tables = buffer();
     let mut app = pkg("app").member().facts();
     let mut expected = scratch(a());
-    { let alloc = a(); text.push_str("version = 4\n[[package]]\nname = 'app'\nversion = '1.0.0'\ndependencies = [\n"); }
+    {  text.push_str("version = 4\n[[package]]\nname = 'app'\nversion = '1.0.0'\ndependencies = [\n"); }
     for minor in (0u32..256).rev() {
         let url = crate::format_cap(a(), format_args!("https://example.com/repo-{minor}"));
         let git = crate::format_cap(a(), format_args!("git+{url}.git"));
         for source in ["registry+https://example.com/index", git.as_str()] {
-            { let alloc = a();
+            { 
                 text.push_str(&crate::format_cap(a(), format_args!("'foo 1.{minor}.0 ({source})',\n")));
                 tables.push_str(&crate::format_cap(a(), format_args!("[[package]]\nname = 'foo'\nversion = '1.{minor}.0'\nsource = '{source}")));
                 if source == git.as_str() {
@@ -1238,7 +1238,7 @@ fn large_parent_row_selects_registry_versions_and_git_urls() {
             artifact: None,
         });
     }
-    { let alloc = a();
+    { 
         text.push_str("]\n");
         text.push_str(tables.as_str());
     }
@@ -1372,7 +1372,7 @@ fn registry_selection_agrees_with_semver_on_prereleases_and_builds() {
         "0.0.4", "1.3.0-alpha", "0.2.0-alpha", "1.2.3+mac", "2.0.0", "0.0.3", "1.3.1",
     ];
     let mut text = buffer();
-    { let alloc = a();
+    { 
         text.push_str("[[package]]\nname='app'\nversion='1.0.0'\ndependencies=[\n");
         for version in versions {
             text.push_str(&crate::format_cap(a(), format_args!("'foo {version}',\n")));

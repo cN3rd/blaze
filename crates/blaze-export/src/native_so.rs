@@ -160,7 +160,7 @@ struct Rela {
 }
 
 /// Appends `name` and its NUL to a string table; its offset there.
-fn intern<'a>(table: &mut Vec<u8>, name: &[u8], alloc: Alloc<'_>) -> Result<u32, SoError<'a>> {
+fn intern<'a>(table: &mut Vec<u8>, name: &[u8]) -> Result<u32, SoError<'a>> {
     let at = usize_to_u64(table.len());
     if name.contains(&0) {
         return Err(shape("embedded NUL in an ELF string", at));
@@ -182,9 +182,9 @@ fn gnu_hash(name: &[u8]) -> u32 {
     h
 }
 
-fn dynamic(out: &mut Vec<u8>, tag: u64, value: u64, alloc: Alloc<'_>) {
-    bytes::u64(out, tag, alloc);
-    bytes::u64(out, value, alloc);
+fn dynamic(out: &mut Vec<u8>, tag: u64, value: u64) {
+    bytes::u64(out, tag);
+    bytes::u64(out, value);
 }
 
 /// Writes `image` as an ELF shared object for arm64 Linux whose `DT_SONAME` is `soname` (the
@@ -415,7 +415,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
         if p.at < start || add(p.at, p.len)? > limit {
             return Err(shape("a section extends past its load", p.at));
         }
-        let name = intern(&mut shstr, name.as_bytes(), alloc)?;
+        let name = intern(&mut shstr, name.as_bytes())?;
         sections.push((Some(r), Shdr {
             name, kind, flags, addr: p.at, offset, size: p.len, align: alignment(p.align_log2, p.at)?, ..Shdr::default()
         }));
@@ -430,18 +430,18 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     // `.dynstr` and `.dynsym`: imports, then exports in bucket order.
     let mut dynstr = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
     dynstr.push(0);
-    let soname_at = intern(&mut dynstr, soname.as_bytes(), alloc)?;
+    let soname_at = intern(&mut dynstr, soname.as_bytes())?;
     let mut needed_at = LinearGuard::new(<Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(needed.len()).map_err(blaze_own::AllocFailure::from).map_err(SoError::Alloc)?, move |v| v.drop_with(alloc));
     for n in needed.iter() {
-        needed_at.push(intern(&mut dynstr, n.as_bytes(), alloc)?);
+        needed_at.push(intern(&mut dynstr, n.as_bytes())?);
     }
     let mut dynsym = LinearGuard::new(<Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(symbol_capacity).map_err(blaze_own::AllocFailure::from)
         .map_err(SoError::Alloc)?, move |v| v.drop_with(alloc));
     dynsym.try_resize(index_of(SYM)?, 0, alloc).map_err(SoError::Alloc)?;
     for import in image.imports.iter() {
-        let name = intern(&mut dynstr, import.name, alloc)?;
+        let name = intern(&mut dynstr, import.name)?;
         let bind = if import.weak { STB_WEAK } else { STB_GLOBAL };
-        sym(&mut dynsym, name, (bind << 4) | STT_NOTYPE, 0, 0, alloc);
+        sym(&mut dynsym, name, (bind << 4) | STT_NOTYPE, 0, 0);
     }
     let nbuckets = (n_exports32 / 4).max(1);
     let mask_words = (n_exports32 / 8 + u32::from(n_exports32 % 8 != 0)).next_power_of_two();
@@ -492,8 +492,8 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
                 | Region::Words | Region::Inits | Region::ThreadVars | Region::Zero,
             ) => (STT_OBJECT, at),
         };
-        let name = intern(&mut dynstr, name, alloc)?;
-        sym(&mut dynsym, name, (STB_GLOBAL << 4) | kind, shndx, value, alloc);
+        let name = intern(&mut dynstr, name)?;
+        sym(&mut dynsym, name, (STB_GLOBAL << 4) | kind, shndx, value);
     }
 
     // `.gnu.hash`: header, bloom words, buckets, chains (glibc's `_dl_setup_hash` reads it so).
@@ -532,18 +532,18 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
         SoError::Alloc,
         alloc)?;
     let hash_at = usize_to_u64(meta.len());
-    bytes::u32(&mut meta, nbuckets, alloc);
-    bytes::u32(&mut meta, symoffset, alloc);
-    bytes::u32(&mut meta, mask_words, alloc);
-    bytes::u32(&mut meta, BLOOM_SHIFT, alloc);
+    bytes::u32(&mut meta, nbuckets);
+    bytes::u32(&mut meta, symoffset);
+    bytes::u32(&mut meta, mask_words);
+    bytes::u32(&mut meta, BLOOM_SHIFT);
     for &w in bloom.iter() {
-        bytes::u64(&mut meta, w, alloc);
+        bytes::u64(&mut meta, w);
     }
     for &b in buckets.iter() {
-        bytes::u32(&mut meta, b, alloc);
+        bytes::u32(&mut meta, b);
     }
     for &c in chains.iter() {
-        bytes::u32(&mut meta, c, alloc);
+        bytes::u32(&mut meta, c);
     }
     drop(bloom);
     drop(buckets);
@@ -570,21 +570,21 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     }
     let mut dyn_bytes = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
     for &at in needed_at.iter() {
-        dynamic(&mut dyn_bytes, DT_NEEDED, u64::from(at), alloc);
+        dynamic(&mut dyn_bytes, DT_NEEDED, u64::from(at));
     }
-    dynamic(&mut dyn_bytes, DT_SONAME, u64::from(soname_at), alloc);
-    dynamic(&mut dyn_bytes, DT_GNU_HASH, hash_addr, alloc);
-    dynamic(&mut dyn_bytes, DT_STRTAB, dynstr_addr, alloc);
-    dynamic(&mut dyn_bytes, DT_SYMTAB, dynsym_addr, alloc);
-    dynamic(&mut dyn_bytes, DT_STRSZ, usize_to_u64(dynstr.len()), alloc);
-    dynamic(&mut dyn_bytes, DT_SYMENT, SYM, alloc);
-    dynamic(&mut dyn_bytes, DT_RELA, meta_vaddr, alloc);
-    dynamic(&mut dyn_bytes, DT_RELASZ, rela_len, alloc);
-    dynamic(&mut dyn_bytes, DT_RELAENT, RELA, alloc);
-    dynamic(&mut dyn_bytes, DT_RELACOUNT, usize_to_u64(relative.len()), alloc);
-    dynamic(&mut dyn_bytes, DT_FLAGS, flags, alloc);
-    dynamic(&mut dyn_bytes, DT_FLAGS_1, DF_1_NOW, alloc);
-    dynamic(&mut dyn_bytes, DT_NULL, 0, alloc);
+    dynamic(&mut dyn_bytes, DT_SONAME, u64::from(soname_at));
+    dynamic(&mut dyn_bytes, DT_GNU_HASH, hash_addr);
+    dynamic(&mut dyn_bytes, DT_STRTAB, dynstr_addr);
+    dynamic(&mut dyn_bytes, DT_SYMTAB, dynsym_addr);
+    dynamic(&mut dyn_bytes, DT_STRSZ, usize_to_u64(dynstr.len()));
+    dynamic(&mut dyn_bytes, DT_SYMENT, SYM);
+    dynamic(&mut dyn_bytes, DT_RELA, meta_vaddr);
+    dynamic(&mut dyn_bytes, DT_RELASZ, rela_len);
+    dynamic(&mut dyn_bytes, DT_RELAENT, RELA);
+    dynamic(&mut dyn_bytes, DT_RELACOUNT, usize_to_u64(relative.len()));
+    dynamic(&mut dyn_bytes, DT_FLAGS, flags);
+    dynamic(&mut dyn_bytes, DT_FLAGS_1, DF_1_NOW);
+    dynamic(&mut dyn_bytes, DT_NULL, 0);
     let dyn_len = usize_to_u64(dyn_bytes.len());
     let dyn_off = up(add(meta_off, meta_len)?, 8)?;
     let dyn_vaddr = add(up(add(meta_vaddr, meta_len)?, page)?, dyn_off % page)?;
@@ -600,7 +600,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
         (".dynamic", SHT_DYNAMIC, SHF_ALLOC | SHF_WRITE, dyn_vaddr, dyn_off, dyn_len, dynstr_index, 0, 8, DYN),
     ];
     for &(name, kind, flags, addr, offset, size, link, info, align, entsize) in tables.iter() {
-        let name = intern(&mut shstr, name.as_bytes(), alloc)?;
+        let name = intern(&mut shstr, name.as_bytes())?;
         sections.push((None, Shdr { name, kind, flags, addr, offset, size, link, info, align, entsize }));
     }
     // `.dynstr`'s index was named (in `.dynsym`'s and `.dynamic`'s `sh_link`) before it was pushed.
@@ -609,7 +609,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
         return Err(SoError::Remeasured { what: "the section count before .shstrtab", measured, written: usize_to_u64(sections.len()) });
     }
     let shstr_index = sections.len();
-    let shstr_name = intern(&mut shstr, b".shstrtab", alloc)?;
+    let shstr_name = intern(&mut shstr, b".shstrtab")?;
     let shstr_off = add(dyn_off, dyn_len)?;
     sections.push((None, Shdr {
         name: shstr_name, kind: SHT_STRTAB, offset: shstr_off, size: usize_to_u64(shstr.len()), align: 1, ..Shdr::default()
@@ -626,13 +626,13 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     let mut ph = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
     let rx = PF_R | PF_X;
     let rw = PF_R | PF_W;
-    elf::phdr(&mut ph, PT_LOAD, rx, 0, 0, text_end, text_end, page, alloc);
+    elf::phdr(&mut ph, PT_LOAD, rx, 0, 0, text_end, text_end, page);
     let file_len = init_end.checked_sub(got.at).ok_or(shape("the file ends before the Got", got.at))?;
     let mem_len = image.end.checked_sub(got.at).ok_or(shape("the image ends before the Got", got.at))?;
-    elf::phdr(&mut ph, PT_LOAD, rw, got.at, got.at, file_len, mem_len, page, alloc);
-    elf::phdr(&mut ph, PT_LOAD, PF_R, meta_off, meta_vaddr, meta_len, meta_len, page, alloc);
-    elf::phdr(&mut ph, PT_LOAD, rw, dyn_off, dyn_vaddr, dyn_len, dyn_len, page, alloc);
-    elf::phdr(&mut ph, PT_DYNAMIC, rw, dyn_off, dyn_vaddr, dyn_len, dyn_len, 8, alloc);
+    elf::phdr(&mut ph, PT_LOAD, rw, got.at, got.at, file_len, mem_len, page);
+    elf::phdr(&mut ph, PT_LOAD, PF_R, meta_off, meta_vaddr, meta_len, meta_len, page);
+    elf::phdr(&mut ph, PT_LOAD, rw, dyn_off, dyn_vaddr, dyn_len, dyn_len, page);
+    elf::phdr(&mut ph, PT_DYNAMIC, rw, dyn_off, dyn_vaddr, dyn_len, dyn_len, 8);
     if tls_len > 0 {
         let tls_align = alignment(tdata.align_log2.max(tbss.align_log2), tls_at)?;
         // A zero-file template may start beyond the last initialized byte.
@@ -643,17 +643,17 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
         } else {
             tls_at
         };
-        elf::phdr(&mut ph, PT_TLS, PF_R, offset, tls_at, tdata.len, tls_len, tls_align, alloc);
+        elf::phdr(&mut ph, PT_TLS, PF_R, offset, tls_at, tdata.len, tls_len, tls_align);
     }
     if unwind.len > 0 {
-        elf::phdr(&mut ph, PT_GNU_EH_FRAME, PF_R, unwind.at, unwind.at, unwind.len, unwind.len, 4, alloc);
+        elf::phdr(&mut ph, PT_GNU_EH_FRAME, PF_R, unwind.at, unwind.at, unwind.len, unwind.len, 4);
     }
     if got.len > 0 {
         // Up to Data's page, so glibc's rounding down of the end keeps every Got page.
         let relro_len = data_at.checked_sub(got.at).ok_or(shape("Data starts before the Got", data_at))?;
-        elf::phdr(&mut ph, PT_GNU_RELRO, PF_R, got.at, got.at, relro_len, relro_len, 1, alloc);
+        elf::phdr(&mut ph, PT_GNU_RELRO, PF_R, got.at, got.at, relro_len, relro_len, 1);
     }
-    elf::phdr(&mut ph, PT_GNU_STACK, rw, 0, 0, 0, 0, 16, alloc);
+    elf::phdr(&mut ph, PT_GNU_STACK, rw, 0, 0, 0, 0, 16);
     let phnum = u16::try_from(usize_to_u64(ph.len()) / PHDR).map_err(|cause| SoError::Integer {
         what: "ELF program header count", len: usize_to_u64(ph.len()) / PHDR, at: None, cause,
     })?;
@@ -672,22 +672,22 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     out.try_reserve(capacity).map_err(blaze_own::AllocFailure::from).map_err(SoError::Alloc)?;
     let mut header = LinearGuard::new(Vec::<u8>::with_capacity(index_of(SHDR.max(EHDR))?), move |v| v.drop_with(alloc));
     header.extend_from_slice(&ELF_IDENT);
-    bytes::u16(&mut header, ET_DYN, alloc);
-    bytes::u16(&mut header, arch.machine(), alloc);
-    bytes::u32(&mut header, EV_CURRENT, alloc);
-    bytes::u64(&mut header, 0, alloc); // e_entry: none, a library
-    bytes::u64(&mut header, EHDR, alloc); // e_phoff
-    bytes::u64(&mut header, shoff, alloc);
-    bytes::u32(&mut header, 0, alloc); // e_flags
+    bytes::u16(&mut header, ET_DYN);
+    bytes::u16(&mut header, arch.machine());
+    bytes::u32(&mut header, EV_CURRENT);
+    bytes::u64(&mut header, 0); // e_entry: none, a library
+    bytes::u64(&mut header, EHDR); // e_phoff
+    bytes::u64(&mut header, shoff);
+    bytes::u32(&mut header, 0); // e_flags
     let field_size = |len: u64| u16::try_from(len).map_err(|cause| SoError::Integer {
         what: "ELF header entry size", len, at: None, cause,
     });
-    bytes::u16(&mut header, field_size(EHDR)?, alloc);
-    bytes::u16(&mut header, field_size(PHDR)?, alloc);
-    bytes::u16(&mut header, phnum, alloc);
-    bytes::u16(&mut header, field_size(SHDR)?, alloc);
-    bytes::u16(&mut header, shnum, alloc);
-    bytes::u16(&mut header, shstrndx, alloc);
+    bytes::u16(&mut header, field_size(EHDR)?);
+    bytes::u16(&mut header, field_size(PHDR)?);
+    bytes::u16(&mut header, phnum);
+    bytes::u16(&mut header, field_size(SHDR)?);
+    bytes::u16(&mut header, shnum);
+    bytes::u16(&mut header, shstrndx);
     out.extend_from_slice(&header);
     out.extend_from_slice(&ph);
     out.resize(index_of(image.file_start)?, 0);
@@ -716,7 +716,7 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     out.resize(index_of(shoff)?, 0);
     for (_, s) in sections.iter() {
         header.clear();
-        s.write(&mut header, alloc);
+        s.write(&mut header);
         out.extend_from_slice(&header);
     }
     if usize_to_u64(out.len()) != total {

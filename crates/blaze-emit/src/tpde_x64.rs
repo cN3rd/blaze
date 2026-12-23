@@ -225,8 +225,7 @@ fn results(
 /// including on self edges that permute their own block parameters.
 fn edge(
     code: &mut Vec<u8>, view: View<'_>, at: usize, patches: &mut cap::Vec<(usize, u32)>,
-    outgoing: &mut u32, next_block: Option<u32>,
-    alloc: Alloc<'_>,
+    outgoing: &mut u32, next_block: Option<u32>
 ) -> Result<(), Bail> {
     let target = *view.extra.get(at).ok_or(Bail::Abi)?;
     let n = *view.extra.get(at + 1).ok_or(Bail::Abi)?;
@@ -381,7 +380,7 @@ fn emit_body<'a>(
                 if op == Op::Call {
                     let rec = view.reference(RefId(*view.extra.get(at).ok_or(Bail::Abi)?));
                     let target = resolve_x64_func(names, rec.place, &mut out, i).map_err(Bail::Error)?;
-                    relocated_call(&mut code, &mut out, call_mode, target, alloc);
+                    relocated_call(&mut code, &mut out, call_mode, target);
                 } else {
                     x64::load_disp(&mut code, 8, R11, RBP, home(*view.extra.get(at).ok_or(Bail::Abi)?));
                     x64::call_r64(&mut code, R11);
@@ -434,16 +433,16 @@ fn emit_body<'a>(
                 x64::load_disp(&mut code, 8, R10, RBP, from);
                 x64::store_disp(&mut code, 8, R10, RBP, dst);
             } else if op == Op::Jump {
-                edge(&mut code, view, at, &mut patches.0, &mut outgoing, next_block, alloc)?;
+                edge(&mut code, view, at, &mut patches.0, &mut outgoing, next_block)?;
             } else if op == Op::Br {
                 x64::load_disp(&mut code, 8, R10, RBP, home(*view.extra.get(at).ok_or(Bail::Abi)?));
                 x64::test_rr(&mut code, false, R10, R10);
                 let otherwise = x64::jcc_rel32(&mut code, Cc::E);
-                edge(&mut code, view, at + 1, &mut patches.0, &mut outgoing, None, alloc)?;
+                edge(&mut code, view, at + 1, &mut patches.0, &mut outgoing, None)?;
                 let here = code.len();
                 patch_rel32(code.as_mut_slice(), otherwise, here).map_err(Bail::Error)?;
                 let else_at = at + 3 + to_idx(*view.extra.get(at + 2).ok_or(Bail::Abi)?);
-                edge(&mut code, view, else_at, &mut patches.0, &mut outgoing, next_block, alloc)?;
+                edge(&mut code, view, else_at, &mut patches.0, &mut outgoing, next_block)?;
             } else if op == Op::Switch {
                 let v = *view.extra.get(at).ok_or(Bail::Abi)?;
                 let words = to_idx(Ty(*view.tys.get(to_idx(v)).ok_or(Bail::Abi)?).const_words());
@@ -463,12 +462,12 @@ fn emit_body<'a>(
                     x64::mov_imm64(&mut code, R11, key);
                     x64::alu_rr(&mut code, true, 0x39, RAX, R11);
                     let miss = x64::jcc_rel32(&mut code, Cc::Ne);
-                    edge(&mut code, view, pos, &mut patches.0, &mut outgoing, None, alloc)?;
+                    edge(&mut code, view, pos, &mut patches.0, &mut outgoing, None)?;
                     let next = code.len();
                     patch_rel32(code.as_mut_slice(), miss, next).map_err(Bail::Error)?;
                     pos += 2 + to_idx(*view.extra.get(pos + 1).ok_or(Bail::Abi)?);
                 }
-                edge(&mut code, view, at + 1, &mut patches.0, &mut outgoing, next_block, alloc)?;
+                edge(&mut code, view, at + 1, &mut patches.0, &mut outgoing, next_block)?;
             } else if op == Op::Return {
                 let mut homes = [0; 2];
                 for (k, slot) in homes.iter_mut().take(sig.rets.len()).enumerate() {
@@ -513,8 +512,7 @@ fn emit_body<'a>(
 }
 
 fn relocated_call<'a>(
-    code: &mut Vec<u8>, out: &mut Emitted<'a>, call_mode: CallMode, target: u32,
-    alloc: Alloc<'a>,
+    code: &mut Vec<u8>, out: &mut Emitted<'a>, call_mode: CallMode, target: u32
 ) {
     let (disp, kind) = match call_mode {
         CallMode::GotSlot => (x64::call_rip_got(&mut *code), RelocKind::GotPc32),
@@ -897,7 +895,7 @@ fn scalar<'a>(
                         get(code, RDI, data);
                         x64::load_disp(&mut *code, 8, RSI, RBP, src_hi);
                         let target = out.outside(i128_to_fp_name(signed, wide));
-                        relocated_call(code, out, call_mode, target, alloc);
+                        relocated_call(code, out, call_mode, target);
                     } else {
                         get(code, R10, data);
                         // The shared emitter explicitly clears unsigned high bits
@@ -916,7 +914,7 @@ fn scalar<'a>(
                         }
                         emit_x64_fp_to_i128(code, signed, double, |buf, name| {
                             let target = out.outside(name);
-                            relocated_call(buf, out, call_mode, target, alloc);
+                            relocated_call(buf, out, call_mode, target);
                         },
                         alloc).map_err(Bail::Error)?;
                         x64::store_disp(&mut *code, 8, RDX, RBP, hi);

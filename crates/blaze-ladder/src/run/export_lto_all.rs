@@ -267,8 +267,7 @@ pub fn extract_direct_calls(
     code_record_bytes: &[u8],
     arch: Arch,
     node_by_sym: &Map<[u8; 32], usize, FixedState, SharedAlloc<'static>>,
-    out: &mut CapVec<u32>,
-    alloc: Alloc<'_>,
+    out: &mut CapVec<u32>
 ) {
     out.clear();
     let Ok(view) = read_bzcode10(code_record_bytes) else {
@@ -1204,14 +1203,14 @@ impl<'a> PgoLog<'a> {
 
     fn record_body(&mut self, heat: BodyHeat, pgo_body_weight: u64) {
         let sym = heat.symbol;
-        { let alloc = self.body_heats.get().1;
+        { 
             self.body_heats.push(heat);
             self.pgo_weight_rows.push((sym, pgo_body_weight));
         }
     }
 
     fn record_hot_edge(&mut self, caller: Symbol, callee: Symbol) {
-        { let alloc = self.hot_call_edges.get().1;
+        { 
             self.hot_call_edges.push((caller, callee));
         }
     }
@@ -2488,8 +2487,7 @@ fn absorb_vtable(
     vsym: Symbol,
     bytes: &[u8],
     exact: &mut CapVec<(Symbol, VtableSlotOffset, Symbol)>,
-    dynamic: &mut CapVec<(VtableMethodOffset, Symbol)>,
-    alloc: Alloc<'_>,
+    dynamic: &mut CapVec<(VtableMethodOffset, Symbol)>
 ) -> Result<(), ExportLtoError> {
     let datum = DatumView::read(bytes).map_err(|error| ExportLtoError::Record {
         symbol: vsym.0, error: CodeRecordError::VtableDatum(error),
@@ -2646,7 +2644,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
         for &csym in adj_callee_syms.0.iter() {
             if let Some(ib) = frontier.get_inline_body(&csym.0) {
                 for (vsym, bytes) in ib.vtable_data.iter() {
-                    absorb_vtable(ptr_bits, *vsym, bytes.as_slice(), &mut exact_vt_slots.0, &mut dyn_vt_slots.0, alloc)?;
+                    absorb_vtable(ptr_bits, *vsym, bytes.as_slice(), &mut exact_vt_slots.0, &mut dyn_vt_slots.0)?;
                 }
             }
         }
@@ -2655,7 +2653,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
                 continue;
             };
             for (vsym, bytes) in m_orig.vtable_data.iter() {
-                absorb_vtable(ptr_bits, *vsym, bytes.as_slice(), &mut exact_vt_slots.0, &mut dyn_vt_slots.0, alloc)?;
+                absorb_vtable(ptr_bits, *vsym, bytes.as_slice(), &mut exact_vt_slots.0, &mut dyn_vt_slots.0)?;
             }
             if let Some(m_mb) = mod_bodies.get(m) {
                 let mv = m_mb.func.view();
@@ -4133,10 +4131,9 @@ impl CompileSession {
         symbol: Symbol,
         view: blaze_lir::View<'v>,
         bound: Option<BoundRef<'d>>,
-        funcs: &mut CapVec<Callee<'_>>,
-        alloc: Alloc<'_>,
+        funcs: &mut CapVec<Callee<'_>>
     ) -> Result<(crate::front2::builtins_shim::Routines<'d>, blaze_lir::Verified<'v>), ParLtoErr> {
-        let routines = Self::bind_finished(&view, bound, funcs, alloc)
+        let routines = Self::bind_finished(&view, bound, funcs)
             .map_err(|error| ParLtoErr::Record { symbol: symbol.0, error })?;
         let verified = verify(view)
             .map_err(|error| ParLtoErr::Verify { symbol: symbol.0, error })?;
@@ -4316,8 +4313,8 @@ fn emit_surviving_deferred_par<R: LtoRunner>(
             let mut resolved = LtoNames::reconstruct(
                 plan.symbol, &ib.c_text, &ib.funcs, &ib.c_statics.rows, &ib.statics, &ib.vtables, &ib.tls, fn_alloc,
             )?;
-            let (routines, verified) = { let alloc = fn_alloc;
-                CompileSession::bind_lto(plan.symbol, ib.func.view(), bound_routines, &mut resolved.funcs, alloc)
+            let (routines, verified) = { 
+                CompileSession::bind_lto(plan.symbol, ib.func.view(), bound_routines, &mut resolved.funcs)
             }?;
             let view = verified.view();
             let mut decl_map = { let alloc = fn_alloc;
@@ -4610,8 +4607,8 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
     };
     let final_view = rewritten.as_ref().map_or(input, |func| func.view());
 
-    let (routines, verified) = { let alloc = fn_alloc;
-        CompileSession::bind_lto(orig.symbol, final_view, bound_routines, &mut resolved.funcs, alloc)
+    let (routines, verified) = { 
+        CompileSession::bind_lto(orig.symbol, final_view, bound_routines, &mut resolved.funcs)
     }?;
     let view = verified.view();
     let escape_mask = if orig.force_emitted {
@@ -4799,7 +4796,7 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
                     && is_adj_reachable(adj_offsets_slice, adj_slice, orig.node_idx, c_node, max_adj_hops)
                 {
                     if let Some(clob) = clobbers_lookup.clobbers_of(c_node) {
-                        { let alloc = fn_alloc; callee_clobbers_buf.0.push((place, clob)); }
+                        {  callee_clobbers_buf.0.push((place, clob)); }
                     }
                 }
             }
@@ -4807,7 +4804,7 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
                 if origins_slice.get(c_bidx).and_then(|o| node_scc_slice.get(o.node_idx).copied()) == Some(my_scc)
                     && batch_abi_slice.get(c_bidx).is_some_and(|d| d.internal_fast)
                 {
-                    { let alloc = fn_alloc; internal_fast_callees_buf.0.push(place); }
+                    {  internal_fast_callees_buf.0.push(place); }
                 }
             }
         }
@@ -6223,7 +6220,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
                 };
                 for &callee_u32 in edges {
                     let &csym = node_symbols.get(u32_idx(callee_u32))?;
-                    { let alloc = scratch;
+                    { 
                         adj_syms.0.push(csym);
                     }
                 }
@@ -6900,7 +6897,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
             guard(CapVec::<usize>::with_capacity(bn), alloc)
         };
         for b_idx in 0..bn {
-            { let alloc = scratch;
+            { 
                 cold_indices.0.push(b_idx);
             }
         }
@@ -6980,7 +6977,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
                 guard(CapVec::<usize>::with_capacity(bn), alloc)
             };
             for orig in scc_origins.iter() {
-                { let alloc = scratch;
+                { 
                     hot_rows.0.push(orig.row);
                 }
             }
@@ -7008,12 +7005,12 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
             {
                 if profile != EmitProfile::Fast {
                     hot_mod_bodies.push_in(mb);
-                    { let alloc = scratch;
+                    { 
                         hot_rows.0.push(origin.row);
                     }
                     cold_batch_funcs.push_in(None);
                 } else {
-                    { let alloc = scratch;
+                    { 
                         cold_indices.0.push(b_idx);
                     }
                     cold_batch_funcs.push_in(Some(mb.func));
@@ -9105,9 +9102,9 @@ where
         is_workspace,
         is_toolchain,
         |_| false,
-        |row, node_by_sym, out, scratch| { let alloc = scratch;
+        |row, node_by_sym, out, scratch| { 
             if let Some(rec_bytes) = code_record_of(row) {
-                extract_direct_calls(rec_bytes, arch, node_by_sym, out, alloc);
+                extract_direct_calls(rec_bytes, arch, node_by_sym, out);
             }
         },
         lir_builder,
@@ -9251,7 +9248,7 @@ mod tests {
         crate::must_ok(datum.seal(), "seal vtable datum").encode(&mut (&mut bytes.0, alloc));
         let mut exact = guard(CapVec::new(), alloc);
         let mut dynamic = guard(CapVec::new(), alloc);
-        crate::must_ok(absorb_vtable(64, table, bytes.0.as_slice(), &mut exact.0, &mut dynamic.0, alloc), "absorb vtable");
+        crate::must_ok(absorb_vtable(64, table, bytes.0.as_slice(), &mut exact.0, &mut dynamic.0), "absorb vtable");
         let first = crate::must_some(VtableMethodOffset::from_slot_index(64, 0), "valid vtable slot");
         assert_eq!(exact.0.as_slice(), &[
             (table, VtableSlotOffset::DropInPlace, drop_glue),
@@ -9579,7 +9576,7 @@ mod tests {
         node_by_sym.insert(walk.symbol(r_tail).0, 1);
         node_by_sym.insert(walk.symbol(r_addr).0, 2);
         let mut out = guard(CapVec::new(), alloc);
-        extract_direct_calls(bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out.0, alloc);
+        extract_direct_calls(bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out.0);
         assert_eq!(out.0.as_slice(), &[0, 1], "must capture Call and br x16 TailCall, excluding FuncAddr");
     }
 
@@ -9779,7 +9776,7 @@ mod tests {
         ) -> Result<Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>, ExportLtoError> {
             let mut out = Vec::with_capacity_in(rows.len(), shared);
             for &r in rows {
-                { let alloc = self.built_rows.1;
+                { 
                     self.built_rows.0.push(r);
                 }
                 let pair = match r {
@@ -10126,7 +10123,7 @@ mod tests {
         opts.machine = arm64_machine();
         let mut builder = TwoBuilder { build_ws: &build_ws_lir, build_cold: &build_cold_lir };
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { let alloc = scratch;
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { 
             if row == r_ws {
                 if let Some(&idx) = node_by_sym.get(&sym_cold.0) {
                     if let Ok(u) = u32::try_from(idx) {
@@ -10909,7 +10906,7 @@ mod tests {
             }
         }
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { let alloc = scratch;
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { 
             let target = if row == r_cold_tiny {
                 Some(sym_small)
             } else if row == r_hot || row == r_cold_med || row == r_loop {
@@ -11368,7 +11365,7 @@ mod tests {
         encode_bzcode10(&crate::must_ok(seal_x86_64(x64_e), "seal x64"), &mut x64_bytes);
 
         let mut out = guard(CapVec::new(), alloc);
-        extract_direct_calls(x64_bytes.as_slice(), Arch::X86_64, &node_by_sym, &mut out.0, alloc);
+        extract_direct_calls(x64_bytes.as_slice(), Arch::X86_64, &node_by_sym, &mut out.0);
         assert_eq!(out.0.as_slice(), &[1, 2, 3], "x86-64 direct calls & tail jmps found; FuncAddr excluded");
 
         // 2. ARM64 `bzcode10`: `Branch26` (`bl`) + `GotPage21`/`GotPageOff12` + `br x16` (tail) +
@@ -11400,7 +11397,7 @@ mod tests {
         let mut a64_bytes = crate::code_records::EncodedRecord::new_in(alloc);
         encode_bzcode10(&crate::must_ok(seal(a64_e), "seal a64"), &mut a64_bytes);
 
-        extract_direct_calls(a64_bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out.0, alloc);
+        extract_direct_calls(a64_bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out.0);
         assert_eq!(out.0.as_slice(), &[1, 2], "ARM64 Branch26 & br x16 tail found; FuncAddr excluded");
     }
 
@@ -11744,7 +11741,7 @@ mod tests {
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, calls, scratch| { let alloc = scratch;
+            |row, node_by_sym, calls, scratch| { 
                 calls.clear();
                 // Only `extra_caller -> leaf_v2` is a direct `adj` call; `caller` uses FuncAddr.
                 if row == r_extra2 {
@@ -11987,7 +11984,7 @@ mod tests {
         opts.machine = arm64_machine();
         opts.tier_policy = AotTierPolicy::OptAll;
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { let alloc = scratch;
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { 
             out.clear();
             if row == r_main {
                 for sym in [sym_helper, sym_live] {
@@ -12323,7 +12320,7 @@ mod tests {
         opts.machine = arm64_machine();
         opts.tier_policy = AotTierPolicy::OptAll;
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { let alloc = scratch;
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { 
             out.clear();
             let target = if row == r_good {
                 Some(sym_mid)
@@ -12513,11 +12510,11 @@ mod tests {
                 let mut rem = Vec::with_capacity_in(node_count, out_alloc);
                 rem.extend_from_slice(deps_count);
                 let scratch = out_alloc.local();
-                let mut ready = guard(DagReadyHeap::with_capacity(node_count, scratch), scratch);
+                let mut ready = guard(DagReadyHeap::with_capacity(node_count), scratch);
                 for (u, &deg) in deps_count.iter().enumerate() {
                     if deg == 0 {
                         let id = crate::must_ok(u32::try_from(u), "fixture value fits u32");
-                        ready.0.push(priorities[u], id, scratch);
+                        ready.0.push(priorities[u], id);
                     }
                 }
                 let mut slots: SharedVec<Option<T>> = SharedVec::with_capacity_in(node_count, out_alloc);
@@ -12538,7 +12535,7 @@ mod tests {
                         let v = crate::must_ok(usize::try_from(v_u32), "fixture value fits usize");
                         rem[v] -= 1;
                         if rem[v] == 0 {
-                            ready.0.push(priorities[v], v_u32, scratch);
+                            ready.0.push(priorities[v], v_u32);
                         }
                     }
                 }
@@ -12637,12 +12634,12 @@ mod tests {
             }
             let mut rem: Vec<AtomicU32, SharedAlloc<'static>> = Vec::with_capacity_in(node_count, out_alloc);
             let local = out_alloc.local();
-            let mut ready_heap = guard(DagReadyHeap::with_capacity(node_count, local), local);
+            let mut ready_heap = guard(DagReadyHeap::with_capacity(node_count), local);
             for (u, &deg) in deps_count.iter().enumerate() {
                 rem.push(AtomicU32::new(deg));
                 if deg == 0 {
                     let id = crate::must_ok(u32::try_from(u), "fixture value fits u32");
-                    ready_heap.0.push(priorities[u], id, local);
+                    ready_heap.0.push(priorities[u], id);
                 }
             }
             let mut slots: SharedVec<bstd::sync::PublishOnce<T>> =
@@ -12705,7 +12702,7 @@ mod tests {
                                     }
                                     loop {
                                         if let Some(mut q) = queue_ref.try_lock() {
-                                            q.push(priorities[v], v_u32, scratch);
+                                            q.push(priorities[v], v_u32);
                                             break;
                                         }
                                         std::thread::yield_now();
@@ -12812,7 +12809,7 @@ mod tests {
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, calls, scratch| { let alloc = scratch;
+            |row, node_by_sym, calls, scratch| { 
                 calls.clear();
                 if row == r_caller_a {
                     if let Some(&u) = node_by_sym.get(&sym_leaf_a.0) {
@@ -13038,7 +13035,7 @@ mod tests {
             v
         };
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, calls: &mut CapVec<u32>, scratch: Alloc<'_>| { let alloc = scratch;
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, calls: &mut CapVec<u32>, scratch: Alloc<'_>| { 
             calls.clear();
             let targets: &[Symbol] = if row == r_root {
                 &[sym_mid, sym_helper]
@@ -13366,7 +13363,7 @@ mod tests {
             (row, item)
         });
         let leaf_sym = walk.symbol(hinted_leaf);
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { let alloc = scratch;
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { 
             if row == cold_caller {
                 if let Some(&node) = node_by_sym.get(&leaf_sym.0) {
                     out.push(crate::must_ok(u32::try_from(node), "fixture value fits u32"));
@@ -13686,7 +13683,7 @@ mod tests {
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, out, scratch| { let alloc = scratch;
+            |row, node_by_sym, out, scratch| { 
                 out.clear();
                 let target = if row == r_ca {
                     Some(sym_la)
@@ -13755,7 +13752,7 @@ mod tests {
         let targets = edges.map(|(caller, leaf)| (caller, walk.symbol(leaf)));
         let keyed = crate::must_ok(optimize_export_all_par_with_calls(
             &walk, &rows[..4], |_| true, |_| false, |_| true,
-            |row, node_by_sym, out, scratch| { let alloc = scratch;
+            |row, node_by_sym, out, scratch| { 
                 for (caller, leaf) in targets {
                     if row == caller {
                         out.push(crate::must_some(node_by_sym.get(&leaf.0).copied(), "leaf node").saturate::<u32>());
@@ -13806,7 +13803,7 @@ mod tests {
             |_| true,
             |_| false,
             |_| true,
-            |row, node_by_sym, out, scratch| { let alloc = scratch;
+            |row, node_by_sym, out, scratch| { 
                 out.clear();
                 let target = if row == d_call1 {
                     Some(sym_base)
@@ -14172,7 +14169,7 @@ mod tests {
             }
         }
 
-        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { let alloc = scratch;
+        let direct_calls = |row: usize, node_by_sym: &SymIndexMap, out: &mut CapVec<u32>, scratch: Alloc<'_>| { 
             out.clear();
             let target = match row {
                 0 => Some(sym_outer),

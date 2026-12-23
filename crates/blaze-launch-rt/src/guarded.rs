@@ -82,7 +82,7 @@ pub(crate) fn write_fmt(text: &mut blaze_own::cap::String, args: core::fmt::Argu
 
     impl core::fmt::Write for Writer<'_, '_> {
         fn write_str(&mut self, text: &str) -> core::fmt::Result {
-            { let alloc = self.alloc; self.text.push_str(text); }
+            {  self.text.push_str(text); }
             Ok(())
         }
     }

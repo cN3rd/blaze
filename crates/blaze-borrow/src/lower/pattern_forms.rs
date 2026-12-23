@@ -98,8 +98,7 @@ impl<F: Facts, A: Allocator + Copy, R: crate::lower::one_call::CallRule> Lower<'
     pub(crate) fn first_binds(
         &self,
         root: PatId,
-        out: &mut Vec<(PatId, PatId, usize)>,
-        alloc: Alloc<'_>,
+        out: &mut Vec<(PatId, PatId, usize)>
     ) -> Result<(BTreeSet<PatId, A>, BTreeSet<PatId, A>), Refusal> {
         struct Subtree {
             pat: PatId,

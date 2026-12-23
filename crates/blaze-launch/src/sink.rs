@@ -34,7 +34,7 @@ pub trait Bytes {
 
 impl<T> Items<T> for (&mut CapVec<T>, Alloc<'_>) {
     fn push(&mut self, value: T) {
-        { let alloc = self.1; self.0.push(value); }
+        {  self.0.push(value); }
     }
 }
 
@@ -44,15 +44,15 @@ impl Bytes for (&mut CapVec<u8>, Alloc<'_>) {
     }
 
     fn reserve(&mut self, additional: usize) {
-        { let alloc = self.1; self.0.reserve(additional); }
+        {  self.0.reserve(additional); }
     }
 
     fn push(&mut self, byte: u8) {
-        { let alloc = self.1; self.0.push(byte); }
+        {  self.0.push(byte); }
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        { let alloc = self.1; self.0.extend_from_slice(bytes); }
+        {  self.0.extend_from_slice(bytes); }
     }
 
     fn truncate(&mut self, len: usize) {
@@ -64,7 +64,7 @@ impl Bytes for (&mut CapVec<u8>, Alloc<'_>) {
     }
 
     fn resize(&mut self, len: usize, byte: u8) {
-        { let alloc = self.1; self.0.resize(len, byte); }
+        {  self.0.resize(len, byte); }
     }
 }
 

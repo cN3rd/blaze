@@ -119,7 +119,7 @@ pub fn parse_man_output_in<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpe
 }
 
 fn parse_man<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
-    let clean = strip_ansi_and_overstrike_in(raw, alloc);
+    let clean = strip_ansi_and_overstrike_in(raw);
     let mut spec = CliSpec::empty_in(cmd, SpecSource::Man, alloc);
     let mut lines: Vec<&str> = Vec::new();
     for l in clean.as_str().lines() {
@@ -212,9 +212,9 @@ fn parse_man<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
 /// to at most 220 UTF-8 bytes on a char boundary.
 pub fn parse_man_summary_in(src: &str, alloc: Alloc<'_>) -> Option<String> {
     {
-        let clean = strip_ansi_and_overstrike_in(src, alloc);
+        let clean = strip_ansi_and_overstrike_in(src);
         let mut joined = String::new();
-        let summary = summary_text(clean.as_str(), &mut joined, alloc)
+        let summary = summary_text(clean.as_str(), &mut joined)
             .map(|text| String::from(text));
         joined.free(alloc);
         clean.free(alloc);
@@ -222,7 +222,7 @@ pub fn parse_man_summary_in(src: &str, alloc: Alloc<'_>) -> Option<String> {
     }
 }
 
-fn summary_text<'s>(clean: &str, joined: &'s mut String, alloc: Alloc<'_>) -> Option<&'s str> {
+fn summary_text<'s>(clean: &str, joined: &'s mut String) -> Option<&'s str> {
     const MAX_SUMMARY_BYTES: usize = 220;
     let mut lines = clean.lines();
 
@@ -251,7 +251,7 @@ fn summary_text<'s>(clean: &str, joined: &'s mut String, alloc: Alloc<'_>) -> Op
         if !joined.as_str().is_empty() {
             joined.push(' ');
         }
-        push_collapsed_ws(joined, trimmed, alloc);
+        push_collapsed_ws(joined, trimmed);
     }
 
     let full = joined.as_str().trim();
@@ -286,7 +286,7 @@ fn is_all_caps_section_header(trimmed: &str, indent: usize, header_indent: usize
     all_caps && indent <= header_indent
 }
 
-fn push_collapsed_ws(out: &mut String, s: &str, alloc: Alloc<'_>) {
+fn push_collapsed_ws(out: &mut String, s: &str) {
     let mut prev_ws = false;
     for ch in s.chars() {
         if ch.is_whitespace() {

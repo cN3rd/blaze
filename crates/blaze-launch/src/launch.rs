@@ -392,10 +392,10 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         let end = declared.checked_add(count)
             .filter(|&all| all <= self.config.slots)
             .ok_or(Error::Slots { asked: count, declared, most: self.config.slots })?;
-        ({ let alloc = self.alloc.handle(); self.slots.try_reserve(crate::index(count)) })
+        ({  self.slots.try_reserve(crate::index(count)) })
             .map_err(|failure| allocation(failure.into(), "cannot reserve declared slots", u64::from(count)))?;
         for slot in declared..end {
-            { let alloc = self.alloc.handle(); self.slots.push(None); }
+            {  self.slots.push(None); }
             out.push(Write::Slot { slot: Slot(slot), to: Target::Stub });
         }
         Ok(Slot(declared))
@@ -490,13 +490,13 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         first.checked_add(count).ok_or(Error::Config {
             what: "the body count exceeds 32 bits", value: u64::from(first) + u64::from(count),
         })?;
-        ({ let alloc = self.alloc.handle(); self.bodies.try_reserve(edit.binds.len()) })
+        ({  self.bodies.try_reserve(edit.binds.len()) })
             .map_err(|failure| allocation(failure.into(), "cannot reserve staged bodies", u64::from(count)))?;
         self.area.reserve_counts(end)?;
         // Nothing below refuses: every range was planned above from the same end.
         for (index, bind) in (0..count).zip(edit.binds) {
             let range = self.area.append(bind.len, bind.align)?;
-            { let alloc = self.alloc.handle();
+            { 
                 self.bodies.push(Body {
                     range,
                     entry_gate: None,
@@ -625,7 +625,7 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         self.staged = None;
         self.epoch = epoch;
         if unlinked > 0 {
-            { let alloc = self.alloc.handle();
+            { 
                 self.batches.push(batch);
             }
         }
@@ -728,7 +728,7 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         // report the thread left at a safepoint.
         if complete {
             self.locations.clear();
-            ({ let alloc = self.alloc.handle(); self.locations.try_reserve(frames.len()) })
+            ({  self.locations.try_reserve(frames.len()) })
                 .map_err(|failure| allocation(failure.into(), "cannot reserve reported frame locations", crate::wide(frames.len())))?;
         }
         known.seen = known.seen.max(epoch);
@@ -738,7 +738,7 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         // Normalise (start, end] return addresses to [start, end) PC membership.
         // A return to zero cannot be inside any range.
         let as_pc = self.plant.has(LaunchPlant::ReturnAtEnd);
-        { let alloc = self.alloc.handle();
+        { 
             for frame in frames {
                 match frame.kind {
                     FrameKind::Return if !as_pc => {

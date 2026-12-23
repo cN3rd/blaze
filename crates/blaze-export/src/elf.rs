@@ -284,13 +284,13 @@ fn elf_sysv_hash(name: &[u8]) -> u32 {
     h
 }
 
-pub(crate) fn sym(out: &mut Vec<u8>, name: u32, info: u8, shndx: u16, value: u64, alloc: Alloc<'_>) {
-    bytes::u32(out, name, alloc);
-    bytes::u8(out, info, alloc);
-    bytes::u8(out, 0, alloc); // STV_DEFAULT
-    bytes::u16(out, shndx, alloc);
-    bytes::u64(out, value, alloc);
-    bytes::u64(out, 0, alloc); // st_size unknown
+pub(crate) fn sym(out: &mut Vec<u8>, name: u32, info: u8, shndx: u16, value: u64) {
+    bytes::u32(out, name);
+    bytes::u8(out, info);
+    bytes::u8(out, 0); // STV_DEFAULT
+    bytes::u16(out, shndx);
+    bytes::u64(out, value);
+    bytes::u64(out, 0); // st_size unknown
 }
 
 /// One Elf64_Rela. Preserve the addend's bits for both signed offsets and addresses.
@@ -317,17 +317,17 @@ pub(crate) struct Shdr {
 }
 
 impl Shdr {
-    pub(crate) fn write(&self, out: &mut Vec<u8>, alloc: Alloc<'_>) {
-        bytes::u32(out, self.name, alloc);
-        bytes::u32(out, self.kind, alloc);
-        bytes::u64(out, self.flags, alloc);
-        bytes::u64(out, self.addr, alloc);
-        bytes::u64(out, self.offset, alloc);
-        bytes::u64(out, self.size, alloc);
-        bytes::u32(out, self.link, alloc);
-        bytes::u32(out, self.info, alloc);
-        bytes::u64(out, self.align, alloc);
-        bytes::u64(out, self.entsize, alloc);
+    pub(crate) fn write(&self, out: &mut Vec<u8>) {
+        bytes::u32(out, self.name);
+        bytes::u32(out, self.kind);
+        bytes::u64(out, self.flags);
+        bytes::u64(out, self.addr);
+        bytes::u64(out, self.offset);
+        bytes::u64(out, self.size);
+        bytes::u32(out, self.link);
+        bytes::u32(out, self.info);
+        bytes::u64(out, self.align);
+        bytes::u64(out, self.entsize);
     }
 }
 
@@ -447,15 +447,15 @@ fn u32_of(n: usize, what: &'static str) -> Result<u32, ExportError> {
     u32::try_from(n).map_err(|cause| ExportError::Integer { cause, what, len: usize_to_u64(n) })
 }
 
-pub(crate) fn phdr(out: &mut Vec<u8>, kind: u32, flags: u32, offset: u64, vaddr: u64, filesz: u64, memsz: u64, align: u64, alloc: Alloc<'_>) {
-    bytes::u32(out, kind, alloc);
-    bytes::u32(out, flags, alloc);
-    bytes::u64(out, offset, alloc);
-    bytes::u64(out, vaddr, alloc);
-    bytes::u64(out, vaddr, alloc); // p_paddr
-    bytes::u64(out, filesz, alloc);
-    bytes::u64(out, memsz, alloc);
-    bytes::u64(out, align, alloc);
+pub(crate) fn phdr(out: &mut Vec<u8>, kind: u32, flags: u32, offset: u64, vaddr: u64, filesz: u64, memsz: u64, align: u64) {
+    bytes::u32(out, kind);
+    bytes::u32(out, flags);
+    bytes::u64(out, offset);
+    bytes::u64(out, vaddr);
+    bytes::u64(out, vaddr); // p_paddr
+    bytes::u64(out, filesz);
+    bytes::u64(out, memsz);
+    bytes::u64(out, align);
 }
 
 #[derive(Clone, Copy)]
@@ -1021,7 +1021,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
                 return Err(ExportError::InvalidExportName { what: "ELF import name" });
             }
             let info = if import.weak { (STB_WEAK << 4) | STT_NOTYPE } else { GLOBAL_FUNC };
-            sym(&mut meta, u32_of(dynstr.len(), "DT_STRTAB offset")?, info, 0, 0, alloc);
+            sym(&mut meta, u32_of(dynstr.len(), "DT_STRTAB offset")?, info, 0, 0);
             dynstr.extend_from_slice(import.name.as_bytes());
             dynstr.push(0);
         }
@@ -1032,7 +1032,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
                     return Err(ExportError::InvalidExportName { what: "ELF native import name" });
                 }
                 let bind = if imp.weak { STB_WEAK } else { STB_GLOBAL };
-                sym(&mut meta, u32_of(dynstr.len(), "DT_STRTAB offset")?, (bind << 4) | STT_NOTYPE, 0, 0, alloc);
+                sym(&mut meta, u32_of(dynstr.len(), "DT_STRTAB offset")?, (bind << 4) | STT_NOTYPE, 0, 0);
                 dynstr.extend_from_slice(imp.name);
                 dynstr.push(0);
             }
@@ -1043,7 +1043,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         let export_sym_base = 1usize + kept.len();
         for exp in exports {
             let sym_kind = if exp.is_func { STT_FUNC } else { STT_OBJECT };
-            sym(&mut meta, u32_of(dynstr.len(), "DT_STRTAB offset")?, (STB_GLOBAL << 4) | sym_kind, 1, exp.at, alloc);
+            sym(&mut meta, u32_of(dynstr.len(), "DT_STRTAB offset")?, (STB_GLOBAL << 4) | sym_kind, 1, exp.at);
             dynstr.extend_from_slice(exp.name.as_bytes());
             dynstr.push(0);
         }
@@ -1069,13 +1069,13 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
             *chains.get_mut(sym_idx).ok_or(bad_range)? = *bucket;
             *bucket = sym_idx_u32;
         }
-        bytes::u32(&mut meta, nbucket, alloc);
-        bytes::u32(&mut meta, nsyms, alloc);
+        bytes::u32(&mut meta, nbucket);
+        bytes::u32(&mut meta, nsyms);
         for &b in buckets.iter() {
-            bytes::u32(&mut meta, b, alloc);
+            bytes::u32(&mut meta, b);
         }
         for &c in chains.iter() {
-            bytes::u32(&mut meta, c, alloc);
+            bytes::u32(&mut meta, c);
         }
         bytes::pad(&mut meta, 8, bad_range,
             |cause| ExportError::Allocation { what: "ELF metadata padding", cause },
@@ -1181,7 +1181,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     }
     meta.try_reserve_exact(rela_end - rela_start_usize)
         .map_err(|cause| ExportError::Allocation { what: "ELF relocation table", cause: cause.into() })?;
-    resize_zero(&mut meta, rela_end, alloc)?;
+    resize_zero(&mut meta, rela_end)?;
 
     if prog_rel_total > 0 {
         let mut done = LinearGuard::new(blaze_own::cap::try_from_elem(None, num_fblocks)
@@ -1545,52 +1545,52 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     } else {
         arch.machine()
     };
-    bytes::u16(out, 3, alloc); // ET_DYN
-    bytes::u16(out, machine, alloc);
-    bytes::u32(out, 1, alloc); // EV_CURRENT
-    bytes::u64(out, if is_dylib { 0 } else { laid.entry }, alloc);
-    bytes::u64(out, EHDR, alloc); // e_phoff
-    bytes::u64(out, shoff, alloc); // e_shoff
-    bytes::u32(out, 0, alloc); // e_flags
-    bytes::u16(out, 64, alloc); // e_ehsize
-    bytes::u16(out, 56, alloc); // e_phentsize
-    bytes::u16(out, phnum16, alloc);
-    bytes::u16(out, 64, alloc); // e_shentsize
-    bytes::u16(out, shnum16, alloc); // e_shnum
-    bytes::u16(out, 2, alloc); // e_shstrndx (.shstrtab)
-    phdr(out, PT_PHDR, PF_R, EHDR, EHDR, PHDR * phnum, PHDR * phnum, 8, alloc);
+    bytes::u16(out, 3); // ET_DYN
+    bytes::u16(out, machine);
+    bytes::u32(out, 1); // EV_CURRENT
+    bytes::u64(out, if is_dylib { 0 } else { laid.entry });
+    bytes::u64(out, EHDR); // e_phoff
+    bytes::u64(out, shoff); // e_shoff
+    bytes::u32(out, 0); // e_flags
+    bytes::u16(out, 64); // e_ehsize
+    bytes::u16(out, 56); // e_phentsize
+    bytes::u16(out, phnum16);
+    bytes::u16(out, 64); // e_shentsize
+    bytes::u16(out, shnum16); // e_shnum
+    bytes::u16(out, 2); // e_shstrndx (.shstrtab)
+    phdr(out, PT_PHDR, PF_R, EHDR, EHDR, PHDR * phnum, PHDR * phnum, 8);
     if has_interp {
         let interp_len = u64_of(interp.len(), "PT_INTERP")? + 1;
         if interp_len > NOTE_AT - INTERP_AT {
             return Err(ExportError::TooLarge { what: "PT_INTERP", len: interp_len });
         }
-        phdr(out, PT_INTERP, PF_R, INTERP_AT, INTERP_AT, interp_len, interp_len, 1, alloc);
+        phdr(out, PT_INTERP, PF_R, INTERP_AT, INTERP_AT, interp_len, interp_len, 1);
     }
-    phdr(out, PT_NOTE, PF_R, NOTE_AT, NOTE_AT, NOTE_LEN, NOTE_LEN, 4, alloc);
+    phdr(out, PT_NOTE, PF_R, NOTE_AT, NOTE_AT, NOTE_LEN, NOTE_LEN, 4);
     // The executable load holds the code and, after it, the unwind tables (eh_out.rs).
-    phdr(out, PT_LOAD, PF_R | PF_X, 0, 0, eh.end(), eh.end(), page, alloc);
-    phdr(out, PT_LOAD, PF_R | PF_W, laid.const_at, laid.const_at, konst_len, const_mem, page, alloc);
+    phdr(out, PT_LOAD, PF_R | PF_X, 0, 0, eh.end(), eh.end(), page);
+    phdr(out, PT_LOAD, PF_R | PF_W, laid.const_at, laid.const_at, konst_len, const_mem, page);
     if has_data {
-        phdr(out, PT_LOAD, PF_R | PF_W, laid.data_at, laid.data_at, data_len, laid.end - laid.data_at, page, alloc);
+        phdr(out, PT_LOAD, PF_R | PF_W, laid.data_at, laid.data_at, data_len, laid.end - laid.data_at, page);
     }
     #[cfg(feature = "native")]
     if let Some(m) = native {
         if has_native_text {
-            phdr(out, PT_LOAD, PF_R | PF_X, native_file, m.text_at, native_code_len, native_code_len, page, alloc);
+            phdr(out, PT_LOAD, PF_R | PF_X, native_file, m.text_at, native_code_len, native_code_len, page);
         }
-        phdr(out, PT_LOAD, PF_R | PF_W, native_file + native_code_len, m.data_at, native_data_filesz, m.end - m.data_at, page, alloc);
+        phdr(out, PT_LOAD, PF_R | PF_W, native_file + native_code_len, m.data_at, native_data_filesz, m.end - m.data_at, page);
     }
     if has_meta {
-        phdr(out, PT_LOAD, PF_R, meta_off, meta_at, meta_len, meta_len, page, alloc);
+        phdr(out, PT_LOAD, PF_R, meta_off, meta_at, meta_len, meta_len, page);
     }
-    phdr(out, PT_DYNAMIC, PF_R | PF_W, laid.const_at, laid.const_at, dyn_bytes, dyn_bytes, 8, alloc);
+    phdr(out, PT_DYNAMIC, PF_R | PF_W, laid.const_at, laid.const_at, dyn_bytes, dyn_bytes, 8);
     if let Some(t) = tls_phdr {
-        phdr(out, PT_TLS, PF_R, t.offset, t.vaddr, t.filesz, t.memsz, t.align, alloc);
+        phdr(out, PT_TLS, PF_R, t.offset, t.vaddr, t.filesz, t.memsz, t.align);
     }
-    phdr(out, PT_GNU_RELRO, PF_R, laid.const_at, laid.const_at, konst_len, const_mem, 1, alloc);
+    phdr(out, PT_GNU_RELRO, PF_R, laid.const_at, laid.const_at, konst_len, const_mem, 1);
     let hdr_len = u64_of(eh.eh_frame_hdr.len(), "PT_GNU_EH_FRAME")?;
-    phdr(out, PT_GNU_EH_FRAME, PF_R, eh.eh_frame_hdr_at, eh.eh_frame_hdr_at, hdr_len, hdr_len, 4, alloc);
-    phdr(out, PT_GNU_STACK, PF_R | PF_W, 0, 0, 0, 0, 16, alloc);
+    phdr(out, PT_GNU_EH_FRAME, PF_R, eh.eh_frame_hdr_at, eh.eh_frame_hdr_at, hdr_len, hdr_len, 4);
+    phdr(out, PT_GNU_STACK, PF_R | PF_W, 0, 0, 0, 0, 16);
     let ph_written = u64_of(out.len(), "program headers")?;
     if ph_written != EHDR + phnum * PHDR {
         return Err(ExportError::Remeasured { what: "the ELF program headers", measured: EHDR + phnum * PHDR, written: ph_written });
@@ -1601,9 +1601,9 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         out.push(0);
     }
     out.resize(usize_of(NOTE_AT, "NOTE_AT")?, 0);
-    bytes::u32(out, 4, alloc); // namesz
-    bytes::u32(out, 16, alloc); // descsz
-    bytes::u32(out, NT_GNU_BUILD_ID, alloc);
+    bytes::u32(out, 4); // namesz
+    bytes::u32(out, 16); // descsz
+    bytes::u32(out, NT_GNU_BUILD_ID);
     out.extend_from_slice(b"GNU\0");
     let id_at = out.len();
     out.extend_from_slice(&[0u8; 16]);
@@ -1612,7 +1612,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     let final_len = usize_of(total_file_len, "ELF final length")?;
 
     let mut section_headers = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-    let mut section = |s: Shdr| s.write(&mut section_headers, alloc);
+    let mut section = |s: Shdr| s.write(&mut section_headers);
     section(Shdr::default());
     section(Shdr {
         name: SHSTR_COMMENT_OFF, kind: SHT_PROGBITS, flags: SHF_MERGE | SHF_STRINGS,

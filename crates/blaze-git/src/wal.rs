@@ -113,8 +113,7 @@ pub fn encode_record_v2(
     body: &[u8],
     compression: SlabCompression,
     file_tag: GitFile,
-    out: &mut cap::Vec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut cap::Vec<u8>
 ) -> Result<EncodedRecordV2, GitError> {
     let offset = crate::offset(out.len());
     if offset >= (1u64 << 48) || body.len() > MAX_OBJECT_BYTES {
@@ -132,7 +131,7 @@ pub fn encode_record_v2(
     hdr.get_mut(32..52).ok_or(malformed)?.copy_from_slice(&id.sha1.0);
     hdr.get_mut(54..56).ok_or(malformed)?.copy_from_slice(&RECORD_V2_FLAG_HAS_GIT_SHA1.to_le_bytes());
     let (raw_len, stored_len, padded_len) =
-        write_record(&mut hdr, kind, body, compression, file_tag, out, alloc)?;
+        write_record(&mut hdr, kind, body, compression, file_tag, out)?;
     Ok(EncodedRecordV2 { id, offset, raw_len, stored_len, padded_len })
 }
 
@@ -157,8 +156,7 @@ pub fn read_record_v2_planted<'b, P: Planted<GitEnginePlant>>(
     file_tag: GitFile,
     skip_crc_plant: GitEnginePlant,
     out: &mut cap::Vec<u8>,
-    plant: P,
-    alloc: Alloc<'_>,
+    plant: P
 ) -> Result<RecordV2<'b>, GitError> {
     if offset < crate::offset(SLAB_V2_HEADER_LEN) {
         return Err(GitError { file: file_tag, at: offset, kind: ErrorKind::Malformed });
@@ -166,8 +164,7 @@ pub fn read_record_v2_planted<'b, P: Planted<GitEnginePlant>>(
     read_record(bytes, offset, max_bytes, file_tag, skip_crc_plant, plant, |decoded| {
         out.clear();
         out.extend_from_slice(decoded);
-    },
-    alloc)
+    })
 }
 
 fn read_record<'b, P: Planted<GitEnginePlant>>(
@@ -177,11 +174,10 @@ fn read_record<'b, P: Planted<GitEnginePlant>>(
     file_tag: GitFile,
     skip_crc_plant: GitEnginePlant,
     plant: P,
-    write: impl FnMut(&[u8]),
-    alloc: Alloc<'_>,
+    write: impl FnMut(&[u8])
 ) -> Result<RecordV2<'b>, GitError> {
     let rec = RecordHeader::parse(bytes, offset, RECORD_V2_HEADER_LEN, file_tag)?;
-    let (codec, payload, next_offset) = rec.decode(max_bytes, skip_crc_plant, plant, alloc, write)?;
+    let (codec, payload, next_offset) = rec.decode(max_bytes, skip_crc_plant, plant, write)?;
     Ok(RecordV2 {
         id: dual_id(rec.hdr, 0).ok_or(GitError { file: file_tag, at: offset, kind: ErrorKind::Malformed })?,
         kind: rec.kind,
@@ -219,11 +215,11 @@ impl<'a> SlabV2Writer<'a> {
         if self.entries.len() >= MAX_ROWS {
             return Err(GitError { file: GitFile::Slab, at: crate::offset(self.buf.len()), kind: ErrorKind::BudgetExceeded });
         }
-        { let alloc = self.buf.alloc();
+        { 
             self.entries.try_reserve(1)
                 .map_err(|why| GitError::allocation(GitFile::SlabIndex, self.entries.len(), why.into()))?;
             let rec =
-                encode_record_v2(id, kind, body, self.compression, GitFile::Slab, &mut self.buf, alloc)?;
+                encode_record_v2(id, kind, body, self.compression, GitFile::Slab, &mut self.buf)?;
             let entry = DualIndexEntry {
                 id,
                 slab_id: self.slab_id,
@@ -242,11 +238,10 @@ impl<'a> SlabV2Writer<'a> {
         raw_len: u32,
         record_bytes_aligned: &[u8],
     ) -> Result<DualIndexEntry, GitError> {
-        let record = { let alloc = self.buf.alloc();
+        let record = { 
             read_record(
                 record_bytes_aligned, 0, MAX_OBJECT_BYTES, GitFile::Slab,
                 GitEnginePlant::SkipSlabCrcCheck, NoPlant, |_| {},
-                alloc,
             )?
         };
         if record.id != id || record.raw_len != raw_len || record.next_offset != record_bytes_aligned.len() {
@@ -320,10 +315,9 @@ impl<'b> SlabV2Reader<'b> {
         &self,
         offset: u64,
         max_bytes: usize,
-        alloc: Alloc<'a>,
         out: &mut cap::Vec<u8>,
     ) -> Result<RecordV2<'b>, GitError> {
-        self.read_at_planted(offset, max_bytes, out, NoPlant, alloc)
+        self.read_at_planted(offset, max_bytes, out, NoPlant)
     }
 
     pub fn read_at_planted<P: Planted<GitEnginePlant>>(
@@ -331,8 +325,7 @@ impl<'b> SlabV2Reader<'b> {
         offset: u64,
         max_bytes: usize,
         out: &mut cap::Vec<u8>,
-        plant: P,
-        alloc: Alloc<'_>,
+        plant: P
     ) -> Result<RecordV2<'b>, GitError> {
         read_record_v2_planted(
             self.bytes,
@@ -342,7 +335,6 @@ impl<'b> SlabV2Reader<'b> {
             GitEnginePlant::SkipSlabCrcCheck,
             out,
             plant,
-            alloc,
         )
     }
 
@@ -350,8 +342,7 @@ impl<'b> SlabV2Reader<'b> {
     pub fn scan_headers(
         &self,
         slab_id: u16,
-        out: &mut cap::Vec<DualIndexEntry>,
-        alloc: Alloc<'_>,
+        out: &mut cap::Vec<DualIndexEntry>
     ) -> Result<(), GitError> {
         let original_len = out.len();
         let mut pos = SLAB_V2_HEADER_LEN;
@@ -363,7 +354,6 @@ impl<'b> SlabV2Reader<'b> {
             let rec = match read_record(
                 self.bytes, crate::offset(pos), MAX_OBJECT_BYTES, GitFile::Slab,
                 GitEnginePlant::SkipSlabCrcCheck, NoPlant, |_| {},
-                alloc,
             ) {
                 Ok(record) => record,
                 Err(error) => {
@@ -747,8 +737,8 @@ pub fn append_wal_record(
     compression: SlabCompression,
     wal_buf: &mut Scratch<'_, u8>,
 ) -> Result<EncodedRecordV2, GitError> {
-    { let alloc = wal_buf.alloc();
-        encode_record_v2(id, kind, body, compression, GitFile::Wal, wal_buf, alloc)
+    { 
+        encode_record_v2(id, kind, body, compression, GitFile::Wal, wal_buf)
     }
 }
 
@@ -822,10 +812,9 @@ impl<'b> WalReader<'b> {
         &self,
         offset: u64,
         max_bytes: usize,
-        alloc: Alloc<'a>,
         out: &mut cap::Vec<u8>,
     ) -> Result<RecordV2<'b>, GitError> {
-        self.read_at_planted(offset, max_bytes, alloc, out, NoPlant)
+        self.read_at_planted(offset, max_bytes, out, NoPlant)
     }
 
     /// Reads the record at `offset` with an optional planted-bug control (`SkipWalCrcCheck`).
@@ -833,7 +822,6 @@ impl<'b> WalReader<'b> {
         &self,
         offset: u64,
         max_bytes: usize,
-        alloc: Alloc<'a>,
         out: &mut cap::Vec<u8>,
         plant: P,
     ) -> Result<RecordV2<'b>, GitError> {
@@ -845,7 +833,6 @@ impl<'b> WalReader<'b> {
             GitEnginePlant::SkipWalCrcCheck,
             out,
             plant,
-            alloc,
         )
     }
 
@@ -885,7 +872,6 @@ impl<'b> WalReader<'b> {
             let rec = read_record(
                 self.bytes, crate::offset(pos), MAX_OBJECT_BYTES, GitFile::Wal,
                 GitEnginePlant::SkipWalCrcCheck, plant, |_| {},
-                alloc,
             )?;
             let record_len: u32 = crate::narrow(rec.next_offset - pos, GitError {
                 file: GitFile::Wal, at: crate::offset(pos), kind: ErrorKind::BudgetExceeded,
@@ -1094,10 +1080,10 @@ impl<'a> WorkspaceSuperblock<'a> {
 
     /// Encodes this superblock with its trailing CRC-32 into `out` (cleared first).
     pub fn encode(&self, out: &mut Scratch<'_, u8>) -> Result<(), GitError> {
-        { let alloc = out.alloc(); self.encode_into(out, alloc) }
+        {  self.encode_into(out) }
     }
 
-    fn encode_into(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), GitError> {
+    fn encode_into(&self, out: &mut cap::Vec<u8>) -> Result<(), GitError> {
         let ref_bytes = self.head_ref.as_str().as_bytes();
         let ref_len: u16 = crate::narrow(ref_bytes.len(), GitError {
             file: GitFile::WorkspaceSuperblock,

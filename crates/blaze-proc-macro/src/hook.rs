@@ -655,7 +655,7 @@ impl<'r> ProcMacros<'r> {
             reported: AtomicBool::new(false),
             loaded: PublishOnce::new(),
         };
-        { let alloc = self.crates.1.local();
+        { 
             self.crates.0.push(krate);
         }
     }

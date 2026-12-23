@@ -187,12 +187,12 @@ impl TextSink<'_, '_> {
 impl Put for TextSink<'_, '_> {
     #[inline]
     fn put_str(&mut self, text: &str) {
-        { let alloc = self.1; self.0.push_str(text) };
+        {  self.0.push_str(text) };
     }
 
     #[inline]
     fn reserve(&mut self, additional: usize) {
-        { let alloc = self.1; self.0.reserve(additional) };
+        {  self.0.reserve(additional) };
     }
 }
 

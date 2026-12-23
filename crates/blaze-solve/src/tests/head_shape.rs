@@ -414,7 +414,7 @@ fn head_shape_case(t: &Tape, head: Head) -> Result<(), Broke> {
     let mut keep = guard(cap::Vec::new(), alloc);
     {
         let mut cols = guard(cap::Vec::new(), alloc);
-        let stride = prefilter::columns_into(&fps, &mut cols.0, alloc);
+        let stride = prefilter::columns_into(&fps, &mut cols.0);
         let columns = Columns { bytes: &cols.0, stride, len: count.truncate_to::<u32>() };
         prefilter::filter_n::<LANES, _>(&gfp, columns, |i| {
             keep.0.try_push(i, alloc).map_err(|e| solve_err(SolveError::Allocation(e.why)))

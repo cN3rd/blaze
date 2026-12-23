@@ -2371,7 +2371,7 @@ impl<'a> TrapColumns<'a> {
             return Ok(input);
         }
         let view = input.view();
-        { let alloc = self.alloc;
+        { 
             self.ops.extend_from_slice(view.ops);
             self.data.extend_from_slice(view.data);
         }
@@ -2406,7 +2406,7 @@ impl<'a> TrapColumns<'a> {
             return Ok(input);
         }
         let view = input.view();
-        { let alloc = self.alloc;
+        { 
             self.ops.extend_from_slice(view.ops);
             self.data.extend_from_slice(view.data);
         }

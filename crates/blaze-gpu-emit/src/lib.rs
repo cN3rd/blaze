@@ -379,7 +379,7 @@ mod air_coop_bridge_tests {
             let t1_out = m.node_outputs(tile1)[0];
 
             m.seal_region(root, &[src, tile0, bridge_map, tile1], &[t1_out, s1], alloc);
-            m.push_func("air_gpu_emit_chain", root, true, [32, 1, 1], alloc);
+            m.push_func("air_gpu_emit_chain", root, true, [32, 1, 1]);
 
             let Ok(ver) = verify_module(m, alloc) else {
                 panic!("GPU AIR verifies");

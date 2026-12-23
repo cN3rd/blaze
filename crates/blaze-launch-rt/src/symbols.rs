@@ -88,7 +88,7 @@ pub fn add(base: usize, mapping: usize, offset: u64, len: u64, name: &str) -> Re
 }
 
 /// One section header.
-fn section(out: &mut cap::Vec<u8>, name: u32, kind: u32, offset: u64, size: u64, link: u32, info: u32, entry: u64, alloc: Alloc<'_>) {
+fn section(out: &mut cap::Vec<u8>, name: u32, kind: u32, offset: u64, size: u64, link: u32, info: u32, entry: u64) {
     out.extend_from_slice(&name.to_le_bytes());
     out.extend_from_slice(&kind.to_le_bytes());
     out.extend_from_slice(&[0; 16]); // flags and virtual address
@@ -129,9 +129,9 @@ pub fn file(bodies: &[(u64, u64, Box<str>)], alloc: Alloc<'_>) -> Result<cap::Ve
         out.extend_from_slice(&field.to_le_bytes());
     }
     out.extend_from_slice(&[0; 64]);
-    section(out, 1, 2, crate::wide(symbols), crate::wide(names - symbols), 2, 1, crate::wide(SYMBOL), alloc);
-    section(out, 9, 3, crate::wide(names), crate::wide(strings), 0, 0, 0, alloc);
-    section(out, 17, 3, 64 + 4 * 64, 27, 0, 0, 0, alloc);
+    section(out, 1, 2, crate::wide(symbols), crate::wide(names - symbols), 2, 1, crate::wide(SYMBOL));
+    section(out, 9, 3, crate::wide(names), crate::wide(strings), 0, 0, 0);
+    section(out, 17, 3, 64 + 4 * 64, 27, 0, 0, 0);
     out.extend_from_slice(NAMES);
     out.extend_from_slice(&[0; SYMBOL]); // null symbol
     let mut name_at = 1usize;

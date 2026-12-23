@@ -262,7 +262,7 @@ fn long_anchored_suffixes_and_disjoint_star_runs() {
     let a = storage.handle();
     let mut pattern = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
     let mut longer = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    { let alloc = a;
+    { 
         pattern.push_str("**/");
         for _ in 0..16_384 {
             pattern.push_str("a/");

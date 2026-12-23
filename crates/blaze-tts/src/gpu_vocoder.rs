@@ -645,7 +645,7 @@ fn build_stage_air(
         alloc,
     );
     // Both verification and emission require this kernel at function zero.
-    if m.push_func(stage.entry_name(), root, true, stage.workgroup_size(), alloc) != 0 {
+    if m.push_func(stage.entry_name(), root, true, stage.workgroup_size()) != 0 {
         return Err(invalid);
     }
     Ok(())
@@ -2112,7 +2112,7 @@ pub fn run_vocoder_gpu<B: GpuBackend>(
     LinearGuard::dismiss(buf_in).free(gpu, backend).map_err(TtsError::Gpu)?;
 
     // Download hidden activations to feed harmonic & ISTFT heads.
-    let mut hidden_host = LinearGuard::new(alloc_zero_f32(hidden_len, alloc)?, |v| v.drop_with(alloc));
+    let mut hidden_host = LinearGuard::new(alloc_zero_f32(hidden_len)?, |v| v.drop_with(alloc));
     buf_gelu_out.download(gpu, backend, hidden_host.as_mut_slice()).map_err(TtsError::Gpu)?;
     LinearGuard::dismiss(buf_gelu_out).free(gpu, backend).map_err(TtsError::Gpu)?;
 
@@ -2207,7 +2207,7 @@ pub fn run_vocoder_gpu<B: GpuBackend>(
         (need, outcome)
     };
 
-    let mut samples = LinearGuard::new(alloc_zero_f32(out_len, alloc)?, |v| v.drop_with(alloc));
+    let mut samples = LinearGuard::new(alloc_zero_f32(out_len)?, |v| v.drop_with(alloc));
     buf_audio.download(gpu, backend, samples.as_mut_slice()).map_err(TtsError::Gpu)?;
     // A caller-provided backend can report completion for arbitrary bytes.
     for sample in samples.as_mut_slice() {
@@ -2274,7 +2274,7 @@ pub fn run_vocoder_cpu_reference(
     let ln_beta =
         LinearGuard::new(weights.dequantize_tensor("layernorm.beta", alloc)?, |v| v.drop_with(alloc));
 
-    let mut conv_out = LinearGuard::new(alloc_zero_f32(hidden_len, alloc)?, |v| v.drop_with(alloc));
+    let mut conv_out = LinearGuard::new(alloc_zero_f32(hidden_len)?, |v| v.drop_with(alloc));
     kernel_conv1d_exec(
         feats.as_slice(),
         conv_w.as_slice(),
@@ -2288,7 +2288,7 @@ pub fn run_vocoder_cpu_reference(
         },
     )?;
 
-    let mut ln_out = LinearGuard::new(alloc_zero_f32(hidden_len, alloc)?, |v| v.drop_with(alloc));
+    let mut ln_out = LinearGuard::new(alloc_zero_f32(hidden_len)?, |v| v.drop_with(alloc));
     kernel_layer_norm_exec(
         conv_out.as_slice(),
         ln_gamma.as_slice(),
@@ -2303,7 +2303,7 @@ pub fn run_vocoder_cpu_reference(
     )?;
     drop(conv_out);
 
-    let mut gelu_out = LinearGuard::new(alloc_zero_f32(hidden_len, alloc)?, |v| v.drop_with(alloc));
+    let mut gelu_out = LinearGuard::new(alloc_zero_f32(hidden_len)?, |v| v.drop_with(alloc));
     kernel_gelu_exec(
         ln_out.as_slice(),
         feats.as_slice(),
@@ -2324,7 +2324,7 @@ pub fn run_vocoder_cpu_reference(
     let log_mag = LinearGuard::new(mag_raw, |v| v.drop_with(alloc));
     let phase = LinearGuard::new(phase_raw, |v| v.drop_with(alloc));
 
-    let mut exc = LinearGuard::new(alloc_zero_f32(exc_len, alloc)?, |v| v.drop_with(alloc));
+    let mut exc = LinearGuard::new(alloc_zero_f32(exc_len)?, |v| v.drop_with(alloc));
     kernel_harmonic_osc_exec(
         f0s.as_slice(),
         harm_amps.as_slice(),
@@ -2337,7 +2337,7 @@ pub fn run_vocoder_cpu_reference(
         },
     )?;
 
-    let mut audio = LinearGuard::new(alloc_zero_f32(out_len, alloc)?, |v| v.drop_with(alloc));
+    let mut audio = LinearGuard::new(alloc_zero_f32(out_len)?, |v| v.drop_with(alloc));
     kernel_overlap_add_istft_exec(
         log_mag.as_slice(),
         phase.as_slice(),
@@ -2365,6 +2365,6 @@ pub fn run_vocoder_cpu_reference(
     Ok(LinearGuard::dismiss(audio))
 }
 
-fn alloc_zero_f32(len: usize, alloc: Alloc<'_>) -> Result<CompactVec<f32>, TtsError> {
+fn alloc_zero_f32(len: usize) -> Result<CompactVec<f32>, TtsError> {
     blaze_own::cap::try_from_elem(0.0_f32, len).map_err(TtsError::Allocation)
 }

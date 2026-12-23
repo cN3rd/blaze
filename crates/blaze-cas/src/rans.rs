@@ -57,7 +57,7 @@ fn starts(frequencies: &[u32; 256]) -> [u32; 256] {
 /// Empty input has no bytes. A constant stream stores just a count and symbol.
 /// Other streams store the ascending (symbol, frequency) entries, four initial
 /// decoder states, then the interleaved 16-bit renormalization words.
-pub fn encode(input: &[u8], alloc: Alloc<'_>) -> Result<Vec<u8>, Error> {
+pub fn encode(input: &[u8]) -> Result<Vec<u8>, Error> {
     if input.is_empty() {
         return Ok(Vec::new());
     }
@@ -204,8 +204,8 @@ use super::{Error, TOTAL, decode, encode, frequencies};
     use blaze_sim::Config;
 
     fn round_trip(input: &[u8]) -> usize {
-        { let alloc = blaze_own::testing::heap().alloc();
-            let encoded = must_ok(encode(input, alloc), "encode rANS input");
+        { 
+            let encoded = must_ok(encode(input), "encode rANS input");
             let model = frequencies(input);
             assert_eq!(model.iter().sum::<u32>(), if input.is_empty() { 0 } else { TOTAL });
             for &symbol in input {
@@ -268,9 +268,8 @@ use super::{Error, TOTAL, decode, encode, frequencies};
         let input: [u8; 1024] = core::array::from_fn(|i| must_ok(u8::try_from(i % 7), "input symbol"));
         for at in [0, 1] {
             let alloc = FailAt::at(&root, at);
-            let erased = Erased::new(&alloc);
-            { let alloc = erased.handle();
-                let result = encode(&input, alloc);
+            { 
+                let result = encode(&input);
                 assert!(matches!(&result, Err(Error::Allocation(_))));
             }
             assert_eq!(alloc.seen(), at + 1);
@@ -279,7 +278,7 @@ use super::{Error, TOTAL, decode, encode, frequencies};
 
     #[test]
     fn rans_compresses_structured_record_columns() {
-        { let alloc = blaze_own::testing::heap().alloc();
+        { 
             let mut input = Vec::new();
             for row in 0..4096u32 {
                 for field in [row % 13, row, row / 4, 0, 0, 0, 0, 0] {
@@ -297,7 +296,7 @@ use super::{Error, TOTAL, decode, encode, frequencies};
         { let alloc = blaze_own::testing::heap().alloc();
             let mut input = Vec::with_capacity(1025);
             input.extend_from_iter((0..7u8).cycle().take(1025), alloc);
-            let encoded = must_ok(encode(&input, alloc), "encode rANS input");
+            let encoded = must_ok(encode(&input), "encode rANS input");
             let mut output = Vec::from_iter(core::iter::repeat_n(0, input.len()));
             for len in 0..encoded.len() {
                 assert!(matches!(decode(&encoded[..len], &mut output), Err(Error::Length | Error::Model | Error::State)));

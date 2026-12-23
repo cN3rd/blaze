@@ -145,8 +145,7 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
         let capacity = opts.capacity.unwrap_or(0);
         check_room(0, capacity);
         let table = RawTable::with_capacity_in(capacity, opts.alloc);
-        let erased = Erased::new(table.allocator());
-        let entries = { let alloc = erased.handle(); Vec::with_capacity(capacity) };
+        let entries = {  Vec::with_capacity(capacity) };
         OrderMap { entries, table, hasher: opts.hasher }
     }
 }
@@ -236,8 +235,7 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
             entries,
             |entries, &at| linked(entries.get(u32_usize(at))).hash,
             |entries, allocator| {
-                let erased = Erased::new(allocator);
-                { let alloc = erased.handle(); entries.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
+                {  entries.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
             },
         ) {
             crate::raw::fail(failure);
@@ -422,8 +420,7 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator + Clone> OrderMap<K, V, S, A> {
         let at = entries.len();
         let index = held(at);
         table.insert_unique(hash, index, |&it| linked(entries.get(u32_usize(it))).hash);
-        let erased = Erased::new(table.allocator());
-        { let alloc = erased.handle(); entries.push(Slot { hash, key, value }); }
+        {  entries.push(Slot { hash, key, value }); }
         at
     }
 

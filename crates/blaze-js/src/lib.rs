@@ -85,7 +85,7 @@ impl<'s, 'a> TextSink<'s, 'a> {
 impl Put for TextSink<'_, '_> {
     fn put_str(&mut self, text: &str) {
         if self.status.is_ok() {
-            self.status = { let alloc = self.alloc; Ok::<_, blaze_own::AllocFailure>(self.text.push_str(text)) };
+            self.status = {  Ok::<_, blaze_own::AllocFailure>(self.text.push_str(text)) };
         }
     }
 }

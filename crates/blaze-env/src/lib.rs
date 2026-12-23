@@ -155,7 +155,7 @@ impl<'a, T: Copy> ArenaGuard<'a, T> {
     }
 
     #[cfg(any(feature = "commands", test))]
-    fn try_from_slice(items: &[T], alloc: Alloc<'a>) -> Result<Self, EnvError> {
+    fn try_from_slice(items: &[T]) -> Result<Self, EnvError> {
         let rows = blaze_own::cap::try_to_vec(items)?;
         Ok(Self { rows, lifetime: PhantomData })
     }

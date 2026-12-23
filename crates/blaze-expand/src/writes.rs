@@ -245,7 +245,7 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
             self.set_any(AnyWhy::Depth);
             return;
         }
-        { let alloc = self.names.1;
+        { 
             self.names.0.push(name);
         }
     }
@@ -255,7 +255,7 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
             self.set_any(AnyWhy::Depth);
             return;
         }
-        { let alloc = self.nested.1;
+        { 
             self.nested.0.reserve(1);
             self.nested.0.push(call);
         }
@@ -397,7 +397,7 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
                 writes.set_any(AnyWhy::NestedCall);
             }
             check_table::<Written<'d>>(writes.names.0.len(), sub.names.0.len(), Table::Tokens)?;
-            { let alloc = writes.names.1;
+            { 
                 writes.names.0.extend_from_slice(&sub.names.0);
             }
             if sub.from_input {
@@ -459,11 +459,11 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
 
     /// The summary of one call whose input is `input` (`None`: the definition's own summary): the
     /// names in `out`, sorted and each once.
-    pub fn for_call<'w>(&self, input: Option<&'w TokenStream<'w>>, out: &mut CapVec<&'w str>, alloc: Alloc<'_>) -> CallWrites
+    pub fn for_call<'w>(&self, input: Option<&'w TokenStream<'w>>, out: &mut CapVec<&'w str>) -> CallWrites
     where
         'd: 'w,
     {
-        self.for_call_keeping(input, &|_: &Written<'d>| true, out, alloc)
+        self.for_call_keeping(input, &|_: &Written<'d>| true, out)
     }
 
     /// [`MacroWrites::for_call`] with only the literal names `keep` keeps: the seam a planted
@@ -472,8 +472,7 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
         &self,
         input: Option<&'w TokenStream<'w>>,
         keep: &impl Fn(&Written<'d>) -> bool,
-        out: &mut CapVec<&'w str>,
-        alloc: Alloc<'_>,
+        out: &mut CapVec<&'w str>
     ) -> CallWrites
     where
         'd: 'w,
@@ -999,7 +998,7 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
         for op in ops {
             match *op {
                 Op::Tok(tok) if matches!(self.d.kind(tok), TokenKind::Ident { .. }) => {
-                    { let alloc = self.alloc;
+                    { 
                         call.literals.0.push(self.d.text(tok));
                     }
                 }

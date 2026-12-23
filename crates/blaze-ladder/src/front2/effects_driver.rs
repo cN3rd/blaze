@@ -1649,26 +1649,26 @@ fn format_declared_finding<'a, P: EffectProvider>(
     provider.format_inst(root, &mut msg);
     msg.push_str("` violates ");
     match written {
-        Some(declared) => format_declared(declared, &mut msg, alloc),
+        Some(declared) => format_declared(declared, &mut msg),
         None => msg.push_str("implicit pure row `/ {}`"),
     }
     msg.push_str(": ");
     match violation.error {
         EffectError::UndeclaredEffects { missing } => {
             msg.push_str("performs undeclared `");
-            format_effect_row(missing, &mut msg, alloc);
+            format_effect_row(missing, &mut msg);
             msg.push('`');
         }
         EffectError::UnfulfilledEffects { extra } => {
             msg.push_str("declared `");
-            format_effect_row(extra, &mut msg, alloc);
+            format_effect_row(extra, &mut msg);
             msg.push_str("` never occurs (stale mark)");
         }
         other @ (EffectError::FnPtrEffectMismatch { .. } | EffectError::FnHeaderIncompatible) => {
             let _ = write!(msg, "{other}");
         }
     }
-    format_chain(steps.as_deref().map(CapVec::as_slice), provider, &mut msg, alloc);
+    format_chain(steps.as_deref().map(CapVec::as_slice), provider, &mut msg);
     EffectFinding {
         span,
         word: violation.word,
@@ -1698,9 +1698,9 @@ fn format_arg_finding<'a, P: EffectProvider>(
         "` @{}..{}: argument #{} violates parameter bound `",
         violation.arg.at.lo, violation.arg.at.hi, violation.arg.arg
     );
-    format_effect_row(violation.arg.bound, &mut msg, alloc);
+    format_effect_row(violation.arg.bound, &mut msg);
     msg.push_str("` with disallowed `");
-    format_effect_row(violation.extra, &mut msg, alloc);
+    format_effect_row(violation.extra, &mut msg);
     msg.push('`');
     match violation.arg.value {
         Target::Body(inst) | Target::Allocator(inst) => {
@@ -1710,16 +1710,16 @@ fn format_arg_finding<'a, P: EffectProvider>(
         }
         Target::Row { row, from } => {
             msg.push_str(" (argument has `");
-            format_effect_row(row, &mut msg, alloc);
+            format_effect_row(row, &mut msg);
             msg.push_str("` from ");
-            format_row_from(from, &mut msg, alloc);
+            format_row_from(from, &mut msg);
             msg.push(')');
         }
         Target::Unseen(why) => {
             let _ = write!(msg, " ({why})");
         }
     }
-    format_chain(steps.as_deref().map(CapVec::as_slice), provider, &mut msg, alloc);
+    format_chain(steps.as_deref().map(CapVec::as_slice), provider, &mut msg);
     EffectFinding {
         span: violation.arg.at,
         word: violation.extra.first().and_then(EffectSet::bit).unwrap_or(EffectSet::PURE),
@@ -1728,7 +1728,7 @@ fn format_arg_finding<'a, P: EffectProvider>(
     }
 }
 
-fn format_declared(declared: Declared, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
+fn format_declared(declared: Declared, out: &mut Covariant<'_, String>) {
     let row = match declared {
         Declared::Exact(row) => row,
         Declared::Bound(bound) => {
@@ -1737,11 +1737,11 @@ fn format_declared(declared: Declared, out: &mut Covariant<'_, String>, alloc: A
         }
     };
     out.push('`');
-    format_effect_row(row, out, alloc);
+    format_effect_row(row, out);
     out.push('`');
 }
 
-fn format_effect_row(set: EffectSet, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
+fn format_effect_row(set: EffectSet, out: &mut Covariant<'_, String>) {
     let caps = set.capability_bits();
     if !caps.is_pure() {
         let mut separator = "using (";
@@ -1760,8 +1760,7 @@ fn format_effect_row(set: EffectSet, out: &mut Covariant<'_, String>, alloc: All
 fn format_chain<'a, P: EffectProvider>(
     steps: Option<&[Step<EffectInst>]>,
     provider: &P,
-    out: &mut Covariant<'a, String>,
-    alloc: Alloc<'a>,
+    out: &mut Covariant<'a, String>
 ) {
     let Some(steps) = steps else { return };
     out.push_str("; chain: ");
@@ -1771,7 +1770,7 @@ fn format_chain<'a, P: EffectProvider>(
         }
         provider.format_inst(step.body, out);
         let _ = write!(out, " @{}..{} (", step.witness.at.lo, step.witness.at.hi);
-        format_cause(step.witness.cause, provider, out, alloc);
+        format_cause(step.witness.cause, provider, out);
         if matches!(step.witness.cause, Cause::Unseen(Unseen::NoBody)) {
             if let Some(refusal) = provider.body_refusal(step.body) {
                 let _ = write!(out, ": {refusal}");
@@ -1781,9 +1780,9 @@ fn format_chain<'a, P: EffectProvider>(
     }
 }
 
-fn format_cause<P: EffectProvider>(cause: Cause<EffectInst>, provider: &P, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
+fn format_cause<P: EffectProvider>(cause: Cause<EffectInst>, provider: &P, out: &mut Covariant<'_, String>) {
     match cause {
-        Cause::Op(op) => format_op(op, provider, out, alloc),
+        Cause::Op(op) => format_op(op, provider, out),
         Cause::Call { callee, via } => {
             out.push_str("calls `");
             provider.format_inst(callee, out);
@@ -1792,7 +1791,7 @@ fn format_cause<P: EffectProvider>(cause: Cause<EffectInst>, provider: &P, out: 
                 let _ = write!(out, " (via param #{param})");
             }
         }
-        Cause::Row(from) => format_row_from(from, out, alloc),
+        Cause::Row(from) => format_row_from(from, out),
         Cause::Unseen(why) => {
             let _ = write!(out, "{why}");
         }
@@ -1804,7 +1803,7 @@ fn format_cause<P: EffectProvider>(cause: Cause<EffectInst>, provider: &P, out: 
     }
 }
 
-fn format_op<P: EffectProvider>(op: Op, provider: &P, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
+fn format_op<P: EffectProvider>(op: Op, provider: &P, out: &mut Covariant<'_, String>) {
     match op {
         Op::SharedToMut => out.push_str("shared-to-mutable pointer cast (`*const T as *mut T` / `UnsafeCell::get`)"),
         Op::MutableStatic(key) => {
@@ -1827,7 +1826,7 @@ fn format_op<P: EffectProvider>(op: Op, provider: &P, out: &mut Covariant<'_, St
     }
 }
 
-fn format_row_from(from: RowFrom, out: &mut Covariant<'_, String>, alloc: Alloc<'_>) {
+fn format_row_from(from: RowFrom, out: &mut Covariant<'_, String>) {
     out.push_str(match from {
         RowFrom::Foreign => "foreign function call",
         RowFrom::Intrinsic => "compiler intrinsic",
@@ -1872,7 +1871,7 @@ mod unmarked_tests {
             (Declared::Exact(EffectSet::CAPABILITY_MASK), "`using (alloc, fs, net) / {}`"),
         ] {
             let mut out = Covariant::new(String::new(), alloc);
-            format_declared(declared, &mut out, alloc);
+            format_declared(declared, &mut out);
             assert_eq!(out.as_str(), expected);
         }
     }

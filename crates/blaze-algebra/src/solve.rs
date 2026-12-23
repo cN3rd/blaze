@@ -512,8 +512,7 @@ pub fn solve_linear_system<A: Allocator + Copy>(
     g: &mut ExprGraph<A>,
     a_row_major: &[ExprId],
     b: &[ExprId],
-    n: usize,
-    alloc: Alloc<'_>,
+    n: usize
 ) -> Result<Option<cap::Vec<ExprId>>, AlgebraError> {
     if n == 0 || n > MAX_LINEAR_DIM || a_row_major.len() != n * n || b.len() != n {
         return Ok(None);
@@ -689,8 +688,7 @@ pub fn eval_newton<A: Allocator + Copy>(
     }
     let df = diff(g, f, var)?;
     let df = simplify_poly_expr(g, df)?;
-    let storage = Erased::new(g.alloc());
-    { let alloc = storage.handle();
+    { 
         let mut cur_env = cap::Vec::new();
         cur_env.reserve_exact(env.len().min(crate::INITIAL_CAPACITY));
         for &v in env {

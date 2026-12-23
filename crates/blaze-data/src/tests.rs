@@ -183,7 +183,7 @@ impl FromValue<Heap> for Run {
                 if !field.is_null() {
                     field.each(|item| {
                         let id = item.get::<String<Heap>>()?;
-                        { let alloc = heap(); ids.push(id); }
+                        {  ids.push(id); }
                         Ok::<(), ShapeError<Heap>>(())
                     })?;
                 }

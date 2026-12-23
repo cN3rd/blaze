@@ -318,7 +318,7 @@ impl<'a> Index<'a> {
     #[cold]
     fn grow(&mut self, rehash: impl Fn(u32) -> u64) {
         let count = self.groups.len() * 2;
-        let groups = { let alloc = self.alloc; Vec::from_iter(core::iter::repeat_n(BLANK, count)) };
+        let groups = {  Vec::from_iter(core::iter::repeat_n(BLANK, count)) };
         // The caller-supplied rehash function can unwind.
         let old = guard(blaze_own::replace_linear(&mut self.groups, groups), self.alloc);
         for g in old.0.iter() {

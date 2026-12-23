@@ -158,7 +158,7 @@ impl<'a> Imports<'a> {
         let end = start.checked_add(len).ok_or(BadName::TooMany)?;
         let i = self.rows.0.len();
         let id = SymbolId(u32::try_from(i).map_err(|_| BadName::TooMany)?);
-        { let alloc = self.text.1;
+        { 
             self.rows.0.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(BadName::Memory)?;
             Ok::<_, blaze_own::AllocFailure>(self.text.0.push_str(name)).map_err(BadName::Memory)?;
             self.rows.0.push(ImportRow { start, end, hash });

@@ -602,7 +602,7 @@ pub(crate) fn cells(names: Src) -> Covariant<'static, Vec<Want>> {
     NamesSource::each_item(names, APP_AT, &mut |key, _| {
         let Ok(kind) = by_origin::kind_of_lib(names, key) else { return };
         let Ok(want) = by_origin::item_want(names, kind) else { return };
-        { let alloc = out.get().1; out.push(want); }
+        {  out.push(want); }
     });
     let mut impls = guard(Vec::new(), a());
     { let alloc = impls.1;
@@ -612,7 +612,7 @@ pub(crate) fn cells(names: Src) -> Covariant<'static, Vec<Want>> {
         NamesSource::each_member(names, lib, &mut |m| {
             if m.kind == ItemKind::Function && m.written_by.is_none() {
                 if let Some(name) = m.name {
-                    { let alloc = out.get().1; out.push(Want::MemberFn(lib, member_key_of(checker_of(lib), MemberKind::Fn, name))); }
+                    {  out.push(Want::MemberFn(lib, member_key_of(checker_of(lib), MemberKind::Fn, name))); }
                 }
             }
         });
@@ -632,7 +632,7 @@ fn in_one_store(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Fr
     let mut out: Covariant<'static, Vec<CellBytes>> = Covariant::new(Vec::new(), a());
     let put = |store: &mut Store<'static>, keys: &Keys, w: Want, out: &mut Covariant<'static, Vec<CellBytes>>| {
         let bytes = export(names, keys, store, w, plant, a()).unwrap_or_else(|e| panic!("export {w:?}: {e}"));
-        { let alloc = out.get().1; out.push((w, bytes)); }
+        {  out.push((w, bytes)); }
     };
     for w in order.iter().copied() {
         store.ensure(names, &mut keys, w).unwrap_or_else(|e| panic!("ensure {w:?}: {e}"));
@@ -660,7 +660,7 @@ fn alone(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Frame, or
         } else {
             crate::must_some(in_one_store(names, sized, frame, &[w], true, plant).pop(), "one exported cell")
         };
-        { let alloc = out.get().1; out.push(entry); }
+        {  out.push(entry); }
     }
     out.sort_unstable_by_key(|(w, _)| want_bytes(*w));
     out
@@ -673,7 +673,7 @@ fn differing(x: &[CellBytes], y: &[CellBytes]) -> Covariant<'static, Vec<Want>> 
     for ((wx, bx), (wy, by)) in x.iter().zip(y.iter()) {
         assert_eq!(wx, wy);
         if bx[..] != by[..] {
-            { let alloc = out.get().1; out.push(*wx); }
+            {  out.push(*wx); }
         }
     }
     out
@@ -753,7 +753,7 @@ fn a_frozen_head_imports_as_today_s_head() {
         for e in frozen.heads() {
             if let HeadAt::Fn(k) = e.at {
                 let head = store.fns.get(&k).unwrap_or_else(|| panic!("{w:?}: fn {k:?} not in the store"));
-                { let alloc = texts.get().1; texts.push((e.at, head.text)); }
+                {  texts.push((e.at, head.text)); }
             }
         }
         let mut text_of = |at: HeadAt| texts.iter().find(|(t, _)| *t == at).map(|(_, s)| *s);
@@ -801,7 +801,7 @@ fn a_frozen_head_carries_the_store_s_side_tables() {
         let mut texts: Covariant<'static, Vec<(HeadAt, &'static str)>> = Covariant::new(Vec::new(), a());
         for e in frozen.heads() {
             if let HeadAt::Fn(k) = e.at {
-                { let alloc = texts.get().1; texts.push((e.at, store.fns.get(&k).unwrap_or_else(|| panic!("fn {k:?}")).text)); }
+                {  texts.push((e.at, store.fns.get(&k).unwrap_or_else(|| panic!("fn {k:?}")).text)); }
             }
         }
         let mut text_of = |at: HeadAt| texts.iter().find(|(t, _)| *t == at).map(|(_, s)| *s);
@@ -1098,7 +1098,7 @@ fn imported_adt_predicate_reads_are_independent_of_prefiled_origins() {
         file_frozen_cached(names, cell, head, &store, &keys, cache, a()).unwrap_or_else(|e| panic!("import Dispatch: {e}"));
         reads.leave();
         let mut kept = Covariant::new(Vec::new(), a());
-        crate::must_ok(reads.reads_of(owner, &mut |read| { let alloc = kept.get().1; kept.push(read) }), "Kqueue reads");
+        crate::must_ok(reads.reads_of(owner, &mut |read| {  kept.push(read) }), "Kqueue reads");
         kept
     };
     let cache = FrozenImportCache::new(a());
@@ -1131,7 +1131,7 @@ fn a_store_filed_from_frozen_heads_alone_lowers_nothing() {
     let mut filed: Covariant<'static, Vec<CellBytes>> = Covariant::new(Vec::new(), a());
     for w in cells.iter().copied() {
         let bytes = export(names, &keys, &mut store, w, Plant::None, a()).unwrap_or_else(|e| panic!("export {w:?}: {e}"));
-        { let alloc = filed.get().1; filed.push((w, bytes)); }
+        {  filed.push((w, bytes)); }
     }
     let moved = differing(&alone, &filed);
     assert!(moved.is_empty(), "ORACLE: filed from frozen heads, these cells export other bytes than lowered: {:?}", moved.as_slice());
@@ -1226,7 +1226,7 @@ fn traits_naming_each_other_are_made_under_both_strategies() {
         let mut out: Covariant<'static, Vec<CellBytes>> = Covariant::new(Vec::new(), a());
         for w in cells.iter().copied() {
             let bytes = export(names, &keys, &mut store, w, Plant::None, a()).unwrap_or_else(|e| panic!("{needs:?}: export {w:?}: {e}"));
-            { let alloc = out.get().1; out.push((w, bytes)); }
+            {  out.push((w, bytes)); }
         }
         out
     });
@@ -1373,7 +1373,7 @@ fn head_tasks_are_equal_in_any_order() {
             if let Some(e) = &d.failed {
                 panic!("head task of {w:?} failed: {e}");
             }
-            { let alloc = done.get().1; done.push((w, d)); }
+            {  done.push((w, d)); }
         }
         done.sort_unstable_by_key(|(w, _)| want_bytes(*w));
         let own: u32 = source.cells().map(own_wants).sum();
@@ -1466,7 +1466,7 @@ fn longer_of(app: &'static str) -> Longer {
 fn edited(from: &'static str, old: &str, new: &str) -> &'static str {
     let at = from.find(old).unwrap_or_else(|| panic!("`{old}` is not in the fixture"));
     let mut text = guard(String::new(), a());
-    { let alloc = text.1;
+    { 
         text.0.push_str(&from[..at]);
         text.0.push_str(new);
         text.0.push_str(&from[at + old.len()..]);

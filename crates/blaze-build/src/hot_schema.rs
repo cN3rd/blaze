@@ -855,7 +855,7 @@ mod tests {
         s2.type_path_hash ^= 1;
         assert_ne!(verdict(&s2), HotMigrationVerdict::Identical);
         s2.type_path_hash ^= 1;
-        { let alloc = a;
+        { 
             if let Err(err) = Ok::<_, blaze_own::AllocFailure>(s2.type_path.push_str("2")) {
                 panic!("extend type path: {err:?}");
             }
@@ -899,7 +899,7 @@ mod tests {
         assert_eq!(removed.deltas()[1].name, "score");
 
         s2.fields[1].name.truncate(0);
-        { let alloc = a;
+        { 
             if let Err(err) = Ok::<_, blaze_own::AllocFailure>(s2.fields[1].name.push_str("tick")) {
                 panic!("rename field: {err:?}");
             }

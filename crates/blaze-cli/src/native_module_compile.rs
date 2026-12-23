@@ -4615,7 +4615,7 @@ fn compile_unit_to_native(
         }
         if graph.units.get(uid.index()).map_or(false, |u| u.kind == UnitKind::ProcMacro) {
             let (pm_key, record, pkg, ver) = ensure_proc_macro_unit(native, dep_probes, uid, depth + 1)?;
-            { let alloc = resolve_alloc; dep_pm_records.push((uid, pm_key, record, pkg, ver)); }
+            {  dep_pm_records.push((uid, pm_key, record, pkg, ver)); }
         }
     }
 
@@ -6440,7 +6440,7 @@ impl<'s, 'a> WaveCodeStore<'s, 'a> {
     // Poly bytes have no independently proven owner. Keep that pair local.
     fn set_next_put_owner(&mut self, owner: ItemKey, name: &[u8], poly: Option<&PolyCanonicalArtifact>) {
         self.publication = if poly.is_some() { Publication::Poly(owner) } else { Publication::Ordinary(owner) };
-        { let alloc = self.owner_name.1;
+        { 
             self.owner_name.0.clear();
             self.owner_name.0.extend_from_slice(name);
         }

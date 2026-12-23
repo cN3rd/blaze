@@ -190,7 +190,7 @@ impl<'a> Argv<'a> {
 
     fn refill(&self, buffers: &mut Buffers<'_>) {
         let Buffers { text, pointers } = buffers;
-        { let alloc = self.alloc;
+        { 
             text.clear();
             pointers.clear();
             for arg in self.strings() {

@@ -295,7 +295,7 @@ impl BatchWalkDriver {
                     heap,
                 )
             }) {
-                Ok(task) => { let alloc = heap.alloc(); tasks.push(task) },
+                Ok(task) => {  tasks.push(task) },
                 Err(_) => break,
             }
         }
@@ -1030,7 +1030,7 @@ impl TieredJitDriver {
                 ).map_err(|never| match never {})
             }) {
                 Ok(task) => {
-                    { let alloc = heap.alloc(); tasks.push(task) };
+                    {  tasks.push(task) };
                     check_jit_start(scope, clock, &mut tasks, || channels.close())?;
                     compile_spawned += 1;
                 }
@@ -1080,7 +1080,7 @@ impl TieredJitDriver {
                 },
             ) {
                 Ok(task) => {
-                    { let alloc = heap.alloc(); tasks.push(task) };
+                    {  tasks.push(task) };
                     check_jit_start(scope, clock, &mut tasks, || channels.close())?;
                     tier_up_spawned += 1;
                 }
@@ -1301,7 +1301,7 @@ impl CachedLirTierDriver {
                 },
             ) {
                 Ok(task) => {
-                    { let alloc = heap.alloc(); tasks.push(task) };
+                    {  tasks.push(task) };
                     check_jit_start(scope, clock, &mut tasks, || channels.close())?;
                     spawned += 1;
                 }
@@ -1731,7 +1731,7 @@ impl MultiSuiteDriver {
                     ).map_err(|never| match never {})
                 },
             ) {
-                Ok(task) => { let alloc = heap.alloc(); tasks.push(task) },
+                Ok(task) => {  tasks.push(task) },
                 Err(_) => break,
             }
         }

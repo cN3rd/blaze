@@ -201,7 +201,7 @@ pub enum AppendError {
 
 /// Append Mach-O `__unwind_info` to a buffer owned by `alloc`. On error the
 /// caller's original bytes are unchanged.
-pub fn unwind_info(rows: &[Row], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), AppendError> {
+pub fn unwind_info(rows: &[Row], out: &mut Vec<u8>) -> Result<(), AppendError> {
     let s = shape(rows).map_err(AppendError::Index)?;
     let len = s.len().map_err(AppendError::Index)?;
     let start = out.len();
@@ -643,7 +643,7 @@ pub fn eh_frame_hdr_len(eh_frame: &[u8], eh_frame_at: u64) -> Result<usize, Unwi
 
 /// Appends `.eh_frame_hdr` for the relocated `eh_frame` placed at `eh_frame_at`, the header to
 /// be placed at `hdr_at` (both image-relative).
-pub fn eh_frame_hdr(eh_frame: &[u8], eh_frame_at: u64, hdr_at: u64, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), UnwindInfoError> {
+pub fn eh_frame_hdr(eh_frame: &[u8], eh_frame_at: u64, hdr_at: u64, out: &mut Vec<u8>) -> Result<(), UnwindInfoError> {
     let rel = |value: u64, field: i128, at: u64| -> Result<i32, UnwindInfoError> {
         let Ok(delta) = i32::try_from(i128::from(value) - i128::from(hdr_at) - field) else {
             return Err(UnwindInfoError::BadFde { at });
@@ -728,10 +728,10 @@ use blaze_own::Int;
     fn invalid_index_preserves_the_prefix() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut out = blaze_own::LinearGuard::new(Vec::new(), |v| blaze_own::DropWith::drop_with(v, alloc));
-        assert_eq!(super::unwind_info(&[], &mut out, alloc), Ok(()));
+        assert_eq!(super::unwind_info(&[], &mut out), Ok(()));
         let mut prefix = [0u8; 40];
         prefix.copy_from_slice(out.as_slice());
-        assert!(matches!(super::unwind_info(&[ROW, ROW], &mut out, alloc), Err(super::AppendError::Index(_))));
+        assert!(matches!(super::unwind_info(&[ROW, ROW], &mut out), Err(super::AppendError::Index(_))));
         assert_eq!(out.as_slice(), prefix.as_slice());
     }
 
@@ -890,11 +890,11 @@ use blaze_own::Int;
         {
             let mut out = Vec::new();
             out.push(42);
-            assert!(eh_frame_hdr(&FRAME, 0, u64::MAX, &mut out, alloc).is_err());
-            assert!(eh_frame_hdr(&FRAME, 0, 1 << 32, &mut out, alloc).is_err());
-            assert!(eh_frame_hdr(&FRAME[..38], 0, 0, &mut out, alloc).is_err());
+            assert!(eh_frame_hdr(&FRAME, 0, u64::MAX, &mut out).is_err());
+            assert!(eh_frame_hdr(&FRAME, 0, 1 << 32, &mut out).is_err());
+            assert!(eh_frame_hdr(&FRAME[..38], 0, 0, &mut out).is_err());
             assert_eq!(out.as_slice(), &[42]);
-            assert_eq!(eh_frame_hdr(&FRAME, 0, 0, &mut out, alloc), Ok(()));
+            assert_eq!(eh_frame_hdr(&FRAME, 0, 0, &mut out), Ok(()));
             assert_eq!(out.len(), 21);
             assert_eq!(&out[13..], &[25, 0, 0, 0, 17, 0, 0, 0]);
             out.free(alloc);

@@ -151,7 +151,6 @@ impl<'id> WeightedPatriciaTree<'id> {
         weights: impl IntoIterator<Item = WeightedSymbol>,
         alloc: &BrandedAlloc<'id, A>,
     ) -> Result<Self, HeatError> {
-        let erased = Erased::new(alloc.alloc());
         let mut tree = LinearGuard::new(Self::new(alloc.brand()), |tree| tree.free(alloc));
         let mut previous = None;
         for item in weights {
@@ -162,7 +161,7 @@ impl<'id> WeightedPatriciaTree<'id> {
                 return Err(HeatError::NonCanonicalSymbols);
             }
             previous = Some(item.symbol);
-            { let alloc = erased.handle(); tree.insert_unique(item, alloc)?; }
+            {  tree.insert_unique(item)?; }
         }
         Ok(LinearGuard::dismiss(tree))
     }
@@ -195,7 +194,7 @@ impl<'id> WeightedPatriciaTree<'id> {
     }
 
     // Only called with distinct positive symbols by the canonical stream builder.
-    fn insert_unique(&mut self, item: WeightedSymbol, alloc: Alloc<'_>) -> Result<(), HeatError> {
+    fn insert_unique(&mut self, item: WeightedSymbol) -> Result<(), HeatError> {
         if item.weight == 0 {
             return Ok(());
         }
@@ -354,7 +353,7 @@ impl<'id> WeightedPatriciaTree<'id> {
         } else {
             let handle = alloc;
             let mut scratch = LinearGuard::new(
-                { let alloc = handle;
+                { 
                     blaze_own::cap::try_from_elem([0u8; 32], selected_count)
                         .map_err(HeatError::Allocation)?
                 },

@@ -205,7 +205,7 @@ impl Outside<'_, '_> {
         Ok(offset)
     }
 
-    fn append_rows(&self, native_at: usize, rows: &mut Vec<Row>, alloc: Alloc<'_>) -> Result<(), ExportError> {
+    fn append_rows(&self, native_at: usize, rows: &mut Vec<Row>) -> Result<(), ExportError> {
         let moved = u64_of(native_at, "native FDE offset")?;
         let (base, bytes) = self.eh_frame()?;
         let shift = |at: u64| at.checked_add(self.shift)
@@ -378,7 +378,7 @@ fn u32_of(value: u64, what: &'static str) -> Result<u32, ExportError> {
 
 /// Ends the CIE or FDE that began at `start`: `DW_CFA_nop` to a multiple of 8 bytes, then its
 /// length, which counts what follows the length field (as blaze-code eh.rs `finish`).
-fn finish(f: &mut Vec<u8>, start: usize, alloc: Alloc<'_>) -> Result<(), ExportError> {
+fn finish(f: &mut Vec<u8>, start: usize) -> Result<(), ExportError> {
     let invalid = ExportError::IncompleteWorker { what: "eh_frame entry header" };
     let body_start = start.checked_add(4).filter(|&end| end <= f.len()).ok_or(invalid)?;
     while (f.len() - start) % 8 != 0 {
@@ -438,7 +438,7 @@ fn cie(f: &mut Vec<u8>, platform: Platform, personality: Option<u64>, patches: &
             uleb(f, 0, alloc);
         }
     }
-    finish(f, start, alloc)
+    finish(f, start)
 }
 
 /// Computes the exact byte end of [`tables`] without allocating or writing `eh_frame`,
@@ -568,7 +568,7 @@ fn measure_tables(
             }
             #[cfg(feature = "native")]
             if let Some(o) = outside {
-                o.append_rows(native_at, &mut rows, alloc)?;
+                o.append_rows(native_at, &mut rows)?;
             }
             u64_of(native_unwind::unwind_info_len(&rows).map_err(unwind_index_error)?, "unwind index length")?
         }
@@ -874,7 +874,7 @@ fn tables_par<R: ExportRunner>(
     // Pass 2 (parallel): write every landing function's LSDA directly into its disjoint slice of `except`.
     let mut except = LinearGuard::new(Vec::new(), |v: Vec<u8>| v.free(alloc));
     except.try_reserve_exact(except_len).map_err(|cause| ExportError::Allocation { what: "except_tab", cause: cause.into() })?;
-    resize_zero(&mut except, except_len, alloc)?;
+    resize_zero(&mut except, except_len)?;
     if !lsda_indices.is_empty() {
         let mut lsda_done = LinearGuard::new(
             blaze_own::cap::try_from_elem(None, lsda_indices.len())
@@ -997,7 +997,7 @@ fn tables_par<R: ExportRunner>(
     // Pass 4 (parallel): allocate final `eh_frame` once and write every FDE directly into its disjoint slice.
     let mut f = LinearGuard::new(Vec::new(), |v: Vec<u8>| v.free(alloc));
     f.try_reserve_exact(eh_frame_len).map_err(|cause| ExportError::Allocation { what: "eh_frame", cause: cause.into() })?;
-    resize_zero(&mut f, eh_frame_len, alloc)?;
+    resize_zero(&mut f, eh_frame_len)?;
     f.get_mut(..cie_len).ok_or(ExportError::IncompleteWorker { what: "CIE prefix" })?
         .copy_from_slice(cie_bytes.as_slice());
 
@@ -1079,7 +1079,7 @@ fn tables_par<R: ExportRunner>(
     let mut eh_frame_hdr = LinearGuard::new(Vec::new(), |v: Vec<u8>| v.free(alloc));
     match platform {
         Platform::MacosArm64 => write_unwind_info_par(covered, &given, outside, native_at, &mut unwind_info, runner, alloc)?,
-        Platform::LinuxArm64 | Platform::LinuxX86_64 => write_eh_frame_hdr(covered, &given, outside, native_at, eh_frame_at, index_at, functions, &mut eh_frame_hdr, alloc)?,
+        Platform::LinuxArm64 | Platform::LinuxX86_64 => write_eh_frame_hdr(covered, &given, outside, native_at, eh_frame_at, index_at, functions, &mut eh_frame_hdr)?,
         Platform::WindowsX86_64 | Platform::WindowsArm64 => {}
     }
     table_end(index_at, u64_of(unwind_info.len().max(eh_frame_hdr.len()), "unwind index length")?, 1)?;
@@ -1099,8 +1099,8 @@ fn tables_par<R: ExportRunner>(
 }
 
 /// Reserve the measured index once and emit directly into the export buffer.
-fn append_unwind_info(rows: &[Row], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), ExportError> {
-    native_unwind::unwind_info(rows, out, alloc).map_err(|error| match error {
+fn append_unwind_info(rows: &[Row], out: &mut Vec<u8>) -> Result<(), ExportError> {
+    native_unwind::unwind_info(rows, out).map_err(|error| match error {
         native_unwind::AppendError::Index(error) => unwind_index_error(error),
         native_unwind::AppendError::Allocation(cause) => ExportError::Allocation { what: "__unwind_info", cause },
     })
@@ -1159,9 +1159,9 @@ fn write_unwind_info_par<R: ExportRunner>(
     }
     #[cfg(feature = "native")]
     if let Some(o) = outside {
-        o.append_rows(native_at, &mut rows, alloc)?;
+        o.append_rows(native_at, &mut rows)?;
     }
-    append_unwind_info(&rows, out, alloc)
+    append_unwind_info(&rows, out)
 }
 
 /// The tables for `covered` (sorted by address), the personality routine at `personality_at`,
@@ -1259,7 +1259,7 @@ fn tables(
         f.resize(prog_base + prog_len, 0);
         let mut pw = SliceWriter::new(&mut f[prog_base..prog_base + prog_len]);
         write_frame_program(frame, platform, &mut pw);
-        finish(&mut f, start, alloc)?;
+        finish(&mut f, start)?;
         given[k].fde = Some(u32_of(u64_of(start, "FDE offset")?, "an FDE's offset in eh_frame")?);
     }
     // The native image's CIEs and FDEs, after Rust's, before the one terminator.
@@ -1290,7 +1290,7 @@ fn tables(
     let mut eh_frame_hdr = LinearGuard::new(Vec::new(), |v: Vec<u8>| v.free(alloc));
     match platform {
         Platform::MacosArm64 => write_unwind_info(covered, &given, outside, native_at, &mut unwind_info, alloc)?,
-        Platform::LinuxArm64 | Platform::LinuxX86_64 => write_eh_frame_hdr(covered, &given, outside, native_at, eh_frame_at, index_at, functions, &mut eh_frame_hdr, alloc)?,
+        Platform::LinuxArm64 | Platform::LinuxX86_64 => write_eh_frame_hdr(covered, &given, outside, native_at, eh_frame_at, index_at, functions, &mut eh_frame_hdr)?,
         Platform::WindowsX86_64 | Platform::WindowsArm64 => {}
     }
     Ok(EhSections {
@@ -1354,9 +1354,9 @@ fn write_unwind_info(
     }
     #[cfg(feature = "native")]
     if let Some(o) = outside {
-        o.append_rows(native_at, &mut rows, alloc)?;
+        o.append_rows(native_at, &mut rows)?;
     }
-    append_unwind_info(&rows, out, alloc)
+    append_unwind_info(&rows, out)
 }
 
 // The header is already serialized. Heap-sort its eight-byte rows in place
@@ -1417,8 +1417,7 @@ fn write_eh_frame_hdr(
     eh_frame_at: u64,
     hdr_at: u64,
     functions: u32,
-    out: &mut Vec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<u8>
 ) -> Result<(), ExportError> {
     #[cfg(not(feature = "native"))]
     let _ = (outside, native_at);
@@ -1788,7 +1787,7 @@ pub fn eh_room_with_par<R: ExportRunner>(
             }
             #[cfg(feature = "native")]
             if let Some(o) = outside {
-                o.append_rows(native_at, &mut rows, alloc)?;
+                o.append_rows(native_at, &mut rows)?;
             }
             usize_to_u64(native_unwind::unwind_info_len(&rows).map_err(unwind_index_error)?)
         }
@@ -2205,7 +2204,7 @@ mod par_tests {
             assert!(matches!(measure_tables(&[], None, base, platform, None, alloc), Err(ExportError::TooLarge { .. })));
             let mut out = LinearGuard::new(Vec::new(), |v: Vec<u8>| v.free(alloc));
             let hdr = u64::MAX - (native_unwind::header_size(0) - 1);
-            assert!(write_eh_frame_hdr(&[], &[], None, 0, base, hdr, 0, &mut out, alloc).is_err());
+            assert!(write_eh_frame_hdr(&[], &[], None, 0, base, hdr, 0, &mut out).is_err());
             assert!(out.is_empty());
         }
         Ok(())

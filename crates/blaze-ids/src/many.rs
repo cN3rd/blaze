@@ -107,8 +107,7 @@ pub(super) fn of_many_into<L: Leading, A: Allocator + Clone>(
     // before changing the caller's output, then reuse that space for every group.
     let largest = (1..groups.rows()).map(|group| groups.row(group).len()).max().unwrap_or(0);
     if cvs.len() < largest {
-        let erased = Erased::new(cursors.allocator());
-        { let alloc = erased.handle(); cvs.resize(largest, [0; 8]) }
+        {  cvs.resize(largest, [0; 8]) }
     }
     for (slot, input) in out.iter_mut().zip(inputs) {
         if leading(input.len()).is_none() {

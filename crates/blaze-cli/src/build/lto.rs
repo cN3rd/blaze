@@ -1537,7 +1537,7 @@ pub(super) fn persist_public_toolchain_opt_record<D: blaze_core::Driver>(
     let (saved, _) = crate::own_process::save_opt_cas_public(lent, opt_key, record).map_err(|why| {
         box_err(ExportCliError::KeepStore { class: "public toolchain opt code", why }, heap)
     })?;
-    { let alloc = heap.alloc(); dep_typed_toolchain.push(saved); }
+    {  dep_typed_toolchain.push(saved); }
     Ok(true)
 }
 
@@ -1585,8 +1585,8 @@ pub(super) fn prepare_export_pgo<'pgo, 'a, D: blaze_core::Driver>(
     let bpg2_ptr = crate::pgo_store::bpg2_ptr_key(build_shape);
     let bpg2_loaded = match crate::pgo_store::load_bpg2(lent, &bpg2_ptr, alloc) {
         Ok(Some((bpg2_rec_key, _bpg2_bytes))) => {
-            { let alloc = heap.alloc(); dep_typed_program.push(bpg2_ptr); }
-            { let alloc = heap.alloc(); dep_typed_program.push(bpg2_rec_key); }
+            {  dep_typed_program.push(bpg2_ptr); }
+            {  dep_typed_program.push(bpg2_rec_key); }
             true
         }
         Ok(None) => false,
@@ -1888,14 +1888,14 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
             |row| matches!(row_sources_slice.get(row), Some(Some(DirectCallSource::LirStub(_)))),
             |row, node_by_sym, out, scratch| match row_sources_slice.get(row).and_then(Option::as_ref) {
                 Some(DirectCallSource::Record(rec_bytes)) => {
-                    { let alloc = scratch; extract_direct_calls(rec_bytes, arch, node_by_sym, out, alloc); }
+                    {  extract_direct_calls(rec_bytes, arch, node_by_sym, out); }
                 }
                 Some(DirectCallSource::LirStub(view)) => {
                     out.clear();
                     view.each_direct_call(|sym| {
                         if let Some(&node_idx) = node_by_sym.get(&sym) {
                             if let Ok(node_u32) = u32::try_from(node_idx) {
-                                { let alloc = scratch; out.push(node_u32); }
+                                {  out.push(node_u32); }
                             }
                         }
                     });
@@ -1939,7 +1939,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     drop(lto_progress);
     drop(row_lir_keys);
     let lto_touched_toolchain_any = !lto_touched_toolchain.is_empty();
-    { let alloc = heap.alloc(); dep_typed_toolchain.extend_from_slice(lto_touched_toolchain.as_slice()); }
+    {  dep_typed_toolchain.extend_from_slice(lto_touched_toolchain.as_slice()); }
     let lto_times = lto_out.times;
     let lto_bodies = lto_out.optimized_bodies;
     let lto_inlined = lto_out.total_inlined;

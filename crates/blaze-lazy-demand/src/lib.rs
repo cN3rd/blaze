@@ -69,10 +69,9 @@ fn guarded<'a, T>(
 // Every scratch buffer lives within the arena that backs it. Reclaim the
 // arena in bulk, including on a failed parse or an early demand refusal.
 fn scratch<'f, T>(
-    arena: Arena<'f>,
     capacity: usize,
 ) -> Option<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'f>> {
-    let buffer = { let alloc = arena.alloc(); <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) };
+    let buffer = {  <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) };
     let Ok(values) = buffer else { return None };
     Some(LinearGuard::new(values, |v| v.drop_in_bump()))
 }
@@ -308,7 +307,7 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
     ) -> Result<LazyModuleGraph<A>, AllocFailure> {
         let storage = alloc;
         let erased = Erased::new(storage);
-        { let alloc = erased.handle();
+        { 
             let mod_count = modules_in.len();
             let item_count = items_in.len();
 
@@ -657,7 +656,7 @@ pub fn filter_planned_by_demand<'f>(
     frame: &'f impl Provide<'f, Arena<'f>>,
 ) -> Result<(&'f [Planned], u32), AllocFailure> {
     let arena = frame.provide();
-    let buffer = { let alloc = arena.alloc(); <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(planned.len())? };
+    let buffer = {  <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(planned.len())? };
     let mut kept = guarded(buffer, arena.alloc());
     let mut skipped_heads = 0u32;
     for &task in planned.iter() {
@@ -667,7 +666,7 @@ pub fn filter_planned_by_demand<'f>(
             skipped_heads = skipped_heads.saturating_add(1);
             continue;
         }
-        { let alloc = arena.alloc(); kept.push(task); }
+        {  kept.push(task); }
     }
     let slice = arena.try_put_slice(kept.as_slice())?;
     Ok((slice, skipped_heads))
@@ -741,7 +740,7 @@ where
     }
 
     if demand == DemandMode::AllWorkspace {
-        let mut specs = scratch(arena, n)?;
+        let mut specs = scratch(n)?;
         for f in files.iter() {
             specs.push(ModuleSpec {
                 crate_id: f.crate_id,
@@ -770,10 +769,10 @@ where
     }
 
     // Index files by `Name`, crate roots by crate id/name, and module stems.
-    let mut by_file_name = scratch(arena, n)?;
-    let mut crate_roots_by_name = scratch(arena, root_names)?;
-    let mut crate_root_by_id = scratch(arena, root_count)?;
-    let mut mod_by_stem = scratch(arena, n)?;
+    let mut by_file_name = scratch(n)?;
+    let mut crate_roots_by_name = scratch(root_names)?;
+    let mut crate_root_by_id = scratch(root_count)?;
+    let mut mod_by_stem = scratch(n)?;
 
     for (idx, f) in files.iter().enumerate() {
         by_file_name.push((f.file_name, idx));
@@ -806,7 +805,7 @@ where
     mod_by_stem.dedup();
 
     // Cached lazy text loader.
-    let mut texts = scratch(arena, n)?;
+    let mut texts = scratch(n)?;
     texts.resize(n, None::<&'a str>);
     let mut ensure_text = |idx: usize| -> Option<&'a str> {
         let slot = texts.get_mut(idx)?;
@@ -816,17 +815,17 @@ where
         *slot
     };
 
-    let mut specs = scratch(arena, n)?;
+    let mut specs = scratch(n)?;
     if u32::try_from(child_count).is_err() {
         return None;
     }
-    let mut mod_edges = scratch(arena, child_count)?;
-    let mut pulled = scratch(arena, n)?;
+    let mut mod_edges = scratch(child_count)?;
+    let mut pulled = scratch(n)?;
     pulled.resize(n, false);
-    let mut glob_expanded = scratch(arena, n)?;
+    let mut glob_expanded = scratch(n)?;
     glob_expanded.resize(n, false);
-    let mut queue = scratch(arena, n)?;
-    let mut glob_queue = scratch(arena, n)?;
+    let mut queue = scratch(n)?;
+    let mut glob_queue = scratch(n)?;
     let mut entry_seeded = false;
 
     // Step 1: O(item headers) scan — seed entry files, soundness roots, `#[macro_export]`,
@@ -972,11 +971,11 @@ where
         }
     }
     // A deferred alias/inline-module chain contributes segments but no file edge.
-    let mut reexports = scratch(arena, root_count)?;
+    let mut reexports = scratch(root_count)?;
     // `(owner_idx, mod_ident, child_file_idx)`
-    let mut declared_children = scratch(arena, child_count)?;
-    let mut ident_scratch = scratch::<&'a str>(arena, 0)?;
-    let mut macro_call_scratch = scratch::<&'a str>(arena, 0)?;
+    let mut declared_children = scratch(child_count)?;
+    let mut ident_scratch = scratch::<&'a str>(0)?;
+    let mut macro_call_scratch = scratch::<&'a str>(0)?;
 
     let mut q_head = 0usize;
     let mut g_head = 0usize;
@@ -996,7 +995,7 @@ where
             // Pass A: collect ALL `mod child;` declarations (and `#[macro_use] mod`), plus ALL
             // `extern crate foo as bar;` aliases BEFORE inspecting any `use` item (so `pub use
             // m02::f;` preceding `pub mod m02;` always resolves cleanly!).
-            let mut matched_children = scratch(arena, f.child_files.len())?;
+            let mut matched_children = scratch(f.child_files.len())?;
             matched_children.resize(f.child_files.len(), false);
             let Ok(mut local_mod_map) = Vec::try_with_capacity_in(f.child_files.len(), alloc) else { return None };
             let mut local_crate_aliases = Vec::<(&'a str, usize), _>::new_in(alloc);
@@ -1116,7 +1115,7 @@ where
                         item.visibility,
                         WrittenVis::Private | WrittenVis::SelfOnly
                     );
-                    let mut use_paths = scratch::<UsePathRef<'a, '_>>(arena, 0)?;
+                    let mut use_paths = scratch::<UsePathRef<'a, '_>>(0)?;
                     // The segments borrow source text, which can expire before the plan's arena.
                     parse_use_paths(use_slice, &mut use_paths, Arena::of(arena.bump()))?;
                     for path_ref in use_paths.iter() {
@@ -1601,7 +1600,7 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
         }
         let storage = alloc;
         let erased = Erased::new(storage);
-        { let alloc = erased.handle();
+        { 
             let units = guarded(blaze_own::cap::try_to_vec(units_in)?, erased.handle());
 
             let mut id_to_slot = guarded(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from)?, erased.handle());
@@ -1850,8 +1849,7 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
     }
 
     fn heap_push(&mut self, slot: u32) {
-        let erased = Erased::new(&self.storage);
-        { let alloc = erased.handle(); self.ready_heap.push(slot); }
+        {  self.ready_heap.push(slot); }
         let mut idx = self.ready_heap.len().saturating_sub(1);
         while idx > 0 {
             let parent = idx.saturating_sub(1) / 2;
@@ -2152,7 +2150,7 @@ impl<T: Copy, A: Allocator + Copy> Adjacency<T, A> {
     ) -> Result<Self, AllocFailure> {
         let storage = alloc;
         let erased = Erased::new(storage);
-        { let alloc = erased.handle();
+        { 
             let mut cursor = guarded(blaze_own::cap::try_from_elem(0usize, rows)?, erased.handle());
             for (from, _) in edges.clone() {
                 if let Some(count) = cursor.get_mut(from) {
@@ -2339,7 +2337,7 @@ fn attr_inner_tokens<'a>(slice: &'a [(TokenKind, &'a str)]) -> &'a [(TokenKind, 
 }
 
 fn attr_is_macro_use(attr_text: &str, arena: Arena<'_>) -> Option<bool> {
-    let mut tokens = scratch(arena, 0)?;
+    let mut tokens = scratch(0)?;
     { let alloc = arena.alloc(); tokenize_non_ws(attr_text, &mut tokens, alloc)?; }
     let inner = attr_inner_tokens(tokens.as_slice());
     Some(matches!(inner.first(), Some(&(TokenKind::Ident, "macro_use"))))
@@ -2498,7 +2496,7 @@ pub fn attr_requires_eager_pull<'f>(attr_text: &str, frame: &'f impl Provide<'f,
 }
 
 fn try_attr_requires_eager_pull(attr_text: &str, arena: Arena<'_>) -> Option<bool> {
-    let mut tokens = scratch(arena, 0)?;
+    let mut tokens = scratch(0)?;
     { let alloc = arena.alloc(); tokenize_non_ws(attr_text, &mut tokens, alloc)?; }
     let inner = attr_inner_tokens(tokens.as_slice());
     Some(meta_list_requires_eager_pull(inner, 64))
@@ -2512,7 +2510,7 @@ fn impl_header_needs_eager_pull<'a, 'f>(
     arena: Arena<'f>,
 ) -> Option<bool> {
     use TokenKind::*;
-    let mut tokens = scratch(arena, 0)?;
+    let mut tokens = scratch(0)?;
     { let alloc = arena.alloc(); tokenize_non_ws(sig, &mut tokens, alloc)?; }
     let slice = tokens.as_slice();
     let mut idx = 0usize;
@@ -2546,7 +2544,7 @@ fn impl_header_needs_eager_pull<'a, 'f>(
     };
     // Collect generic parameter names from `impl<T, U: ...>` so blanket `impl<T> Trait for T`
     // is never confused with a local `struct T;`.
-    let mut generic_params = scratch::<&'a str>(arena, 0)?;
+    let mut generic_params = scratch::<&'a str>(0)?;
     if matches!(slice.get(idx), Some((TokenKind::Lt, _))) {
         let mut depth = 0usize;
         let mut pdepth = 0usize;
@@ -2669,12 +2667,12 @@ fn parse_use_paths<'a, 'f>(
     arena: Arena<'f>,
 ) -> Option<()> {
     use TokenKind::*;
-    let mut tokens = scratch(arena, 0)?;
+    let mut tokens = scratch(0)?;
     { let alloc = arena.alloc(); tokenize_non_ws(use_slice, &mut tokens, alloc)?; }
     let slice = tokens.as_slice();
     let use_pos = slice.iter().position(|&(k, w)| k == TokenKind::Ident && w == "use")?;
-    let mut prefix = scratch::<&'a str>(arena, 0)?;
-    let mut group_stack = scratch::<usize>(arena, 0)?;
+    let mut prefix = scratch::<&'a str>(0)?;
+    let mut group_stack = scratch::<usize>(0)?;
     let mut alias: Option<&'a str> = None;
     let mut saw_as = false;
     let mut saw_star = false;
@@ -2891,15 +2889,15 @@ mod tests {
     #[test]
     fn contextual_names_survive_lazy_head_scans_and_imports() -> Result<(), &'static str> {
         let frame = test_frame();
-        let mut idents = scratch(frame.arena(), 0).ok_or("frame scratch")?;
-        let mut macros = scratch(frame.arena(), 0).ok_or("frame scratch")?;
+        let mut idents = scratch(0).ok_or("frame scratch")?;
+        let mut macros = scratch(0).ok_or("frame scratch")?;
         let scanned = { let alloc = frame.arena().alloc();
             scan_idents_and_macros_in_slice("union(async, await, dyn);", &mut idents, &mut macros, alloc)
         };
         scanned.ok_or("scan contextual names")?;
         assert_eq!(idents.as_slice(), &["union", "async", "await", "dyn"]);
 
-        let mut paths = scratch(frame.arena(), 0).ok_or("frame scratch")?;
+        let mut paths = scratch(0).ok_or("frame scratch")?;
         parse_use_paths("use async::dyn::union as await;", &mut paths, frame.arena())
             .ok_or("parse contextual names")?;
         assert_eq!(paths.len(), 1);
@@ -3099,11 +3097,11 @@ mod tests {
     #[test]
     fn lazy_demand_100_modules_skips_98_and_glob_fails_closed() -> Result<(), &'static str> {
         let frame = test_frame();
-        { let alloc = frame.arena().alloc();
-            let mut modules = scratch(frame.arena(), 0).ok_or("frame scratch")?;
-            let mut items = scratch(frame.arena(), 0).ok_or("frame scratch")?;
-            let mut mod_edges = scratch(frame.arena(), 0).ok_or("frame scratch")?;
-            let mut item_edges = scratch(frame.arena(), 0).ok_or("frame scratch")?;
+        { 
+            let mut modules = scratch(0).ok_or("frame scratch")?;
+            let mut items = scratch(0).ok_or("frame scratch")?;
+            let mut mod_edges = scratch(0).ok_or("frame scratch")?;
+            let mut item_edges = scratch(0).ok_or("frame scratch")?;
 
             modules.push(ModuleSpec {
                 crate_id: CrateId(0),
@@ -3238,10 +3236,10 @@ mod tests {
         let mut lib_src = blaze_own::String::new_in(&frame);
         // Intentionally write `pub use m03::f03 as reexported_f03;` BEFORE `pub mod m03;`!
         writeln!(lib_src, "pub use m03::f03 as reexported_f03;").map_err(|_| "write test source")?;
-        let mut child_names = scratch(frame.arena(), 100).ok_or("frame scratch")?;
-        let mut mod_paths = scratch(frame.arena(), 100).ok_or("frame scratch")?;
-        let mut mod_srcs = scratch(frame.arena(), 100).ok_or("frame scratch")?;
-        { let alloc = frame.arena().alloc();
+        let mut child_names = scratch(100).ok_or("frame scratch")?;
+        let mut mod_paths = scratch(100).ok_or("frame scratch")?;
+        let mut mod_srcs = scratch(100).ok_or("frame scratch")?;
+        { 
             for i in 0u32..100u32 {
                 writeln!(lib_src, "pub mod m{i:02};").map_err(|_| "write test source")?;
                 let p = blaze_own::text::format(&frame, format_args!("dep_lib/src/m{i:02}.rs"));
@@ -3269,8 +3267,8 @@ mod tests {
         ) -> Result<DemandPlan<'f>, &'static str> {
             let arena_alloc = frame.arena().alloc();
             {
-                let mut all_paths = scratch(frame.arena(), 102).ok_or("frame scratch")?;
-                let mut all_texts = scratch(frame.arena(), 102).ok_or("frame scratch")?;
+                let mut all_paths = scratch(102).ok_or("frame scratch")?;
+                let mut all_texts = scratch(102).ok_or("frame scratch")?;
                 all_paths.push("app/src/main.rs");
                 all_texts.push(main_src);
                 all_paths.push("dep_lib/src/lib.rs");
@@ -3280,7 +3278,7 @@ mod tests {
                     all_texts.push(mod_srcs[i]);
                 }
 
-                let mut encoded_views = scratch(frame.arena(), 102).ok_or("frame scratch")?;
+                let mut encoded_views = scratch(102).ok_or("frame scratch")?;
                 for i in 0..102 {
                     let outline = blaze_zir::file_items::outline(
                         all_texts[i],
@@ -3297,7 +3295,7 @@ mod tests {
                     encoded_views.push(bytes);
                 }
 
-                let mut inputs = scratch(frame.arena(), 102).ok_or("frame scratch")?;
+                let mut inputs = scratch(102).ok_or("frame scratch")?;
                 for i in 0..102 {
                     let view = FileItemsView::read(&encoded_views[i]).map_err(|_| "view reads")?;
                     let sig_count = u32::try_from(view.len()).unwrap_or(u32::MAX);
@@ -3386,11 +3384,11 @@ mod tests {
     #[test]
     fn streaming_8_crate_dag_fast_crates_finish_bodies_before_slow_leaf_finishes_names() -> Result<(), &'static str> {
         let frame = test_frame();
-        let mut units = scratch(frame.arena(), 24).ok_or("frame scratch")?;
-        let mut edges = scratch(frame.arena(), 16).ok_or("frame scratch")?;
-        let mut durations_ns = scratch(frame.arena(), 24).ok_or("frame scratch")?;
+        let mut units = scratch(24).ok_or("frame scratch")?;
+        let mut edges = scratch(16).ok_or("frame scratch")?;
+        let mut durations_ns = scratch(24).ok_or("frame scratch")?;
 
-        { let alloc = frame.arena().alloc();
+        { 
             for c in 0u32..8u32 {
                 let base = c * 3;
                 let (names_ms, heads_ms, bodies_ms) = if c == 0 {
@@ -3492,11 +3490,11 @@ mod tests {
         let frame = test_frame();
         let tools = Tools([Tool(ContentId([0xA5; 32])); blaze_drive::key::KINDS]);
 
-        let mut modules = scratch(frame.arena(), 0).ok_or("frame scratch")?;
-        let mut items = scratch(frame.arena(), 0).ok_or("frame scratch")?;
-        let mut planned_all = scratch(frame.arena(), 0).ok_or("frame scratch")?;
+        let mut modules = scratch(0).ok_or("frame scratch")?;
+        let mut items = scratch(0).ok_or("frame scratch")?;
+        let mut planned_all = scratch(0).ok_or("frame scratch")?;
 
-        { let alloc = frame.arena().alloc();
+        { 
             for m in 0u32..10u32 {
                 let p = blaze_own::text::format(&frame, format_args!("lib/src/m{m:02}.rs"));
                 let fname = file_name(p.as_str());
@@ -3601,9 +3599,9 @@ mod tests {
         ];
 
         fn build_graph<'f>(split: bool, item_edges: &[ItemEdge], frame: &'f TestFrame) -> Result<LazyModuleGraph<&'f TestFrame>, &'static str> {
-            { let alloc = frame.arena().alloc();
-                let mut modules = scratch(frame.arena(), 0).ok_or("frame scratch")?;
-                let mut items = scratch(frame.arena(), 0).ok_or("frame scratch")?;
+            { 
+                let mut modules = scratch(0).ok_or("frame scratch")?;
+                let mut items = scratch(0).ok_or("frame scratch")?;
                 if split {
                     for m in 0u32..20u32 {
                         let p = blaze_own::text::format(frame, format_args!("split/src/m{m:02}.rs"));
@@ -3657,9 +3655,9 @@ mod tests {
             item_edges: &[ItemEdge],
             frame: &'f TestFrame,
         ) -> Result<StreamingCoordinator<&'f TestFrame>, &'static str> {
-            { let alloc = frame.arena().alloc();
-                let mut units = scratch(frame.arena(), 0).ok_or("frame scratch")?;
-                let mut edges = scratch(frame.arena(), 0).ok_or("frame scratch")?;
+            { 
+                let mut units = scratch(0).ok_or("frame scratch")?;
+                let mut edges = scratch(0).ok_or("frame scratch")?;
                 for (idx, &pulled) in plan.pulled_items.iter().enumerate() {
                     if !pulled {
                         continue;
@@ -3723,7 +3721,7 @@ mod tests {
                     }
                     if let Some(uid) = coord.pop_next(now) {
                         let u = *coord.unit(uid).ok_or("unit")?;
-                        { let alloc = frame.arena().alloc(); order.push((u.item_id, u.stage)); }
+                        {  order.push((u.item_id, u.stage)); }
                         let dur = u64::from(u.weight) * 1_000_000;
                         *slot = Some((uid, dur, now + dur));
                     }
@@ -3740,8 +3738,8 @@ mod tests {
             Ok((span, coord.metrics().wall_ns))
         }
 
-        let mut mega_order = scratch(frame.arena(), 0).ok_or("frame scratch")?;
-        let mut split_order = scratch(frame.arena(), 0).ok_or("frame scratch")?;
+        let mut mega_order = scratch(0).ok_or("frame scratch")?;
+        let mut split_order = scratch(0).ok_or("frame scratch")?;
         let (mega_span, mega_wall) = sim_run(mega_coord, &frame, &mut mega_order)?;
         let (split_span, split_wall) = sim_run(split_coord, &frame, &mut split_order)?;
         assert_eq!(mega_span, split_span);

@@ -77,7 +77,7 @@ fn binding_reads<'n, S: NamesSource<'n>>(
                 reads.clear();
                 return Err(Front2Refusal::Unlisted { krate });
             };
-            { let alloc = reads.get().1; reads.push(search(key)); }
+            {  reads.push(search(key)); }
         }
         reads.sort_unstable();
         dedup_sorted(reads);
@@ -817,7 +817,7 @@ impl<'n, S: PositionSource<'n>> FrontEnd for LazyProgram<'n, S> {
         self.internal_bindings.get_mut().inline_for_rows.insert(
             orig_key, &spec.args, self.store.tys.view(), spec_row, self.store.work_alloc(),
         );
-        { let alloc = self.alloc; self.inline_for_specs.push(spec); }
+        {  self.inline_for_specs.push(spec); }
         for callee in callees {
             self.bind_internal(orig_key, callee).map_err(crate::run::RunError::Front2)?;
         }

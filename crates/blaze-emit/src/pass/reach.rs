@@ -196,7 +196,7 @@ impl<A: core::alloc::Allocator> Pass<'_, '_, A> {
             return;
         }
         if !self.settled(to) {
-            { let alloc = self.far.scratch; self.far.pending.push(index); }
+            {  self.far.pending.push(index); }
             self.far.owed += owed_of(to);
         }
     }
@@ -222,7 +222,7 @@ impl<A: core::alloc::Allocator> Pass<'_, '_, A> {
     pub(super) fn own_data_addr(&mut self, index: u32) {
         match self.far.reach == Reach::Islands && self.far.data_bound >= MARGIN {
             true => {
-                { let alloc = self.scratch;
+                { 
                     self.patches.push(Patch { at: self.here(), field: Field::Far32, to: Label::Data(index) });
                 }
                 self.far_adr(X9);
@@ -309,7 +309,6 @@ impl<A: core::alloc::Allocator> Pass<'_, '_, A> {
         if fallthrough {
             self.put(enc::b(0));
         }
-        let scratch = self.far.scratch;
         while let Some(&index) = self.far.pending.get(self.far.head) {
             let patch = self.pending_patch(index)?;
             if deadline(patch.at) >= bound {
@@ -331,7 +330,7 @@ impl<A: core::alloc::Allocator> Pass<'_, '_, A> {
                     // in `rd` and branches back to the instruction after the use site.
                     let rd = self.word_at(patch.at)? & 31;
                     let veneer = self.here();
-                    { let alloc = scratch;
+                    { 
                         self.patches.push(Patch { at: veneer, field: Field::Far32, to: Label::Data(row) });
                     }
                     self.far_adr(rd);
@@ -345,12 +344,12 @@ impl<A: core::alloc::Allocator> Pass<'_, '_, A> {
                     let missing = EmitError::Record { why: "missing island literal" };
                     let place = self.out.fixups.get(i).ok_or(missing)?.place;
                     if i >= self.far.literal_copies.len() {
-                        { let alloc = scratch; self.far.literal_copies.resize(i + 1, NONE); }
+                        {  self.far.literal_copies.resize(i + 1, NONE); }
                     }
                     let mut at = *self.far.literal_copies.get(i).ok_or(missing)?;
                     if at == NONE || at < over {
                         at = self.word_copy();
-                        { let alloc = scratch; self.far.fixups.push(Fixup { at, place }); }
+                        {  self.far.fixups.push(Fixup { at, place }); }
                         *self.far.literal_copies.get_mut(i).ok_or(missing)? = at;
                     }
                     Patch { to: Label::At(at), ..patch }
@@ -360,7 +359,7 @@ impl<A: core::alloc::Allocator> Pass<'_, '_, A> {
                     let missing = EmitError::Record { why: "missing island word" };
                     let to = *self.words.get(i).ok_or(missing)?;
                     if i >= self.far.word_copies.len() {
-                        { let alloc = scratch; self.far.word_copies.resize(i + 1, NONE); }
+                        {  self.far.word_copies.resize(i + 1, NONE); }
                     }
                     let mut at = *self.far.word_copies.get(i).ok_or(missing)?;
                     if at == NONE || at < over {

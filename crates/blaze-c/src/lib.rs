@@ -178,7 +178,7 @@ impl<'a> WriterIn for RecordIn<'a> {
     type Buffer = RecordBytes<'a>;
 
     fn buffer(self, capacity: usize) -> Self::Buffer {
-        { let alloc = self.0;
+        { 
             RecordBytes { bytes: Vec::with_capacity(capacity), alloc: self.0 }
         }
     }

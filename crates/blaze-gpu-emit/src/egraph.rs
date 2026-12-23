@@ -269,7 +269,7 @@ pub fn optimize_graph(graph: &mut ComputeGraph, alloc: Alloc<'_>) -> RewriteStat
 
     // Rule 3: Dead Intermediate Elimination (backward reachability from graph outputs).
     // Extraction is complete. Reuse its per-node storage for the reachability walk.
-    eliminate_dead_intermediates(graph, refused_seen.as_mut_slice(), &mut egraph.parent, alloc);
+    eliminate_dead_intermediates(graph, refused_seen.as_mut_slice(), &mut egraph.parent);
     refused_seen.free(alloc);
     egraph.free(alloc);
 
@@ -510,8 +510,7 @@ fn match_map_stencil(
 fn eliminate_dead_intermediates(
     graph: &mut ComputeGraph,
     reachable: &mut [bool],
-    stack: &mut Vec<u32>,
-    alloc: Alloc<'_>,
+    stack: &mut Vec<u32>
 ) {
     reachable.fill(false);
     stack.clear();
@@ -787,7 +786,7 @@ pub struct LaxFieldEval;
 
 impl LaxFieldEval {
     /// Deterministically generates one [`LaxVal`] input buffer of length `len` from `seed`.
-    pub fn random_input(len: usize, mut seed: u64, alloc: Alloc<'_>) -> Result<Vec<LaxVal>, LaxEvalError>
+    pub fn random_input(len: usize, mut seed: u64) -> Result<Vec<LaxVal>, LaxEvalError>
 {
         let mut out =
             <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(check_lax_elems(len)?).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation)?;
@@ -1121,7 +1120,7 @@ impl LaxFieldEval {
                 };
                 let slot_u64 = crate::numeric::usize_to_u64(slot);
                 let s_seed = trial_seed.wrapping_add(slot_u64.wrapping_mul(0xbf58_476d_1ce4_e5b9));
-                match Self::random_input(len, s_seed, alloc) {
+                match Self::random_input(len, s_seed) {
                     Ok(input) => owned.push(input),
                     Err(error) => return LaxVerifyResult::EvalFailed(error),
                 }
@@ -1635,7 +1634,7 @@ fn build_seeded_lax_inputs_pair(
     for (slot, &len) in slot_lens.iter().enumerate() {
         let slot_u64 = crate::numeric::usize_to_u64(slot);
         let s_seed = seed.wrapping_add(slot_u64.wrapping_mul(0xbf58_476d_1ce4_e5b9));
-        owned.push(LaxFieldEval::random_input(len, s_seed, alloc)?);
+        owned.push(LaxFieldEval::random_input(len, s_seed)?);
     }
 
     Ok(LinearGuard::dismiss(owned))

@@ -546,8 +546,7 @@ pub fn written_from(
     span: &Span,
     file: &FileName,
     at: u64,
-    cache: Cache,
-    alloc: Alloc<'_>,
+    cache: Cache
 ) -> Result<cap::Vec<u8>, IoError>
 {
     let resolved = resolve(span, file, at, cache, "writing")?;
@@ -734,7 +733,7 @@ mod tests {
         crate::ok(memory.write(6, &[3, 4]));
         let alloc = heap().alloc();
         let copied = {
-            crate::ok(written_from(&memory.span(6, 2), &name("pool/file"), 0, Cache::Kept, alloc))
+            crate::ok(written_from(&memory.span(6, 2), &name("pool/file"), 0, Cache::Kept))
         };
         let actual = <[u8; 2]>::try_from(copied.as_slice());
         copied.drop_with(alloc);

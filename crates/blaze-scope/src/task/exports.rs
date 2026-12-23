@@ -50,7 +50,7 @@ pub fn publish_expanded_exports<'a>(
     let scope = &mut resolved.scope.0;
     // Merge both sorted lists in one pass. An existing binding wins over every expansion,
     // otherwise only the first expansion for the name wins.
-    let mut bindings = { let alloc = scope_alloc; Vec::with_capacity(scope.bindings.len() + written.len()) };
+    let mut bindings = {  Vec::with_capacity(scope.bindings.len() + written.len()) };
     let mut exports = Vec::with_capacity(crate_root.macro_exports.len() + written.len());
     let mut pending = scope.bindings.as_slice();
     let mut pending_exports = crate_root.macro_exports.as_slice();
@@ -61,7 +61,7 @@ pub fn publish_expanded_exports<'a>(
             if (entry.ns, entry.name) >= key {
                 break;
             }
-            { let alloc = scope_alloc; bindings.push(*entry); }
+            {  bindings.push(*entry); }
             pending = rest;
         }
         let again = last == Some(name) || pending.first().map_or(false, |entry| (entry.ns, entry.name) == key);
@@ -77,7 +77,7 @@ pub fn publish_expanded_exports<'a>(
             expansion,
             state: BindingState::Determined,
         };
-        { let alloc = scope_alloc; bindings.push(ScopeEntry { ns: Namespace::Macros, name, binding }); }
+        {  bindings.push(ScopeEntry { ns: Namespace::Macros, name, binding }); }
         // Preserve lower-bound insertion even if an export has no matching root binding.
         while let Some((entry, rest)) = pending_exports.split_first() {
             if entry.0 >= name {
@@ -88,7 +88,7 @@ pub fn publish_expanded_exports<'a>(
         }
         exports.push((name, def, shapes));
     }
-    { let alloc = scope_alloc; bindings.extend_from_slice(pending); }
+    {  bindings.extend_from_slice(pending); }
     exports.extend_from_slice(pending_exports);
     replace_linear(&mut scope.bindings, bindings).drop_with(scope_alloc);
     replace_linear(&mut crate_root.macro_exports, exports).drop_with(alloc);

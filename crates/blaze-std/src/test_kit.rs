@@ -398,15 +398,15 @@ impl Text {
     }
 
     pub fn with_capacity(bytes: usize) -> Text {
-        { let alloc = arena().alloc(); Text(String::with_capacity(bytes)) }
+        {  Text(String::with_capacity(bytes)) }
     }
 
     pub fn push_str(&mut self, text: &str) {
-        { let alloc = arena().alloc(); self.0.push_str(text) }
+        {  self.0.push_str(text) }
     }
 
     pub fn push(&mut self, char: char) {
-        { let alloc = arena().alloc(); self.0.push(char) }
+        {  self.0.push(char) }
     }
 
     pub fn as_str(&self) -> &str {
@@ -441,7 +441,7 @@ impl Borrow<str> for Text {
 
 impl From<&str> for Text {
     fn from(text: &str) -> Text {
-        { let alloc = arena().alloc(); Text(String::from(text)) }
+        {  Text(String::from(text)) }
     }
 }
 

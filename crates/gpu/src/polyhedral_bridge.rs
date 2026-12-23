@@ -407,10 +407,10 @@ mod tests {
         let layout = CuteLayout::row_major(32, 32);
         let mut graph = LinearGuard::new(MuGraph::new(), move |graph: MuGraph| graph.drop_with(alloc));
         let output = {
-            let qk = graph.push_node(MuOp::Input { slot: 0, shape }, MemLevel::Global, layout, alloc)?;
-            let v = graph.push_node(MuOp::Input { slot: 1, shape }, MemLevel::Global, layout, alloc)?;
-            let lhs = graph.push_node(MuOp::SoftMax { src: qk }, MemLevel::Global, layout, alloc)?;
-            graph.push_node(MuOp::MatMul { lhs, rhs: v }, MemLevel::Global, layout, alloc)?
+            let qk = graph.push_node(MuOp::Input { slot: 0, shape }, MemLevel::Global, layout)?;
+            let v = graph.push_node(MuOp::Input { slot: 1, shape }, MemLevel::Global, layout)?;
+            let lhs = graph.push_node(MuOp::SoftMax { src: qk }, MemLevel::Global, layout)?;
+            graph.push_node(MuOp::MatMul { lhs, rhs: v }, MemLevel::Global, layout)?
         };
         graph.set_output(output)?;
         let optimized = {

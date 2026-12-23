@@ -671,7 +671,7 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
             }
             if let TyKind::ConstParam(i) = k { Some(i) } else { None }
         };
-        ({ let alloc = scratch_alloc; crate::builtin::params_reached(p, xs, classify, marks, work, alloc) })?;
+        ({  crate::builtin::params_reached(p, xs, classify, marks, work) })?;
         check(crate::error::row(marks.len())?, lifetimes, terms)?;
         regions = regions.max(lifetimes.saturating_sub(own));
         required = required.max(terms.saturating_sub(own));

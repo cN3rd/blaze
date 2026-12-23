@@ -485,8 +485,7 @@ impl<A: Allocator> Drop for HotPatchBatch<A> {
 impl<A: Allocator> HotPatchBatch<A> {
     fn try_new(capacity: usize, generation: GenEpoch, alloc: A) -> Result<Self, HotReloadRefused> {
         let actions = {
-            let erased = Erased::new(&alloc);
-            ({ let alloc = erased.handle(); <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }).map_err(blaze_own::AllocFailure::from)?
+            ({  <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }).map_err(blaze_own::AllocFailure::from)?
         };
         Ok(Self {
             actions,
@@ -502,8 +501,7 @@ impl<A: Allocator> HotPatchBatch<A> {
 
     // Both publication paths reserve the complete upper bound before mutating the session.
     fn push_reserved(&mut self, action: PatchAction<A>) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.actions.push(action) }
+        {  self.actions.push(action) }
     }
 }
 
@@ -757,7 +755,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         let next_page_id = self.next_page_id.checked_add(1)
             .ok_or_else(|| HotReloadRefused::bound_exceeded("page id", usize::MAX))?;
         let erased = Erased::new(self.alloc);
-        { let alloc = erased.handle();
+        { 
             self.pages.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             self.slots.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             self.names.try_reserve(fn_name.len()).map_err(blaze_own::AllocFailure::from)?;
@@ -769,7 +767,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
             .map_err(|r| HotReloadRefused::Alloc(r.why))?;
         self.next_page_id = next_page_id;
 
-        { let alloc = erased.handle();
+        { 
             let name_start = self.names.len();
             self.names.push_str(fn_name);
             let name_end = self.names.len();
@@ -816,10 +814,10 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         }
         self.ensure_owner()?;
         let erased = Erased::new(self.alloc);
-        ({ let alloc = erased.handle(); self.states.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
+        ({  self.states.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
         let _ = { let alloc = erased.handle(); self.state_indices.try_insert(state_id, self.states.len(), alloc) }
             .map_err(|r| HotReloadRefused::Alloc(r.why))?;
-        { let alloc = erased.handle();
+        { 
             self.states.push(LiveStateEntry {
                 state_id,
                 layout,
@@ -845,14 +843,14 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         }
         self.ensure_owner()?;
         let erased = Erased::new(self.alloc);
-        { let alloc = erased.handle();
+        { 
             self.assets.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             self.names.try_reserve(name.len()).map_err(blaze_own::AllocFailure::from)?;
         }
         let _ = { let alloc = erased.handle(); self.asset_indices.try_insert(asset_id, self.assets.len(), alloc) }
             .map_err(|r| HotReloadRefused::Alloc(r.why))?;
 
-        { let alloc = erased.handle();
+        { 
             let name_start = self.names.len();
             self.names.push_str(name);
             let name_end = self.names.len();
@@ -1022,7 +1020,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         let storage = erased.handle();
         let mut planned_swaps = crate::scratch(storage);
         let mut swap_callees = crate::scratch(storage);
-        ({ let alloc = storage; planned_swaps.try_reserve_exact(delta.fn_patches.len().min(64)) }).map_err(blaze_own::AllocFailure::from)?;
+        ({  planned_swaps.try_reserve_exact(delta.fn_patches.len().min(64)) }).map_err(blaze_own::AllocFailure::from)?;
 
         // 1. Validate EVERY edited function's slot & `FnSigHash` ABI match.
         let mut edited_slots = LinearGuard::new(cap::BTreeSet::new(), |set| set.drop_with(storage));
@@ -1104,7 +1102,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
 
         // 3. Validate EVERY `#[hot_state]` layout update via `diff_raw_layout` before mutating.
         let mut planned_migrations = crate::scratch(storage);
-        ({ let alloc = storage;
+        ({ 
             planned_migrations.try_reserve_exact(delta.state_updates.len().min(64))
         }).map_err(blaze_own::AllocFailure::from)?;
         let mut edited_states = LinearGuard::new(cap::BTreeSet::new(), |set| set.drop_with(storage));
@@ -1140,7 +1138,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
 
         // 4. Validate EVERY `ShaderAsset` / `ComptimeBlob` update.
         let mut planned_blobs = crate::scratch(storage);
-        ({ let alloc = storage; planned_blobs.try_reserve_exact(delta.blob_updates.len().min(64)) }).map_err(blaze_own::AllocFailure::from)?;
+        ({  planned_blobs.try_reserve_exact(delta.blob_updates.len().min(64)) }).map_err(blaze_own::AllocFailure::from)?;
         let mut edited_assets = LinearGuard::new(cap::BTreeSet::new(), |set| set.drop_with(storage));
         for upd in delta.blob_updates.as_slice() {
             let inserted = { let alloc = storage; edited_assets.try_insert(upd.asset_id, alloc) }
@@ -1227,12 +1225,11 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
 
         // Registration and borrowing do not advance the epoch. A new slot may inline a
         // patched function, and a state may have become borrowed since preparation.
-        let erased = Erased::new(self.alloc);
         let new_page = if let Some(page_id) = staged.new_page_id {
             if page_id != PageId(self.next_page_id) {
                 return Err(HotReloadRefused::bound_exceeded("stale staged slot table", 0));
             }
-            ({ let alloc = erased.handle(); self.pages.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
+            ({  self.pages.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
             let Ok(slot_refs) = u32::try_from(staged.planned_swaps.len()) else {
                 return Err(HotReloadRefused::bound_exceeded("page slot references", usize::MAX));
             };
@@ -1264,7 +1261,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
             .ok_or_else(|| HotReloadRefused::bound_exceeded("patch actions", usize::MAX))?;
         let mut batch = HotPatchBatch::try_new(capacity, next_epoch, alloc)?;
         let callee_base = self.inlined_callees.len();
-        ({ let alloc = erased.handle(); self.inlined_callees.try_reserve(staged.swap_callees.len()) }).map_err(blaze_own::AllocFailure::from)?;
+        ({  self.inlined_callees.try_reserve(staged.swap_callees.len()) }).map_err(blaze_own::AllocFailure::from)?;
         let retire_active_bug = plant.has(HotPatchPlant::RetireActiveCodePage);
 
         // The exclusive session borrow spans verification, hook execution and publication.
@@ -1274,7 +1271,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         // 1. Emit `MapCodePage` FIRST before any slot points at it.
         if let Some((page_id, slot_refs, successor)) = new_page {
             self.next_page_id = successor;
-            { let alloc = erased.handle();
+            { 
                 self.pages.push(CodePageMeta {
                     page_id,
                     gen_epoch: next_epoch,
@@ -1308,7 +1305,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
 
         // 3. Emit `SwapSlotAtomic` and decrement old page reference counts.
         let mut fns_swapped = 0usize;
-        { let alloc = erased.handle();
+        { 
             self.inlined_callees.extend_from_slice(staged.swap_callees.as_slice());
         }
         for swap in staged.planned_swaps.as_slice() {

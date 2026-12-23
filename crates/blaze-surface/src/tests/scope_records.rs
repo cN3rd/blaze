@@ -92,7 +92,7 @@ pub(super) enum Plant {
 /// order.
 pub(super) fn write_scope(rows: &[ScopeEntry<&str>], plant: Plant) -> std::vec::Vec<u8, Alloc<'static>> {
     let heap = blaze_own::testing::heap().alloc();
-    { let alloc = heap;
+    { 
         let mut out = LinearGuard::new(ScopeBuilder::new(key(200)), |scope| scope.drop_with(heap));
         out.bindings.extend_from_slice(rows);
         out.marks.extend_from_slice(&[TextualMark { child: key(202), len: 1 }, TextualMark { child: key(201), len: 0 }]);
@@ -342,7 +342,7 @@ fn a_crate_root_reads_back_sorted_and_refuses_two_crates_of_one_name() -> Result
     };
     let core = Dep { name: "core", krate: CrateItemKey(ContentId([7; 32])), root: key(7) };
     let alloc_dep = Dep { name: "alloc", krate: CrateItemKey(ContentId([8; 32])), root: key(8) };
-    let build = |deps: [Dep<&'static str>; 2]| { let alloc = heap;
+    let build = |deps: [Dep<&'static str>; 2]| { 
         let mut out = LinearGuard::new(CrateRootBuilder::new(head, heap), move |root| root.drop_with(heap));
         for dep in deps {
             out.extern_prelude.push((dep.name, dep.root));

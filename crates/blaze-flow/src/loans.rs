@@ -2612,7 +2612,7 @@ pub(crate) fn tier_one_with_squaring_steps<A: Allocator + Copy>(
                 let closure_data = if plant == Plant::None && (2..=256).contains(&o)
                     && subset_is_cyclic(&out, o)
                 {
-                    let data = { let alloc = cap; scratch_words(bit_matrix_words(o, o), alloc) }?;
+                    let data = {  scratch_words(bit_matrix_words(o, o)) }?;
                     let mut adjacency_data = { let alloc = cap; guarded(data, alloc) };
                     let mut adjacency = BitMatrixMut::new(o, o, &mut adjacency_data)?;
                     for from in 0..o {

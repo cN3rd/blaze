@@ -593,7 +593,7 @@ impl<'a> InMemoryDirectFs<'a> {
             old.drop_with(self.alloc);
         }
         let teardown = self.alloc;
-        { let alloc = self.alloc;
+        { 
             self.live.reserve(self.durable.len());
             for entry in self.durable.as_slice() {
                 // Protect the first copy if allocating the second one unwinds.
@@ -662,7 +662,7 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
         }
         let ino = self.next_ino()?;
         let tick = self.next_tick();
-        { let alloc = self.alloc;
+        { 
             self.live.push(MemFile {
                 path: path.share(),
                 ino,
@@ -755,14 +755,14 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
         };
         let ino = entry.ino;
         let modified_ns = entry.modified_ns;
-        { let alloc = self.alloc;
+        { 
             let snapshot = <[_]>::to_vec(entry.live_bytes.as_slice());
             replace_linear(&mut entry.flushed_bytes, snapshot).drop_with(self.alloc);
         }
         // If this inode's directory entry is already durable, flushing updates its on-disk bytes.
         for dur in self.durable.as_mut_slice() {
             if dur.ino == ino {
-                let bytes = { let alloc = self.alloc; <[_]>::to_vec(entry.flushed_bytes.as_slice()) };
+                let bytes = {  <[_]>::to_vec(entry.flushed_bytes.as_slice()) };
                 replace_linear(&mut dur.bytes, bytes).drop_with(self.alloc);
                 dur.modified_ns = modified_ns;
             }
@@ -811,7 +811,7 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
         });
         for entry in self.live.as_slice() {
             if Self::path_in_dir(&entry.path, dir) {
-                { let alloc = self.alloc;
+                { 
                     // Take the slot before transferring an owned byte buffer.
                     let no_space = |_| FsError::NoSpace { path: entry.path.share() };
                     staged.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(no_space)?;

@@ -545,7 +545,7 @@ impl<'s, 'a> Words<'s, 'a> {
         let open = &mut open_storage.0;
         let mut word = base;
         // Word ranges first; tokens once the parse is whole.
-        fn leaf(nodes: &mut Vec<Node>, parent: u32, kind: SyntaxKind, word: usize, n: usize, alloc: Alloc<'_>) {
+        fn leaf(nodes: &mut Vec<Node>, parent: u32, kind: SyntaxKind, word: usize, n: usize) {
             let past = index(nodes.len() + 1);
             nodes.push(Node { kind, start: index(word), end: index(word + n), parent, past, leaf: true });
         }
@@ -573,12 +573,12 @@ impl<'s, 'a> Words<'s, 'a> {
                 }
                 Step::Token { kind, n_input_tokens } => {
                     let parent = open.last().copied().unwrap_or(ROOT);
-                    leaf(nodes, parent, kind, word, usize::from(n_input_tokens), alloc);
+                    leaf(nodes, parent, kind, word, usize::from(n_input_tokens));
                     word += usize::from(n_input_tokens);
                 }
                 Step::FloatSplit { ends_in_dot } => {
                     let parent = open.last().copied().unwrap_or(ROOT);
-                    leaf(nodes, parent, SyntaxKind::FLOAT_NUMBER, word, 1, alloc);
+                    leaf(nodes, parent, SyntaxKind::FLOAT_NUMBER, word, 1);
                     word += 1;
                     // `parser::Output` tombstones one `Event::Finish` after `FloatSplitHack` and
                     // expects the consumer to close the open `FIELD_EXPR` node(s) (1 when

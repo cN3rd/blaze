@@ -122,10 +122,9 @@ fn schema_table<A: Allocator + Clone>(
     metadata: &[(blaze_own::String<A>, blaze_own::String<A>)],
     storage: &A,
 ) -> usize {
-    let erased = Erased::new(storage);
     let mut ids = dictionary_fields(fields).peekable();
     let mut tables = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with_fn(storage, drop));
-    { let alloc = erased.handle(); tables.reserve(fields.len().min(256)); }
+    {  tables.reserve(fields.len().min(256)); }
     for (at, field) in fields.iter().enumerate() {
         let id = ids.next_if(|it| it.0 == at).map(|it| it.1);
         let table = match field.ty {
@@ -135,7 +134,7 @@ fn schema_table<A: Allocator + Clone>(
                 field_table(b, field.name(), field.nullable, None, Some(item))
             }
         };
-        { let alloc = erased.handle(); tables.push(table); }
+        {  tables.push(table); }
     }
     let fields = b.offsets(&tables);
     tables.clear();
@@ -144,7 +143,7 @@ fn schema_table<A: Allocator + Clone>(
         let mut t = b.start();
         b.offset(&mut t, 0, key);
         b.offset(&mut t, 1, value);
-        { let alloc = erased.handle(); tables.push(b.end(t)); }
+        {  tables.push(b.end(t)); }
     }
     let metadata = b.offsets(&tables);
     let mut t = b.start();
@@ -188,8 +187,7 @@ impl<A: Allocator + Clone> Body<A> {
     }
 
     fn node(&mut self, rows: usize, nulls: usize) {
-        let erased = Erased::new(&self.storage);
-        { let alloc = erased.handle();
+        { 
             self.nodes.extend_from_slice(&rows.widen_to::<u64>().to_le_bytes());
             self.nodes.extend_from_slice(&nulls.widen_to::<u64>().to_le_bytes());
         }
@@ -201,7 +199,7 @@ impl<A: Allocator + Clone> Body<A> {
         let start = self.bytes.len();
         let erased = Erased::new(&self.storage);
         fill(&mut self.bytes, erased.handle());
-        { let alloc = erased.handle();
+        { 
             let len = self.bytes.len() - start;
             self.buffers.extend_from_slice(&start.widen_to::<u64>().to_le_bytes());
             self.buffers.extend_from_slice(&len.widen_to::<u64>().to_le_bytes());
@@ -414,8 +412,7 @@ impl<A: Allocator + Clone> Dict<A> {
         let mut dict = Dict {
             field, id, values: Texts::new_in(alloc.clone()), slots: cap::Vec::new(), storage: alloc.clone(), sent: None,
         };
-        let erased = Erased::new(&dict.storage);
-        { let alloc = erased.handle(); dict.slots.resize(16, EMPTY); }
+        {  dict.slots.resize(16, EMPTY); }
         dict
     }
 

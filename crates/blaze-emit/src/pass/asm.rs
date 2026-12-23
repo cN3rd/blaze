@@ -230,7 +230,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     let Ok(sym) = u32::try_from(syms.len()) else {
                         return Err(unsupported(inst, op, "the inline assembly symbol index exceeds u32"));
                     };
-                    { let alloc = scratch; syms.push(target); }
+                    {  syms.push(target); }
                     *slot = Some(Placed { bank: Bank::X, reg: 0, class: false, sym, input: None, member: None });
                     continue;
                 }
@@ -361,7 +361,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                         return Err(EmitError::TooLarge { what: "the inline assembly patch index (u32)" });
                     };
                     let to = Label::Literal(index);
-                    { let alloc = self.scratch;
+                    { 
                         self.patches.push(Patch { at: s.at, field: Field::Imm19, to });
                     }
                     self.note_pending(patch, Field::Imm19, to);

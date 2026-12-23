@@ -360,7 +360,7 @@ pub(crate) fn patched_module_exports(
 ) -> Option<crate::guarded::SharedGuarded<'static, blaze_own::cap::Vec<crate::module::Exported>>> {
     let exports = patched_exports(crate_name)?;
     let mut out = crate::guarded::shared_guard(blaze_own::cap::Vec::new(), shared);
-    { let alloc = shared.local();
+    { 
         for (index, export) in exports.iter().enumerate() {
             out.0.push(crate::module::Exported {
                 index: u32::try_from(index).ok()?,
@@ -833,7 +833,7 @@ fn well_formed_tokens(stream: &TokenStream<'_>) -> bool {
         remaining = left;
         match token.kind {
             TokenKind::Open(_) if groups.len() >= 256 => return false,
-            TokenKind::Open(delim) => { let alloc = stream.allocator(); groups.push(delim) },
+            TokenKind::Open(delim) => {  groups.push(delim) },
             TokenKind::Close(delim) if groups.pop() != Some(delim) => return false,
             TokenKind::Literal { kind, suffix_len, .. } => {
                 let Ok(suffix_len) = usize::try_from(suffix_len) else { return false };
@@ -4327,7 +4327,7 @@ fn plan_paste<'a>(stream: &TokenStream<'a>) -> Result<Scratch<'a, String>, Decli
     walk_paste(stream, |start, end| {
         if end > start + 1 {
             let word = eval_paste_group(stream, start + 2, end - 2, &mut remaining)?;
-            { let alloc = stream.allocator(); pasted.push(word); }
+            {  pasted.push(word); }
         } else {
             remaining = remaining.checked_sub(stream.text_at(start).len())?;
         }
@@ -4351,7 +4351,7 @@ fn walk_paste(stream: &TokenStream<'_>, mut visit: impl FnMut(usize, usize) -> O
             if at > 0 && is_punct(stream, at - 1, '#') {
                 return None;
             }
-            { let alloc = stream.allocator(); stack.push(at); }
+            {  stack.push(at); }
         } else if matches!(token.kind, TokenKind::Close(Delim::Bracket)) {
             let open = stack.pop()?;
             if open + 2 < at && is_punct(stream, open + 1, '<') && is_punct(stream, at - 1, '>') {

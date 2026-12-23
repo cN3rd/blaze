@@ -112,9 +112,9 @@ impl<I: Id, A: Allocator + Clone> SparseSet<I, A> {
         let ids = blaze_int::idx(domain);
         let words = ids / 64 + usize::from(ids % 64 != 0);
         let erased = Erased::new(&alloc);
-        let bits = { let alloc = erased.handle(); blaze_own::cap::try_from_elem(0, words) }?;
+        let bits = {  blaze_own::cap::try_from_elem(0, words) }?;
         let bits = LinearGuard::new(bits, |v| v.drop_with(erased.handle()));
-        let pos = { let alloc = erased.handle(); blaze_own::cap::try_from_elem(0, ids) }?;
+        let pos = {  blaze_own::cap::try_from_elem(0, ids) }?;
         let bits = LinearGuard::dismiss(bits);
         let storage = SparseStorage { alloc, dense: Vec::new(), bits, pos };
         Ok(SparseSet { storage, head: 0, live: 0, _id: PhantomData })
@@ -176,15 +176,14 @@ impl<I: Id, A: Allocator> SparseSet<I, A> {
         if tombs >= COMPACT_FROM && tombs > self.live {
             self.compact();
         }
-        let erased = Erased::new(&self.storage.alloc);
-        ({ let alloc = erased.handle(); self.storage.dense.try_reserve(1) })?;
+        ({  self.storage.dense.try_reserve(1) })?;
         let Some(pos) = self.storage.pos.get_mut(at) else { return Ok(false) };
         let Some(word) = self.storage.bits.get_mut(at / 64) else { return Ok(false) };
         *word |= 1u64 << (at % 64);
         // One id is absent, so live < 2^31. After compaction tombs <= live
         // or tombs < 32. Either way the insertion position fits in 32 bits.
         *pos = self.storage.dense.len().truncate_to::<u32>();
-        { let alloc = erased.handle(); self.storage.dense.push(raw) };
+        {  self.storage.dense.push(raw) };
         self.live += 1;
         Ok(true)
     }

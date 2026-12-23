@@ -146,7 +146,7 @@ impl<'e> DecodedEntry<'e> {
         self, front: &impl Front, out: &mut blaze_ladder::Covariant<'_, blaze_own::cap::Vec<Symbol>>,
     ) -> Result<(), EntryError> {
         let Some(view) = self.view else { return front.statics_named(self.bytes, out) };
-        view.each_static_named(|target| { let alloc = out.get().1; out.push(Symbol(target.0)) })
+        view.each_static_named(|target| {  out.push(Symbol(target.0)) })
     }
 
     pub(crate) fn each_vtable(

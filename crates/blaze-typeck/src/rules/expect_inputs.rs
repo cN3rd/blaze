@@ -106,7 +106,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // Per input: `HasType(t)` binds the formal to `t`; `RvalueLikeUnsized(t)` is the
         // argument's hint only (`rvalue_hint`: `str`, a slice, a trait object, or an unsized tail).
         let mut hints = crate::scratch_vec::<Option<Expectation>>(self.alloc);
-        ({ let alloc = self.alloc; hints.try_reserve(crate::u32_to_usize(n).min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        ({  hints.try_reserve(crate::u32_to_usize(n).min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let outer_ev = self.active_inferred_err_var();
         let mut probe_has_error = false;
         let fits = self.probe(|m| -> Result<bool, Stop> {

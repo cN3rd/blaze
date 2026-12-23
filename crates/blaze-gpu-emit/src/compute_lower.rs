@@ -159,7 +159,7 @@ fn lower_compute_body(
     let out_node = lookup(output_id)?;
     let pointwise = matches!(out_node.op, ComputeOp::Input { .. } | ComputeOp::Map { .. });
     let mut stream_inputs = LinearGuard::new(
-        BitCol::try_from_elem(false, if pointwise { 0 } else { n_count }, alloc)
+        BitCol::try_from_elem(false, if pointwise { 0 } else { n_count })
             .map_err(air_allocation)?,
         |bits: BitCol| bits.drop_with(alloc),
     );
@@ -609,7 +609,7 @@ fn lower_compute_body(
     } else {
         module.seal_region(root, root_nodes.as_slice(), &[final_res, cur_state], alloc);
     }
-    module.push_func(func_name, root, is_gpu_kernel, [1, 1, 1], alloc);
+    module.push_func(func_name, root, is_gpu_kernel, [1, 1, 1]);
     Ok(LinearGuard::dismiss(module))
 }
 
@@ -1652,11 +1652,11 @@ fn annotate_cypress_events(
     );
 
     let mut visited = LinearGuard::new(
-        BitCol::try_from_elem(false, module.region_count(), alloc)?,
+        BitCol::try_from_elem(false, module.region_count())?,
         |v: BitCol| v.drop_with(alloc),
     );
     let mut before = LinearGuard::new(
-        BitCol::try_from_elem(false, module.node_count(), alloc)?,
+        BitCol::try_from_elem(false, module.node_count())?,
         |v: BitCol| v.drop_with(alloc),
     );
     while let Some(rid) = worklist.pop() {

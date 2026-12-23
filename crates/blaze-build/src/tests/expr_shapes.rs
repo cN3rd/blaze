@@ -24,7 +24,7 @@ const F64: PNode = PNode::Float(blaze_typeck::FloatTy::F64);
 
 fn f64_lit(b: &mut BodyBuf, x: f64) -> ExprId {
     let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F64))));
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.lits.0.push((e, u128::from(x.to_bits())));
     }
     e
@@ -195,7 +195,7 @@ fn an_overloaded_dereference_of_an_unsized_self_passes_the_wide_pointer() {
     w.func(1, "main", &[], USIZE);
     w.bounds_fn();
     w.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     let u8_w = w.ty(U8);
@@ -209,7 +209,7 @@ fn an_overloaded_dereference_of_an_unsized_self_passes_the_wide_pointer() {
     // deref: `transmute(self)`, `&Bytes` to `&[u8]`, the same address and length.
     let mut c = BodyBuf::new();
     let p = c.bind("w");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         c.params.0.push(p);
     }
     let p_e = c.local(p);
@@ -289,7 +289,7 @@ fn a_volatile_store_and_load_of_an_aggregate_move_every_byte() {
     let unit = PNode::Tuple(List::EMPTY);
     w.generic_func(VOLATILE_STORE, "volatile_store", 1, &[PNode::Ptr(Mutbl::Mut, t), PNode::Param(0)], unit);
     w.generic_func(VOLATILE_LOAD, "volatile_load", 1, &[PNode::Ptr(Mutbl::Not, t)], PNode::Param(0));
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         w.intrinsics.0.push((ItemKey(VOLATILE_STORE), Intrinsic::Table(crate::intrinsics::Which::VolatileStore)));
         w.intrinsics.0.push((ItemKey(VOLATILE_LOAD), Intrinsic::Table(crate::intrinsics::Which::VolatileLoad)));
     }
@@ -372,7 +372,7 @@ fn switch_guarded(b: &mut BodyBuf, y: u128) -> ExprId {
     let (zero1, zero2, n) = (b.pat_int(0), b.pat_int(0), plain(b, "n"));
     let (one_, n_e) = (b.int(1, None), b.local(n));
     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.arms.0.push(Arm { pat: zero1, guard: Some(guard), body: taken });
         b.arms.0.push(Arm { pat: zero2, guard: None, body: one_ });
         b.arms.0.push(Arm { pat: n, guard: None, body: n_e });
@@ -404,7 +404,7 @@ fn tested_chain(b: &mut BodyBuf, y: u128) -> ExprId {
     let taken = b.bin(BinOp::Add, hundred, d_e);
     let (wild, two_) = (b.pat(Pat::Wild), b.int(2, None));
     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.arms.0.push(Arm { pat, guard: Some(chain), body: taken });
         b.arms.0.push(Arm { pat: wild, guard: None, body: two_ });
     }

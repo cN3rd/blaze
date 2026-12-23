@@ -1131,7 +1131,7 @@ impl SharedPackOutlines {
             match prepare() {
                 Ok(None) if at == 0 => return Ok(()),
                 Ok(None) => {}
-                Ok(Some(job)) => { let alloc = self.heap.alloc(); cold.push(job) },
+                Ok(Some(job)) => {  cold.push(job) },
                 Err(error) => {
                     prepared = Err(error);
                     break;
@@ -1901,7 +1901,7 @@ impl<'r> CrateRecordsCache<'r> {
         unreadable: Option<&'static str>,
     ) -> Result<Result<Unopened, crate::engine_bodies::CutWhy>, CliError> {
         if self.present.0.is_empty() && !self.slots.is_empty() {
-            { let alloc = self.present.1; self.present.0.resize(self.slots.len(), None); }
+            {  self.present.0.resize(self.slots.len(), None); }
         }
         if let Some(cached) = self.present.0.get(at).copied().flatten() {
             return Ok(Ok(cached));
@@ -4553,7 +4553,7 @@ use super::{
         // Force raw encoding independently of compression thresholds and origin formats.
         let alloc = heap.alloc();
         let mut raw = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        ({ ExpansionRecord::write_raw("raw", &[], &mut raw.0, alloc) }).expect("raw record");
+        ({ ExpansionRecord::write_raw("raw", &[], &mut raw.0) }).expect("raw record");
         let raw_key = blaze_scope::expansion_records::record_key(raw.0.as_slice());
         let snapshot = kept_with_extra(&names, true, Some(raw.0.as_slice()));
         let key = names.crates()[0].key;

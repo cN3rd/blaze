@@ -172,8 +172,7 @@ fn first16(id: ContentId) -> u128 {
 
 fn push_prim_head(
     out: &mut Covariant<'static, CapVec<(Head, Shape)>>,
-    prim: PrimShape,
-    alloc: blaze_own::Alloc<'static>,
+    prim: PrimShape
 ) {
     if let Some(def) = blaze_scope::builtin_type(prim.builtin_name()) {
         out.push((Head::Named(def.key), prim.checker_shape()));
@@ -198,10 +197,10 @@ pub(super) fn heads_of_with_lib(
 ) -> Result<Covariant<'static, CapVec<(Head, Shape)>>, ImplQuestionError> {
     let mut out = Covariant::new(CapVec::new(), alloc);
     match classify_shape_head(&shape) {
-        ShapeHead::Primitive(prim) => push_prim_head(&mut out, prim, alloc),
+        ShapeHead::Primitive(prim) => push_prim_head(&mut out, prim),
         ShapeHead::AnyInt => {
             for prim in PrimShape::ALL_INTS {
-                push_prim_head(&mut out, prim, alloc);
+                push_prim_head(&mut out, prim);
             }
             {
                 for w in arbitrary_widths() {
@@ -212,7 +211,7 @@ pub(super) fn heads_of_with_lib(
         }
         ShapeHead::AnyFloat => {
             for prim in PrimShape::ALL_FLOATS {
-                push_prim_head(&mut out, prim, alloc);
+                push_prim_head(&mut out, prim);
             }
         }
         ShapeHead::Never => { out.push((Head::Never, shape)); },
@@ -416,7 +415,7 @@ impl BucketIndex {
             if let Some(count) = self.indexed.not_filed.get_mut(index) {
                 *count = count.saturating_add(1);
             }
-            { let alloc = self.indexed.alloc; plain.push(*row); }
+            {  plain.push(*row); }
         }
         let mut aliases = self.alias_shapes.take();
         let alloc = self.indexed.alloc;

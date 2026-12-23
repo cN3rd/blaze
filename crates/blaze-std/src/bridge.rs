@@ -205,7 +205,7 @@ pub fn from_std_vec<T>(v: StdVec<T>, alloc: Alloc<'_>) -> Result<Vec<T>, AllocFa
 
 /// Clone a borrowed slice into the active allocator.
 #[inline]
-pub fn from_std_slice<T: Clone>(slice: &[T], alloc: Alloc<'_>) -> Result<Vec<T>, AllocFailure> {
+pub fn from_std_slice<T: Clone>(slice: &[T]) -> Result<Vec<T>, AllocFailure> {
     blaze_own::cap::try_to_vec(slice)
 }
 
@@ -302,11 +302,11 @@ use core::sync::atomic::{AtomicUsize, Ordering};
         assert_eq!({ let alloc = STD_HEAP.alloc(); into_std_vec(own_large, alloc) }, large);
 
         // Slice helper (Copy + non-Copy)
-        let copied = { let alloc = STD_HEAP.alloc(); from_std_slice(&[10u8, 20, 30, 40], alloc) }.expect("copy slice");
+        let copied = {  from_std_slice(&[10u8, 20, 30, 40]) }.expect("copy slice");
         assert_eq!({ let alloc = STD_HEAP.alloc(); into_std_vec(copied, alloc) }, std::vec![10u8, 20, 30, 40]);
 
         let owned_strings = std::vec![std::string::String::from("a"), std::string::String::from("bb")];
-        let cloned = { let alloc = STD_HEAP.alloc(); from_std_slice(&owned_strings, alloc) }.expect("clone slice");
+        let cloned = {  from_std_slice(&owned_strings) }.expect("clone slice");
         assert_eq!({ let alloc = STD_HEAP.alloc(); into_std_vec(cloned, alloc) }, owned_strings);
 
         // Unicode string round-trip
@@ -442,7 +442,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
         // 9. `scratch_frame`: bounded bump `Frame` + unified `using alloc` `cap::Vec` / `cap::String` / `mem::Bytes`
         let frame = scratch_frame(64 * 1024).expect("scratch_frame");
-        { let alloc = mem::Alloc::of(&frame);
+        { 
             let mut fv: CapVec<u32> = CapVec::new();
             fv.push(1);
             fv.push(2);

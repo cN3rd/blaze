@@ -419,26 +419,26 @@ impl<T> Table<T> {
 
     /// Creates an empty table with pre-reserved room for at least `capacity` rows.
     #[inline]
-    pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
+    pub fn try_with_capacity(capacity: usize) -> Result<Self, AllocFailure> {
         Ok(Self { rows: <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity)? })
     }
 
     /// Creates an empty table with pre-reserved room for at least `capacity` rows.
     #[inline]
     #[must_use]
-    pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
+    pub fn with_capacity(capacity: usize) -> Self {
         Self { rows: CapVec::with_capacity(capacity) }
     }
 
     /// Ensures room for at least `additional` more rows, returning [`AllocFailure`] on OOM.
     #[inline]
-    pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+    pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
         self.rows.try_reserve(additional).map_err(blaze_own::AllocFailure::from)
     }
 
     /// Ensures room for at least `additional` more rows.
     #[inline]
-    pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
+    pub fn reserve(&mut self, additional: usize) {
         self.rows.reserve(additional);
     }
 
@@ -458,7 +458,7 @@ impl<T> Table<T> {
 
     /// Appends `row` and returns its branded [`RowId<T>`].
     #[inline]
-    pub fn push(&mut self, row: T, alloc: Alloc<'_>) -> RowId<T> {
+    pub fn push(&mut self, row: T) -> RowId<T> {
         let raw = u32::try_from(self.rows.len())
             .ok()
             .filter(|&r| r < u32::MAX)
@@ -908,9 +908,9 @@ use core::mem::size_of;
         let erased = Erased::new(&scratch);
         let handle = erased.handle();
         {
-            let mut tbl = Table::<Entity>::with_capacity(4, handle);
-            let a = tbl.push(Entity { hp: 100, x: 1, y: 2, team: 0 }, handle);
-            let b = tbl.push(Entity { hp: 80, x: 5, y: 6, team: 1 }, handle);
+            let mut tbl = Table::<Entity>::with_capacity(4);
+            let a = tbl.push(Entity { hp: 100, x: 1, y: 2, team: 0 });
+            let b = tbl.push(Entity { hp: 80, x: 5, y: 6, team: 1 });
             assert_eq!(tbl.len(), 2);
             assert_eq!(tbl[a].hp, 100);
             assert_eq!(tbl.get_field(b, LENS_X), Some(&5));

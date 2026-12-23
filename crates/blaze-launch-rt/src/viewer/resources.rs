@@ -214,7 +214,7 @@ impl<'a> Resources<'a> {
     /// `path` listed, if non-empty and under [`MOST_FILES`].
     pub(super) fn push_file(&mut self, path: &[u8]) {
         if self.wants_file() && !path.is_empty() {
-            { let alloc = self.alloc; self.files.get_mut().0.push(guard(<[_]>::to_vec(path), self.alloc)); }
+            {  self.files.get_mut().0.push(guard(<[_]>::to_vec(path), self.alloc)); }
         }
     }
 
@@ -485,8 +485,7 @@ pub(super) fn proc_net_sockets(
     proto: Proto,
     v6: bool,
     wanted: &[u64],
-    into: &mut Vec<(u64, Socket)>,
-    alloc: Alloc<'_>,
+    into: &mut Vec<(u64, Socket)>
 ) -> Result<(), ProcNetError> {
     for (at, line) in table.split(|&byte| byte == b'\n').enumerate().skip(1) {
         let line_no = at + 1;

@@ -405,7 +405,7 @@ fn opt(map: &[u32], old: u32, what: &'static str) -> Result<u32, ModelError> {
 
 impl<'m, 'd, P: Planted<CanonPlant>> Canon<'m, 'd, P> {
     /// The new number of record `old`, numbering an anonymous one now (first reach).
-    fn record(&mut self, old: u32, alloc: Alloc<'_>) -> Result<u32, ModelError> {
+    fn record(&mut self, old: u32) -> Result<u32, ModelError> {
         let slot = self.rec_map.get_mut_at(at(old)).ok_or(ModelError::Dangling { what: "a record", index: old })?;
         if *slot == NONE {
             let new = count(self.rec_order.len(), "records")?;
@@ -443,7 +443,7 @@ impl<'m, 'd, P: Planted<CanonPlant>> Canon<'m, 'd, P> {
                 params = h.finish();
                 row.b = 0;
             }
-            tag::RECORD => row.a = self.record(row.a, alloc)?,
+            tag::RECORD => row.a = self.record(row.a)?,
             tag::ENUM => {
                 row.a = *self.enum_map.get(at(row.a)).ok_or(ModelError::Dangling { what: "an enum", index: row.a })?;
             }
@@ -485,7 +485,7 @@ impl<'m, 'd, P: Planted<CanonPlant>> Canon<'m, 'd, P> {
                 self.ty(field.ty, 0, alloc)?;
             }
             for base in rows(&model.bases, row.bases_start, row.bases_len, "bases")? {
-                self.record(base.record, alloc)?;
+                self.record(base.record)?;
             }
         }
         Ok(())
@@ -711,7 +711,7 @@ pub fn encode<'b>(model: &DeclsBuilder<'_>, plant: impl Planted<CanonPlant>, all
         let row = lookup(&model.fns, old, "a function")?;
         let ty = c.ty(row.ty, 0, alloc)?;
         if row.owner != NONE {
-            c.record(row.owner, alloc)?;
+            c.record(row.owner)?;
         }
         c.drain(alloc)?;
         if let (Some(prev), Some(&prev_ty), Some((prev_key, prev_place))) = (fn_kept.last_mut(), fn_types.last(), previous) {

@@ -683,7 +683,7 @@ impl<'a, S: Sink> Builder<'a, S> {
         } else if room != 0 {
             self.out.room(room, false)?;
         }
-        { let alloc = self.index.alloc;
+        { 
             self.index.paths.try_reserve(path.len()).map_err(blaze_own::AllocFailure::from).map_err(PackRefused::Alloc)?;
             self.index.rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(PackRefused::Alloc)?;
         }

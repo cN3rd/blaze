@@ -158,7 +158,7 @@ struct Seg {
     fixups: bool,
 }
 
-fn add(sects: &mut Vec<Sect>, name: &'static str, seg: &'static str, p: &Placed, flags: u32, keep_empty: bool, alloc: Alloc<'_>) {
+fn add(sects: &mut Vec<Sect>, name: &'static str, seg: &'static str, p: &Placed, flags: u32, keep_empty: bool) {
     if p.len == 0 && !keep_empty {
         return;
     }
@@ -221,25 +221,25 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     let mut segs = LinearGuard::new(Vec::<Seg>::new(), move |v| v.drop_with(alloc));
     let rx = macho::VM_PROT_READ | macho::VM_PROT_EXECUTE;
     let rw = macho::VM_PROT_READ | macho::VM_PROT_WRITE;
-    add(&mut sects, "__text", "__TEXT", text, macho::S_CODE, true, alloc);
-    add(&mut sects, "__const", "__TEXT", region(Region::Const)?, macho::S_REGULAR, false, alloc);
-    add(&mut sects, "__eh_frame", "__TEXT", region(Region::EhFrame)?, macho::S_EH_FRAME, false, alloc);
-    add(&mut sects, "__unwind_info", "__TEXT", unwind, macho::S_REGULAR, false, alloc);
+    add(&mut sects, "__text", "__TEXT", text, macho::S_CODE, true);
+    add(&mut sects, "__const", "__TEXT", region(Region::Const)?, macho::S_REGULAR, false);
+    add(&mut sects, "__eh_frame", "__TEXT", region(Region::EhFrame)?, macho::S_EH_FRAME, false);
+    add(&mut sects, "__unwind_info", "__TEXT", unwind, macho::S_REGULAR, false);
     segs.push(Seg { name: "__TEXT", vm: 0, vm_size: text_size, file: 0, file_size: text_size, prot: rx, flags: 0, first: 0, end: sects.len(), fixups: false });
     if has_got {
         let first = sects.len();
-        add(&mut sects, "__got", "__DATA_CONST", got, macho::S_REGULAR, false, alloc);
+        add(&mut sects, "__got", "__DATA_CONST", got, macho::S_REGULAR, false);
         let size = data_at.checked_sub(got.at).ok_or(shape("Data precedes Got", data_at))?;
         segs.push(Seg { name: "__DATA_CONST", vm: got.at, vm_size: size, file: got.at, file_size: size, prot: rw, flags: macho::SG_READ_ONLY, first, end: sects.len(), fixups: true });
     }
     let first = sects.len();
-    add(&mut sects, "__data", "__DATA", data, macho::S_REGULAR, true, alloc);
-    add(&mut sects, "__blaze_words", "__DATA", words, macho::S_REGULAR, false, alloc);
-    add(&mut sects, "__blaze_inits", "__DATA", inits, macho::S_REGULAR, false, alloc);
-    add(&mut sects, "__thread_vars", "__DATA", thread_vars, S_THREAD_LOCAL_VARIABLES, false, alloc);
-    add(&mut sects, "__thread_data", "__DATA", region(Region::ThreadData)?, S_THREAD_LOCAL_REGULAR, false, alloc);
-    add(&mut sects, "__thread_bss", "__DATA", region(Region::ThreadZero)?, S_THREAD_LOCAL_ZEROFILL, false, alloc);
-    add(&mut sects, "__bss", "__DATA", region(Region::Zero)?, macho::S_ZEROFILL, false, alloc);
+    add(&mut sects, "__data", "__DATA", data, macho::S_REGULAR, true);
+    add(&mut sects, "__blaze_words", "__DATA", words, macho::S_REGULAR, false);
+    add(&mut sects, "__blaze_inits", "__DATA", inits, macho::S_REGULAR, false);
+    add(&mut sects, "__thread_vars", "__DATA", thread_vars, S_THREAD_LOCAL_VARIABLES, false);
+    add(&mut sects, "__thread_data", "__DATA", region(Region::ThreadData)?, S_THREAD_LOCAL_REGULAR, false);
+    add(&mut sects, "__thread_bss", "__DATA", region(Region::ThreadZero)?, S_THREAD_LOCAL_ZEROFILL, false);
+    add(&mut sects, "__bss", "__DATA", region(Region::Zero)?, macho::S_ZEROFILL, false);
     segs.push(Seg { name: "__DATA", vm: data_at, vm_size: data_vm, file: data_at, file_size: data_file, prot: rw, flags: 0, first, end: sects.len(), fixups: true });
     for seg in segs.iter() {
         for s in sects.get(seg.first..seg.end).ok_or(shape("segment section range", seg.vm))? {
@@ -405,11 +405,11 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
             what: "an export name's 32-bit string offset", len: strx, at: Some(at), cause,
         })?;
         // `nlist_64`: n_strx, n_type, n_sect, n_desc, n_value.
-        bytes::u32(&mut link, offset, alloc);
-        bytes::u8(&mut link, N_SECT_EXT, alloc);
-        bytes::u8(&mut link, section, alloc);
-        bytes::u16(&mut link, 0, alloc);
-        bytes::u64(&mut link, at, alloc);
+        bytes::u32(&mut link, offset);
+        bytes::u8(&mut link, N_SECT_EXT);
+        bytes::u8(&mut link, section);
+        bytes::u16(&mut link, 0);
+        bytes::u64(&mut link, at);
         strx = strx.checked_add(usize_to_u64(name.len())).and_then(|end| end.checked_add(1))
             .ok_or(shape("export string offset overflows", at))?;
     }
@@ -466,27 +466,27 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
         });
         cmds.segment(segment, sections, alloc);
     }
-    cmds.push(Command::Dylib { cmd: LC_ID_DYLIB, name: identifier, timestamp: 1, current: DYLIB_VERSION, compat: DYLIB_VERSION }, alloc);
+    cmds.push(Command::Dylib { cmd: LC_ID_DYLIB, name: identifier, timestamp: 1, current: DYLIB_VERSION, compat: DYLIB_VERSION });
     for (k, path) in paths.iter().enumerate() {
         let (current, compat) = if k == 0 { (macho::LIB_SYSTEM_CURRENT, macho::LIB_SYSTEM_COMPAT) } else { (DYLIB_VERSION, DYLIB_VERSION) };
-        cmds.push(Command::Dylib { cmd: macho::LC_LOAD_DYLIB, name: path, timestamp: 2, current, compat }, alloc);
+        cmds.push(Command::Dylib { cmd: macho::LC_LOAD_DYLIB, name: path, timestamp: 2, current, compat });
     }
-    cmds.push(Command::LinkeditData { cmd: macho::LC_DYLD_CHAINED_FIXUPS, off: file_end, size: usize_to_u64(blob.len()) }, alloc);
-    cmds.push(Command::LinkeditData { cmd: LC_DYLD_EXPORTS_TRIE, off: trie_at, size: usize_to_u64(trie.len()) }, alloc);
+    cmds.push(Command::LinkeditData { cmd: macho::LC_DYLD_CHAINED_FIXUPS, off: file_end, size: usize_to_u64(blob.len()) });
+    cmds.push(Command::LinkeditData { cmd: LC_DYLD_EXPORTS_TRIE, off: trie_at, size: usize_to_u64(trie.len()) });
     let n = usize_to_u64(image.exports.len());
-    cmds.push(Command::Symtab { symoff: symtab_at, nsyms: n, stroff: strtab_at, strsize: strtab_len }, alloc);
+    cmds.push(Command::Symtab { symoff: symtab_at, nsyms: n, stroff: strtab_at, strsize: strtab_len });
     // Every symbol an external definition, sorted by name: iextdefsym 0, nextdefsym n.
-    cmds.push(Command::Dysymtab { fields: [0, 0, 0, n, n, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }, alloc);
-    cmds.push(Command::Uuid, alloc);
-    cmds.push(Command::BuildVersion { platform: macho::PLATFORM_MACOS, minos: MIN_MACOS, sdk: 0 }, alloc);
-    cmds.push(Command::LinkeditData { cmd: macho::LC_FUNCTION_STARTS, off: starts_at, size: starts_len }, alloc);
-    cmds.push(Command::LinkeditData { cmd: macho::LC_CODE_SIGNATURE, off: code_limit, size: sig_len }, alloc);
+    cmds.push(Command::Dysymtab { fields: [0, 0, 0, n, n, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
+    cmds.push(Command::Uuid);
+    cmds.push(Command::BuildVersion { platform: macho::PLATFORM_MACOS, minos: MIN_MACOS, sdk: 0 });
+    cmds.push(Command::LinkeditData { cmd: macho::LC_FUNCTION_STARTS, off: starts_at, size: starts_len });
+    cmds.push(Command::LinkeditData { cmd: macho::LC_CODE_SIGNATURE, off: code_limit, size: sig_len });
     let mut flags = MH_DYLDLINK | MH_TWOLEVEL | MH_NO_REEXPORTED_DYLIBS;
     if thread_vars.len > 0 {
         flags |= MH_HAS_TLV_DESCRIPTORS;
     }
     let mut header = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-    let written = cmds.write(&mut header, Header { filetype: MH_DYLIB, flags }, image.file_start, alloc);
+    let written = cmds.write(&mut header, Header { filetype: MH_DYLIB, flags }, image.file_start);
     LinearGuard::dismiss(cmds).free(alloc);
     let uuid_at = written.map_err(commands_error)?.uuid_at;
     out.clear();

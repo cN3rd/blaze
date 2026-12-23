@@ -48,7 +48,7 @@ impl<'a, T> Buffer<'a, T> {
 
     #[inline]
     pub(crate) fn reserve(&mut self, additional: usize) {
-        { let alloc = self.1; self.0.reserve(additional) }
+        {  self.0.reserve(additional) }
     }
 
     pub(crate) fn resize_with(&mut self, len: usize, mut make: impl FnMut() -> T) {
@@ -123,7 +123,7 @@ impl<'a, T> Buffer<'a, T> {
 
     #[inline]
     pub fn push(&mut self, value: T) {
-        { let alloc = self.1; self.0.push(value) }
+        {  self.0.push(value) }
     }
 
     #[inline]
@@ -131,7 +131,7 @@ impl<'a, T> Buffer<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.extend_from_slice(values) }
+        {  self.0.extend_from_slice(values) }
     }
 
     #[inline]
@@ -139,7 +139,7 @@ impl<'a, T> Buffer<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.resize(len, value) }
+        {  self.0.resize(len, value) }
     }
 
     #[inline]
@@ -231,12 +231,12 @@ impl<'a> Text<'a> {
 
     #[inline]
     pub(crate) fn push(&mut self, ch: char) {
-        { let alloc = self.1; self.0.push(ch) }
+        {  self.0.push(ch) }
     }
 
     #[inline]
     pub(crate) fn push_str(&mut self, s: &str) {
-        { let alloc = self.1; self.0.push_str(s) }
+        {  self.0.push_str(s) }
     }
 }
 

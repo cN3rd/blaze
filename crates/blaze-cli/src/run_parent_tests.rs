@@ -56,7 +56,7 @@ fn list_head() -> StartHead {
 fn listed<'a>(lines: &[Line], alloc: Alloc<'a>) -> CapScratch<'a, u8> {
     {
         let mut bytes = CapScratch::new(alloc);
-        start_list::encode_lines(&LISTED, list_head(), lines, &mut bytes, alloc).expect("a small list");
+        start_list::encode_lines(&LISTED, list_head(), lines, &mut bytes).expect("a small list");
         bytes
     }
 }
@@ -166,7 +166,7 @@ impl Resolve for Counting<'_> {
         let sym = symbol.0[0];
         match self.asks.iter_mut().find(|(k, _)| *k == sym) {
             Some((_, n)) => *n += 1,
-            None => { let alloc = self.asks.get().1; self.asks.push((sym, 1)) },
+            None => {  self.asks.push((sym, 1)) },
         }
         let key = CodeKey(blaze_ids::ContentId([symbol.0[0]; 32]));
         Ok(match symbol.0[0] {
@@ -469,7 +469,7 @@ impl Make for ToyMaker<'_> {
         if !self.typed {
             return Err(no_typed_record(tabled));
         }
-        { let alloc = entry.get().1;
+        { 
             let (_, callees) = CALLS.iter().find(|(f, _)| *f == tabled.0).ok_or(RunError::OneBody { key: tabled, why: "no such fn in the model" })?;
             for &callee in callees.iter() {
                 let name = name_of(callee);
@@ -487,7 +487,7 @@ impl Make for ToyMaker<'_> {
     /// A static's entry: its static rows and its mark (counted with the instances' makes).
     fn make_static(&mut self, _grant: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
         self.calls.set(self.calls.get() + 1);
-        { let alloc = entry.get().1;
+        { 
             static_rows(item.0, |bytes| entry.extend_from_slice(bytes));
             entry.extend_from_slice(&item.0.to_le_bytes());
         }
@@ -497,7 +497,7 @@ impl Make for ToyMaker<'_> {
     /// A thread-local's template entry: its mark alone (counted with the others).
     fn make_thread_local(&mut self, _grant: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
         self.calls.set(self.calls.get() + 1);
-        { let alloc = entry.get().1;
+        { 
             entry.extend_from_slice(&item.0.to_le_bytes());
         }
         Ok(())
@@ -588,7 +588,7 @@ impl<'t> Front for ToyFront<'t> {
     }
 
     fn statics_named(&self, entry: &[u8], out: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> {
-        for_each_toy_named(entry, |sym| { let alloc = out.get().1; out.push(sym) });
+        for_each_toy_named(entry, |sym| {  out.push(sym) });
         Ok(())
     }
 
@@ -831,7 +831,7 @@ fn a_list_under_todays_certificate_starts_cold() {
     let gone = Row { symbol: symbol_of(B), key: CodeKey(blaze_ids::ContentId([0xb; 32])), record: RecordId([0xee; 32]) };
     rows.push(Line::Code(gone));
     let mut bytes = { CapScratch::new(alloc) };
-    ({ start_list::encode_lines(&LISTED, line, &rows, &mut bytes, alloc) }).expect("two rows");
+    ({ start_list::encode_lines(&LISTED, line, &rows, &mut bytes) }).expect("two rows");
     let start_list::Held::Today(placed) = start_list::read(bytes.as_slice(), alloc).expect("a list").under(&LISTED) else { panic!("today's list read as another's") };
 
     starts.set(0);
@@ -1445,7 +1445,7 @@ impl blaze_screen::Watch for Recorder<'_> {
     fn see(&self, step: blaze_screen::Step<'_>) {
         let mut seen = self.seen.borrow_mut();
         let owner = seen.get().1;
-        { let alloc = owner;
+        { 
             seen.push(format_covariant(owner, format_args!("{step:?}")));
         }
     }
@@ -1801,7 +1801,7 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
     let Line::Code(main_row) = rows[0] else { panic!("expected code row for MAIN") };
     let Line::Code(a_row) = rows[1] else { panic!("expected code row for A") };
     let mut bytes = { CapScratch::new(alloc) };
-    ({ start_list::encode_lines(&LISTED, old_head, &rows, &mut bytes, alloc) }).expect("encoded list");
+    ({ start_list::encode_lines(&LISTED, old_head, &rows, &mut bytes) }).expect("encoded list");
 
     // Read under a DIFFERENT certificate -> Held::Other(symbols).
     let other_cert = start_list::Certificate::for_tests([0x99; 32]);
@@ -2309,7 +2309,7 @@ fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
         type Error = RunError;
         type Grant = crate::code_pool::PoolGrant<Runnable>;
         fn make(&mut self, _: &Self::Grant, tabled: ItemKey, _: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-            { let alloc = entry.get().1;
+            { 
                 if tabled.0 == FAN_ROOT {
                     for i in 0..FAN_COUNT {
                         let callee = FAN_BASE + bstd::int::Cast::<usize, u128>::widen(i);
@@ -2535,7 +2535,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             type Error = RunError;
             type Grant = crate::code_pool::PoolGrant<Runnable>;
             fn make(&mut self, _: &Self::Grant, tabled: ItemKey, _: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-                { let alloc = entry.get().1;
+                { 
                     let push_callee = |c: u128, buf: &mut CapVec<u8>| {
                         let n = name_of(c);
                         buf.extend_from_slice(&c.to_le_bytes());
@@ -2803,7 +2803,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
         type Error = RunError;
         type Grant = crate::code_pool::PoolGrant<Runnable>;
         fn make(&mut self, _: &Self::Grant, tabled: ItemKey, _: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-            { let alloc = entry.get().1;
+            { 
                 if tabled.0 == ROOT {
                     for i in 0..TOTAL_CALLEES {
                         let callee = BASE + bstd::int::Cast::<usize, u128>::widen(i);
@@ -3023,7 +3023,7 @@ impl Publication for OptFront<'_> {
         if let Some(vals) = self.opt_values.get(&symbol)
             && blaze_tier::record::read(record).is_ok_and(|v| v.position_slots() != 0)
         {
-            { let alloc = values.get().1; values.extend_from_slice(vals.as_slice()); }
+            {  values.extend_from_slice(vals.as_slice()); }
             return Ok(false);
         }
         self.inner.for_publication(symbol, record, no_personality, values)
@@ -3069,7 +3069,7 @@ impl<'t> Front for OptFront<'t> {
         self.probed.borrow_mut().push(symbol);
         if let Some(bytes) = self.opt_map.get(&symbol.0) {
             self.hits.set(self.hits.get() + 1);
-            { let alloc = out.get().1; out.extend_from_slice(bytes.as_slice()); }
+            {  out.extend_from_slice(bytes.as_slice()); }
             let view = blaze_tier::record::read(out.as_slice())
                 .map_err(|why| ParentError::Decode { symbol: symbol.0, why })?;
             Ok(Some(view.verified_bytes()))
@@ -3203,7 +3203,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     };
     let encode = |lines: &[Line]| {
         let mut bytes = { CapScratch::new(alloc) };
-        ({ start_list::encode_lines(&LISTED, head, lines, &mut bytes, alloc) }).expect("encode baseline list");
+        ({ start_list::encode_lines(&LISTED, head, lines, &mut bytes) }).expect("encode baseline list");
         bytes
     };
     let other_producer = LtoProducerId::from_parts([0x17; 32], b"changed driver", b"test");
@@ -3607,13 +3607,13 @@ impl Make for SnowMaker {
     type Error = RunError;
     type Grant = crate::code_pool::PoolGrant<Runnable>;
     fn make(&mut self, _: &Self::Grant, tabled: ItemKey, _: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-        { let alloc = entry.get().1;
+        { 
             entry.extend_from_slice(&tabled.0.to_le_bytes());
         }
         Ok(())
     }
     fn make_static(&mut self, _: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-        { let alloc = entry.get().1;
+        { 
             entry.extend_from_slice(&item.0.to_le_bytes());
         }
         Ok(())
@@ -3654,7 +3654,7 @@ impl Front for SnowFront {
     fn statics_named(&self, entry: &[u8], out: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> {
         let item = u128::from_le_bytes(entry[..16].try_into().expect("item"));
         if item == S_A || item == S_B {
-            { let alloc = out.get().1; out.push(snow_static_symbol()); }
+            {  out.push(snow_static_symbol()); }
         }
         Ok(())
     }

@@ -1903,7 +1903,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             return Err(bad("stations", Value::Ratio(l), "a representable Lipschitz bound"));
         }
         let start = table_start(self.buffers.stations.len(), st.len(), "loft station")?;
-        { let alloc = self.buffers.alloc; self.buffers.stations.try_reserve(st.len()).map_err(blaze_own::AllocFailure::from)? };
+        {  self.buffers.stations.try_reserve(st.len()).map_err(blaze_own::AllocFailure::from)? };
         for s in st {
             { let alloc = self.buffers.alloc; self.buffers.stations.try_push((s.z.as_nm(), s.profile.id), alloc).map_err(|err| err.why)? };
         }
@@ -2594,7 +2594,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         }
 
         let stations_start = table_start(self.buffers.stations.len(), st.len(), "loft station")?;
-        { let alloc = self.buffers.alloc; self.buffers.stations.try_reserve(st.len()).map_err(blaze_own::AllocFailure::from)? };
+        {  self.buffers.stations.try_reserve(st.len()).map_err(blaze_own::AllocFailure::from)? };
         let idx = table_start(self.buffers.guided_lofts.len(), 1, "guided loft")?;
         let [x0, y0, x1, y1] = self.profile_rec(first.profile.id).bounds;
         let ref_hx = 0.5 * (x1 - x0);
@@ -2606,7 +2606,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             return Err(bad("ridge_rail", Value::Ratio(ref_hy), "station 0 with positive Y half-extent"));
         }
 
-        { let alloc = self.buffers.alloc; self.buffers.guided_lofts.try_reserve(1).map_err(blaze_own::AllocFailure::from)? };
+        {  self.buffers.guided_lofts.try_reserve(1).map_err(blaze_own::AllocFailure::from)? };
         let spans_start = self.buffers.spline_spans.len();
         let build_rail = |rail: GuideRail<'_>,
                           arg: &'static str,
@@ -2825,7 +2825,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
     ) -> Result<(u32, i64, usize), CadError> {
         let bad = |arg, value, accepted| CadError::argument(kind, name, arg, value, accepted);
         let idx = table_start(self.buffers.var_fields.len(), 1, "variable field")?;
-        { let alloc = self.buffers.alloc; self.buffers.var_fields.try_reserve(1).map_err(blaze_own::AllocFailure::from)? };
+        {  self.buffers.var_fields.try_reserve(1).map_err(blaze_own::AllocFailure::from)? };
         let stops_start = self.buffers.radius_stops.len();
         let (canon_prof, r_max_nm, l_prof) = match profile {
             RadiusProfile::Constant(r) => {
@@ -2871,7 +2871,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                     return Err(bad("stops", Value::Count(wide(stops.len())), "2 to Limits::most_stations"));
                 }
                 let start = table_start(stops_start, stops.len(), "radius stop")?;
-                { let alloc = self.buffers.alloc; self.buffers.radius_stops.try_reserve(stops.len()).map_err(blaze_own::AllocFailure::from)? };
+                {  self.buffers.radius_stops.try_reserve(stops.len()).map_err(blaze_own::AllocFailure::from)? };
                 let len = table_start(stops.len(), 0, "radius stop")?;
                 let mut r_max_nm = 0i64;
                 let mut l_p = 0.0f64;

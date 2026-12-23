@@ -877,7 +877,7 @@ fn proof_column<'a, T: Clone>(
     initial: T,
     scratch: Alloc<'a>,
 ) -> Result<GuardedVec<'a, T>, TenantViolation> {
-    let column = { let alloc = scratch; blaze_own::cap::try_from_elem(initial, len) };
+    let column = {  blaze_own::cap::try_from_elem(initial, len) };
     Ok(guard_vec(column.map_err(TenantViolation::Allocation)?, scratch))
 }
 
@@ -1941,7 +1941,7 @@ mod tests {
             suspend_point_ids: cap::Vec::new(),
         };
         let mut layout = LinearGuard::new(layout, move |layout: StateLayout| layout.drop_with(scratch));
-        { let alloc = scratch;
+        { 
             layout.fields.push(StateField {
                 what: Saved::Value(Value(2)),
                 offset: 16,
@@ -1951,7 +1951,7 @@ mod tests {
             });
         }
         must_ok_msg(
-            layout.stamp_suspend_point_ids(clean_attestation().item_id, scratch),
+            layout.stamp_suspend_point_ids(clean_attestation().item_id),
             "stamp test layout",
         );
         layout
@@ -2110,7 +2110,7 @@ mod tests {
         let expected = SuspendPointId::derive(att.item_id, 1, layout.layout_digest());
         let actual = SuspendPointId(expected.0 ^ 1);
         assert_eq!(layout.suspend_point_ids.pop(), Some(expected));
-        { let alloc = owner.handle();
+        { 
             layout.suspend_point_ids.push(actual);
         }
         assert_eq!(
@@ -2351,7 +2351,7 @@ mod tests {
 
         // 5. pinned slot in state layout
         let mut pinned = clean_layout(owner.handle());
-        { let alloc = owner.handle();
+        { 
             pinned.fields.push(StateField {
                 what: Saved::Slot(SlotId(0)),
                 offset: 0,

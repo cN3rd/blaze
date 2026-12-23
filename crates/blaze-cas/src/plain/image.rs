@@ -104,7 +104,7 @@ impl StartupImage {
 
     /// Its bytes in the caller's buffer. Leave the optional hint empty if the
     /// row count or the encoded buffer cannot be represented.
-    pub fn encode_into(&self, out: &mut Vec<u8>, alloc: Alloc<'_>) {
+    pub fn encode_into(&self, out: &mut Vec<u8>) {
         out.clear();
         let Ok(count) = u32::try_from(self.placed.len()) else { return };
         let Some(size) = ROW.checked_mul(self.placed.len()).and_then(|rows| HEADER.checked_add(rows)) else { return };

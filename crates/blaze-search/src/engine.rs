@@ -694,7 +694,6 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                 self.remove_doc_postings(id)?;
             }
             let index = &mut self.index;
-            let owner = Erased::new(&index.alloc);
             let dominant = dominant_script_from_counts(&script_counts);
             for (total, &added) in index.total_field_lengths.iter_mut().zip(field_lengths.iter()) {
                 *total = total.saturating_add(u64::from(added));
@@ -704,7 +703,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                 return Err(IndexError::DocumentIdsExhausted);
             };
             if existing.is_some() {
-                { let alloc = owner.handle();
+                { 
                     rec.namespace.clear();
                     rec.namespace.push_str(input.namespace);
                 }
@@ -720,7 +719,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                     .map_err(IndexError::TermIndex)?;
                 let slot = u32::try_from(list.len())
                     .map_err(IndexError::DocumentIndex)?;
-                { let alloc = owner.handle();
+                { 
                     rec.indexed_terms.push((term_id, slot));
                     list.push(Posting { doc_id, field_tf, doc_slot });
                 }
@@ -932,7 +931,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         if !personalized && self.graph.authority_doc_count != Some(doc_count) {
             self.recompute_authority();
         }
-        { let alloc = output;
+        { 
             let ranks = if personalized {
                 self.graph.personalized_pagerank(
                     doc_count,
@@ -940,7 +939,6 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                     DEFAULT_PAGERANK_DAMPING,
                     DEFAULT_PAGERANK_ITERS,
                     DEFAULT_PAGERANK_EPS,
-                    alloc,
                 )
             } else {
                 cap::Vec::new()
@@ -1158,7 +1156,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         let mut script_counts = [0usize; 9];
         let mut ns_counts = Map::<&str, usize>::new();
 
-        { let alloc = output;
+        { 
             let w = query.weights;
             let mut scored = cap::Vec::with_capacity(total_matched.min(MAX_INITIAL_ROWS));
 
@@ -1254,13 +1252,11 @@ impl<A: Allocator + Clone> SearchEngine<A> {
 
             let top_kinds = build_enum_facets(
                 DocKind::ALL.iter().map(|k| (k.as_str(), kind_counts.get(k.index()).copied().unwrap_or(0))),
-                alloc,
             );
             let top_scripts = build_enum_facets(
                 ScriptKind::ALL
                     .iter()
                     .map(|s| (s.as_str(), script_counts.get(s.index()).copied().unwrap_or(0))),
-                    alloc,
             );
             let mut top_namespaces =
                 cap::Vec::with_capacity(ns_counts.len().min(MAX_INITIAL_ROWS));
@@ -1285,8 +1281,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
 }
 
 fn build_enum_facets<'a>(
-    items: impl Iterator<Item = (&'a str, usize)>,
-    alloc: Alloc<'_>,
+    items: impl Iterator<Item = (&'a str, usize)>
 ) -> cap::Vec<FacetCount> {
     let mut out = cap::Vec::new();
     for (label, count) in items {

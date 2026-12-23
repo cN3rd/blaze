@@ -388,10 +388,10 @@ impl core::hash::Hasher for Fixed<'_, '_> {
         blaze_own::Int::widen_to::<u64>(self.0.len())
     }
     fn write(&mut self, bytes: &[u8]) {
-        { let alloc = self.0.get().1; self.0.extend_from_slice(bytes) };
+        {  self.0.extend_from_slice(bytes) };
     }
     fn write_u8(&mut self, v: u8) {
-        { let alloc = self.0.get().1; self.0.push(v) };
+        {  self.0.push(v) };
     }
     fn write_u16(&mut self, v: u16) {
         self.write(&v.to_le_bytes());

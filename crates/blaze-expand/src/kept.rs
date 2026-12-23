@@ -160,7 +160,7 @@ impl<'a> Asked<'a> {
         let name_len = u16::try_from(name.len()).map_err(|_| KeptError::AtomTooLong)?;
         let value_len = u16::try_from(value.map_or(0, str::len)).map_err(|_| KeptError::AtomTooLong)?;
         let count = self.count.checked_add(1).ok_or(KeptError::TooLarge)?;
-        { let alloc = self.bytes.1;
+        { 
             let bytes = &mut self.bytes.0;
             let additional = ATOM_HEAD + usize::from(name_len) + usize::from(value_len);
             narrow(bytes.len() + additional)?;

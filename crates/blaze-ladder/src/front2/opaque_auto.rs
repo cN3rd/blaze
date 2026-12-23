@@ -208,13 +208,13 @@ impl<'a> HiddenTable<'a> {
     /// The running check's leak list (the check loop sets it before each round's world).
     pub fn set_leaking(&mut self, leaks: &[ItemKey]) {
         self.leaking.clear();
-        { let alloc = self.alloc;
+        { 
             self.leaking.extend_from_slice(leaks);
         }
     }
 
     fn push_defining(&mut self, owner: ItemKey) {
-        { let alloc = self.alloc;
+        { 
             self.defining.push(owner);
         }
     }
@@ -689,7 +689,7 @@ fn define_work<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: ItemK
     let alloc = r.store.hidden.alloc;
     let mut stack = guard(CapVec::new(), alloc);
     stack.0.push(opaque);
-    run(r, &mut stack.0, allow_alias, alloc)
+    run(r, &mut stack.0, allow_alias)
 }
 
 fn definer_of<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, opaque: ItemKey, allow_alias: bool) -> Result<(ItemKey, ItemKey), HiddenFail> {
@@ -711,7 +711,7 @@ fn definer_of<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, opaque: ItemKey, a
     Ok((filed, owner))
 }
 
-fn run<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, stack: &mut CapVec<ItemKey>, allow_alias: bool, alloc: Alloc<'_>) -> Result<(), MakeFail> {
+fn run<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, stack: &mut CapVec<ItemKey>, allow_alias: bool) -> Result<(), MakeFail> {
     for _ in 0..MOST_DEFINES {
         let Some(&opaque) = stack.last() else { return Ok(()) };
         let (filed, owner) = definer_of(r, opaque, allow_alias).map_err(MakeFail::Hidden)?;

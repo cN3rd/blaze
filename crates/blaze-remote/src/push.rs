@@ -540,7 +540,7 @@ impl<'p, 'a> Push<'p, 'a> {
                 Reply::Begun { upload } => {
                     // The bucket may own a different allocator. Pair these slots with
                     // the upload ID, whose allocator remains available to Upload::drop.
-                    let etags = { let alloc = *upload.allocator(); blaze_own::cap::try_from_elem(None, crate::index(parts)).map_err(Failure::Allocation)? };
+                    let etags = {  blaze_own::cap::try_from_elem(None, crate::index(parts)).map_err(Failure::Allocation)? };
                     self.uploads.try_insert(i, Upload { id: upload, etags, remaining: parts }).map_err(|failure| Failure::Allocation(failure.why))?;
                     for n in 1..=parts {
                         self.enqueue(Doing::Part(i, n))?;

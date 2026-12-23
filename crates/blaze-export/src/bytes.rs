@@ -5,19 +5,19 @@
 use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 
-pub(crate) fn u8(out: &mut Vec<u8>, value: u8, alloc: Alloc<'_>) {
+pub(crate) fn u8(out: &mut Vec<u8>, value: u8) {
     out.push(value);
 }
 
-pub(crate) fn u16(out: &mut Vec<u8>, value: u16, alloc: Alloc<'_>) {
+pub(crate) fn u16(out: &mut Vec<u8>, value: u16) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-pub(crate) fn u32(out: &mut Vec<u8>, value: u32, alloc: Alloc<'_>) {
+pub(crate) fn u32(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-pub(crate) fn u64(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
+pub(crate) fn u64(out: &mut Vec<u8>, value: u64) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 

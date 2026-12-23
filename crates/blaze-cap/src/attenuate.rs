@@ -628,14 +628,13 @@ impl<'id> CrateCapabilityTable<'id> {
             // Stage every intersection before publishing the narrower root. A failed
             // allocation must leave the old root and its grants together.
             let mut next = Scoped::new(Self::from_root(crate_id, name, attenuated.into_inner()), alloc);
-            let erased = Erased::new(alloc.alloc());
             // No push can grow the table once a policy has been handed over.
-            { let alloc = erased.handle();
+            { 
                 next.entries.try_reserve(self.entries.len()).map_err(blaze_own::AllocFailure::from)?;
             }
             for entry in self.entries.as_slice() {
                 let policy = next.root_policy.attenuate(&entry.policy, alloc)?;
-                { let alloc = erased.handle();
+                { 
                     next.entries.push(CratePolicyEntry {
                         crate_id: entry.crate_id,
                         crate_name: entry.crate_name,
@@ -656,8 +655,7 @@ impl<'id> CrateCapabilityTable<'id> {
                 return Ok(());
             }
         }
-        let erased = Erased::new(alloc.alloc());
-        { let alloc = erased.handle();
+        { 
             self.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             self.entries.push(CratePolicyEntry {
                 crate_id,

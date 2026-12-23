@@ -825,7 +825,7 @@ impl HitProgramAirLane {
         }
     }
 
-    fn drain(&self, out: &mut blaze_own::cap::Vec<blaze_cas::Key>, alloc: Alloc<'_>) {
+    fn drain(&self, out: &mut blaze_own::cap::Vec<blaze_cas::Key>) {
         let end = self.written.load(Ordering::Acquire);
         let mut cur = self.drained.load(Ordering::Acquire);
         while cur < end {
@@ -887,9 +887,9 @@ impl HitProgramAirLog {
         }
     }
 
-    fn drain(&self, out: &mut blaze_own::cap::Vec<blaze_cas::Key>, alloc: Alloc<'_>) {
+    fn drain(&self, out: &mut blaze_own::cap::Vec<blaze_cas::Key>) {
         for lane in self.lanes.iter() {
-            lane.drain(out, alloc);
+            lane.drain(out);
         }
     }
 }
@@ -978,8 +978,8 @@ impl<'c, 'f, 't, 'b> RunCratesSource<'c, 'f, 't, 'b> {
         self
     }
 
-    pub(crate) fn drain_hit_program_air(&self, out: &mut blaze_own::cap::Vec<blaze_cas::Key>, alloc: Alloc<'_>) {
-        self.hit_program_air.drain(out, alloc);
+    pub(crate) fn drain_hit_program_air(&self, out: &mut blaze_own::cap::Vec<blaze_cas::Key>) {
+        self.hit_program_air.drain(out);
     }
 
     fn record_hit_program_air(&self, key: blaze_cas::Key) {
@@ -1523,7 +1523,7 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
                         }),
                     })?;
                     if let Some(handoff) = handed_off {
-                        { let alloc = scratch.get().1;
+                        { 
                             scratch.extend_from_slice(&handoff.entry);
                         }
                         lir_bytes = handoff.lir.map(|lir| {
@@ -2324,7 +2324,7 @@ impl<M> SuiteMakersCache<M> {
                     drop(self.kept.0.remove_shift(0));
                     self.evicted = true;
                 }
-                { let alloc = self.kept.1;
+                { 
                     self.kept.0.push((suite, kind, maker));
                 }
                 self.kept.0.len() - 1
@@ -2933,11 +2933,11 @@ mod tests {
         assert_eq!(lane.written.fetch_add(1, Ordering::Relaxed), 1);
         lane.push(key(3), heap.shared());
         let mut out = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
-        { let alloc = heap.alloc(); lane.drain(&mut out, alloc); }
+        {  lane.drain(&mut out); }
         assert_eq!(out.as_slice(), &[key(1)]);
         let chunk = lane.chunks.first().and_then(PublishOnce::get).expect("first chunk");
         assert!(chunk.get(1).expect("reserved slot").set(key(2)).is_ok());
-        { let alloc = heap.alloc(); lane.drain(&mut out, alloc); }
+        {  lane.drain(&mut out); }
         assert_eq!(out.as_slice(), &[key(1), key(2), key(3)]);
     }
 
@@ -2959,19 +2959,19 @@ mod tests {
             log.record(key_of(i));
         }
         let mut drained = { crate::guarded::Scratch::new(alloc) };
-        log.drain(&mut drained, alloc);
+        log.drain(&mut drained);
         assert_eq!(drained.len(), 300);
 
         // Second drain with no new records yields 0 keys.
         let mut empty = { crate::guarded::Scratch::new(alloc) };
-        log.drain(&mut empty, alloc);
+        log.drain(&mut empty);
         assert!(empty.is_empty());
 
         // Incremental wave after drain yields only newly recorded keys across chunk rollovers.
         for i in 300..500 {
             log.record(key_of(i));
         }
-        { log.drain(&mut empty, alloc); }
+        { log.drain(&mut empty); }
         assert_eq!(empty.len(), 200);
         drained.extend_from_slice(&empty);
         drained.sort_unstable_by_key(|k| k.0.0);

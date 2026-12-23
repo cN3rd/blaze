@@ -346,8 +346,6 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
         // into the hole unless its home lies after the hole (cyclically), keeping probe chains
         // unbroken with no tombstones and without moving `(K, V)` payloads.
         let mask = self.buckets.ctrl.len().checked_sub(1)?;
-        let erased = Erased::new(&self.buckets.alloc);
-        let alloc = erased.handle();
         self.buckets.shifts.clear();
         let mut hole = at;
         let mut next = at.wrapping_add(1) & mask;

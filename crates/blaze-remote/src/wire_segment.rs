@@ -856,14 +856,14 @@ pub fn decode_wire_segment<A: Allocator + Copy>(
     out.try_extend_from_slice(&header(namespace))?;
 
     let mut index_buf = LinearGuard::new(
-        { let alloc = cx; <CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(count.saturating_mul(ENTRY)) }.map_err(blaze_own::AllocFailure::from)?,
+        {  <CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(count.saturating_mul(ENTRY)) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
     let mut stream_pos = LinearGuard::new(
-        { let alloc = cx; <CapVec::<usize> as blaze_own::cap::TryAlloc>::try_reserved(stream_count) }.map_err(blaze_own::AllocFailure::from)?,
+        {  <CapVec::<usize> as blaze_own::cap::TryAlloc>::try_reserved(stream_count) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
-    { let alloc = cx; stream_pos.resize(stream_count, 0) };
+    {  stream_pos.resize(stream_count, 0) };
 
     for i in 0..count {
         let key_off = i.saturating_mul(32);
@@ -1021,18 +1021,18 @@ pub fn decode_wire_segment_verified<'w, A: Allocator + Copy>(
     absorb(&header(namespace));
 
     let mut index_buf = LinearGuard::new(
-        { let alloc = cx; <CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(count.saturating_mul(ENTRY)) }.map_err(blaze_own::AllocFailure::from)?,
+        {  <CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(count.saturating_mul(ENTRY)) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
     let mut records = LinearGuard::new(
-        { let alloc = cx; <CapVec::<VerifiedRecord> as blaze_own::cap::TryAlloc>::try_reserved(count) }.map_err(blaze_own::AllocFailure::from)?,
+        {  <CapVec::<VerifiedRecord> as blaze_own::cap::TryAlloc>::try_reserved(count) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
     let mut stream_pos = LinearGuard::new(
-        { let alloc = cx; <CapVec::<usize> as blaze_own::cap::TryAlloc>::try_reserved(stream_count) }.map_err(blaze_own::AllocFailure::from)?,
+        {  <CapVec::<usize> as blaze_own::cap::TryAlloc>::try_reserved(stream_count) }.map_err(blaze_own::AllocFailure::from)?,
         |v| v.drop_with(cx),
     );
-    { let alloc = cx; stream_pos.resize(stream_count, 0) };
+    {  stream_pos.resize(stream_count, 0) };
 
     let mut payload_at = crate::wide(HEADER);
     let align_usize = usize::try_from(ALIGN).unwrap_or(16);

@@ -126,7 +126,7 @@ impl<'a> BvBuilder<'a> {
         if self.terms.len() >= idx(u32::MAX) {
             return self.invalid_term();
         }
-        { let alloc = self.alloc;
+        { 
             let var_idx = count32(self.bv_var_names.len());
             let start = self.names.len();
             self.names.get_mut().push_str(name);
@@ -141,7 +141,7 @@ impl<'a> BvBuilder<'a> {
             self.invalid.get_or_insert("boolean variable ID limit exceeded");
             return self.invalid_pred();
         }
-        { let alloc = self.alloc;
+        { 
             let var_idx = count32(self.bool_var_names.len());
             let start = self.names.len();
             self.names.get_mut().push_str(name);
@@ -220,7 +220,7 @@ impl<'a> BvBuilder<'a> {
             self.invalid.get_or_insert("invalid assumption predicate ID");
             return;
         }
-        { let alloc = self.alloc;
+        { 
             self.assumes.get_mut().push(p);
         }
     }
@@ -354,7 +354,7 @@ impl<'a> BvBuilder<'a> {
             self.invalid.get_or_insert("invalid term reference or bitvector construction limit exceeded");
             return self.invalid_term();
         }
-        { let alloc = self.alloc;
+        { 
             let id = count32(self.terms.len());
             self.terms.get_mut().push((term, depth + 1));
             BvId(id)
@@ -373,7 +373,7 @@ impl<'a> BvBuilder<'a> {
             self.invalid.get_or_insert("invalid predicate reference or bitvector construction limit exceeded");
             return self.invalid_pred();
         }
-        { let alloc = self.alloc;
+        { 
             let id = count32(self.preds.len());
             self.preds.get_mut().push((pred, depth + 1));
             PredId(id)
@@ -761,7 +761,7 @@ fn verify_lrat_unsat<'a>(
                 ));
             }
             if v == 0 {
-                tcb_assign(vals.get_mut(), trail.get_mut(), -lit, alloc).ok_or_else(bad_var)?;
+                tcb_assign(vals.get_mut(), trail.get_mut(), -lit).ok_or_else(bad_var)?;
             }
         }
 
@@ -813,7 +813,7 @@ fn verify_lrat_unsat<'a>(
             if unassigned == 0 {
                 conflict = true;
             } else {
-                tcb_assign(vals.get_mut(), trail.get_mut(), unit_lit, alloc).ok_or_else(bad_var)?;
+                tcb_assign(vals.get_mut(), trail.get_mut(), unit_lit).ok_or_else(bad_var)?;
             }
         }
         tcb_undo(vals.get_mut(), trail.get_mut()).ok_or_else(bad_var)?;
@@ -868,7 +868,7 @@ fn tcb_lit_val(vals: &[i8], lit: i32) -> Option<i8> {
 }
 
 #[inline]
-fn tcb_assign(vals: &mut [i8], trail: &mut Vec<u32>, lit: i32, alloc: Alloc<'_>) -> Option<()> {
+fn tcb_assign(vals: &mut [i8], trail: &mut Vec<u32>, lit: i32) -> Option<()> {
     let var = lit.unsigned_abs();
     *vals.get_mut(idx(var))? = if lit > 0 { 1 } else { -1 };
     trail.push(var);
@@ -1434,7 +1434,7 @@ impl<'a> GateTable<'a> {
     }
 
     fn grow(&mut self) -> Option<()> {
-        { let alloc = self.alloc;
+        { 
             let cap = self.entries.len().checked_mul(2)?;
             let mut entries = guard(Vec::from_iter(core::iter::repeat_n((GateKey::EMPTY, Lit(0)), cap)), self.alloc);
             for &(key, val) in self.entries.as_slice() {
@@ -1520,7 +1520,7 @@ impl<'a> BitBlaster<'a> {
     }
 
     fn emit_clause(&mut self, lits: &[Lit]) {
-        { let alloc = self.alloc;
+        { 
             if self.overflowed || self.clause_spans.len() >= idx(MAX_LRAT_CLAUSES)
                 || lits.len() > idx(u32::MAX) - self.clause_lits.len()
             {
@@ -1909,7 +1909,7 @@ impl<'a> BitBlaster<'a> {
     }
 
     fn bv_udiv_urem(&mut self, lhs: BvId, rhs: BvId, a: BitVec, b: BitVec) -> (BitVec, BitVec) {
-        { let alloc = self.alloc;
+        { 
             for &(cl, cr, cq, crem) in self.divrem_cache.as_slice() {
                 if cl == lhs && cr == rhs {
                     return (cq, crem);
@@ -2244,7 +2244,7 @@ impl<'a> VarHeap<'a> {
         }
     }
 
-    fn insert(&mut self, v: u32, act: &[f64], alloc: Alloc<'_>) -> Option<()> {
+    fn insert(&mut self, v: u32, act: &[f64]) -> Option<()> {
         let pos = self.pos.get_mut().get_mut_at(idx(v))?;
         if *pos != NOT_IN_HEAP {
             return Some(());
@@ -2422,7 +2422,7 @@ impl<'a> CdclSolver<'a> {
         if self.num_vars > MAX_LRAT_VARS || orig_spans.len() > idx(MAX_LRAT_CLAUSES) {
             return None;
         }
-        { let alloc = self.alloc;
+        { 
             let mut conflict = None;
             for &(start, len) in orig_spans {
                 let lrat_id = self.next_lrat_id;
@@ -2459,7 +2459,7 @@ impl<'a> CdclSolver<'a> {
     }
 
     fn watch_pair(&mut self, clause: u32, a: Lit, b: Lit) -> Option<()> {
-        { let alloc = self.alloc;
+        { 
             self.watches.get_mut().get_mut_at(idx(a.0))?.get_mut().push(Watch { clause, blocker: b });
             self.watches.get_mut().get_mut_at(idx(b.0))?.get_mut().push(Watch { clause, blocker: a });
             Some(())
@@ -2479,7 +2479,7 @@ impl<'a> CdclSolver<'a> {
 
     #[inline]
     fn enqueue(&mut self, lit: Lit, reason: Option<u32>) -> Option<()> {
-        { let alloc = self.alloc;
+        { 
             let var = lit.var();
             let pos = count32(self.trail.len());
             let level = self.decision_level();
@@ -2504,8 +2504,8 @@ impl<'a> CdclSolver<'a> {
             *self.assigns.get_mut().get_mut_at(idx(var))? = 0;
             *self.reason.get_mut().get_mut_at(idx(var))? = None;
             let act = self.activity.as_slice();
-            { let alloc = self.alloc;
-                self.order.insert(var, act, alloc)?;
+            { 
+                self.order.insert(var, act)?;
             }
         }
         self.qhead = cut;
@@ -2531,7 +2531,7 @@ impl<'a> CdclSolver<'a> {
     }
 
     fn propagate(&mut self) -> Option<Option<u32>> {
-        { let alloc = self.alloc;
+        { 
             while self.qhead < self.trail.len() {
                 let p = *self.trail.as_slice().get(self.qhead)?;
                 self.qhead += 1;
@@ -2603,7 +2603,7 @@ impl<'a> CdclSolver<'a> {
     }
 
     fn lit_redundant(&mut self, root: u32) -> Option<bool> {
-        { let alloc = self.alloc;
+        { 
             if self.reason.as_slice().get(idx(root))?.is_none() {
                 return Some(false);
             }
@@ -2656,7 +2656,7 @@ impl<'a> CdclSolver<'a> {
     }
 
     fn emit_lrat_step(&mut self, learned: &[Lit], c_conf: u32, initial_elim: &[u32]) -> Option<u32> {
-        { let alloc = self.alloc;
+        { 
             // Unified Topological Hint Theorem:
             // Collect transitive closure over `reason[v]` for all non-kept variables reachable from
             // `c_conf` and `initial_elim`, then sort ascending by `trail_pos[v]`.
@@ -2740,7 +2740,7 @@ impl<'a> CdclSolver<'a> {
     }
 
     fn analyze_and_learn(&mut self, c_conf: u32) -> Option<(Guarded<'a, Vec<Lit>>, u32, u32)> {
-        { let alloc = self.alloc;
+        { 
             let cur_level = self.decision_level();
             let mut learned = guard(Vec::new(), self.alloc);
             learned.get_mut().push(Lit(0)); // slot 0 reserved for 1-UIP literal
@@ -2845,7 +2845,7 @@ impl<'a> CdclSolver<'a> {
     }
 
     fn solve(mut self, max_conflicts: u32) -> SolveOutcome<'a> {
-        { let alloc = self.alloc;
+        { 
             let initial = match self.init_conflict {
                 Ok(conflict) => conflict,
                 Err(reason) => return SolveOutcome::Invalid(reason),

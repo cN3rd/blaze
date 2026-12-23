@@ -138,7 +138,7 @@ fn is_loose_of(rel: &str, blob: &[u8]) -> bool {
 
 /// A loose object file: zlib (RFC 1950) of `blob <len>\0<body>` in one stored deflate block
 /// (RFC 1951 BTYPE 00: `01 LEN NLEN bytes`), then the Adler-32, big-endian.
-fn put_loose(body: &[u8], into: &mut Vec<u8>, alloc: Alloc<'_>) {
+fn put_loose(body: &[u8], into: &mut Vec<u8>) {
     let mut whole = std::format!("blob {}\0", body.len()).into_bytes();
     whole.extend_from_slice(body);
     into.extend_from_slice(&[0x78, 0x01, 0x01]);
@@ -161,7 +161,7 @@ impl GitFiles for Served<'_> {
             return true;
         }
         if let Some(node) = self.nodes.iter().find(|node| is_loose_of(rel, node.blob)) {
-            put_loose(node.blob, into, alloc);
+            put_loose(node.blob, into);
             return true;
         }
         let Some(node) = self.nodes.iter().find(|node| node.path == rel) else { return false };

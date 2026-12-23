@@ -63,7 +63,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
 
     /// Write directly into a fresh surface builder. Return the module and count of unknown named
     /// imports and globs, or `None` for a missing, foreign or unread module.
-    pub(super) fn written(&self, out: &mut ScopeBuilder<'_, N>, alloc: Alloc<'_>) -> Option<(ModId, u32)> {
+    pub(super) fn written(&self, out: &mut ScopeBuilder<'_, N>) -> Option<(ModId, u32)> {
         let &m = self.by_key.get(&out.module)?;
         let md = &self.modules[idx(m)];
         if md.foreign || md.unread || md.text == FragId::MAX {
@@ -224,7 +224,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     pub(crate) fn scope<'o>(&self, ix: &WriteIndex<'_, N>, module: ItemKey, alloc: Alloc<'o>) -> Option<(Guarded<'o, ScopeBuilder<'o, N>>, u32)> {
         let mut storage = guard(ScopeBuilder::<N>::new(module), alloc);
         let out = &mut storage.0;
-        let (m, mut unknown) = self.written(out, alloc)?;
+        let (m, mut unknown) = self.written(out)?;
         // The non-glob bindings met so far in tree order: a second target is `Duplicate`.
         let mut seen: ABTreeMap<'_, (Namespace, N), Def> = ABTreeMap::new_in(self.alloc);
         let mut bind = |ns: Namespace, name: N, def: Def, scope: &mut ScopeBuilder<'_, N>| {

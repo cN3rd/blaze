@@ -360,14 +360,14 @@ impl<'a> LirSink<Alloc<'a>> for ColdAirSink<'a> {
     type Out = ColdSelection<'a, Result<DirectIselOut<'a>, DirectIselError>>;
 
     fn create_block(&mut self, kind: BlockKind) -> Block {
-        { let alloc = self.journal.1; self.journal.0.events.push(Event::Create(kind)) };
+        {  self.journal.0.events.push(Event::Create(kind)) };
         let id = self.verifier.create_block(kind);
         let direct = <DirectFastIselSink<'a> as LirSink<Alloc<'a>>>::create_block(&mut self.direct, kind);
         // Symbolic branches can use the direct sink only while its IDs agree.
         self.eligible &= id == direct && !kind.is_landing();
         // IDs increase in creation order, even for out-of-order layout.
         if kind == BlockKind::Cold {
-            { let alloc = self.journal.1; self.journal.0.cold_blocks.push(id.0); }
+            {  self.journal.0.cold_blocks.push(id.0); }
         }
         id
     }
@@ -377,7 +377,7 @@ impl<'a> LirSink<Alloc<'a>> for ColdAirSink<'a> {
     }
 
     fn begin_block_with_tables(&mut self, block: Block, tables: &LirTablesView<'_>) {
-        { let alloc = self.journal.1; self.journal.0.events.push(Event::Begin(block)) };
+        {  self.journal.0.events.push(Event::Begin(block)) };
         self.current = block;
         self.verifier.begin_block(block, tables);
         if self.eligible && self.verifier.is_valid() {
@@ -400,7 +400,6 @@ impl<'a> LirSink<Alloc<'a>> for ColdAirSink<'a> {
         &mut self, val: Value, op: Op, flags: Flags, ty: Ty, data: u32, extra: &[u32],
         fixups: &[u32], attrs: u32, loc: u32, tables: &LirTablesView<'_>,
     ) {
-        let alloc = self.journal.1;
         let journal = &mut self.journal.0;
         if self.error.is_some() {
             return;

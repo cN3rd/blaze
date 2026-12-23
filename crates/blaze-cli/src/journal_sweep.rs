@@ -918,7 +918,7 @@ impl<'t> Taken<'t> {
         let arena = self.frame.arena();
         let name_at = bstd::int::idx(self.names.push(&arena, ""));
         self.refuse(Refused::NoCursor);
-        { let alloc = self.frame.arena().alloc(); self.units.push(Unit { at: Where::Checkout, name: name_at, cursor: Some(journal), since: None, heard: None }); }
+        {  self.units.push(Unit { at: Where::Checkout, name: name_at, cursor: Some(journal), since: None, heard: None }); }
         self.helper_place = Some(helper);
     }
 
@@ -931,7 +931,7 @@ impl<'t> Taken<'t> {
         let name_at = bstd::int::idx(self.names.push(&arena, ""));
         self.refuse(Refused::NoCursor);
         self.direct_sweep = true;
-        { let alloc = self.frame.arena().alloc(); self.units.push(Unit { at: Where::Checkout, name: name_at, cursor: None, since: None, heard: None }); }
+        {  self.units.push(Unit { at: Where::Checkout, name: name_at, cursor: None, since: None, heard: None }); }
     }
 
     /// Zero-I/O direct-sweep constructor for [`crate::journal_ask::ReplayPolicy::use_direct_sweep`]:
@@ -1016,7 +1016,7 @@ impl<'t> Taken<'t> {
             }
             Err(error) => {
                 self.refuse(Refused::Failed(error));
-                { let alloc = self.frame.arena().alloc(); self.units.push(Unit { at, name: name_at, cursor: None, since, heard: None }); }
+                {  self.units.push(Unit { at, name: name_at, cursor: None, since, heard: None }); }
                 return;
             }
         };
@@ -1056,7 +1056,7 @@ impl<'t> Taken<'t> {
                 };
             }
         }
-        { let alloc = self.frame.arena().alloc(); self.units.push(Unit { at, name: name_at, cursor, since, heard }); }
+        {  self.units.push(Unit { at, name: name_at, cursor, since, heard }); }
     }
 
     /// What the journal says changed in the checkout, for a change-driven answer (E3: the git

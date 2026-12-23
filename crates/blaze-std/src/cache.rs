@@ -198,7 +198,7 @@ pub struct CacheEnvelope<'a> {
     pub payload: &'a [u8],
 }
 
-pub fn encode_envelope(entry: CacheEnvelope<'_>, alloc: Alloc<'_>) -> Result<Vec<u8>, EnvelopeError> {
+pub fn encode_envelope(entry: CacheEnvelope<'_>) -> Result<Vec<u8>, EnvelopeError> {
     let len = entry.payload.len();
     let length = u32::try_from(len).map_err(|_| EnvelopeError::TooLong(len))?;
     let capacity = HEADER_LEN.checked_add(len).ok_or(EnvelopeError::TooLong(len))?;
@@ -281,11 +281,10 @@ impl<#[blaze::linear] R: Rights> Cache<R> {
     }
 
     pub fn get_bytes(
-        &mut self, cx: &Cx, hashes: CacheIdentity, key_bytes: &[u8], now_unix_s: u64, policy: CachePolicy,
-        alloc: Alloc<'_>,
+        &mut self, cx: &Cx, hashes: CacheIdentity, key_bytes: &[u8], now_unix_s: u64, policy: CachePolicy
     ) -> Result<CacheLookup<Vec<u8>>, CacheError> {
         let key = CacheKey::key(hashes, key_bytes)?;
-        self.read(cx, hashes, &key, now_unix_s, policy, |bytes| { copy_bytes(bytes, alloc) })
+        self.read(cx, hashes, &key, now_unix_s, policy, |bytes| { copy_bytes(bytes) })
     }
 
     // Decode directly from Kv's read buffer. Only get_bytes needs a second owned copy.
@@ -333,7 +332,7 @@ impl Cache<ReadWrite> {
                 .filter(|expiry| *expiry != 0)
                 .ok_or(CacheError::Envelope(EnvelopeError::UnrepresentableExpiry { stored_at_s, seconds }))?,
         };
-        let raw = encode_envelope(CacheEnvelope { hashes, stored_at_s, expires_at_s, payload }, alloc)
+        let raw = encode_envelope(CacheEnvelope { hashes, stored_at_s, expires_at_s, payload })
             .map_err(CacheError::Envelope)?;
         let result = self.kv.put(cx, key, raw.as_slice(), policy.durability);
         raw.free(alloc);
@@ -425,23 +424,23 @@ pub trait CacheCodec: Sized {
     fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError>;
 }
 
-fn copy_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
+fn copy_bytes(raw: &[u8]) -> Result<Vec<u8>, CodecError> {
     blaze_own::cap::try_to_vec(raw).map_err(CodecError::Allocation)
 }
 
 impl CacheCodec for Vec<u8> {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-        copy_bytes(self.as_slice(), alloc)
+        copy_bytes(self.as_slice())
     }
 
     fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
-        copy_bytes(raw, alloc)
+        copy_bytes(raw)
     }
 }
 
 impl CacheCodec for String {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-        copy_bytes(self.as_str().as_bytes(), alloc)
+        copy_bytes(self.as_str().as_bytes())
     }
 
     fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
@@ -452,7 +451,7 @@ impl CacheCodec for String {
 
 impl<const N: usize> CacheCodec for [u8; N] {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-        copy_bytes(self, alloc)
+        copy_bytes(self)
     }
 
     fn decode_cache_bytes(raw: &[u8], _alloc: Alloc<'_>) -> Result<Self, CodecError> {
@@ -552,7 +551,7 @@ impl CacheNumber for f64 {
 
 impl CacheCodec for bool {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-        copy_bytes(&[u8::from(*self)], alloc)
+        copy_bytes(&[u8::from(*self)])
     }
 
     fn decode_cache_bytes(raw: &[u8], alloc: Alloc<'_>) -> Result<Self, CodecError> {
@@ -567,7 +566,7 @@ impl CacheCodec for bool {
 impl<T: CacheCodec> CacheCodec for Option<T> {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
         match self {
-            None => copy_bytes(&[0], alloc),
+            None => copy_bytes(&[0]),
             Some(value) => {
                 let body = LinearGuard::new(value.encode_cache_bytes(alloc)?, move |v| v.drop_with(alloc));
                 let capacity = body.len().checked_add(1).ok_or(CodecError::TooLong(body.len()))?;
@@ -790,7 +789,7 @@ use core::time::Duration;
         cache: &mut Cache<ReadWrite>, cx: &Cx, id: CacheIdentity, now: u64, policy: CachePolicy,
         alloc: Alloc<'_>,
     ) -> CacheLookup<[u8; 4]> {
-        match cache.get_bytes(cx, id, b"k", now, policy, alloc).expect("lookup") {
+        match cache.get_bytes(cx, id, b"k", now, policy).expect("lookup") {
             CacheLookup::Hit(bytes) => {
                 let value = bytes.as_slice().try_into().expect("whole value");
                 bytes.free(alloc);

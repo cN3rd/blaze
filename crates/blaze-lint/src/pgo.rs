@@ -94,7 +94,7 @@ pub struct HeatInfo {
 impl PgoHints {
     /// Builds a sorted, deduplicated [`PgoHints`] table from raw observations.
     /// Duplicate `symbol_hash` entries keep the larger `(share_ppm, weight)`.
-    pub fn from_sites(raw: &[HotSite], alloc: Alloc<'_>) -> PgoHints {
+    pub fn from_sites(raw: &[HotSite]) -> PgoHints {
         let mut sites = <[_]>::to_vec(raw);
         sites.sort_unstable_by(|a, b| {
             a.symbol_hash
@@ -481,8 +481,7 @@ pub struct JitAdvice {
 pub fn suggest_from_jit(
     observations: &[JitObservation],
     hints: &PgoHints,
-    min_heat: Heat,
-    alloc: Alloc<'_>,
+    min_heat: Heat
 ) -> Vec<JitAdvice> {
     let mut out = Vec::new();
     for &obs in observations {
@@ -874,7 +873,7 @@ use super::{FnSpan, Heat, HotSite, PgoHints, enclosing_fn, function_runs, sugges
         let spans = [FnSpan::for_symbol(Span::new(0, crate::count(src.len())?), "f")];
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let hints = PgoHints::from_sites(&[HotSite::for_symbol("f", 1, 100_000)], alloc);
+            let hints = PgoHints::from_sites(&[HotSite::for_symbol("f", 1, 100_000)]);
             let advice = suggest_from_pgo(src, &spans, &hints, Heat::Hot, alloc);
             assert_eq!(advice.len(), 1);
             assert_eq!(advice.first().map(|a| a.kind), Some(super::AdviceKind::UseGenMapForHotClear));
@@ -891,7 +890,7 @@ use super::{FnSpan, Heat, HotSite, PgoHints, enclosing_fn, function_runs, sugges
         let spans = [FnSpan::for_symbol(Span::new(0, crate::count(src.len())?), "f")];
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let hints = PgoHints::from_sites(&[HotSite::for_symbol("f", 1, 100_000)], alloc);
+            let hints = PgoHints::from_sites(&[HotSite::for_symbol("f", 1, 100_000)]);
             let advice = suggest_from_pgo(src, &spans, &hints, Heat::Hot, alloc);
             assert_eq!(advice.len(), 2);
             assert_eq!(advice[0].range.of(src), "binary_search/*é1234567890*/(");

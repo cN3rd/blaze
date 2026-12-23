@@ -106,7 +106,7 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
         if target > had {
             // Keep geometric growth without letting reserve double past the retention limit.
             let capacity = target.max(had.saturating_mul(2)).min(limit);
-            ({ let alloc = self.alloc.local(); self.tail.try_reserve_exact(capacity - len) })?;
+            ({  self.tail.try_reserve_exact(capacity - len) })?;
             self.allocations = self.allocations.saturating_add(1);
         }
         Ok(())
@@ -146,10 +146,10 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
         tail.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
         let unique = newest_by(&**tail, |entry| entry.0).count();
         let cap = self.alloc.local();
-        let mut run = guard_column({ let alloc = cap; <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(unique) }?, cap);
+        let mut run = guard_column({  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(unique) }?, cap);
         self.allocations = self.allocations.saturating_add(1);
         for newest in newest_by(&**tail, |entry| entry.0) {
-            { let alloc = cap; run.push((newest.0, newest.2)) };
+            {  run.push((newest.0, newest.2)) };
         }
         // Keep the old runs installed through every fallible merge. Removing
         // any suffix leaves room for the replacement without another growth.
@@ -262,7 +262,7 @@ pub(crate) fn merged<K: Ord + Copy, V: Copy>(
     cap: Alloc<'_>,
 ) -> Result<CapVec<(K, V)>, AllocFailure> {
     let mut out = try_guarded_column(older.len().saturating_add(newer.len()), cap)?;
-    merge_each(older, newer, |entry| { let alloc = cap; out.push(entry) });
+    merge_each(older, newer, |entry| {  out.push(entry) });
     Ok(LinearGuard::dismiss(out))
 }
 

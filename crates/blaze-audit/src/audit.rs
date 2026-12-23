@@ -139,7 +139,7 @@ fn parents<'a>(
     LinearGuard::dismiss(parent)
 }
 
-fn chain(lock: &Lock<'_>, parent: &[Option<usize>], at: usize, out: &mut CapVec<String>, alloc: Alloc<'_>) {
+fn chain(lock: &Lock<'_>, parent: &[Option<usize>], at: usize, out: &mut CapVec<String>) {
     let mut here = Some(at);
     // Bounded: a parent is set once, from a package already seen, so the chain has no cycle
     // and at most one step a package.
@@ -207,7 +207,7 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
             PinRefused::OutsidePath { .. } => "a path dependency outside the workspace".to_owned(),
         };
         if let Some((at, _)) = at {
-            chain(lock, &parent, at, &mut finding.chain, alloc);
+            chain(lock, &parent, at, &mut finding.chain);
         }
         findings.reserve(1);
         findings.push(LinearGuard::dismiss(finding));
@@ -294,7 +294,7 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
                     let mut finding = Finding::new(severity, rule, &package.name, &version, said, alloc);
                     finding.advisory = Some(advisory.id.clone());
                     finding.title = advisory.title.clone();
-                    chain(lock, &parent, at, &mut finding.chain, alloc);
+                    chain(lock, &parent, at, &mut finding.chain);
                     if let Some((fixed, compatible)) = fix(&advisory.patched_reqs, &locked) {
                         finding.compatible = compatible;
                         if compatible {
@@ -398,7 +398,7 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
                         alloc,
                     );
                     finding.title = "registry checksum mismatch".to_owned();
-                    chain(lock, &parent, at, &mut finding.chain, alloc);
+                    chain(lock, &parent, at, &mut finding.chain);
                     findings.reserve(1);
                     findings.push(LinearGuard::dismiss(finding));
                 }
@@ -418,7 +418,7 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
                             alloc,
                         );
                         finding.title = "a yanked version".to_owned();
-                        chain(lock, &parent, at, &mut finding.chain, alloc);
+                        chain(lock, &parent, at, &mut finding.chain);
                         findings.reserve(1);
                         findings.push(LinearGuard::dismiss(finding));
                     }

@@ -209,7 +209,7 @@ impl<A: Allocator + Copy, P: Planted<ObservePlant>> Observe<A, P> {
     pub fn ensure_slots(&mut self, slots: u32) {
         let want = crate::index(slots);
         if self.funcs.len() < want {
-            { let alloc = self.alloc.handle(); self.funcs.resize(want, Func::EMPTY); }
+            {  self.funcs.resize(want, Func::EMPTY); }
         }
     }
 
@@ -335,7 +335,7 @@ impl<A: Allocator + Copy, P: Planted<ObservePlant>> Observe<A, P> {
             if added.contains(&callee) {
                 continue;
             }
-            { let alloc = self.alloc.handle(); self.inlined.push(callee); }
+            {  self.inlined.push(callee); }
             count += 1;
             if self.func(callee).is_observed() {
                 deopt_refs += 1;

@@ -91,11 +91,10 @@ impl<A: Allocator + Copy> CatalogTable<A> {
             next_rowid: self.next_rowid,
             pk_col_index: self.pk_col_index,
         };
-        let heap = Erased::new(alloc);
-        { let alloc = heap.handle(); table.columns.reserve_exact(self.columns.len()); }
+        {  table.columns.reserve_exact(self.columns.len()); }
         for c in self.columns.as_slice() {
             let column = c.clone_in(alloc);
-            { let alloc = heap.handle(); table.columns.push(column); }
+            {  table.columns.push(column); }
         }
         table
     }
@@ -204,8 +203,7 @@ impl<A: Allocator + Copy> Catalog<A> {
     #[must_use]
     pub fn clone_in<B: Allocator + Copy>(&self, alloc: B) -> Catalog<B> {
         let mut catalog = Catalog::empty(alloc);
-        let heap = Erased::new(alloc);
-        { let alloc = heap.handle();
+        { 
             catalog.tables.reserve_exact(self.tables.len());
             for t in self.tables.as_slice() {
                 catalog.tables.push(t.clone_in(catalog.alloc));
@@ -250,7 +248,7 @@ impl<A: Allocator + Copy> Catalog<A> {
             pk_col_index: None,
         };
         let heap = Erased::new(alloc);
-        { let alloc = heap.handle(); entry.columns.try_reserve_exact(table.columns.len()).map_err(blaze_own::AllocFailure::from)?; }
+        {  entry.columns.try_reserve_exact(table.columns.len()).map_err(blaze_own::AllocFailure::from)?; }
         for (i, col) in table.columns.iter().enumerate() {
             if col.primary_key {
                 if entry.pk_col_index.is_some() {
@@ -679,7 +677,7 @@ fn decode_catalog_stream<A: Allocator + Copy>(
 
     let heap = Erased::new(alloc);
     let mut catalog = Catalog::empty(alloc);
-    { let alloc = heap.handle(); catalog.tables.try_reserve_exact(t_count).map_err(blaze_own::AllocFailure::from)?; }
+    {  catalog.tables.try_reserve_exact(t_count).map_err(blaze_own::AllocFailure::from)?; }
     for _ in 0..t_count {
         tail_min -= TABLE_MIN;
         // Leave enough room for later tables and indexes, including when
@@ -716,7 +714,7 @@ fn decode_catalog_stream<A: Allocator + Copy>(
             next_rowid,
             pk_col_index,
         };
-        { let alloc = heap.handle(); table.columns.try_reserve_exact(col_count).map_err(blaze_own::AllocFailure::from)?; }
+        {  table.columns.try_reserve_exact(col_count).map_err(blaze_own::AllocFailure::from)?; }
         for _ in 0..col_count {
             let col_name = read_str(bytes, &mut cursor, alloc)?;
             let storage_byte = *bytes
@@ -738,7 +736,7 @@ fn decode_catalog_stream<A: Allocator + Copy>(
         { let alloc = heap.handle(); catalog.tables.try_push(table, alloc)?; }
     }
 
-    { let alloc = heap.handle(); catalog.indexes.try_reserve_exact(i_count).map_err(blaze_own::AllocFailure::from)?; }
+    {  catalog.indexes.try_reserve_exact(i_count).map_err(blaze_own::AllocFailure::from)?; }
     for _ in 0..i_count {
         let name = read_str(bytes, &mut cursor, alloc)?;
         let table_name = read_str(bytes, &mut cursor, alloc)?;

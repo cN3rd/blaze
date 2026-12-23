@@ -550,7 +550,7 @@ impl<'id> Octagon<'id> {
         let (dim, cells) = dbm_len(var_count)?;
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let mut matrix = { let alloc = handle; alloc_vec(cells, alloc) }?;
+        let mut matrix = {  alloc_vec(cells) }?;
         let mut r = 0usize;
         while r < dim {
             let mut c = 0usize;
@@ -1221,7 +1221,7 @@ impl<'id> Octagon<'id> {
         let (_, cells) = dbm_len(self.var_count)?;
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let mut matrix = { let alloc = handle; alloc_vec(cells, alloc) }?;
+        let mut matrix = {  alloc_vec(cells) }?;
         let a_slice = self.matrix.as_slice();
         let b_slice = other.matrix.as_slice();
         let mut i = 0usize;
@@ -1282,7 +1282,7 @@ impl<'id> Octagon<'id> {
         let (_, cells) = dbm_len(self.var_count)?;
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let mut matrix = { let alloc = handle; alloc_vec(cells, alloc) }?;
+        let mut matrix = {  alloc_vec(cells) }?;
         let a_slice = self.matrix.as_slice();
         let b_slice = other.matrix.as_slice();
         let mut i = 0usize;
@@ -1351,7 +1351,7 @@ impl<'id> Octagon<'id> {
         let (dim, cells) = dbm_len(self.var_count)?;
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let mut matrix = { let alloc = handle; alloc_vec(cells, alloc) }?;
+        let mut matrix = {  alloc_vec(cells) }?;
         let mut r = 0usize;
         while r < dim {
             let mut c = 0usize;
@@ -1413,7 +1413,7 @@ impl<'id> Octagon<'id> {
         let (_, cells) = dbm_len(self.var_count)?;
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let mut matrix = { let alloc = handle; alloc_vec(cells, alloc) }?;
+        let mut matrix = {  alloc_vec(cells) }?;
         let a_slice = self.matrix.as_slice();
         let b_slice = next.matrix.as_slice();
         let mut i = 0usize;
@@ -1494,7 +1494,7 @@ impl<'id> Octagon<'id> {
         }
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let mut matrix = { let alloc = handle; alloc_vec(cells, alloc) }?;
+        let mut matrix = {  alloc_vec(cells) }?;
         let mut r = 0usize;
         while r < dim {
             let mut c = 0usize;
@@ -1564,7 +1564,7 @@ impl<'id> Octagon<'id> {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         let mut out = LinearGuard::new(
-            { let alloc = handle; alloc_vec(n, alloc) }?,
+            {  alloc_vec(n) }?,
             move |v: CompactVec<i64>| v.drop_with(handle),
         );
         // Principal submatrices of a tightly closed integer DBM are exact

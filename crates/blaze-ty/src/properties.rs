@@ -356,7 +356,7 @@ impl Tys<'_> {
                 }
             }
         }
-        { let alloc = self.allocator();
+        { 
             self.props.pending.push(pending);
             self.props.summaries.push(summary);
             self.props.list_heads.push(END);
@@ -445,7 +445,6 @@ impl Tys<'_> {
         work: &mut Propagation,
     ) -> Result<bool, PropConflict> {
         let Propagation { changes, summaries, queue } = work;
-        let alloc = self.allocator();
         let mut next = Some((ty.node(), facts));
         let mut cursor = 0;
         while let Some((node, delta)) = next {

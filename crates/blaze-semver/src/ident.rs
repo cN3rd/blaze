@@ -51,8 +51,7 @@ impl<A: Allocator> Ident<A> {
         match inline.try_push_str(text) {
             Ok(()) => Ident { repr: Repr::Inline(inline) },
             Err(full) => {
-                let erased = Erased::new(&storage);
-                let text = { let alloc = erased.handle(); cap::String::from(full.value) };
+                let text = {  cap::String::from(full.value) };
                 Ident { repr: Repr::Heap { text, storage } }
             }
         }

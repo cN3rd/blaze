@@ -810,7 +810,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
     fn group_op(&mut self, open: DefTok, inner: Cur<'f>, depth: usize) -> Result<usize, Stop> {
         let at = self.scratch.0.len();
         let close = DefTok(inner.end | inner.src.base);
-        { let alloc = self.scratch.1;
+        { 
             self.scratch.0.push(Op::Group { delim: Delim::Paren, open, close, end: 0 });
         }
         self.pattern(inner, depth + 1)?;
@@ -825,26 +825,26 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
         let locs = crate::tokens::index(self.program.locs.len());
         self.declarations.0.clear();
         self.binder_slots.0.clear();
-        { let alloc = self.program.columns.1;
-            self.flatten(alloc)?;
+        { 
+            self.flatten()?;
         }
         let binders = crate::tokens::index(self.declarations.0.len());
         self.program.binder_count += binders;
-        { let alloc = self.program.columns.1;
+        { 
             self.program.columns.0.locs.push(Loc::Eof);
         }
         let first = self.first(locs)?;
         let ops = crate::tokens::index(self.program.ops.len());
         self.template(rhs, 0)?;
         let ops_end = crate::tokens::index(self.program.ops.len());
-        { let alloc = self.program.columns.1;
+        { 
             self.program.columns.0.arms.push(Arm { style, locs, ops, ops_end, binders, names, first });
         }
         Ok(())
     }
 
     /// Number binders in flattened pattern order (including reordered attribute groups).
-    fn declare(&mut self, name: DefTok, alloc: Alloc<'_>) -> Result<u32, Stop> {
+    fn declare(&mut self, name: DefTok) -> Result<u32, Stop> {
         let def = self.def;
         let hash = def.name_hash(name);
         let rows = &mut self.declarations.0;
@@ -855,7 +855,6 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
             hash,
             |i| rows.get(i).map_or(0, |row| row.1),
             |i| matches!(rows.get(i), Some(&(decl, stored)) if stored == hash && def.same_name(decl, name)),
-            alloc,
         );
         let slot = slots.get_mut(at).ok_or(Stop::BinderCapacity)?;
         if *slot != 0 {
@@ -880,11 +879,11 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
     }
 
     /// The scratch's pattern operations as matcher locations.
-    fn flatten(&mut self, alloc: Alloc<'_>) -> Result<(), Stop> {
+    fn flatten(&mut self) -> Result<(), Stop> {
         let mut storage = blaze_own::replace_linear(&mut self.flat, guard(CapVec::new(), Alloc::of(self.frame)));
         let stack = &mut storage.0;
         let mut repetitions = 0usize;
-        { let alloc = Alloc::of(self.frame);
+        { 
             stack.push(FlatFrame { at: 0, to: self.scratch.0.len(), close: None });
         }
         while let Some(top) = stack.last_mut() {
@@ -929,8 +928,8 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
                     top.at = at + 1;
                 }
                 Op::Var { kind, name, spec, .. } => {
-                    let binder = { let alloc = Alloc::of(self.frame);
-                        self.declare(name, alloc)?
+                    let binder = { 
+                        self.declare(name)?
                     };
                     // Nested repetitions share slices of one declaration-order list.
                     if repetitions != 0 {
@@ -946,7 +945,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
                         self.program.columns.0.locs.push(Loc::Open(delim));
                     }
                     top.at = wide(end);
-                    { let alloc = Alloc::of(self.frame);
+                    { 
                         stack.push(FlatFrame { at: at + 1, to: wide(end), close: Some(Close::Group(delim)) });
                     }
                 }
@@ -958,7 +957,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
                     self.program.columns.0.locs.push(Loc::RepStart(rep));
                     let body = crate::tokens::index(self.program.locs.len());
                     top.at = wide(end);
-                    { let alloc = Alloc::of(self.frame);
+                    { 
                         stack.push(FlatFrame { at: at + 1, to: wide(end), close: Some(Close::Repeat { rep, body }) });
                     }
                 }
@@ -1042,12 +1041,12 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
     /// stack of the levels open (so a definition's nesting costs the frame, not the thread's
     /// stack); past [`DEPTH_BOUND`] it stops.
     fn read(&mut self, c: Cur<'f>, mode: Mode, depth: usize) -> Result<(), Stop> {
-        { let alloc = Alloc::of(self.frame);
-            self.read_in(c, mode, depth, alloc)
+        { 
+            self.read_in(c, mode, depth)
         }
     }
 
-    fn read_in(&mut self, mut c: Cur<'f>, mode: Mode, depth: usize, alloc: Alloc<'_>) -> Result<(), Stop> {
+    fn read_in(&mut self, mut c: Cur<'f>, mode: Mode, depth: usize) -> Result<(), Stop> {
         if depth > DEPTH_BOUND {
             return Err(Stop::Deep);
         }
@@ -1115,13 +1114,13 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
     fn push_op(&mut self, mode: Mode, op: Op) -> usize {
         match mode {
             Mode::Pattern => {
-                { let alloc = self.scratch.1;
+                { 
                     self.scratch.0.push(op);
                 }
                 self.scratch.0.len() - 1
             }
             Mode::Template => {
-                { let alloc = self.program.columns.1;
+                { 
                     self.program.columns.0.ops.push(op);
                 }
                 self.program.ops.len() - 1
@@ -1257,7 +1256,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
         match self.kleene_or_sep(c)? {
             Ok(RepKind::ZeroOrOne) | Err(_) => Err(DefError::InvalidRepeat.into()),
             Ok(kind) => {
-                { let alloc = self.program.columns.1;
+                { 
                     self.program.columns.0.seps.push(sep);
                 }
                 Ok((crate::tokens::index(self.program.seps.len() - 1), kind))
@@ -1343,7 +1342,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
                             }
                         }
                     };
-                    { let alloc = self.program.columns.1;
+                    { 
                         self.program.columns.0.concat.push(elem);
                     }
                     // astlog-ignore: expand-hand-extent (the macro language: `${concat(a, $b)}`)

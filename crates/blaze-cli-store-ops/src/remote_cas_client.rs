@@ -665,7 +665,7 @@ fn sync_peer_seed_pack<'id, A: Allocator>(
             erased.handle(),
         )
     };
-    let mut peer_keys = { let alloc = erased.handle();
+    let mut peer_keys = { 
         guard(
             <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(decoded.items().len())
                 .map_err(|_| RemoteCasClientError::AllocFailure)?,
@@ -1134,15 +1134,13 @@ pub struct RemoteCasClient {
 impl RemoteCasClient {
     /// Initializes [`RemoteCasSync`] for `endpoint`, immediately queueing the boot `BLZRIB01`
     /// prefetch action.
-    pub fn start<'id, A: Allocator>(
+    pub fn start(
         endpoint: RemoteCasEndpoint,
-        prefetch_pgo: bool,
-        alloc: &BrandedAlloc<'id, A>,
+        prefetch_pgo: bool
     ) -> Result<RemoteCasClient, RemoteCasClientError> {
         let cfg = endpoint.sync_config(prefetch_pgo)?;
-        let erased = Erased::new(alloc.alloc());
-        let sync = { let alloc = erased.handle();
-            RemoteCasSync::start(cfg, alloc).map_err(RemoteCasClientError::Cas)?
+        let sync = { 
+            RemoteCasSync::start(cfg).map_err(RemoteCasClientError::Cas)?
         };
         Ok(RemoteCasClient { endpoint, sync })
     }
@@ -1490,7 +1488,7 @@ impl RemoteCasClient {
             // so `BatchPushItem<'_>` slices stay zero-stored-allocator and borrow cleanly.
             let mut flat_payloads = { let alloc = erased.handle(); Scratch::new(alloc) };
             let scratch = erased.handle();
-            let mut spans = { let alloc = scratch;
+            let mut spans = { 
                 guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(recs.len()).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
             };
             for rec in recs {
@@ -1507,7 +1505,7 @@ impl RemoteCasClient {
 
             let req_wire = {
                 let flat_slice = flat_payloads.as_slice();
-                let mut items = { let alloc = scratch;
+                let mut items = { 
                     guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(spans.0.len()).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
                 };
                 for &(key, start, end) in spans.0.as_slice() {
@@ -1586,7 +1584,7 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
     let erased = Erased::new(alloc.alloc());
     let mut flat_payloads = { let alloc = erased.handle(); Scratch::new(alloc) };
     let scratch = erased.handle();
-    let mut spans = { let alloc = scratch;
+    let mut spans = { 
         guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
     };
 
@@ -1616,7 +1614,7 @@ fn encode_branch_seed_pack<'id, S: LocalCasRecordSink, A: Allocator, R>(
     }
 
     let flat_slice = flat_payloads.as_slice();
-    let mut items = { let alloc = scratch;
+    let mut items = { 
         guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(spans.0.len()).map_err(|_| RemoteCasClientError::AllocFailure)?, scratch)
     };
     for &(key, start, end) in spans.0.as_slice() {
@@ -1823,7 +1821,7 @@ impl RemoteCasSession {
         } else {
             None
         };
-        let client = RemoteCasClient::start(endpoint, false, alloc)?;
+        let client = RemoteCasClient::start(endpoint, false)?;
         Ok(RemoteCasSession {
             endpoint,
             offline,
@@ -2630,7 +2628,7 @@ use super::{
                     |sketch: RatelessSketch| sketch.drop_with(alloc),
                 );
                 let difference = LinearGuard::new(
-                    server.subtract(client, alloc).map_err(delta_error)?,
+                    server.subtract(client).map_err(delta_error)?,
                     |sketch: RatelessSketch| sketch.drop_with(alloc),
                 );
                 let response = LinearGuard::new(
@@ -2794,7 +2792,7 @@ use super::{
             sink.seed(local_rec);
 
             let mut client = LinearGuard::new(
-                must_ok(RemoteCasClient::start(endpoint, false, alloc), "start client"),
+                must_ok(RemoteCasClient::start(endpoint, false), "start client"),
                 |c| c.free(alloc),
             );
             let loaded = must_ok(
@@ -2872,7 +2870,7 @@ use super::{
             let mut sink = InMemoryCasSink::new();
             sink.seed(local);
             let mut client = LinearGuard::new(
-                must_ok(RemoteCasClient::start(endpoint, false, alloc), "start client"),
+                must_ok(RemoteCasClient::start(endpoint, false), "start client"),
                 |c| c.free(alloc),
             );
             assert!(must_ok(
@@ -2948,7 +2946,7 @@ use super::{
 
             let mut sink = InMemoryCasSink::new();
             let mut client = LinearGuard::new(
-                must_ok(RemoteCasClient::start(pub_ep, false, alloc), "start"),
+                must_ok(RemoteCasClient::start(pub_ep, false), "start"),
                 |c| c.free(alloc),
             );
             assert!(must_ok(client.prefetch_boot_ribbon(&mut server, None, 0, alloc), "ribbon"));
@@ -2973,7 +2971,7 @@ use super::{
             server.tamper_key = Some(rec.key);
             let org_ep = must_ok(RemoteCasEndpoint::parse("https://pkg.ix.dev/orgs/acme"), "org ep");
             let mut org_client = LinearGuard::new(
-                must_ok(RemoteCasClient::start(org_ep, false, alloc), "start org"),
+                must_ok(RemoteCasClient::start(org_ep, false), "start org"),
                 |c| c.free(alloc),
             );
             assert!(must_ok(
@@ -3008,7 +3006,7 @@ use super::{
             assert_eq!(sink.len(), 0);
 
             // 3. Tampered BLZRIB01 trailer refusal.
-            let mut bad_ribbon = { let alloc = erased.handle();
+            let mut bad_ribbon = { 
                 LinearGuard::new(
                     must_ok(blaze_own::cap::try_to_vec(ribbon_wire.as_slice()), "copy ribbon"),
                     |v| v.drop_with(erased.handle()),
@@ -3017,7 +3015,7 @@ use super::{
             let last = bad_ribbon.len() - 1;
             bad_ribbon.as_mut_slice()[last] ^= 0x01;
             let mut bad_client = LinearGuard::new(
-                must_ok(RemoteCasClient::start(pub_ep, false, alloc), "start bad"),
+                must_ok(RemoteCasClient::start(pub_ep, false), "start bad"),
                 |c| c.free(alloc),
             );
             let ribbon_err = must_err(
@@ -3080,7 +3078,7 @@ use super::{
             let mut server = MockCasServer::new(ribbon_wire.as_slice());
 
             let mut client = LinearGuard::new(
-                must_ok(RemoteCasClient::start(endpoint, false, alloc), "start"),
+                must_ok(RemoteCasClient::start(endpoint, false), "start"),
                 |c| c.free(alloc),
             );
             must_ok(client.on_boot_ribbon_bytes(Some(ribbon_wire.as_slice()), 0, alloc), "load ribbon");
@@ -3325,7 +3323,7 @@ use super::{
             );
             let mut server = MockCasServer::new(ribbon_wire.as_slice());
             let mut org_client = LinearGuard::new(
-                must_ok(RemoteCasClient::start(org_ep, false, alloc), "org client"),
+                must_ok(RemoteCasClient::start(org_ep, false), "org client"),
                 |c| c.free(alloc),
             );
             assert!(must_ok(
@@ -3342,7 +3340,7 @@ use super::{
             let pub_ep = must_ok(RemoteCasEndpoint::parse("https://cdn.pkg.ix.dev/pub/v1"), "pub ep");
             assert_eq!(ribbon_request_auth(&pub_ep, Some(auth_hdr.as_str())), None);
             let mut pub_client = LinearGuard::new(
-                must_ok(RemoteCasClient::start(pub_ep, false, alloc), "pub client"),
+                must_ok(RemoteCasClient::start(pub_ep, false), "pub client"),
                 |c| c.free(alloc),
             );
             assert!(must_ok(

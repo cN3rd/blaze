@@ -20,7 +20,7 @@ use blaze_zir::body::form::{BodyRange, NameIdx, RowIdx};
 
 /// `text` with its string escapes applied, pushed onto `out`; `None` for an escape the lexer
 /// would not have accepted.
-fn cook(text: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
+fn cook(text: &str, out: &mut String) -> Option<()> {
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         if c != '\\' {
@@ -62,19 +62,19 @@ fn cook(text: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
 
 impl Conv<'_, '_, '_, '_, '_> {
     /// `text` appended to the body's `asm_text`: its range there.
-    pub(super) fn asm_text_push(&mut self, text: &str, alloc: Alloc<'_>) -> Result<(u32, u32), Refused> {
+    pub(super) fn asm_text_push(&mut self, text: &str) -> Result<(u32, u32), Refused> {
         let first = len(self.out.asm_text.len())?;
         self.out.asm_text.push_str(text);
         Ok((first, len(self.out.asm_text.len())? - first))
     }
 
-    fn asm_name(&mut self, n: NameIdx, alloc: Alloc<'_>) -> Result<(u32, u32), Refused> {
+    fn asm_name(&mut self, n: NameIdx) -> Result<(u32, u32), Refused> {
         let text = self.v.name_text(n)?;
-        self.asm_text_push(text, alloc)
+        self.asm_text_push(text)
     }
 
     /// `Expr::Asm { row }` as blaze-typeck's `Expr::Asm`.
-    pub(super) fn asm(&mut self, row: RowIdx, r: BodyRange, alloc: Alloc<'_>) -> Result<tc::Expr, Refused> {
+    pub(super) fn asm(&mut self, row: RowIdx, r: BodyRange) -> Result<tc::Expr, Refused> {
         let form = self.v.asm_form(self.v.row(row)?)?;
         let Some(arch) = form.arch else {
             return self.refuse("inline assembly on a target other than aarch64 and x86_64 (no `asm!` rules tabled)", r);
@@ -90,7 +90,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                     let raw = self.v.text_at(text)?;
                     let first = len(self.out.asm_text.len())?;
                     if cooked {
-                        if cook(raw, &mut self.out.asm_text, alloc).is_none() {
+                        if cook(raw, &mut self.out.asm_text).is_none() {
                             return self.refuse(
                                 "an escape in an `asm!` template that is no string escape",
                                 r,
@@ -126,11 +126,11 @@ impl Conv<'_, '_, '_, '_, '_> {
             };
             let reg = match o.reg {
                 Some(AsmReg::Class(c)) => {
-                    let (first, len) = self.asm_name(c, alloc)?;
+                    let (first, len) = self.asm_name(c)?;
                     Some(tc::AsmReg::Class { first, len })
                 }
                 Some(AsmReg::Explicit(x)) => {
-                    let (first, len) = self.asm_name(x, alloc)?;
+                    let (first, len) = self.asm_name(x)?;
                     Some(tc::AsmReg::Explicit { first, len })
                 }
                 None => None,
@@ -144,7 +144,7 @@ impl Conv<'_, '_, '_, '_, '_> {
         }
         let clobber_abis = list_span(self.out.asm_clobbers.len(), form.clobber_abis.len)?;
         for &id in self.v.ids(form.clobber_abis)? {
-            let range = self.asm_name(NameIdx(id), alloc)?;
+            let range = self.asm_name(NameIdx(id))?;
             self.out.asm_clobbers.push(range);
         }
         Ok(tc::Expr::Asm {

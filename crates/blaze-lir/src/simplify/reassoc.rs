@@ -137,7 +137,7 @@ fn normalize_call(
 
 /// Stable order for equal-depth leaves. Bound the tiny-tree insertion sort,
 /// then use one counting pass per key byte, reusing the DFS stack as scratch.
-fn order(leaves: &mut [u32], scratch: &mut Vec<u32>, depth: impl Fn(u32) -> u64, alloc: Alloc<'_>) -> Option<()> {
+fn order(leaves: &mut [u32], scratch: &mut Vec<u32>, depth: impl Fn(u32) -> u64) -> Option<()> {
     if leaves.len() <= 16 {
         for i in 1..leaves.len() {
             let mut j = i;
@@ -317,7 +317,7 @@ fn plan(
                 // renumbering. Never apply the integer recurrence rotation to
                 // an ordered semigroup.
                 if proof.contains(AlgebraicLaws::COMMUTATIVE) {
-                    order(tree, &mut stack, u64::from, alloc)?;
+                    order(tree, &mut stack, u64::from)?;
                 }
                 if proof.contains(AlgebraicLaws::IDEMPOTENT)
                     || proof.contains(AlgebraicLaws::LEFT_IDENTITY)
@@ -354,7 +354,7 @@ fn plan(
                 }
                 continue;
             }
-            order(tree, &mut stack, &depth, alloc)?;
+            order(tree, &mut stack, &depth)?;
             let (&head, tail) = tree.split_first()?;
             let best = tail.iter().fold(depth(head), |d, &v| d.max(depth(v)) + latency);
             let root = to_u32(i);

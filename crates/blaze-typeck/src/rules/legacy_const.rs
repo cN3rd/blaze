@@ -130,7 +130,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         let count = crate::table_index(positions.len())?;
         let total = self.ty.list_len(inputs).checked_add(count).ok_or(CheckError::Limit(Limit::Table))?;
         let mut all = crate::scratch_vec::<Ty>(self.alloc);
-        ({ let alloc = self.alloc; all.try_reserve(crate::u32_to_usize(total).min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        ({  all.try_reserve(crate::u32_to_usize(total).min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let mut r = 0u32;
         for i in 0..total {
             let t = if positions.get(crate::u32_to_usize(r)) == Some(&i) {

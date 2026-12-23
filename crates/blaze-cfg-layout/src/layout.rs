@@ -1298,8 +1298,7 @@ fn collect_block_edge_probs(
     block: usize,
     branch_weights: Option<&dyn Fn(usize, usize) -> Option<(u64, u64)>>,
     edge_slot: &mut [usize],
-    out: &mut Vec<(usize, u64)>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<(usize, u64)>
 ) {
     out.clear();
     let term = view.terminator(Block(u32_or_max(block)));
@@ -1393,7 +1392,6 @@ fn solve_frequencies_and_edges(
             branch_weights,
             &mut edge_slot,
             &mut tmp_edges,
-            alloc,
         );
         for &(dst, prob) in tmp_edges.iter() {
             edge_dst.push(dst);
@@ -1505,8 +1503,7 @@ struct EdgeCand {
 fn materialize_chain(
     head: usize,
     next_blk: &[usize],
-    out: &mut Vec<usize>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<usize>
 ) {
     out.clear();
     let mut cur = head;
@@ -1552,8 +1549,7 @@ fn build_merge_cand(
     by: &[usize],
     split_x: usize,
     split_y: usize,
-    cand: &mut Vec<usize>,
-    alloc: Alloc<'_>,
+    cand: &mut Vec<usize>
 ) {
     cand.clear();
     let (x1, x2) = bx.split_at(split_x.min(bx.len()));
@@ -1696,8 +1692,7 @@ fn evaluate_edge_merge(
     freq: &FreqInfo,
     cand: &mut Vec<usize>,
     block_pos: &mut [usize],
-    block_off: &mut [u64],
-    alloc: Alloc<'_>,
+    block_off: &mut [u64]
 ) -> (i128, MergeMode) {
     let x_has_entry = bx.first().copied() == Some(0);
     let y_has_entry = by.first().copied() == Some(0);
@@ -1713,7 +1708,7 @@ fn evaluate_edge_merge(
         if !merge_mode_valid(mode, x_has_entry, y_has_entry, has_split_x, has_split_y, allow_split) {
             continue;
         }
-        build_merge_cand(mode, bx, by, split_x, split_y, cand, alloc);
+        build_merge_cand(mode, bx, by, split_x, split_y, cand);
         let s = score_sequence(cand.as_slice(), cfg, freq, block_pos, block_off);
         let gain = i128::try_from(s).unwrap_or(i128::MAX).saturating_sub(base_i128);
         if gain > best_gain {
@@ -1888,8 +1883,8 @@ fn ext_tsp_order(
             let vx = at_u32(chain_ver, cx);
             let vy = at_u32(chain_ver, cy);
             if edge.cached_cx != cx || edge.cached_cy != cy || edge.stamp_x != vx || edge.stamp_y != vy {
-                materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x, alloc);
-                materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y, alloc);
+                materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x);
+                materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y);
                 let split_x = at_usize(pos_in_chain, edge.u).saturating_add(1);
                 let split_y = at_usize(pos_in_chain, edge.v);
                 let base_score = at_u128(chain_score, cx).saturating_add(at_u128(chain_score, cy));
@@ -1904,7 +1899,6 @@ fn ext_tsp_order(
                     &mut cand,
                     block_pos,
                     block_off,
-                    alloc,
                 );
                 edge.cached_cx = cx;
                 edge.cached_cy = cy;
@@ -1946,11 +1940,11 @@ fn ext_tsp_order(
         if cx == cy || cx == usize::MAX || cy == usize::MAX {
             continue;
         }
-        materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x, alloc);
-        materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y, alloc);
+        materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x);
+        materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y);
         let split_x = at_usize(pos_in_chain, chosen.u).saturating_add(1);
         let split_y = at_usize(pos_in_chain, chosen.v);
-        build_merge_cand(chosen.best_mode, buf_x.as_slice(), buf_y.as_slice(), split_x, split_y, &mut cand, alloc);
+        build_merge_cand(chosen.best_mode, buf_x.as_slice(), buf_y.as_slice(), split_x, split_y, &mut cand);
         let new_score = score_sequence(cand.as_slice(), cfg, freq, block_pos, block_off);
 
         // Keep `cx` as the merged chain identifier (or `cy` if `cy == 0` so entry stays on chain 0).

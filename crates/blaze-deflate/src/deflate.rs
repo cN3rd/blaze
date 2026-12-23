@@ -354,7 +354,7 @@ impl<A: Allocator, P: Planted<DeflatePlant>> PlantedDeflate<A, P> {
 
     fn literal(&mut self, pos: usize) -> Result<(), AllocFailure> {
         let byte = at(&self.data, pos)?;
-        { let alloc = self.storage.handle(); self.syms.push(u32::from(byte)); }
+        {  self.syms.push(u32::from(byte)); }
         *slot(&mut self.lit_freq, usize::from(byte))? += 1;
         Ok(())
     }
@@ -365,7 +365,7 @@ impl<A: Allocator, P: Planted<DeflatePlant>> PlantedDeflate<A, P> {
             false => distance,
         };
         let symbol = MATCH | (word(length - MIN_MATCH)? << 16) | word(distance - 1)?;
-        { let alloc = self.storage.handle(); self.syms.push(symbol); }
+        {  self.syms.push(symbol); }
         *slot(&mut self.lit_freq, 257 + usize::from(at(&LEN_CODE, length - MIN_MATCH)?))? += 1;
         *slot(&mut self.dist_freq, dist_code(distance))? += 1;
         Ok(())
@@ -381,7 +381,7 @@ impl<A: Allocator, P: Planted<DeflatePlant>> PlantedDeflate<A, P> {
             return Ok(());
         }
         if self.head.is_empty() && self.pos < limit {
-            { let alloc = self.storage.handle();
+            { 
                 self.head.try_reserve(HASH_SIZE)?;
                 self.prev.try_reserve(WINDOW)?;
                 self.syms.try_reserve(BLOCK_SYMBOLS)?;

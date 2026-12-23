@@ -45,7 +45,7 @@ fn put32(bytes: &mut [u8], at: u64, value: u32) {
 /// rows), the names table right after it (rows {16, 2} and {18, 3} from `name_at` 0x20030, then
 /// "abcde"); the two word cells at 0x20048. No Got, so Data starts the page after the text.
 fn image(descriptor: &Descriptor) -> common::TestGuard<Image<'static>> {
-    { let alloc = alloc();
+    { 
         let mut regions = cap::Vec::new();
         let rows: [(Region, u64, u64, u8); 12] = [
             (Region::Text, 0x1_0000, 4, 2),

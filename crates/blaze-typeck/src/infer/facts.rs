@@ -1520,7 +1520,7 @@ impl<'a> FactCache<'a> {
                     if trait_.0 == d.0 {
                         saw_bucket_trait = true;
                     } else if seen_other.insert(trait_) {
-                        { let alloc = self.alloc; other_traits.push(trait_); }
+                        {  other_traits.push(trait_); }
                     }
                     self.fp_scratch.push(fingerprint_portable_impl(h.types, h.self_ty, h.trait_args.list()));
                 }
@@ -1702,7 +1702,7 @@ impl<'a> FactCache<'a> {
     fn list(&mut self, c: Conv<'_>, l: crate::ids::List) -> Result<SList, Stop> {
         let items = c.t.list(l)?;
         let mut terms = crate::scratch_vec(self.alloc);
-        { let alloc = self.alloc;
+        { 
             terms.reserve_exact(items.len().min(INITIAL_ARGS));
             for &p in items {
                 terms.push(self.ty(c, p)?);
@@ -2223,7 +2223,7 @@ impl<'a> FactCache<'a> {
             };
             let items = c.t.list(args)?;
             let mut terms = crate::scratch_vec(self.alloc);
-            { let alloc = self.alloc;
+            { 
                 terms.reserve_exact(items.len().min(INITIAL_ARGS));
                 for (k, &p) in items.iter().enumerate() {
                     let slots = col.child(table_index(k)?).ok_or_else(unbalanced)?;
@@ -2408,7 +2408,7 @@ impl<'a> FactCache<'a> {
         let mut dyn_reads = crate::scratch_vec(scratch);
         let dyn_verdict = crate::dyn_compat::verdict_recording(reads, k, |tr| {
             if tr != k && !dyn_reads.contains(&tr) {
-                { let alloc = scratch; dyn_reads.push(tr); }
+                {  dyn_reads.push(tr); }
             }
         })?;
         // Only lang traits whose builtin proof descends through the
@@ -2776,7 +2776,7 @@ impl<'a> FactCache<'a> {
         let len = table_index(s.inputs.len())?
             .checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
         let mut terms = crate::scratch_vec(self.alloc);
-        { let alloc = self.alloc;
+        { 
             terms.reserve_exact(crate::u32_to_usize(len).min(INITIAL_ARGS));
             for &p in s.inputs {
                 terms.push(self.ty(c, p)?);
@@ -3069,7 +3069,7 @@ impl<'a> FactCache<'a> {
         let o = self.ty(c, facts.output)?;
         let i = self.ty(c, facts.interior)?;
         let mut owner_args = crate::scratch_vec(self.alloc);
-        { let alloc = self.alloc;
+        { 
             owner_args.reserve_exact(crate::u32_to_usize(args.len).min(INITIAL_ARGS));
             for &p in hc.t.list(args)? {
                 owner_args.push(self.ty(hc, p)?);
@@ -3104,7 +3104,7 @@ impl<'a> FactCache<'a> {
         let len = args.len.checked_add(3).ok_or(CheckError::Limit(Limit::Table))?;
         let arguments = hc.t.list(args)?;
         let mut all = crate::scratch_vec(self.alloc);
-        { let alloc = self.alloc;
+        { 
             all.reserve_exact(arguments.len().min(INITIAL_ARGS) + 3);
             for &p in arguments {
                 all.push(self.ty(hc, p)?);
@@ -3118,7 +3118,7 @@ impl<'a> FactCache<'a> {
         };
         let k = STy(table_index(self.nodes.len())?);
         self.nodes.push(K::ConstValue(blaze_solve::term::ValTy::Uint(uint(UintTy::Usize)), u128::from(kind)));
-        { let alloc = self.alloc; all.push(k); }
+        {  all.push(k); }
         // The rust-call signature (`rust_call_sig`): `fn((inputs..,)) -> output`.
         let fc = self.table(cq, facts.types);
         let PNode::FnPtr(io, _) = facts.types.node(facts.sig).map_err(Stop::from)? else {
@@ -3128,7 +3128,7 @@ impl<'a> FactCache<'a> {
             return Err(CheckError::Malformed(Malformed::NoRecord(cq)).into());
         };
         let mut ins = crate::scratch_vec(self.alloc);
-        { let alloc = self.alloc;
+        { 
             ins.reserve_exact(inputs.len().min(INITIAL_ARGS));
             for &p in inputs {
                 ins.push(self.ty(fc, p)?);
@@ -3144,7 +3144,7 @@ impl<'a> FactCache<'a> {
         self.lists.push(out);
         let sig = STy(table_index(self.nodes.len())?);
         self.nodes.push(K::FnPtr(SList { start, len: 2 }, blaze_solve::term::FnPtrHeader::RUST));
-        { let alloc = self.alloc; all.push(sig); }
+        {  all.push(sig); }
         let def = SDef(crate::coroutine_id::closure_of_def(owner, ordinal));
         let env = match upvars {
             Some(p) => self.ty(fc, p)?,
@@ -3154,7 +3154,7 @@ impl<'a> FactCache<'a> {
                 env
             }
         };
-        { let alloc = self.alloc; all.push(env); }
+        {  all.push(env); }
         let start = table_index(self.lists.len())?;
         self.lists.extend_from_slice(&all);
         let t = STy(table_index(self.nodes.len())?);

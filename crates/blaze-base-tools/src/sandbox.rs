@@ -163,7 +163,7 @@ pub fn step_env(epoch: SourceDateEpoch) -> Result<[(&'static str, FixedString<20
     Ok([("LC_ALL", text("C")?), ("PATH", text(GUEST_BIN)?), ("SOURCE_DATE_EPOCH", seconds), ("TZ", text("UTC")?)])
 }
 
-fn line(out: &mut String, op: &str, filter: &str, path: &str, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+fn line(out: &mut String, op: &str, filter: &str, path: &str) -> Result<(), AllocFailure> {
     for part in ["(allow ", op, " (", filter, " \"", path, "\"))\n"] {
         Ok::<_, blaze_own::AllocFailure>(out.push_str(part))?;
     }
@@ -179,11 +179,11 @@ fn line(out: &mut String, op: &str, filter: &str, path: &str, alloc: Alloc<'_>) 
 pub fn profile_lines(root: &HostRoot<'_>, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     let path = root.path;
     let mut out = guard(String::new(), alloc);
-    line(&mut out, "process-exec", "subpath", path, alloc)?;
-    line(&mut out, "file-read*", "subpath", path, alloc)?;
+    line(&mut out, "process-exec", "subpath", path)?;
+    line(&mut out, "file-read*", "subpath", path)?;
     for (at, _) in path.match_indices('/').filter(|(at, _)| *at > 0) {
         if let Some(parent) = path.get(..at) {
-            line(&mut out, "file-read-metadata", "literal", parent, alloc)?;
+            line(&mut out, "file-read-metadata", "literal", parent)?;
         }
     }
     Ok(LinearGuard::dismiss(out))

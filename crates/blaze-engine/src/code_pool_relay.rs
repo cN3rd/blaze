@@ -257,7 +257,7 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
         // Build or up to one answer per child. Free is a separate feed.
         relay.jobs.try_reserve(opts.workers)
             .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "jobs", cause }))?;
-        { let alloc = a.local();
+        { 
             relay.actions.try_reserve_exact(opts.children.min(opts.asks).max(2))
                 .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "actions", cause: cause.into() }))?;
             relay.askers.try_reserve_exact(opts.children)

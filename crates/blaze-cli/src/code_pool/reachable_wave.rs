@@ -345,7 +345,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
         if !self.admits(symbol, spec_depth) {
             return false;
         }
-        { let alloc = self.items.1; self.staged.push((spec_depth, locality, symbol)); }
+        {  self.staged.push((spec_depth, locality, symbol)); }
         self.replace(symbol, Some(Item { phase: Phase::Queued, spec_depth }));
         true
     }

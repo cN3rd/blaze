@@ -528,7 +528,7 @@ impl Env {
     /// [`Stopped::OutOfMemory`] naming `bstd::env pairs_in` and the bytes asked; nothing is
     /// read from the process here, the world's environment was read when it was made.
     /// The allocator may block. Use [`Env::each_os`] for nonblocking iteration.
-    pub fn pairs_in(&self, alloc: blaze_own::Alloc<'_>) -> Result<blaze_own::cap::Vec<(&OsStr, &OsStr)>, Stopped>
+    pub fn pairs_in(&self) -> Result<blaze_own::cap::Vec<(&OsStr, &OsStr)>, Stopped>
 {
         let count = self.each_os().count();
         let mut pairs = <blaze_own::cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count)
@@ -643,7 +643,7 @@ use std::{borrow::ToOwned, vec::Vec};
     fn pairs_hand_down_exactly_what_the_env_allows() {
         let env = env_of(&[("HOME", "/home/b"), ("TOKEN", "secret"), ("LANG", "C")]).only(&[name("HOME"), name("LANG")]);
         let h = blaze_own::testing::heap();
-        let result = { let alloc = h.alloc(); env.pairs_in(alloc) };
+        let result = {  env.pairs_in() };
         let pairs = match result {
             Ok(pairs) => pairs,
             Err(_) => panic!("the test heap has room for three pairs"),

@@ -2423,7 +2423,7 @@ pub(crate) fn native_image_for_cached<'r>(
                 }
                 crate::run_ids::Place::Unplaced { .. } => return Ok(None),
             };
-            { let alloc = scratch; inputs.push(MemoCrateInput { key, name: list.name(r), scope_at: scope_in.at, script, pkg }); }
+            {  inputs.push(MemoCrateInput { key, name: list.name(r), scope_at: scope_in.at, script, pkg }); }
         }
         let sdk = if any_deferred_c {
             if !standing.target.is_host() {

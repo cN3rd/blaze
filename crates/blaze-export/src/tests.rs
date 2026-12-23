@@ -83,8 +83,7 @@ const STRIPE: usize = 256 * 1024;
 
 fn build_funcs<'a>(
     syms: &[Symbol],
-    recs: &'a [CapVec<u8>],
-    alloc: Alloc<'_>,
+    recs: &'a [CapVec<u8>]
 ) -> CapVec<RecordFunction<'a>> {
     let mut out = CapVec::with_capacity(recs.len());
     for (&s, b) in syms.iter().zip(recs.iter()) {
@@ -185,7 +184,7 @@ const LIB_ICONV_TBD: &[u8] =
     b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libiconv.2.dylib'\n...\n";
 
 #[cfg(feature = "native")]
-fn parse_dylibs_and_ordinals<'a>(out: &'a [u8], alloc: Alloc<'_>) -> TestResult<(common::TestGuard<CapVec<&'a str>>, common::TestGuard<CapVec<u16>>)> {
+fn parse_dylibs_and_ordinals<'a>(out: &'a [u8]) -> TestResult<(common::TestGuard<CapVec<&'a str>>, common::TestGuard<CapVec<u16>>)> {
     let ncmds = usize::try_from(r32(out, 16))?;
     let mut off = 32usize;
     let mut dylibs = guard(CapVec::new());
@@ -810,8 +809,7 @@ fn macho_const_segment_lands_at_const_at_when_eh_leaves_page_gap() -> TestResult
 fn linux_native_image(
     with_tls: bool,
     tdata_at: u64,
-    tls_align_log2: u8,
-    alloc: Alloc<'_>,
+    tls_align_log2: u8
 ) -> blaze_native::image::Image<'static> {
     use blaze_native::image::{EhPointer, FixTo as NativeFix, Fixup as NativeFixup, Frame as NativeFrame, Import as NativeImport, Placed as NativePlaced, TlsReloc};
 
@@ -946,7 +944,7 @@ fn native_so_rejects_ambiguous_exports_and_overlapping_launcher_cells() {
     use crate::native_so::{SoError, write};
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut img = LinearGuard::new(linux_native_image(false, 0, 3, alloc), move |v| v.drop_with(alloc));
+        let mut img = LinearGuard::new(linux_native_image(false, 0, 3), move |v| v.drop_with(alloc));
         let mut out = guard_bytes(CapVec::new());
         write(&img, "libtest.so", &mut out, alloc).unwrap_or_else(|error| panic!("valid native tables: {error:?}"));
         img.exports.as_mut_slice().last_mut().unwrap_or_else(|| panic!("missing c_init")).0 = b"c_entry";
@@ -969,7 +967,7 @@ fn native_so_rejects_ambiguous_exports_and_overlapping_launcher_cells() {
 fn elf_native_merge_full_end_to_end() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let img = LinearGuard::new(linux_native_image(true, 0x3_0080, 3, alloc), move |v| v.drop_with(alloc));
+        let img = LinearGuard::new(linux_native_image(true, 0x3_0080, 3), move |v| v.drop_with(alloc));
         // `main` calls `c_entry` (defined by native image -> direct RELATIVE!) and `exit` (external).
         let main_rec = rec(
             &[STP, MOV_FP, ADRP_X16, LDR_X16, BLR_X16, ADRP_X16, LDR_X16, BLR_X16, LDP, RET],
@@ -1233,7 +1231,7 @@ fn elf_native_merge_coexists_with_rust_tls() -> TestResult {
     };
 
     // Case 1: 8B .tdata + 8B .tbss with 8-byte aligned tdata at 0x3_0088 (not 16-aligned -> copied into meta).
-    let img_unaligned = LinearGuard::new({ linux_native_image(true, 0x3_0088, 3, alloc) }, move |v| v.drop_with(alloc));
+    let img_unaligned = LinearGuard::new({ linux_native_image(true, 0x3_0088, 3) }, move |v| v.drop_with(alloc));
     let prog1 = RecordsProgramIn {
         name: "tls-coexist-16",
         functions: &fs,
@@ -1261,7 +1259,7 @@ fn elf_native_merge_coexists_with_rust_tls() -> TestResult {
     // A read-only copy cannot receive the original template's loader fixups.
     for to in [NativeFixTo::rebase(0x1_0000), NativeFixTo::Import { index: 0, addend: 0 }] {
         {
-            let mut img = LinearGuard::new(linux_native_image(true, 0x3_0088, 3, alloc), move |v| v.drop_with(alloc));
+            let mut img = LinearGuard::new(linux_native_image(true, 0x3_0088, 3), move |v| v.drop_with(alloc));
             img.fixups.push(blaze_native::image::Fixup { at: 0x3_0088, to });
             let prog = RecordsProgramIn { natives: Some(&img), ..prog1 };
             assert!(matches!(export_records(&prog, Platform::LinuxArm64, &mut elf1, alloc),
@@ -1272,7 +1270,7 @@ fn elf_native_merge_coexists_with_rust_tls() -> TestResult {
     }
 
     // Case 2: 8B .tdata + 8B .tbss with 32-byte alignment (log2 = 5 -> p_align = 32, DESC.root = 32 + 16 = 48).
-    let img_align32 = LinearGuard::new({ linux_native_image(true, 0x3_0080, 5, alloc) }, move |v| v.drop_with(alloc));
+    let img_align32 = LinearGuard::new({ linux_native_image(true, 0x3_0080, 5) }, move |v| v.drop_with(alloc));
     let prog2 = RecordsProgramIn { natives: Some(&img_align32), ..prog1 };
     let mut elf2 = guard_bytes(CapVec::new());
     ({ export_records(&prog2, Platform::LinuxArm64, &mut elf2, alloc) })?;
@@ -1283,7 +1281,7 @@ fn elf_native_merge_coexists_with_rust_tls() -> TestResult {
     assert_eq!(blaze_code::tls::aarch64_hosted_root_offset_from_pt_tls(32, 32), Some(32 + 16 + 8));
 
     // Control: native image with NO C TLS + Rust Space::Tls stays (0, 16, 16) with DESC.root = 16 | ROOT_OWN.
-    let img_no_tls = LinearGuard::new({ linux_native_image(false, 0x3_0078, 0, alloc) }, move |v| v.drop_with(alloc));
+    let img_no_tls = LinearGuard::new({ linux_native_image(false, 0x3_0078, 0) }, move |v| v.drop_with(alloc));
     let prog3 = RecordsProgramIn { natives: Some(&img_no_tls), ..prog1 };
     let mut elf3 = guard_bytes(CapVec::new());
     ({ export_records(&prog3, Platform::LinuxArm64, &mut elf3, alloc) })?;
@@ -1308,7 +1306,7 @@ fn elf_native_merge_refusals_are_named() {
     let mut out = guard_bytes(CapVec::new());
 
     // 1. Missing Rust word export (`rust_cb` not in `exports`).
-    let img = LinearGuard::new({ linux_native_image(false, 0x3_0078, 0, alloc) }, move |v| v.drop_with(alloc));
+    let img = LinearGuard::new({ linux_native_image(false, 0x3_0078, 0) }, move |v| v.drop_with(alloc));
     let prog = RecordsProgramIn { natives: Some(&img), ..program(&fs, &[], None) };
     assert_eq!(
         { export_records(&prog, Platform::LinuxArm64, &mut out, alloc) },
@@ -1322,7 +1320,7 @@ fn elf_native_merge_refusals_are_named() {
     );
 
     // 3. Mach-O ThreadVars non-empty in Linux image -> Shape.
-    let mut bad_tlv = LinearGuard::new({ linux_native_image(false, 0x3_0078, 0, alloc) }, move |v| v.drop_with(alloc));
+    let mut bad_tlv = LinearGuard::new({ linux_native_image(false, 0x3_0078, 0) }, move |v| v.drop_with(alloc));
     for r in bad_tlv.regions.iter_mut() {
         if r.region == blaze_native::image::Region::ThreadVars {
             r.len = 24;
@@ -2618,7 +2616,7 @@ fn elf_file_offset(file: &[u8], va: u64) -> TestResult<usize> {
 }
 
 /// Read DT_INIT_ARRAY, DT_INIT_ARRAYSZ and each (slot offset, target) from AArch64 RELA.
-fn read_elf_init_targets(file: &[u8], alloc: Alloc<'_>) -> TestResult<(u64, u64, common::TestGuard<CapVec<(u64, u64)>>)> {
+fn read_elf_init_targets(file: &[u8]) -> TestResult<(u64, u64, common::TestGuard<CapVec<(u64, u64)>>)> {
     let init_va = elf_dynamic_tag(file, 25)?;
     let init_sz = elf_dynamic_tag(file, 27)?;
     let rela_off = elf_file_offset(file, elf_dynamic_tag(file, elf::DT_RELA)?)?;
@@ -2666,7 +2664,7 @@ fn elf_dylib_bootstrap_only_reserves_dt_init_array() -> TestResult {
             b"bootstrap",
         ).ok_or("missing exported bootstrap function")?;
         assert_ne!(shndx, 0);
-        let (_, size, slots) = read_elf_init_targets(&so, alloc)?;
+        let (_, size, slots) = read_elf_init_targets(&so)?;
         assert_eq!(size, 8, "DT_INIT_ARRAYSZ must cover the 8-byte bootstrap slot");
         assert_eq!(slots.as_slice(), &[(0, bootstrap_at)]);
     }
@@ -2678,7 +2676,7 @@ fn elf_dylib_bootstrap_only_reserves_dt_init_array() -> TestResult {
 fn elf_dylib_bootstrap_precedes_native_init_without_rust_statics() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let img = LinearGuard::new(linux_native_image(false, 0x3_0078, 0, alloc), move |v| v.drop_with(alloc));
+        let img = LinearGuard::new(linux_native_image(false, 0x3_0078, 0), move |v| v.drop_with(alloc));
         let bootstrap = sym("bootstrap");
         let code = rec(&[NOP, RET], &[], &[]);
         let callback = rec(&[MOV_W0_42, RET], &[], &[]);
@@ -2716,7 +2714,7 @@ fn elf_dylib_bootstrap_precedes_native_init_without_rust_statics() -> TestResult
             .ok_or("missing native executable PT_LOAD")?;
         let shift = r64(native_text, 16) - img.region(Region::Text).ok_or("missing native text")?.at;
         let c_init = img.exports.iter().find(|(name, _)| *name == b"c_init").ok_or("missing native c_init")?.1;
-        let (_, size, slots) = read_elf_init_targets(&so, alloc)?;
+        let (_, size, slots) = read_elf_init_targets(&so)?;
         assert_eq!(size, 16, "DT_INIT_ARRAYSZ");
         assert_eq!(slots.as_slice(), &[(0, bootstrap_at), (8, c_init + shift)]);
     }
@@ -2787,7 +2785,7 @@ fn rust_init_array_elf_priority_native_merge_and_macho() -> TestResult {
         export_records(&prog_pure_b, Platform::LinuxArm64, &mut pure_b, alloc)?;
         assert_eq!(&pure_a[..], &pure_b[..], "ELF Rust init_array export must be deterministic across input orders");
         let pure_facts = check::elf(&pure_a)?;
-        let (pure_va, pure_sz, pure_slots) = read_elf_init_targets(&pure_a, alloc)?;
+        let (pure_va, pure_sz, pure_slots) = read_elf_init_targets(&pure_a)?;
         assert_eq!(pure_facts.init_array, Some((pure_va, 24)), "DT_INIT_ARRAYSZ must cover all 3 Rust inits (24 bytes)");
         assert_eq!(pure_sz, 24);
         assert_eq!(pure_slots.len(), 3);
@@ -2802,13 +2800,13 @@ fn rust_init_array_elf_priority_native_merge_and_macho() -> TestResult {
         // 2. ELF with BOTH Rust .init_array statics AND native C Region::Inits -> ONE contiguous DT_INIT_ARRAY!
         #[cfg(feature = "native")]
         {
-            let img = LinearGuard::new(linux_native_image(true, 0x3_0080, 3, alloc), move |v| v.drop_with(alloc));
+            let img = LinearGuard::new(linux_native_image(true, 0x3_0080, 3), move |v| v.drop_with(alloc));
             let c_exports = [crate::input::CExport { name: b"rust_cb", symbol: sym("rust_cb") }];
             let prog_both = RecordsProgramIn { natives: Some(&img), exports: &c_exports, ..prog_pure_a };
             let mut both = guard_bytes(CapVec::new());
             export_records(&prog_both, Platform::LinuxArm64, &mut both, alloc)?;
             let both_facts = check::elf(&both)?;
-            let (both_va, both_sz, both_slots) = read_elf_init_targets(&both, alloc)?;
+            let (both_va, both_sz, both_slots) = read_elf_init_targets(&both)?;
             assert_eq!(both_facts.init_array, Some((both_va, 32)), "DT_INIT_ARRAYSZ must merge 24B Rust + 8B C = 32B");
             assert_eq!(both_sz, 32);
             assert_eq!(both_slots.len(), 4, "all 4 init_array slots must have R_AARCH64_RELATIVE relocations");
@@ -3609,7 +3607,7 @@ fn export_par_macho_delta_patches_in_place_resigns_touched_pages_and_refuses_ove
             place: DataPlace::ReadOnly,
         }];
 
-        let base_fns = guard(build_funcs(syms.as_slice(), base_recs.as_slice(), alloc));
+        let base_fns = guard(build_funcs(syms.as_slice(), base_recs.as_slice()));
         let base_prog = RecordsProgramIn {
             name: "delta-live",
             functions: base_fns.as_slice(),
@@ -3669,7 +3667,7 @@ fn export_par_macho_delta_patches_in_place_resigns_touched_pages_and_refuses_ove
             let bytes = if i == target_idx { edited_rec.as_slice() } else { b.as_slice() };
             edited_recs.push(<[_]>::to_vec(bytes));
         }
-        let edited_fns = guard(build_funcs(syms.as_slice(), edited_recs.as_slice(), alloc));
+        let edited_fns = guard(build_funcs(syms.as_slice(), edited_recs.as_slice()));
         let edited_prog = RecordsProgramIn { functions: edited_fns.as_slice(), ..base_prog };
         let mut full_bin = guard_bytes(CapVec::new());
         let full_exp = export_records(&edited_prog, Platform::MacosArm64, &mut full_bin, alloc)?;
@@ -4576,7 +4574,7 @@ fn macho_dead_strips_unused_libiconv_dylib_and_keeps_when_referenced() -> TestRe
         };
         let mut out_unused = guard_bytes(CapVec::new());
         export_records(&prog_unused, Platform::MacosArm64, &mut out_unused, alloc)?;
-        let (dylibs_unused, ords_unused) = parse_dylibs_and_ordinals(&out_unused, alloc)?;
+        let (dylibs_unused, ords_unused) = parse_dylibs_and_ordinals(&out_unused)?;
         assert_eq!(dylibs_unused.as_slice(), &["/usr/lib/libSystem.B.dylib"]);
         assert_eq!(ords_unused.as_slice(), &[1u16]);
 
@@ -4606,7 +4604,7 @@ fn macho_dead_strips_unused_libiconv_dylib_and_keeps_when_referenced() -> TestRe
         };
         let mut out_used = guard_bytes(CapVec::new());
         export_records(&prog_used, Platform::MacosArm64, &mut out_used, alloc)?;
-        let (dylibs_used, ords_used) = parse_dylibs_and_ordinals(&out_used, alloc)?;
+        let (dylibs_used, ords_used) = parse_dylibs_and_ordinals(&out_used)?;
         assert_eq!(dylibs_used.as_slice(), &["/usr/lib/libSystem.B.dylib", "/usr/lib/libiconv.2.dylib"]);
         assert_eq!(ords_used.as_slice(), &[FLAT_LOOKUP, FLAT_LOOKUP]);
     }

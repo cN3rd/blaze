@@ -73,7 +73,6 @@ impl<'a, P: FrontEnd> Over<'a, P> {
         };
         match state.static_entry(&self.program, value, kind, template) {
             Ok(made) => {
-                let alloc = entry.get().1;
                 entry.extend_from_slice(&made);
                 Ok(())
             }

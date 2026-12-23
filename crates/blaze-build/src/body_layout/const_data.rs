@@ -94,13 +94,13 @@ impl<'g, A: Allocator + Copy> LowerCx<'_, 'g, '_, A> {
                 let args = self.body.tys().list(args)
                     .ok_or(malformed("an AIR constant with invalid arguments"))?;
                 let scratch = self.layout_cx.scratch;
-                let args_buf = { let alloc = scratch; <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(args.len()) }
+                let args_buf = {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(args.len()) }
                     .map_err(|cause| BuildError::AirStageB(StageBError::LayoutAllocation { ty: constant.ty, cause: blaze_own::AllocFailure::from(cause) }))?;
                 let mut ground = scratch_vec(args_buf, scratch);
                 for arg in args {
                     let ty = self.ground_ty(arg)
                         .ok_or(malformed("an AIR constant argument without a ground type"))?;
-                    { let alloc = scratch; ground.push(ty); }
+                    {  ground.push(ty); }
                 }
                 (adts.const_record(key, &ground).ok_or(BuildError::MissingRecord { item: key })?, None)
             }
@@ -255,7 +255,7 @@ impl<'g, A: Allocator + Copy> LowerCx<'_, 'g, '_, A> {
             bytes.clear();
             ({ let alloc = scratch; bytes.try_extend_from_slice(allocation.bytes, alloc) }).map_err(refused)?;
             relocs.clear();
-            ({ let alloc = scratch; relocs.try_reserve(allocation.relocs.len()) }).map_err(blaze_own::AllocFailure::from).map_err(refused)?;
+            ({  relocs.try_reserve(allocation.relocs.len()) }).map_err(blaze_own::AllocFailure::from).map_err(refused)?;
             for reloc in allocation.relocs {
                 let target = match reloc.target {
                     DataTarget::Local(target) => {
@@ -278,7 +278,7 @@ impl<'g, A: Allocator + Copy> LowerCx<'_, 'g, '_, A> {
                     }
                 };
                 let addend = take_addend(&mut bytes, reloc.offset)?;
-                { let alloc = scratch; relocs.push(DataReloc { offset: reloc.offset, target, addend }); }
+                {  relocs.push(DataReloc { offset: reloc.offset, target, addend }); }
             }
             let slot = rows.get_mut(*index).ok_or(malformed("a constant row beyond the allocation table"))?;
             *slot = Allocation::Emitted(builder.data(&bytes, u32::from(allocation.align), &relocs));

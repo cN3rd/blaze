@@ -135,7 +135,7 @@ impl HeaderShardJob<'_, '_, '_> {
         let mut bi = 0usize;
         let append_base = |payload: &mut CapVec<u8>, raw: &[u8]| -> Result<usize, PagesError> {
             let (old, len) = base_extent(raw, base_payload, page)?;
-            { let alloc = alloc.local(); payload.extend_from_slice(old) };
+            {  payload.extend_from_slice(old) };
             Ok(len)
         };
         let emit_base_run = |table: &mut SVec<'a, u8>, payload: &mut CapVec<u8>, from: usize, to: usize| -> Result<(), PagesError> {
@@ -189,7 +189,7 @@ impl HeaderShardJob<'_, '_, '_> {
                     if row.reads.len() > crate::READS_CAP {
                         return Err(PagesError::Reads { page, at: bep7::sat_u32(table.len()), count: header.reads });
                     }
-                    if has_payload { { let alloc = alloc.local(); put_row(&mut payload, name, row, &header, alloc) }; }
+                    if has_payload { {  put_row(&mut payload, name, row, &header) }; }
                     put_header(&mut table, name, header, start, payload.len() - start, page)?;
                 }
                 HeaderChange::Remove(_) => {
@@ -513,7 +513,7 @@ impl HeaderPages {
             for name in work.rows.keys().chain(kept.causes.keys()) {
                 if let Some(index) = Self::slot(*name) {
                     let shard = names.get_mut(index).ok_or(PagesError::Magic { page: bep7::sat_u32(index) })?;
-                    { let alloc = alloc.local(); shard.push(*name) };
+                    {  shard.push(*name) };
                 }
             }
             for (index, mut shard_names) in names.into_iter().enumerate() {
@@ -529,10 +529,10 @@ impl HeaderPages {
                         Some(None) => HeaderChange::Remove(name),
                         None => HeaderChange::RecordOnly { name, record: kept.records.get(&name).copied() },
                     };
-                    { let alloc = alloc.local(); changes.push(change) };
+                    {  changes.push(change) };
                 }
                 let job = HeaderShardJob { batch, index, old_key, base, alloc, changes: LinearGuard::dismiss(changes) };
-                { let alloc = alloc.local(); jobs.push(job) };
+                {  jobs.push(job) };
             }
         } else {
             // Cold fast path (`work.is_none()`): `kept.answer.rows` and `kept.records` are both
@@ -556,13 +556,13 @@ impl HeaderPages {
                     Some(_) | None => None,
                 };
                 let changes = shard_changes.get_mut(index).ok_or(PagesError::Magic { page: bep7::sat_u32(index) })?;
-                { let alloc = alloc.local(); changes.push(HeaderChange::Set { name, row, record }) };
+                {  changes.push(HeaderChange::Set { name, row, record }) };
             }
             for (index, changes) in shard_changes.into_iter().enumerate() {
                 if changes.is_empty() { continue; }
                 let old_key = last.map_or(Key::default(), |last| last.keys.get(index).copied().unwrap_or_default());
                 let job = HeaderShardJob { batch, index, old_key, base: None, alloc, changes: LinearGuard::dismiss(changes) };
-                { let alloc = alloc.local(); jobs.push(job) };
+                {  jobs.push(job) };
             }
         }
         let mut built = run_shards(&jobs);
@@ -837,7 +837,7 @@ mod cold_fast_path_tests {
         let mut names: [_; HeaderPages::COUNT] = core::array::from_fn(|_| guarded_column(0, alloc.local()));
         for name in kept.answer.rows.keys() {
             if let Some(index) = HeaderPages::slot(*name) {
-                { let alloc = alloc.local(); names[index].push(*name) };
+                {  names[index].push(*name) };
             }
         }
         let mut next = HeaderPages::default();
@@ -852,7 +852,7 @@ mod cold_fast_path_tests {
             let mut changes = guarded_column(shard_names.len(), alloc.local());
             for &name in shard_names.iter() {
                 if let Some(row) = kept.answer.rows.get(&name) {
-                    { let alloc = alloc.local(); changes.push(HeaderChange::Set { name, row, record: kept.records.get(&name).copied() }) };
+                    {  changes.push(HeaderChange::Set { name, row, record: kept.records.get(&name).copied() }) };
                 }
             }
             let built = HeaderShardJob { batch: 0, index, old_key, base: None, alloc, changes: LinearGuard::dismiss(changes) }.run(alloc)?;

@@ -100,7 +100,7 @@ impl FlagSpec {
         self.long.as_deref().or(self.short.as_deref()).unwrap_or("")
     }
 
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+    pub fn clone_in(&self) -> Self {
         Self {
             long: self.long.as_deref().map(|s| String::from(s)),
             short: self.short.as_deref().map(|s| String::from(s)),
@@ -141,7 +141,7 @@ pub struct SubcommandSpec {
 const _: () = assert!(core::mem::size_of::<SubcommandSpec>() == 48);
 
 impl SubcommandSpec {
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+    pub fn clone_in(&self) -> Self {
         Self {
             name: String::from(&self.name),
             description: String::from(&self.description),
@@ -257,7 +257,7 @@ impl<'a> CliSpec<'a> {
                 let i = if let Some(i) = slot.as_deref().copied().flatten()
                     && let Some(existing) = self.flags.get_mut_at(i)
                 {
-                    { let alloc = self.alloc;
+                    { 
                         if existing.description.is_empty() {
                             existing.description.push_str(&flag.description);
                         }
@@ -271,8 +271,8 @@ impl<'a> CliSpec<'a> {
                     i
                 } else {
                     let i = self.flags.len();
-                    { let alloc = self.alloc;
-                        self.flags.push(flag.clone_in(alloc));
+                    { 
+                        self.flags.push(flag.clone_in());
                     }
                     if let Some(slot) = slot {
                         *slot = Some(i);
@@ -304,14 +304,14 @@ impl<'a> CliSpec<'a> {
                     .and_then(|i| self.subcommands.get_mut_at(i))
                 {
                     if existing.description.is_empty() {
-                        { let alloc = self.alloc;
+                        { 
                             existing.description.push_str(&sub.description);
                         }
                     }
                 } else {
                     let _previous = names.insert(key, Some(self.subcommands.len()), alloc);
-                    { let alloc = self.alloc;
-                        self.subcommands.push(sub.clone_in(alloc));
+                    { 
+                        self.subcommands.push(sub.clone_in());
                     }
                 }
             }

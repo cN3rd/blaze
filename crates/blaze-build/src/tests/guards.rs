@@ -63,7 +63,7 @@ fn bump(b: &mut BodyBuf, n: PatId) -> ExprId {
 fn guarded(b: &mut BodyBuf, scrutinee: ExprId, pat: PatId, guard: ExprId, taken: ExprId) -> ExprId {
     let (wild, zero) = (b.pat(Pat::Wild), b.int(0, None));
     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.arms.0.push(Arm { pat, guard: Some(guard), body: taken });
         b.arms.0.push(Arm { pat: wild, guard: None, body: zero });
     }
@@ -268,7 +268,7 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
         let path_expr = g_lit(&mut b, 5);
         let err_path = b.path("ErrVal");
         let Ok(fstart) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
-        { let alloc = blaze_own::testing::heap().alloc();
+        { 
             b.field_inits.0.push(FieldInit { name: Name::of("path"), expr: path_expr });
             b.field_inits.0.push(FieldInit { name: Name::of("kind"), expr: kind_expr });
         }
@@ -286,7 +286,7 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
         let t_lit = b.e(Expr::Lit(Lit::Bool(true)));
         let f_lit = b.e(Expr::Lit(Lit::Bool(false)));
         let Ok(inner_start) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
-        { let alloc = blaze_own::testing::heap().alloc();
+        { 
             b.arms.0.push(Arm { pat: nf_pat, guard: None, body: t_lit });
             b.arms.0.push(Arm { pat: inner_wild, guard: None, body: f_lit });
         }
@@ -304,7 +304,7 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
         let body3 = b.int(30, SU32);
 
         let Ok(outer_start) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
-        { let alloc = blaze_own::testing::heap().alloc();
+        { 
             b.arms.0.push(Arm { pat: pat1, guard: Some(guard), body: body1 });
             b.arms.0.push(Arm { pat: pat2, guard: None, body: body2 });
             b.arms.0.push(Arm { pat: pat3, guard: None, body: body3 });

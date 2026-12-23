@@ -440,7 +440,7 @@ pub struct TypedColumn<T: 'static> {
 fn enable_rows(mask: &mut Option<CapBitCol>, rows: usize, alloc: Alloc<'_>) -> Result<(), EcsError>
 {
     if mask.is_none() {
-        let bits = CapBitCol::try_from_elem(true, rows, alloc)?;
+        let bits = CapBitCol::try_from_elem(true, rows)?;
         if let Some(old) = blaze_own::replace_linear(mask, Some(bits)) {
             old.free(alloc);
         }
@@ -484,11 +484,11 @@ impl<T: 'static> TypedColumn<T> {
         }
     }
 
-    fn reserve_row(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
+    fn reserve_row(&mut self) -> Result<(), EcsError> {
         self.data.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         self.changed_ticks.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         if let Some(bits) = self.enabled.as_mut() {
-            bits.try_reserve(1, alloc)?;
+            bits.try_reserve(1)?;
         }
         Ok(())
     }
@@ -731,7 +731,7 @@ impl<'a, T: 'static> AnyColumn for GuardedColumn<'a, T> {
     }
 
     fn reserve_row(&mut self, alloc: Alloc<'_>) -> Result<(), EcsError> {
-        self.inner.0.reserve_row(alloc)
+        self.inner.0.reserve_row()
     }
 
     fn set_row_enabled(
@@ -778,7 +778,7 @@ impl<'a, T: 'static> AnyColumn for GuardedColumn<'a, T> {
     ) -> Result<(), EcsError>
 {
         let dst_typed = downcast_typed_mut::<T>(dst, cid)?;
-        dst_typed.reserve_row(alloc)?;
+        dst_typed.reserve_row()?;
         let (value, tick, enabled) = self.inner.0.swap_remove_full(table, row)?;
         dst_typed.push_full(value, tick, enabled, alloc)
     }

@@ -1832,8 +1832,7 @@ use blaze_compute_quic::protocol::TaskSpec;
 
     fn build_submission(
         spec: TaskSpec,
-        required: &[Digest],
-        alloc: Alloc<'_>,
+        required: &[Digest]
     ) -> TaskSubmission {
         TaskSubmission { spec, required_blobs: <[_]>::to_vec(required) }
     }
@@ -1992,7 +1991,7 @@ use blaze_compute_quic::protocol::TaskSpec;
                 &[b0, b1, b2],
             ];
             for (spec, req) in wave1_specs.iter().zip(wave1_req.iter()) {
-                push_submission(&mut wave1, build_submission(*spec, req, alloc), alloc);
+                push_submission(&mut wave1, build_submission(*spec, req), alloc);
             }
 
             let wave1_stats = driver.run_wave_in(
@@ -2038,7 +2037,7 @@ use blaze_compute_quic::protocol::TaskSpec;
             assert_eq!(wave2.try_reserve(wave2_specs.len()), Ok(()));
             let wave2_req: [&[Digest]; 3] = [&[b0, b1], &[b1, b2], &[b0, b3]];
             for (spec, req) in wave2_specs.iter().zip(wave2_req.iter()) {
-                push_submission(&mut wave2, build_submission(*spec, req, alloc), alloc);
+                push_submission(&mut wave2, build_submission(*spec, req), alloc);
             }
 
             let wave2_stats = driver.run_wave_in(
@@ -2173,7 +2172,7 @@ use blaze_compute_quic::protocol::TaskSpec;
                 let spec = make_task_spec(TaskKind::OptScc, 1_000, b0, policy);
                 let mut tasks =
                     LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-                push_submission(&mut tasks, build_submission(spec, &[b0], alloc), alloc);
+                push_submission(&mut tasks, build_submission(spec, &[b0]), alloc);
 
                 let res = driver.run_wave_in(
                     &mut cluster,
@@ -2323,8 +2322,8 @@ use blaze_compute_quic::protocol::TaskSpec;
                 let t2 = make_task_spec(TaskKind::Bodies, 700, b1, policy);
                 let mut tasks =
                     LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-                push_submission(&mut tasks, build_submission(t1, &[b0], alloc), alloc);
-                push_submission(&mut tasks, build_submission(t2, &[b1], alloc), alloc);
+                push_submission(&mut tasks, build_submission(t1, &[b0]), alloc);
+                push_submission(&mut tasks, build_submission(t2, &[b1]), alloc);
 
                 let res = driver.run_wave_in(
                     &mut cluster,
@@ -2444,7 +2443,7 @@ use blaze_compute_quic::protocol::TaskSpec;
 
                 let mut tasks =
                     LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-                push_submission(&mut tasks, build_submission(spec, &[b0], alloc), alloc);
+                push_submission(&mut tasks, build_submission(spec, &[b0]), alloc);
 
                 let res = driver.run_wave_in(
                     &mut cluster,
@@ -2527,7 +2526,7 @@ use blaze_compute_quic::protocol::TaskSpec;
 
                 let mut tasks =
                     LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-                push_submission(&mut tasks, build_submission(spec, &[b0], alloc), alloc);
+                push_submission(&mut tasks, build_submission(spec, &[b0]), alloc);
 
                 let res = driver.run_wave_in(
                     &mut cluster,
@@ -2635,7 +2634,7 @@ use blaze_compute_quic::protocol::TaskSpec;
 
                 let mut tasks =
                     LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-                push_submission(&mut tasks, build_submission(spec, &[b0], alloc), alloc);
+                push_submission(&mut tasks, build_submission(spec, &[b0]), alloc);
 
                 let res = driver.run_wave_in(
                     &mut cluster,
@@ -2707,7 +2706,7 @@ use blaze_compute_quic::protocol::TaskSpec;
 
                 let mut tasks =
                     LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-                push_submission(&mut tasks, build_submission(spec, &[b0], alloc), alloc);
+                push_submission(&mut tasks, build_submission(spec, &[b0]), alloc);
 
                 let res = driver.run_wave_in(
                     &mut cluster,

@@ -228,7 +228,7 @@ impl Left {
     }
 
     fn new(name: &FileName, link: bool, bytes: &[u8]) -> Result<Self, AllocFailure> {
-        let bytes = { let alloc = SIM_ALLOC.handle(); blaze_own::cap::try_to_vec(bytes) }?;
+        let bytes = {  blaze_own::cap::try_to_vec(bytes) }?;
         Ok(Self { name: name.share(), link, bytes })
     }
 

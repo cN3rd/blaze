@@ -188,7 +188,7 @@ pub(crate) fn str_contents(text: &str) -> Option<(usize, usize, bool)> {
 /// Decodes a `STRING` token (`"..."` or `r#"..."#`) into `out` via the canonical parser
 /// unescaper (`parser::unescape`). Returns `false` for unclosed, suffixed, or invalid-escape
 /// literals without panicking.
-pub(crate) fn decode_str_lit(text: &str, out: &mut cap::String, alloc: Alloc<'_>) -> bool {
+pub(crate) fn decode_str_lit(text: &str, out: &mut cap::String) -> bool {
     let Some((start, end, raw)) = str_contents(text) else {
         return false;
     };

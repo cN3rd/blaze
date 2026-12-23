@@ -515,7 +515,7 @@ struct Cnf {
 }
 
 impl Cnf {
-    fn try_new(num_vars: u32, alloc: Alloc<'_>) -> Result<Self, CfgMatrixError>
+    fn try_new(num_vars: u32) -> Result<Self, CfgMatrixError>
     {
         let offs = blaze_own::cap::try_to_vec(&[0u32])?;
         Ok(Self { num_vars, lits: CapVec::new(), offs, trivially_unsat: false })
@@ -1336,7 +1336,7 @@ fn plan_universe<'a>(
 ) -> Result<Scoped<'a, CfgMatrixPlan>, CfgMatrixError>
 {
     let mut scratch = Scoped::new(MatrixScratch {
-        cnf: Cnf::try_new(u32::try_from(universe.len())?, alloc)?,
+        cnf: Cnf::try_new(u32::try_from(universe.len())?)?,
         group_vars: CapVec::new(),
         branch_vals: CapVec::new(),
         obligations: CapVec::new(),

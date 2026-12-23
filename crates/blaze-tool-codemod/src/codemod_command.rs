@@ -130,15 +130,14 @@ pub(crate) fn command(
     let mut candidates = { let alloc = heap_alloc; Scratch::new(alloc) };
     let (dir, prefix) = match scope {
         TargetScope::SingleFile { dir, rel, display_prefix } => {
-            { let alloc = heap_alloc; candidates.push(rel); }
+            {  candidates.push(rel); }
             (dir, display_prefix)
         }
         TargetScope::Walk { dir, start, display_prefix } => {
             let in_tests = target_arg.is_some_and(|path| path.split('/').any(|p| p == "tests"));
-            { let alloc = heap_alloc;
+            { 
                 collect_rs_files(
                     cx, &dir, start.as_ref(), skip_tests, skip_tests && in_tests, frame, &mut candidates,
-                    alloc,
                 )?;
             }
             (dir, display_prefix)
@@ -150,7 +149,7 @@ pub(crate) fn command(
         let mut joined = guard(CapString::new(), heap_alloc);
         let display = match prefix {
             Some(pre) => {
-                { let alloc = heap_alloc;
+                { 
                     joined.0.push_str(pre);
                     joined.0.push('/');
                     joined.0.push_str(rel.as_str());
@@ -185,16 +184,16 @@ pub(crate) fn command(
             }
             if apply {
                 if src == plan.rewritten.as_str() {
-                    { let alloc = heap_alloc; sources.push(None); }
+                    {  sources.push(None); }
                 } else if original.mode & 0o111 != 0 {
                     return Err(CliError::UsageText(crate::format_usage_text(&format_args!(
                         "`blaze codemod`: cannot preserve executable mode on `{display}`"
                     ))));
                 } else {
-                    { let alloc = heap_alloc; sources.push(Some((rel.clone(), original, blake3(src.as_bytes())))); }
+                    {  sources.push(Some((rel.clone(), original, blake3(src.as_bytes())))); }
                 }
             }
-            { let alloc = heap_alloc; plans.push(plan); }
+            {  plans.push(plan); }
         }
     }
 
@@ -412,8 +411,7 @@ fn collect_rs_files(
     skip_tests: bool,
     skip_root: bool,
     frame: &Frame,
-    out: &mut Scratch<'_, Path>,
-    alloc: Alloc<'_>,
+    out: &mut Scratch<'_, Path>
 ) -> Result<(), CliError> {
     use crate::checkout::{WalkFailure, walk_confined};
 

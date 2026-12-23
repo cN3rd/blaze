@@ -140,8 +140,8 @@ fn owner_layout<T: Copy + Debug + Eq>(a: T, b: T) {
         let mut lists = cap::Lists::new();
         assert_eq!(lists.push_slice(&[a], alloc), 0);
         let mut row = lists.open_row();
-        row.push(b, alloc);
-        row.extend_from_slice(&[a; 16], alloc);
+        row.push(b);
+        row.extend_from_slice(&[a; 16]);
         assert_eq!(row.finish(alloc), 1);
         aligned(lists.row(1).as_ptr());
         assert_eq!(lists.row(0), &[a]);

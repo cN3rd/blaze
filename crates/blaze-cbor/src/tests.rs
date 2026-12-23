@@ -273,7 +273,7 @@ fn check_agrees_with_the_reader() {
 }
 
 /// `n` levels, one-element arrays and one-entry maps (key `"k"`) by turns, around a `0`.
-fn nested(n: usize, alloc: Alloc<'_>) -> cap::Vec<u8> {
+fn nested(n: usize) -> cap::Vec<u8> {
     let mut bytes = cap::Vec::with_capacity(n + (n / 2) * 2 + 1);
     for i in 0..n {
         if i % 2 == 0 {
@@ -292,12 +292,12 @@ fn deep_nesting_reads_writes_copies_and_drops() {
     let erased = Erased::new(&frame);
     let alloc = erased.handle();
     for (n, limits) in [(128, Limits::DEFAULT), (1_000_000, Limits { most_depth: 1_000_000, ..Limits::DEFAULT })] {
-        let bytes = nested(n, alloc);
+        let bytes = nested(n);
         let value = must_ok(read_in(&bytes, limits, alloc), "read nested value");
         assert_eq!(to_vec_in(&value, alloc).as_slice(), bytes.as_slice(), "write(read(bytes)) is the bytes");
         let copy = value.copy_in(alloc);
         assert_eq!(to_vec_in(&copy, alloc).as_slice(), bytes.as_slice(), "the copy writes the same");
-        let too_deep = nested(n + 1, alloc);
+        let too_deep = nested(n + 1);
         assert_eq!(must_err(read_in(&too_deep, limits, alloc), "enforce read limit").why, why::TOO_DEEP);
         drop(value);
         drop(copy);

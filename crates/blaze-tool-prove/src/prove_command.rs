@@ -458,7 +458,7 @@ fn bytes_to_hex<'a>(digest: &[u8; 32], alloc: Alloc<'a>) -> Guarded<'a, CapStrin
     for &b in digest {
         for digit in [b >> 4, b & 0x0f] {
             let ascii = if digit < 10 { b'0' + digit } else { b'a' + (digit - 10) };
-            { let alloc = out.1; out.0.push(char::from(ascii)) };
+            {  out.0.push(char::from(ascii)) };
         }
     }
     out
@@ -486,9 +486,9 @@ fn report_from_verdict<'v, 'a>(
             let axioms = copy_axioms(cert.axioms.as_slice(), alloc);
 
             let mut spec_desc = copy_text("cic-spec:", alloc);
-            { let alloc = spec_desc.1; spec_desc.0.push_str(item) };
+            {  spec_desc.0.push_str(item) };
             let mut impl_desc = copy_text("cic-thm:", alloc);
-            { let alloc = impl_desc.1; impl_desc.0.push_str(cert.theorem_name.as_str()) };
+            {  impl_desc.0.push_str(cert.theorem_name.as_str()) };
             let policy = EffectManifest::pure_total();
             let env = seal_cic_export(
                 item,
@@ -522,10 +522,10 @@ fn report_from_verdict<'v, 'a>(
         }
         ProveVerdict::Refuted(ce) => {
             let mut ce_text = guard(CapString::new(), alloc);
-            { let alloc = ce_text.1; ce_text.0.push_str("inputs=[") };
+            {  ce_text.0.push_str("inputs=[") };
             for (i, val) in ce.inputs.as_slice().iter().enumerate() {
                 if i > 0 {
-                    { let alloc = ce_text.1; ce_text.0.push_str(", ") };
+                    {  ce_text.0.push_str(", ") };
                 }
                 { let alloc = ce_text.1; format_into(&mut ce_text.0, format_args!("{val:?}"), alloc); }
             }
@@ -633,7 +633,7 @@ pub(crate) fn format_bv_counterexample<'a>(
     let mut first = true;
     for (i, (name, width, raw_val)) in ce.bv_values.as_slice().iter().enumerate() {
         if !first {
-            { let alloc = out.1; out.0.push_str(", ") };
+            {  out.0.push_str(", ") };
         }
         first = false;
         if signed.and_then(|flags| flags.get(i)) == Some(&true) {
@@ -646,12 +646,12 @@ pub(crate) fn format_bv_counterexample<'a>(
     }
     for (name, bval) in ce.bool_values.as_slice() {
         if !first {
-            { let alloc = out.1; out.0.push_str(", ") };
+            {  out.0.push_str(", ") };
         }
         first = false;
         { let alloc = out.1; format_into(&mut out.0, format_args!("{}={bval}", name.as_str()), alloc); }
     }
-    { let alloc = out.1; out.0.push(']') };
+    {  out.0.push(']') };
     out
 }
 
@@ -697,7 +697,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
             Some(pc) => self.b.pred_implies(pc, cond),
             None => cond,
         };
-        { let alloc = self.alloc; self.safety_goals.push(obl) };
+        {  self.safety_goals.push(obl) };
     }
 
     fn record_bin_no_overflow(
@@ -898,7 +898,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
             CicExpr::Select { cond, then_val, else_val } => {
                 let cp = self.lower_pred(cond, in_requires, path_cond, depth + 1)?;
                 if !in_requires {
-                    { let alloc = self.alloc; self.branch_conds.push((path_cond, cp)) };
+                    {  self.branch_conds.push((path_cond, cp)) };
                 }
                 let then_pc = match path_cond {
                     Some(pc) => Some(self.b.pred_and(pc, cp)),
@@ -975,7 +975,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
             // Only OR evaluates the right side when the left side is false.
             let condition = if op == CicBinOp::Or { self.b.pred_not(lp) } else { lp };
             if !in_requires && matches!(op, CicBinOp::And | CicBinOp::Or) {
-                { let alloc = self.alloc; self.branch_conds.push((path_cond, condition)) };
+                {  self.branch_conds.push((path_cond, condition)) };
             }
             let rhs_pc = match path_cond {
                 Some(pc) => self.b.pred_and(pc, condition),
@@ -1096,7 +1096,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
                             let width = self.b.bv_const(u64::from(lw), rw.max(8));
                             let valid = self.b.cmp(BvCmp::Ult, count, width);
                             self.record_safety_goal(path_cond, valid);
-                            { let alloc = self.alloc; self.branch_conds.push((path_cond, valid)) };
+                            {  self.branch_conds.push((path_cond, valid)) };
                         }
                         let amount = if rw < lw {
                             self.b.bv_zext(ri, lw)
@@ -1128,7 +1128,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
                         } else {
                             let nonzero = self.b.cmp(BvCmp::Ne, ri, zero);
                             self.record_safety_goal(path_cond, nonzero);
-                            { let alloc = self.alloc; self.branch_conds.push((path_cond, nonzero)) };
+                            {  self.branch_conds.push((path_cond, nonzero)) };
                             if ls {
                                 let min = self.b.bv_const(1u64 << (lw - 1), lw);
                                 let minus_one = self.b.bv_const(bv_mask_u64(lw), lw);
@@ -1136,7 +1136,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
                                 let not_minus_one = self.b.cmp(BvCmp::Ne, ri, minus_one);
                                 let fits = self.b.pred_or(not_min, not_minus_one);
                                 self.record_safety_goal(path_cond, fits);
-                                { let alloc = self.alloc; self.branch_conds.push((path_cond, fits)) };
+                                {  self.branch_conds.push((path_cond, fits)) };
                             }
                         }
                         let unsigned_op = if op == CicBinOp::Div {
@@ -1196,9 +1196,9 @@ pub(crate) fn seal_bv_lrat_report<'a>(
     alloc: Alloc<'a>,
 ) -> ObligationReport<'a> {
     let mut spec_desc = copy_text(spec_prefix, alloc);
-    { let alloc = spec_desc.1; spec_desc.0.push_str(qual) };
+    {  spec_desc.0.push_str(qual) };
     let mut impl_desc = copy_text("bv-fn:", alloc);
-    { let alloc = impl_desc.1; impl_desc.0.push_str(impl_name) };
+    {  impl_desc.0.push_str(impl_name) };
     let policy = EffectManifest::pure_total();
     let env = seal_bitvec_lrat(
         qual,
@@ -1871,7 +1871,7 @@ impl<'s, 'a> CstTree<'s, 'a> {
         }
         let Some(n) = self.get(node) else { return };
         if !n.text.is_empty() {
-            { let alloc = out.1; out.0.push_str(n.text) };
+            {  out.0.push_str(n.text) };
         }
         for c in self.children(node) {
             self.collect_text(c, out, depth + 1);
@@ -2242,7 +2242,7 @@ fn lower_type<'a>(
         } else {
             let mut msg = copy_text("unsupported tuple type `", alloc);
             tree.collect_text(ty_node, &mut msg, 0);
-            { let alloc = msg.1; msg.0.push('`') };
+            {  msg.0.push('`') };
             Err(msg)
         }
     } else if node.kind == SyntaxKind::PATH_TYPE {
@@ -2260,8 +2260,8 @@ fn lower_type<'a>(
             "i64" | "isize" => Ok(CicTy::Int(64)),
             other => {
                 let mut msg = copy_text("unsupported type `", alloc);
-                { let alloc = msg.1; msg.0.push_str(other) };
-                { let alloc = msg.1; msg.0.push('`') };
+                {  msg.0.push_str(other) };
+                {  msg.0.push('`') };
                 Err(msg)
             }
         }
@@ -3088,8 +3088,8 @@ fn parse_int_literal<'a>(raw: &str, alloc: Alloc<'a>) -> Result<(u64, Option<Cic
         }
         let Some(d) = ch.to_digit(radix) else {
             let mut msg = copy_text("invalid integer literal `", alloc);
-            { let alloc = msg.1; msg.0.push_str(raw) };
-            { let alloc = msg.1; msg.0.push('`') };
+            {  msg.0.push_str(raw) };
+            {  msg.0.push('`') };
             return Err(msg);
         };
         saw_digit = true;
@@ -3098,15 +3098,15 @@ fn parse_int_literal<'a>(raw: &str, alloc: Alloc<'a>) -> Result<(u64, Option<Cic
             .and_then(|v| v.checked_add(u64::from(d)))
             .ok_or_else(|| {
                 let mut msg = copy_text("integer literal overflow `", alloc);
-                { let alloc = msg.1; msg.0.push_str(raw) };
-                { let alloc = msg.1; msg.0.push('`') };
+                {  msg.0.push_str(raw) };
+                {  msg.0.push('`') };
                 msg
             })?;
     }
     if !saw_digit {
         let mut msg = copy_text("empty integer literal `", alloc);
-        { let alloc = msg.1; msg.0.push_str(raw) };
-        { let alloc = msg.1; msg.0.push('`') };
+        {  msg.0.push_str(raw) };
+        {  msg.0.push('`') };
         return Err(msg);
     }
     Ok((acc, suffix_ty))
@@ -3464,12 +3464,12 @@ fn collect_unsafe_callees<'s, 'a>(
         let mut param_names: Scratch<'a, &'s str> = { Scratch::new(alloc) };
         let mut requires_srcs: Scratch<'a, Guarded<'a, CapString>> = { Scratch::new(alloc) };
         let mut spec_buf = copy_text("unsafe_fn:", alloc);
-        { let alloc = spec_buf.1; spec_buf.0.push_str(name) };
+        {  spec_buf.0.push_str(name) };
 
         if let Some(param_list) = tree.first_child_of_kind(fn_id, SyntaxKind::PARAM_LIST) {
-            { let alloc = spec_buf.1; spec_buf.0.push('(') };
-            { let alloc = spec_buf.1; spec_buf.0.push_str(node_source(tree, param_list)) };
-            { let alloc = spec_buf.1; spec_buf.0.push(')') };
+            {  spec_buf.0.push('(') };
+            {  spec_buf.0.push_str(node_source(tree, param_list)) };
+            {  spec_buf.0.push(')') };
             for c in tree.children(param_list) {
                 if !tree.get(c).is_some_and(|nd| nd.kind == SyntaxKind::PARAM) {
                     continue;
@@ -3495,16 +3495,16 @@ fn collect_unsafe_callees<'s, 'a>(
             }
         }
         if let Some(ret_node) = tree.first_child_of_kind(fn_id, SyntaxKind::RET_TYPE) {
-            { let alloc = spec_buf.1; spec_buf.0.push_str("->") };
-            { let alloc = spec_buf.1; spec_buf.0.push_str(node_source(tree, ret_node)) };
+            {  spec_buf.0.push_str("->") };
+            {  spec_buf.0.push_str(node_source(tree, ret_node)) };
         }
         for c in tree.children(fn_id) {
             let Some(ch) = tree.get(c) else { continue };
             if ch.kind != SyntaxKind::SPEC_CLAUSE {
                 continue;
             }
-            { let alloc = spec_buf.1; spec_buf.0.push('|') };
-            { let alloc = spec_buf.1; spec_buf.0.push_str(node_source(tree, c)) };
+            {  spec_buf.0.push('|') };
+            {  spec_buf.0.push_str(node_source(tree, c)) };
             let Some(kw_id) = tree.children(c).next() else { continue };
             if tree.get(kw_id).is_some_and(|k| k.kind == SyntaxKind::REQUIRES_KW) {
                 for expr_node in tree.children(c) {
@@ -4219,7 +4219,7 @@ fn build_fn_verify_params<'id, 's, 'a>(
                 | EntryParamKind::Zst => {
                     let mk_name = |suffix: &str| {
                         let mut s = copy_text(pname, alloc);
-                        { let alloc = s.1; s.0.push_str(suffix) };
+                        {  s.0.push_str(suffix) };
                         s
                     };
                     let nn = ir.add_var(mk_name("_non_null").0.as_str(), bool_sort, branded).ok()?;
@@ -4566,7 +4566,7 @@ fn format_verify_model<'a>(
     let mut out = copy_text("inputs=[", alloc);
     for (idx, binding) in model.bindings().iter().enumerate() {
         if idx > 0 {
-            { let alloc = out.1; out.0.push_str(", ") };
+            {  out.0.push_str(", ") };
         }
         match binding.key {
             ModelKey::Var(v) => {
@@ -4594,7 +4594,7 @@ fn format_verify_model<'a>(
             }
         }
     }
-    { let alloc = out.1; out.0.push(']') };
+    {  out.0.push(']') };
     out
 }
 
@@ -4782,7 +4782,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
         found.then_some(())
     };
     if let Some(param_list) = tree.first_child_of_kind(fn_node, SyntaxKind::PARAM_LIST) {
-        { let alloc = caller_spec_buf.1; caller_spec_buf.0.push_str(node_source(tree, param_list)) };
+        {  caller_spec_buf.0.push_str(node_source(tree, param_list)) };
         for c in tree.children(param_list) {
             if !tree.get(c).is_some_and(|nd| nd.kind == SyntaxKind::PARAM) {
                 continue;
@@ -4798,8 +4798,8 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
     }
     for c in tree.children(fn_node) {
         if tree.get(c).is_some_and(|nd| nd.kind == SyntaxKind::SPEC_CLAUSE) {
-            { let alloc = caller_spec_buf.1; caller_spec_buf.0.push('|') };
-            { let alloc = caller_spec_buf.1; caller_spec_buf.0.push_str(node_source(tree, c)) };
+            {  caller_spec_buf.0.push('|') };
+            {  caller_spec_buf.0.push_str(node_source(tree, c)) };
             if tree.children(c).next().and_then(|id| tree.get(id))
                 .is_some_and(|k| k.kind == SyntaxKind::REQUIRES_KW)
             {
@@ -5316,7 +5316,7 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
     let multiple = blocks.len() > 1;
     for (idx, blk) in blocks.as_slice().iter().enumerate() {
         let mut item_name = copy_text(qual, alloc);
-        { let alloc = item_name.1; item_name.0.push_str("::unsafe_proof") };
+        {  item_name.0.push_str("::unsafe_proof") };
         if multiple {
             { let alloc = item_name.1; format_into(&mut item_name.0, format_args!("#{idx}"), alloc); }
         }
@@ -5771,9 +5771,9 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
             .unwrap_or("<anonymous>");
 
         let mut qual = guard(CapString::new(), alloc);
-        { let alloc = qual.1; qual.0.push_str(display_path) };
-        { let alloc = qual.1; qual.0.push_str("::") };
-        { let alloc = qual.1; qual.0.push_str(fn_name) };
+        {  qual.0.push_str(display_path) };
+        {  qual.0.push_str("::") };
+        {  qual.0.push_str(fn_name) };
 
         // 1. Inline `#[blaze::synthesize]` CEGIS spec-to-code synthesis.
         if is_synthesize {
@@ -5877,7 +5877,7 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
         // 4. Static no-overflow checking under `#![deny(blaze::implicit_overflow)]`.
         if fn_deny_overflow && body_has_arith_ops(&tree, body_node, 0) {
             let mut ovf_item = copy_text(qual.0.as_str(), alloc);
-            { let alloc = ovf_item.1; ovf_item.0.push_str("::no_overflow") };
+            {  ovf_item.0.push_str("::no_overflow") };
             let (_, lowered) = lower_fn_node_with_options(
                 &tree,
                 fn_id,
@@ -5910,7 +5910,7 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
                 }
             }
             let mut ct_item = copy_text(qual.0.as_str(), alloc);
-            { let alloc = ct_item.1; ct_item.0.push_str("::constant_time") };
+            {  ct_item.0.push_str("::constant_time") };
             let (_, lowered) = lower_fn_node_with_options(
                 &tree,
                 fn_id,
@@ -6868,11 +6868,11 @@ fn compute_root_entries_hex<'f>(
         match kind {
             EntryKind::Dir => {
                 if !should_skip_dir(name) && !is_excluded_dir(name, excluded_dirs) {
-                    { let alloc = Alloc::of(frame); items.push((true, name)) };
+                    {  items.push((true, name)) };
                 }
             }
             EntryKind::File if name.ends_with(".rs") => {
-                { let alloc = Alloc::of(frame); items.push((false, name)) };
+                {  items.push((false, name)) };
             }
             EntryKind::File | EntryKind::Link | EntryKind::Other
             | EntryKind::Gone | EntryKind::Unknown => {}
@@ -6881,10 +6881,10 @@ fn compute_root_entries_hex<'f>(
     items.sort_unstable();
     let mut buf = guard(CapString::new(), Alloc::of(frame));
     for &(is_dir, name) in items.as_slice() {
-        { let alloc = buf.1; buf.0.push(if is_dir { 'D' } else { 'F' }) };
-        { let alloc = buf.1; buf.0.push(':') };
-        { let alloc = buf.1; buf.0.push_str(name) };
-        { let alloc = buf.1; buf.0.push('\n') };
+        {  buf.0.push(if is_dir { 'D' } else { 'F' }) };
+        {  buf.0.push(':') };
+        {  buf.0.push_str(name) };
+        {  buf.0.push('\n') };
     }
     blake3_hex(buf.0.as_bytes(), Alloc::of(frame))
 }
@@ -6941,7 +6941,7 @@ impl<'f> ReceiptCollector<'f> {
         }
         match dir.stat(cx, path) {
             Ok(Some(meta)) if meta.dir == kind.expects_dir() && meta.stamp.ino != 0 => {
-                { let alloc = Alloc::of(frame); self.entries.push(StampEntry {
+                {  self.entries.push(StampEntry {
                     kind,
                     rel_path: copy_text(path.as_str(), Alloc::of(frame)),
                     stamp: meta.stamp,
@@ -6961,7 +6961,7 @@ impl<'f> ReceiptCollector<'f> {
             self.complete = false;
             return;
         }
-        { let alloc = Alloc::of(frame); self.entries.push(StampEntry {
+        {  self.entries.push(StampEntry {
             kind,
             rel_path: copy_text(rel_path, Alloc::of(frame)),
             stamp,
@@ -6974,9 +6974,9 @@ fn clean_rel<'f>(raw: &str, frame: &'f Frame) -> Guarded<'f, CapString> {
     let mut out = { let alloc = Alloc::of(frame); guard(CapString::with_capacity(raw.len().min(4096)), alloc) };
     for seg in raw.split('/').filter(|s| !s.is_empty() && *s != ".") {
         if !out.0.is_empty() {
-            { let alloc = out.1; out.0.push('/') };
+            {  out.0.push('/') };
         }
-        { let alloc = out.1; out.0.push_str(seg) };
+        {  out.0.push_str(seg) };
     }
     out
 }
@@ -6992,9 +6992,9 @@ fn join_rel<'f>(base: &str, rel: &str, frame: &'f Frame) -> Guarded<'f, CapStrin
     }
     let capacity = base.len().saturating_add(1).saturating_add(clean_r.0.len()).min(4096);
     let mut combined = { let alloc = Alloc::of(frame); guard(CapString::with_capacity(capacity), alloc) };
-    { let alloc = combined.1; combined.0.push_str(base) };
-    { let alloc = combined.1; combined.0.push('/') };
-    { let alloc = combined.1; combined.0.push_str(clean_r.0.as_str()) };
+    {  combined.0.push_str(base) };
+    {  combined.0.push('/') };
+    {  combined.0.push_str(clean_r.0.as_str()) };
     clean_rel(combined.0.as_str(), frame)
 }
 
@@ -7388,7 +7388,7 @@ pub(crate) fn collect_tcb_audit_entries<'a>(
                         .first_child_of_kind(item_id, SyntaxKind::NAME)
                         .and_then(|n| tree.find_token(n, SyntaxKind::IDENT, 0))
                     {
-                        { let alloc = fns_buf.1;
+                        { 
                             fns_buf.0.push_str(if first { ": " } else { ", " });
                             fns_buf.0.push_str(fname);
                         }
@@ -7543,7 +7543,7 @@ fn push_tab_cell(out: &mut Guarded<'_, CapString>, text: &str) {
             '\t' | '\n' | '\r' => ' ',
             other => other,
         };
-        { let alloc = out.1; out.0.push(safe) };
+        {  out.0.push(safe) };
     }
 }
 
@@ -7557,18 +7557,18 @@ pub(crate) fn render_tcb_audit_tab<'f>(
     let mut out = { let alloc = Alloc::of(frame);
         guard(CapString::with_capacity(entries.len().min(256) * 160 + 256), alloc)
     };
-    { let alloc = out.1; out.0.push_str("file\titem\tkind\treason\tblake3\n") };
+    {  out.0.push_str("file\titem\tkind\treason\tblake3\n") };
     for entry in entries {
         push_tab_cell(&mut out, entry.file.0.as_str());
-        { let alloc = out.1; out.0.push('\t') };
+        {  out.0.push('\t') };
         push_tab_cell(&mut out, entry.item.0.as_str());
-        { let alloc = out.1; out.0.push('\t') };
+        {  out.0.push('\t') };
         push_tab_cell(&mut out, entry.kind.as_str());
-        { let alloc = out.1; out.0.push('\t') };
+        {  out.0.push('\t') };
         push_tab_cell(&mut out, entry.reason.0.as_str());
-        { let alloc = out.1; out.0.push('\t') };
+        {  out.0.push('\t') };
         push_tab_cell(&mut out, entry.blake3_hex.0.as_str());
-        { let alloc = out.1; out.0.push('\n') };
+        {  out.0.push('\n') };
     }
     for rep in reports {
         if rep.kind == ObligationKind::UnsafeProof && rep.status == ProveStatus::Proved {
@@ -7619,32 +7619,32 @@ pub(crate) fn render_tcb_audit_json<'f>(
     let mut out = { let alloc = Alloc::of(frame);
         guard(CapString::with_capacity(entries.len().min(256) * 220 + 256), alloc)
     };
-    { let alloc = out.1; out.0.push_str("{\"tcb_entries\":[") };
+    {  out.0.push_str("{\"tcb_entries\":[") };
     for (idx, entry) in entries.iter().enumerate() {
         if idx > 0 {
-            { let alloc = out.1; out.0.push(',') };
+            {  out.0.push(',') };
         }
-        { let alloc = out.1; out.0.push_str("{\"file\":") };
+        {  out.0.push_str("{\"file\":") };
         write_json_escaped(&mut out, entry.file.0.as_str());
-        { let alloc = out.1; out.0.push_str(",\"item\":") };
+        {  out.0.push_str(",\"item\":") };
         write_json_escaped(&mut out, entry.item.0.as_str());
-        { let alloc = out.1; out.0.push_str(",\"kind\":") };
+        {  out.0.push_str(",\"kind\":") };
         write_json_escaped(&mut out, entry.kind.as_str());
-        { let alloc = out.1; out.0.push_str(",\"reason\":") };
+        {  out.0.push_str(",\"reason\":") };
         write_json_escaped(&mut out, entry.reason.0.as_str());
-        { let alloc = out.1; out.0.push_str(",\"blake3\":") };
+        {  out.0.push_str(",\"blake3\":") };
         write_json_escaped(&mut out, entry.blake3_hex.0.as_str());
-        { let alloc = out.1; out.0.push('}') };
+        {  out.0.push('}') };
     }
-    { let alloc = out.1; out.0.push_str("],\"proved_certs\":[") };
+    {  out.0.push_str("],\"proved_certs\":[") };
     let mut cert_idx = 0usize;
     for rep in reports {
         if rep.kind == ObligationKind::UnsafeProof && rep.status == ProveStatus::Proved {
             if cert_idx > 0 {
-                { let alloc = out.1; out.0.push(',') };
+                {  out.0.push(',') };
             }
             cert_idx += 1;
-            { let alloc = out.1; out.0.push_str("{\"item\":") };
+            {  out.0.push_str("{\"item\":") };
             write_json_escaped(&mut out, rep.item.0.as_str());
             { let alloc = out.1;
                 format_into(
@@ -7658,7 +7658,7 @@ pub(crate) fn render_tcb_audit_json<'f>(
                 );
             }
             write_json_optional(&mut out, rep.cert_blake3.as_ref());
-            { let alloc = out.1; out.0.push('}') };
+            {  out.0.push('}') };
         }
     }
     { let alloc = out.1;
@@ -7814,13 +7814,13 @@ impl<'r, 'f> VerifyScan<'r, 'f> {
                     EntryKind::Dir if !should_skip_dir(name) => {
                         let path = entries.path(i)?;
                         if !is_excluded_dir(path.as_str(), excluded_dirs) {
-                            { let alloc = Alloc::of(frame); visited_dirs.push((path, entries.look(i))) };
+                            {  visited_dirs.push((path, entries.look(i))) };
                             enter.enter(i);
                         }
                     }
                     EntryKind::File if name.ends_with(".rs") => {
                         let path = entries.path(i)?;
-                        { let alloc = Alloc::of(frame); rs_files.push((path, entries.look(i))) };
+                        {  rs_files.push((path, entries.look(i))) };
                     }
                     EntryKind::Gone | EntryKind::Unknown => incomplete = true,
                     EntryKind::Link | EntryKind::Other if name.ends_with(".rs") => incomplete = true,
@@ -7963,7 +7963,7 @@ fn probe_literal_members<'f>(
     let mut index = { let alloc = Alloc::of(frame); Scratch::with_capacity(members.len().min(4096), alloc) };
     for (order, &dir) in members.iter().enumerate() {
         let leaf = dir.rsplit('/').next().unwrap_or(dir);
-        { let alloc = Alloc::of(frame); index.push(Candidate { leaf, order, consumed: 0 }) };
+        {  index.push(Candidate { leaf, order, consumed: 0 }) };
     }
     index.sort_unstable_by(|a, b| compare_pkg_names(a.leaf, b.leaf).then(a.order.cmp(&b.order)));
 
@@ -8003,7 +8003,7 @@ fn probe_literal_members<'f>(
             })?;
             if !*selected {
                 *selected = true;
-                { let alloc = Alloc::of(frame); targets.push(dir) };
+                {  targets.push(dir) };
             }
         }
     }
@@ -8158,7 +8158,7 @@ fn resolve_check_verify_scope<'a, 'f>(
     let requested: &[&str] = if packages.is_empty() {
         if !located.member.is_empty() {
             let mut member_dirs = { let alloc = Alloc::of(frame); Scratch::with_capacity(1, alloc) };
-            { let alloc = Alloc::of(frame); member_dirs.push(located.member) };
+            {  member_dirs.push(located.member) };
             return Ok(ResolvedVerifyScope::Workspace {
                 root,
                 manifest_rel,
@@ -8217,7 +8217,7 @@ fn resolve_check_verify_scope<'a, 'f>(
                                 };
                                 if !is_glob_member(raw) {
                                     let joined = join_rel(ws_start, raw, frame);
-                                    { let alloc = Alloc::of(frame); literal_members.push(&*frame.alloc_str(joined.0.as_str())) };
+                                    {  literal_members.push(&*frame.alloc_str(joined.0.as_str())) };
                                     continue;
                                 }
                                 has_globs = true;
@@ -8226,7 +8226,7 @@ fn resolve_check_verify_scope<'a, 'f>(
                                     if parent.0.is_empty() {
                                         has_root_glob = true;
                                     } else {
-                                        { let alloc = Alloc::of(frame); glob_parent_dirs.push(&*frame.alloc_str(parent.0.as_str())) };
+                                        {  glob_parent_dirs.push(&*frame.alloc_str(parent.0.as_str())) };
                                     }
                                 }
                             }
@@ -8253,11 +8253,11 @@ fn resolve_check_verify_scope<'a, 'f>(
             if root_pkg_name == Some(pkg) {
                 selected_root = true;
             } else {
-                { let alloc = Alloc::of(frame); pending.push((pkg, false)) };
+                {  pending.push((pkg, false)) };
             }
         }
         if selected_root {
-            { let alloc = Alloc::of(frame); target_dirs.push(frame.alloc_str(ws_start)) };
+            {  target_dirs.push(frame.alloc_str(ws_start)) };
         }
         pending.sort_unstable();
         dedup_sorted(&mut pending);
@@ -8282,14 +8282,14 @@ fn resolve_check_verify_scope<'a, 'f>(
                         *selected = true;
                         let dir_name = parent_rel(manifest_str(units, member.manifest.0)?);
                         selected_root |= dir_name == ws_start;
-                        { let alloc = Alloc::of(frame); target_dirs.push(frame.alloc_str(dir_name)) };
+                        {  target_dirs.push(frame.alloc_str(dir_name)) };
                     }
                 }
                 if selected_root && is_workspace {
                     for member in units.members.iter() {
                         let dir_name = parent_rel(manifest_str(units, member.manifest.0)?);
                         if !dir_name.is_empty() && dir_name != ws_start {
-                            { let alloc = Alloc::of(frame); excluded_dirs.push(frame.alloc_str(dir_name)) };
+                            {  excluded_dirs.push(frame.alloc_str(dir_name)) };
                         }
                     }
                 }
@@ -8298,7 +8298,7 @@ fn resolve_check_verify_scope<'a, 'f>(
         } else if selected_root && is_workspace {
             for &member in literal_members.as_slice() {
                 if !member.is_empty() && member != ws_start {
-                    { let alloc = Alloc::of(frame); excluded_dirs.push(member) };
+                    {  excluded_dirs.push(member) };
                 }
             }
         }
@@ -8306,14 +8306,14 @@ fn resolve_check_verify_scope<'a, 'f>(
             return Err(CliError::Text { what: "requested package missing from verification scope" });
         }
     } else if !is_workspace {
-        { let alloc = Alloc::of(frame); target_dirs.push(frame.alloc_str(ws_start)) };
+        {  target_dirs.push(frame.alloc_str(ws_start)) };
     } else if !has_globs && !has_exclude && !has_root_pkg && !literal_members.is_empty() {
         target_dirs = literal_members;
     } else {
         with_verify_layout(cx, &root, ws_start, frame, heap.shared(), |units| {
             for member in units.members.iter() {
                 let path = manifest_str(units, member.manifest.0)?;
-                { let alloc = Alloc::of(frame); target_dirs.push(frame.alloc_str(parent_rel(path))) };
+                {  target_dirs.push(frame.alloc_str(parent_rel(path))) };
             }
             Ok(())
         })?;
@@ -8330,7 +8330,7 @@ fn resolve_check_verify_scope<'a, 'f>(
     // from another target so a root and its members never verify the same file twice.
     for &target in target_dirs.as_slice() {
         if !target.is_empty() {
-            { let alloc = Alloc::of(frame); excluded_dirs.push(target) };
+            {  excluded_dirs.push(target) };
         }
     }
     excluded_dirs.sort_unstable();
@@ -8358,28 +8358,28 @@ fn compute_raw_verify_scope_hex<'a>(
 ) -> Guarded<'a, CapString> {
     let mut sorted: Scratch<'_, &str> = { let alloc = Alloc::of(frame); Scratch::with_capacity(packages.len().min(4096), alloc) };
     for &p in packages {
-        { let alloc = Alloc::of(frame); sorted.push(p) };
+        {  sorted.push(p) };
     }
     sorted.sort_unstable();
     dedup_sorted(&mut sorted);
 
     let mut buf = guard(CapString::new(), Alloc::of(frame));
-    { let alloc = buf.1; buf.0.push_str(VERIFY_RECEIPT_HEADER) };
-    { let alloc = buf.1; buf.0.push('\n') };
+    {  buf.0.push_str(VERIFY_RECEIPT_HEADER) };
+    {  buf.0.push('\n') };
     { let alloc = buf.1; format_into(&mut buf.0, format_args!("D:{:?}:", dir.map(str::len)), alloc) };
     if let Some(d) = dir {
-        { let alloc = buf.1; buf.0.push_str(d) };
+        {  buf.0.push_str(d) };
     }
-    { let alloc = buf.1; buf.0.push('\n') };
+    {  buf.0.push('\n') };
     { let alloc = buf.1; format_into(&mut buf.0, format_args!("M:{:?}:", manifest_path.map(str::len)), alloc) };
     if let Some(m) = manifest_path {
-        { let alloc = buf.1; buf.0.push_str(m) };
+        {  buf.0.push_str(m) };
     }
-    { let alloc = buf.1; buf.0.push('\n') };
+    {  buf.0.push('\n') };
     for &p in sorted.as_slice() {
         { let alloc = buf.1; format_into(&mut buf.0, format_args!("P:{}:", p.len()), alloc) };
-        { let alloc = buf.1; buf.0.push_str(p) };
-        { let alloc = buf.1; buf.0.push('\n') };
+        {  buf.0.push_str(p) };
+        {  buf.0.push('\n') };
     }
     blake3_hex(buf.0.as_bytes(), alloc)
 }
@@ -8546,7 +8546,7 @@ fn try_incremental_verify_from_receipt<'f>(
             {
                 return Ok(IncrementalVerifyOutcome::FallbackFullWalk { saw_receipt: true });
             }
-            { let alloc = Alloc::of(frame); excluded_dirs.push(excl) };
+            {  excluded_dirs.push(excl) };
             continue;
         }
         let mut parts = line.splitn(7, '\t');
@@ -8593,7 +8593,7 @@ fn try_incremental_verify_from_receipt<'f>(
         let Ok(path) = Path::new(rel_path) else {
             return Ok(IncrementalVerifyOutcome::FallbackFullWalk { saw_receipt: true });
         };
-        { let alloc = Alloc::of(frame); entries.push(ParsedReceiptEntry {
+        {  entries.push(ParsedReceiptEntry {
             kind,
             path,
             stamp: Stamp {
@@ -8657,9 +8657,9 @@ fn try_incremental_verify_from_receipt<'f>(
                 }
                 if live_stamp != entry.stamp {
                     any_change = true;
-                    { let alloc = Alloc::of(frame); moved_dirs.push(idx) };
+                    {  moved_dirs.push(idx) };
                 }
-                { let alloc = Alloc::of(frame); live_dir_indices.push(idx) };
+                {  live_dir_indices.push(idx) };
                 kept.record_meta(entry.path.as_str(), ReceiptEntryKind::TargetDir, live_stamp, frame);
             }
             ReceiptEntryKind::SubDir => match look.kind {
@@ -8669,9 +8669,9 @@ fn try_incremental_verify_from_receipt<'f>(
                 EntryKind::Dir if look.ino != 0 => {
                     if live_stamp != entry.stamp {
                         any_change = true;
-                        { let alloc = Alloc::of(frame); moved_dirs.push(idx) };
+                        {  moved_dirs.push(idx) };
                     }
-                    { let alloc = Alloc::of(frame); live_dir_indices.push(idx) };
+                    {  live_dir_indices.push(idx) };
                     kept.record_meta(
                         entry.path.as_str(),
                         ReceiptEntryKind::SubDir,
@@ -8691,9 +8691,9 @@ fn try_incremental_verify_from_receipt<'f>(
                 EntryKind::File if look.ino != 0 => {
                     if live_stamp != entry.stamp {
                         any_change = true;
-                        { let alloc = Alloc::of(frame); dirty_files.push((idx, look)) };
+                        {  dirty_files.push((idx, look)) };
                     }
-                    { let alloc = Alloc::of(frame); live_file_indices.push(idx) };
+                    {  live_file_indices.push(idx) };
                     kept.record_meta(
                         entry.path.as_str(),
                         ReceiptEntryKind::SourceFile,
@@ -8741,7 +8741,7 @@ fn try_incremental_verify_from_receipt<'f>(
             return Ok(IncrementalVerifyOutcome::FallbackFullWalk { saw_receipt: true });
         };
         match root.entries(cx, &dir_entry.path)? {
-            Some(listed) => { let alloc = Alloc::of(frame); moved_listings.push(listed) },
+            Some(listed) => {  moved_listings.push(listed) },
             None => {
                 return Ok(IncrementalVerifyOutcome::FallbackFullWalk { saw_receipt: true });
             }
@@ -8777,7 +8777,7 @@ fn try_incremental_verify_from_receipt<'f>(
             { let alloc = Alloc::of(frame); Scratch::with_capacity(live_dir_indices.len().min(4096), alloc) };
         for &idx in live_dir_indices.as_slice() {
             if let Some(entry) = entries.get(idx) {
-                { let alloc = Alloc::of(frame); known_dirs.push(entry.path.as_str()) };
+                {  known_dirs.push(entry.path.as_str()) };
             }
         }
         known_dirs.sort_unstable();
@@ -8786,7 +8786,7 @@ fn try_incremental_verify_from_receipt<'f>(
             { let alloc = Alloc::of(frame); Scratch::with_capacity(live_file_indices.len().min(4096), alloc) };
         for &idx in live_file_indices.as_slice() {
             if let Some(entry) = entries.get(idx) {
-                { let alloc = Alloc::of(frame); known_files.push(entry.path.as_str()) };
+                {  known_files.push(entry.path.as_str()) };
             }
         }
         known_files.sort_unstable();
@@ -8814,7 +8814,7 @@ fn try_incremental_verify_from_receipt<'f>(
                 kept.complete = false;
                 break;
             }
-            { let alloc = Alloc::of(frame); kept.entries.push(item) };
+            {  kept.entries.push(item) };
         }
         write_clean_verify_receipt(cx, root, expected_scope_hex, &mut kept, frame);
     } else {
@@ -8876,20 +8876,20 @@ fn write_clean_verify_receipt(
     dedup_sorted_by(&mut collector.entries, |a, b| a.kind == b.kind && a.rel_path.0.as_str() == b.rel_path.0.as_str());
 
     let mut body = { let alloc = Alloc::of(frame); guard(CapString::with_capacity(collector.entries.len().saturating_mul(96).saturating_add(256).min(65536)), alloc) };
-    { let alloc = body.1; body.0.push_str(VERIFY_RECEIPT_HEADER) };
-    { let alloc = body.1; body.0.push('\n') };
-    { let alloc = body.1; body.0.push_str("scope ") };
-    { let alloc = body.1; body.0.push_str(scope_hex) };
-    { let alloc = body.1; body.0.push('\n') };
+    {  body.0.push_str(VERIFY_RECEIPT_HEADER) };
+    {  body.0.push('\n') };
+    {  body.0.push_str("scope ") };
+    {  body.0.push_str(scope_hex) };
+    {  body.0.push('\n') };
     if let Some(root_hex) = collector.root_entries_hex.as_ref() {
-        { let alloc = body.1; body.0.push_str("root_entries ") };
-        { let alloc = body.1; body.0.push_str(root_hex.0.as_str()) };
-        { let alloc = body.1; body.0.push('\n') };
+        {  body.0.push_str("root_entries ") };
+        {  body.0.push_str(root_hex.0.as_str()) };
+        {  body.0.push('\n') };
     }
     for excl in collector.excluded_dirs.as_slice() {
-        { let alloc = body.1; body.0.push_str("X\t") };
-        { let alloc = body.1; body.0.push_str(excl.0.as_str()) };
-        { let alloc = body.1; body.0.push('\n') };
+        {  body.0.push_str("X\t") };
+        {  body.0.push_str(excl.0.as_str()) };
+        {  body.0.push('\n') };
     }
     for entry in collector.entries.as_slice() {
         let tag = entry.kind.tag();
@@ -8996,9 +8996,9 @@ fn open_or_create_export_dir(
     let mut prefix = { let alloc = Alloc::of(frame); guard(CapString::with_capacity(cleaned.0.len().min(65536)), alloc) };
     for seg in cleaned.0.as_str().split('/') {
         if !prefix.0.is_empty() {
-            { let alloc = prefix.1; prefix.0.push('/') };
+            {  prefix.0.push('/') };
         }
-        { let alloc = prefix.1; prefix.0.push_str(seg) };
+        {  prefix.0.push_str(seg) };
         let seg_path = Path::new(prefix.0.as_str())?;
         match root.make_dir_unsynced(cx, &seg_path, Unsynced::No) {
             Ok(_) => {}
@@ -9019,19 +9019,19 @@ fn sanitized_filename_with_ext<'f>(
     let mut prev_underscore = true;
     for ch in item.chars() {
         if ch.is_ascii_alphanumeric() || ch == '-' {
-            { let alloc = name.1; name.0.push(ch) };
+            {  name.0.push(ch) };
             prev_underscore = false;
         } else if !prev_underscore {
-            { let alloc = name.1; name.0.push('_') };
+            {  name.0.push('_') };
             prev_underscore = true;
         }
     }
     let trimmed_len = name.0.as_str().trim_end_matches('_').len();
     name.0.truncate(trimmed_len);
     if name.0.is_empty() {
-        { let alloc = name.1; name.0.push_str("cert") };
+        {  name.0.push_str("cert") };
     }
-    { let alloc = name.1; name.0.push_str(ext) };
+    {  name.0.push_str(ext) };
     name
 }
 
@@ -9092,36 +9092,36 @@ fn write_certificates(
 // ============================================================================
 
 fn write_json_escaped(out: &mut Guarded<'_, CapString>, s: &str) {
-    { let alloc = out.1; out.0.push('"') };
+    {  out.0.push('"') };
     for ch in s.chars() {
         match ch {
-            '"' => { let alloc = out.1; out.0.push_str("\\\"") },
-            '\\' => { let alloc = out.1; out.0.push_str("\\\\") },
-            '\n' => { let alloc = out.1; out.0.push_str("\\n") },
-            '\r' => { let alloc = out.1; out.0.push_str("\\r") },
-            '\t' => { let alloc = out.1; out.0.push_str("\\t") },
+            '"' => {  out.0.push_str("\\\"") },
+            '\\' => {  out.0.push_str("\\\\") },
+            '\n' => {  out.0.push_str("\\n") },
+            '\r' => {  out.0.push_str("\\r") },
+            '\t' => {  out.0.push_str("\\t") },
             c if c < ' ' => {
                 { let alloc = out.1; format_into(&mut out.0, format_args!("\\u{:04x}", u32::from(c)), alloc); }
             }
-            c => { let alloc = out.1; out.0.push(c) },
+            c => {  out.0.push(c) },
         }
     }
-    { let alloc = out.1; out.0.push('"') };
+    {  out.0.push('"') };
 }
 
 fn write_json_optional(out: &mut Guarded<'_, CapString>, value: Option<&Guarded<'_, CapString>>) {
     match value {
         Some(text) => write_json_escaped(out, text.0.as_str()),
-        None => { let alloc = out.1; out.0.push_str("null") },
+        None => {  out.0.push_str("null") },
     }
 }
 
 fn write_json_hint(out: &mut Guarded<'_, CapString>, hint: Option<&ProofHint>) {
     let Some(hint) = hint else {
-        { let alloc = out.1; out.0.push_str("null") };
+        {  out.0.push_str("null") };
         return;
     };
-    { let alloc = out.1; out.0.push_str("{\"kind\":") };
+    {  out.0.push_str("{\"kind\":") };
     write_json_escaped(out, hint.kind_tag());
     let (detail_key, detail, suggestion_key) = match hint {
         ProofHint::MissingLoopInvariant { modified_vars, .. } => {
@@ -9149,7 +9149,7 @@ fn write_json_hint(out: &mut Guarded<'_, CapString>, hint: Option<&ProofHint>) {
         { let alloc = out.1; format_into(&mut out.0, format_args!(",\"{key}\":"), alloc); }
         write_json_escaped(out, value);
     }
-    { let alloc = out.1; out.0.push('}') };
+    {  out.0.push('}') };
 }
 
 /// Renders obligations in deterministic JSON format.
@@ -9159,21 +9159,21 @@ pub(crate) fn render_json<'f>(
     frame: &'f Frame,
 ) -> Guarded<'f, CapString> {
     let mut out = { let alloc = Alloc::of(frame); guard(CapString::with_capacity(reports.len().saturating_mul(256).saturating_add(128).min(65536)), alloc) };
-    { let alloc = out.1; out.0.push_str("{\"obligations\":[") };
+    {  out.0.push_str("{\"obligations\":[") };
     for (idx, rep) in reports.iter().enumerate() {
         if idx > 0 {
-            { let alloc = out.1; out.0.push(',') };
+            {  out.0.push(',') };
         }
-        { let alloc = out.1; out.0.push_str("{\"item\":") };
+        {  out.0.push_str("{\"item\":") };
         write_json_escaped(&mut out, rep.item.0.as_str());
-        { let alloc = out.1; out.0.push_str(",\"kind\":") };
+        {  out.0.push_str(",\"kind\":") };
         write_json_escaped(&mut out, rep.kind.as_str());
-        { let alloc = out.1; out.0.push_str(",\"status\":") };
+        {  out.0.push_str(",\"status\":") };
         write_json_escaped(&mut out, rep.status.label_lower());
-        { let alloc = out.1; out.0.push_str(",\"axioms\":[") };
+        {  out.0.push_str(",\"axioms\":[") };
         for (ai, ax) in rep.axioms.as_slice().iter().enumerate() {
             if ai > 0 {
-                { let alloc = out.1; out.0.push(',') };
+                {  out.0.push(',') };
             }
             write_json_escaped(&mut out, ax.0.as_str());
         }
@@ -9186,12 +9186,12 @@ pub(crate) fn render_json<'f>(
             (",\"reason\":", &rep.reason),
             (",\"synthesized_expr\":", &rep.synthesized_expr),
         ] {
-            { let alloc = out.1; out.0.push_str(key) };
+            {  out.0.push_str(key) };
             write_json_optional(&mut out, value.as_ref());
         }
-        { let alloc = out.1; out.0.push_str(",\"proof_hint\":") };
+        {  out.0.push_str(",\"proof_hint\":") };
         write_json_hint(&mut out, rep.hint.as_ref());
-        { let alloc = out.1; out.0.push('}') };
+        {  out.0.push('}') };
     }
     { let alloc = out.1; format_into(&mut out.0, format_args!("],\"summary\":{{\"total\":{},\"proved\":{},\"refuted\":{},\"vacuous\":{},\"open\":{},\"refused\":{}}}}}\n",
         counts.total, counts.proved, counts.refuted, counts.vacuous, counts.open, counts.refused),
@@ -9207,7 +9207,7 @@ pub(crate) fn render_agent<'f>(
 ) -> Guarded<'f, CapString> {
     let mut out = { let alloc = Alloc::of(frame); guard(CapString::with_capacity(reports.len().saturating_mul(160).saturating_add(96).min(65536)), alloc) };
     for rep in reports {
-        { let alloc = out.1;
+        { 
             out.0.push_str(rep.status.label_upper());
             out.0.push('\t');
         }
@@ -9234,7 +9234,7 @@ pub(crate) fn render_agent<'f>(
             ("\treason=", &rep.reason),
         ] {
             if let Some(text) = value.as_ref() {
-                { let alloc = out.1; out.0.push_str(key) };
+                {  out.0.push_str(key) };
                 push_tab_cell(&mut out, text.0.as_str());
             }
         }
@@ -9261,10 +9261,10 @@ pub(crate) fn render_agent<'f>(
                     ("\thotspot=", hotspot_var.kept())
                 }
             };
-            { let alloc = out.1; out.0.push_str(key) };
+            {  out.0.push_str(key) };
             push_tab_cell(&mut out, detail);
         }
-        { let alloc = out.1; out.0.push('\n') };
+        {  out.0.push('\n') };
     }
     { let alloc = out.1; format_into(&mut out.0, format_args!("{}\n", format_args!("SUMMARY\ttotal={}\tproved={}\trefuted={}\tvacuous={}\topen={}\trefused={}",
         counts.total, counts.proved, counts.refuted, counts.vacuous, counts.open, counts.refused)),
@@ -9301,10 +9301,10 @@ pub(crate) fn render_person<'f>(
         };
         let label = rep.status.label_upper();
         { let alloc = out.1; format_into(&mut out.0, format_args!("{ansi_start}{label:<7}{ansi_end}  "), alloc); }
-        { let alloc = out.1; out.0.push_str(rep.item.0.as_str()) };
+        {  out.0.push_str(rep.item.0.as_str()) };
         let pad = max_item.saturating_sub(rep.item.0.len()) + 2;
         for _ in 0..pad {
-            { let alloc = out.1; out.0.push(' ') };
+            {  out.0.push(' ') };
         }
         { let alloc = out.1; format_into(&mut out.0, format_args!("[{}]", rep.kind.as_str()), alloc); }
 
@@ -9342,14 +9342,14 @@ pub(crate) fn render_person<'f>(
                 { let alloc = out.1; format_into(&mut out.0, format_args!("  {text}"), alloc); }
             }
         }
-        { let alloc = out.1; out.0.push('\n') };
+        {  out.0.push('\n') };
         if let (ProveStatus::Open, Some(hint)) = (rep.status, rep.hint.as_ref()) {
-            { let alloc = out.1; out.0.push_str(ansi_start) };
+            {  out.0.push_str(ansi_start) };
             hint.write_human_to(|chunk| {
-                { let alloc = out.1; out.0.push_str(chunk) };
+                {  out.0.push_str(chunk) };
             });
-            { let alloc = out.1; out.0.push_str(ansi_end) };
-            { let alloc = out.1; out.0.push('\n') };
+            {  out.0.push_str(ansi_end) };
+            {  out.0.push('\n') };
         }
     }
 
@@ -10018,7 +10018,7 @@ mod tests {
         let pos = start + needle.len();
         let flipped = if wire.as_bytes()[pos] == b'0' { '1' } else { '0' };
         let mut tampered = { guard(CapString::with_capacity(wire.len()), alloc) };
-        { let alloc = tampered.1;
+        { 
             tampered.0.push_str(&wire[..pos]);
             tampered.0.push(flipped);
             tampered.0.push_str(&wire[pos + 1..]);
@@ -11261,9 +11261,9 @@ pub fn ordinary(x: u32) -> (u32, u32) {
         // Oversized `.rs` file (> MAX_SOURCE_FILE_BYTES) inside sibling `pkg_b`.
         let oversized_len = MAX_SOURCE_FILE_BYTES + 128;
         let mut oversized = { let alloc = heap.alloc(); guard(CapVec::<u8>::with_capacity(oversized_len), alloc) };
-        { let alloc = oversized.1; oversized.0.extend_from_slice(b"// ") };
+        {  oversized.0.extend_from_slice(b"// ") };
         while oversized.0.len() < oversized_len {
-            { let alloc = oversized.1; oversized.0.push(b'a') };
+            {  oversized.0.push(b'a') };
         }
 
         for (rel, bytes) in [
@@ -11727,7 +11727,7 @@ fn caller() -> usize { unsafe { b::read(0) } }
             ("unsafe { core::hint::assume(true); ", "*p", " }"),
         ] {
             let mut src = copy_text("#![feature(blaze_verify)]\nfn f(p: *const u8) -> u8 { ", alloc);
-            { let alloc = src.1;
+            { 
                 src.0.push_str(prefix);
                 for _ in 0..MAX_EXPR_DEPTH { src.0.push('('); }
                 src.0.push_str(expr);

@@ -258,7 +258,7 @@ impl<'a> NoLog<'a> {
             return None;
         }
         let Ok(idx) = u32::try_from(self.rows.0.len()) else { return None };
-        { let alloc = self.rows.1; self.rows.0.push(Row { input, failed: None, refused: 0, first_refused: None, negative: None }) };
+        {  self.rows.0.push(Row { input, failed: None, refused: 0, first_refused: None, negative: None }) };
         self.index.insert(input, idx);
         self.rows.0.last_mut()
     }

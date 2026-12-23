@@ -161,7 +161,7 @@ fn row_rollback_and_scatter_abort_drop_only_written_items() {
         {
             let mut row = lists.open_row();
             for i in 1..4 {
-                row.push(Token::new(i), cx);
+                row.push(Token::new(i));
             }
             drop(row);
         }

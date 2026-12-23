@@ -183,7 +183,7 @@ impl<'a> Vars<'a> {
         if self.plant == Plant::ForgetIntUndo && table == Table::Int {
             return;
         }
-        { let alloc = self.alloc; self.log.push(Undo { table: table.code(), op, at, was }); }
+        {  self.log.push(Undo { table: table.code(), op, at, was }); }
     }
 
     /// The current universe (`InferCtxtLike::universe`).
@@ -205,7 +205,7 @@ impl<'a> Vars<'a> {
         let Some(id) = row(t.parent.len()) else {
             panic!("blaze-ty: a task's variable table is full (rule 18)")
         };
-        { let alloc = self.alloc;
+        { 
             t.parent.push(id);
             t.rank.push(0);
             t.value.push(NONE);
@@ -220,7 +220,7 @@ impl<'a> Vars<'a> {
         let Some(id) = row(self.re_universe.len()) else {
             panic!("blaze-ty: a task's region variable table is full (rule 18)")
         };
-        { let alloc = self.alloc;
+        { 
             self.re_universe.push(u.0);
             if self.in_snapshot() {
                 self.log.push(Undo { table: 0, op: OP_NEW_REGION, at: id, was: 0 });
@@ -281,7 +281,7 @@ impl<'a> Vars<'a> {
             Table::Float => VarKind::Float,
             Table::Const => VarKind::Const,
         };
-        { let alloc = self.alloc; self.bound.push(VarId { kind, index: v }); }
+        {  self.bound.push(VarId { kind, index: v }); }
     }
 
     /// How many undo entries are logged: what a write-free read must leave unchanged.
@@ -408,7 +408,7 @@ impl<'a> Vars<'a> {
         let Some(next) = self.generation.checked_add(1) else { panic!("blaze-ty: snapshot generation overflow") };
         self.generation = next;
         let depth = self.open.len();
-        { let alloc = self.alloc; self.open.push(self.generation); }
+        {  self.open.push(self.generation); }
         VarSnapshot { log, bound, universe: self.universe, depth, owner: self.owner, generation: self.generation }
     }
 

@@ -113,7 +113,7 @@ impl<'a, N> MacroUsePrelude<'a, N> {
     }
 
     pub fn push_all(&mut self, root: ItemKey) {
-        { let alloc = self.alloc; self.entries.push((root, None)); }
+        {  self.entries.push((root, None)); }
     }
 
     pub fn push_only(&mut self, root: ItemKey, names: impl IntoIterator<Item = N>) {

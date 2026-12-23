@@ -113,7 +113,7 @@ fn in_order(rows: &[WeightedSymbol], config: ParetoConfig) -> ParetoHotSet<'stat
     BrandedAlloc::scope(heap().alloc(), |alloc| {
         let mut tree = LinearGuard::new(WeightedPatriciaTree::new(alloc.brand()), |t| t.free(alloc));
         for &input in rows {
-            { let alloc = heap().alloc(); ok(tree.insert_unique(input, alloc), "tree.insert_unique"); }
+            {  ok(tree.insert_unique(input), "tree.insert_unique"); }
         }
         let totals = tree.root.map_or((0, 0), |node| check_node(&tree, node, 0));
         let hot = ok(tree.select_pareto(config, heap().alloc()), "tree.select_pareto");
@@ -214,7 +214,7 @@ fn every_allocation_failure_preserves_the_prefix_and_releases_all_storage() {
         BrandedAlloc::scope(failing, |alloc| {
             let mut tree = LinearGuard::new(WeightedPatriciaTree::new(alloc.brand()), |t| t.free(alloc));
             for i in 0..32u8 {
-                let inserted = { let alloc = erased.handle(); tree.insert_unique(row(i, 1), alloc) };
+                let inserted = {  tree.insert_unique(row(i, 1)) };
                 if let Err(error) = inserted {
                     assert!(matches!(error, HeatError::Allocation(_)));
                     let before = select(&[1; 32][..usize::from(i)], ParetoConfig::DEFAULT);

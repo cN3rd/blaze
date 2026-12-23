@@ -462,18 +462,18 @@ impl<'a> TestConeBuilder<'a> {
     }
 
     pub fn add_item(&mut self, item: ItemKey, digest: ItemDigest) {
-        { let alloc = self.alloc; self.items.push((item, digest)); }
+        {  self.items.push((item, digest)); }
     }
 
     /// Records a directed dependency edge `caller -> callee`.
     pub fn add_edge(&mut self, caller: ItemKey, callee: ItemKey) {
         if caller != callee {
-            { let alloc = self.alloc; self.edges.push((caller, callee)); }
+            {  self.edges.push((caller, callee)); }
         }
     }
 
     pub fn add_test(&mut self, entry: TestConeEntry) {
-        { let alloc = self.alloc; self.tests.push(entry); }
+        {  self.tests.push(entry); }
     }
 
     /// Builds a canonically sorted, deduplicated [`TestReachabilityMap`] with dense reverse CSR.
@@ -705,8 +705,7 @@ impl<'a> ForwardCone<'a> {
         &mut self,
         map: &TestReachabilityMap<'_>,
         root: usize,
-        generation: usize,
-        alloc: Alloc<'a>,
+        generation: usize
     ) -> Option<PassDigest> {
         self.queue.clear();
         self.items.clear();
@@ -901,7 +900,7 @@ fn compute_affected_tests_inner<'a>(
                     match entry.last_state {
                         TestPassState::Passed { pass_digest } => {
                             let expected = forward.as_mut().and_then(|cone| {
-                                cone.digest(map, idx, generation, alloc)
+                                cone.digest(map, idx, generation)
                             });
                             if pass_digest != PassDigest::default() && expected == Some(pass_digest) {
                                 (false, AffectReason::UnaffectedSkipped)

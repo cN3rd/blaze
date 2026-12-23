@@ -190,7 +190,7 @@ impl Groups {
 
 /// The text of `text` at the item-relative `lo..hi`, its first [`SNIPPET`] characters on one
 /// line; `?` when the range is not in the text.
-fn snippet(text: &str, lo: u32, hi: u32, out: &mut Text, alloc: Alloc<'_>) {
+fn snippet(text: &str, lo: u32, hi: u32, out: &mut Text) {
     let Some(s) = text.get(must_ok(usize::try_from(lo), "source offset")..must_ok(usize::try_from(hi), "source offset").min(text.len())) else {
         out.push('?');
         return;
@@ -201,7 +201,7 @@ fn snippet(text: &str, lo: u32, hi: u32, out: &mut Text, alloc: Alloc<'_>) {
 }
 
 /// `words` on one line, its first `most` characters, ` ..` after them when cut.
-fn clipped(words: &str, most: usize, out: &mut Text, alloc: Alloc<'_>) {
+fn clipped(words: &str, most: usize, out: &mut Text) {
     for (i, c) in words.chars().enumerate() {
         if i == most {
             out.push_str(" ..");
@@ -372,16 +372,16 @@ impl Tally {
                 match (&types.refused, types.diagnostics.first(), types.gaps.first()) {
                     (Some(r), _, _) => {
                         x.push_str(": ");
-                        clipped(format_covariant(alloc, format_args!("{r:?}")).as_str(), DETAIL, &mut x, alloc);
+                        clipped(format_covariant(alloc, format_args!("{r:?}")).as_str(), DETAIL, &mut x);
                     }
                     (None, Some(d), _) => {
                         format_into!(&mut x, " at {}..{}: {} `", d.start, d.end, d.code);
-                        snippet(e.text, d.start, d.end, &mut x, alloc);
+                        snippet(e.text, d.start, d.end, &mut x);
                         x.push('`');
                     }
                     (None, None, Some(g)) => {
                         x.push_str(": ");
-                        clipped(format_covariant(alloc, format_args!("{g:?}")).as_str(), DETAIL, &mut x, alloc);
+                        clipped(format_covariant(alloc, format_args!("{g:?}")).as_str(), DETAIL, &mut x);
                     }
                     (None, None, None) => {}
                 }
@@ -399,7 +399,7 @@ impl Tally {
                 match r.range() {
                     Some((s, end)) => {
                         format_into!(&mut x, " at {s}..{end}: `");
-                        snippet(e.text, s, end, &mut x, alloc);
+                        snippet(e.text, s, end, &mut x);
                         x.push('`');
                     }
                     None => x.push_str(" at -"),
@@ -408,7 +408,7 @@ impl Tally {
                     format_into!(&mut x, " in the closure or async block at {s}..{end}");
                 }
                 x.push_str("; ");
-                clipped(format_covariant(alloc, format_args!("{r:?}")).as_str(), DETAIL, &mut x, alloc);
+                clipped(format_covariant(alloc, format_args!("{r:?}")).as_str(), DETAIL, &mut x);
                 x
             },
             alloc),
@@ -425,7 +425,7 @@ impl Tally {
         for d in borrows.findings.iter() {
             *self.kinds.entry(d.code).or_insert(0) += 1;
             let mut x = format_covariant(alloc, format_args!("{}: {} {}..{} `", e.path, d.code, d.start, d.end));
-            snippet(e.text, d.start, d.end, &mut x, alloc);
+            snippet(e.text, d.start, d.end, &mut x);
             format_into!(&mut x, "`: {}", d.text);
             self.findings.push(x);
         }

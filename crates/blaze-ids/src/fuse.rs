@@ -105,7 +105,7 @@ impl<A: Allocator + Clone> Fuse8<A> {
         // alloc: a build's scratch, the keys sorted once per build
         let erased = Erased::new(&alloc);
         let cx = erased.handle();
-        let mut keys = LinearGuard::new({ let alloc = cx; <[_]>::to_vec(keys) }, |v| v.drop_with(cx));
+        let mut keys = LinearGuard::new({  <[_]>::to_vec(keys) }, |v| v.drop_with(cx));
         keys.sort_unstable();
         keys.dedup();
         let (segment_length, mut segments) = match sizes(keys.len()) {

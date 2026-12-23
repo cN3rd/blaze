@@ -346,11 +346,10 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
     pub fn set_signal<T: PartialEq + 'static>(
         &mut self,
         sig: Signal<T>,
-        value: T,
-        alloc: Alloc<'a>,
+        value: T
     ) -> Result<bool, UiError>
 {
-        Ok(self.reactive.set(sig, value, alloc)?)
+        Ok(self.reactive.set(sig, value)?)
     }
 
     /// Bind a run-once reactive label hole to `entity`: `compute` runs ONLY when a tracked
@@ -406,7 +405,7 @@ impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
 {
         let mut scratch = String::new();
         let storage = Erased::new(self.alloc);
-        let reserved = { let alloc = storage.handle(); self.bindings.try_reserve(1) };
+        let reserved = {  self.bindings.try_reserve(1) };
         let result = reserved.map_err(blaze_own::AllocFailure::from).map_err(UiError::Alloc)
             .and_then(|()| self.apply_binding(entity, memo, &mut scratch, alloc));
         scratch.drop_with(alloc);

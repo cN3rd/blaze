@@ -634,7 +634,7 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
     let mut offsets = scratch_filled(n.checked_add(1).ok_or_else(invalid)?, 0u32, grant);
     let mut users = scratch_vec(0, grant);
     let valid = core::cell::Cell::new(true);
-    let complete = build_csr::<usize, _>(&mut offsets, &mut *users, |v, len| { let alloc = grant; v.resize(len, 0usize) }, |emit| {
+    let complete = build_csr::<usize, _>(&mut offsets, &mut *users, |v, len| {  v.resize(len, 0usize) }, |emit| {
         for i in 0..n {
             dce::for_each_use(&view, i, |v| {
                 let Some(&p) = analysis.root.get(to_idx(v)) else { valid.set(false); return };
@@ -698,7 +698,7 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
         fma_fuse: scratch_vec(0, grant),
         flags_and: scratch_filled(n, u8::MAX, grant),
     };
-    let mut attrs = guard_vec({ let alloc = grant; <[_]>::to_vec(view.attrs) }, grant);
+    let mut attrs = guard_vec({  <[_]>::to_vec(view.attrs) }, grant);
     for (i, &r) in analysis.root.iter().enumerate() {
         if r == NONE || *source.get(to_idx(r)).ok_or_else(invalid)? == NONE {
             continue;

@@ -1544,7 +1544,7 @@ impl DropWith<Alloc<'_>> for DagReadyHeap {
 }
 
 impl DagReadyHeap {
-    pub fn with_capacity(cap: usize, alloc: Alloc<'_>) -> Self {
+    pub fn with_capacity(cap: usize) -> Self {
         // A caller's capacity hint alone must not trigger a huge allocation.
         let initial = cap.min(65536 / core::mem::size_of::<(u64, u32)>());
         let entries = { cap::Vec::with_capacity(initial) };
@@ -1571,7 +1571,7 @@ impl DagReadyHeap {
         a.0 > b.0 || (a.0 == b.0 && a.1 < b.1)
     }
 
-    pub fn push(&mut self, priority: u64, id: u32, alloc: Alloc<'_>) {
+    pub fn push(&mut self, priority: u64, id: u32) {
         let mut idx = self.entries.len();
         self.entries.push((priority, id));
         while idx > 0 {
@@ -1686,13 +1686,13 @@ where
         return Err(SimplifyError::Refused { inst: 0, what: "inconsistent LTO DAG dependency counts" });
     }
     let mut ready = LinearGuard::new(
-        DagReadyHeap::with_capacity(node_count, scratch),
+        DagReadyHeap::with_capacity(node_count),
         move |heap| heap.drop_with(scratch),
     );
     for (u, &deg) in deps_count.iter().enumerate() {
         if deg == 0 {
             let prio = priorities.get(u).copied().unwrap_or(0);
-            ready.push(prio, u32_of(u), scratch);
+            ready.push(prio, u32_of(u));
         }
     }
     let mut slots: GuardedVec<'_, Option<T>> = scratch_vec(node_count, scratch);
@@ -1719,7 +1719,7 @@ where
             *rem = rem.checked_sub(1).ok_or_else(invalid)?;
             if *rem == 0 {
                 let prio = *priorities.get(v).ok_or_else(invalid)?;
-                ready.push(prio, v_u32, scratch);
+                ready.push(prio, v_u32);
             }
         }
     }
@@ -6138,13 +6138,13 @@ mod tests {
         let shared = blaze_own::testing::heap().shared();
         let scratch = shared.local();
         let mut heap = LinearGuard::new(
-            DagReadyHeap::with_capacity(1, scratch),
+            DagReadyHeap::with_capacity(1),
             move |heap| heap.drop_with(scratch),
         );
-        heap.push(10, 3, scratch);
-        heap.push(50, 1, scratch);
-        heap.push(50, 0, scratch);
-        heap.push(25, 2, scratch);
+        heap.push(10, 3);
+        heap.push(50, 1);
+        heap.push(50, 0);
+        heap.push(25, 2);
         assert_eq!(heap.pop(), Some((50, 0)));
         assert_eq!(heap.pop(), Some((50, 1)));
         assert_eq!(heap.pop(), Some((25, 2)));
@@ -6359,14 +6359,14 @@ mod tests {
                 F: Fn(usize, &dyn DagOutputs<T>, Alloc<'_>) -> T + Sync,
             {
                 let scratch = out_alloc.local();
-                let mut remaining = guard_vec({ let alloc = scratch; <[_]>::to_vec(deps_count) }, scratch);
+                let mut remaining = guard_vec({  <[_]>::to_vec(deps_count) }, scratch);
                 let mut ready = LinearGuard::new(
-                    DagReadyHeap::with_capacity(node_count, scratch),
+                    DagReadyHeap::with_capacity(node_count),
                     move |heap| heap.drop_with(scratch),
                 );
                 for (u, &deg) in deps_count.iter().enumerate() {
                     if deg == 0 {
-                        ready.push(priorities[u], u32_of(u), scratch);
+                        ready.push(priorities[u], u32_of(u));
                     }
                 }
                 let mut slots = scratch_vec(node_count, scratch);
@@ -6388,7 +6388,7 @@ mod tests {
                         let v = to_idx(v_u32);
                         remaining[v] -= 1;
                         if remaining[v] == 0 {
-                            ready.push(priorities[v], v_u32, scratch);
+                            ready.push(priorities[v], v_u32);
                         }
                     }
                 }

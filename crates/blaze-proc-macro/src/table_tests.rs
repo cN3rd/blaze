@@ -31,7 +31,7 @@ fn key(k: u32) -> ContentId {
 /// `bytes` as a pending row holds them: one block of their length in the test's heap.
 fn held(bytes: Vec<u8>) -> super::Bytes {
     let shared = blaze_own::testing::heap().shared();
-    { let alloc = shared.local();
+    { 
         crate::guarded::shared_guard(<[_]>::to_vec(&bytes), shared)
     }
 }

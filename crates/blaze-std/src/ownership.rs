@@ -333,7 +333,7 @@ impl<'a> ArenaStrBuilder<'a> {
     /// Pre-reserves `capacity` bytes in `arena`.
     #[inline]
     pub fn try_with_capacity(arena: Arena<'a>, capacity: usize) -> Result<Self, AllocFailure> {
-        let buf = { let alloc = arena.alloc(); <CapString as blaze_own::cap::TryAlloc>::try_reserved(capacity)? };
+        let buf = {  <CapString as blaze_own::cap::TryAlloc>::try_reserved(capacity)? };
         Ok(Self { arena, buf, failed: None })
     }
 
@@ -364,7 +364,7 @@ impl<'a> ArenaStrBuilder<'a> {
         if let Some(err) = self.failed {
             return Err(err);
         }
-        let result = { let alloc = self.arena.alloc(); Ok::<_, blaze_own::AllocFailure>(self.buf.push_str(text)) };
+        let result = {  Ok::<_, blaze_own::AllocFailure>(self.buf.push_str(text)) };
         if let Err(err) = result {
             self.failed = Some(err);
             return Err(err);
@@ -440,7 +440,7 @@ impl<'a, T> ArenaSliceBuilder<'a, T> {
     /// Pre-reserves room for `capacity` elements in `arena`.
     #[inline]
     pub fn try_with_capacity(arena: Arena<'a>, capacity: usize) -> Result<Self, AllocFailure> {
-        let buf = { let alloc = arena.alloc(); <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity)? };
+        let buf = {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity)? };
         Ok(Self { arena, buf })
     }
 

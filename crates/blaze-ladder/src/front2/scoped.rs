@@ -228,7 +228,7 @@ impl<'a> BodyBlocks<'a> {
         let wanted = u32_idx(e).checked_add(1).ok_or("an expansion index exceeds the address space")?;
         let additional = wanted.saturating_sub(read.made.0.len());
         if additional != 0 {
-            { let alloc = self.alloc;
+            { 
                 read.made.0.reserve(additional);
                 for _ in 0..additional {
                     read.made.0.push(None);
@@ -243,7 +243,7 @@ impl<'a> BodyBlocks<'a> {
             if read.made.0.get(u32_idx(j)).is_some_and(|m| m.is_some()) {
                 break;
             }
-            { let alloc = self.alloc;
+            { 
                 chain.0.push(j);
             }
             match expansions.call_at(j).ok_or("an expansion's call is not in the body's text")? {

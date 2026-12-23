@@ -198,8 +198,7 @@ pub(super) fn push_error(
     messages: &mut Vec<u8>,
     range: Range,
     origin: ErrorOrigin,
-    message: &str,
-    alloc: Alloc<'_>,
+    message: &str
 ) {
     // Preserve the error location even if its message cannot fit the byte column.
     let message = match (u32::try_from(messages.len()), u32::try_from(message.len())) {

@@ -522,7 +522,7 @@ pub fn plan_module_abi<'a>(
         }
 
         let (stack_saved, sret_saved) = {
-            assign_slots(input.view, plan, max_fast_gpr, max_fast_fp, max_fast_ret, alloc)
+            assign_slots(input.view, plan, max_fast_gpr, max_fast_fp, max_fast_ret)
         };
         stats.stack_args_eliminated += stack_saved;
         stats.sret_eliminated += sret_saved;
@@ -795,8 +795,7 @@ fn assign_slots(
     plan: &mut CustomCallPlan,
     max_fast_gpr: u8,
     max_fast_fp: u8,
-    max_fast_ret: u8,
-    alloc: Alloc<'_>,
+    max_fast_ret: u8
 ) -> (usize, usize) {
     let conv = plan.conv;
     // Pinning emits unique entries sorted by parameter index.
@@ -931,7 +930,6 @@ fn assign_slots(
                         &mut total_ret_fps,
                         &mut custom_ret_spilled,
                         return_slots,
-                        alloc,
                     );
                 }
             } else {
@@ -946,7 +944,6 @@ fn assign_slots(
                     &mut total_ret_fps,
                     &mut custom_ret_spilled,
                     return_slots,
-                    alloc,
                 );
             }
         }
@@ -1017,8 +1014,7 @@ fn push_return_slot(
     total_ret_gprs: &mut u8,
     total_ret_fps: &mut u8,
     spilled: &mut bool,
-    out: &mut cap::Vec<ArgSlot>,
-    alloc: Alloc<'_>,
+    out: &mut cap::Vec<ArgSlot>
 ) {
     if is_fp_or_vec(ty) {
         *total_ret_fps = total_ret_fps.saturating_add(1);

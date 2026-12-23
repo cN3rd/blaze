@@ -2381,7 +2381,7 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
             }
             Platform::LinuxArm64 | Platform::LinuxX86_64 => {
                 let eh = me.image.bytes.get(eh_start..eh_end).ok_or(LayoutError::Overflow)?;
-                unwind::eh_frame_hdr(eh, eh_at, unwind_at, &mut out, alloc).map_err(|e| me.unwind_error(&[], e))?;
+                unwind::eh_frame_hdr(eh, eh_at, unwind_at, &mut out).map_err(|e| me.unwind_error(&[], e))?;
                 index64(out.len())?
             }
         };
@@ -2526,12 +2526,12 @@ mod x86_64_tests {
             }
         }
 
-        fn sym(&mut self, name: &'static str, bind: u8, typ: u8, shndx: u16, value: u64, size: u64, alloc: Alloc<'_>) -> u32 {
+        fn sym(&mut self, name: &'static str, bind: u8, typ: u8, shndx: u16, value: u64, size: u64) -> u32 {
             self.syms.push((name, (bind << 4) | typ, shndx, value, size));
             u32::try_from(self.syms.len()).expect("sym idx")
         }
 
-        fn build(&self, alloc: Alloc<'_>) -> Buffer<u8> {
+        fn build(&self) -> Buffer<u8> {
             // Sections:
             // 0: NULL, 1: .text, 2: .rodata, 3: .data, 4: .tdata,
             // 5: .rela.text, 6: .rela.data, 7: .symtab, 8: .strtab, 9: .shstrtab
@@ -2658,8 +2658,8 @@ mod x86_64_tests {
         let mut b = ElfObjBuilder::new(EM_X86_64);
         let mut bytes = {
             b.data.push(1);
-            b.sym("end", 1, 6, 3, 1, 0, alloc);
-            b.build(alloc)
+            b.sym("end", 1, 6, 3, 1, 0);
+            b.build()
         };
         let shoff = usize::try_from(u64::from_le_bytes(bytes[40..48].try_into().expect("e_shoff"))).expect("index");
         let flags = shoff + 3 * 64 + 8;
@@ -2669,8 +2669,8 @@ mod x86_64_tests {
         assert_eq!(obj.sections[3].kind, SectionKind::ThreadData);
 
         let bad = {
-            b.sym("past_end", 1, 1, 3, 1, u64::MAX, alloc);
-            b.build(alloc)
+            b.sym("past_end", 1, 1, 3, 1, u64::MAX);
+            b.build()
         };
         let result = { object::read(Platform::LinuxX86_64, &bad, alloc) };
         match result {
@@ -2691,12 +2691,12 @@ mod x86_64_tests {
                 b.data.resize(size, 0);
                 if paired {
                     b.tdata.push(1);
-                    let thunk = b.sym("__tlv_bootstrap", 1, 0, 0, 0, 0, alloc);
-                    let var = b.sym("var", 0, 6, 4, 0, 1, alloc);
+                    let thunk = b.sym("__tlv_bootstrap", 1, 0, 0, 0, 0);
+                    let var = b.sym("var", 0, 6, 4, 0, 1);
                     b.data_relas.push((0, thunk, 257, 0)); // R_AARCH64_ABS64
                     b.data_relas.push((16, var, 257, 0));
                 }
-                b.build(alloc)
+                b.build()
             };
             let inputs = ["first.o", "second.o"].map(|file| Input { from: Origin { package: "test", file }, kind: InputKind::Object, bytes: &bytes });
             let wanted = crate::resolve::Wanted { roots: &[], rust: &[], libraries: &[] };
@@ -2723,8 +2723,8 @@ mod x86_64_tests {
         let bytes = {
             let mut b = ElfObjBuilder::new(EM_X86_64);
             b.text.push(0xc3);
-            b.sym("__blaze_native_v1", 1, 2, 1, 0, 1, alloc);
-            b.build(alloc)
+            b.sym("__blaze_native_v1", 1, 2, 1, 0, 1);
+            b.build()
         };
         let from = Origin { package: "test", file: "collision.o" };
         let inputs = [Input { from, kind: InputKind::Object, bytes: &bytes }];
@@ -2748,7 +2748,7 @@ mod x86_64_tests {
         let bytes = {
             let mut b = ElfObjBuilder::new(EM_X86_64);
             b.text.push(0xc3);
-            b.build(alloc)
+            b.build()
         };
         let inputs = [Input { from: Origin { package: "test", file: "padding.o" }, kind: InputKind::Object, bytes: &bytes }];
         let wanted = crate::resolve::Wanted { roots: &[], rust: &[], libraries: &[] };
@@ -2787,9 +2787,9 @@ mod x86_64_tests {
                 let mut b = ElfObjBuilder::new(EM_AARCH64);
                 b.text.resize(12, 0);
                 b.text[offset..offset + 4].copy_from_slice(&0x9400_0000u32.to_le_bytes());
-                let callee = b.sym("callee", 1, 2, 1, target, 4, alloc);
+                let callee = b.sym("callee", 1, 2, 1, target, 4);
                 b.text_relas.push((u64::try_from(offset).expect("site"), callee, 283, 0)); // R_AARCH64_CALL26
-                b.build(alloc)
+                b.build()
             };
             let inputs = [Input { from: Origin { package: "test", file: "branch.o" }, kind: InputKind::Object, bytes: &bytes }];
             let wanted = crate::resolve::Wanted { roots: &[], rust: &[], libraries: &[] };
@@ -2844,10 +2844,10 @@ mod x86_64_tests {
             for &(section, name) in entries {
                 let off = u64::try_from(b.text.len()).expect("function offset");
                 b.text.push(0xc3); // ret
-                let sym = b.sym(name, 1, 2, 1, off, 1, alloc);
+                let sym = b.sym(name, 1, 2, 1, off, 1);
                 b.init_arrays.push((section, sym));
             }
-            b.build(alloc)
+            b.build()
         };
         let a = object(&[
             (".init_array", "a_default"),
@@ -2882,7 +2882,7 @@ mod x86_64_tests {
         assert_eq!(fixups.next(), None);
     }
 
-    fn x86_64_fixture(alloc: Alloc<'_>) -> Buffer<u8> {
+    fn x86_64_fixture() -> Buffer<u8> {
         let mut b = ElfObjBuilder::new(EM_X86_64);
         // .text layout:
         //  0..5:   call callee (PLT32, internal)
@@ -2910,14 +2910,14 @@ mod x86_64_tests {
         b.data.extend_from_slice(&[0u8; 16]); // 2 qwords: [callee, ext_var]
         b.tdata.extend_from_slice(&0x1234_5678u64.to_le_bytes());
 
-        b.sym("entry", 1, 2, 1, 0, 42, alloc);
-        let s_callee = b.sym("callee", 1, 2, 1, 48, 6, alloc);
-        let s_msg = b.sym("msg", 1, 1, 2, 0, 10, alloc);
-        let s_tls = b.sym("tls_var", 1, 6, 4, 0, 8, alloc);
-        let s_puts = b.sym("puts", 1, 0, 0, 0, 0, alloc);
-        let s_rust = b.sym("rust_cb", 1, 0, 0, 0, 0, alloc);
-        let s_atexit = b.sym("atexit", 1, 0, 0, 0, 0, alloc);
-        let s_ext = b.sym("ext_var", 1, 0, 0, 0, 0, alloc);
+        b.sym("entry", 1, 2, 1, 0, 42);
+        let s_callee = b.sym("callee", 1, 2, 1, 48, 6);
+        let s_msg = b.sym("msg", 1, 1, 2, 0, 10);
+        let s_tls = b.sym("tls_var", 1, 6, 4, 0, 8);
+        let s_puts = b.sym("puts", 1, 0, 0, 0, 0);
+        let s_rust = b.sym("rust_cb", 1, 0, 0, 0, 0);
+        let s_atexit = b.sym("atexit", 1, 0, 0, 0, 0);
+        let s_ext = b.sym("ext_var", 1, 0, 0, 0, 0);
 
         b.text_relas.push((1, s_callee, R_X86_64_PLT32, -4));
         b.text_relas.push((6, s_puts, R_X86_64_PLT32, -4));
@@ -2929,13 +2929,13 @@ mod x86_64_tests {
         b.data_relas.push((0, s_callee, R_X86_64_64, 0));
         b.data_relas.push((8, s_ext, R_X86_64_64, 0));
 
-        b.build(alloc)
+        b.build()
     }
 
     #[test]
     fn x86_64_elf_object_read_layout_stubs_got_and_tls() {
         let alloc = blaze_own::testing::heap().alloc();
-        let bytes = { x86_64_fixture(alloc) };
+        let bytes = { x86_64_fixture() };
 
         // Cross-arch guard: reading an EM_X86_64 object for LinuxArm64 MUST fail.
         assert!(matches!(
@@ -3009,9 +3009,9 @@ mod x86_64_tests {
             let mut le = ElfObjBuilder::new(EM_X86_64);
             le.text.extend_from_slice(&[0x48, 0x8D, 0x80, 0, 0, 0, 0, 0xC3]);
             le.tdata.extend_from_slice(&0u64.to_le_bytes());
-            let s_le = le.sym("le_var", 1, 6, 4, 0, 8, alloc);
+            let s_le = le.sym("le_var", 1, 6, 4, 0, 8);
             le.text_relas.push((3, s_le, R_X86_64_TPOFF32, 0));
-            le.build(alloc)
+            le.build()
         };
         let le_inputs = [Input { from: Origin { package: "test", file: "le.o" }, kind: InputKind::Object, bytes: &le_bytes }];
         let le_wanted = crate::resolve::Wanted { roots: &[], rust: &[], libraries: &[] };
@@ -3023,7 +3023,7 @@ mod x86_64_tests {
         ));
 
         // Cross-arch guard in the other direction: EM_AARCH64 rejected under LinuxX86_64.
-        let a64_bytes = { ElfObjBuilder::new(EM_AARCH64).build(alloc) };
+        let a64_bytes = { ElfObjBuilder::new(EM_AARCH64).build() };
         assert!(matches!(
             { object::read(Platform::LinuxX86_64, &a64_bytes, alloc).map(|obj| obj.drop_with(alloc)) },
             Err(ReadError::Unsupported { value: 183, at: 18, .. })

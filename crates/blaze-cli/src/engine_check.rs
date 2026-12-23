@@ -11311,14 +11311,14 @@ impl ScopeIndex {
             let Some(first) = group.first() else { continue };
             let physical = Name::file(first.0);
             if group.len() > 1 || first.1 != physical {
-                index.add_aliases(alloc, physical, group.iter().map(|row| row.1));
+                index.add_aliases(physical, group.iter().map(|row| row.1));
             }
         }
         index.slot_aliases.sort_unstable();
         Ok(index)
     }
 
-    fn add_aliases(&mut self, alloc: blaze_own::Alloc<'static>, physical: Name, slots: impl Iterator<Item = Name>) {
+    fn add_aliases(&mut self, physical: Name, slots: impl Iterator<Item = Name>) {
         {
             let group = self.alias_groups.len();
             let start = self.alias_slots.len();
@@ -16441,7 +16441,7 @@ fn publish_standing_units<'f>(
     record.reads.extend(graph.reads.iter().map(|(id, out)| (id.of, *out)));
     record.parts.extend(macro_parts.iter().map(|(name, source)| blaze_drive::Part { name: *name, locate: Locate::Source(*source), place: 0 }));
     record.payload.extend_from_slice(view.payload);
-    { let alloc = frame.arena().alloc(); records.push(crate::engine_units::Published { name, source: graph.source, wave: 1, made: Ok(record) }); }
+    {  records.push(crate::engine_units::Published { name, source: graph.source, wave: 1, made: Ok(record) }); }
     records.sort_unstable_by_key(|one| one.name);
     let units_read = u32::try_from(records.len()).unwrap_or(u32::MAX);
     Some(crate::engine_units::Discovered {
@@ -16577,7 +16577,7 @@ fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
                 }
                 let mut rec = crate::work::Made::new_in(name, frame);
                 rec.out = row.out;
-                { let alloc = frame.arena().alloc(); records.push(crate::engine_units::Published { name, source: units, wave: 0, made: Ok(rec) }); }
+                {  records.push(crate::engine_units::Published { name, source: units, wave: 0, made: Ok(rec) }); }
             }
             Kind::UnitGraph => {
                 if name != Name::unit_graph() || row.key != tools.key(name, &row.source) {
@@ -16587,7 +16587,7 @@ fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
             }
             Kind::Fetch => {
                 let Some(fetch) = standing_fetch(name, &row, &tools, frame) else { return Ok(None) };
-                { let alloc = frame.arena().alloc(); records.push(fetch); }
+                {  records.push(fetch); }
             }
             Kind::FileItems | Kind::ModuleScope | Kind::Group | Kind::Expansion | Kind::Signature
             | Kind::ImplBucket | Kind::BodyCheck | Kind::Code | Kind::Test | Kind::CrateScope
@@ -16801,7 +16801,7 @@ fn try_read_back_units_without_graph<'f, 's, 'r, 'q>(
         if row.failed || row.phase.stage != Stage::Units || row.key != tools.key(name, &units) || row.out != done.out {
             return Ok(None);
         }
-        { let alloc = frame.arena().alloc(); records.push(crate::engine_units::Published { name, source: units, wave: 0, made }); }
+        {  records.push(crate::engine_units::Published { name, source: units, wave: 0, made }); }
     }
     let graph_name = Name::unit_graph();
     let graph_row = stored.row(graph_name, request).map_err(crate::engine_answer::page_error)?;
@@ -16825,7 +16825,7 @@ fn try_read_back_units_without_graph<'f, 's, 'r, 'q>(
             return Err(EngineCheckError::MissingIndexedRow { name }.into());
         };
         let Some(fetch) = standing_fetch(name, &row, &tools, frame) else { return Ok(None) };
-        { let alloc = frame.arena().alloc(); records.push(fetch); }
+        {  records.push(fetch); }
     }
 
     let (view, sections) = match crate::engine_units::stored_graph_at(&cx, store, graph_record)? {
@@ -19054,7 +19054,7 @@ mod ready_notes_tests {
             close: 1,
         };
         for _ in 0..count {
-            { let alloc = erased.handle(); blocks.push(zero); }
+            {  blocks.push(zero); }
         }
         assert_eq!(blocks.len(), count);
         assert!(frame.peak() > TASK_FRAME, "peak {} must exceed 64 MiB TASK_FRAME {}", frame.peak(), TASK_FRAME);
@@ -21072,7 +21072,7 @@ mod scope_index_tests {
             alloc,
         );
         let sibling = Name::file(b"src/alias.rs");
-        dag.add_aliases(alloc, f_sub_phys, [f_sub_slot, sibling].into_iter());
+        dag.add_aliases(f_sub_phys, [f_sub_slot, sibling].into_iter());
         dag.slot_aliases.sort_unstable();
 
         let mut unsettled = blaze_hash::HashSet::new_in(alloc);

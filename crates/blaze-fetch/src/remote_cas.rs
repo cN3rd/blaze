@@ -436,7 +436,7 @@ pub struct BloomHaveIndex {
 impl BloomHaveIndex {
     /// Allocates an empty [`BloomHaveIndex`] with `block_count` 256-bit split blocks
     /// (`1..=MAX_BLOOM_BLOCKS`).
-    pub fn try_new(block_count: usize, alloc: Alloc<'_>) -> Result<Self, RemoteCasError> {
+    pub fn try_new(block_count: usize) -> Result<Self, RemoteCasError> {
         validate_block_count(block_count)?;
         let blocks = blaze_own::cap::try_from_elem(BloomBlock::ZERO, block_count)
             .map_err(RemoteCasError::allocation)?;
@@ -444,8 +444,8 @@ impl BloomHaveIndex {
     }
 
     /// Allocates an empty 64 KiB [`BloomHaveIndex`] (`DEFAULT_BLOCKS = 2048` blocks).
-    pub fn try_default_64k(alloc: Alloc<'_>) -> Result<Self, RemoteCasError> {
-        Self::try_new(DEFAULT_BLOCKS, alloc)
+    pub fn try_default_64k() -> Result<Self, RemoteCasError> {
+        Self::try_new(DEFAULT_BLOCKS)
     }
 
     /// Frees the backing block vector in `alloc`.
@@ -1400,7 +1400,7 @@ pub struct RemoteCasSync {
 }
 
 impl RemoteCasSync {
-    pub fn start(config: RemoteCasSyncConfig, alloc: Alloc<'_>) -> Result<Self, RemoteCasError> {
+    pub fn start(config: RemoteCasSyncConfig) -> Result<Self, RemoteCasError> {
         let pgo_url = match config.org_id {
             Some(org_id) if config.prefetch_pgo => Some(org_private_pgo_url(org_id.as_str())?),
             Some(_) | None => None,
@@ -1412,8 +1412,7 @@ impl RemoteCasSync {
             flush_window_ms: config.flush_window_ms.max(1),
             initial_iblt_symbols: DEFAULT_INITIAL_IBLT_SYMBOLS,
             require_signed_public: true,
-        },
-        alloc)?;
+        })?;
         Ok(Self {
             delta, pgo_url, ribbon_bytes: None, pgo_bytes: None,
             already_cached_push_skipped: 0, already_cached_push_bytes_saved: 0,
@@ -1975,11 +1974,11 @@ use blaze_own::testing::{Counting, TestHeap};
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
             let mut left = LinearGuard::new(
-                must_ok(BloomHaveIndex::try_default_64k(alloc), "left Bloom index"),
+                must_ok(BloomHaveIndex::try_default_64k(), "left Bloom index"),
                 move |b: BloomHaveIndex| b.drop_with(alloc),
             );
             let mut right = LinearGuard::new(
-                must_ok(BloomHaveIndex::try_default_64k(alloc), "right Bloom index"),
+                must_ok(BloomHaveIndex::try_default_64k(), "right Bloom index"),
                 move |b: BloomHaveIndex| b.drop_with(alloc),
             );
             assert!(left.body_bytes() == 65_536);
@@ -2027,7 +2026,7 @@ use blaze_own::testing::{Counting, TestHeap};
             assert!(req_dec.key(1) == Some(k1));
             assert!(req_dec.key(2) == Some(k2));
 
-            let mut bad_req = { let alloc = grant;
+            let mut bad_req = { 
                 LinearGuard::new(
                     must_ok(blaze_own::cap::try_to_vec(req_wire.as_slice()), "clone pull req"),
                     move |v: Vec<u8>| v.drop_with(grant),
@@ -2183,7 +2182,7 @@ use blaze_own::testing::{Counting, TestHeap};
         { let alloc = erased.handle();
             let ns = must_ok(RecordNamespace::org_private("acme"), "private namespace");
             let config = must_ok(RemoteCasSyncConfig::try_new(Some("acme")), "sync config");
-            let mut sync = must_ok(RemoteCasSync::start(config, alloc), "sync start");
+            let mut sync = must_ok(RemoteCasSync::start(config), "sync start");
             let actions = must_ok(sync.drain_actions(alloc), "boot action");
             let [RemoteCasAction::PrefetchBootIndex { ribbon_url, pgo_url, requires_oidc }] = actions.as_slice()
                 else { panic!("expected Ribbon prefetch") };
@@ -2257,7 +2256,6 @@ use blaze_own::testing::{Counting, TestHeap};
         { let alloc = erased.handle();
             let mut sync = must_ok(RemoteCasSync::start(
                 must_ok(RemoteCasSyncConfig::try_new(None), "public config"),
-                alloc,
             ), "sync start");
             let local = [[1; 32]];
             let server_only = [2; 32];
@@ -2275,7 +2273,7 @@ use blaze_own::testing::{Counting, TestHeap};
             let request = must_ok(decode_iblt_message(req_wire, DeltaSyncLimits::SHIPPED, alloc), "decode request");
             let IbltMessage::ReconcileReq(client) = &request else { panic!("expected reconcile request") };
             let server = must_ok(RatelessSketch::from_keys(&[local[0], server_only], 0, symbols, seed, alloc), "server sketch");
-            let difference = must_ok(server.subtract(client, alloc), "subtract sketches");
+            let difference = must_ok(server.subtract(client), "subtract sketches");
             let response = IbltMessage::ReconcileResp { seed, outcome: must_ok(difference.peel(alloc), "peel delta") };
             let wire = must_ok(encode_iblt_message(&response, alloc), "encode reconcile response");
             let step = must_ok(sync.on_iblt_reconcile_response(wire.as_slice(), &local, RecordNamespace::PublicOss, 0, alloc), "apply delta");
@@ -2302,13 +2300,13 @@ use blaze_own::testing::{Counting, TestHeap};
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
             let mut bloom = LinearGuard::new(
-                must_ok(BloomHaveIndex::try_default_64k(alloc), "bloom"),
+                must_ok(BloomHaveIndex::try_default_64k(), "bloom"),
                 move |b: BloomHaveIndex| b.drop_with(alloc),
             );
             let ns = must_ok(RecordNamespace::org_private("acme"), "acme ns");
             let RecordNamespace::OrgPrivate { org_id } = ns else { panic!("expected org") };
             let config = must_ok(RemoteCasSyncConfig::try_new(Some("acme")), "config");
-            let mut sync = must_ok(RemoteCasSync::start(config, alloc), "sync start");
+            let mut sync = must_ok(RemoteCasSync::start(config), "sync start");
             must_ok(sync.drain_actions(alloc), "drain boot").drop_with(alloc);
             must_ok(sync.on_boot_ribbon_absent(alloc), "ribbon absent");
 

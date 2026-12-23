@@ -85,7 +85,7 @@ fn fixture<T: DropWith<Alloc<'static>>>(#[blaze::consumes] value: T) -> Fixture<
 
 fn buffer<T>(values: impl IntoIterator<Item = T>) -> Buffer<T> {
     let items = values.into_iter();
-    { let alloc = heap();
+    { 
         let mut out = fixture(cap::Vec::with_capacity(items.size_hint().0));
         for item in items {
             out.push(item);
@@ -95,7 +95,7 @@ fn buffer<T>(values: impl IntoIterator<Item = T>) -> Buffer<T> {
 }
 
 fn copies<T: Copy>(value: T, len: usize) -> Buffer<T> {
-    { let alloc = heap(); fixture(cap::Vec::from_iter(core::iter::repeat_n(value, len))) }
+    {  fixture(cap::Vec::from_iter(core::iter::repeat_n(value, len))) }
 }
 
 fn set<T: Ord>(items: impl IntoIterator<Item = T>) -> Fixture<cap::BTreeSet<T>> {
@@ -120,7 +120,7 @@ struct Message(Fixture<cap::String>);
 
 impl fmt::Write for Message {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        { let alloc = heap(); self.0.push_str(text) };
+        {  self.0.push_str(text) };
         Ok(())
     }
 }
@@ -345,7 +345,7 @@ impl Default for SoupBuf {
 
 impl SoupBuf {
     fn push(&mut self, tri: [P3; 3], part: u32, role: u32) {
-        { let alloc = heap();
+        { 
             self.corners.push(tri);
             self.parts.push(PartId(part));
             self.roles.push(MaterialRole(role));
@@ -434,7 +434,7 @@ fn mark_box_edges(mesh: &mut Built, lo: D3, hi: D3) {
             let (p, q) = (mesh.positions[idx(a)], mesh.positions[idx(b)]);
             let shared = (0..3).filter(|&axis| at_bound(p, axis).is_some() && at_bound(p, axis) == at_bound(q, axis)).count();
             if shared >= 2 {
-                { let alloc = heap(); marks.push(VertexPair::new(VertexId(a), VertexId(b))) };
+                {  marks.push(VertexPair::new(VertexId(a), VertexId(b))) };
             }
         }
     }
@@ -504,7 +504,7 @@ fn icosphere(tape: &Tape) -> Result<(Built, f64), Broken<MeshBroken>> {
         let mut next = fixture(cap::Vec::new());
         for &[a, b, c] in tris.iter() {
             let (ab, bc, ca) = (norm(add(a, b)), norm(add(b, c)), norm(add(c, a)));
-            { let alloc = heap(); next.extend_from_slice(&[[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]) };
+            {  next.extend_from_slice(&[[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]) };
         }
         tris = next;
     }
@@ -523,7 +523,7 @@ fn sphere_points(tape: &Tape, count: usize, radius: f64) -> Buffer<P3> {
         let d = [tape.f64_in(-1.0..=1.0, "x"), tape.f64_in(-1.0..=1.0, "y"), tape.f64_in(-1.0..=1.0, "z")];
         let l = length(d);
         if l > 0.1 && l <= 1.0 {
-            { let alloc = heap(); out.push(narrow(scale(d, radius / l))) };
+            {  out.push(narrow(scale(d, radius / l))) };
         }
     }
     out
@@ -600,7 +600,7 @@ fn permuted(tape: &Tape, mesh: &Built) -> Result<Built, Broken<MeshBroken>> {
     for &t in order.iter() {
         let tri = mesh.triangles[t].map(|v| new_of_old[idx(v)]);
         let turn = turns[t];
-        { let alloc = heap();
+        { 
             out.triangles.push([tri[turn], tri[(turn + 1) % 3], tri[(turn + 2) % 3]]);
             out.parts.push(mesh.parts[t]);
             out.roles.push(mesh.roles[t]);
@@ -631,7 +631,7 @@ fn corners(mesh: &Built) -> Buffer<P3> {
         for k in 0..3 {
             let (a, b) = (key(mesh.positions[idx(tri[k])]), key(mesh.positions[idx(tri[(k + 1) % 3])]));
             let adjacent = entry(&mut edges, if a < b { (a, b) } else { (b, a) }, || fixture(cap::Vec::new()));
-            { let alloc = heap(); adjacent.push(t) };
+            {  adjacent.push(t) };
         }
     }
     let mut marked = fixture(cap::BTreeSet::new());
@@ -771,8 +771,8 @@ fn unused_positions_do_not_move_mass_or_cylindrical_uv_origins() {
     let mode = UvMode::Cylindrical { axis: UvAxis::Z, radius: Length::m(1.0), tile_size: Length::m(1.0) };
     let opts = ProjectUvOpts { mode, alloc: heap(), scratch: heap() };
     let projected = ok(project_uvs(&original, opts), "project_uvs");
-    { let alloc = heap(); mesh.positions.push([1e20; 3]) };
-    { let alloc = heap(); mesh.normals.push([0.0, 0.0, 1.0]) };
+    {  mesh.positions.push([1e20; 3]) };
+    {  mesh.normals.push([0.0, 0.0, 1.0]) };
     let view = ok(mesh.view(), "view");
     assert_eq!(bounds(&view).max, [1e20; 3]);
     assert_eq!(measure::surface_bounds(&view).max, [1.0; 3]);
@@ -1175,15 +1175,15 @@ fn rounded_box_mesh(half: D3, round: f64, band: u32, middle: u32) -> Result<Buil
         let (c, e) = (core[a], half[a]);
         let mut v = fixture(cap::Vec::new());
         for i in 0..band {
-            { let alloc = heap(); v.push(-e + round * f64::from(i) / f64::from(band)) };
+            {  v.push(-e + round * f64::from(i) / f64::from(band)) };
         }
         for i in 0..middle {
-            { let alloc = heap(); v.push(-c + 2.0 * c * f64::from(i) / f64::from(middle)) };
+            {  v.push(-c + 2.0 * c * f64::from(i) / f64::from(middle)) };
         }
         for i in 0..band {
-            { let alloc = heap(); v.push(c + round * f64::from(i) / f64::from(band)) };
+            {  v.push(c + round * f64::from(i) / f64::from(band)) };
         }
-        { let alloc = heap(); v.push(e) };
+        {  v.push(e) };
         v
     };
     let grid = [coords(0), coords(1), coords(2)];
@@ -1603,7 +1603,7 @@ fn hull_case(tape: &Tape, plant: impl Planted<HullPlant>) -> Result<(), Broken<M
     };
     if tape.one_in(4, "repeat a point") {
         let p = points[tape.index(points.len(), "repeated")];
-        { let alloc = heap(); points.push(p) };
+        {  points.push(p) };
     }
     let hull = match convex_hull_planted(&points, HullOpts { limits: MeshLimits::SHIPPED, alloc: heap(), scratch: heap() }, plant) {
         Ok(hull) => guard(hull, heap()),

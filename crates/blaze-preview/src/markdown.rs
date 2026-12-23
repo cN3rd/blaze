@@ -213,7 +213,7 @@ fn parse_blocks(
 ) -> Result<(), AllocFailure> {
     let mut cleaned = LinearGuard::new(String::new(), |s| s.drop_with(alloc));
     let text = if src.contains("<!--") {
-        strip_html_comments(src, &mut cleaned, alloc)?;
+        strip_html_comments(src, &mut cleaned)?;
         cleaned.as_str()
     } else {
         src
@@ -562,7 +562,7 @@ fn match_br_tag(text: &str, at: usize) -> Option<usize> {
     None
 }
 
-fn strip_html_comments(src: &str, out: &mut String, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+fn strip_html_comments(src: &str, out: &mut String) -> Result<(), AllocFailure> {
     let mut rest = src;
     while let Some(pos) = rest.find("<!--") {
         if let Some(before) = rest.get(..pos) {

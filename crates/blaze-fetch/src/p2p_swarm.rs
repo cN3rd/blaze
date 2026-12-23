@@ -673,7 +673,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         )?;
         let machine_guard = LinearGuard::new(machine, move |m| m.free(alloc));
         let chunk_count = machine_guard.header().chunks().len();
-        let in_flight = { let alloc = grant;
+        let in_flight = { 
             LinearGuard::new(
                 blaze_own::cap::try_from_elem(InFlightChunk::EMPTY, chunk_count)
                     .map_err(StreamExecError::allocation)?,
@@ -2264,7 +2264,7 @@ impl SpeculativeRaceCoordinator {
         Ok((leg, target))
     }
 
-    fn reserve_actions(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), RaceError> {
+    fn reserve_actions(&mut self, additional: usize) -> Result<(), RaceError> {
         if self.actions.len().saturating_add(additional)
             > MAX_BATCH_PAYLOAD_BYTES / core::mem::size_of::<RaceAction>()
         {
@@ -2288,7 +2288,7 @@ impl SpeculativeRaceCoordinator {
         } else {
             usize::from(target.active_legs)
         };
-        self.reserve_actions(losers_count.saturating_add(1), alloc)?;
+        self.reserve_actions(losers_count.saturating_add(1))?;
 
         // First verified winner! Update stats, immediately cancel & prune ALL losers, and commit!
         let elapsed_us = now_us.saturating_sub(leg.dispatched_us).max(1);
@@ -2387,7 +2387,7 @@ impl SpeculativeRaceCoordinator {
                 let cancellations = self.in_flight.as_slice().iter()
                     .filter(|other| other.source_id == leg.source_id)
                     .count();
-                self.reserve_actions(cancellations.saturating_add(1), alloc)?;
+                self.reserve_actions(cancellations.saturating_add(1))?;
                 for src in self.sources.as_mut_slice() {
                     if src.source_id == leg.source_id {
                         if src.stats.state != PeerState::BannedTamper {
@@ -2465,7 +2465,7 @@ impl SpeculativeRaceCoordinator {
         // Reserve both legs before publishing either. A failed start can then remove its target
         // without leaving a dispatched leg pointing into the removed slot.
         self.in_flight.try_reserve(usize::from(legs)).map_err(blaze_own::AllocFailure::from).map_err(RaceError::allocation)?;
-        self.reserve_actions(usize::from(legs), alloc)?;
+        self.reserve_actions(usize::from(legs))?;
         if let Some(lan_id) = best_lan {
             self.emit_leg(target_idx, lan_id, RaceTransport::LanIxtp01UdpFec, now_us, alloc)?;
         }
@@ -3249,7 +3249,7 @@ use blaze_own::testing::{Counting, TestHeap};
 
             // Peer 5 holds ONLY chunk 0 in its BLZBLM01 BloomHaveIndex.
             let mut peer_bloom = LinearGuard::new(
-                { let alloc = grant; must_ok(BloomHaveIndex::try_default_64k(alloc), "bloom") },
+                {  must_ok(BloomHaveIndex::try_default_64k(), "bloom") },
                 move |b| b.drop_with(grant),
             );
             peer_bloom.insert(&bundle.chunks()[0].digest);

@@ -271,7 +271,7 @@ fn render_size_json<'a>(report: &SizeReport, alloc: Alloc<'a>) -> Result<Guarded
     ], alloc), alloc)
 }
 
-fn parse_report_rows(value: &Value<Alloc<'_>>, symbols: bool, rows: &mut Vec<Row>, alloc: Alloc<'_>) -> Option<()> {
+fn parse_report_rows(value: &Value<Alloc<'_>>, symbols: bool, rows: &mut Vec<Row>) -> Option<()> {
     let list = value.as_list()?;
     if list.len() > MAX_REPORT_ROWS {
         return None;
@@ -349,8 +349,8 @@ fn baseline_report<'a>(value: &Value<Alloc<'_>>, alloc: Alloc<'a>) -> Option<Gua
     let format = Format::parse(root.get("format")?.as_str()?)?;
     let mut report = SizeReport::new(total, format, alloc);
     {
-        parse_report_rows(root.get("sections")?, false, &mut report.0.sections, alloc)?;
-        parse_report_rows(root.get("top_symbols")?, true, &mut report.0.symbols, alloc)?;
+        parse_report_rows(root.get("sections")?, false, &mut report.0.sections)?;
+        parse_report_rows(root.get("top_symbols")?, true, &mut report.0.symbols)?;
         let mut names = Scratch::with_capacity(report.0.sections.len(), alloc);
         names.extend_from_iter(report.0.sections.iter().map(|row| row.name.as_str()), alloc);
         names.sort_unstable_by(|a, b| a.cmp(b));

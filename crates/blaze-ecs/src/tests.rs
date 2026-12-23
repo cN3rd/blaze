@@ -1755,20 +1755,20 @@ fn glitch_free_push_pull_signals_memos_diamonds_and_incremental_aggregates() -> 
         assert_eq!(g.get_memo(parity_memo, a)?.copied(), Some(true));
 
         let evals_before = g.memo_evals;
-        assert!(!g.set(sig_a, 2, a)?);
+        assert!(!g.set(sig_a, 2)?);
         assert_eq!(g.memo_evals, evals_before);
 
         let evals_before_even = g.memo_evals;
-        assert!(g.set(sig_a, 4, a)?);
+        assert!(g.set(sig_a, 4)?);
         assert_eq!(g.get_memo(parity_memo, a)?.copied(), Some(true));
         assert_eq!(g.memo_evals - evals_before_even, 1);
 
         assert_eq!(g.get_memo(d, a)?.copied(), Some(8));
 
-        assert!(g.set(flag, false, a)?);
+        assert!(g.set(flag, false)?);
         assert_eq!(g.get_memo(d, a)?.copied(), Some(100));
         let evals_before_a = g.memo_evals;
-        assert!(g.set(sig_a, 99, a)?);
+        assert!(g.set(sig_a, 99)?);
         assert_eq!(g.get_memo(d, a)?.copied(), Some(100));
         assert_eq!(g.memo_evals, evals_before_a, "unsubscribed branch must not recompute d");
 

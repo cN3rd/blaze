@@ -956,7 +956,7 @@ impl<'a, 'b> MacroDef<'a, 'b> {
     /// A derive's helper attribute.
     pub fn helper(&mut self, name: &str) -> Result<(), BuildError> {
         let name = self.staging.push(name, "MacroDef strings")?;
-        { let alloc = self.alloc;
+        { 
             self.helpers.push(name);
         }
         Ok(())

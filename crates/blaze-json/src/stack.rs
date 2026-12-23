@@ -44,8 +44,7 @@ impl<S: Allocator> Stack<S> {
             None => self.inline.get_mut(word)?,
             Some(spilled) => {
                 if spilled == self.spill.len() {
-                    let storage = Erased::new(&self.storage);
-                    { let alloc = storage.handle();
+                    { 
                         self.spill.push(0);
                     }
                 }

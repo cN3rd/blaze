@@ -119,7 +119,7 @@ fn mk_commit<'a>(
     let s = Signature { timestamp: ts, ..sig() };
     {
         let mut buf = Scratch::new(alloc);
-        encode_commit_into(tree, parents, s, s, msg, &mut buf, alloc);
+        encode_commit_into(tree, parents, s, s, msg, &mut buf);
         store.write_object(ObjectKind::Commit, &buf).expect("write commit")
     }
 }
@@ -179,7 +179,7 @@ fn run_slab_roundtrip_and_corruption<P: Planted<GitEnginePlant>>(plant: P) {
             let loc = idx.lookup(oid).expect("lookup oid");
             assert_eq!(crate::index32(loc.raw_len), body.len());
             let rec = reader
-                .read_at_planted(loc.offset, 1 << 20, alloc, &mut scratch, plant)
+                .read_at_planted(loc.offset, 1 << 20, &mut scratch, plant)
                 .expect("read slab record");
             assert_eq!(rec.oid, *oid);
             assert_eq!(rec.kind, *kind);
@@ -195,7 +195,7 @@ fn run_slab_roundtrip_and_corruption<P: Planted<GitEnginePlant>>(plant: P) {
         let flip_at = usize::try_from(first_loc.offset).expect("offset inside slab") + crate::slab::RECORD_HEADER_LEN - 4;
         slab_bytes[flip_at] ^= 0x01;
         let corrupted = SlabReader::parse(&slab_bytes).expect("header intact");
-        let res = corrupted.read_at_planted(first_loc.offset, 1 << 20, alloc, &mut scratch, plant);
+        let res = corrupted.read_at_planted(first_loc.offset, 1 << 20, &mut scratch, plant);
         assert!(
             matches!(res, Err(e) if e.kind == ErrorKind::ChecksumMismatch),
             "expected ChecksumMismatch on corrupted slab record, got {res:?}"
@@ -233,7 +233,7 @@ fn slab_identity_framing_and_detached_index_proofs() {
     let (mut bytes, entries) = writer.into_parts();
     let mut out = Scratch::new_in(alloc);
     let torn = SlabReader::parse(&bytes[..bytes.len() - 1]).unwrap();
-    assert!(torn.read_at(entry.offset, 1, alloc, &mut out).is_err());
+    assert!(torn.read_at(entry.offset, 1, &mut out).is_err());
 
     // Recomputing the CRC must not make stale object metadata valid.
     let start = usize::try_from(entry.offset).expect("offset inside slab");
@@ -244,7 +244,7 @@ fn slab_identity_framing_and_detached_index_proofs() {
     crc.update(&bytes[body..body + 1]);
     bytes[body - 4..body].copy_from_slice(&crc.finish().to_le_bytes());
     let reader = SlabReader::parse(&bytes).unwrap();
-    assert!(matches!(reader.read_at(entry.offset, 1, alloc, &mut out),
+    assert!(matches!(reader.read_at(entry.offset, 1, &mut out),
         Err(e) if e.kind == ErrorKind::ChecksumMismatch));
     let mut scanned = Scratch::new_in(alloc);
     assert!(reader.scan_headers(1, &mut scanned).is_err());
@@ -987,7 +987,7 @@ fn infect_and_disinfect_preserve_every_object_and_ref() {
     let reader = SlabReader::parse(&infected.slab_bytes).unwrap();
     let mut out = Scratch::new_in(alloc);
     let loc = idx.lookup(&b1).expect("blob in bgix");
-    let (oid, kind) = reader.read_into(loc.offset, 1 << 20, alloc, &mut out).unwrap();
+    let (oid, kind) = reader.read_into(loc.offset, 1 << 20, &mut out).unwrap();
     assert_eq!(oid, b1);
     assert_eq!(kind, ObjectKind::Blob);
     assert_eq!(out.as_slice(), b"alpha\nbeta\ngamma\n");
@@ -1145,7 +1145,7 @@ fn lazy_vfs_preserves_unloaded_moves_and_gitlinks() {
     assert_eq!(vfs.lookup(new, "link", &store).unwrap().0, link);
     assert!(vfs.lookup(ROOT_INO, "escape", &store).is_err());
     let mut target = Scratch::new_in(alloc);
-    vfs.readlink(link, &store, &mut target, alloc).unwrap();
+    vfs.readlink(link, &store, &mut target).unwrap();
     assert_eq!(target.as_slice(), b"../file");
     assert!(vfs.symlink(new, ".GitModules", b"file", 9, &store).is_err());
     assert!(vfs.mkdir(new, ".GitModules", 9, &store).is_err());
@@ -1221,7 +1221,7 @@ fn lazy_vfs_cow_status_write_tree_and_nfs3_protocol_roundtrip() {
     assert_eq!(link_attr.kind, VfsKind::Symlink);
     {
         let mut link_out = Scratch::new(alloc);
-        vfs.readlink(link_ino, &store, &mut link_out, alloc).unwrap();
+        vfs.readlink(link_ino, &store, &mut link_out).unwrap();
         assert_eq!(link_out.as_slice(), b"README.md");
     }
 
@@ -1269,7 +1269,6 @@ fn lazy_vfs_cow_status_write_tree_and_nfs3_protocol_roundtrip() {
         counts,
         &entries,
         &mut bgov,
-        alloc,
     );
     let decoded = decode_overlay_status(&bgov, alloc).unwrap();
     assert_eq!(decoded.branch.as_ref().map(|s| s.as_str()), Some("main"));

@@ -313,12 +313,12 @@ mod tests {
     fn git_loose(kind: GitKind, body: &[u8]) -> OwnVec<u8, Alloc<'static>> {
         let header = alloc::format!("{} {}\0", kind.name(), body.len());
         let mut raw = test_bytes(header.as_bytes());
-        { let alloc = blaze_own::testing::heap().alloc(); raw.extend_from_slice(body); }
+        {  raw.extend_from_slice(body); }
         git_zlib(raw.as_slice())
     }
 
     /// Builds a packfile AND its matching version-2 `.idx` file for `objects`.
-    fn git_pack_and_idx(objects: &[(GitKind, &[u8])], alloc: Alloc<'static>) -> (TestVec<u8>, TestVec<u8>)
+    fn git_pack_and_idx(objects: &[(GitKind, &[u8])]) -> (TestVec<u8>, TestVec<u8>)
 {
         let mut pack = test_bytes(b"PACK");
         pack.extend_from_slice(&2u32.to_be_bytes());
@@ -399,7 +399,7 @@ mod tests {
         }
     }
 
-    fn git_tree_of(entries: &mut [(&str, u32, Oid)], alloc: Alloc<'static>) -> TestVec<u8> {
+    fn git_tree_of(entries: &mut [(&str, u32, Oid)]) -> TestVec<u8> {
         entries.sort_by(|a, b| a.0.cmp(b.0));
         let mut out = test_vec();
         for (name, mode, oid) in entries.iter() {
@@ -410,23 +410,23 @@ mod tests {
         out
     }
 
-    fn git_pkt(payload: &[u8], out: &mut TestVec<u8>, alloc: Alloc<'static>) {
+    fn git_pkt(payload: &[u8], out: &mut TestVec<u8>) {
         let len = alloc::format!("{:04x}", payload.len() + 4);
         out.extend_from_slice(len.as_bytes());
         out.extend_from_slice(payload);
     }
 
-    fn git_answer_of(commit: Oid, pack: &[u8], alloc: Alloc<'static>) -> TestVec<u8> {
+    fn git_answer_of(commit: Oid, pack: &[u8]) -> TestVec<u8> {
         let mut out = test_vec();
-        git_pkt(b"shallow-info\n", &mut out, alloc);
+        git_pkt(b"shallow-info\n", &mut out);
         let shallow = alloc::format!("shallow {commit}\n");
-        git_pkt(shallow.as_bytes(), &mut out, alloc);
+        git_pkt(shallow.as_bytes(), &mut out);
         out.extend_from_slice(b"0001");
-        git_pkt(b"packfile\n", &mut out, alloc);
+        git_pkt(b"packfile\n", &mut out);
         for piece in pack.chunks(4096) {
             let mut line = test_bytes(&[1]);
             line.extend_from_slice(piece);
-            git_pkt(line.as_slice(), &mut out, alloc);
+            git_pkt(line.as_slice(), &mut out);
         }
         out.extend_from_slice(b"0000");
         out
@@ -538,15 +538,14 @@ mod tests {
         big_unreachable.resize(256 * 1024, b'x');
         let lib_oid = oid_of(GitKind::Blob, lib);
         let manifest_oid = oid_of(GitKind::Blob, manifest);
-        let src_tree = git_tree_of(&mut [("lib.rs", 0o100644, lib_oid)], alloc);
+        let src_tree = git_tree_of(&mut [("lib.rs", 0o100644, lib_oid)]);
         let src_oid = oid_of(GitKind::Tree, src_tree.as_slice());
         let sub_oid = Oid([0x42; 20]);
         let root_tree = git_tree_of(&mut [
             ("Cargo.toml", 0o100644, manifest_oid),
             ("src", 0o40000, src_oid),
             ("sub", 0o160000, sub_oid),
-        ],
-        alloc);
+        ]);
         let root_oid = oid_of(GitKind::Tree, root_tree.as_slice());
         let commit_bytes = alloc::format!("tree {root_oid}\nauthor a <a> 0 +0000\ncommitter a <a> 0 +0000\n\ninit\n");
         let commit = oid_of(GitKind::Commit, commit_bytes.as_bytes());
@@ -560,9 +559,8 @@ mod tests {
             (GitKind::Tree, src_tree.as_slice()),
             (GitKind::Tree, root_tree.as_slice()),
             (GitKind::Commit, commit_bytes.as_bytes()),
-        ],
-        alloc);
-        let answer = git_answer_of(commit, full_pack.as_slice(), alloc);
+        ]);
+        let answer = git_answer_of(commit, full_pack.as_slice());
         let (network, _) = unpack::git_record_in(commit, answer.as_slice(), 1 << 20, &limits, OwnVec::new_in(alloc), alloc)
             .expect("the network path's record");
 
@@ -572,13 +570,11 @@ mod tests {
             (GitKind::Blob, big_unreachable.as_slice()),
             (GitKind::Tree, root_tree.as_slice()),
             (GitKind::Blob, manifest),
-        ],
-        alloc);
+        ]);
         let (pack1, idx1) = git_pack_and_idx(&[
             (GitKind::Tree, src_tree.as_slice()),
             (GitKind::Blob, lib),
-        ],
-        alloc);
+        ]);
         let loose = git_loose(GitKind::Commit, commit_bytes.as_bytes());
         let mut db = MemGitDb {
             loose: std::collections::BTreeMap::from([(commit.0, loose.as_slice())]),

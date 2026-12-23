@@ -1364,7 +1364,7 @@ impl<'a> OwnIndex<'a> {
 
     fn reserve_list(&mut self) -> Result<(), CheckError> {
         self.list_index.reserve_one()?;
-        ({ let alloc = self.list_index.alloc(); self.list_rows.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)
+        ({  self.list_rows.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)
     }
 
     fn records_mut(&mut self) -> Result<&mut RecordIndex<'a>, CheckError> {
@@ -2302,7 +2302,7 @@ impl<'a> PortableTys<'a> {
         match &mut self.own {
             Own::Owned { record_schemas, record_names, index, .. } => {
                 let schemas = index.reserve_schema()?;
-                ({ let alloc = self.alloc; record_schemas.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+                ({  record_schemas.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                 let base_n = self.base.map_or(0, |b| b.own.record_names().len());
                 let list = if sorted_names.is_empty() {
                     List::EMPTY

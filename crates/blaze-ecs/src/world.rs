@@ -5026,7 +5026,7 @@ impl<'a> World<'a> {
         }
         let raw_tid = usize_to_u32(self.tables.len()).ok_or(EcsError::EntityCapacityExceeded)?;
         let tid = TableId(raw_tid);
-        let key = guard(ArchetypeKey::from_slice(arch.0.as_slice(), alloc)?, alloc);
+        let key = guard(ArchetypeKey::from_slice(arch.0.as_slice())?, alloc);
         let table = Table::new(tid, dismiss(arch), self.components.as_slice(), alloc)?;
         push_linear_in(&mut self.tables, table, alloc)?;
         if let Err(err) = insert_linear_key(&mut self.table_by_archetype, dismiss(key), tid, alloc) {
@@ -5114,7 +5114,7 @@ impl<'a> World<'a> {
         dst.components_by_name.try_extend_from_slice(self.components_by_name.as_slice(), alloc)?;
         // Cached queries retain an append-only prefix of table IDs.
         for table in self.tables.as_slice().iter().skip(dst.tables.len()) {
-            let ArchetypeKey(ids) = ArchetypeKey::from_slice(table.archetype(), alloc)?;
+            let ArchetypeKey(ids) = ArchetypeKey::from_slice(table.archetype())?;
             dst.find_or_create_table(ids, alloc)?;
         }
         // Retire old handles just as despawn would. Keep synthetic relation

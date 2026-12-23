@@ -927,7 +927,7 @@ pub fn parse_blaze_diagnostics(text: &str, alloc: Alloc<'_>) -> CompactVec<EvalD
         if line.is_empty() {
             continue;
         }
-        if let Some(diag) = parse_single_diag_line(line, alloc) {
+        if let Some(diag) = parse_single_diag_line(line) {
             if out.len() == MAX_DIAGNOSTICS {
                 diag.free(alloc);
                 truncated = true;
@@ -952,10 +952,10 @@ pub fn parse_blaze_diagnostics(text: &str, alloc: Alloc<'_>) -> CompactVec<EvalD
     out
 }
 
-fn parse_single_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiagnostic> {
+fn parse_single_diag_line(line: &str) -> Option<EvalDiagnostic> {
     // Form 0: Blaze native format `<id>  <severity>[<code>]  <file>:<line>:<col>  <message>`
     // (or `<id>  <severity>[<code>]  <message>` when no source span is attached).
-    if let Some(diag) = parse_blaze_native_diag_line(line, alloc) {
+    if let Some(diag) = parse_blaze_native_diag_line(line) {
         return Some(diag);
     }
     // A bare diagnostic may quote a location after a space. With no space,
@@ -993,7 +993,7 @@ fn parse_single_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiagnostic
     None
 }
 
-fn parse_blaze_native_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiagnostic> {
+fn parse_blaze_native_diag_line(line: &str) -> Option<EvalDiagnostic> {
     // Blaze emits: `<short-id>  <severity>[<kind>]  <file>:<line>:<col>  <message>`
     let (id_tok, after_id) = line.split_once("  ")?;
     if id_tok.is_empty() || id_tok.contains(' ') || id_tok.contains(':') {
@@ -1098,8 +1098,7 @@ fn append_diagnostic(
     out: &mut String,
     severity: DiagnosticSeverity,
     code: Option<&str>,
-    message: &str,
-    alloc: Alloc<'_>,
+    message: &str
 ) {
     if !out.is_empty() && !out.as_str().ends_with('\n') {
         out.push('\n');
@@ -1136,7 +1135,7 @@ pub fn format_eval_summary_in(resp: &EvalResponse, alloc: Alloc<'_>) -> String {
             let code = d.code.as_ref().map(|s| s.as_str());
             let message = d.message.as_str();
             let already_shown = reported.any(|line| {
-                let Some(parsed) = parse_single_diag_line(line.trim(), alloc) else {
+                let Some(parsed) = parse_single_diag_line(line.trim()) else {
                     return false;
                 };
                 let same = &parsed == d;
@@ -1144,7 +1143,7 @@ pub fn format_eval_summary_in(resp: &EvalResponse, alloc: Alloc<'_>) -> String {
                 same
             });
             if !already_shown {
-                append_diagnostic(&mut out, d.severity, code, message, alloc);
+                append_diagnostic(&mut out, d.severity, code, message);
             }
         }
     } else if let Some(val) = &resp.value {
@@ -1156,7 +1155,7 @@ pub fn format_eval_summary_in(resp: &EvalResponse, alloc: Alloc<'_>) -> String {
 }
 
 /// Format concise human-readable MCP `content[0].text` for a [`blaze_api::Response`].
-pub fn format_rpc_summary_in<A: Allocator>(resp: &Response<A>, alloc: Alloc<'_>) -> String {
+pub fn format_rpc_summary_in<A: Allocator>(resp: &Response<A>) -> String {
     let mut out = String::new();
     let diagnostics = match resp {
         Response::Ok { exit_code, diagnostics, artifact, stdout, stderr, tab, .. } => {
@@ -1205,7 +1204,6 @@ pub fn format_rpc_summary_in<A: Allocator>(resp: &Response<A>, alloc: Alloc<'_>)
     for d in diagnostics.iter() {
         append_diagnostic(
             &mut out, d.severity, d.code.as_ref().map(|s| s.as_str()), d.message.as_str(),
-            alloc,
         );
     }
     out

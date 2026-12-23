@@ -207,8 +207,7 @@ impl<A: Allocator> Asked<A> {
 
     pub(crate) fn ask(&mut self, key: &'static str) {
         if self.index.insert(key) {
-            let storage = Erased::new(self.index.allocator());
-            { let alloc = storage.handle();
+            { 
                 self.names.push(key);
             }
         }

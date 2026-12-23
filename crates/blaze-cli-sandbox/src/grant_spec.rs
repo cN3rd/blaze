@@ -924,7 +924,7 @@ impl<'a> GrantList<'a> {
                 limit,
             });
         }
-        let owned = { let alloc = self.0.1; blaze_own::cap::try_to_owned(value).map_err(|_| GrantSpecError::Alloc)? };
+        let owned = {  blaze_own::cap::try_to_owned(value).map_err(|_| GrantSpecError::Alloc)? };
         self.insert_new(owned)
     }
 
@@ -1392,7 +1392,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
                             limit: MAX_STRING_BYTES,
                         });
                     }
-                    { let alloc = self.alloc;
+                    { 
                         Ok::<_, blaze_own::AllocFailure>(out.0.push_str(tail)).map_err(|_| GrantSpecError::Alloc)?;
                     }
                     self.pos += 1;
@@ -1406,7 +1406,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
                             limit: MAX_STRING_BYTES,
                         });
                     }
-                    { let alloc = self.alloc;
+                    { 
                         Ok::<_, blaze_own::AllocFailure>(out.0.push_str(prefix)).map_err(|_| GrantSpecError::Alloc)?;
                     }
                     self.pos += 1;
@@ -1719,7 +1719,7 @@ impl<'w, 'a> TryStringWriter<'w, 'a> {
 
 impl fmt::Write for TryStringWriter<'_, '_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        let pushed = { let alloc = self.out.1; Ok::<_, blaze_own::AllocFailure>(self.out.0.push_str(s)) };
+        let pushed = {  Ok::<_, blaze_own::AllocFailure>(self.out.0.push_str(s)) };
         if pushed.is_err() {
             self.oom = true;
             return Err(fmt::Error);
@@ -2216,7 +2216,7 @@ mod tests {
             alloc(),
             |path, a| {
                 assert_eq!(path, "policy.json");
-                let text = { let alloc = a; String::from(r#"{"proc": ["git"]}"#) };
+                let text = {  String::from(r#"{"proc": ["git"]}"#) };
                 Ok::<_, &'static str>(guard(text, a))
             },
             |_| Err("stdin should not be read"),
@@ -2231,7 +2231,7 @@ mod tests {
             alloc(),
             |_, _| Err::<Guarded<'static, String>, &'static str>("file should not be read"),
             |a| {
-                let text = { let alloc = a; String::from(r#"{"time": true}"#) };
+                let text = {  String::from(r#"{"time": true}"#) };
                 Ok(guard(text, a))
             },
         )?;

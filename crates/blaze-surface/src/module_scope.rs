@@ -1468,7 +1468,7 @@ mod prefix_probe {
     #[test]
     fn get_answers_what_the_whole_name_probe_does() {
         let heap = blaze_own::testing::heap().alloc();
-        blaze_sim::check(Config::cases(400), |tape| { let alloc = heap;
+        blaze_sim::check(Config::cases(400), |tape| { 
             let names: Vec<String> = tape.vec(0..=40, "names", drawn_name);
             let spaces = [Namespace::Types, Namespace::Values, Namespace::Macros];
             let mut builder = LinearGuard::new(ScopeBuilder::<&str>::new(ItemKey(ContentId([9; 32]))), |scope| scope.drop_with(heap));

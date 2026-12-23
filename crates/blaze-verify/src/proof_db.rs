@@ -1328,7 +1328,7 @@ impl<'id> ProofDb<'id> {
             LinearGuard::new(CompactVec::new(), move |v: CompactVec<ProofCert>| {
                 v.drop_with(*alloc.alloc());
             });
-        ({ let alloc = *alloc.alloc(); entries.try_reserve(count_usize) })
+        ({  entries.try_reserve(count_usize) })
             .map_err(|_| ProofDbError::AllocFailure)?;
 
         let mut offset = PROOF_DB_HEADER_LEN;

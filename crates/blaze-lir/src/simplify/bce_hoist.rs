@@ -441,7 +441,7 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
         if !cfg.graph.is_reachable(header) {
             continue;
         }
-        let preheader = cfg.loop_entries(header, &mut back_latches, wave_alloc);
+        let preheader = cfg.loop_entries(header, &mut back_latches);
         if back_latches.is_empty() {
             continue;
         }

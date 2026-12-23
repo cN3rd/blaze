@@ -192,7 +192,7 @@ impl<'a> TraitImplIndexBuilder<'a> {
             shape != SelfShapeKey::ANY_INT && shape != SelfShapeKey::ANY_FLOAT,
             "numeric wildcard is a query-only shape"
         );
-        { let alloc = self.alloc;
+        { 
             self.entries.push((trait_id, shape, id));
             if let Some(family) = shape.family() {
                 self.entries.push((trait_id, family, id));

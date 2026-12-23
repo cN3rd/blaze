@@ -2135,7 +2135,7 @@ fn large_synthetic_flow_fits_in_small_bounded_bump_frame() {
         b.assign(Place(0), Operand::Move(pf), S);
         let d = b.stmt(StmtKind::Drop(p), S);
         if bi % 20 == 0 {
-            { let alloc = scratch; check_drops.push((d, p)); }
+            {  check_drops.push((d, p)); }
         }
         // Terminator: last block returns; block 50 adds a loop back-edge to block 45.
         if bi + 1 == N_BLOCKS {
@@ -3012,7 +3012,7 @@ fn twenty_thousand_branch_flow_stays_under_32_mib() {
         let mut b_te = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES), alloc) };
         let mut b_fe = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES), alloc) };
         let mut b_then = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES), alloc) };
-        { let alloc = scratch;
+        { 
             for _ in 0..N_BRANCHES {
                 b_cond.push(b.block());
                 b_te.push(b.block());
@@ -3120,7 +3120,7 @@ fn twenty_thousand_branch_flow_stays_under_32_mib() {
         let scratch = Alloc::of(&arena);
         let mut b_cond = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES + 1), alloc) };
         let mut b_then = { let alloc = scratch; crate::guarded(cap::Vec::with_capacity(N_BRANCHES), alloc) };
-        { let alloc = scratch;
+        { 
             for _ in 0..N_BRANCHES {
                 b_cond.push(b.block());
                 b_then.push(b.block());

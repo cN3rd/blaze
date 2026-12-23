@@ -119,7 +119,7 @@ impl<'a, A: Allocator + Copy> InRamShardWorld<'a, A> {
         };
         let scratch = self.queue.alloc.handle();
         let mut bytes = crate::guarded::scratch(blaze_own::cap::Vec::new(), scratch);
-        let digest = { let alloc = scratch; self.dense.encode(id, &mut bytes, alloc) }
+        let digest = {  self.dense.encode(id, &mut bytes) }
             .map_err(|error| FlushError::Format(id, error))?;
         sink.write(id, digest, &bytes).map_err(|error| FlushError::Write(id, error))?;
         Ok(true)

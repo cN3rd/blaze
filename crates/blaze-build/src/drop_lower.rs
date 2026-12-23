@@ -339,7 +339,7 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
             }
             let parent = *places.get(parent.index()).ok_or_else(|| error("missing parent drop place"))?;
             let child = *places.get(index).ok_or_else(|| error("missing child drop place"))?;
-            { let alloc = cx; children.push((parent, child, pid)); }
+            {  children.push((parent, child, pid)); }
         }
     }
     children.sort_unstable_by_key(|&(parent, child, _)| (parent.0, child.0));
@@ -350,12 +350,12 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
         previous.replace(key) != Some(key)
     });
     let mut modified = scratch(Vec::new(), cx);
-    { let alloc = cx; modified.resize(flow.places.len(), false); }
+    {  modified.resize(flow.places.len(), false); }
     for (&path, &changed) in places.iter().zip(changed) {
         *modified.get_mut(path.index()).ok_or_else(|| error("missing modified drop path"))? |= changed;
     }
     let mut split = scratch(Vec::new(), cx);
-    { let alloc = cx; split.resize(flow.places.len(), false); }
+    {  split.resize(flow.places.len(), false); }
     for &(parent, child, _) in children.iter().rev() {
         if !matches!(flow.place(child).proj, Some(FlowProj::Deref)) {
             let changed = *modified.get(child.index()).ok_or_else(|| error("missing modified child"))?
@@ -364,7 +364,7 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
         }
     }
     let mut shapes = scratch(Vec::new(), cx);
-    { let alloc = cx; shapes.resize(view.tys.len(), None); }
+    {  shapes.resize(view.tys.len(), None); }
     let mut variants = scratch(Vec::new(), cx);
     for (row, path) in view.places.iter().zip(places) {
         let shape = shapes.get_mut(row.ty.index()).ok_or_else(|| error("missing drop shape"))?;
@@ -378,7 +378,7 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
             let start = variants.len();
             for index in 0..members.len() {
                 let variant = Variant::inhabited(layouts, id, index, 1).map_err(error)?;
-                { let alloc = cx; variants.push(variant); }
+                {  variants.push(variant); }
             }
             *shape = Some(Shape::Enum(table_range(start, variants.len()).map_err(error)?));
             continue;
@@ -409,7 +409,7 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
                         let index = u32::try_from(index).map_err(|_| error("enum variant index exceeds u32"))?;
                         let fields = usize::try_from(variant.fields.len).map_err(|_| error("enum field count exceeds usize"))?;
                         let variant = Variant::inhabited(layouts, id, index, fields).map_err(error)?;
-                        { let alloc = cx; variants.push(variant); }
+                        {  variants.push(variant); }
                     }
                     Some(Shape::Enum(table_range(start, variants.len()).map_err(error)?))
                 }
@@ -418,7 +418,7 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
         };
     }
     let mut flagged = scratch(Vec::new(), cx);
-    { let alloc = cx; flagged.resize(flow.places.len(), None); }
+    {  flagged.resize(flow.places.len(), None); }
     obligations.sort_unstable_by_key(|row| row.statement);
     for row in obligations {
         let obligation = LinearObligation {
@@ -426,7 +426,7 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
             place: row.place,
             kind: row.kind,
         };
-        { let alloc = cx; analysis.obligations.push(obligation); }
+        {  analysis.obligations.push(obligation); }
         let error = |what| BuildError::AirDrop { statement: row.statement, what };
         let block = flow.stmt_block.get(row.flow.index()).ok_or_else(|| error("missing drop block"))?;
         let place = view.places.get(row.place.index()).ok_or_else(|| error("missing drop place"))?;
@@ -479,17 +479,17 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
             }
             State::Init | State::Uninit | State::Unsupported(_) | State::LinearViolation(_) => {}
         }
-        { let alloc = cx; analysis.states.push(state); }
+        {  analysis.states.push(state); }
     }
     if flagged.iter().any(Option::is_some) {
         let mut ranges = scratch(Vec::new(), cx);
-        { let alloc = cx; ranges.resize(flow.places.len(), Range::EMPTY); }
+        {  ranges.resize(flow.places.len(), Range::EMPTY); }
         let mut pending = scratch(Vec::new(), cx);
         // A preorder puts a place's own flag first and keeps its subtree contiguous.
         let locals = u32::try_from(view.locals.len()).map_err(|_| error("drop local count exceeds u32"))?;
         let roots = (0..locals).map(|idx| flow.local_place(FlowLocal(idx)));
         for root_place in roots.chain(env_local) {
-            { let alloc = cx; pending.push((root_place, false)); }
+            {  pending.push((root_place, false)); }
             while let Some((path, exiting)) = pending.pop() {
                 let range = ranges.get_mut(path.index()).ok_or_else(|| error("missing drop flag range"))?;
                 let cursor = u32::try_from(analysis.flags.len()).map_err(|_| error("drop flag count exceeds u32"))?;
@@ -498,17 +498,17 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy>(
                 } else {
                     range.start = cursor;
                     if let Some(place) = *flagged.get(path.index()).ok_or_else(|| error("missing drop flag"))? {
-                        { let alloc = cx; analysis.flags.push(place); }
+                        {  analysis.flags.push(place); }
                     }
-                    { let alloc = cx; pending.push((path, true)); }
+                    {  pending.push((path, true)); }
                     for &(_, child, _) in children_of(&children, path).map_err(error)?.iter().rev() {
-                        { let alloc = cx; pending.push((child, false)); }
+                        {  pending.push((child, false)); }
                     }
                 }
             }
         }
         for path in places {
-            { let alloc = cx; analysis.affected.push(*ranges.get(path.index()).ok_or_else(|| error("missing affected range"))?); }
+            {  analysis.affected.push(*ranges.get(path.index()).ok_or_else(|| error("missing affected range"))?); }
         }
     }
     Ok(analysis)
@@ -653,7 +653,7 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
         let variant_start = analysis.variants.len();
         let mut steps = scratch(Vec::new(), alloc);
         let result = match self.collect_open(place, drop_kind, &mut steps, analysis, alloc) {
-            Ok(()) => Self::save_steps(analysis, &steps, alloc),
+            Ok(()) => Self::save_steps(analysis, &steps),
             Err(what) => Err(what),
         };
         Ok(match result {
@@ -667,7 +667,7 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
         })
     }
 
-    fn save_steps(analysis: &mut DropAnalysis<A>, steps: &[DropStep], alloc: Alloc<'_>) -> Result<Range, &'static str> {
+    fn save_steps(analysis: &mut DropAnalysis<A>, steps: &[DropStep]) -> Result<Range, &'static str> {
         let start = analysis.steps.len();
         analysis.steps.extend_from_slice(steps);
         table_range(start, analysis.steps.len())
@@ -774,7 +774,7 @@ impl<A: Allocator + Copy> DropAt<'_, A> {
                     if !branch.is_empty() {
                         arms.push(VariantDrop {
                             discriminant: variant.discriminant,
-                            steps: Self::save_steps(analysis, &branch, alloc)?,
+                            steps: Self::save_steps(analysis, &branch)?,
                         });
                         branch.clear();
                     }
@@ -1005,13 +1005,13 @@ impl<'a, 's, A: Allocator + Copy> Projection<'a, 's, A> {
                     }
                 }
             };
-            { let alloc = cx; places.0.push(place); }
-            { let alloc = cx; ambiguous.0.push(aliases); }
+            {  places.0.push(place); }
+            {  ambiguous.0.push(aliases); }
         }
         let mut uncertain = guard(Vec::new(), cx);
-        { let alloc = cx; uncertain.0.resize(view.locals.len(), None); }
+        {  uncertain.0.resize(view.locals.len(), None); }
         let mut changed = guard(Vec::new(), cx);
-        { let alloc = cx; changed.0.resize(view.places.len(), false); }
+        {  changed.0.resize(view.places.len(), false); }
         Ok(Self {
             view,
             entry: FlowBlock(0),
@@ -1074,7 +1074,7 @@ impl<'a, 's, A: Allocator + Copy> Projection<'a, 's, A> {
 
     fn push_operand(&mut self, operand: Operand) -> Result<(), &'static str> {
         let operand = self.operand(operand)?;
-        { let alloc = self.operands.1; self.operands.0.push(operand); }
+        {  self.operands.0.push(operand); }
         Ok(())
     }
 
@@ -1286,7 +1286,7 @@ impl<'a, 's, A: Allocator + Copy> Projection<'a, 's, A> {
                     self.builder.goto(self.target(next), span);
                     return Ok(());
                 }
-                { let alloc = self.obligations.1;
+                { 
                     self.obligations.0.push(ObligationRow { statement, flow, place, kind: obligation });
                 }
                 self.finish_edge(Some(next), unwind, span);
@@ -1334,10 +1334,10 @@ impl<'a, 's, A: Allocator + Copy> Projection<'a, 's, A> {
                 self.builder.assign(self.scratch, operand, span);
                 self.targets.0.clear();
                 let otherwise = self.target(otherwise);
-                { let alloc = self.targets.1; self.targets.0.push(otherwise); }
+                {  self.targets.0.push(otherwise); }
                 for case in self.view.cases.get(cases.range()).ok_or("invalid switch case range")? {
                     let target = self.target(case.target);
-                    { let alloc = self.targets.1; self.targets.0.push(target); }
+                    {  self.targets.0.push(target); }
                 }
                 self.builder.switch(self.scratch, &self.targets.0, span);
             }
@@ -1433,7 +1433,7 @@ mod tests {
     use crate::test_fixtures::Fixture;
     use crate::BuildError;
 
-    fn add_local(body: &mut AirBodyBuilder, ty: AirTy, kind: LocalKind, alloc: Alloc<'_>) -> PlaceId
+    fn add_local(body: &mut AirBodyBuilder, ty: AirTy, kind: LocalKind) -> PlaceId
 {
         let Ok(local_index) = u32::try_from(body.locals.len()) else { panic!("local index exceeds u32") };
         let local = Local(local_index);
@@ -1446,7 +1446,7 @@ mod tests {
         place
     }
 
-    fn add_block(body: &mut AirBodyBuilder, statements: &[StmtKind], alloc: Alloc<'_>) -> u32
+    fn add_block(body: &mut AirBodyBuilder, statements: &[StmtKind]) -> u32
 {
         let Ok(start) = u32::try_from(body.statements.len()) else { panic!("block start exceeds u32") };
         for &kind in statements {
@@ -1471,18 +1471,18 @@ mod tests {
             let int = types.push(PortableTy::I32, alloc);
             let out = types.push(PortableTy::OutRef(int), alloc);
             let mut body = AirBodyBuilder::new(types);
-            let ret = add_local(&mut body, int, LocalKind::Return, alloc);
-            let glue = add_local(&mut body, int, LocalKind::Param(0), alloc);
-            let contextual = add_local(&mut body, int, LocalKind::Param(1), alloc);
-            let linear = add_local(&mut body, int, LocalKind::Param(2), alloc);
-            let selector = add_local(&mut body, int, LocalKind::Param(3), alloc);
+            let ret = add_local(&mut body, int, LocalKind::Return);
+            let glue = add_local(&mut body, int, LocalKind::Param(0));
+            let contextual = add_local(&mut body, int, LocalKind::Param(1));
+            let linear = add_local(&mut body, int, LocalKind::Param(2));
+            let selector = add_local(&mut body, int, LocalKind::Param(3));
             let Ok(ctx_index) = u32::try_from(body.locals.len()) else { panic!("context index exceeds u32") };
             let ctx = Local(ctx_index);
-            add_local(&mut body, int, LocalKind::Param(4), alloc);
-            let sink = add_local(&mut body, int, LocalKind::Temp(0), alloc);
+            add_local(&mut body, int, LocalKind::Param(4));
+            let sink = add_local(&mut body, int, LocalKind::Temp(0));
             // Merely reserving a temporary for an &out argument must not
             // register an out parameter in either projection pass.
-            add_local(&mut body, out, LocalKind::Temp(1), alloc);
+            add_local(&mut body, out, LocalKind::Temp(1));
             let linear_local = body.places[linear.index()].local;
 
             body.cases.push(SwitchCase { value: 0, target: Block(1) });
@@ -1490,8 +1490,7 @@ mod tests {
                 on: Operand::Copy(selector),
                 cases: Range { start: 0, end: 1 },
                 otherwise: Block(2),
-            }],
-            alloc);
+            }]);
             for moved in move_on_branch {
                 let join = StmtKind::Goto(Block(3));
                 if moved {
@@ -1500,30 +1499,25 @@ mod tests {
                         StmtKind::MovePlace { dest: sink, place: contextual },
                         StmtKind::MovePlace { dest: sink, place: linear },
                         join,
-                    ],
-                    alloc);
+                    ]);
                 } else {
-                    add_block(&mut body, &[join], alloc);
+                    add_block(&mut body, &[join]);
                 }
             }
             let glue_stmt = add_block(&mut body, &[StmtKind::DropPlace {
                 place: glue, next: Block(4), unwind: Unwind::Continue,
-            }],
-            alloc);
+            }]);
             let contextual_stmt = add_block(&mut body, &[StmtKind::DropWith {
                 place: contextual, ctx, is_bump_alloc: false, needs_drop: true,
                 next: Block(5), unwind: Unwind::Continue,
-            }],
-            alloc);
+            }]);
             let linear_stmt = add_block(&mut body, &[StmtKind::DropPlace {
                 place: linear, next: Block(6), unwind: Unwind::Continue,
-            }],
-            alloc);
+            }]);
             add_block(&mut body, &[
                 StmtKind::LoadPlace { dest: ret, place: selector },
                 StmtKind::Return,
-            ],
-            alloc);
+            ]);
 
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
             let body = match body.verify() {
@@ -1615,22 +1609,20 @@ mod tests {
                 let mut types = PortableTys::new();
                 let int = types.push(PortableTy::I32, alloc);
                 let mut body = AirBodyBuilder::new(types);
-                let ret = add_local(&mut body, int, LocalKind::Return, alloc);
-                let context = add_local(&mut body, int, LocalKind::Param(0), alloc);
-                add_local(&mut body, int, LocalKind::Param(1), alloc);
-                let owner = add_local(&mut body, int, LocalKind::Param(2), alloc);
+                let ret = add_local(&mut body, int, LocalKind::Return);
+                let context = add_local(&mut body, int, LocalKind::Param(0));
+                add_local(&mut body, int, LocalKind::Param(1));
+                let owner = add_local(&mut body, int, LocalKind::Param(2));
                 let Some(decl) = body.locals.last_mut() else { panic!("missing fixture owner") };
                 decl.drop_context = Some(DropContext { binding: Local(1), slot: 1 });
                 add_block(&mut body, &[StmtKind::DropWith {
                     place: owner, ctx: Local(2), is_bump_alloc, needs_drop: false,
                     next: Block(1), unwind: Unwind::Continue,
-                }],
-                alloc);
+                }]);
                 add_block(&mut body, &[
                     StmtKind::LoadPlace { dest: ret, place: context },
                     StmtKind::Return,
-                ],
-                alloc);
+                ]);
                 let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
                 let body = body.verify().map_err(BuildError::AirBody)?;
                 let mut layout_cx = LayoutCx { ground: &mut ground, facts: &adts, scratch: alloc };
@@ -1654,23 +1646,21 @@ mod tests {
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32, alloc);
             let mut body = AirBodyBuilder::new(types);
-            let ret = add_local(&mut body, int, LocalKind::Return, alloc);
-            let context = add_local(&mut body, int, LocalKind::Param(0), alloc);
-            let first = add_local(&mut body, int, LocalKind::Param(1), alloc);
-            let second = add_local(&mut body, int, LocalKind::Param(2), alloc);
+            let ret = add_local(&mut body, int, LocalKind::Return);
+            let context = add_local(&mut body, int, LocalKind::Param(0));
+            let first = add_local(&mut body, int, LocalKind::Param(1));
+            let second = add_local(&mut body, int, LocalKind::Param(2));
             add_block(&mut body, &[
                 StmtKind::LoadPlace { dest: ret, place: context },
                 StmtKind::Return,
-            ],
-            alloc);
+            ]);
             for (place, next) in [(first, Block(2)), (second, Block(3))] {
                 add_block(&mut body, &[StmtKind::DropWith {
                     place, ctx: Local(1), is_bump_alloc: false, needs_drop: true,
                     next, unwind: Unwind::Terminate,
-                }],
-                alloc);
+                }]);
             }
-            add_block(&mut body, &[StmtKind::Cancelled], alloc);
+            add_block(&mut body, &[StmtKind::Cancelled]);
             let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
             let Ok(body) = body.verify() else { panic!("invalid cancellation fixture") };
             let adts = Fixture::missing(());
@@ -1705,9 +1695,9 @@ mod tests {
                 let fields = types.push_list(&[int, int], alloc);
                 let pair = types.push(PortableTy::Tuple(fields), alloc);
                 let mut body = AirBodyBuilder::new(types);
-                let ret = add_local(&mut body, int, LocalKind::Return, alloc);
-                let owner = add_local(&mut body, pair, LocalKind::Param(0), alloc);
-                add_local(&mut body, int, LocalKind::Param(1), alloc);
+                let ret = add_local(&mut body, int, LocalKind::Return);
+                let owner = add_local(&mut body, pair, LocalKind::Param(0));
+                add_local(&mut body, int, LocalKind::Param(1));
                 let Ok(index) = u32::try_from(body.places.len()) else { panic!("field index exceeds u32") };
                 let field = PlaceId(index);
                 body.places.push(Place {
@@ -1721,9 +1711,8 @@ mod tests {
                 add_block(&mut body, &[read, StmtKind::DropWith {
                     place: owner, ctx: Local(2), is_bump_alloc: false, needs_drop: true,
                     next: Block(1), unwind: Unwind::Continue,
-                }],
-                alloc);
-                add_block(&mut body, &[StmtKind::Return], alloc);
+                }]);
+                add_block(&mut body, &[StmtKind::Return]);
                 let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
                 let Ok(body) = body.verify() else { panic!("invalid contextual receiver fixture") };
                 let mut layout_cx = LayoutCx { ground: &mut ground, facts: &adts, scratch: alloc };

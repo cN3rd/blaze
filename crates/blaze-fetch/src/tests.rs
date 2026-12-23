@@ -422,6 +422,6 @@ pub(crate) fn test_vec<T>() -> TestVec<T> {
 
 pub(crate) fn test_bytes(src: &[u8]) -> TestVec<u8> {
     let mut bytes = test_vec();
-    { let alloc = blaze_own::testing::heap().alloc(); bytes.extend_from_slice(src); }
+    {  bytes.extend_from_slice(src); }
     bytes
 }

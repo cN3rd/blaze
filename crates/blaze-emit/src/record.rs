@@ -199,7 +199,7 @@ pub(crate) fn emit_record_sourced<'a>(
             record.words.push(Word { at: row.at, target, addend: row.addend });
         }
         if (func.head.attrs & blaze_lir::func::FnAttrs::NAKED) == 0 {
-            pass::unwind::into_record(&form.unwind, &mut record, alloc).map_err(RecordEmitError::Emit)?;
+            pass::unwind::into_record(&form.unwind, &mut record).map_err(RecordEmitError::Emit)?;
         }
         for source in traps {
             let Some(&(at, held)) = form.unreachables.get(crate::scalar::to_idx(source.ordinal)) else {

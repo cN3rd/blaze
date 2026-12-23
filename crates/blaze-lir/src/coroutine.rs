@@ -253,8 +253,7 @@ impl StateLayout {
     /// Refuse tables exceeding 64 MiB or the allocator's capacity.
     pub(crate) fn stamp_suspend_point_ids(
         &mut self,
-        fn_identity: blaze_ids::ContentId,
-        alloc: Alloc<'_>,
+        fn_identity: blaze_ids::ContentId
     ) -> Result<(), CoroutineError> {
         self.suspend_point_ids.clear();
         let points = crate::index(self.points);
@@ -477,8 +476,7 @@ impl<A: Allocator> Split<A> {
     }
 
     pub fn restamp(&mut self, identity: blaze_ids::ContentId) -> Result<(), CoroutineError> {
-        let arena = Erased::new(&self.layout.alloc);
-        self.layout.layout.stamp_suspend_point_ids(identity, arena.handle())
+        self.layout.layout.stamp_suspend_point_ids(identity)
     }
 
     #[cfg(test)]
@@ -731,7 +729,7 @@ fn split_inner<A: Allocator + Clone>(
             scratch,
         )?;
         let mut plan = LinearGuard::new(plan, move |plan: Plan<'_>| plan.layout.drop_with(scratch));
-        plan.layout.stamp_suspend_point_ids(canonical_view_digest(&body.view), scratch)?;
+        plan.layout.stamp_suspend_point_ids(canonical_view_digest(&body.view))?;
         let poll = emit(&body, &plan, Which::Poll, plant, scratch, alloc.clone())?;
         let drop = emit(&body, &plan, Which::Drop, plant, scratch, alloc.clone())?;
         (poll, drop, LinearGuard::dismiss(plan).layout)

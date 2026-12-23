@@ -18,7 +18,7 @@ fn heap() -> Alloc<'static> {
 fn collect_tokens(text: &str) -> LinearGuard<cap::Vec<cap::String>, impl FnOnce(cap::Vec<cap::String>)> {
     let a = heap();
     let mut out = LinearGuard::new(cap::Vec::<cap::String>::new(), move |v| v.drop_with_alloc_elems(a));
-    for_each_token(text, |tok, _, _, _| { let alloc = a;
+    for_each_token(text, |tok, _, _, _| { 
         out.push(cap::String::from(tok));
     });
     out
@@ -181,14 +181,14 @@ fn empty_search_and_zero_limit_preserve_match_metadata() {
 fn personalized_ranks_handle_empty_oversized_and_invalid_seeds() {
     let a = heap();
     let graph = EntityGraph::new_in(a);
-    { let alloc = a;
+    { 
         for count in [0, usize::MAX] {
-            let ranks = graph.personalized_pagerank(count, &[], 0.85, 20, 1e-4, alloc);
+            let ranks = graph.personalized_pagerank(count, &[], 0.85, 20, 1e-4);
             assert!(ranks.is_empty());
         }
         let seeds = [(DocId(0), f32::NAN), (DocId(1), -1.0), (DocId(2), 1.0)];
-        let ranks = graph.personalized_pagerank(2, &seeds, 0.85, 20, 1e-4, alloc);
-        let global = graph.compute_pagerank(2, 0.85, 20, 1e-4, alloc);
+        let ranks = graph.personalized_pagerank(2, &seeds, 0.85, 20, 1e-4);
+        let global = graph.compute_pagerank(2, 0.85, 20, 1e-4);
         assert_eq!(ranks.as_slice(), global.as_slice());
     }
 }
@@ -506,7 +506,7 @@ fn frecency_exponential_decay_and_bsg1_roundtrip_and_checksum_rejection() {
     assert_eq!(decoded.events(), ledger.events());
 
     // Bit-flip corruption must fail BLAKE3 checksum
-    { let alloc = a;
+    { 
         let mut bytes = <[_]>::to_vec(encoded.as_slice());
         if let Some(byte) = bytes.get_mut(16) {
             *byte ^= 0x01;
@@ -922,8 +922,8 @@ fn parallel_edges_preserve_small_contributions_and_dangling_mass() {
     }
     graph.add_edge(Edge { dst: DocId(0), ..edge });
     assert_eq!(graph.edge_count(), 0);
-    { let alloc = heap();
-        let single = graph.compute_pagerank(1, f32::NAN, 10, 0.0, alloc);
+    { 
+        let single = graph.compute_pagerank(1, f32::NAN, 10, 0.0);
         assert_eq!(single.as_slice(), &[1.0]);
 
         graph.add_edge(edge);
@@ -932,7 +932,7 @@ fn parallel_edges_preserve_small_contributions_and_dangling_mass() {
         }
         // Two dangling documents redistribute 2/3 of the initial mass evenly.
         // At d = 0.75 the normalized base is 0.75, with another 0.75 at doc 1.
-        let first = graph.compute_pagerank(3, 0.75, 1, 0.0, alloc);
+        let first = graph.compute_pagerank(3, 0.75, 1, 0.0);
         assert_eq!(first.len(), 3);
         for (&rank, target) in first.iter().zip([0.75, 1.5, 0.75]) {
             assert!(blaze_math::absf(rank - target) < 1e-6);
@@ -940,8 +940,8 @@ fn parallel_edges_preserve_small_contributions_and_dangling_mass() {
         let mut reference = EntityGraph::new_in(heap());
         reference.add_edge(edge);
         for damping in [f32::MAX, -1.0, f32::NAN, 0.85] {
-            let ranks = graph.compute_pagerank(3, damping, 50, 0.0, alloc);
-            let expected = reference.compute_pagerank(3, damping, 50, 0.0, alloc);
+            let ranks = graph.compute_pagerank(3, damping, 50, 0.0);
+            let expected = reference.compute_pagerank(3, damping, 50, 0.0);
             assert_eq!(ranks.len(), 3);
             assert_eq!(expected.len(), 3);
             for (&rank, &target) in ranks.iter().zip(expected.iter()) {

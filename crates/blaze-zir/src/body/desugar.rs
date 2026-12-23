@@ -104,7 +104,7 @@ impl Machine<'_, '_, '_, '_> {
     fn arms(&mut self, arms: &[Arm], r: Range) -> List {
         let start = idx(self.out.buffers.0.rows.len());
         for a in arms {
-            { let alloc = self.allocator();
+            { 
                 self.out.buffers.0.rows.push(a.encode());
                 self.out.buffers.0.row_ranges.push(r);
             }
@@ -373,7 +373,7 @@ impl Machine<'_, '_, '_, '_> {
             *ids.get_mut(index).ok_or(bad_ids)? = input.0;
             args
         } else {
-            { let alloc = self.allocator();
+            { 
                 self.out.buffers.0.ids.push(input.0);
                 for i in args.range() {
                     let id = *self.out.buffers.0.ids.get(i).ok_or(bad_ids)?;
@@ -393,7 +393,7 @@ impl Machine<'_, '_, '_, '_> {
                     self.put_row(label.encode(), range);
                 }
                 let shifted = List { start: first, len: labels.len };
-                { let alloc = self.allocator(); self.out.buffers.0.call_arg_labels.push((start, shifted)) };
+                {  self.out.buffers.0.call_arg_labels.push((start, shifted)) };
             }
             List { start, len: added }
         };
@@ -608,8 +608,7 @@ impl Machine<'_, '_, '_, '_> {
         &mut self,
         flags: &[PatId],
         r: Range,
-        out: &mut Vec<u32>,
-        alloc: Alloc<'_>,
+        out: &mut Vec<u32>
     ) {
         for &flag in flags {
             let lhs = self.hygienic_local(flag, r);
@@ -638,7 +637,7 @@ impl Machine<'_, '_, '_, '_> {
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0) };
+                {  self.out.buffers.0.ids.push(stmt.0) };
             }
             let ret = self.put_expr(Expr::Return { value: None }, r);
             return Expr::Block {
@@ -677,7 +676,7 @@ impl Machine<'_, '_, '_, '_> {
             let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
             let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
             let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-            { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0) };
+            {  self.out.buffers.0.ids.push(stmt.0) };
         }
         let ok_ref = self.hygienic_local(ok_pat, r);
         let from_ok = self.lang_call(LangItem::TryTraitFromOutput, &[ok_ref], r);
@@ -706,7 +705,7 @@ impl Machine<'_, '_, '_, '_> {
         );
         let matched = self.put_expr(Expr::Match { scrutinee: branch, arms, source: MatchSource::Try }, r);
         let outer_start = idx(self.out.buffers.0.ids.len());
-        { let alloc = self.allocator();
+        { 
             self.out.buffers.0.ids.push(bind_stmt.0);
             self.out.buffers.0.ids.push(constrain_stmt.0);
         }
@@ -756,7 +755,7 @@ impl Machine<'_, '_, '_, '_> {
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0) };
+                {  self.out.buffers.0.ids.push(stmt.0) };
             }
             let ok_ref = self.hygienic_local(ok_pat, r);
             let from_ok = self.lang_call(LangItem::TryTraitFromOutput, &[ok_ref], r);
@@ -791,13 +790,13 @@ impl Machine<'_, '_, '_, '_> {
                 else_: None,
             });
             let start = idx(self.out.buffers.0.ids.len());
-            { let alloc = self.allocator(); self.out.buffers.0.ids.push(bind_stmt.0) };
+            {  self.out.buffers.0.ids.push(bind_stmt.0) };
             for &flag in flags {
                 let lhs = self.hygienic_local(flag, r);
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0) };
+                {  self.out.buffers.0.ids.push(stmt.0) };
             }
             let val_ref = self.hygienic_local(val_pat, r);
             self.put_expr(
@@ -832,13 +831,13 @@ impl Machine<'_, '_, '_, '_> {
                 else_: None,
             });
             let start = idx(self.out.buffers.0.ids.len());
-            { let alloc = self.allocator(); self.out.buffers.0.ids.push(bind_stmt.0) };
+            {  self.out.buffers.0.ids.push(bind_stmt.0) };
             for &flag in flags {
                 let lhs = self.hygienic_local(flag, r);
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0) };
+                {  self.out.buffers.0.ids.push(stmt.0) };
             }
             let val_ref = self.hygienic_local(val_pat, r);
             let jump = self.put_expr(Expr::Break { value: Some(val_ref), target: None }, r);
@@ -859,7 +858,7 @@ impl Machine<'_, '_, '_, '_> {
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0) };
+                {  self.out.buffers.0.ids.push(stmt.0) };
             }
             let jump = if want_loop {
                 self.put_expr(Expr::Continue { target: None }, r)
@@ -1060,7 +1059,7 @@ impl Machine<'_, '_, '_, '_> {
                         let at = usize::try_from(n.src.start.checked_add(k.index)?).ok()?;
                         let init = FieldInit::decode(*self.out.buffers.0.rows.get(at)?).ok()?;
                         let kr = *self.out.buffers.0.expr_ranges.get(k.expr.ix())?;
-                        { let alloc = self.allocator();
+                        { 
                             self.out.buffers.0.rows.push(FieldPat { name: init.name, pat: *p, shorthand: false }.encode());
                             self.out.buffers.0.row_ranges.push(kr);
                         }

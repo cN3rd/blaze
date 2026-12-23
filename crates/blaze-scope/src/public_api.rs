@@ -265,8 +265,7 @@ fn members<'a>(
     names: &CrateNames<'a>,
     owner: ItemKey,
     context: Owner,
-    out: &mut Vec<MemberView<'a>>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<MemberView<'a>>
 ) -> Result<(), BuildError> {
     out.clear();
     let Some(list) = names.tables.members.get(&owner) else { return Ok(()) };
@@ -303,7 +302,7 @@ pub(crate) fn project<'a, 'b>(
     let mut associated = guard(Vec::new(), alloc);
     for &key in traits {
         let (item, _) = names.tables.texts.get(&key).ok_or(BuildError::Unknown { table: "public trait", key: key.0 })?;
-        members(names, key, Owner::Trait, &mut associated.0, alloc)?;
+        members(names, key, Owner::Trait, &mut associated.0)?;
         let row = Declaration {
             kind: ItemKind::Trait, self_key: None, trait_key: Some(key),
             header: blaze_zir::nested::trait_head(item.text).trim(),
@@ -334,7 +333,7 @@ pub(crate) fn project<'a, 'b>(
         }
         let inherent = header.trait_.is_none();
         let context = if inherent { Owner::Inherent } else { Owner::TraitImpl };
-        members(names, source.key, context, &mut associated.0, alloc)?;
+        members(names, source.key, context, &mut associated.0)?;
         if inherent && associated.0.is_empty() {
             continue;
         }

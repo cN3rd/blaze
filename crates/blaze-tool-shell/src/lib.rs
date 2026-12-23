@@ -293,7 +293,7 @@ struct RenderText<'a> {
 
 impl core::fmt::Write for RenderText<'_> {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
-        { let alloc = self.text.1;
+        { 
             Ok::<_, blaze_own::AllocFailure>(self.text.0.push_str(text)).map_err(|err| {
                 self.failure = Some(err);
                 core::fmt::Error
@@ -517,7 +517,7 @@ fn man(
         let target_label = if install {
             let home = require_home(env, "`blaze man --install`", heap)?;
             let mut dir = xdg_home(env, home, "XDG_DATA_HOME", "/.local/share", erased.handle())?;
-            { let alloc = erased.handle(); dir.0.push_str("/man/man1"); }
+            {  dir.0.push_str("/man/man1"); }
             dir
         } else {
             format_scratch(erased.handle(), format_args!("{}", out_dir.unwrap_or(".")))
@@ -1261,11 +1261,11 @@ fn fetch_github_candidates_live<'a>(
 
 fn push_truncated_str(dst: &mut Guarded<'_, Text>, text: &str, max_bytes: usize) {
     if text.len() <= max_bytes {
-        { let alloc = dst.1; dst.0.push_str(text); }
+        {  dst.0.push_str(text); }
         return;
     }
     let Some(budget) = max_bytes.checked_sub('…'.len_utf8()) else { return };
-    { let alloc = dst.1;
+    { 
         dst.0.push_str(bstd::safety::truncate_utf8(text, budget));
         dst.0.push('…');
     }

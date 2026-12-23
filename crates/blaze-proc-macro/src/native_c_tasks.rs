@@ -604,7 +604,7 @@ enum Answer<'a> {
     Refused { words: &'a str },
 }
 
-fn encode_made<'r>(object: FileRef, reads: impl Iterator<Item = &'r str>, out: &mut CapVec<u8>, alloc: Alloc<'_>) {
+fn encode_made<'r>(object: FileRef, reads: impl Iterator<Item = &'r str>, out: &mut CapVec<u8>) {
     out.push(MADE);
     out.extend_from_slice(&object.sha256);
     out.extend_from_slice(&object.len.to_le_bytes());
@@ -614,7 +614,7 @@ fn encode_made<'r>(object: FileRef, reads: impl Iterator<Item = &'r str>, out: &
     }
 }
 
-fn encode_text(tag: u8, status: i32, text: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) {
+fn encode_text(tag: u8, status: i32, text: &str, out: &mut CapVec<u8>) {
     out.push(tag);
     out.extend_from_slice(&status.to_le_bytes());
     out.extend_from_slice(text.as_bytes());
@@ -653,7 +653,6 @@ fn decode(bytes: &[u8]) -> Answer<'_> {
 /// Each job's answer, in job order (`None`: not run, a failure stopped new compiles first);
 /// `Err` when a worker could not start.
 fn empty_worker_answers(count: usize, shared: blaze_own::SharedAlloc<'static>) -> SharedGuarded<'static, CapVec<Option<Bytes>>> {
-    let alloc = shared.local();
     {
         let mut answers = shared_guard(CapVec::with_capacity(count.min(c_tasks::MOST_REQUESTS)), shared);
         for _ in 0..count {
@@ -724,7 +723,6 @@ fn worker<'b>(
 ) -> Result<SharedGuarded<'static, CapVec<(usize, Bytes)>>, std::string::String> {
     let heap: &'static Heap = setting.heap;
     let shared = heap.shared();
-    let shared_alloc = shared.local();
     let mut answers = shared_guard(CapVec::new(), shared);
     let task_out = format!("{}/task-{n}", setting.work);
     std::fs::create_dir_all(&task_out).map_err(|e| format!("{task_out}: {e}"))?;
@@ -766,26 +764,26 @@ fn worker<'b>(
             deadline: setting.deadline,
         };
         let mut bytes = shared_guard(CapVec::new(), shared);
-        { let alloc = shared_alloc;
+        { 
             match c_tasks::read(job.request, job.state, job.text, &roots, frame_alloc) {
                 Ok(Request::Object(unit)) => match clang.compile(&unit, frame_alloc) {
-                    Ok(Compiled::Made { object, reads }) => encode_made(object, reads.iter().map(|read| read.as_str()), &mut bytes.0, alloc),
+                    Ok(Compiled::Made { object, reads }) => encode_made(object, reads.iter().map(|read| read.as_str()), &mut bytes.0),
                     Ok(Compiled::Failed { status, first_lines }) => {
                         stop.store(true, Ordering::Release);
-                        encode_text(FAILED, status, first_lines.as_str(), &mut bytes.0, alloc);
+                        encode_text(FAILED, status, first_lines.as_str(), &mut bytes.0);
                     }
                     Err(refused) => {
                         stop.store(true, Ordering::Release);
-                        encode_text(REFUSED, 0, refused.words.as_str(), &mut bytes.0, alloc);
+                        encode_text(REFUSED, 0, refused.words.as_str(), &mut bytes.0);
                     }
                 },
                 Ok(Request::Archive(_)) | Ok(Request::Tree { .. }) | Ok(Request::Probe { .. }) => {
                     stop.store(true, Ordering::Release);
-                    encode_text(REFUSED, 0, "the request is no object compile when read again (native_c_tasks.rs `worker`)", &mut bytes.0, alloc);
+                    encode_text(REFUSED, 0, "the request is no object compile when read again (native_c_tasks.rs `worker`)", &mut bytes.0);
                 }
                 Err(error) => {
                     stop.store(true, Ordering::Release);
-                    encode_text(REFUSED, 0, &format!("rereading C request: {error:?}"), &mut bytes.0, alloc);
+                    encode_text(REFUSED, 0, &format!("rereading C request: {error:?}"), &mut bytes.0);
                 }
             }
             answers.0.push((at, bytes));

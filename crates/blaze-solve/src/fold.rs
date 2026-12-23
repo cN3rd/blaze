@@ -775,7 +775,7 @@ pub fn import_list_at<T: Tys>(
         tys.mk_list(out)
     } else {
         // Walk fuel bounds each root independently, not the number of roots.
-        let values = { let alloc = s.memo.alloc; cap::Vec::from_iter(core::iter::repeat_n(Ty::NONE, roots.len())) };
+        let values = {  cap::Vec::from_iter(core::iter::repeat_n(Ty::NONE, roots.len())) };
         let mut out = guard(values, s.memo.alloc);
         import_slice(tys, s, p, roots, inst, &mut out.0, at)?;
         tys.mk_list(&out.0)

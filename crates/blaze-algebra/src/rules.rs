@@ -332,8 +332,7 @@ enum LeanFmtStep {
 fn fmt_pat_lean<A: Allocator + Copy>(
     pat: &[PatNode],
     root: usize,
-    out: &mut OwnString<A>,
-    alloc: Alloc<'_>,
+    out: &mut OwnString<A>
 ) -> Option<()> {
     // A shared subterm can have exponentially many paths from the root. Bind each
     // repeated non-leaf once, in postorder. Names are local to this side of the
@@ -508,7 +507,6 @@ pub fn export_lean_theorems<A: Allocator + Copy>(
     derivs: &[DerivRule],
     alloc: A,
 ) -> OwnString<A> {
-    let storage = Erased::new(alloc);
     let mut out = OwnString::new_in(alloc);
     out.push_str("/-\n");
     out.push_str("Generated directly from `blaze_algebra::rules` (`STANDARD_REWRITE_RULES` & `DERIV_RULES`).\n");
@@ -551,12 +549,12 @@ pub fn export_lean_theorems<A: Allocator + Copy>(
         if !r.requires.is_empty() {
             format_into(&mut out, format_args!("{} → ", r.requires));
         }
-        { let alloc = storage.handle();
-            if fmt_pat_lean(r.lhs, r.lhs.len() - 1, &mut out, alloc).is_none() {
+        { 
+            if fmt_pat_lean(r.lhs, r.lhs.len() - 1, &mut out).is_none() {
                 return invalid_pattern();
             }
             out.push_str(" = ");
-            if fmt_pat_lean(r.rhs, r.rhs.len() - 1, &mut out, alloc).is_none() {
+            if fmt_pat_lean(r.rhs, r.rhs.len() - 1, &mut out).is_none() {
                 return invalid_pattern();
             }
         }

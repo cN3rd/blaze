@@ -989,11 +989,11 @@ pub(crate) fn built_for<'s, 'm: 's>(
     // The built record: the magic, then a `Script` payload (how it ran, the outputs).
     let (encoded, body) = {
         let mut encoded = Scratch::new(alloc);
-        built.encode(&mut encoded, alloc);
+        built.encode(&mut encoded);
         let mut body = Scratch::with_capacity(1 + encoded.len(), alloc);
         body.push(ran.wire_byte());
         body.extend_from_slice(&encoded);
-        c_tasks_built::encode_built(&body, &mut encoded, alloc);
+        c_tasks_built::encode_built(&body, &mut encoded);
         (encoded, body)
     };
     store.put(&cx, Key(key), &encoded).map_err(|e| {

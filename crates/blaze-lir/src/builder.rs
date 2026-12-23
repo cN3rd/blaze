@@ -187,13 +187,11 @@ impl<A: Allocator> BlockScratch<A> {
     }
 
     fn push_tag(&mut self, tag: u8) {
-        let owner = Erased::new(&self.alloc);
-        { let alloc = owner.handle(); self.tags.push(tag) }
+        {  self.tags.push(tag) }
     }
 
     fn push_index(&mut self, index: u32) {
-        let owner = Erased::new(&self.alloc);
-        { let alloc = owner.handle(); self.indices.push(index) }
+        {  self.indices.push(index) }
     }
 }
 

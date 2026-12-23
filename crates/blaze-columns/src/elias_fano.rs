@@ -365,8 +365,7 @@ impl<'a> EliasFanoView<'a> {
 
 /// Validate and append all offsets, returning the number appended.
 pub fn decode(
-    bytes: &[u8], #[blaze::consumes] out: &mut Vec<u64>,
-    alloc: Alloc<'_>,
+    bytes: &[u8], #[blaze::consumes] out: &mut Vec<u64>
 ) -> Result<usize, EliasFanoError> {
     let view = EliasFanoView::from_bytes(bytes)?;
     out.try_reserve(view.len()).map_err(blaze_own::AllocFailure::from).map_err(EncError::Alloc)?;

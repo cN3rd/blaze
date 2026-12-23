@@ -838,7 +838,6 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
                 &[]
             } else {
                 let need = crate::ceil_ratio(len, 16);
-                let alloc = inner.buffers.alloc.handle();
                 {
                     inner.buffers.kept_held.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
                     let mut copy = CapVec::<Block>::new();
@@ -951,7 +950,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
         let (place, block, len) = self.copy_in_with_crc(inner, key, tag, parts, None)?;
         let at = PutAt { place, block, len, tag, namespace, refresh, order: inner.buffers.order.len() };
         inner.puts.insert(key.0.0, at);
-        { let alloc = inner.buffers.alloc.handle(); inner.buffers.order.push(key.0.0); }
+        {  inner.buffers.order.push(key.0.0); }
         inner.uncommitted_bytes += u64::from(len);
         Ok(Put::Written)
     }
@@ -1005,7 +1004,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
                 CapVec::new()
             };
             inner.puts.try_reserve(items.len()).map_err(|why| (0, allocation(why)))?;
-            ({ let alloc = inner.buffers.alloc.handle(); inner.buffers.order.try_reserve(items.len()) })
+            ({  inner.buffers.order.try_reserve(items.len()) })
                 .map_err(|why| (0, allocation(why.into())))?;
             for (idx, &(key, tag, bytes, crc)) in items.iter().enumerate() {
                 inner.counts.puts += 1;
@@ -1064,7 +1063,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
                     .map_err(|err| (idx, err))?;
                 let at = PutAt { place, block, len, tag, namespace, refresh: false, order: inner.buffers.order.len() };
                 inner.puts.insert(key.0.0, at);
-                { let alloc = inner.buffers.alloc.handle(); inner.buffers.order.push(key.0.0); }
+                {  inner.buffers.order.push(key.0.0); }
                 inner.uncommitted_bytes += bytes.len().widen_to::<u64>();
             }
             Ok(items.len())
@@ -1092,7 +1091,6 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
                 StoreError::TooLong { tag, key: key.0, len: total.widen_to::<u64>() },
             ));
         };
-        let alloc = inner.buffers.alloc.handle();
         let need = crate::ceil_ratio(total, 16).max(1);
         if let Visibility::InArena { shared } = self.visibility {
             // The CRC at the put (rule 77): taken from the worker when precomputed while bytes
@@ -1255,7 +1253,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
         let order = kept.unwrap_or(inner.buffers.order.len());
         inner.puts.insert(name.0.0, PutAt { place, block, len, tag: ReservedTag::Pointer.tag(), namespace: Namespace::LOCAL, refresh: false, order });
         if kept.is_none() {
-            { let alloc = inner.buffers.alloc.handle(); inner.buffers.order.push(name.0.0); }
+            {  inner.buffers.order.push(name.0.0); }
         }
         inner.uncommitted_bytes += POINTER_LEN.widen_to::<u64>();
         Ok(Put::Written)
@@ -1404,7 +1402,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
         let keep_lent_keys = false;
         if !keep_lent_keys {
             let keep = inner.buffers.lent.iter().filter(|lent| **lent).count();
-            ({ let alloc = inner.buffers.alloc.handle(); inner.buffers.kept_held.try_reserve(keep) }).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
+            ({  inner.buffers.kept_held.try_reserve(keep) }).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
         }
         // Both visibilities lend directly to layout, so batch_bytes stays zero.
         let committed = self.commit_pending_par(inner, upto, scope, par)?;
@@ -1482,7 +1480,6 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
         let Inner { store, buffers, puts, committed, .. } = inner;
         let PutBuffers { chunks, shared, order, alloc, .. } = buffers;
         let from = (*committed).min(upto);
-        let alloc = alloc.handle();
         {
             let mut records = CapVec::<LentRecord<'_>>::new();
             records.try_reserve_exact(upto - from).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
@@ -1522,7 +1519,6 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
             return Ok(None);
         }
         let from = inner.sealed.max(inner.committed);
-        let alloc = inner.buffers.alloc.handle();
         {
             let count = inner.buffers.order.len().saturating_sub(from);
             let mut entries = CapVec::<RunEntry>::new();

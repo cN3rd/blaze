@@ -773,7 +773,7 @@ pub fn file_borrow_reads<'a>(verdict: &mut BodyVerdict<'a>, rows: &[Read], alloc
         return;
     }
     let Ok(list) = &mut verdict.facts else { return };
-    { let alloc = list.rows.get().1; list.rows.extend_from_slice(rows); }
+    {  list.rows.extend_from_slice(rows); }
     if let Err(why) = canonicalize(&mut list.rows) {
         verdict.facts = Err(why);
         verdict.reads = None;

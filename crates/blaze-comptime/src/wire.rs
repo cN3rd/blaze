@@ -112,7 +112,7 @@ fn int_bits(n: i32) -> u64 {
 }
 
 /// Opens a frame: its length is patched by [`close`].
-fn open(out: &mut Vec<u8>, body: usize, limits: WireLimits, alloc: Alloc<'_>) -> Result<usize, WireError> {
+fn open(out: &mut Vec<u8>, body: usize, limits: WireLimits) -> Result<usize, WireError> {
     let start = out.len();
     out.reserve(frame_size(len64(body), start, limits)?);
     out.extend_from_slice(&[0; 4]);
@@ -132,27 +132,27 @@ fn close(out: &mut Vec<u8>, start: usize, limits: WireLimits) -> Result<(), Wire
     Ok(())
 }
 
-fn head(out: &mut Vec<u8>, tag: u64, fields: u64, alloc: Alloc<'_>) {
-    field(out, major::ARRAY, fields + 1, alloc);
-    field(out, major::UINT, tag, alloc);
+fn head(out: &mut Vec<u8>, tag: u64, fields: u64) {
+    field(out, major::ARRAY, fields + 1);
+    field(out, major::UINT, tag);
 }
 
-fn maybe(out: &mut Vec<u8>, bytes: Option<&[u8]>, alloc: Alloc<'_>) {
+fn maybe(out: &mut Vec<u8>, bytes: Option<&[u8]>) {
     match bytes {
-        None => field(out, major::ARRAY, 0, alloc),
+        None => field(out, major::ARRAY, 0),
         Some(bytes) => {
-            field(out, major::ARRAY, 1, alloc);
-            byte_string(out, bytes, alloc);
+            field(out, major::ARRAY, 1);
+            byte_string(out, bytes);
         }
     }
 }
 
-fn field(out: &mut Vec<u8>, major: u8, n: u64, alloc: Alloc<'_>) {
+fn field(out: &mut Vec<u8>, major: u8, n: u64) {
     out.extend_from_slice(Head::new(major, n).as_bytes());
 }
 
-fn byte_string(out: &mut Vec<u8>, bytes: &[u8], alloc: Alloc<'_>) {
-    field(out, major::BYTES, len64(bytes.len()), alloc);
+fn byte_string(out: &mut Vec<u8>, bytes: &[u8]) {
+    field(out, major::BYTES, len64(bytes.len()));
     out.extend_from_slice(bytes);
 }
 
@@ -244,113 +244,110 @@ fn answer_body_len(answer: &Answer<'_>, limits: WireLimits) -> Result<usize, Wir
 }
 
 /// `call` as one frame at the end of `out`; on an error `out` is as it was.
-pub fn write_call(call: &Call<'_>, out: &mut Vec<u8>, limits: WireLimits, alloc: Alloc<'_>) -> Result<(), WireError> {
-    let start = open(out, call_body_len(call, limits)?, limits, alloc)?;
+pub fn write_call(call: &Call<'_>, out: &mut Vec<u8>, limits: WireLimits) -> Result<(), WireError> {
+    let start = open(out, call_body_len(call, limits)?, limits)?;
     match *call {
         Call::Hello { protocol } => {
-            head(out, 0, 1, alloc);
-            field(out, major::UINT, u64::from(protocol), alloc);
+            head(out, 0, 1);
+            field(out, major::UINT, u64::from(protocol));
         }
         Call::Look { path, want } => {
-            head(out, 1, 2, alloc);
-            byte_string(out, path, alloc);
+            head(out, 1, 2);
+            byte_string(out, path);
             field(out, major::UINT, match want {
                 Want::Read => 0,
                 Want::Stat => 1,
                 Want::List => 2,
-            },
-            alloc);
+            });
         }
         Call::Env { name } => {
-            head(out, 2, 1, alloc);
-            byte_string(out, name, alloc);
+            head(out, 2, 1);
+            byte_string(out, name);
         }
-        Call::EnvAll => head(out, 3, 0, alloc),
-        Call::Args => head(out, 4, 0, alloc),
-        Call::Cwd => head(out, 5, 0, alloc),
+        Call::EnvAll => head(out, 3, 0),
+        Call::Args => head(out, 4, 0),
+        Call::Cwd => head(out, 5, 0),
         Call::Clock { which } => {
-            head(out, 6, 1, alloc);
+            head(out, 6, 1);
             field(out, major::UINT, match which {
                 ClockKind::Wall => 0,
                 ClockKind::Monotonic => 1,
-            },
-            alloc);
+            });
         }
         Call::Random { len } => {
-            head(out, 7, 1, alloc);
-            field(out, major::UINT, u64::from(len), alloc);
+            head(out, 7, 1);
+            field(out, major::UINT, u64::from(len));
         }
         Call::Write { stream, bytes } => {
-            head(out, 8, 2, alloc);
+            head(out, 8, 2);
             field(out, major::UINT, match stream {
                 Stream::Out => 1,
                 Stream::Err => 2,
-            },
-            alloc);
-            byte_string(out, bytes, alloc);
+            });
+            byte_string(out, bytes);
         }
         Call::WriteFile { path, at, bytes } => {
-            head(out, 9, 3, alloc);
-            byte_string(out, path, alloc);
-            field(out, major::UINT, at, alloc);
-            byte_string(out, bytes, alloc);
+            head(out, 9, 3);
+            byte_string(out, path);
+            field(out, major::UINT, at);
+            byte_string(out, bytes);
         }
         Call::SetLen { path, len } => {
-            head(out, 10, 2, alloc);
-            byte_string(out, path, alloc);
-            field(out, major::UINT, len, alloc);
+            head(out, 10, 2);
+            byte_string(out, path);
+            field(out, major::UINT, len);
         }
         Call::CreateDir { path } => {
-            head(out, 11, 1, alloc);
-            byte_string(out, path, alloc);
+            head(out, 11, 1);
+            byte_string(out, path);
         }
         Call::Remove { path } => {
-            head(out, 12, 1, alloc);
-            byte_string(out, path, alloc);
+            head(out, 12, 1);
+            byte_string(out, path);
         }
         Call::Rename { from, to } => {
-            head(out, 13, 2, alloc);
-            byte_string(out, from, alloc);
-            byte_string(out, to, alloc);
+            head(out, 13, 2);
+            byte_string(out, from);
+            byte_string(out, to);
         }
         Call::Sleep { ns } => {
-            head(out, 14, 1, alloc);
-            field(out, major::UINT, ns, alloc);
+            head(out, 14, 1);
+            field(out, major::UINT, ns);
         }
-        Call::Thread => head(out, 15, 0, alloc),
-        Call::Socket => head(out, 16, 0, alloc),
+        Call::Thread => head(out, 15, 0),
+        Call::Socket => head(out, 16, 0),
         Call::Spawn { program, args, env, cwd } => {
-            head(out, 17, 4, alloc);
-            byte_string(out, program, alloc);
-            byte_string(out, args.as_bytes(), alloc);
-            byte_string(out, env.as_bytes(), alloc);
-            byte_string(out, cwd, alloc);
+            head(out, 17, 4);
+            byte_string(out, program);
+            byte_string(out, args.as_bytes());
+            byte_string(out, env.as_bytes());
+            byte_string(out, cwd);
         }
         Call::Bridge { method, args } => {
-            head(out, 18, 2, alloc);
-            field(out, major::UINT, u64::from(method), alloc);
-            byte_string(out, args, alloc);
+            head(out, 18, 2);
+            field(out, major::UINT, u64::from(method));
+            byte_string(out, args);
         }
         Call::TrackEnv { name, value } => {
-            head(out, 19, 2, alloc);
-            byte_string(out, name, alloc);
-            maybe(out, value, alloc);
+            head(out, 19, 2);
+            byte_string(out, name);
+            maybe(out, value);
         }
         Call::TrackPath { path } => {
-            head(out, 20, 1, alloc);
-            byte_string(out, path, alloc);
+            head(out, 20, 1);
+            byte_string(out, path);
         }
         Call::Return { output } => {
-            head(out, 21, 1, alloc);
-            byte_string(out, output, alloc);
+            head(out, 21, 1);
+            byte_string(out, output);
         }
         Call::Exit { code } => {
-            head(out, 22, 1, alloc);
-            field(out, major::UINT, int_bits(code), alloc);
+            head(out, 22, 1);
+            field(out, major::UINT, int_bits(code));
         }
         Call::Denied { name } => {
-            head(out, 23, 1, alloc);
-            byte_string(out, name, alloc);
+            head(out, 23, 1);
+            byte_string(out, name);
         }
     }
     close(out, start, limits)
@@ -572,60 +569,59 @@ const SYS_ERRORS: [SysError; 10] = [
 ];
 
 /// `answer` as one frame at the end of `out`; on an error `out` is as it was.
-pub fn write_answer(answer: &Answer<'_>, out: &mut Vec<u8>, limits: WireLimits, alloc: Alloc<'_>) -> Result<(), WireError> {
-    let start = open(out, answer_body_len(answer, limits)?, limits, alloc)?;
+pub fn write_answer(answer: &Answer<'_>, out: &mut Vec<u8>, limits: WireLimits) -> Result<(), WireError> {
+    let start = open(out, answer_body_len(answer, limits)?, limits)?;
     match *answer {
         Answer::Hello { protocol } => {
-            head(out, 0, 1, alloc);
-            field(out, major::UINT, u64::from(protocol), alloc);
+            head(out, 0, 1);
+            field(out, major::UINT, u64::from(protocol));
         }
         Answer::File { bytes } => {
-            head(out, 1, 1, alloc);
-            byte_string(out, bytes, alloc);
+            head(out, 1, 1);
+            byte_string(out, bytes);
         }
         Answer::Stat { kind, len } => {
-            head(out, 2, 2, alloc);
+            head(out, 2, 2);
             field(out, major::UINT, match kind {
                 FileKind::File => 0,
                 FileKind::Dir => 1,
-            },
-            alloc);
-            field(out, major::UINT, len, alloc);
+            });
+            field(out, major::UINT, len);
         }
         Answer::Listing { names } => {
-            head(out, 3, 1, alloc);
-            byte_string(out, names.as_bytes(), alloc);
+            head(out, 3, 1);
+            byte_string(out, names.as_bytes());
         }
         Answer::Value { value } => {
-            head(out, 4, 1, alloc);
-            maybe(out, value, alloc);
+            head(out, 4, 1);
+            maybe(out, value);
         }
         Answer::Words { words } => {
-            head(out, 5, 1, alloc);
-            byte_string(out, words.as_bytes(), alloc);
+            head(out, 5, 1);
+            byte_string(out, words.as_bytes());
         }
         Answer::Clock { ns } => {
-            head(out, 6, 1, alloc);
-            field(out, major::UINT, ns, alloc);
+            head(out, 6, 1);
+            field(out, major::UINT, ns);
         }
         Answer::Random { bytes } => {
-            head(out, 7, 1, alloc);
-            byte_string(out, bytes, alloc);
+            head(out, 7, 1);
+            byte_string(out, bytes);
         }
-        Answer::Done => head(out, 8, 0, alloc),
+        Answer::Done => head(out, 8, 0),
         Answer::Spawned { status, stdout, stderr } => {
-            head(out, 9, 3, alloc);
-            field(out, major::UINT, int_bits(status), alloc);
-            byte_string(out, stdout, alloc);
-            byte_string(out, stderr, alloc);
+            head(out, 9, 3);
+            field(out, major::UINT, int_bits(status));
+            byte_string(out, stdout);
+            byte_string(out, stderr);
         }
         Answer::Bridge { reply } => {
-            head(out, 10, 1, alloc);
-            byte_string(out, reply, alloc);
+            head(out, 10, 1);
+            byte_string(out, reply);
         }
         Answer::Error(error) => {
-            head(out, 11, 1, alloc);
-            field(out, major::UINT, sys_tag(error), alloc);
+            head(out, 11, 1);
+            field(out, major::UINT, sys_tag(error));
         }
     }
     close(out, start, limits)
@@ -734,21 +730,21 @@ mod tests {
         let limits = WireLimits { most_name: 1, most_words: 1, most_random: 1, ..WireLimits::SHIPPED };
         let heap = blaze_own::testing::heap().alloc();
         let mut out = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(heap));
-        { let alloc = heap;
-            write_call(&Call::Args, &mut out, limits, alloc).unwrap();
+        { 
+            write_call(&Call::Args, &mut out, limits).unwrap();
             for call in [
                 Call::Rename { from: b"a", to: b"bb" },
                 Call::TrackEnv { name: b"v", value: Some(b"xx") },
                 Call::Random { len: 2 },
             ] {
-                assert!(matches!(write_call(&call, &mut out, limits, alloc), Err(WireError::Cbor(_))));
+                assert!(matches!(write_call(&call, &mut out, limits), Err(WireError::Cbor(_))));
             }
             for answer in [
                 Answer::Random { bytes: b"xx" },
                 Answer::Value { value: Some(b"xx") },
                 Answer::Words { words: Words::new(b"a\0").unwrap() },
             ] {
-                assert!(matches!(write_answer(&answer, &mut out, limits, alloc), Err(WireError::Cbor(_))));
+                assert!(matches!(write_answer(&answer, &mut out, limits), Err(WireError::Cbor(_))));
             }
         }
         assert_eq!(&out[..], &[0, 0, 0, 2, 0x81, 4]);

@@ -1136,7 +1136,7 @@ impl ScriptSandbox {
             Some(last) if *last == entries => self.c_states.0.len() - 1,
             Some(_) | None => {
                 let state = self.c_states.0.len();
-                { let alloc = self.c_states.1; self.c_states.0.push(entries); }
+                {  self.c_states.0.push(entries); }
                 state
             }
         };

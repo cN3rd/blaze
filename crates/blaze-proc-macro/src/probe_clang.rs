@@ -1260,7 +1260,7 @@ impl RootFiles for ProbeFiles {
 /// leading-zero (`01`), invalid, or out-of-range values resolve to `ClockSpec::InvalidEnv` and
 /// reach Clang cleanly.
 #[cfg(any(target_os = "linux", test))]
-fn resolve_source_date_epoch(env: &mut Vec<(&str, &str)>, alloc: Alloc<'_>) -> ClockSpec {
+fn resolve_source_date_epoch(env: &mut Vec<(&str, &str)>) -> ClockSpec {
     if let Some((_, val)) = env.iter().find(|(key, _)| *key == "SOURCE_DATE_EPOCH") {
         ClockSpec::from_source_date_epoch(val)
     } else {
@@ -1574,7 +1574,7 @@ impl HermeticClangProbe {
         let mut env_refs = Scratch::with_capacity(owned_env.len() + 2, alloc);
         env_refs.extend_from_iter(owned_env.iter().map(|(key, value)| (*key, value.0.as_str())), alloc);
         env_refs.push(("TMPDIR", task_real));
-        let epoch_clock = resolve_source_date_epoch(&mut env_refs, alloc);
+        let epoch_clock = resolve_source_date_epoch(&mut env_refs);
         env_refs.sort_unstable_by(|a, b| a.0.cmp(b.0));
         let mut previous = None;
         env_refs.retain_mut(|entry| previous.replace(entry.0) != Some(entry.0));
@@ -2158,7 +2158,6 @@ use crate::TestValue as _;
         encode_answer(
             &ProbeAnswer { code: 1, stdout: GuardedString::new_in(alloc), stderr: GuardedString::from_str_in("error: unsupported", alloc) },
             &mut mutated,
-            alloc,
         );
         store.overwrite(res_a.key, mutated.as_slice());
 
@@ -2298,13 +2297,13 @@ use crate::TestValue as _;
         let bad_clock = {
             let mut env_nz = super::Scratch::new(alloc);
             env_nz.push(("SOURCE_DATE_EPOCH", "1700000000"));
-            assert_eq!(resolve_source_date_epoch(&mut env_nz, alloc), super::ClockSpec::Fixed { unix_secs: 1_700_000_000 });
+            assert_eq!(resolve_source_date_epoch(&mut env_nz), super::ClockSpec::Fixed { unix_secs: 1_700_000_000 });
             let mut env_default = super::Scratch::new(alloc);
-            assert_eq!(resolve_source_date_epoch(&mut env_default, alloc), super::ClockSpec::Fixed { unix_secs: 0 });
+            assert_eq!(resolve_source_date_epoch(&mut env_default), super::ClockSpec::Fixed { unix_secs: 0 });
             assert_eq!(env_default.len(), 1);
             let mut env_bad = super::Scratch::new(alloc);
             env_bad.push(("SOURCE_DATE_EPOCH", "not-a-num"));
-            let clock = resolve_source_date_epoch(&mut env_bad, alloc);
+            let clock = resolve_source_date_epoch(&mut env_bad);
             assert_eq!(clock, super::ClockSpec::InvalidEnv);
             assert_eq!(env_bad[0].1, "not-a-num", "invalid SOURCE_DATE_EPOCH must be preserved for Clang");
             clock
@@ -2343,7 +2342,7 @@ use crate::TestValue as _;
         let lz_clock = {
             let mut env_lz = super::Scratch::new(alloc);
             env_lz.push(("SOURCE_DATE_EPOCH", "01"));
-            resolve_source_date_epoch(&mut env_lz, alloc)
+            resolve_source_date_epoch(&mut env_lz)
         };
         assert_eq!(lz_clock, super::ClockSpec::InvalidEnv);
         assert!(

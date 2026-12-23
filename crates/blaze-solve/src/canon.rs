@@ -374,7 +374,7 @@ impl<'a> Canon<'a> {
                     self.work.0.clear();
                     return Err(SolveError::Limit(Limit::CanonicalSize));
                 }
-                { let alloc = self.work.1;
+                { 
                     if let Err(err) = self.work.0.try_reserve(batch) {
                         self.work.0.clear();
                         return Err(SolveError::Allocation(err.into()));
@@ -1269,19 +1269,19 @@ impl<'a> Responses<'a> {
         let start = crate::error::row(self.scratch.words.len())?;
         let (s, e) = (crate::index(row.start), crate::index(row.start + row.len));
         crate::error::row(self.scratch.words.len().saturating_add(crate::index(row.len)))?;
-        { let alloc = self.scratch.alloc;
+        { 
             self.scratch.rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.scratch.words.try_reserve(crate::index(row.len)).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
         }
         if r.is_cached() {
-            { let alloc = self.scratch.alloc; self.scratch.words.extend_from_slice(self.cached.words.get(s..e).ok_or_else(|| bad_word(s))?); }
+            {  self.scratch.words.extend_from_slice(self.cached.words.get(s..e).ok_or_else(|| bad_word(s))?); }
         } else {
             for k in s..e {
                 let w = *self.scratch.words.get(k).ok_or_else(|| bad_word(k))?;
-                { let alloc = self.scratch.alloc; self.scratch.words.push(w); }
+                {  self.scratch.words.push(w); }
             }
         }
-        { let alloc = self.scratch.alloc; self.scratch.rows.push(Row { start, via, ..row }); }
+        {  self.scratch.rows.push(Row { start, via, ..row }); }
         Ok(RespId(id))
     }
 

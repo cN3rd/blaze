@@ -213,7 +213,7 @@ fn last_answers(log: &[Entry<'_>], a: Alloc<'static>) -> (Covariant<'static, Cap
         if order[n..end].iter().any(|&i| log[i].answer.as_str() != log[kept].answer.as_str()) {
             changed += 1;
         }
-        { let alloc = a;
+        { 
             last.push(kept);
         }
         n = end;
@@ -425,7 +425,7 @@ fn each_twin(w: &World, mut each: impl FnMut(&str, &[SourceFile<'_>], &str, Over
         let files = rungs::sources(&dir);
         let mut views = Covariant::new(CapVec::new(), w.a);
         for (path, text) in files.iter() {
-            { let alloc = w.a;
+            { 
                 views.push(SourceFile { path: path.as_str(), text: text.as_str() });
             }
         }

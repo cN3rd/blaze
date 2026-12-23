@@ -381,7 +381,7 @@ impl<'a> Tier0DispatchRuntime<'a> {
             slot_meta: Vec::new(),
             metrics: DispatchMetrics::new(),
         };
-        { let alloc = alloc.local();
+        { 
             runtime.slot_words.try_reserve_exact(slot_count)
                 .map_err(|_| DispatchInitError::Allocation { what: "dispatch words", slots: slot_count })?;
             runtime.slot_meta.try_reserve_exact(slot_count)

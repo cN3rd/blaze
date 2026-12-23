@@ -1076,7 +1076,7 @@ impl<'a> Client<'a> {
         };
         let mut written = Scratch::new(alloc);
         let over = blaze_h1::Error { at: 0, why: blaze_h1::Why::HeadOver { most: ANSWER.most_head } };
-        let result = { let alloc = alloc.local();
+        let result = { 
             // One per exchange, its headers as blaze-h1 takes them: the client's, then the
             // caller's, names as given (the client's in lower case, as hyper wrote them).
             let mut headers = cap::Vec::new();

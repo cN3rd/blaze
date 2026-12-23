@@ -121,7 +121,7 @@ impl TyRemap<'_> {
     }
 }
 
-fn indices(ids: &mut Vec<u32>, count: usize, alloc: Alloc<'_>) {
+fn indices(ids: &mut Vec<u32>, count: usize) {
     let Ok(end) = len32(count) else { panic!("arena column exceeds u32") };
     ids.clear();
     ids.reserve_exact(count);
@@ -203,13 +203,13 @@ impl<'a> Tys<'a> {
         // each output column before it grows, including on conflict or unwind.
         let mut scratch = guard(Vec::<u32>::new(), alloc);
         let ids = &mut scratch.0;
-        indices(ids, self.items.len(), alloc);
+        indices(ids, self.items.len());
         map.defs.resize(ids.len(), 0);
         ids.sort_unstable_by_key(|i| self.items[ix(*i)]);
         for &i in ids.as_slice() {
             map.defs[ix(i)] = target.def(self.items[ix(i)]).index();
         }
-        indices(ids, self.scalars.len(), alloc);
+        indices(ids, self.scalars.len());
         map.scalars.resize(ids.len(), 0);
         ids.sort_unstable_by_key(|i| self.scalar_value(*i));
         for &i in ids.as_slice() {
@@ -259,7 +259,7 @@ impl<'a> Tys<'a> {
         }
         drop(sorted);
 
-        indices(ids, self.ty_slice_count(), alloc);
+        indices(ids, self.ty_slice_count());
         map.lists.resize(ids.len(), 0);
         ids.sort_unstable_by(|a, b| {
             let mapped = |t: &Ty| map.ty(*t);

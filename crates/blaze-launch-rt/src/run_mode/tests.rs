@@ -205,7 +205,6 @@ impl Sim {
 
     fn grow(&mut self, slot: SlotId) {
         if self.stubbed.get().0.len() <= slot.index() {
-            let alloc = self.stubbed.get().1;
             self.stubbed.get_mut().0.resize(slot.index() + 1, false);
             self.stored.get_mut().0.resize(slot.index() + 1, false);
             self.registered.get_mut().0.resize(slot.index() + 1, false);
@@ -251,7 +250,7 @@ impl Memory for Sim {
         let slot = placing.slot;
         self.grow(slot);
         let (log, alloc) = self.log.get_mut();
-        { let alloc = *alloc; log.push((slot, step)); }
+        {  log.push((slot, step)); }
         match step {
             Step::Copy | Step::Flush => {}
             Step::Register => self.registered.get_mut().0[slot.index()] = true,
@@ -319,7 +318,7 @@ fn carry(
             }
             Act::Wake { thread, slot } => {
                 let (woken, alloc) = woken.get_mut();
-                { let alloc = *alloc; woken.push((thread, slot, memory.stored.get().0.get(slot.index()).copied().unwrap_or(false))); }
+                {  woken.push((thread, slot, memory.stored.get().0.get(slot.index()).copied().unwrap_or(false))); }
             }
             Act::Stop(stop) => panic!("the run stopped: {stop:?}"),
             Act::Native { record } => panic!("this simulation's parent sends no native library: {record:?}"),

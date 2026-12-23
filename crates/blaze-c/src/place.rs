@@ -128,7 +128,7 @@ impl<'t> Dir<'t> {
 
     /// The path of `name` (an `#include`'s text, itself a [`RelPath`]) in this folder, written
     /// into `out`. The caller must check the joined length against [`RelPath::MOST`].
-    pub fn join(self, name: RelPath<'_>, out: &mut String, alloc: Alloc<'_>) {
+    pub fn join(self, name: RelPath<'_>, out: &mut String) {
         out.clear();
         if let Some(dir) = self.path {
             out.push_str(dir.as_str());

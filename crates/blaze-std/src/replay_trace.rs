@@ -272,7 +272,7 @@ impl CapabilityRecorder {
     }
 
     /// Creates a recorder with pre-reserved body byte capacity.
-    pub fn try_with_capacity(code_id: [u8; 32], body_bytes: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
+    pub fn try_with_capacity(code_id: [u8; 32], body_bytes: usize) -> Result<Self, AllocFailure>
     {
         let body = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(body_bytes)?;
         Ok(Self { code_id, event_count: 0, body })

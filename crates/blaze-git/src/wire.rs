@@ -1673,7 +1673,6 @@ pub fn handle_smart_http<'a, S: RepoStore<'a> + ?Sized>(
                 "application/x-git-upload-pack-advertisement",
                 &payload,
                 out,
-                alloc,
             )?;
             return Ok(());
         }
@@ -1685,11 +1684,10 @@ pub fn handle_smart_http<'a, S: RepoStore<'a> + ?Sized>(
                 "application/x-git-receive-pack-advertisement",
                 &payload,
                 out,
-                alloc,
             )?;
             return Ok(());
         }
-        write_http_response(403, "Forbidden", "text/plain", b"dumb http unsupported\n", out, alloc)?;
+        write_http_response(403, "Forbidden", "text/plain", b"dumb http unsupported\n", out)?;
         return Ok(());
     }
 
@@ -1702,17 +1700,17 @@ pub fn handle_smart_http<'a, S: RepoStore<'a> + ?Sized>(
             alloc,
             &mut payload,
         )?;
-        write_http_response(200, "OK", "application/x-git-upload-pack-result", &payload, out, alloc)?;
+        write_http_response(200, "OK", "application/x-git-upload-pack-result", &payload, out)?;
         return Ok(());
     }
 
     if req.method.as_str() == "POST" && path.ends_with("/git-receive-pack") {
         ReceivePackServer::handle_push(&req.body, store, limits, alloc, &mut payload)?;
-        write_http_response(200, "OK", "application/x-git-receive-pack-result", &payload, out, alloc)?;
+        write_http_response(200, "OK", "application/x-git-receive-pack-result", &payload, out)?;
         return Ok(());
     }
 
-    write_http_response(404, "Not Found", "text/plain", b"not found\n", out, alloc)?;
+    write_http_response(404, "Not Found", "text/plain", b"not found\n", out)?;
     Ok(())
 }
 
@@ -1721,8 +1719,7 @@ fn write_http_response(
     reason: &str,
     content_type: &str,
     body: &[u8],
-    out: &mut Vec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<u8>
 ) -> Result<(), GitError> {
     out.clear();
     let needed = body.len().checked_add(160)

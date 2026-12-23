@@ -213,7 +213,7 @@ fn eager<'a>(
                 out.exp.nested.try_reserve(1, Table::Tokens)?;
                 out.exp.nested.push(nested);
             } else {
-                reserve_table(&mut calls.0, 1, Table::Tokens, alloc)?;
+                reserve_table(&mut calls.0, 1, Table::Tokens)?;
                 calls.0.push(nested);
             }
         }
@@ -236,7 +236,7 @@ fn eager<'a>(
     let mut at = 0;
     for (n, (nested, answer)) in calls.0.iter().zip(answers.iter()).enumerate() {
         while at < wide(nested.path.start) {
-            reserve_table(&mut from.0, 1, Table::Tokens, alloc)?;
+            reserve_table(&mut from.0, 1, Table::Tokens)?;
             stream.push_from(input, at)?;
             from.0.push(TokenOrigin::Input(index(at)));
             at += 1;
@@ -244,7 +244,7 @@ fn eager<'a>(
         let in_answer =
             |error| ExpandError::Stream { stream: Some(Stream::Answer(index(n))), error };
         stream.try_reserve(answer.len(), answer.text_table().len()).map_err(in_answer)?;
-        reserve_table(&mut from.0, answer.len(), Table::Tokens, alloc).map_err(in_answer)?;
+        reserve_table(&mut from.0, answer.len(), Table::Tokens).map_err(in_answer)?;
         for token in 0..answer.len() {
             stream.push_from(*answer, token).map_err(in_answer)?;
             from.0.push(TokenOrigin::Input(nested.path.start));
@@ -252,7 +252,7 @@ fn eager<'a>(
         at = wide(nested.args.end);
     }
     while at < input.len() {
-        reserve_table(&mut from.0, 1, Table::Tokens, alloc)?;
+        reserve_table(&mut from.0, 1, Table::Tokens)?;
         stream.push_from(input, at)?;
         from.0.push(TokenOrigin::Input(index(at)));
         at += 1;

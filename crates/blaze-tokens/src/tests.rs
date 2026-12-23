@@ -125,7 +125,7 @@ fn round_trip_builder(arena: Arena<'_>) -> Result<(TokensBuilder<'_>, [Ctx; 3]),
         )?;
     }
     for group in GROUPS {
-        b.group(arena, group)?;
+        b.group(group)?;
     }
     Ok((b, ctxs))
 }
@@ -371,7 +371,7 @@ fn open_refuses_a_lexeme_split_inside_utf8() -> Result<(), BuildError> {
 fn invisible_groups_must_balance_visible_pairs() -> Result<(), BuildError> {
     let arena = testing::arena();
     let mut empty = TokensBuilder::new();
-    empty.group(arena, TokenRange::new(0, 0))?;
+    empty.group(TokenRange::new(0, 0))?;
     let stream = open_record(empty.finish(arena)?);
     assert!(stream.is_empty());
     assert_eq!(stream.groups().collect::<List<_>>(), [TokenRange::new(0, 0)]);
@@ -385,7 +385,7 @@ fn invisible_groups_must_balance_visible_pairs() -> Result<(), BuildError> {
                 lexeme: None, joined: false, ctx: Ctx::root(Edition::E2021), origin: Origin::Input(i),
             })?;
         }
-        builder.group(arena, range)?;
+        builder.group(range)?;
         assert!(matches!(builder.finish(arena), Err(BuildError::Group { row: 0, .. })));
     }
     let (bytes, _) = round_trip_record(arena)?;
@@ -435,7 +435,7 @@ fn fragment_bits_match_invisible_openers_even_for_empty_groups() -> Result<(), B
             word: ident() | if marked { parser::FRAGMENT } else { 0 },
             lexeme: Some("x"), joined: false, ctx: Ctx::root(Edition::E2021), origin: Origin::Input(0),
         })?;
-        builder.group(arena, TokenRange::new(0, 0))?;
+        builder.group(TokenRange::new(0, 0))?;
         if marked {
             let bytes = builder.finish(arena)?;
             let at = offset_in(bytes, |root| &root.words, 0);
@@ -462,7 +462,7 @@ fn two_idents(arena: Arena<'_>) -> Result<&mut [u8], BuildError> {
             },
         )?;
     }
-    b.group(arena, TokenRange::new(0, 2))?;
+    b.group(TokenRange::new(0, 2))?;
     b.finish(arena)
 }
 

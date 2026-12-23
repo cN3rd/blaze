@@ -456,7 +456,7 @@ use blaze_own::cap::Vec;
             let t = crate::must_ok(stable.intern_shared(PNode::Tuple(list)), "interned");
             assert_eq!(crate::must_ok(owned.intern_list(&[last, first]), "a list"), list);
             assert_eq!(crate::must_ok(owned.intern(PNode::Tuple(list)), "interned"), t);
-            { let alloc = g; made.0.push((t, list)) };
+            {  made.0.push((t, list)) };
             last = t;
         }
         // (b) Dense and unique: the k-th type made is `PTy(k + 1)`, after `()`.

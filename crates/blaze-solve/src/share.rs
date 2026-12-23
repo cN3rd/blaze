@@ -275,7 +275,7 @@ impl Taken {
         self.reads_digest = 0;
     }
 
-    pub(crate) fn fill(&mut self, g: SharedGoal<'_>, alloc: Alloc<'_>) {
+    pub(crate) fn fill(&mut self, g: SharedGoal<'_>) {
         self.clear();
         if let Some(a) = g.ans {
             self.ans = Some((a.certainty, a.via));

@@ -107,7 +107,7 @@ impl<'a> Index<'a> {
         }
         let more_heads = size.saturating_sub(self.heads.0.len());
         let more_links = arms.len().saturating_sub(self.links.0.len());
-        { let alloc = self.heads.1;
+        { 
             if self.heads.0.try_reserve(more_heads).is_err()
                 || self.links.0.try_reserve(more_links).is_err()
             {

@@ -274,7 +274,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         // A closure dropped before invocation owns its captures too. The
         // environment tuple is layout storage, not a user tuple receiver.
         let captures = matches!(node, PNode::Closure { .. });
-        let product = if captures { self.field_ground_type(ty, 0, 0, alloc)? } else { ty };
+        let product = if captures { self.field_ground_type(ty, 0, 0)? } else { ty };
         let mut shape = ProductShape::Ordinary;
         let count = if captures {
             let PNode::Tuple(fields) = self.subst.ground.view().node(product).map_err(BuildError::Erasure)? else {
@@ -306,7 +306,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                     AdtKind::Enum => {
                         'variants: for (index, variant) in adt.variants.iter().enumerate() {
                             for i in 0..variant.fields.len {
-                                let field = self.field_ground_type(ty, ix(index)?, i, alloc)?;
+                                let field = self.field_ground_type(ty, ix(index)?, i)?;
                                 if self.contextual_field(field, provider, products, depth, alloc)? {
                                     shape = ProductShape::Unsupported("contextual drop of live enum fields");
                                     break 'variants;
@@ -341,7 +341,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             let mut providers = super::scratch(Vec::new(), alloc);
             providers.push(None);
             for i in 0..count {
-                let field = self.field_ground_type(product, 0, i, alloc)?;
+                let field = self.field_ground_type(product, 0, i)?;
                 if !providers.contains(&Some(field)) {
                     providers.push(Some(field));
                 }
@@ -356,7 +356,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                         continue;
                     }
                 }
-                let field = self.field_ground_type(product, 0, i, alloc)?;
+                let field = self.field_ground_type(product, 0, i)?;
                 for &candidate in providers.iter() {
                     if self.contextual_field(field, candidate, products, depth, alloc)? {
                         shape = ProductShape::Unsupported(
@@ -368,7 +368,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             }
         } else {
             for i in 0..count {
-                let field = self.field_ground_type(product, 0, i, alloc)?;
+                let field = self.field_ground_type(product, 0, i)?;
                 if self.contextual_field(field, provider, products, depth, alloc)? {
                     shape = ProductShape::Fields { count };
                 }
@@ -408,7 +408,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 what: "contextual drop field expansion exceeds its limit",
             })?;
             let field_ty = self.field_type(ty, 0, i, alloc)?;
-            let child = self.intern_projection(place, Proj::Field(i), field_ty, alloc)?;
+            let child = self.intern_projection(place, Proj::Field(i), field_ty)?;
             let action = self.scheduled_drop_in_scope(child, scope)?;
             let action = self.project_drop_fields(child, action, scope, products, depth + 1, remaining, alloc)?;
             self.remember_drop(child, action)?;
@@ -435,7 +435,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             if replacement.is_none() && resolved == action {
                 continue;
             }
-            { let alloc = self.air.1;
+            { 
                 let fields = &mut self.work.0.drop_fields;
                 if replacement.is_none() {
                     replacement = Some(fields.len());

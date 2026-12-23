@@ -118,13 +118,13 @@ pub struct RpcPlanError {
     pub message: &'static str,
 }
 
-fn rpc_push_safety<'r, 'a>(argv: &mut guarded::Scratch<'a, &'r str>, safety: &'r blaze_api::ASafetyPolicy<'a>, alloc: blaze_own::Alloc<'a>) {
+fn rpc_push_safety<'r, 'a>(argv: &mut guarded::Scratch<'a, &'r str>, safety: &'r blaze_api::ASafetyPolicy<'a>) {
     if safety.allow_all_unsafe {
         argv.push("--allow-unsafe");
     }
 }
 
-fn rpc_push_debug<'r, 'a>(argv: &mut guarded::Scratch<'a, &'r str>, debug: blaze_api::DebugOpts, alloc: blaze_own::Alloc<'a>) {
+fn rpc_push_debug<'r, 'a>(argv: &mut guarded::Scratch<'a, &'r str>, debug: blaze_api::DebugOpts) {
     if debug.stats {
         argv.push("--stats");
     }
@@ -185,8 +185,8 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                         }
                     }
                 }
-                rpc_push_safety(&mut argv, safety, alloc);
-                rpc_push_debug(&mut argv, *debug, alloc);
+                rpc_push_safety(&mut argv, safety);
+                rpc_push_debug(&mut argv, *debug);
                 Ok(RpcDispatch {
                     kind: RpcDispatchKind::Check,
                     argv,
@@ -252,8 +252,8 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                     argv.push("--output");
                     argv.push(out_path.as_str());
                 }
-                rpc_push_safety(&mut argv, safety, alloc);
-                rpc_push_debug(&mut argv, *debug, alloc);
+                rpc_push_safety(&mut argv, safety);
+                rpc_push_debug(&mut argv, *debug);
                 Ok(RpcDispatch {
                     kind: RpcDispatchKind::Build,
                     argv,
@@ -300,8 +300,8 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                         });
                     }
                 }
-                rpc_push_safety(&mut argv, safety, alloc);
-                rpc_push_debug(&mut argv, *debug, alloc);
+                rpc_push_safety(&mut argv, safety);
+                rpc_push_debug(&mut argv, *debug);
                 if !args.is_empty() {
                     argv.push("--");
                     for arg in args.iter() {
@@ -354,8 +354,8 @@ pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Allo
                         test_filter = filter.as_ref().map(|f| f.as_str());
                     }
                 }
-                rpc_push_safety(&mut argv, safety, alloc);
-                rpc_push_debug(&mut argv, *debug, alloc);
+                rpc_push_safety(&mut argv, safety);
+                rpc_push_debug(&mut argv, *debug);
                 if let Some(flt) = test_filter {
                     argv.push("--");
                     argv.push(flt);

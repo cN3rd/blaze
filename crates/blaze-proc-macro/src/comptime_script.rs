@@ -1481,7 +1481,7 @@ impl InprocScriptContext<'_, '_, '_, '_, NoPlant> {
         let limits = WireLimits::SHIPPED;
         let request = {
             let mut request = Scratch::new(self.alloc);
-            write_call(&call, &mut request, limits, self.alloc).map_err(BailReason::Wire)?;
+            write_call(&call, &mut request, limits).map_err(BailReason::Wire)?;
             request
         };
         self.on_frame(&request).map_err(|status| {
@@ -1944,7 +1944,7 @@ pub unsafe fn run_traced_inproc_fn_planted<'a, P: Planted<ComptimePlant>>(
             if !host.state().ended() {
                 let exit_frame = {
                     let mut exit_frame = Scratch::new(alloc);
-                    write_call(&Call::Exit { code: exit_code }, &mut exit_frame, WireLimits::SHIPPED, alloc).map_err(
+                    write_call(&Call::Exit { code: exit_code }, &mut exit_frame, WireLimits::SHIPPED).map_err(
                         |error| ComptimeScriptError::Wire { package: script.package.to_owned(), error },
                     )?;
                     exit_frame

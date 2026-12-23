@@ -595,8 +595,8 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
         }
         let half = it.limits.super_bytes.widen_to::<usize>();
         let read = [
-            slots.get(..half).and_then(|s| { let alloc = owner.handle(); it.decode(s, alloc) }),
-            slots.get(half..).and_then(|s| { let alloc = owner.handle(); it.decode(s, alloc) }),
+            slots.get(..half).and_then(|s| {  it.decode(s) }),
+            slots.get(half..).and_then(|s| {  it.decode(s) }),
         ];
         let newest = match read {
             [Some(a), Some(b)] => Some(if a.generation >= b.generation { (0u8, a) } else { (1u8, b) }),
@@ -737,8 +737,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
             return;
         }
         // The first generation that does not name it is the next a flip takes.
-        let owner = Erased::new(self.rows.alloc);
-        { let alloc = owner.handle();
+        { 
             self.rows.dropped.push(Dropped { run, after: if mapped { None } else { Some(self.next) } });
         }
     }
@@ -799,8 +798,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
         };
         match found {
             Some(run) => {
-                let owner = Erased::new(self.rows.alloc);
-                { let alloc = owner.handle(); self.rows.reserved.push(run); }
+                {  self.rows.reserved.push(run); }
                 self.mark();
                 Ok(run)
             }
@@ -903,7 +901,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     }
 
     /// A slot read back: `None` when it is not whole.
-    fn decode(&self, slot: &[u8], alloc: Alloc<'_>) -> Option<Head<A>> {
+    fn decode(&self, slot: &[u8]) -> Option<Head<A>> {
         let trusted = self.plant.has(BottomPlant::FreeMapTrusted);
         if slot.iter().all(|b| *b == 0) {
             let trusted_free = if trusted { Some(cap::Vec::new()) } else { None };
@@ -1310,8 +1308,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
 
     /// `done` for `tag` once a flip that starts after now is durable.
     fn flip(&mut self, tag: Tag, done: Done) {
-        let owner = Erased::new(self.rows.alloc);
-        { let alloc = owner.handle();
+        { 
             if let Some(tail) = self.rows.flips.len().checked_sub(1) {
                 if let Some(Flip { stage: Stage::Queued, waiters, .. }) = self.rows.flips.get_mut_at(tail) {
                     waiters.push((tag, done));
@@ -1428,8 +1425,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
     }
 
     fn end_flip(&mut self, how: Result<(), IoError>) {
-        let owner = Erased::new(self.rows.alloc);
-        { let alloc = owner.handle();
+        { 
             let mut flip = self.rows.flips.remove_shift(0);
             // Pop in submission order.
             flip.waiters.reverse();

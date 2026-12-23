@@ -102,23 +102,23 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 members: self.type_list(list, depth, alloc)?,
             },
             PNode::Adt(item, args) => PortableTy::Adt {
-                item: self.item(item, ref_kind::ADT, alloc)?,
+                item: self.item(item, ref_kind::ADT)?,
                 args: self.type_list(args, depth, alloc)?,
             },
             PNode::FnDef(item, args) => PortableTy::FnDef {
-                item: self.item(item, ref_kind::FN, alloc)?,
+                item: self.item(item, ref_kind::FN)?,
                 args: self.type_list(args, depth, alloc)?,
             },
             PNode::FnPtr(list, header) => {
                 PortableTy::FnPtr { sig: self.type_list(list, depth, alloc)?, header: header.bits() }
             }
             PNode::Closure { owner, ordinal, args } => PortableTy::Closure {
-                item: self.item(owner, ref_kind::CLOSURE_OWNER, alloc)?,
+                item: self.item(owner, ref_kind::CLOSURE_OWNER)?,
                 ordinal,
                 args: self.type_list(args, depth, alloc)?,
             },
             PNode::Coroutine { owner, ordinal, args } => PortableTy::Coroutine {
-                item: self.item(owner, ref_kind::COROUTINE_OWNER, alloc)?,
+                item: self.item(owner, ref_kind::COROUTINE_OWNER)?,
                 ordinal,
                 args: self.type_list(args, depth, alloc)?,
             },
@@ -143,25 +143,25 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             }
             PNode::Dynamic(list) => PortableTy::DynTrait(self.type_list(list, depth, alloc)?),
             PNode::ExTrait(item, args) => PortableTy::ExTrait {
-                item: self.item(item, ref_kind::TRAIT, alloc)?,
+                item: self.item(item, ref_kind::TRAIT)?,
                 args: self.type_list(args, depth, alloc)?,
             },
             PNode::ExProj { trait_, name, args, term } => PortableTy::ExProjection {
-                item: self.item(ItemKey(assoc_def(trait_, name)), ref_kind::TRAIT, alloc)?,
+                item: self.item(ItemKey(assoc_def(trait_, name)), ref_kind::TRAIT)?,
                 args: self.type_list(args, depth, alloc)?,
                 term: self.convert_type(term, depth, alloc)?,
             },
-            PNode::ExAuto(item) => PortableTy::ExAuto(self.item(item, ref_kind::TRAIT, alloc)?),
+            PNode::ExAuto(item) => PortableTy::ExAuto(self.item(item, ref_kind::TRAIT)?),
             PNode::Alias { trait_, name, args } => PortableTy::Alias {
-                item: self.item(trait_, ref_kind::TRAIT, alloc)?,
-                member: self.item(ItemKey(assoc_def(trait_, name)), ref_kind::TRAIT, alloc)?,
+                item: self.item(trait_, ref_kind::TRAIT)?,
+                member: self.item(ItemKey(assoc_def(trait_, name)), ref_kind::TRAIT)?,
                 args: self.type_list(args, depth, alloc)?,
             },
             PNode::Opaque(item, args) => PortableTy::Opaque {
-                item: self.item(item, ref_kind::OPAQUE, alloc)?,
+                item: self.item(item, ref_kind::OPAQUE)?,
                 args: self.type_list(args, depth, alloc)?,
             },
-            PNode::Foreign(item) => PortableTy::Foreign(self.item(item, ref_kind::FOREIGN, alloc)?),
+            PNode::Foreign(item) => PortableTy::Foreign(self.item(item, ref_kind::FOREIGN)?),
             PNode::Infer | PNode::Error => {
                 return Err(BuildError::UnsupportedType {
                     expr: self.body.root,
@@ -200,7 +200,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         self.subst.ground.view().list(list).map_err(BuildError::Erasure)
     }
 
-    pub(super) fn item(&mut self, key: ItemKey, kind: u16, alloc: Alloc<'a>) -> Result<ItemId, BuildError>
+    pub(super) fn item(&mut self, key: ItemKey, kind: u16) -> Result<ItemId, BuildError>
 {
         let hash = hash_item_key(key);
         if let Some(i) = self.ref_slots.find_by(&self.refs, hash, |&item| item == key) {

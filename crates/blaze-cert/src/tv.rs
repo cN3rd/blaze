@@ -154,7 +154,7 @@ impl AirFuncBuilder {
         Self { width, param_count, nodes: Vec::new() }
     }
 
-    pub fn push(&mut self, op: AirOp, alloc: Alloc<'_>) -> AirNodeId {
+    pub fn push(&mut self, op: AirOp) -> AirNodeId {
         // Retain the first excess node so validation rejects the whole function.
         if self.nodes.len() > MAX_AIR_NODES {
             return AirNodeId(u16::MAX);
@@ -1091,16 +1091,16 @@ mod tests {
             let min = sign_bit(w);
             let neg_one = mask_width(w);
             let mut b = LinearGuard::new(AirFuncBuilder::new(w, 1), |b| b.drop_with(alloc));
-            let x = b.push(AirOp::Param(0), alloc);
-            let minus_one = b.push(AirOp::Const(neg_one), alloc);
-            let rem = b.push(AirOp::SRem(x, minus_one), alloc);
-            let div = b.push(AirOp::SDiv(x, minus_one), alloc);
+            let x = b.push(AirOp::Param(0));
+            let minus_one = b.push(AirOp::Const(neg_one));
+            let rem = b.push(AirOp::SRem(x, minus_one));
+            let div = b.push(AirOp::SDiv(x, minus_one));
             let mut before = LinearGuard::new(LinearGuard::dismiss(b).finish(rem), |f| f.drop_with(alloc));
             assert_eq!(eval_binop(AirOp::SDiv(x, minus_one), min, neg_one, w, neg_one), Some(AirOutcome::Trap));
 
             let mut a = LinearGuard::new(AirFuncBuilder::new(w, 1), |a| a.drop_with(alloc));
-            let zero = a.push(AirOp::Const(0), alloc);
-            let trap = a.push(AirOp::Trap, alloc);
+            let zero = a.push(AirOp::Const(0));
+            let trap = a.push(AirOp::Trap);
             let mut after = LinearGuard::new(LinearGuard::dismiss(a).finish(zero), |f| f.drop_with(alloc));
             assert!(matches!(
                 validate_air_refinement(&before, &after, 10_000),
@@ -1169,9 +1169,9 @@ mod tests {
         let alloc = test_alloc();
         {
             let mut b = LinearGuard::new(AirFuncBuilder::new(8, 1), |b| b.drop_with(alloc));
-            let x = b.push(AirOp::Param(0), alloc);
-            let rhs = b.push(AirOp::Const(0x105), alloc);
-            let sh = b.push(AirOp::Shl(x, rhs), alloc);
+            let x = b.push(AirOp::Param(0));
+            let rhs = b.push(AirOp::Const(0x105));
+            let sh = b.push(AirOp::Shl(x, rhs));
             let mut f = LinearGuard::new(LinearGuard::dismiss(b).finish(sh), |f| f.drop_with(alloc));
             for op in [AirOp::Shl(x, rhs), AirOp::LShr(x, rhs), AirOp::AShr(x, rhs)] {
                 f.nodes[2] = op;
@@ -1202,15 +1202,15 @@ mod tests {
         let alloc = test_alloc();
         {
             let mut b = LinearGuard::new(AirFuncBuilder::new(8, 1), |b| b.drop_with(alloc));
-            let x = b.push(AirOp::Param(0), alloc);
-            let six = b.push(AirOp::Const(6), alloc);
-            let cond = b.push(AirOp::Eq(x, six), alloc);
-            let shift = b.push(AirOp::Shl(x, x), alloc);
-            let zero = b.push(AirOp::Const(0), alloc);
-            let sel = b.push(AirOp::Select { cond, then_v: shift, else_v: zero }, alloc);
+            let x = b.push(AirOp::Param(0));
+            let six = b.push(AirOp::Const(6));
+            let cond = b.push(AirOp::Eq(x, six));
+            let shift = b.push(AirOp::Shl(x, x));
+            let zero = b.push(AirOp::Const(0));
+            let sel = b.push(AirOp::Select { cond, then_v: shift, else_v: zero });
             let before = LinearGuard::new(LinearGuard::dismiss(b).finish(sel), |f| f.drop_with(alloc));
             let mut a = LinearGuard::new(AirFuncBuilder::new(8, 1), |a| a.drop_with(alloc));
-            let z = a.push(AirOp::Const(0), alloc);
+            let z = a.push(AirOp::Const(0));
             let after = LinearGuard::new(LinearGuard::dismiss(a).finish(z), |f| f.drop_with(alloc));
             // Six is outside the edge set. At six bits this shift is UB, hiding the mismatch.
             let AirTvResult::Counterexample(ce) = validate_air_refinement(&before, &after, 200) else {
@@ -1227,10 +1227,10 @@ mod tests {
         let alloc = test_alloc();
         {
             let mut b = LinearGuard::new(AirFuncBuilder::new(64, 3), |b| b.drop_with(alloc));
-            let x = b.push(AirOp::Param(0), alloc);
+            let x = b.push(AirOp::Param(0));
             let before = LinearGuard::new(LinearGuard::dismiss(b).finish(x), |f| f.drop_with(alloc));
             let mut a = LinearGuard::new(AirFuncBuilder::new(64, 3), |a| a.drop_with(alloc));
-            let y = a.push(AirOp::Param(1), alloc);
+            let y = a.push(AirOp::Param(1));
             let after = LinearGuard::new(LinearGuard::dismiss(a).finish(y), |f| f.drop_with(alloc));
             let AirTvResult::Counterexample(ce) = validate_air_refinement(&before, &after, 6) else {
                 panic!("expected off-diagonal witness");
@@ -1245,13 +1245,13 @@ mod tests {
         {
             // 1. `x + 0 -> x` (64-bit)
             let mut b1 = LinearGuard::new(AirFuncBuilder::new(64, 1), |b| b.drop_with(alloc));
-            let x = b1.push(AirOp::Param(0), alloc);
-            let zero = b1.push(AirOp::Const(0), alloc);
-            let add0 = b1.push(AirOp::Add(x, zero), alloc);
+            let x = b1.push(AirOp::Param(0));
+            let zero = b1.push(AirOp::Const(0));
+            let add0 = b1.push(AirOp::Add(x, zero));
             let before1 = LinearGuard::new(LinearGuard::dismiss(b1).finish(add0), |f| f.drop_with(alloc));
 
             let mut a1 = LinearGuard::new(AirFuncBuilder::new(64, 1), |b| b.drop_with(alloc));
-            let x_after = a1.push(AirOp::Param(0), alloc);
+            let x_after = a1.push(AirOp::Param(0));
             let after1 = LinearGuard::new(LinearGuard::dismiss(a1).finish(x_after), |f| f.drop_with(alloc));
 
             let res1 = validate_air_refinement(&before1, &after1, 100_000);
@@ -1262,15 +1262,15 @@ mod tests {
 
             // 2. `x * 2 -> x << 1` (64-bit)
             let mut b2 = LinearGuard::new(AirFuncBuilder::new(64, 1), |b| b.drop_with(alloc));
-            let x2 = b2.push(AirOp::Param(0), alloc);
-            let two = b2.push(AirOp::Const(2), alloc);
-            let mul2 = b2.push(AirOp::Mul(x2, two), alloc);
+            let x2 = b2.push(AirOp::Param(0));
+            let two = b2.push(AirOp::Const(2));
+            let mul2 = b2.push(AirOp::Mul(x2, two));
             let before2 = LinearGuard::new(LinearGuard::dismiss(b2).finish(mul2), |f| f.drop_with(alloc));
 
             let mut a2 = LinearGuard::new(AirFuncBuilder::new(64, 1), |b| b.drop_with(alloc));
-            let x2a = a2.push(AirOp::Param(0), alloc);
-            let one = a2.push(AirOp::Const(1), alloc);
-            let shl1 = a2.push(AirOp::Shl(x2a, one), alloc);
+            let x2a = a2.push(AirOp::Param(0));
+            let one = a2.push(AirOp::Const(1));
+            let shl1 = a2.push(AirOp::Shl(x2a, one));
             let after2 = LinearGuard::new(LinearGuard::dismiss(a2).finish(shl1), |f| f.drop_with(alloc));
 
             let res2 = validate_air_refinement(&before2, &after2, 100_000);
@@ -1281,15 +1281,15 @@ mod tests {
 
             // 3. UB refinement: `add_nuw(x, 1) -> add(x, 1)` is VALID (UB refines to Ok(0) on wrap).
             let mut b3 = LinearGuard::new(AirFuncBuilder::new(8, 1), |b| b.drop_with(alloc));
-            let x3 = b3.push(AirOp::Param(0), alloc);
-            let c1 = b3.push(AirOp::Const(1), alloc);
-            let nuw = b3.push(AirOp::AddNuw(x3, c1), alloc);
+            let x3 = b3.push(AirOp::Param(0));
+            let c1 = b3.push(AirOp::Const(1));
+            let nuw = b3.push(AirOp::AddNuw(x3, c1));
             let before3 = LinearGuard::new(LinearGuard::dismiss(b3).finish(nuw), |f| f.drop_with(alloc));
 
             let mut a3 = LinearGuard::new(AirFuncBuilder::new(8, 1), |b| b.drop_with(alloc));
-            let x3a = a3.push(AirOp::Param(0), alloc);
-            let c1a = a3.push(AirOp::Const(1), alloc);
-            let plain = a3.push(AirOp::Add(x3a, c1a), alloc);
+            let x3a = a3.push(AirOp::Param(0));
+            let c1a = a3.push(AirOp::Const(1));
+            let plain = a3.push(AirOp::Add(x3a, c1a));
             let after3 = LinearGuard::new(LinearGuard::dismiss(a3).finish(plain), |f| f.drop_with(alloc));
 
             let res3 = validate_air_refinement(&before3, &after3, 100_000);
@@ -1306,15 +1306,15 @@ mod tests {
         {
             // `x / 2` (signed) -> `x >> 1` (arithmetic right shift): UNSOUND for negative odd `x`!
             let mut b = LinearGuard::new(AirFuncBuilder::new(32, 1), |b| b.drop_with(alloc));
-            let x = b.push(AirOp::Param(0), alloc);
-            let two = b.push(AirOp::Const(2), alloc);
-            let sdiv = b.push(AirOp::SDiv(x, two), alloc);
+            let x = b.push(AirOp::Param(0));
+            let two = b.push(AirOp::Const(2));
+            let sdiv = b.push(AirOp::SDiv(x, two));
             let before = LinearGuard::new(LinearGuard::dismiss(b).finish(sdiv), |f| f.drop_with(alloc));
 
             let mut a = LinearGuard::new(AirFuncBuilder::new(32, 1), |b| b.drop_with(alloc));
-            let xa = a.push(AirOp::Param(0), alloc);
-            let one = a.push(AirOp::Const(1), alloc);
-            let ashr = a.push(AirOp::AShr(xa, one), alloc);
+            let xa = a.push(AirOp::Param(0));
+            let one = a.push(AirOp::Const(1));
+            let ashr = a.push(AirOp::AShr(xa, one));
             let after = LinearGuard::new(LinearGuard::dismiss(a).finish(ashr), |f| f.drop_with(alloc));
 
             match validate_air_refinement(&before, &after, 100_000) {
@@ -1339,16 +1339,16 @@ mod tests {
         {
             // `before`: returns `x` (`Ok(0)` when `x == 0`).
             let mut b = LinearGuard::new(AirFuncBuilder::new(32, 1), |b| b.drop_with(alloc));
-            let x = b.push(AirOp::Param(0), alloc);
+            let x = b.push(AirOp::Param(0));
             let before = LinearGuard::new(LinearGuard::dismiss(b).finish(x), |f| f.drop_with(alloc));
 
             // `after`: traps when `x == 0`, otherwise returns `x`.
             let mut a = LinearGuard::new(AirFuncBuilder::new(32, 1), |b| b.drop_with(alloc));
-            let xa = a.push(AirOp::Param(0), alloc);
-            let zero = a.push(AirOp::Const(0), alloc);
-            let is_zero = a.push(AirOp::Eq(xa, zero), alloc);
-            let trap = a.push(AirOp::Trap, alloc);
-            let sel = a.push(AirOp::Select { cond: is_zero, then_v: trap, else_v: xa }, alloc);
+            let xa = a.push(AirOp::Param(0));
+            let zero = a.push(AirOp::Const(0));
+            let is_zero = a.push(AirOp::Eq(xa, zero));
+            let trap = a.push(AirOp::Trap);
+            let sel = a.push(AirOp::Select { cond: is_zero, then_v: trap, else_v: xa });
             let after = LinearGuard::new(LinearGuard::dismiss(a).finish(sel), |f| f.drop_with(alloc));
 
             match validate_air_refinement(&before, &after, 100_000) {
@@ -1369,15 +1369,15 @@ mod tests {
         let alloc = erased.handle();
         {
             let mut b = LinearGuard::new(AirFuncBuilder::new(32, 1), |b| b.drop_with(alloc));
-            let x = b.push(AirOp::Param(0), alloc);
-            let two = b.push(AirOp::Const(2), alloc);
-            let mul = b.push(AirOp::Mul(x, two), alloc);
+            let x = b.push(AirOp::Param(0));
+            let two = b.push(AirOp::Const(2));
+            let mul = b.push(AirOp::Mul(x, two));
             let before = LinearGuard::new(LinearGuard::dismiss(b).finish(mul), |f| f.drop_with(alloc));
 
             let mut a = LinearGuard::new(AirFuncBuilder::new(32, 1), |b| b.drop_with(alloc));
-            let xa = a.push(AirOp::Param(0), alloc);
-            let one = a.push(AirOp::Const(1), alloc);
-            let shl = a.push(AirOp::Shl(xa, one), alloc);
+            let xa = a.push(AirOp::Param(0));
+            let one = a.push(AirOp::Const(1));
+            let shl = a.push(AirOp::Shl(xa, one));
             let after = LinearGuard::new(LinearGuard::dismiss(a).finish(shl), |f| f.drop_with(alloc));
 
             // Tiny fuel budget deterministically exhausts without any wall-clock timer.

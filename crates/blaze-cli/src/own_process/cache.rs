@@ -143,9 +143,9 @@ impl<'m> CachedLir<'m> {
 
     pub(super) fn retain(self, roots: &mut Covariant<'_, CapVec<CasKey>>) -> &'m [u8] {
         if let Some(pointer) = self.pointer {
-            { let alloc = roots.get().1; roots.push(pointer); }
+            {  roots.push(pointer); }
         }
-        { let alloc = roots.get().1; roots.push(self.record); }
+        {  roots.push(self.record); }
         self.bytes
     }
 }
@@ -368,11 +368,11 @@ pub(crate) fn save_opt_cas_with_inlined<D: Driver>(
     }
     let ptr = opt_ptr_key_with_inlined(symbol, base_key, isa, features, producer, inlined_callees);
     let (rec, code_changed) = save_opt_cas(lent, ptr, code_bytes)?;
-    { let alloc = opt_cas_keys.get().1; opt_cas_keys.push((ptr, rec)); }
+    {  opt_cas_keys.push((ptr, rec)); }
     let Some(manifest) = manifest else { return Ok(code_changed) };
     let ptr = opt_deps_ptr_key(symbol, base_key, isa, features, producer);
     let (rec, manifest_changed) = save_local_opt_record(lent, ptr, OptPointer::Dependencies, &manifest)?;
-    { let alloc = opt_cas_keys.get().1; opt_cas_keys.push((ptr, rec)); }
+    {  opt_cas_keys.push((ptr, rec)); }
     Ok(code_changed || manifest_changed)
 }
 
@@ -431,7 +431,7 @@ pub(super) fn load_opt_cas_for_machine_with_deps<'m, D: Driver>(
                                 selected.extend_from_iter(deps.iter().map(|d| (d.callee_sym, d.callee_base_key)), alloc);
                             }
                         }
-                        { let alloc = opt_cas_keys.get().1; opt_cas_keys.push((deps_ptr, deps_rec)); }
+                        {  opt_cas_keys.push((deps_ptr, deps_rec)); }
                         return Ok(hit);
                     }
                     OptLookup::Miss => {}
@@ -778,7 +778,7 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
             rows.contains_key(&target.0) || cold.as_ref().map_or(false, |set| set.contains(&target.0))
         }) && resolve_opt_values_in(lazy, symbol, code_bytes, scratch)? {
             let values: &'f [u8] = if scratch.is_empty() { &[] } else { frame.alloc_slice_copy(scratch.as_slice()) };
-            { let alloc = roots.get().1; roots.push((ptr, rec)); }
+            {  roots.push((ptr, rec)); }
             let inlined: &'f [([u8; 32], [u8; 32])] = if selected.is_empty() {
                 &[]
             } else {

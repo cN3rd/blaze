@@ -225,8 +225,7 @@ impl<A: Allocator> EliasFano<A> {
         if isize::try_from(size).is_err() || size.widen_to::<u128>() >= u128::from(UNIFORM) {
             return Err(Error::TooLarge);
         }
-        let erased = Erased::new(&alloc);
-        let bytes = { let alloc = erased.handle();
+        let bytes = { 
             match blaze_own::cap::try_from_elem(0u8, size) {
                 Ok(bytes) => bytes,
                 Err(error) => return Err(Error::Allocation(error)),
@@ -610,8 +609,7 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
 
         // An mmap subrange need not be word-aligned. Borrow it as bytes, with
         // neither a copy nor a native-endian/aligned integer cast in the view.
-        let erased = Erased::new(&root);
-        { let alloc = erased.handle();
+        { 
             let mut unaligned = Vec::with_capacity(encoded.as_bytes().len() + 1);
             unaligned.push(0xff);
             unaligned.extend_from_slice(encoded.as_bytes());
@@ -693,7 +691,7 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
         let erased = Erased::new(&alloc);
         let values: [u64; BLOCK + 1] = core::array::from_fn(|i| blaze_int::Cast::<usize, u64>::widen(i) * 5);
         let encoded = must_ok(EliasFano::encode(&values, &alloc), "encode offsets");
-        { let alloc = erased.handle();
+        { 
             let mut extended = <[_]>::to_vec(encoded.as_bytes());
             extended[8] ^= 2;
             let view = must_ok(EliasFanoView::new(&extended), "validate offsets");

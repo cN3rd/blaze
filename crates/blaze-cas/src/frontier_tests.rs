@@ -153,7 +153,7 @@ fn ptrhash_builds_100k_bounded() {
 #[test]
 fn ptrhash_remap_decodes_across_u16_boundary() {
     let frame = crate::plain::test_root();
-    { let alloc = Alloc::of(&frame);
+    { 
         for (count, width) in [(65_536u32, 2), (65_537, 3)] {
             let buckets = crate::ceil_ratio(blaze_int::idx(count) * 4, 13);
             let remap = 8 + buckets;

@@ -579,8 +579,8 @@ impl<'b> B3TreeView<'b> {
     /// Reconstructs the exact canonical Git tree body (`<octal-mode> <name>\0<20-byte-sha1>`) into
     /// `out` (cleared first) directly from this `B3TreeView`'s sorted entries — zero sorting and
     /// zero child reads!
-    pub fn encode_git_tree(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), GitError> {
-        encode_git_tree_from_b3(self, out, alloc)
+    pub fn encode_git_tree(&self, out: &mut CapVec<u8>) -> Result<(), GitError> {
+        encode_git_tree_from_b3(self, out)
     }
 
     /// Computes this tree's exact Git SHA-1 [`Oid`] in streaming fashion with zero heap allocation.
@@ -637,8 +637,7 @@ impl<'b> B3TreeView<'b> {
 /// Reconstructs exact Git tree object bytes from an already-sorted [`B3TreeView`].
 pub fn encode_git_tree_from_b3(
     view: &B3TreeView<'_>,
-    out: &mut CapVec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut CapVec<u8>
 ) -> Result<(), GitError> {
     out.clear();
     let mut octal_buf = [0u8; 11];
@@ -796,7 +795,7 @@ pub fn build_b3_commit(
     parent_sha1s.extend_from_iter(parents.iter().map(|p| p.sha1), alloc);
     parent_b3s.extend_from_iter(parents.iter().map(|p| p.b3), alloc);
     let mut raw_commit = Scratch::new(alloc);
-    encode_commit_into(tree.sha1, &parent_sha1s, author, committer, message, &mut raw_commit, alloc);
+    encode_commit_into(tree.sha1, &parent_sha1s, author, committer, message, &mut raw_commit);
     encode_b3_commit(
         &B3CommitInput {
             tree_b3: tree.b3,
@@ -881,7 +880,7 @@ pub struct B3TagInput<'b> {
 }
 
 /// Encodes a canonical `B3Tag` record into `out` (cleared first) and returns its [`DualId`].
-pub fn encode_b3_tag(input: &B3TagInput<'_>, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<DualId, GitError>
+pub fn encode_b3_tag(input: &B3TagInput<'_>, out: &mut CapVec<u8>) -> Result<DualId, GitError>
 {
     out.clear();
     let file = GitFile::TagObject(ZERO_OID);
@@ -1053,7 +1052,7 @@ pub trait DualObjectStore<'a> {
         };
         match kind {
             ObjectKind::Blob => out.extend_from_slice(canonical),
-            ObjectKind::Tree => encode_git_tree_from_b3(&B3TreeView::parse(canonical)?, out, alloc)?,
+            ObjectKind::Tree => encode_git_tree_from_b3(&B3TreeView::parse(canonical)?, out)?,
             ObjectKind::Commit => out.extend_from_slice(B3CommitView::parse(canonical)?.raw_git_commit()),
             ObjectKind::Tag => out.extend_from_slice(B3TagView::parse(canonical)?.raw_git_tag()),
         }
@@ -1150,7 +1149,7 @@ pub trait DualObjectStore<'a> {
     fn write_tag(&mut self, tag: &B3TagInput<'_>, alloc: Alloc<'a>) -> Result<DualId, GitError> {
         {
             let mut buf = Scratch::new(alloc);
-            let id = encode_b3_tag(tag, &mut buf, alloc)?;
+            let id = encode_b3_tag(tag, &mut buf)?;
             if !already_stored(self, id)? {
                 self.write_raw_dual(id, ObjectKind::Tag, &buf)?;
             }

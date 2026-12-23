@@ -233,8 +233,7 @@ pub(crate) fn push_cells<'t>(
     class_of: &dyn Fn(u32) -> Class,
     diff: Diff,
     unicode: bool,
-    plant: Plant,
-    alloc: Alloc<'_>,
+    plant: Plant
 ) -> u32 {
     let at_byte = |offset: usize| base.saturating_add(frame_size(offset));
     let push = |cells: &mut Vec<Cell<'t>>, col: &mut u32, byte: u32, show: Show<'t>, width: u32, class: Class| {
@@ -310,7 +309,7 @@ pub(super) struct Sink<'s, 'a>(pub(super) &'s mut String, pub(super) Alloc<'a>);
 
 impl Put for Sink<'_, '_> {
     fn put_str(&mut self, text: &str) {
-        { let alloc = self.1;
+        { 
             self.0.push_str(text);
         }
     }
@@ -359,7 +358,7 @@ impl<'a> Buffer<'a> {
     }
 
     pub fn push_str(&mut self, text: &str) {
-        { let alloc = self.inner.1;
+        { 
             self.inner.0.push_str(text);
         }
     }

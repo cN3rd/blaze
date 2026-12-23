@@ -201,8 +201,7 @@ impl ReadSink for EvalSink<'_> {
             self.full.set(true);
             return;
         }
-        let owner = reads.get().1;
-        { let alloc = owner; reads.push(read); }
+        {  reads.push(read); }
     }
 
     fn binding(&self, module: LibKey, ns: blaze_surface::Namespace, name: &str) {

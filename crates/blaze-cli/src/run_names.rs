@@ -664,7 +664,7 @@ fn encode<'f>(graph: Input, rows: &[(usize, Input)], frame: &'f Frame, scratch: 
     let mut sorted = { let alloc = scratch; Scratch::with_capacity(rows.len(), alloc) };
     for (at, input) in rows.iter() {
         let at = u32::try_from(*at).map_err(|_| RunNamesError::Form(FormError::Rows { count: *at }))?;
-        { let alloc = scratch;
+        { 
             sorted.push((at, *input));
         }
     }
@@ -1415,7 +1415,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
             if rows.key() != key {
                 return Err(RunNamesError::TestTarget { package, crate_name: name, why: "the tests record belongs to a different unit" });
             }
-            { let alloc = scratch;
+            { 
                 delta_entries.push((input.at, key, bytes));
             }
             (TestRows::Harness(rows), crate::units::syntax_of(unit.edition.syntax))
@@ -1514,7 +1514,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
             dedup_sorted(&mut refreshed_keys);
             for (scope_at, ck, raw) in prev.iter() {
                 if refreshed_keys.binary_search(&ck).is_err() {
-                    { let alloc = scratch;
+                    { 
                         delta_entries.push((scope_at, ck, raw));
                     }
                 }

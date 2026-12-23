@@ -138,7 +138,7 @@ fn mixed_tier_merge_keeps_extents_together_and_aligned() {
     let ordinary = Key(ContentId([18; 32]));
     must_ok(w.put(ordinary, NS, Tag(1), b"ordinary"), "put ordinary record");
     must_ok(w.commit_with(&[]), "commit records");
-    { let alloc = Alloc::of(&root);
+    { 
         let mut keys = cap::Vec::new();
         for n in [0usize, 1, 15, 16, 16_383, 16_384, 16_385] {
             let bytes = vec![0x44; n];

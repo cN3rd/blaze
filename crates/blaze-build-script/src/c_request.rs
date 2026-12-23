@@ -159,11 +159,11 @@ fn pinned_name(name: &str) -> &str {
     }
 }
 
-fn own_tool(tool: &Tool, alloc: Alloc<'_>) -> Tool {
+fn own_tool(tool: &Tool) -> Tool {
     Tool { name: String::from(tool.name.as_str()), digest: tool.digest, guest_path: String::from(tool.guest_path.as_str()) }
 }
 
-fn own_input(input: &Input, alloc: Alloc<'_>) -> Input {
+fn own_input(input: &Input) -> Input {
     match input {
         Input::File { path, digest } => Input::File { path: String::from(path.as_str()), digest: *digest },
         Input::Tree { path, digest } => Input::Tree { path: String::from(path.as_str()), digest: *digest },
@@ -291,7 +291,7 @@ pub fn to_spawn(argv_nul: &str, at: &CContext<'_>, alloc: Alloc<'_>) -> Result<S
     const INITIAL_ENTRIES: usize = 1024;
     let mut tools = Vec::with_capacity(at.tools.len().min(INITIAL_ENTRIES));
     for tool in at.tools {
-        tools.push(own_tool(tool, alloc));
+        tools.push(own_tool(tool));
     }
     let mut args = Vec::with_capacity(argument_count.min(INITIAL_ENTRIES));
     for arg in argv_nul.split('\0').skip(1) {
@@ -299,7 +299,7 @@ pub fn to_spawn(argv_nul: &str, at: &CContext<'_>, alloc: Alloc<'_>) -> Result<S
     }
     let mut reads = Vec::with_capacity(2);
     reads.push(Input::Tree { path: String::from(at.seen.mount()), digest: at.package_tree });
-    reads.push(own_input(&at.sysroot, alloc));
+    reads.push(own_input(&at.sysroot));
     let mut writes = Vec::with_capacity(1);
     writes.push(String::from(OUT));
     let mut present = Vec::with_capacity(at.out_present.len().min(INITIAL_ENTRIES));
@@ -311,7 +311,7 @@ pub fn to_spawn(argv_nul: &str, at: &CContext<'_>, alloc: Alloc<'_>) -> Result<S
         Personality::Xnu,
         MACHINE_V1,
         at.userland,
-        own_tool(pinned, alloc),
+        own_tool(pinned),
         tools,
         args,
         Vec::new(),

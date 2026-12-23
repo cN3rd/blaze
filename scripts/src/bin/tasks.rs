@@ -261,7 +261,7 @@ use blaze_own::{
             self.notes.drop_with(alloc);
         }
 
-        pub(super) fn clone_in(&self, alloc: Alloc<'_>) -> Task {
+        pub(super) fn clone_in(&self) -> Task {
             let mut deps = Vec::new();
             for dep in self.deps.iter() {
                 deps.push(String::from(dep.as_str()));
@@ -975,7 +975,7 @@ use blaze_own::{
 
         for task in tasks {
             if task.status == Status::InProgress {
-                in_progress.push(task.clone_in(alloc));
+                in_progress.push(task.clone_in());
             } else if task.status == Status::Pending {
                 let all_satisfied = task.deps.iter().all(|dep| {
                     match status_by_id.get(dep.as_str()) {
@@ -985,7 +985,7 @@ use blaze_own::{
                     }
                 });
                 if all_satisfied {
-                    ready.push(task.clone_in(alloc));
+                    ready.push(task.clone_in());
                 }
             }
         }
@@ -1009,9 +1009,9 @@ use blaze_own::{
                 }
             }
             if conflicts.is_empty() {
-                parallel_wave.push(cand.clone_in(alloc));
+                parallel_wave.push(cand.clone_in());
             } else {
-                deferred_by_conflict.push(DeferredTask { task: cand.clone_in(alloc), conflicts_with: conflicts });
+                deferred_by_conflict.push(DeferredTask { task: cand.clone_in(), conflicts_with: conflicts });
             }
         }
 
@@ -1367,7 +1367,7 @@ use blaze_own::{
                 .iter()
                 .find(|t| t.id.as_str() == popped_id.as_str())
             {
-                popped_canon.push(task.clone_in(alloc));
+                popped_canon.push(task.clone_in());
             }
         }
 
@@ -1508,7 +1508,7 @@ use blaze_own::{
         let mut newly_unlocked: Vec<Task> = Vec::new();
         for item in after_info.ready.iter() {
             if !before_ready.contains(item.id.as_str()) {
-                newly_unlocked.push(item.clone_in(alloc));
+                newly_unlocked.push(item.clone_in());
             }
         }
 
@@ -1598,7 +1598,7 @@ use blaze_own::{
         let mut newly_unlocked: Vec<Task> = Vec::new();
         for item in after_info.ready.iter() {
             if !before_ready.contains(item.id.as_str()) {
-                newly_unlocked.push(item.clone_in(alloc));
+                newly_unlocked.push(item.clone_in());
             }
         }
 
@@ -1657,7 +1657,7 @@ use blaze_own::{
         for st in STATUS_ORDER {
             let mut bucket = Vec::new();
             for task in file.tasks.iter().filter(|task| task.status == st) {
-                bucket.push(task.clone_in(alloc));
+                bucket.push(task.clone_in());
             }
             sort_tasks_by_priority_id(bucket.as_mut_slice());
             grouped.push((st, bucket));

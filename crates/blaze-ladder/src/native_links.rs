@@ -292,7 +292,7 @@ fn write_words(out: &mut String, refused: LinksError<'_>, alloc: Alloc<'_>) -> c
     struct Sink<'o, 'a>(&'o mut String, Alloc<'a>);
     impl core::fmt::Write for Sink<'_, '_> {
         fn write_str(&mut self, s: &str) -> core::fmt::Result {
-            { let alloc = self.1;
+            { 
                 Ok::<_, blaze_own::AllocFailure>(self.0.push_str(s)).map_err(|_| core::fmt::Error)
             }
         }

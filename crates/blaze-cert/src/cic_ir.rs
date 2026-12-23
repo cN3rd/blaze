@@ -427,7 +427,7 @@ impl<'a> CicFn<'a> {
             return false;
         }
         let mut memo = guard(Vec::<Option<CheckedExpr>>::new(), self.exprs.allocator());
-        { let alloc = self.exprs.allocator();
+        { 
             memo.get_mut().resize(self.exprs.len(), None);
         }
         // Charge expanded size even on cache hits: the concrete evaluator
@@ -1063,7 +1063,7 @@ fn harvest_literals<'a>(funcs: &[&CicFn<'_>], alloc: Alloc<'a>) -> Guarded<'a, V
     out
 }
 
-fn push_unique_val(out: &mut Vec<EvalVal>, v: EvalVal, alloc: Alloc<'_>) {
+fn push_unique_val(out: &mut Vec<EvalVal>, v: EvalVal) {
     if !out.as_slice().contains(&v) {
         out.push(v);
     }
@@ -1111,14 +1111,14 @@ fn corner_values_for_ty<'a>(
                 0u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 31, 32, 63, 64, 100, 127,
                 128, 255, 256, 1_000, 65_535, 1_000_000,
             ] {
-                push_unique_val(vals, EvalVal::Uint(v), alloc);
+                push_unique_val(vals, EvalVal::Uint(v));
             }
             for &lit in literals {
                 for delta in [-1i128, 0, 1] {
                     let c = lit.saturating_add(delta);
                     if c >= 0 && c <= i128::from(1u64 << 30) {
                         let u = u64::try_from(c).unwrap_or(0);
-                        push_unique_val(vals, EvalVal::Uint(u), alloc);
+                        push_unique_val(vals, EvalVal::Uint(u));
                     }
                 }
             }
@@ -1155,17 +1155,17 @@ fn corner_values_for_ty<'a>(
                 0xAAAA_AAAA_AAAA_AAAAu64 & m,
             ];
             for v in base {
-                push_unique_val(vals, EvalVal::Uint(v & m), alloc);
+                push_unique_val(vals, EvalVal::Uint(v & m));
             }
             for shift in 0..w.min(64) {
                 let p = (1u64 << shift) & m;
-                push_unique_val(vals, EvalVal::Uint(p), alloc);
-                push_unique_val(vals, EvalVal::Uint(p.wrapping_sub(1) & m), alloc);
+                push_unique_val(vals, EvalVal::Uint(p));
+                push_unique_val(vals, EvalVal::Uint(p.wrapping_sub(1) & m));
             }
             for &lit in literals {
                 for delta in [-1i128, 0, 1] {
                     let u = low_u64_of_i128(lit.wrapping_add(delta)) & m;
-                    push_unique_val(vals, EvalVal::Uint(u), alloc);
+                    push_unique_val(vals, EvalVal::Uint(u));
                 }
             }
         }
@@ -1203,17 +1203,17 @@ fn corner_values_for_ty<'a>(
                 wrap_signed(0x2AAA_AAAA_AAAA_AAAAi128, w),
             ];
             for v in base {
-                push_unique_val(vals, EvalVal::Int(wrap_signed(v, w)), alloc);
+                push_unique_val(vals, EvalVal::Int(wrap_signed(v, w)));
             }
             for shift in 0..w.saturating_sub(1).min(63) {
                 let p = 1i128 << shift;
-                push_unique_val(vals, EvalVal::Int(wrap_signed(p, w)), alloc);
-                push_unique_val(vals, EvalVal::Int(wrap_signed(-p, w)), alloc);
+                push_unique_val(vals, EvalVal::Int(wrap_signed(p, w)));
+                push_unique_val(vals, EvalVal::Int(wrap_signed(-p, w)));
             }
             for &lit in literals {
                 for delta in [-1i128, 0, 1] {
                     let c = wrap_signed(lit.wrapping_add(delta), w);
-                    push_unique_val(vals, EvalVal::Int(c), alloc);
+                    push_unique_val(vals, EvalVal::Int(c));
                 }
             }
         }

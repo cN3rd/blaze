@@ -648,7 +648,7 @@ fn discover_counted_loops<'a, A: Allocator + Copy>(
         if view.block_kind(Block(header)) != BlockKind::Normal {
             continue;
         }
-        let preheader = cfg.loop_entries(header, &mut back_latches, wave_alloc);
+        let preheader = cfg.loop_entries(header, &mut back_latches);
         for &latch in back_latches.iter() {
             { all_natural_loops.push((header, latch)) };
         }

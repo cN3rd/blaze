@@ -54,8 +54,8 @@ fn emit_pred(
 ) -> Result<Guarded<'static, CapVec<u8>>, NotCertifiable> {
     let mut out = guard(CapVec::new(), alloc());
     let (buf, output_alloc) = out.parts_mut();
-    { let alloc = output_alloc;
-        em.emit(&mut fx.solver, &mut fx.tys, &fx.world, TypingMode::Analysis, fx.env, pred, buf, alloc)?;
+    { 
+        em.emit(&mut fx.solver, &mut fx.tys, &fx.world, TypingMode::Analysis, fx.env, pred, buf)?;
     }
     Ok(out)
 }

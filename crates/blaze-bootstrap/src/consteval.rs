@@ -63,7 +63,7 @@ impl<'a> OwnedLits<'a> {
         }
     }
 
-    fn append(&mut self, literal: &str, alloc: Alloc<'_>) -> Result<Range, BuildError> {
+    fn append(&mut self, literal: &str) -> Result<Range, BuildError> {
         let what = "literal spelling table exceeds u32 offsets";
         let start = self.text.len();
         let end = start.checked_add(literal.len()).ok_or(BuildError::Malformed { what })?;
@@ -90,7 +90,7 @@ impl<'a> OwnedLits<'a> {
                 })?);
                 let r = view.expr_range(eid).map_err(|_| BuildError::NoLiteralValue { expr: eid })?;
                 let text = view.text_at(r).map_err(|_| BuildError::NoLiteralValue { expr: eid })?;
-                let range = lits.append(text, alloc)?;
+                let range = lits.append(text)?;
                 lits.expr_ids.push(eid);
                 lits.expr_ranges.push(range);
             }
@@ -103,7 +103,7 @@ impl<'a> OwnedLits<'a> {
                 })?);
                 let r = view.pat_range(pid).map_err(|_| BuildError::NoPatValue { pat: pid })?;
                 let text = view.text_at(r).map_err(|_| BuildError::NoPatValue { pat: pid })?;
-                let range = lits.append(text, alloc)?;
+                let range = lits.append(text)?;
                 lits.pat_ids.push(pid);
                 lits.pat_ranges.push(range);
             }

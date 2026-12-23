@@ -318,7 +318,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
         if rows > (end - 12) / 7 {
             return Err(fail(8, None, PackWhy::Header));
         }
-        { let alloc = index.alloc.handle();
+        { 
             index.entries.try_reserve_exact(rows).map_err(|e| fail(8, None, PackWhy::Alloc(e.into())))?;
         }
         let total = index.walk(count)?;
@@ -593,7 +593,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
                 gone.bytes.free(alloc);
             }
         }
-        { let alloc = self.alloc.handle();
+        { 
             // Reserve the slot first so no fallible operation can strand its bytes.
             self.slots.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(PackWhy::Alloc)?;
             let used = self.tick + 1;

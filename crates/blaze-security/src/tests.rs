@@ -746,7 +746,7 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
             let mut approvals = LinearGuard::new(Vec::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            approvals.push(sign_unsafe_approval(def_hash, "alice@sec.ix.dev", &alice_key, alloc));
+            approvals.push(sign_unsafe_approval(def_hash, "alice@sec.ix.dev", &alice_key));
 
             // 1. Valid trusted signature over exact def_hash passes!
             let proof = match verify_unsafe_audit_trail(
@@ -804,7 +804,6 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
                 def_hash,
                 "alice@sec.ix.dev",
                 &rogue_key,
-                alloc,
             ));
             let rogue_failures = match verify_unsafe_audit_trail(
                 blocks.as_slice(),
@@ -824,7 +823,7 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
             );
 
             // 4. Tampered signature from trusted key fails with InvalidSignature(Mismatch).
-            let mut bad_sig_approval = sign_unsafe_approval(def_hash, "alice@sec.ix.dev", &alice_key, alloc);
+            let mut bad_sig_approval = sign_unsafe_approval(def_hash, "alice@sec.ix.dev", &alice_key);
             bad_sig_approval.signature[0] ^= 0x80;
             let mut bad_approvals = LinearGuard::new(Vec::new(), |v| {
                 v.drop_with_alloc_elems(cap);
@@ -849,7 +848,7 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
             let mut spoofed_approvals = LinearGuard::new(Vec::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            spoofed_approvals.push(sign_unsafe_approval(def_hash, "bob@sec.ix.dev", &alice_key, alloc));
+            spoofed_approvals.push(sign_unsafe_approval(def_hash, "bob@sec.ix.dev", &alice_key));
             let spoof_failures = match verify_unsafe_audit_trail(
                 blocks.as_slice(),
                 spoofed_approvals.as_slice(),

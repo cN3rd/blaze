@@ -319,7 +319,7 @@ pub(super) fn validate_forest<A: Allocator, B: Allocator + Copy>(
     }
     let arena = Erased::new(alloc);
     let scratch = arena.handle();
-    let mut sums = { let alloc = scratch;
+    let mut sums = { 
         let buffer = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(rows.len().min(crate::graph::INITIAL_ROWS))
             .map_err(|failure| allocation_error("fanout_total", failure.into()))?;
         LinearGuard::new(buffer, move |v| v.drop_with(scratch))

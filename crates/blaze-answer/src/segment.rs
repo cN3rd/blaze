@@ -85,12 +85,12 @@ const IDS_HEAD: usize = HEAD + 4;
 /// Bit 31 of a run entry: the entry is -1.
 const MINUS: u32 = 1 << 31;
 
-fn put_head(out: &mut Vec<u8>, kind: SegmentKind, serial: Serial, alloc: Alloc<'_>) {
+fn put_head(out: &mut Vec<u8>, kind: SegmentKind, serial: Serial) {
     out.extend_from_slice(&SEGMENT_MAGIC);
-    put_u32(out, FORMAT, alloc);
+    put_u32(out, FORMAT);
     // Kind and seven zero bytes: the serial at 16, eight-aligned, the head 24 B (`HEAD`).
     out.extend_from_slice(&[kind.as_u8(), 0, 0, 0, 0, 0, 0, 0]);
-    put_u64(out, serial.0, alloc);
+    put_u64(out, serial.0);
 }
 
 /// The segment's serial, once its head is this form's and of `kind`, with room for `fixed`.
@@ -187,7 +187,7 @@ impl DictBuilder {
         u32::try_from(self.cells.len()).unwrap_or(u32::MAX)
     }
 
-    pub(crate) fn push_task(&mut self, name: Name, alloc: Alloc<'_>) {
+    pub(crate) fn push_task(&mut self, name: Name) {
         self.kinds.push(name.kind.wire_byte());
         self.subjects.push(name.subject.0);
     }
@@ -198,7 +198,7 @@ impl DictBuilder {
         Some(Name { kind, subject: ContentId(*self.subjects.get(local)?) })
     }
 
-    pub(crate) fn push_cell(&mut self, definer: TaskId, cell: Cell, alloc: Alloc<'_>) {
+    pub(crate) fn push_cell(&mut self, definer: TaskId, cell: Cell) {
         self.definers.push(definer.0);
         self.cells.push(cell.0);
     }
@@ -231,12 +231,12 @@ impl DictBuilder {
         if let Some([.., size]) = dict_layout(n, tw, m, cw) {
             out.reserve(size.min(1 << 20));
         }
-        put_head(&mut out, SegmentKind::Dict, serial, alloc);
+        put_head(&mut out, SegmentKind::Dict, serial);
         let (tasks, cells) = (self.tasks(), self.cells());
         let task_words = u32::try_from(tw).unwrap_or(u32::MAX);
         let cell_words = u32::try_from(cw).unwrap_or(u32::MAX);
         for v in [self.first_task, tasks, task_words, self.first_cell, cells, cell_words] {
-            put_u32(&mut out, v, alloc);
+            put_u32(&mut out, v);
         }
         out.extend_from_slice(&self.kinds);
         for subject in self.subjects.iter() {
@@ -249,17 +249,17 @@ impl DictBuilder {
             key(a).cmp(&key(b))
         });
         for local in sorted.iter() {
-            put_u32(&mut out, *local, alloc);
+            put_u32(&mut out, *local);
         }
         let mut filter = Vec::from_iter(core::iter::repeat_n(0u64, tw));
         for (&tag, bytes) in self.kinds.iter().zip(self.subjects.iter()) {
             filter_set(&mut filter, task_hash(tag, bytes));
         }
         for word in filter.iter() {
-            put_u64(&mut out, *word, alloc);
+            put_u64(&mut out, *word);
         }
         for definer in self.definers.iter() {
-            put_u32(&mut out, *definer, alloc);
+            put_u32(&mut out, *definer);
         }
         for cell in self.cells.iter() {
             out.extend_from_slice(cell);
@@ -271,7 +271,7 @@ impl DictBuilder {
             key(a).cmp(&key(b))
         });
         for local in sorted.iter() {
-            put_u32(&mut out, *local, alloc);
+            put_u32(&mut out, *local);
         }
         filter.clear();
         filter.resize(cw, 0);
@@ -279,7 +279,7 @@ impl DictBuilder {
             filter_set(&mut filter, cell_hash(tag, bytes));
         }
         for word in filter.iter() {
-            put_u64(&mut out, *word, alloc);
+            put_u64(&mut out, *word);
         }
         out
     }
@@ -489,7 +489,7 @@ fn a_dictionary_filter_cannot_hide_a_stored_task() {
     {
         let mut dict = DictBuilder::new(0, 0);
         let name = Name { kind: Kind::FileItems, subject: ContentId([9; 32]) };
-        dict.push_task(name, alloc);
+        dict.push_task(name);
         let mut bytes = dict.encode(Serial(1), alloc);
         let at = crate::must_some(dict_layout(1, filter_words(1), 0, filter_words(0)), "dictionary layout");
         bytes[at[3]..at[4]].fill(0);
@@ -576,11 +576,11 @@ impl RowsBuilder {
         self.recs.push(RowRec { head, reads_at: r0, defines: (d0, self.defines.len()), meta });
     }
 
-    pub(crate) fn tomb(&mut self, task: TaskId, alloc: Alloc<'_>) {
+    pub(crate) fn tomb(&mut self, task: TaskId) {
         self.tombs.push(task.0);
     }
 
-    pub(crate) fn encode(&mut self, serial: Serial, alloc: Alloc<'_>) -> Result<Vec<u8>, AnswerError> {
+    pub(crate) fn encode(&mut self, serial: Serial) -> Result<Vec<u8>, AnswerError> {
         let (n, t, r, d) = (self.recs.len(), self.tombs.len(), self.reads.len(), self.defines.len());
         if n > MAX_ROWS_PER_SEGMENT || t > MAX_ROWS_PER_SEGMENT {
             return Err(AnswerError::Cap { what: "rows a segment", cap: len64(MAX_ROWS_PER_SEGMENT) });
@@ -598,11 +598,11 @@ impl RowsBuilder {
             cap: len64(usize::MAX >> 1),
         })?;
         let mut out = Vec::with_capacity(size);
-        put_head(&mut out, SegmentKind::Rows, serial, alloc);
+        put_head(&mut out, SegmentKind::Rows, serial);
         let row_count = u32::from_usize(n).ok_or(size_cap)?;
         let tomb_count = u32::from_usize(t).ok_or(size_cap)?;
         for v in [row_count, tomb_count, read_bytes, define_count] {
-            put_u32(&mut out, v, alloc);
+            put_u32(&mut out, v);
         }
         let recs = &self.recs;
         let defines = |rec: &RowRec| {
@@ -610,7 +610,7 @@ impl RowsBuilder {
                 .ok_or(AnswerError::Bounds { segment: crate::ROOT, section: "defines", at: rec.defines.0 })
         };
         for rec in recs.iter() {
-            put_u32(&mut out, rec.head.task, alloc);
+            put_u32(&mut out, rec.head.task);
         }
         for rec in recs.iter() {
             out.extend_from_slice(&rec.head.key);
@@ -619,39 +619,39 @@ impl RowsBuilder {
             out.extend_from_slice(&rec.head.out);
         }
         for rec in recs.iter() {
-            put_u64(&mut out, rec.head.serial, alloc);
+            put_u64(&mut out, rec.head.serial);
         }
         for rec in recs.iter() {
-            put_u32(&mut out, rec.head.file, alloc);
+            put_u32(&mut out, rec.head.file);
         }
         for rec in recs.iter() {
             out.extend_from_slice(&[rec.head.stage, rec.head.flags]);
-            put_u16(&mut out, rec.head.wave, alloc);
+            put_u16(&mut out, rec.head.wave);
         }
         let mut offset = 0usize;
         for rec in recs.iter() {
-            put_u32(&mut out, u32::from_usize(offset).ok_or(size_cap)?, alloc);
+            put_u32(&mut out, u32::from_usize(offset).ok_or(size_cap)?);
             offset += rec.read_bytes();
         }
         for rec in recs.iter() {
-            put_u32(&mut out, rec.meta, alloc);
+            put_u32(&mut out, rec.meta);
         }
         let mut end = 0usize;
         for rec in recs.iter() {
             end += rec.defines.1 - rec.defines.0;
-            put_u32(&mut out, u32::from_usize(end).ok_or(size_cap)?, alloc);
+            put_u32(&mut out, u32::from_usize(end).ok_or(size_cap)?);
         }
         for rec in recs.iter() {
             out.extend_from_slice(&rec.head.source);
         }
         for rec in recs.iter() {
-            put_u32(&mut out, rec.head.findings, alloc);
+            put_u32(&mut out, rec.head.findings);
         }
         for rec in recs.iter() {
             out.extend_from_slice(&rec.head.record);
         }
         for tomb in self.tombs.iter() {
-            put_u32(&mut out, *tomb, alloc);
+            put_u32(&mut out, *tomb);
         }
         for rec in recs.iter() {
             let reads = self.reads.as_slice().get(rec.reads_at..rec.reads_at + rec.read_bytes())
@@ -660,7 +660,7 @@ impl RowsBuilder {
         }
         for rec in recs.iter() {
             for (cell, _) in defines(rec)? {
-                put_u32(&mut out, *cell, alloc);
+                put_u32(&mut out, *cell);
             }
         }
         for rec in recs.iter() {
@@ -1073,19 +1073,19 @@ fn verify_ids(
 
 /// The segment of `kind` ([`SegmentKind::Cells`] or [`SegmentKind::OwedCells`]) of `moved`, each
 /// (cell, the serial it last moved at), ascending by cell.
-pub(crate) fn encode_cells(kind: SegmentKind, moved: &[(u32, u64)], serial: Serial, alloc: Alloc<'_>) -> Result<Vec<u8>, AnswerError> {
+pub(crate) fn encode_cells(kind: SegmentKind, moved: &[(u32, u64)], serial: Serial) -> Result<Vec<u8>, AnswerError> {
     let count = u32::from_usize(moved.len())
         .ok_or(AnswerError::Cap { what: "moved cells", cap: u64::from(u32::MAX) })?;
     let [_, bytes] = column_layout::<2>(CELLS_HEAD, &[(moved.len(), 12)])
         .ok_or(AnswerError::SegmentSize { segment: crate::ROOT, section: "moved cells" })?;
     let mut out = Vec::with_capacity(bytes);
-    put_head(&mut out, kind, serial, alloc);
-    put_u32(&mut out, count, alloc);
+    put_head(&mut out, kind, serial);
+    put_u32(&mut out, count);
     for (cell, _) in moved.iter() {
-        put_u32(&mut out, *cell, alloc);
+        put_u32(&mut out, *cell);
     }
     for (_, at) in moved.iter() {
-        put_u64(&mut out, *at, alloc);
+        put_u64(&mut out, *at);
     }
     Ok(out)
 }
@@ -1152,7 +1152,7 @@ pub(crate) enum RunSums {
 /// The run of `kind` (a [`SegmentKind::is_run`] kind) of `entries` (key, task, +1 or -1): the key
 /// a cell, a file's task id or 0. Sorted and summed per (key, task); `None` when every entry
 /// cancels. A sum outside `sums` is [`AnswerError::ReadersSum`].
-pub(crate) fn encode_run(kind: SegmentKind, entries: &mut [(u32, u32, i32)], sums: RunSums, plant: Plant, serial: Serial, alloc: Alloc<'_>) -> Result<Option<Vec<u8>>, AnswerError> {
+pub(crate) fn encode_run(kind: SegmentKind, entries: &mut [(u32, u32, i32)], sums: RunSums, plant: Plant, serial: Serial) -> Result<Option<Vec<u8>>, AnswerError> {
     entries.sort_unstable_by_key(|(cell, task, _)| (*cell, *task));
     let mut cells = Vec::new();
     let mut starts = Vec::new();
@@ -1196,12 +1196,12 @@ pub(crate) fn encode_run(kind: SegmentKind, entries: &mut [(u32, u32, i32)], sum
     let [_, _, _, bytes] = column_layout::<4>(RUN_HEAD, &[(cells.len(), 4), (starts.len(), 4), (kept.len(), 4)])
         .ok_or(AnswerError::SegmentSize { segment: crate::ROOT, section: "run columns" })?;
     let mut out = Vec::with_capacity(bytes);
-    put_head(&mut out, kind, serial, alloc);
-    put_u32(&mut out, cell_count, alloc);
-    put_u32(&mut out, entry_count, alloc);
+    put_head(&mut out, kind, serial);
+    put_u32(&mut out, cell_count);
+    put_u32(&mut out, entry_count);
     for column in [cells.as_slice(), starts.as_slice(), kept.as_slice()] {
         for v in column.iter() {
-            put_u32(&mut out, *v, alloc);
+            put_u32(&mut out, *v);
         }
     }
     Ok(Some(out))
@@ -1328,16 +1328,16 @@ impl<'a> RunView<'a> {
 // Owed tasks.
 
 /// The owed tasks segment of `tasks`, ascending.
-pub(crate) fn encode_owed(tasks: &[u32], serial: Serial, alloc: Alloc<'_>) -> Result<Vec<u8>, AnswerError> {
+pub(crate) fn encode_owed(tasks: &[u32], serial: Serial) -> Result<Vec<u8>, AnswerError> {
     let count = u32::from_usize(tasks.len())
         .ok_or(AnswerError::Cap { what: "owed tasks", cap: u64::from(u32::MAX) })?;
     let [_, bytes] = column_layout::<2>(IDS_HEAD, &[(tasks.len(), 4)])
         .ok_or(AnswerError::SegmentSize { segment: crate::ROOT, section: "owed tasks" })?;
     let mut out = Vec::with_capacity(bytes);
-    put_head(&mut out, SegmentKind::Owed, serial, alloc);
-    put_u32(&mut out, count, alloc);
+    put_head(&mut out, SegmentKind::Owed, serial);
+    put_u32(&mut out, count);
     for task in tasks.iter() {
-        put_u32(&mut out, *task, alloc);
+        put_u32(&mut out, *task);
     }
     Ok(out)
 }
@@ -1394,10 +1394,9 @@ mod tests {
 
     #[test]
     fn owed_cells_require_zero_padding_and_a_past_or_current_movement() {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let kind = SegmentKind::OwedCells;
-            let mut bytes = must_ok(encode_cells(kind, &[(0, 1)], Serial(1), alloc), "encode owed cells");
+            let mut bytes = must_ok(encode_cells(kind, &[(0, 1)], Serial(1)), "encode owed cells");
             assert!(CellsView::open(&bytes, kind, 0).is_ok());
             bytes[15] = 1;
             assert!(CellsView::open(&bytes, kind, 0).is_err());
@@ -1460,10 +1459,9 @@ mod tests {
 
     #[test]
     fn run_cannot_hide_a_key_in_an_empty_group() {
-        let alloc = blaze_own::testing::heap().alloc();
         {
             let mut entries = [(1, 0, 1), (2, 1, 1)];
-            let bytes = encode_run(SegmentKind::Run, &mut entries, RunSums::Request, Plant::None, Serial(1), alloc);
+            let bytes = encode_run(SegmentKind::Run, &mut entries, RunSums::Request, Plant::None, Serial(1));
             let mut bytes = must_some(must_ok(bytes, "encode postings"), "nonempty run");
             bytes[RUN_HEAD + 8 + 4] = 0; // starts [0, 0, 2] moves both postings to key 2
             assert!(RunView::open(&bytes, SegmentKind::Run, 0).is_err());

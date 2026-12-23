@@ -121,7 +121,7 @@ struct DriverBuffers<'io> {
 
 impl DriverBuffers<'_> {
     fn enqueue(&mut self, completion: Completion) {
-        { let alloc = self.alloc; self.inbox.push(completion); }
+        {  self.inbox.push(completion); }
     }
 }
 
@@ -527,7 +527,7 @@ impl<'io, 'd, D: Driver> DriverHandler<'io, 'd, D> {
             })),
             Done::Read(bytes) => {
                 self.buffers.scratch.clear();
-                { let alloc = self.buffers.alloc; self.buffers.scratch.extend_from_slice(&bytes); }
+                {  self.buffers.scratch.extend_from_slice(&bytes); }
                 Ok(Ok(self.buffers.scratch.as_slice()))
             }
             Done::Failed(e) => Ok(Err(Self::map_io_err(path, e))),

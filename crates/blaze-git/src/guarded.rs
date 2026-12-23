@@ -146,7 +146,7 @@ impl<'a, T> Scratch<'a, T> {
 
     /// Grow with the grant already held for cleanup.
     pub fn push_in(&mut self, #[blaze::consumes] value: T) {
-        { let alloc = self.alloc(); self.0.0.push(value) }
+        {  self.0.0.push(value) }
     }
 
     pub(crate) fn new(alloc: Alloc<'a>) -> Self {
@@ -202,7 +202,7 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
 
     impl fmt::Write for Writer<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            { let alloc = self.1;
+            { 
                 self.0.push_str(text);
             }
             Ok(())

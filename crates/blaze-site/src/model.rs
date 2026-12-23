@@ -688,7 +688,7 @@ impl<A: Allocator + Copy + 'static> PageModel<A> {
 
         let erased = Erased::new(storage);
         let mut link_entities = guard_in(Vec::new(), erased.handle());
-        ({ let alloc = erased.handle();
+        ({ 
             link_entities.0.try_reserve(self.links.len().min(crate::MAX_INITIAL_CAPACITY))
         }).map_err(blaze_own::AllocFailure::from)?;
         for i in 0..self.links.len() {

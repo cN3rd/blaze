@@ -351,7 +351,7 @@ pub fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>, alloc: Alloc<'static>, out: Alloc<'a>,
 ) -> Result<Covariant<'a, Vec<(HeadAt, Head<'n>)>>, FreezeError> {
     let boxed = import_with_opaque_origins_boxed(names, keys, store, frozen, text_of, alloc, out)?;
-    { let alloc = out;
+    { 
         let mut heads = Covariant::new(Vec::with_capacity(boxed.len()), out);
         for (at, head) in boxed.into_items() {
             heads.push((at, blaze_own::Box::into_inner(head)));
@@ -406,7 +406,7 @@ pub fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
             &mut |s| store.locals.keep_text(s),
             verify_text,
             &mut |key, origin| {
-                { let alloc = out;
+                { 
                     origins.push((key, origin, false));
                 }
                 Ok(())
@@ -419,7 +419,7 @@ pub fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
                 if preds.is_none() {
                     return Err(rec(HeadRecordError::MissingOpaqueRow { key: *key, origin: Box::new(origin) }));
                 }
-                { let alloc = out;
+                { 
                     origins.push((*key, origin, true));
                 }
             }
@@ -429,7 +429,7 @@ pub fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
                 | Head::Impl { .. } | Head::Alias { .. } | Head::AliasRefused { .. }
                 | Head::FnRefused { .. } | Head::TraitAlias { .. }) => {}
         }
-        { let alloc = out; heads.push((entry.at, head)); }
+        {  heads.push((entry.at, head)); }
     }
     verify_opaque_origins(names, keys, store, want, &mut origins)?;
     Ok(heads)

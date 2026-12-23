@@ -220,7 +220,7 @@ impl DropWith<Alloc<'_>> for RequestError {
 }
 
 /// Sorts by key and copies only the key needed for a duplicate diagnostic.
-fn sort_once<T>(items: &mut [T], key: fn(&T) -> &str, alloc: Alloc<'_>) -> Option<String> {
+fn sort_once<T>(items: &mut [T], key: fn(&T) -> &str) -> Option<String> {
     items.sort_unstable_by(|a, b| key(a).cmp(key(b)));
     let (_, duplicate) = items.iter().zip(items.iter().skip(1)).find(|&(a, b)| key(a) == key(b))?;
     Some(String::from(key(duplicate)))
@@ -286,7 +286,7 @@ impl SpawnRequest {
                 path: String::from("names must be nonempty without `=`, and neither names nor values may contain NUL"),
             });
         }
-        if let Some(name) = sort_once(env.as_mut_slice(), |(name, _)| name.as_str(), alloc) {
+        if let Some(name) = sort_once(env.as_mut_slice(), |(name, _)| name.as_str()) {
             return Err(RequestError::EnvTwice { name });
         }
         for (name, value) in fixed_env() {
@@ -299,16 +299,16 @@ impl SpawnRequest {
                 Err(at) => env.insert_shift(at, (String::from(name), String::from(value)), alloc),
             }
         }
-        if let Some(name) = sort_once(request.tools.as_mut_slice(), |tool| tool.name.as_str(), alloc) {
+        if let Some(name) = sort_once(request.tools.as_mut_slice(), |tool| tool.name.as_str()) {
             return Err(RequestError::ToolTwice { name });
         }
-        if let Some(path) = sort_once(request.reads.as_mut_slice(), |input| input.path(), alloc) {
+        if let Some(path) = sort_once(request.reads.as_mut_slice(), |input| input.path()) {
             return Err(RequestError::ReadTwice { path });
         }
-        if let Some(path) = sort_once(request.writes.as_mut_slice(), |path| path.as_str(), alloc) {
+        if let Some(path) = sort_once(request.writes.as_mut_slice(), |path| path.as_str()) {
             return Err(RequestError::WriteTwice { path });
         }
-        if let Some(path) = sort_once(request.present.as_mut_slice(), |(path, _)| path.as_str(), alloc) {
+        if let Some(path) = sort_once(request.present.as_mut_slice(), |(path, _)| path.as_str()) {
             return Err(RequestError::PresentTwice { path });
         }
         if let Some((what, path)) = request.ill_formed_path() {
@@ -422,15 +422,14 @@ impl SpawnRequest {
             },
             |request| request.drop_with(alloc),
         );
-        take.record_list(&mut request.tools, |take| { take_tool(take, "tools", alloc) }, alloc)?;
+        take.record_list(&mut request.tools, |take| { take_tool(take, "tools", alloc) })?;
         take.record_list(&mut request.args, |take| {
             let arg = take.str("args")?;
             if arg.contains('\0') {
                 return Err(Malformed::NotCanonical { field: "args" });
             }
             blaze_own::cap::try_to_owned(arg).map_err(Malformed::Allocation)
-        },
-        alloc)?;
+        })?;
         take.record_list(&mut request.env, |take| {
             let name = take.str("env")?;
             let value = take.str("env")?;
@@ -438,8 +437,7 @@ impl SpawnRequest {
                 return Err(Malformed::NotCanonical { field: "env" });
             }
             decode_pair(name, value, alloc)
-        },
-        alloc)?;
+        })?;
         Ok::<_, blaze_own::AllocFailure>(request.cwd.push_str(take.str("cwd")?)).map_err(Malformed::Allocation)?;
         request.stdin.try_extend_from_slice(take.bytes()?, alloc).map_err(Malformed::Allocation)?;
         take.record_list(&mut request.reads, |take| {
@@ -451,18 +449,15 @@ impl SpawnRequest {
                 2 => Ok(Input::Tree { path: blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?, digest }),
                 0 | 3..=u8::MAX => Err(Malformed::NotCanonical { field: "reads" }),
             }
-        },
-        alloc)?;
+        })?;
         take.record_list(&mut request.writes, |take| {
             blaze_own::cap::try_to_owned(take.str("writes")?).map_err(Malformed::Allocation)
-        },
-        alloc)?;
+        })?;
         take.record_list(&mut request.present, |take| {
             let path = take.str("present")?;
             let digest = take.id()?;
             Ok((blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?, digest))
-        },
-        alloc)?;
+        })?;
         take.end()?;
 
         if !strictly_sorted(&request.tools, |tool| tool.name.as_str()) {

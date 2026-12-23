@@ -127,7 +127,7 @@ impl<'v, A: Allocator, S: Allocator + Clone> Walk<'v, A, S> {
         let storage = Erased::new(&self.scratch);
         match value {
             Value::List(list) => {
-                { let alloc = storage.handle();
+                { 
                     self.stack.push(Frame { container: Container::List(list.as_slice()), next: 0 });
                 }
                 Visit::StartList(list.as_slice())

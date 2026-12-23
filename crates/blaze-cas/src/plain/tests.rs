@@ -3820,8 +3820,7 @@ fn a_fetched_segment_is_verified_before_it_is_used() {
     // A namespace the store does not read is never asked of a source, nor answered from.
     let why = must_err(other.fetch_missing(&mut source, &builder, org(), &keys), "a namespace the store does not read");
     assert!(matches!(why, StoreError::Other { .. }), "{why}");
-    let owner = Erased::new(&root);
-    { let alloc = owner.handle();
+    { 
         let mut found = must_ok(blaze_own::cap::try_from_elem(None, keys.len()), "allocate lookup results");
         must_ok(source.find(Namespace::LOCAL, &keys, &mut found), "find local records");
         assert!(found.iter().all(Option::is_none), "a public segment answered for another namespace");
@@ -4655,10 +4654,10 @@ fn a_startup_image_round_trips_and_reads_in_place_order() {
         must_ok(placed.try_push(Placement { slot: 5, code: key(400_000).0 }, alloc), "append missing placement");
         let image = StartupImage { manifest, placed };
         let mut bytes = cap::Vec::new();
-        image.encode_into(&mut bytes, alloc);
+        image.encode_into(&mut bytes);
         let decoded = must_ok(StartupImage::decode_in(&bytes, &manifest, alloc), "decode startup image");
         let mut again = cap::Vec::new();
-        decoded.encode_into(&mut again, alloc);
+        decoded.encode_into(&mut again);
         assert_eq!(bytes, again, "decode then encode is the same bytes");
         assert_eq!(decoded, image);
         let other = ContentId::of("a program's manifest", b"another");

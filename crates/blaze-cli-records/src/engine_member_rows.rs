@@ -678,7 +678,7 @@ use super::{
             assert!(open(&bytes[..cut], g).is_err(), "a row cut at byte {cut} of {} is refused", bytes.len());
         }
         let mut long = { let alloc = g; Scratch::new(alloc) };
-        { let alloc = g;
+        { 
             long.extend_from_slice(&bytes);
             long.push(0);
         }
@@ -687,14 +687,14 @@ use super::{
         // set past what the bytes hold.
         let named_end = 8 + 4 + 4 + 4 + (4 + row.named[0].len()) + (4 + row.named[1].len());
         let mut counted = { let alloc = g; Scratch::new(alloc) };
-        { let alloc = g; counted.extend_from_slice(&bytes); }
+        {  counted.extend_from_slice(&bytes); }
         counted[named_end..named_end + 4].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(matches!(open(&counted, g), Err(RowRefused::Count { what: "written bodies", .. })), "a count past the bytes is refused before any list is reserved");
         // Another form on either side of today's, derived from the constant (never a literal: a
         // bump of `VERSION` must not make the planted form the current one).
         for found in [VERSION.wrapping_sub(1), VERSION.wrapping_add(1)] {
             let mut version = { let alloc = g; Scratch::new(alloc) };
-            { let alloc = g; version.extend_from_slice(&bytes); }
+            {  version.extend_from_slice(&bytes); }
             version[8..12].copy_from_slice(&found.to_le_bytes());
             assert_eq!(open(&version, g), Err(RowRefused::Version { found }), "another form ({found}, today's {VERSION}) is refused, never read");
         }
@@ -711,7 +711,7 @@ use super::{
         assert!(matches!(open(&bytes_of(&row, g), g), Err(RowRefused::Order { what: "blocks", .. })));
         for local in [(key(5), key(6)), (key(5), key(4))] {
             let mut row = { let alloc = g; full(alloc) };
-            { let alloc = g; row.block_locals.push(local); }
+            {  row.block_locals.push(local); }
             assert!(matches!(open(&bytes_of(&row, g), g), Err(RowRefused::Order { what: "block locals", .. })));
         }
     }
@@ -723,7 +723,7 @@ use super::{
         let heap = blaze_own::testing::heap();
         let g = heap.alloc();
         let mut v2 = { let alloc = g; Scratch::new(alloc) };
-        { let alloc = g;
+        { 
             v2.extend_from_slice(&MAGIC);
             v2.extend_from_slice(&2u32.to_le_bytes());
             v2.extend_from_slice(&0u32.to_le_bytes()); // uncovered
@@ -792,7 +792,7 @@ use super::{
         let g = heap.alloc();
         let mut written = Covariant::new(Vec::new(), g);
         // Intentionally unsorted by file and entry, with multiple bodies sharing `(2, 5)`.
-        { let alloc = g;
+        { 
             written.push(Written { top: (2, ItemIndex(5)), key: Some(key(10)), by: "first_m", label: "lbl_first" });
             written.push(Written { top: (0, ItemIndex(9)), key: Some(key(11)), by: "m0", label: "lbl_0_9" });
             written.push(Written { top: (2, ItemIndex(5)), key: Some(key(12)), by: "second_m", label: "lbl_second" });

@@ -269,14 +269,14 @@ fn params_reached_case(t: &Tape, plant: Plant) -> Result<(), Broke> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut scratch = Scratch::new_in(alloc);
         let (scratch_alloc, _, work) = scratch.params_buffers();
-        let new = { let alloc = scratch_alloc; crate::builtin::params_reached(p, &roots, which, &mut actual, work, alloc) };
+        let new = {  crate::builtin::params_reached(p, &roots, which, &mut actual, work) };
         if format!("{old:?}") != format!("{new:?}") || old.is_ok() && expected != actual {
             return Err(Broke::Oracle(format!("portable reachability differs: old {old:?} {expected:?}, new {new:?} {actual:?}")));
         }
 
         let bad = [Ty(len.truncate_to::<u32>())];
         let old_bad = old_params_reached(p, &bad, which, &mut expected);
-        let new_bad = { let alloc = scratch_alloc; crate::builtin::params_reached(p, &bad, which, &mut actual, work, alloc) };
+        let new_bad = {  crate::builtin::params_reached(p, &bad, which, &mut actual, work) };
         if format!("{old_bad:?}") != format!("{new_bad:?}") {
             return Err(Broke::Oracle(format!("malformed portable index differs: old {old_bad:?}, new {new_bad:?}")));
         }

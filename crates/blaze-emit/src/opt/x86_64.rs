@@ -670,7 +670,7 @@ impl<'a, const WIDTH: u32> SpillSlotPool<'a, WIDTH> {
         // instruction. Only an end strictly before that definition is free.
         let alloc = self.trees.allocator();
         let mut claim_in = |tree: &mut SpillTree<'a>, span: usize| -> u32 {
-            let leaf: usize = { tree.claim_leaf(span, start, end, alloc) };
+            let leaf: usize = { tree.claim_leaf(span, start, end) };
             if let Some(&base) = tree.bases.as_slice().get(leaf) {
                 return base;
             }
@@ -699,7 +699,7 @@ impl<'a, const WIDTH: u32> SpillSlotPool<'a, WIDTH> {
 impl SpillTree<'_> {
     /// Preorder makes every partially filled tree a contiguous prefix. The
     /// left half occupies span - 1 nodes, including its internal minima.
-    fn claim_leaf(&mut self, mut span: usize, start: usize, end: usize, alloc: Alloc<'_>) -> usize {
+    fn claim_leaf(&mut self, mut span: usize, start: usize, end: usize) -> usize {
         // One level per bit of the u32 spill-slot address space.
         let mut path: [(usize, usize, usize); 32] = [(0, 0, 0); 32];
         let mut depth: usize = 0;
@@ -1758,8 +1758,7 @@ pub(crate) fn emit_symbol_addr<'a>(
 fn queue_x64_pair(
     moves: &mut cap::Vec<(X64Loc, X64Loc)>,
     dst: X64Loc,
-    src: X64Loc,
-    alloc: Alloc<'_>,
+    src: X64Loc
 ) -> bool {
     let xmm = matches!(dst, X64Loc::XmmPair(..)) || matches!(src, X64Loc::XmmPair(..));
     let halves = |loc: X64Loc| {
@@ -2226,9 +2225,9 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
             CallMode::DirectBl => (x64::call_rel32(buf), RelocKind::Pc32),
             CallMode::GotSlot => (x64::call_rip_got(buf), RelocKind::GotPc32),
         };
-        { let alloc = out.allocator(); out.relocs.push(Reloc { at: u32_of(disp), in_relro: false, kind, target, addend: -4 }); }
+        {  out.relocs.push(Reloc { at: u32_of(disp), in_relro: false, kind, target, addend: -4 }); }
         if record_unwind {
-            { let alloc = out.allocator();
+            { 
                 out.unwind.push(blaze_code::unwind::Row {
                     start,
                     len: u32_of(buf.bytes_mut().len()) - start,
@@ -2261,7 +2260,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         moves.clear();
         for &(v, r_lo, r_hi) in args {
             let src = at_loc(self.loc_of, to_idx(v));
-            if !queue_x64_pair(moves, X64Loc::GprPair(r_lo, r_hi), src, alloc) {
+            if !queue_x64_pair(moves, X64Loc::GprPair(r_lo, r_hi), src) {
                 return Err(TierError::Refused { tier: TIER, inst: Some(v), what: "expected x64 i128 pair" });
             }
         }
@@ -2712,7 +2711,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
                 }
                 X64Loc::Xmm(_) | X64Loc::XmmSpill(_) | X64Loc::VecSpill(_) | X64Loc::Vec256Spill(_) | X64Loc::Vec512Spill(_) => moves.push((dst, src)),
                 X64Loc::GprPair(..) | X64Loc::XmmPair(..) | X64Loc::PairSpill(..) => {
-                    if !queue_x64_pair(moves, dst, src, alloc) {
+                    if !queue_x64_pair(moves, dst, src) {
                         return Err(TierError::Refused { tier: TIER, inst: Some(sv), what: "invalid x64 pair edge argument" });
                     }
                 }
@@ -4509,7 +4508,7 @@ fn emit_x64_body<'a>(
                     moves.0.push((dst, X64Loc::Gpr(reg)));
                 }
                 X64ArgLoc::GprPair(lo, hi) => {
-                    if !queue_x64_pair(&mut moves.0, dst, X64Loc::GprPair(lo, hi), alloc) {
+                    if !queue_x64_pair(&mut moves.0, dst, X64Loc::GprPair(lo, hi)) {
                         return Err(TierError::Refused {
                             tier: TIER, inst: Some(u32_of(p)), what: "expected x64 i128 entry pair",
                         });
@@ -5907,7 +5906,7 @@ pub(crate) fn emit_x64_intrinsic_trap<'a>(
     let Ok(at) = u32::try_from(buf.bytes_mut().len()) else {
         return Err(TierError::TooLarge { tier: TIER, what: "x86-64 trap offset exceeds u32" });
     };
-    { let alloc = out.allocator();
+    { 
         out.traps.push(TrapRow {
             at,
             kind: TrapKind::Intrinsic,
@@ -8914,7 +8913,7 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                             }
                         }
                         X64ArgLoc::GprPair(r_lo, r_hi) => {
-                            if !queue_x64_pair(moves, X64Loc::GprPair(r_lo, r_hi), at_loc(loc_of, avi), alloc) {
+                            if !queue_x64_pair(moves, X64Loc::GprPair(r_lo, r_hi), at_loc(loc_of, avi)) {
                                 return Err(TierError::Refused { tier: TIER, inst: Some(av), what: "expected x64 i128 argument pair" });
                             }
                         }
@@ -9415,7 +9414,7 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                         copy_xmm(&mut code, 0, reg, alloc);
                     } else if is_i128_ty(rty) {
                         moves.clear();
-                        if !queue_x64_pair(moves, X64Loc::GprPair(RAX, RDX), at_loc(loc_of, rvi), alloc) {
+                        if !queue_x64_pair(moves, X64Loc::GprPair(RAX, RDX), at_loc(loc_of, rvi)) {
                             return Err(TierError::Refused { tier: TIER, inst: Some(rv), what: "expected x64 i128 return pair" });
                         }
                         emit_x64_copies(&mut code, moves, frame_reg, spill_base, move_width, alloc)?;

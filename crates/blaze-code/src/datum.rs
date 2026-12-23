@@ -219,7 +219,7 @@ impl<'a> Datum<'a> {
     /// ([`DatumError::NoName`]).
     pub fn target(&mut self, target: Target) -> u32 {
         let index = target_index(self.targets.len());
-        { let alloc = self.names.alloc; self.targets.push(target); }
+        {  self.targets.push(target); }
         index
     }
 

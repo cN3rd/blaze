@@ -878,7 +878,7 @@ impl WorkerDeltaSlab {
 
     /// Creates a slab for `worker_id` with pre-sized `entries` capacity to avoid repeated
     /// geometric growth during execution.
-    fn try_with_entries_capacity(worker_id: u32, entries_cap: usize, alloc: Alloc<'_>) -> Result<Self, SchedError>
+    fn try_with_entries_capacity(worker_id: u32, entries_cap: usize) -> Result<Self, SchedError>
 {
         let entries = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries_cap).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
         Ok(Self { worker_id, entries, payload_bytes: Vec::new() })
@@ -1865,7 +1865,7 @@ fn init_run_state(
             in_degree.drop_with(alloc);
             return Err(SchedError::TooManyNodes);
         };
-        let slab = match WorkerDeltaSlab::try_with_entries_capacity(w_u32, entries_hint, alloc) {
+        let slab = match WorkerDeltaSlab::try_with_entries_capacity(w_u32, entries_hint) {
             Ok(slab) => slab,
             Err(err) => {
                 slots.drop_with_alloc_elems(alloc);

@@ -101,12 +101,12 @@ impl<'a> GuardedString<'a> {
 
     #[inline]
     pub fn push(&mut self, ch: char) {
-        { let alloc = self.1; self.0.push(ch) }
+        {  self.0.push(ch) }
     }
 
     #[inline]
     pub fn push_str(&mut self, s: &str) {
-        { let alloc = self.1; self.0.push_str(s) }
+        {  self.0.push_str(s) }
     }
 }
 

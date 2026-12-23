@@ -138,7 +138,7 @@ const fn encode(value: u64, len: usize, signed: bool) -> [u8; MAX_LEN] {
 /// Appends the first `len` of `bytes`: one 8-byte store when the vector has room for 8, so a
 /// vector sized exactly never grows for it.
 #[inline]
-fn append(out: &mut Vec<u8>, bytes: &[u8; MAX_LEN], len: usize, alloc: Alloc<'_>) {
+fn append(out: &mut Vec<u8>, bytes: &[u8; MAX_LEN], len: usize) {
     if len <= 8 && out.capacity() - out.len() >= 8 {
         let start = out.len();
         let [a, b, c, d, e, f, g, h, ..] = *bytes;
@@ -151,26 +151,26 @@ fn append(out: &mut Vec<u8>, bytes: &[u8; MAX_LEN], len: usize, alloc: Alloc<'_>
 
 /// Appends a u64 value in LEB128 form.
 #[inline]
-pub fn write_u64_in(out: &mut Vec<u8>, value: u64, alloc: Alloc<'_>) {
+pub fn write_u64_in(out: &mut Vec<u8>, value: u64) {
     if value < 0x80 {
         let [low, ..] = value.to_le_bytes();
         out.push(low);
         return;
     }
     let len = len_u64(value);
-    append(out, &encode(value, len, false), len, alloc);
+    append(out, &encode(value, len, false), len);
 }
 
 /// Appends an i64 value in LEB128 form.
 #[inline]
-pub fn write_i64_in(out: &mut Vec<u8>, value: i64, alloc: Alloc<'_>) {
+pub fn write_i64_in(out: &mut Vec<u8>, value: i64) {
     if (-64..64).contains(&value) {
         let [low, ..] = value.to_le_bytes();
         out.push(low & 0x7f);
         return;
     }
     let len = len_i64(value);
-    append(out, &encode(u64::from_le_bytes(value.to_le_bytes()), len, true), len, alloc);
+    append(out, &encode(u64::from_le_bytes(value.to_le_bytes()), len, true), len);
 }
 
 /// Writes `value` unsigned at the start of `place`, touching only the bytes it takes, and says

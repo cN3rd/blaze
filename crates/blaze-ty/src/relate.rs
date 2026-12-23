@@ -84,7 +84,7 @@ impl<'a> TyCx<'a> {
     }
 
     fn push_rel(&mut self, a: Node, b: Node, v: Variance) {
-        { let alloc = self.rel.alloc;
+        { 
             self.rel.stack.push(RelFrame { a, b, def: 0, ctx: ctx_of(v), rule: RULE_SAME });
         }
     }
@@ -156,11 +156,11 @@ impl<'a> TyCx<'a> {
                 match v {
                     Variance::Covariant => {
                         let g = self.tys.pred_subtype(a, b);
-                        { let alloc = self.rel.alloc; self.rel.goals.push(g); }
+                        {  self.rel.goals.push(g); }
                     }
                     Variance::Contravariant => {
                         let g = self.tys.pred_subtype(b, a);
-                        { let alloc = self.rel.alloc; self.rel.goals.push(g); }
+                        {  self.rel.goals.push(g); }
                     }
                     Variance::Invariant => {
                         let (va, vb) = (self.var_of(a), self.var_of(b));
@@ -175,7 +175,7 @@ impl<'a> TyCx<'a> {
                 self.require_closed(a.node(), b.node())?;
                 let var = self.next_ty_var();
                 let g = self.tys.pred_projection(a.arg(), var.arg());
-                { let alloc = self.rel.alloc; self.rel.goals.push(g); }
+                {  self.rel.goals.push(g); }
                 self.push_rel(var.node(), b.node(), v);
                 return Ok(());
             }
@@ -183,7 +183,7 @@ impl<'a> TyCx<'a> {
                 self.require_closed(b.node(), a.node())?;
                 let var = self.next_ty_var();
                 let g = self.tys.pred_projection(b.arg(), var.arg());
-                { let alloc = self.rel.alloc; self.rel.goals.push(g); }
+                {  self.rel.goals.push(g); }
                 self.push_rel(a.node(), var.node(), v);
                 return Ok(());
             }
@@ -279,13 +279,13 @@ impl<'a> TyCx<'a> {
         let def = if d.a == Role::Def { a1 } else { 0 };
         if d.b == Role::Child {
             let (pv, rule) = position(a.tag(), k, true);
-            { let alloc = self.rel.alloc;
+            { 
                 self.rel.stack.push(RelFrame { a: Node(b1), b: Node(b2), def, ctx: ctx_of(v.xform(pv)), rule });
             }
         }
         if d.a == Role::Child {
             let (pv, rule) = position(a.tag(), k, false);
-            { let alloc = self.rel.alloc;
+            { 
                 self.rel.stack.push(RelFrame { a: Node(a1), b: Node(a2), def, ctx: ctx_of(v.xform(pv)), rule });
             }
         }
@@ -302,7 +302,7 @@ impl<'a> TyCx<'a> {
             self.tainted = true;
             return Ok(());
         }
-        { let alloc = self.rel.alloc;
+        { 
             match v {
                 // `&'a u8 <: &'b u8` needs `'a: 'b`.
                 Variance::Covariant => self.rel.outlives.push(Outlives { longer: a, shorter: b }),
@@ -337,7 +337,7 @@ impl<'a> TyCx<'a> {
                 self.require_closed(b.node(), a.node())?;
                 let (alias, term) = if ka == ct::UNEVALUATED { (a, b) } else { (b, a) };
                 let g = self.tys.pred_projection(alias.arg(), term.arg());
-                { let alloc = self.rel.alloc; self.rel.goals.push(g); }
+                {  self.rel.goals.push(g); }
                 return Ok(());
             }
             (ct::VAR, _) => {

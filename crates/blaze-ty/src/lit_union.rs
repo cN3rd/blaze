@@ -784,7 +784,7 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
 
     fn escaped_tag(&self, bytes: &[u8], decoded: &mut Vec<u8>) -> Result<u16, LiteralUnionError> {
         // Each escape produces at most as many bytes as it consumes.
-        { let alloc = self.alloc;
+        { 
             let mut i = 0usize;
             while i < bytes.len() {
                 if bytes[i] == b'"' {

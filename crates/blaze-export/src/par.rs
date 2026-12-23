@@ -211,12 +211,12 @@ impl ImageSink for VecImageSink<'_, '_> {
         len: usize,
         write: impl FnOnce(&mut [u8]) -> Result<R, ExportError>,
     ) -> Result<Result<R, ExportError>, Self::Error> {
-        { let alloc = self.alloc;
+        { 
             self.bytes.clear();
             if let Err(cause) = self.bytes.try_reserve_exact(len) {
                 return Ok(Err(ExportError::Allocation { what: "output image", cause: cause.into() }));
             }
-            if let Err(error) = resize_zero(self.bytes, len, alloc) {
+            if let Err(error) = resize_zero(self.bytes, len) {
                 return Ok(Err(error));
             }
         }
@@ -532,7 +532,7 @@ pub(crate) fn usize_to_u64(v: usize) -> u64 {
 }
 
 /// Appends `count` zero bytes to `buf` using bulk 64 KiB `memcpy` chunks.
-pub(crate) fn extend_zeros(buf: &mut Vec<u8>, mut count: usize, alloc: Alloc<'_>) -> Result<(), ExportError> {
+pub(crate) fn extend_zeros(buf: &mut Vec<u8>, mut count: usize) -> Result<(), ExportError> {
     buf.try_reserve(count)
         .map_err(|cause| ExportError::Allocation { what: "zero padding", cause: cause.into() })?;
     while count >= ZERO_CHUNK.len() {
@@ -548,12 +548,12 @@ pub(crate) fn extend_zeros(buf: &mut Vec<u8>, mut count: usize, alloc: Alloc<'_>
 
 /// Fast `memcpy`-backed zero-resize for `Vec<u8>` (avoids `Vec::resize`'s generic
 /// byte-by-byte loop over multi-megabyte output buffers while staying 100% `#![forbid(unsafe_code)]`).
-pub(crate) fn resize_zero(buf: &mut Vec<u8>, new_len: usize, alloc: Alloc<'_>) -> Result<(), ExportError> {
+pub(crate) fn resize_zero(buf: &mut Vec<u8>, new_len: usize) -> Result<(), ExportError> {
     if new_len <= buf.len() {
         buf.truncate(new_len);
         return Ok(());
     }
-    extend_zeros(buf, new_len - buf.len(), alloc)
+    extend_zeros(buf, new_len - buf.len())
 }
 
 /// Allocates an exact-size zero-filled byte buffer using bulk `memcpy` chunks.
@@ -561,7 +561,7 @@ pub(crate) fn alloc_zeroed(len: usize, alloc: Alloc<'_>) -> Result<Vec<u8>, Expo
     let out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len)
         .map_err(|cause| ExportError::Allocation { what: "zeroed text buffer", cause: cause.into() })?;
     let mut out = LinearGuard::new(out, move |v| v.drop_with(alloc));
-    resize_zero(&mut out, len, alloc)?;
+    resize_zero(&mut out, len)?;
     Ok(LinearGuard::dismiss(out))
 }
 

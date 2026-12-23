@@ -712,7 +712,7 @@ fn merge_blobs_in<'a>(
             out.extend_from_slice(&ours_region);
         } else {
             conflicted = true;
-            append_conflict(&mut out, base_region, &ours_region, &theirs_region, opts, alloc);
+            append_conflict(&mut out, base_region, &ours_region, &theirs_region, opts);
         }
         base_pos = region_end;
     }
@@ -748,13 +748,13 @@ fn apply_hunks<'a>(
     Some(out)
 }
 
-fn append_conflict_marker(prefix: &[u8], label: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) {
+fn append_conflict_marker(prefix: &[u8], label: &str, out: &mut CapVec<u8>) {
     out.extend_from_slice(prefix);
     out.extend_from_slice(label.as_bytes());
     out.push(b'\n');
 }
 
-fn ensure_newline(out: &mut CapVec<u8>, alloc: Alloc<'_>) {
+fn ensure_newline(out: &mut CapVec<u8>) {
     if out.last().is_some_and(|&byte| byte != b'\n') {
         out.push(b'\n');
     }
@@ -765,23 +765,22 @@ fn append_conflict(
     base: &[&[u8]],
     ours: &[u8],
     theirs: &[u8],
-    opts: MergeOpts<'_>,
-    alloc: Alloc<'_>,
+    opts: MergeOpts<'_>
 ) {
-    append_conflict_marker(b"<<<<<<< ", opts.ours_label, out, alloc);
+    append_conflict_marker(b"<<<<<<< ", opts.ours_label, out);
     out.extend_from_slice(ours);
-    ensure_newline(out, alloc);
+    ensure_newline(out);
     if opts.conflict_style == ConflictStyle::Diff3 {
-        append_conflict_marker(b"||||||| ", opts.base_label, out, alloc);
+        append_conflict_marker(b"||||||| ", opts.base_label, out);
         for line in base {
             out.extend_from_slice(line);
         }
-        ensure_newline(out, alloc);
+        ensure_newline(out);
     }
     out.extend_from_slice(b"=======\n");
     out.extend_from_slice(theirs);
-    ensure_newline(out, alloc);
-    append_conflict_marker(b">>>>>>> ", opts.theirs_label, out, alloc);
+    ensure_newline(out);
+    append_conflict_marker(b">>>>>>> ", opts.theirs_label, out);
 }
 
 fn emit_whole_conflict<'a>(
@@ -792,7 +791,7 @@ fn emit_whole_conflict<'a>(
     alloc: Alloc<'a>,
 ) -> BlobMerge<'a> {
     let mut out = Scratch::with_capacity(ours.len() + theirs.len() + 64, alloc);
-    append_conflict(&mut out, &[base], ours, theirs, opts, alloc);
+    append_conflict(&mut out, &[base], ours, theirs, opts);
     BlobMerge::Conflicted(out)
 }
 

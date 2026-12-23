@@ -591,10 +591,10 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
             },
             |dep_key, class| match class {
                 blaze_ladder::code_records::CodeClass::Program => {
-                    { let alloc = self.from.alloc; kept_program.push(blaze_cas::Key(dep_key.0)); }
+                    {  kept_program.push(blaze_cas::Key(dep_key.0)); }
                 }
                 blaze_ladder::code_records::CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => {
-                    { let alloc = self.from.alloc; kept_toolchain.push(blaze_cas::Key(dep_key.0)); }
+                    {  kept_toolchain.push(blaze_cas::Key(dep_key.0)); }
                 }
                 blaze_ladder::code_records::CodeClass::Toolchain => {}
             },
@@ -619,8 +619,8 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
         match self.from.lent.tag_of(&cas_key) {
             Ok(Some(_)) => {
                 match class {
-                    CodeClass::Program => { let alloc = self.from.alloc; self.kept_program.push(cas_key) },
-                    CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => { let alloc = self.from.alloc; self.kept_toolchain.push(cas_key) },
+                    CodeClass::Program => {  self.kept_program.push(cas_key) },
+                    CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => {  self.kept_toolchain.push(cas_key) },
                     CodeClass::Toolchain => {}
                 }
                 return;
@@ -644,8 +644,8 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
         };
         match put_dep_typed_if_absent(self.from.lent, dep_key, class, encoded.as_slice()) {
             Ok(wrote) => match class {
-                CodeClass::Program => { let alloc = self.from.alloc; self.kept_program.push(cas_key) },
-                CodeClass::Toolchain if wrote || crate::store::TRUSTED_BUILDER => { let alloc = self.from.alloc; self.kept_toolchain.push(cas_key) },
+                CodeClass::Program => {  self.kept_program.push(cas_key) },
+                CodeClass::Toolchain if wrote || crate::store::TRUSTED_BUILDER => {  self.kept_toolchain.push(cas_key) },
                 CodeClass::Toolchain => {}
             },
             Err(why) => self.keep_persist_error(why),

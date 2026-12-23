@@ -13,7 +13,6 @@ use crate::{Atom, Bdd, Cond, CondError, ImportError, Limits, ParseError, Space, 
 
 #[test]
 fn cubes_intern_only_their_distinct_suffixes() {
-    let arena = blaze_own::testing::arena();
     let mut bdd = Bdd::new(3, Limits { nodes: 4, cache_bits: 0 }).unwrap();
     let vars = [Var::new(0), Var::new(1), Var::new(0), Var::new(2)];
     let cube = bdd.cube(&vars).unwrap();
@@ -90,7 +89,7 @@ fn space(arena: Arena<'static>, reversed: bool) -> Space<'static> {
     b.build(arena).unwrap()
 }
 
-fn lower(arena: Arena<'static>, text: &str, space: &Space<'_>, bdd: &mut Bdd) -> Cond {
+fn lower(text: &str, space: &Space<'_>, bdd: &mut Bdd) -> Cond {
     let local = blaze_mem::Frame::new(blaze_mem::Tag::Other).unwrap();
     let expr = cfg::parse_cfg(local.arena(), text).unwrap_or_else(|e| panic!("`{text}`: {e}"));
     let mut absent = Vec::<VarKey>::new();
@@ -105,12 +104,12 @@ fn valid_is_one_target_and_closed_features() {
     let valid = space.valid_in(&mut bdd).unwrap();
     // Three targets, {}, {rt}, {rt, full}, test on or off.
     assert_eq!(bdd.sat_count(Cond::TRUE, valid).unwrap(), 18);
-    let impossible = lower(arena, r#"all(feature = "full", not(feature = "rt"))"#, &space, &mut bdd);
+    let impossible = lower(r#"all(feature = "full", not(feature = "rt"))"#, &space, &mut bdd);
     assert_eq!(bdd.sat_count(impossible, valid).unwrap(), 0);
-    let two_oses = lower(arena, r#"all(target_os = "linux", target_os = "macos")"#, &space, &mut bdd);
+    let two_oses = lower(r#"all(target_os = "linux", target_os = "macos")"#, &space, &mut bdd);
     assert!(bdd.and(two_oses, valid).unwrap().is_false());
     // An atom no target sets is false.
-    let haiku = lower(arena, r#"target_os = "haiku""#, &space, &mut bdd);
+    let haiku = lower(r#"target_os = "haiku""#, &space, &mut bdd);
     assert!(haiku.is_false());
 }
 
@@ -120,7 +119,7 @@ fn a_witness_reads_as_a_configuration() {
     let space = space(arena, false);
     let mut bdd = Bdd::new(space.len(), Limits::SHIPPED).unwrap();
     let valid = space.valid_in(&mut bdd).unwrap();
-    let f = lower(arena, r#"all(windows, feature = "full", not(test))"#, &space, &mut bdd);
+    let f = lower(r#"all(windows, feature = "full", not(test))"#, &space, &mut bdd);
     let mut witness = Vec::<(crate::Var, bool)>::new();
     let found = { bdd.any_sat(f, valid, &mut witness).unwrap() };
     assert!(found);
@@ -143,22 +142,22 @@ fn the_printed_form_says_the_same_within_valid() {
         "true",
         "false",
     ] {
-        let f = lower(arena, text, &space, &mut bdd);
+        let f = lower(text, &space, &mut bdd);
         let lo = bdd.and(f, valid).unwrap();
         let hi = bdd.or(f, valid.not()).unwrap();
         cover.compute(&mut bdd, lo, hi, 1 << 16).unwrap();
         let mut printed = FixedString::<2048>::new();
         cover.write_cfg(&space, "tokio", &mut printed).unwrap();
-        let back = lower(arena, &printed, &space, &mut bdd);
+        let back = lower(&printed, &space, &mut bdd);
         let back_valid = bdd.and(back, valid).unwrap();
         assert_eq!(back_valid, lo, "`{text}` printed as `{printed}`");
         // Exact: the cover of f alone, when f is small.
         cover.compute(&mut bdd, f, f, 1 << 16).unwrap();
         let mut exact = FixedString::<2048>::new();
         cover.write_cfg(&space, "tokio", &mut exact).unwrap();
-        assert_eq!(lower(arena, &exact, &space, &mut bdd), f, "`{text}` printed exactly as `{exact}`");
+        assert_eq!(lower(&exact, &space, &mut bdd), f, "`{text}` printed exactly as `{exact}`");
     }
-    let unix = lower(arena, r#"any(target_os = "linux", target_os = "macos")"#, &space, &mut bdd);
+    let unix = lower(r#"any(target_os = "linux", target_os = "macos")"#, &space, &mut bdd);
     let lo = bdd.and(unix, valid).unwrap();
     let hi = bdd.or(unix, valid.not()).unwrap();
     cover.compute(&mut bdd, lo, hi, 1 << 16).unwrap();
@@ -173,8 +172,8 @@ fn two_builders_in_two_orders_write_equal_bytes() {
     let mut bdd_a = Bdd::new(a.len(), Limits::SHIPPED).unwrap();
     let mut bdd_b = Bdd::new(b.len(), Limits::SHIPPED).unwrap();
     let text = r#"any(all(unix, feature = "rt"), all(windows, not(test)))"#;
-    let fa = lower(arena, text, &a, &mut bdd_a);
-    let fb = lower(arena, text, &b, &mut bdd_b);
+    let fa = lower(text, &a, &mut bdd_a);
+    let fb = lower(text, &b, &mut bdd_b);
     let (mut x, mut y) = (Vec::<u8>::new(), Vec::<u8>::new());
     export(&mut bdd_a, &a, fa, &mut x).unwrap();
     export(&mut bdd_b, &b, fb, &mut y).unwrap();
@@ -257,8 +256,8 @@ fn cfg_strings_decode_before_lookup() {
     let space = space(arena, false);
     let mut bdd = Bdd::new(space.len(), Limits::SHIPPED).unwrap();
     assert_eq!(
-        lower(arena, &text[..end], &space, &mut bdd),
-        lower(arena, r#"all(feature = "rt", unix)"#, &space, &mut bdd),
+        lower(&text[..end], &space, &mut bdd),
+        lower(r#"all(feature = "rt", unix)"#, &space, &mut bdd),
     );
 }
 

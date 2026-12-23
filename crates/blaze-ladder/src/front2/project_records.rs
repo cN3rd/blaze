@@ -376,7 +376,7 @@ pub fn index_by_chain<'n, S: BodySource<'n>>(names: S, listed: &[Listed<'n>], ch
         let mut refused: Option<ChainError<'n>> = None;
         let outlined = names.with_outline(file, alloc, &mut |text, outline| {
             let result = {
-                chain_rows(file, run.iter().map(|&(_, entry, body)| (entry, body)), text, outline, chain, &mut rows, alloc)
+                chain_rows(file, run.iter().map(|&(_, entry, body)| (entry, body)), text, outline, chain, &mut rows)
             };
             if let Err(error) = result {
                 refused = Some(error);
@@ -416,7 +416,7 @@ pub fn index_outlined_by_chain<'n>(
     }
     placed.sort_unstable();
     let mut rows = { Covariant::new(Vec::with_capacity(placed.len()), alloc) };
-    chain_rows(file, placed.iter().copied(), text, outline, chain, &mut rows, alloc)?;
+    chain_rows(file, placed.iter().copied(), text, outline, chain, &mut rows)?;
     by_chain_of(rows, 0, alloc)
 }
 
@@ -478,8 +478,7 @@ fn chain_rows<'n>(
     text: &str,
     outline: &Outline<'_>,
     chain: ChainOf<'_>,
-    rows: &mut Vec<(u32, ContentId, u32, BodyRef<'n>)>,
-    alloc: Alloc<'_>,
+    rows: &mut Vec<(u32, ContentId, u32, BodyRef<'n>)>
 ) -> Result<(), ChainError<'n>> {
     for (entry, body) in run {
         let Some(item) = usize::try_from(entry).ok().and_then(|at| outline.items().get(at)) else {

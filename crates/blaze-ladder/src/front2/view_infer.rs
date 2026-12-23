@@ -41,7 +41,7 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
         if let Some(f) = r.store.fns.get(&key) {
             for &(idx, view) in &f.param_views {
                 if !view.is_whole() {
-                    { let alloc = out.get().1; out.push((k, idx, view)) };
+                    {  out.push((k, idx, view)) };
                 }
             }
         }
@@ -195,7 +195,7 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     for &(root_k, _, _) in work.0.iter().take(root_count) {
         if let Some((_, &v)) = summaries.iter().zip(views.iter()).find(|(s, _)| s.key == root_k) {
             if !v.is_whole() {
-                { let alloc = out.get().1; out.push((root_k.0, 0, v)) };
+                {  out.push((root_k.0, 0, v)) };
             }
         }
     }

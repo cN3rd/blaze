@@ -791,7 +791,7 @@ impl<'c> Layer<'_, '_, 'c> {
             classes: CapVec::new(),
             addresses: CapVec::new(),
         };
-        { let alloc = self.alloc;
+        { 
             if tables.bounds.try_reserve_exact(places).is_err() || tables.classes.try_reserve_exact(places).is_err() {
                 return Err(ImageError::Count { what: "places", count: wide(places) });
             }

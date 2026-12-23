@@ -1164,7 +1164,7 @@ const fn range(r: blaze_surface::Range) -> tc::Range {
 /// Adds `id` of edition `ed` to the canonical runs `runs` (`BodyView::expr_editions`): a row
 /// only where the edition differs from the run `id` would otherwise fall in (the last row's,
 /// or `body` before any). Called with ascending ids, so the rows ascend.
-pub(crate) fn push_run<I>(runs: &mut Vec<(I, tc::Edition)>, id: I, ed: tc::Edition, body: tc::Edition, alloc: Alloc<'_>) {
+pub(crate) fn push_run<I>(runs: &mut Vec<(I, tc::Edition)>, id: I, ed: tc::Edition, body: tc::Edition) {
     let cur = runs.last().map_or(body, |&(_, e)| e);
     if ed != cur {
         runs.push((id, ed));
@@ -1401,7 +1401,7 @@ impl Conv<'_, '_, '_, '_, '_> {
     /// never `'_`, an omitted lifetime, or a lifetime bound by an inner `for<..>` binder).
     /// Keying by structural `(path, own)` avoids depending on sibling types' lifetime slot counts
     /// (e.g. `&mut Vec<(X64Loc, X64Loc), Alloc<'a>>`).
-    fn record_closure_param_regions(&mut self, closure: ExprId, param: u32, root: TypeId, alloc: Alloc<'_>) -> Result<(), Refused> {
+    fn record_closure_param_regions(&mut self, closure: ExprId, param: u32, root: TypeId) -> Result<(), Refused> {
         #[derive(Clone, Copy)]
         enum Frame {
             Visit(TypeId, Option<u64>),
@@ -1569,7 +1569,7 @@ impl Conv<'_, '_, '_, '_, '_> {
     /// itself are not asked (a literal, `-` of one, a path or a local, through parentheses),
     /// so a call costs a question only for an argument written as an expression. A gap is a
     /// hole with the gap listed ([`Conv::term`]).
-    fn legacy_args(&mut self, callee: ExprId, args: List, alloc: Alloc<'_>) -> Result<(), Refused> {
+    fn legacy_args(&mut self, callee: ExprId, args: List) -> Result<(), Refused> {
         let Expr::Path(path) = self.v.expr(callee)? else { return Ok(()) };
         for (position, &a) in self.v.ids(args)?.iter().enumerate() {
             let arg = ExprId(a);
@@ -1590,7 +1590,7 @@ impl Conv<'_, '_, '_, '_, '_> {
             }
             let Some(term) = self.types.legacy_term(self.v, path, len(position)?, arg, self.tys)? else { continue };
             let r = self.v.expr_range(arg)?;
-            let t = self.term(term, ConstSite::LegacyArg, r, alloc)?;
+            let t = self.term(term, ConstSite::LegacyArg, r)?;
             self.out.legacy_args.push((arg, t));
         }
         Ok(())
@@ -1642,7 +1642,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                     match bare_arg_name(self.v, t)? {
                         Some(name) => {
                             let term = self.types.name_arg(self.v, t, name, self.tys)?;
-                            at.push(self.term(term, ConstSite::Arg, tr, alloc)?);
+                            at.push(self.term(term, ConstSite::Arg, tr)?);
                         }
                         None => at.push(self.ty(t)?),
                     }
@@ -1651,7 +1651,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                 GenericArg::Const(c) => {
                     has_const = true;
                     ranges.push(range(self.v.site(self.v.const_range(c)?)?));
-                    at.push(self.const_arg(c, on, index, alloc)?);
+                    at.push(self.const_arg(c, on, index)?);
                 }
                 GenericArg::AssocType { .. } | GenericArg::AssocConst { .. } | GenericArg::AssocBound { .. } => return self.refuse("an associated item constraint", r),
             }
@@ -1681,7 +1681,7 @@ impl Conv<'_, '_, '_, '_, '_> {
     /// The caller's answer for a const term written at `r`: its type, or a hole (`_`, which
     /// the checker makes a const variable) with the gap listed ([`TypeckBody::const_gaps`]):
     /// the body goes on.
-    fn term(&mut self, term: ConstTerm, site: ConstSite, r: BodyRange, alloc: Alloc<'_>) -> Result<PTy, Refused> {
+    fn term(&mut self, term: ConstTerm, site: ConstSite, r: BodyRange) -> Result<PTy, Refused> {
         match term {
             ConstTerm::Is(t) => Ok(t),
             ConstTerm::Gap(why) => {
@@ -1704,7 +1704,7 @@ impl Conv<'_, '_, '_, '_, '_> {
     /// parameter's declared type. A block or a path is the caller's ([`Types::const_term`]);
     /// what it cannot value, and a negated literal without a suffix, is a hole with its gap
     /// listed ([`Conv::term`]), never the body's refusal.
-    fn const_arg(&mut self, c: ConstIdx, place: ArgList, index: u32, alloc: Alloc<'_>) -> Result<PTy, Refused> {
+    fn const_arg(&mut self, c: ConstIdx, place: ArgList, index: u32) -> Result<PTy, Refused> {
         let r = self.v.const_range(c)?;
         let text = self.v.text_at(r)?.trim();
         let unbraced = text.strip_prefix('{').and_then(|t| t.strip_suffix('}')).map(str::trim);
@@ -1721,14 +1721,14 @@ impl Conv<'_, '_, '_, '_, '_> {
                 ArgList::Path { path, segment } => self.types.const_term_at(self.v, c, ArgAt { path, segment, index }, self.tys)?,
                 ArgList::Method(scope) => self.types.method_const_term(self.v, c, scope, self.tys)?,
             };
-            return self.term(term, ConstSite::Arg, r, alloc);
+            return self.term(term, ConstSite::Arg, r);
         };
         let ty = match value.ty {
             ConstLitTy::Bool => tc::PNode::Bool,
             ConstLitTy::Char => tc::PNode::Char,
             ConstLitTy::Int(s) => match int_suffix_node(s) {
                 Some(n) => n,
-                None if value.negative => return self.term(ConstTerm::Gap(ConstGapWhy::NegativeNoSuffix), ConstSite::Arg, r, alloc),
+                None if value.negative => return self.term(ConstTerm::Gap(ConstGapWhy::NegativeNoSuffix), ConstSite::Arg, r),
                 None => tc::PNode::Infer,
             },
         };
@@ -1859,7 +1859,7 @@ impl Conv<'_, '_, '_, '_, '_> {
     /// Synthesizes a single-segment inferred-enum `BodyPath` for `.Variant` (unit, tuple, or
     /// struct variant expression or pattern). Resolved bidirectionally in `blaze-typeck` against
     /// the expected enum type and lowered through the exact same `Def::Ctor` path as `Enum::Variant`.
-    fn inferred_variant_path(&mut self, name: NameIdx, ns: PathNs, alloc: Alloc<'_>) -> Result<PathIdx, Refused> {
+    fn inferred_variant_path(&mut self, name: NameIdx, ns: PathNs) -> Result<PathIdx, Refused> {
         let variant_name = self.name(name)?;
         let written = range(self.v.site(self.v.name_range(name)?)?);
         let segments = list_span(self.out.segments.len(), 1)?;
@@ -2010,7 +2010,7 @@ impl Conv<'_, '_, '_, '_, '_> {
             Expr::Become { value } => tc::Expr::Become { value },
             Expr::Yield { .. } => return self.refuse("`yield`", r),
             Expr::Call { callee, args } => {
-                self.legacy_args(callee, args, alloc)?;
+                self.legacy_args(callee, args)?;
                 tc::Expr::Call { callee, args: self.exprs(args, alloc)? }
             }
             Expr::MethodCall { row, scope } => {
@@ -2031,7 +2031,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                     }
                     if !multi {
                         if let Some(tid) = only_ty {
-                            self.record_callable_type_regions(e, tid, alloc)?;
+                            self.record_callable_type_regions(e, tid)?;
                         }
                     }
                 }
@@ -2064,7 +2064,7 @@ impl Conv<'_, '_, '_, '_, '_> {
             Expr::Ref { mutbl, operand, raw: false } => tc::Expr::Ref { mutbl, operand },
             Expr::OutRef { operand } => tc::Expr::OutRef { operand },
             Expr::Cast { operand, ty } => {
-                self.record_expr_type_regions(e, ty, alloc)?;
+                self.record_expr_type_regions(e, ty)?;
                 self.record_callable(operand, ty)?;
                 tc::Expr::Cast { operand, ty: self.ty(ty)? }
             }
@@ -2083,7 +2083,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                 } else {
                     let term = self.types.repeat_term(self.v, len, self.tys)?;
                     let lr = self.v.expr_range(len)?;
-                    tc::Expr::Repeat { elem, len: self.term(term, ConstSite::RepeatLen, lr, alloc)?, count: Some(len) }
+                    tc::Expr::Repeat { elem, len: self.term(term, ConstSite::RepeatLen, lr)?, count: Some(len) }
                 }
             }
             Expr::Struct { path, fields, base } => {
@@ -2195,7 +2195,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                         });
                         if !handled {
                             self.out.closure_param_regions.truncate(before);
-                            self.record_closure_param_regions(e, p_idx, tid, alloc)?;
+                            self.record_closure_param_regions(e, p_idx, tid)?;
                         }
                     }
                     self.out.pat_lists.push(pat);
@@ -2211,9 +2211,9 @@ impl Conv<'_, '_, '_, '_, '_> {
                     is_move: c.capture_by_value,
                 }
             }
-            Expr::FormatArgs { row } => self.format_args(row, r, alloc)?,
+            Expr::FormatArgs { row } => self.format_args(row, r)?,
             Expr::MacroCall { .. } => return self.refuse("a macro call", r),
-            Expr::Asm { row } => self.asm(row, r, alloc)?,
+            Expr::Asm { row } => self.asm(row, r)?,
             Expr::OffsetOf { ty, fields } => {
                 let ty = self.ty(ty)?;
                 let list = list_span(self.out.segments.len(), fields.len)?;
@@ -2244,7 +2244,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                 tc::Expr::Missing
             }
             Expr::InferredVariant { name, fields: None, .. } => {
-                tc::Expr::Path(self.inferred_variant_path(name, PathNs::Value, alloc)?)
+                tc::Expr::Path(self.inferred_variant_path(name, PathNs::Value)?)
             }
             Expr::InferredVariant { name, fields: Some(fields), base } => {
                 let base = match base {
@@ -2255,7 +2255,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                         return self.refuse("multiple spread bases are only supported on structural record literals", r);
                     }
                 };
-                let path = self.inferred_variant_path(name, PathNs::Type, alloc)?;
+                let path = self.inferred_variant_path(name, PathNs::Type)?;
                 let list = list_span(self.out.field_inits.len(), fields.len)?;
                 for &n in self.v.rows(fields)? {
                     let f = FieldInit::decode(n)?;
@@ -2269,7 +2269,7 @@ impl Conv<'_, '_, '_, '_, '_> {
 
     /// `format_args!`: its arguments in order, and per placeholder what it asks of its
     /// argument (the spec's trait) and of the arguments its width and precision name (`usize`).
-    fn format_args(&mut self, row: RowIdx, r: BodyRange, alloc: Alloc<'_>) -> Result<tc::Expr, Refused> {
+    fn format_args(&mut self, row: RowIdx, r: BodyRange) -> Result<tc::Expr, Refused> {
         let f = self.v.format_args(self.v.row(row)?)?;
         let arg_rows = self.v.rows(f.args)?;
         let args = list_span(self.out.expr_lists.len(), f.args.len)?;
@@ -2383,17 +2383,17 @@ impl Conv<'_, '_, '_, '_, '_> {
             Pat::Rest => tc::Pat::Missing,
             Pat::MacroCall { .. } => return self.refuse("a macro call", r),
             Pat::InferredVariant { name, kind: InferredVariantPat::Unit } => {
-                tc::Pat::Path(self.inferred_variant_path(name, PathNs::Value, alloc)?)
+                tc::Pat::Path(self.inferred_variant_path(name, PathNs::Value)?)
             }
             Pat::InferredVariant { name, kind: InferredVariantPat::Tuple { elems, rest } } => {
                 tc::Pat::TupleStruct {
-                    path: self.inferred_variant_path(name, PathNs::Value, alloc)?,
+                    path: self.inferred_variant_path(name, PathNs::Value)?,
                     elems: self.pats(elems, alloc)?,
                     rest,
                 }
             }
             Pat::InferredVariant { name, kind: InferredVariantPat::Struct { fields, rest } } => {
-                let path = self.inferred_variant_path(name, PathNs::Type, alloc)?;
+                let path = self.inferred_variant_path(name, PathNs::Type)?;
                 let list = list_span(self.out.field_pats.len(), fields.len)?;
                 for &n in self.v.rows(fields)? {
                     let f = FieldPat::decode(n)?;
@@ -2404,7 +2404,7 @@ impl Conv<'_, '_, '_, '_, '_> {
             }
             Pat::Regex { pattern, .. } => {
                 let raw = self.v.name_text(pattern)?;
-                let (first, len) = self.asm_text_push(raw, alloc)?;
+                let (first, len) = self.asm_text_push(raw)?;
                 tc::Pat::Regex { first, len }
             }
         })
@@ -2549,12 +2549,12 @@ impl Conv<'_, '_, '_, '_, '_> {
             Stmt::Let { pat, ty, init, else_ } => {
                 let lowered_ty = self.opt_ty(ty)?;
                 if let Some(tid) = ty {
-                    self.record_pat_type_regions(pat, tid, alloc)?;
+                    self.record_pat_type_regions(pat, tid)?;
                 }
                 if let (Some(tid), Some(init_e)) = (ty, init) {
                     self.record_callable(init_e, tid)?;
                     self.record_let_fn_ptr_regions(tid, init_e, alloc)?;
-                    self.record_callable_type_regions(init_e, tid, alloc)?;
+                    self.record_callable_type_regions(init_e, tid)?;
                 }
                 tc::Stmt::Let { pat, ty: lowered_ty, init, else_ }
             }
@@ -2572,7 +2572,7 @@ impl Conv<'_, '_, '_, '_, '_> {
 
     /// Records the whole region signature of a written callable type annotation (`Box<dyn Fn(..)>`,
     /// `&mut dyn FnMut(..)`, `fn(..)`, or alias thereof) under `(expr, WRITTEN_CALLABLE)`.
-    fn record_callable_type_regions(&mut self, expr: tc::ExprId, tid: TypeId, alloc: Alloc<'_>) -> Result<(), Refused> {
+    fn record_callable_type_regions(&mut self, expr: tc::ExprId, tid: TypeId) -> Result<(), Refused> {
         if !matches!(
             self.v.ty(tid)?,
             TypeRef::FnPtr { .. }
@@ -2601,7 +2601,7 @@ impl Conv<'_, '_, '_, '_, '_> {
 
     /// Collects all `region` names from any `TypeRef::InRegion { ty, region }` inside `root`,
     /// recording them for every binding pattern inside `pat` (or `pat` itself).
-    fn record_pat_type_regions(&mut self, pat: PatId, root: TypeId, alloc: Alloc<'_>) -> Result<(), Refused> {
+    fn record_pat_type_regions(&mut self, pat: PatId, root: TypeId) -> Result<(), Refused> {
         let mut names = [Name(0); 16];
         let count = collect_type_regions(self.v, root, &mut names)?;
         if count == 0 {
@@ -2641,7 +2641,7 @@ impl Conv<'_, '_, '_, '_, '_> {
         Ok(())
     }
 
-    fn record_expr_type_regions(&mut self, expr: ExprId, root: TypeId, alloc: Alloc<'_>) -> Result<(), Refused> {
+    fn record_expr_type_regions(&mut self, expr: ExprId, root: TypeId) -> Result<(), Refused> {
         let mut names = [Name(0); 16];
         let count = collect_type_regions(self.v, root, &mut names)?;
         for &nm in names.iter().take(count) {
@@ -2842,11 +2842,11 @@ pub fn to_typeck<'a>(
         pats: Vec::with_capacity(view.pats.len().min(INITIAL_ROWS)),
         pat_ranges: Vec::with_capacity(view.pats.len().min(INITIAL_ROWS)),
         stmts: Vec::with_capacity(view.stmts.len().min(INITIAL_ROWS)),
-        super_lets: blaze_zir::body::super_let::super_lets(view, alloc),
-        ghost_lets: blaze_zir::body::super_let::ghost_lets(view, alloc),
-        region_stmts: blaze_zir::body::super_let::region_stmts(view, alloc),
-        with_stmts: blaze_zir::body::super_let::with_stmts(view, alloc),
-        with_blocks: blaze_zir::body::super_let::with_blocks(view, alloc),
+        super_lets: blaze_zir::body::super_let::super_lets(view),
+        ghost_lets: blaze_zir::body::super_let::ghost_lets(view),
+        region_stmts: blaze_zir::body::super_let::region_stmts(view),
+        with_stmts: blaze_zir::body::super_let::with_stmts(view),
+        with_blocks: blaze_zir::body::super_let::with_blocks(view),
         ensures_ret: view.ensures_ret(),
         ..TypeckBody::empty(owner, edition(ed), root)
     }, alloc);
@@ -2918,7 +2918,7 @@ pub fn to_typeck<'a>(
         let id = ExprId(len(i)?);
         let mark = view.mark_of_expr(id)?;
         let ed = mark.map_or(body_edition, |m| edition(m.edition));
-        push_run(&mut c.out.expr_editions, id, ed, body_edition, alloc);
+        push_run(&mut c.out.expr_editions, id, ed, body_edition);
         if let Some(origin) = view.is_pattern_expr(id) {
             c.tys.body.is_patterns.try_push((id, origin)).map_err(|r| tc::error::table_alloc(r.why))?;
         }
@@ -2929,7 +2929,7 @@ pub fn to_typeck<'a>(
         if synth_id.ix() != c.out.exprs.len() {
             return Err(CheckError::Malformed(tc::Malformed::Expr(synth_id)).into());
         }
-        push_run(&mut c.out.expr_editions, synth_id, synth_ed, body_edition, alloc);
+        push_run(&mut c.out.expr_editions, synth_id, synth_ed, body_edition);
         c.out.exprs.push(tc::Expr::Tuple { elems });
         c.out.expr_ranges.push(synth_range);
     }
@@ -2951,7 +2951,7 @@ pub fn to_typeck<'a>(
     for i in 0..view.pats.len() {
         let id = PatId(len(i)?);
         let ed = view.mark_of_pat(id)?.map_or(body_edition, |m| edition(m.edition));
-        push_run(&mut c.out.pat_editions, id, ed, body_edition, alloc);
+        push_run(&mut c.out.pat_editions, id, ed, body_edition);
         let p = c.pat(id, alloc)?;
         c.out.pats.push(p);
     }
@@ -3732,8 +3732,7 @@ fn unquote_str_lit(s: &str) -> Option<&str> {
 pub fn lacks_fields_of_bound<'a>(
     view: &ZirBodyView<'a>,
     bound: Bound,
-    out: &mut Vec<&'a str>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<&'a str>
 ) -> Result<bool, Refused> {
     visit_lacks_fields(view, bound, |field| out.push(field))
 }
@@ -4181,7 +4180,7 @@ mod record_ops_tests {
         }
 
         fn define_alias(&mut self, name: &str, ty: PTy) {
-            { let alloc = self.alloc; self.aliases.push((Name::of(name), ty)); }
+            {  self.aliases.push((Name::of(name), ty)); }
         }
 
         fn lower_alias_sig(&mut self, src: &str, tys: &mut PortableTys<'_>) -> Result<PTy, Refused> {
@@ -4251,7 +4250,7 @@ mod record_ops_tests {
 
         fn note_record_field_name(&mut self, name: Name, text: &str) {
             if !self.field_names.iter().any(|(nm, _, _)| *nm == name) {
-                { let alloc = self.alloc;
+                { 
                     let start = self.text.len();
                     self.text.push_str(text);
                     self.field_names.push((name, start, self.text.len()));

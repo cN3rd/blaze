@@ -1495,7 +1495,7 @@ impl Recorder<'_> {
         let fresh = scratch.seen.insert(key);
         if fresh {
             self.allocating.set(Some("the distinct read list"));
-            { let alloc = reads.get().1; reads.push(read); }
+            {  reads.push(read); }
             self.note_coverage(read);
         }
         self.allocating.set(None);

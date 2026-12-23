@@ -33,7 +33,7 @@ use crate::syntax::{
 };
 use crate::{ReplEdition, ReplError};
 
-pub(super) fn push_u64(out: &mut CompactString, mut n: u64, alloc: Alloc<'_>) {
+pub(super) fn push_u64(out: &mut CompactString, mut n: u64) {
     let mut buf = [0u8; 20];
     let mut digits = 0;
     for byte in buf.iter_mut().rev() {
@@ -51,7 +51,7 @@ pub(super) fn push_u64(out: &mut CompactString, mut n: u64, alloc: Alloc<'_>) {
     }
 }
 
-fn push_hex_byte(out: &mut CompactString, byte: u8, alloc: Alloc<'_>) {
+fn push_hex_byte(out: &mut CompactString, byte: u8) {
     let buf = blaze_hex::encode_array::<1, 2>(&[byte]);
     if let Ok(s) = core::str::from_utf8(&buf) {
         out.push_str("0x");
@@ -70,9 +70,9 @@ pub struct ItemEntry {
 }
 
 impl ItemEntry {
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+    pub fn clone_in(&self) -> Self {
         Self {
-            key: self.key.clone_in(alloc),
+            key: self.key.clone_in(),
             src: CompactString::from(self.src.as_str()),
             self_hash: self.self_hash,
             defined_turn: self.defined_turn,
@@ -484,7 +484,7 @@ impl ReplSession {
                         affects_layout |= defines_type(item.key.kind, item.src.as_str());
                         cand_items.push(
                             ItemEntry {
-                                key: key.clone_in(alloc),
+                                key: key.clone_in(),
                                 src: CompactString::from(src.as_str()),
                                 self_hash: new_hash,
                                 defined_turn: next_turn,
@@ -492,13 +492,13 @@ impl ReplSession {
                         );
                         replaced = true;
                     } else {
-                        cand_items.push(item.clone_in(alloc));
+                        cand_items.push(item.clone_in());
                     }
                 }
                 if !replaced {
                     cand_items.push(
                         ItemEntry {
-                            key: key.clone_in(alloc),
+                            key: key.clone_in(),
                             src: CompactString::from(src.as_str()),
                             self_hash: new_hash,
                             defined_turn: next_turn,
@@ -891,20 +891,20 @@ impl ReplSession {
 
     /// Deep-clone this session (items, vars, state table, edition, turn) into `alloc` for
     /// transactional multi-unit staging and rollback.
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+    pub fn clone_in(&self) -> Self {
         let mut items = CompactVec::with_capacity(self.items.len().min(crate::MAX_PREALLOC));
         for it in self.items.iter() {
-            items.push(it.clone_in(alloc));
+            items.push(it.clone_in());
         }
         let mut vars = CompactVec::with_capacity(self.vars.len().min(crate::MAX_PREALLOC));
         for v in self.vars.iter() {
-            vars.push(v.clone_in(alloc));
+            vars.push(v.clone_in());
         }
         Self {
             edition: self.edition,
             items,
             vars,
-            state_table: self.state_table.clone_in(alloc),
+            state_table: self.state_table.clone_in(),
             turn: self.turn,
         }
     }
@@ -939,7 +939,7 @@ const _: () = {
 // ---------------------------------------------------------------------------
 
 fn hash_item_tokens(src: &str, alloc: Alloc<'_>) -> [u8; 32] {
-    let canonical = canonical_token_text(src, alloc);
+    let canonical = canonical_token_text(src);
     let digest = blaze_blake3::hash(canonical.as_str().as_bytes());
     canonical.free(alloc);
     digest
@@ -999,7 +999,7 @@ fn indexed_layout_hash(
     alloc: Alloc<'_>,
 ) -> [u8; 32] {
     let mut material = CompactString::from("ty:");
-    let canon_ty = canonical_token_text(ty_text, alloc);
+    let canon_ty = canonical_token_text(ty_text);
     material.push_str(canon_ty.as_str());
 
     let mut visited = BTreeSet::new();
@@ -1058,19 +1058,18 @@ pub fn render_cell(
     opts: RenderOpts<'_>,
     alloc: Alloc<'_>,
 ) -> RenderedCell {
-    let cargo_toml = render_cargo_toml(edition, opts, alloc);
-    let defs_rs = render_defs_rs(items, alloc);
-    let state_rt_rs = render_state_rt_rs(alloc);
+    let cargo_toml = render_cargo_toml(edition, opts);
+    let defs_rs = render_defs_rs(items);
+    let state_rt_rs = render_state_rt_rs();
     let cell_rs = render_cell_rs(turn, snippet, var_uses, new_binding, alloc);
-    let main_rs = render_main_rs(turn, alloc);
+    let main_rs = render_main_rs(turn);
 
     RenderedCell { turn, cargo_toml, defs_rs, state_rt_rs, cell_rs, main_rs }
 }
 
 fn render_cargo_toml(
     edition: ReplEdition,
-    opts: RenderOpts<'_>,
-    alloc: Alloc<'_>,
+    opts: RenderOpts<'_>
 ) -> CompactString {
     let mut out = CompactString::new();
     out.push_str("[package]\n");
@@ -1089,7 +1088,7 @@ fn render_cargo_toml(
     out
 }
 
-fn render_defs_rs(items: &[ItemEntry], alloc: Alloc<'_>) -> CompactString {
+fn render_defs_rs(items: &[ItemEntry]) -> CompactString {
     let mut out = CompactString::new();
     out.push_str("// Generated by blaze-repl: persistent top-level definitions.\n");
     for item in items {
@@ -1100,7 +1099,7 @@ fn render_defs_rs(items: &[ItemEntry], alloc: Alloc<'_>) -> CompactString {
     out
 }
 
-fn render_state_rt_rs(alloc: Alloc<'_>) -> CompactString {
+fn render_state_rt_rs() -> CompactString {
     CompactString::from("// Generated by blaze-repl: persistent cross-turn type-erased slot runtime ABI.\n\
          pub struct Slot {\n\
              pub layout_hash: [u8; 32],\n\
@@ -1189,15 +1188,14 @@ fn render_state_rt_rs(alloc: Alloc<'_>) -> CompactString {
 
 fn format_hash_literal(
     out: &mut CompactString,
-    hash: &[u8; 32],
-    alloc: Alloc<'_>,
+    hash: &[u8; 32]
 ) {
     out.push_str("[");
     for (i, byte) in hash.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
         }
-        push_hex_byte(out, *byte, alloc);
+        push_hex_byte(out, *byte);
     }
     out.push_str("]");
 }
@@ -1211,12 +1209,12 @@ fn render_cell_rs(
 ) -> CompactString {
     let mut out = CompactString::new();
     out.push_str("// Generated by blaze-repl: turn ");
-    push_u64(&mut out, turn, alloc);
+    push_u64(&mut out, turn);
     out.push_str(" incremental cell.\n");
     out.push_str("use crate::defs::*;\n");
     out.push_str("use crate::state_rt::ReplState;\n\n");
     out.push_str("pub fn cell_");
-    push_u64(&mut out, turn, alloc);
+    push_u64(&mut out, turn);
     // A user binding named state must not shadow the receiver of later calls.
     let mut receiver = CompactString::from("state");
     while var_uses.iter().any(|u| {
@@ -1242,7 +1240,7 @@ fn render_cell_rs(
         out.push_str(">(\"");
         out.push_str(u.name.as_str());
         out.push_str("\", ");
-        format_hash_literal(&mut out, &u.layout_hash, alloc);
+        format_hash_literal(&mut out, &u.layout_hash);
         out.push_str(");\n");
     }
     let borrows = var_uses.iter().filter(|u| u.access != VarAccess::Move);
@@ -1285,7 +1283,7 @@ fn render_cell_rs(
         out.push_str(">(\"");
         out.push_str(name);
         out.push_str("\", ");
-        format_hash_literal(&mut out, &u.layout_hash, alloc);
+        format_hash_literal(&mut out, &u.layout_hash);
         out.push_str(");\n");
     }
 
@@ -1315,7 +1313,7 @@ fn render_cell_rs(
             out.push_str(".store(\"");
             out.push_str(name.as_str());
             out.push_str("\", __bound_val, ");
-            format_hash_literal(&mut out, &hash, alloc);
+            format_hash_literal(&mut out, &hash);
             out.push_str(");\n");
             out.push_str("    ::core::option::Option::None\n");
         }
@@ -1372,16 +1370,16 @@ const CELL_MODULES_END: &str = r#"        impl crate::Runner {
 "#;
 const RUN_END: &str = "    ::core::result::Result::Ok(())\n            }\n        }\n    };\n}\n";
 
-fn render_main_rs(turn: u64, alloc: Alloc<'_>) -> CompactString {
+fn render_main_rs(turn: u64) -> CompactString {
     let mut out = CompactString::new();
     out.push_str("// Generated by blaze-repl: turn ");
-    push_u64(&mut out, turn, alloc);
+    push_u64(&mut out, turn);
     out.push_str(" isolated entry harness.\n");
     out.push_str(CELL_MODULES_START);
     out.push_str("        #[path = \"cell.rs\"] mod cell;\n");
     out.push_str(CELL_MODULES_END);
     out.push_str("    if let ::core::option::Option::Some(val) = cell::cell_");
-    push_u64(&mut out, turn, alloc);
+    push_u64(&mut out, turn);
     out.push_str("(&mut state) {\n");
     out.push_str("        emit(&val)?;\n        emit(\"\\n\")?;\n");
     out.push_str("    }\n");
@@ -1407,9 +1405,9 @@ pub fn render_session_main_rs(
     for &t in replay_turns.iter().chain(active_turns.iter()) {
         if declared.insert(t, alloc) {
             out.push_str("        #[path = \"cell_");
-            push_u64(&mut out, t, alloc);
+            push_u64(&mut out, t);
             out.push_str(".rs\"] mod cell_");
-            push_u64(&mut out, t, alloc);
+            push_u64(&mut out, t);
             out.push_str(";\n");
         }
     }
@@ -1417,9 +1415,9 @@ pub fn render_session_main_rs(
     out.push_str(CELL_MODULES_END);
     for &t in replay_turns {
         out.push_str("    let _ = cell_");
-        push_u64(&mut out, t, alloc);
+        push_u64(&mut out, t);
         out.push_str("::cell_");
-        push_u64(&mut out, t, alloc);
+        push_u64(&mut out, t);
         out.push_str("(&mut state);\n");
     }
     out.push_str("    emit(\"\")?;\n    emit(\"");
@@ -1431,9 +1429,9 @@ pub fn render_session_main_rs(
     out.push_str("        let mut last: core::option::Option<::alloc::string::String> = ::core::option::Option::None;\n");
     for &t in active_turns {
         out.push_str("        if let ::core::option::Option::Some(v) = cell_");
-        push_u64(&mut out, t, alloc);
+        push_u64(&mut out, t);
         out.push_str("::cell_");
-        push_u64(&mut out, t, alloc);
+        push_u64(&mut out, t);
         out.push_str("(&mut state) { last = ::core::option::Option::Some(v); }\n");
     }
     out.push_str("        last\n");

@@ -88,7 +88,7 @@ pub(crate) fn checked_segments<'a>(segments: Vec<SegmentRef, Alloc<'a>>, alloc: 
 }
 
 #[cfg(feature = "sign")]
-fn padded(out: &mut cap::Vec<u8>, text: &str, alloc: Alloc<'_>) {
+fn padded(out: &mut cap::Vec<u8>, text: &str) {
     // All three names are held in FixedString<PART_MOST>.
     let end = out.len() + PART_MOST;
     out.extend_from_slice(text.as_bytes());
@@ -128,9 +128,9 @@ impl<'a> Bundle<'a> {
             // Bounded limits the count to SEGMENTS_MOST. An overflow marker is invalid on decode.
             out.extend_from_slice(&u32::try_from(self.segments.len()).unwrap_or(SEGMENTS_MOST_WIRE + 1).to_le_bytes());
             out.extend_from_slice(&(if sketch { SKETCH_FORMAT } else { 0 }).to_le_bytes());
-            padded(&mut out, self.id.toolchain.as_str(), alloc);
-            padded(&mut out, self.id.target.as_str(), alloc);
-            padded(&mut out, self.id.cfg.as_str(), alloc);
+            padded(&mut out, self.id.toolchain.as_str());
+            padded(&mut out, self.id.target.as_str());
+            padded(&mut out, self.id.cfg.as_str());
             for segment in &self.segments {
                 out.extend_from_slice(&segment.encode());
             }

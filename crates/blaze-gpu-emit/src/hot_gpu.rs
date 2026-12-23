@@ -1188,7 +1188,7 @@ use crate::{GpuSafetyPolicy, PtxTarget, verify_module};
         );
         let s2 = m.node_outputs(st)[0];
         m.seal_region(root, &[gid, idx0, u_ld, k, sum, st], &[s2], alloc);
-        m.push_func("compute_main", root, true, [64, 1, 1], alloc);
+        m.push_func("compute_main", root, true, [64, 1, 1]);
         m
     }
 

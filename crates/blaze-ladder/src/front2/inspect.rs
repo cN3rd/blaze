@@ -462,7 +462,7 @@ where
                         } else {
                             out.push('(');
                             stack.push(FmtOp::Static(")"));
-                            push_joined(stack, elems, ", ", alloc);
+                            push_joined(stack, elems, ", ");
                         }
                     }
                     PNode::Record(schema, list) => {
@@ -507,7 +507,7 @@ where
                         if members.is_empty() {
                             out.push_str("!");
                         } else {
-                            push_joined(stack, members, " | ", alloc);
+                            push_joined(stack, members, " | ");
                         }
                     }
                     PNode::Adt(key, args) => {
@@ -516,7 +516,7 @@ where
                             if !arg_slice.is_empty() {
                                 out.push('<');
                                 stack.push(FmtOp::Static(">"));
-                                push_joined(stack, arg_slice, ", ", alloc);
+                                push_joined(stack, arg_slice, ", ");
                             }
                         }
                     }
@@ -527,7 +527,7 @@ where
                             if !arg_slice.is_empty() {
                                 out.push_str("::<");
                                 stack.push(FmtOp::Static(">"));
-                                push_joined(stack, arg_slice, ", ", alloc);
+                                push_joined(stack, arg_slice, ", ");
                             }
                         }
                     }
@@ -553,7 +553,7 @@ where
                             } else {
                                 stack.push(FmtOp::Static(")"));
                             }
-                            push_joined(stack, inputs, ", ", alloc);
+                            push_joined(stack, inputs, ", ");
                         } else {
                             out.push(')');
                         }
@@ -591,7 +591,7 @@ where
                             if !arg_slice.is_empty() {
                                 out.push('<');
                                 stack.push(FmtOp::Static(">"));
-                                push_joined(stack, arg_slice, ", ", alloc);
+                                push_joined(stack, arg_slice, ", ");
                             }
                         }
                     }
@@ -603,7 +603,7 @@ where
                             stack.push(FmtOp::Static(">::"));
                             if !rest.is_empty() {
                                 stack.push(FmtOp::Static(">"));
-                                push_joined(stack, rest, ", ", alloc);
+                                push_joined(stack, rest, ", ");
                                 stack.push(FmtOp::Static("<"));
                             }
                             stack.push(FmtOp::Item(trait_));
@@ -618,7 +618,7 @@ where
                     PNode::Dynamic(list) => {
                         out.push_str("dyn ");
                         if let Ok(preds) = tys.list(list) {
-                            push_joined(stack, preds, " + ", alloc);
+                            push_joined(stack, preds, " + ");
                         }
                     }
                     PNode::ExTrait(key, args) => {
@@ -627,7 +627,7 @@ where
                             if !arg_slice.is_empty() {
                                 out.push('<');
                                 stack.push(FmtOp::Static(">"));
-                                push_joined(stack, arg_slice, ", ", alloc);
+                                push_joined(stack, arg_slice, ", ");
                             }
                         }
                     }
@@ -649,7 +649,7 @@ where
     }
 }
 
-fn push_joined(stack: &mut Vec<FmtOp>, items: &[PTy], sep: &'static str, alloc: Alloc<'_>) {
+fn push_joined(stack: &mut Vec<FmtOp>, items: &[PTy], sep: &'static str) {
     for idx in (0..items.len()).rev() {
         if idx + 1 < items.len() {
             stack.push(FmtOp::Static(sep));
@@ -1949,7 +1949,7 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
                     Some((At::File(0), off)) => usize::try_from(off).unwrap_or(0),
                     Some((At::File(_) | At::Expansion(_), _)) | None => source.find(it.text).unwrap_or(0),
                 };
-                { let alloc = scratch;
+                { 
                     candidates.0.push(FnCandidate::Free {
                         lib: lib_key,
                         name,
@@ -1979,7 +1979,7 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
                         .or_else(|| impl_it.text.find(member.text))
                         .unwrap_or(0);
                     search_from = rel.saturating_add(member.text.len());
-                    { let alloc = scratch;
+                    { 
                         candidates.0.push(FnCandidate::Member {
                             container_lib: lib_key,
                             container_name,

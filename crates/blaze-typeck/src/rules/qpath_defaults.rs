@@ -54,8 +54,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let consts = self.reads.const_params(tr)?;
         let mut args = crate::scratch_vec::<Ty>(self.alloc);
-        ({ let alloc = self.alloc; args.try_reserve_exact(idx(def.generics)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
-        { let alloc = self.alloc; args.push(self_ty) };
+        ({  args.try_reserve_exact(idx(def.generics)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+        {  args.push(self_ty) };
         for (i, default) in (1..def.generics).zip(defaults.iter()) {
             let t = match *default {
                 Some(d) => {
@@ -67,7 +67,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     None => self.fresh()?,
                 },
             };
-            { let alloc = self.alloc; args.push(t) };
+            {  args.push(t) };
         }
         self.mk_list(&args)
     }

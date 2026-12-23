@@ -213,7 +213,7 @@ where
         for g in edges_of_crate(at) {
             if g < count {
                 if let Ok(g_u32) = u32::try_from(g) {
-                    { let alloc = local; row_buf.push(g_u32); }
+                    {  row_buf.push(g_u32); }
                 }
             }
         }
@@ -2517,7 +2517,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
         let run = self.running.remove(&name).ok_or(EngineCheckError::MissingEntry { task: name, table: Table::NamesRunning, key: name })?;
         // A bstd join may run unrelated jobs while the signalled closure is
         // returning. Take its published result now, join after both stages end.
-        { let alloc = self.bump.alloc(); self.ended.push(run.handle); }
+        {  self.ended.push(run.handle); }
         self.slots.release()?;
         let timed = run.output.lock().take().ok_or_else(|| CliError::Text { what: "a Names worker ended before publishing its output (engine_names.rs)" })?;
         self.answered.insert(name, (run.task, timed));
@@ -2604,20 +2604,20 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
         // each direct dependency's Names task and its crate's Scripts task.
         for g in edges_of(current, all, at) {
             let producer = *stage.crate_names.get(g).ok_or_else(invalid)?;
-            { let alloc = self.bump.alloc(); self.edges.push((name, producer)); }
+            {  self.edges.push((name, producer)); }
         }
         if let Some((input, _)) = script {
-            { let alloc = self.bump.alloc(); self.edges.push((name, input.name)); }
+            {  self.edges.push((name, input.name)); }
         }
         if let Some((input, _)) = macro_module {
-            { let alloc = self.bump.alloc(); self.edges.push((name, input.name)); }
+            {  self.edges.push((name, input.name)); }
         }
         let commits = store.commits();
         if self.uncommitted_snap.as_ref().map_or(false, |(was, _)| *was != commits) {
             self.uncommitted_snap = None;
             self.uncommitted_mapped.clear();
         }
-        { let alloc = self.bump.alloc();
+        { 
             self.mapped.resize(columns.crates.len(), None);
             self.uncommitted_mapped.resize(columns.crates.len(), None);
             self.early_digests.resize(columns.crates.len(), None);
@@ -2899,7 +2899,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
         if let Ok(finished) = &answer.result {
             if let Some(at) = stage.names.as_ref().and_then(|names| names.crate_at(name.subject)) {
                 if self.early_digests.len() <= at {
-                    { let alloc = self.bump.alloc(); self.early_digests.resize(at.saturating_add(1), None); }
+                    {  self.early_digests.resize(at.saturating_add(1), None); }
                 }
                 if let Some(slot) = self.early_digests.get_mut(at) {
                     *slot = Some((finished.key, finished.exports_id));
@@ -3730,8 +3730,8 @@ fn finish<'a>(pool: NamesPool<'_>, task: &EngineTask, krate: &str, shown_from: &
                 let (file_expr, expr_filter): (bool, Option<&[blaze_surface::ItemIndex]>) = if shadowed.expr_all {
                     (true, None)
                 } else if let Some(map) = items_map.as_ref() {
-                    let matched = { let alloc = bump.alloc();
-                        map.shadowed_outlines_for_path(&file_outlined.path, &shadowed, &mut expr_outlines, alloc)
+                    let matched = { 
+                        map.shadowed_outlines_for_path(&file_outlined.path, &shadowed, &mut expr_outlines)
                     };
                     match matched {
                         Some(true) => (true, Some(expr_outlines.as_slice())),
@@ -3984,7 +3984,7 @@ impl<'a> ShadowedItemsMap<'a> {
                 .strip_prefix("/0/")
                 .or_else(|| in_pkg.strip_prefix('/'))
                 .unwrap_or(in_pkg.as_str());
-            { let alloc = bump.alloc();
+            { 
                 files.push((&*bump.alloc_str(rel), file_idx));
             }
         }
@@ -4003,8 +4003,7 @@ impl<'a> ShadowedItemsMap<'a> {
         &self,
         file_path: &[u8],
         shadowed: &ShadowedNames<'_>,
-        out: &mut blaze_own::cap::Vec<blaze_surface::ItemIndex>,
-        alloc: blaze_own::Alloc<'_>,
+        out: &mut blaze_own::cap::Vec<blaze_surface::ItemIndex>
     ) -> Option<bool> {
         out.clear();
         let path_str = core::str::from_utf8(file_path).ok()?;
@@ -5129,11 +5128,11 @@ pub(crate) mod schedule_test {
 
         let items_map = ShadowedItemsMap::open(&rg_items, "/", bump).expect("open rg items map");
         let mut outlines = { crate::guarded::Scratch::new(alloc) };
-        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/main.rs", &shadowed, &mut outlines, alloc), Some(false), "main.rs must have zero shadowed outlines");
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/main.rs", &shadowed, &mut outlines), Some(false), "main.rs must have zero shadowed outlines");
         assert!(outlines.is_empty());
-        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/mod.rs", &shadowed, &mut outlines, alloc), Some(false), "doc/mod.rs must have zero shadowed outlines");
-        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/sibling.rs", &shadowed, &mut outlines, alloc), Some(false), "sibling.rs must have zero shadowed outlines");
-        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help.rs", &shadowed, &mut outlines, alloc), Some(true), "doc/help.rs must have shadowed outlines");
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/mod.rs", &shadowed, &mut outlines), Some(false), "doc/mod.rs must have zero shadowed outlines");
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/sibling.rs", &shadowed, &mut outlines), Some(false), "sibling.rs must have zero shadowed outlines");
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help.rs", &shadowed, &mut outlines), Some(true), "doc/help.rs must have shadowed outlines");
 
         let heap = blaze_own::testing::heap();
         let help_outline = blaze_zir::file_items::outline(help_src, Edition::E2021, alloc);
@@ -5144,7 +5143,7 @@ pub(crate) mod schedule_test {
         record_shadowed_definition_reads(NamesPool(None), Name::file(b"rg/doc/help.rs"), b"rg/doc/help.rs", help_view, false, true, Some(outlines.as_slice()), &mut record_reads, &mut reads).expect("Names analysis");
         assert_eq!(reads.len(), 1, "only help_fn (body_holds_items=true) in doc/help.rs must record definition_cell");
 
-        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help/child.rs", &shadowed, &mut outlines, alloc), Some(true), "child.rs must have shadowed outlines");
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help/child.rs", &shadowed, &mut outlines), Some(true), "child.rs must have shadowed outlines");
         let child_outline = blaze_zir::file_items::outline(child_src, Edition::E2021, alloc);
         let child_bytes = child_outline.to_file_items(child_src, ContentId::of(crate::sweep::FILE_DOMAIN, child_src.as_bytes()), alloc).expect("child file_items");
         let child_view = blaze_surface::FileItemsView::read(blaze_scope::resolve::aligned(&child_bytes, bump)).expect("child view");
@@ -5166,7 +5165,7 @@ pub(crate) mod schedule_test {
         assert!(inline_shadowed.module_expr_shadowed(inline_sub));
 
         let inline_map = ShadowedItemsMap::open(&inline_items, "/", bump).expect("open inline items map");
-        assert_eq!(inline_map.shadowed_outlines_for_path(b"inline/lib.rs", &inline_shadowed, &mut outlines, alloc), Some(true));
+        assert_eq!(inline_map.shadowed_outlines_for_path(b"inline/lib.rs", &inline_shadowed, &mut outlines), Some(true));
         let inline_outline = blaze_zir::file_items::outline(inline_src, Edition::E2021, alloc);
         let inline_bytes = inline_outline.to_file_items(inline_src, ContentId::of(crate::sweep::FILE_DOMAIN, inline_src.as_bytes()), alloc).expect("inline file_items");
         let inline_view = blaze_surface::FileItemsView::read(blaze_scope::resolve::aligned(&inline_bytes, bump)).expect("inline view");

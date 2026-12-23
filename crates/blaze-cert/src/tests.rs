@@ -196,7 +196,7 @@ pub(crate) fn bytes<E: Emit>(fx: &mut Fx<E>, rows: &[(usize, Row)], closes: &[(u
         b.close_cycle(StepId(s), StepId(t)).unwrap_or_else(|e| panic!("{e}"));
     }
     let mut out = guard(CapVec::new(), alloc);
-    b.finish(out.get_mut(), alloc).unwrap_or_else(|e| panic!("{e}"));
+    b.finish(out.get_mut()).unwrap_or_else(|e| panic!("{e}"));
     out
 }
 
@@ -1140,7 +1140,7 @@ goal dyn Debug<?R>: Debug => yes
     let mut builder = Builder::new_in(alloc());
     builder.push(&fx.tys, pred, By::Object { bound: 0 }, &[]).expect("object step");
     let mut b = guard(CapVec::new(), alloc());
-    { let alloc = alloc(); builder.finish(b.get_mut(), alloc).expect("object derivation") };
+    {  builder.finish(b.get_mut()).expect("object derivation") };
     assert_eq!(fx.check(b.as_slice()), Err(CheckError::ObjectBound { step: StepId(0), index: 0 }));
 }
 

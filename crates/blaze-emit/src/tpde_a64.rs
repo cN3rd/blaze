@@ -1517,13 +1517,13 @@ impl<'a> DirectEncodeSink<'a> {
     }
 
     fn push_vreg_slot(&mut self, uses: u32) {
-        { let alloc = self.rem_uses.allocator();
+        { 
             self.rem_uses.0.push(uses);
         };
-        { let alloc = self.pinned_reg.allocator();
+        { 
             self.pinned_reg.0.push(NONE_REG);
         };
-        { let alloc = self.out.allocator();
+        { 
             self.val_reg.0.push(NONE_REG);
             self.spill_off.0.push(NONE);
         };
@@ -1971,14 +1971,14 @@ impl<'a> DirectEncodeSink<'a> {
     fn record_notes(&mut self, at: u32, notes: &[MNoteKind]) {
         for &note in notes {
             if let MNoteKind::Reloc { kind, target, addend } = note {
-                { let alloc = self.out.allocator(); self.out.relocs.push(Reloc { at, in_relro: false, kind, target, addend }); }
+                {  self.out.relocs.push(Reloc { at, in_relro: false, kind, target, addend }); }
             }
         }
     }
 
     fn emit_branch_to(&mut self, word: u32, field: Field, target: MBlock) {
         let at = self.here();
-        { let alloc = self.out.allocator();
+        { 
             if self.fixups.is_empty() {
                 self.fixups.0.reserve(32);
             }
@@ -2170,7 +2170,7 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
     #[inline]
     fn new_block(&mut self, _align16: bool) -> MBlock {
         let id = u32::try_from(self.block_at.len()).unwrap_or(u32::MAX);
-        { let alloc = self.out.allocator();
+        { 
             self.block_at.0.push(NONE);
         };
         MBlock(id)
@@ -2181,7 +2181,7 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
             self.end_block()?;
         }
         let bi = to_idx(block.0);
-        { let alloc = self.out.allocator();
+        { 
             while self.block_at.len() <= bi {
                 self.block_at.0.push(NONE);
             }
@@ -2256,7 +2256,7 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
                     tier: TierName::Fast, inst: None, what: "parallel copy uses reserved register",
                 });
             }
-            { let alloc = self.out.allocator();
+            { 
                 while self.copy_locations.len() <= di.max(si) {
                     self.copy_locations.0.push(CopyLocation::default());
                 }

@@ -268,16 +268,16 @@ fn compute_cfg_liveness<'a>(
         let (upward_use, live_in) = sets.columns_mut();
         let mut live_out = crate::simplify::scratch_filled(total_words, 0u64, wave_alloc);
         let mut succ_starts = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks + 1) },
+            {  blaze_own::cap::Vec::with_capacity(blocks + 1) },
             move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free(alloc) },
         );
         let mut succ_blocks = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks * 2) },
+            {  blaze_own::cap::Vec::with_capacity(blocks * 2) },
             move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free(alloc) },
         );
 
         for b in 0..blocks {
-            { let alloc = wave_alloc; succ_starts.push(succ_blocks.len()) };
+            {  succ_starts.push(succ_blocks.len()) };
             let range = view.block(Block(to_u32(b)));
             let base = b * words;
             for inst in range.start..range.end {
@@ -294,7 +294,7 @@ fn compute_cfg_liveness<'a>(
                     Item::Edge(edge) => {
                         let succ = to_idx(edge.block);
                         if succ < blocks {
-                            { let alloc = wave_alloc; succ_blocks.push(succ) };
+                            {  succ_blocks.push(succ) };
                         }
                         if let Some((start, count)) = edge.args {
                             for k in 0..count {
@@ -311,7 +311,7 @@ fn compute_cfg_liveness<'a>(
                 });
             }
         }
-        { let alloc = wave_alloc; succ_starts.push(succ_blocks.len()) };
+        {  succ_starts.push(succ_blocks.len()) };
 
         for (dst, &src) in live_in.iter_mut().zip(upward_use.iter()) {
             *dst = src;
@@ -794,24 +794,24 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     );
     let (rpo_pos, blk_flags) = blk_meta.columns_mut();
     let mut postorder = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks) },
+        {  blaze_own::cap::Vec::with_capacity(blocks) },
         move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut stack = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks * 2) },
+        {  blaze_own::cap::Vec::with_capacity(blocks * 2) },
         move |v: blaze_own::cap::Vec<(usize, bool)>| { let alloc = wave_alloc; v.free(alloc) },
     );
-    { let alloc = wave_alloc; stack.push((0, false)) };
+    {  stack.push((0, false)) };
     while let Some((bb, done)) = stack.pop() {
         if done {
-            { let alloc = wave_alloc; postorder.push(bb) };
+            {  postorder.push(bb) };
             continue;
         }
         if has_flag8(blk_flags, bb, BLK_VISITED) {
             continue;
         }
         set_flag8(blk_flags, bb, BLK_VISITED, true);
-        { let alloc = wave_alloc; stack.push((bb, true)) };
+        {  stack.push((bb, true)) };
         let range = view.block(Block(to_u32(bb)));
         if range.end > range.start {
             let term = range.end - 1;
@@ -820,7 +820,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
                 if let Item::Edge(edge) = item {
                     let succ = to_idx(edge.block);
                     if succ < blocks && !has_flag8(blk_flags, succ, BLK_VISITED) {
-                        { let alloc = wave_alloc; stack.push((succ, false)) };
+                        {  stack.push((succ, false)) };
                     }
                 }
             });
@@ -884,7 +884,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
                     let root_blk = block_of_inst(view, root_vi);
                     let root_rpo = at_u32(rpo_pos, root_blk);
                     if root_rpo != NONE && root_rpo > target_rpo && seen_pairs.insert((root_vi, param_vi)) {
-                        { let alloc = wave_alloc; pending.push((root_vi, param_vi, target_rpo)) };
+                        {  pending.push((root_vi, param_vi, target_rpo)) };
                     }
                 }
             }
@@ -952,7 +952,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
                             let root_blk = block_of_inst(view, root_vi);
                             let root_rpo = at_u32(rpo_pos, root_blk);
                             if root_rpo != NONE && root_rpo > hdr_rpo && seen_pairs.insert((root_vi, loop_param_vi)) {
-                                { let alloc = wave_alloc; next_pending.push((root_vi, loop_param_vi, hdr_rpo)) };
+                                {  next_pending.push((root_vi, loop_param_vi, hdr_rpo)) };
                             }
                         }
                     }
@@ -1378,7 +1378,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                             if vi < len && is_gpr_live_pressure(&view, vi) {
                                 if at_u32(blk_stamp, vi) != cur_blk_stamp {
                                     set_at(blk_stamp, vi, cur_blk_stamp);
-                                    { let alloc = wave_alloc; blk_used.push(vi) };
+                                    {  blk_used.push(vi) };
                                 }
                                 set_at(blk_last_use, vi, inst32);
                             }
@@ -1659,14 +1659,14 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
             }
 
             let mut ready = blaze_own::LinearGuard::new(
-                { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(seg_len) },
+                {  blaze_own::cap::Vec::with_capacity(seg_len) },
                 move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free(alloc) },
             );
             {
                 let pred_rem = seg.pred_rems();
                 for i in 0..seg_len {
                     if at_u32(pred_rem, i) == 0 {
-                        { let alloc = wave_alloc; ready.push(i) };
+                        {  ready.push(i) };
                     }
                 }
             }
@@ -1899,7 +1899,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                                 what: "load ordering edge already released",
                             })?;
                             if *count == 0 {
-                                { let alloc = wave_alloc; ready.push(s) };
+                                {  ready.push(s) };
                             }
                         }
                     }
@@ -1914,7 +1914,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                             if let Some(pr) = pred_rem.get_mut(s) {
                                 *pr -= 1;
                                 if *pr == 0 {
-                                    { let alloc = wave_alloc; ready.push(s) };
+                                    {  ready.push(s) };
                                 }
                             }
                         }
@@ -2007,13 +2007,13 @@ use blaze_own::testing::TestHeap;
             for_each_use(view, inst, |v| {
                 let vi = to_idx(v);
                 if !ops.contains(&vi) {
-                    { let alloc = wave_alloc; ops.push(vi) };
+                    {  ops.push(vi) };
                     if let Some(slot) = rem_uses.get_mut(vi) {
                         *slot += 1;
                     }
                 }
             });
-            { let alloc = wave_alloc; inst_ops.push(ops) };
+            {  inst_ops.push(ops) };
         }
         (rem_uses, inst_ops)
     }
@@ -3186,21 +3186,21 @@ use blaze_own::testing::TestHeap;
         let c0 = b.iconst(Ty::I64, 0);
         let c1 = b.iconst(Ty::I64, 1);
         let mut ks = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(12) },
+            {  blaze_own::cap::Vec::with_capacity(12) },
             move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free(alloc) },
         );
         for i in 0u128..12 {
-            { let alloc = wave_alloc; ks.push(b.iconst(Ty::I64, 3 + i * 2)) };
+            {  ks.push(b.iconst(Ty::I64, 3 + i * 2)) };
         }
         let mut init_args = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(16) },
+            {  blaze_own::cap::Vec::with_capacity(16) },
             move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free(alloc) },
         );
         for i in 0u128..15 {
             let off = b.iconst(Ty::I64, i + 1);
-            { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+            {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
         }
-        { let alloc = wave_alloc; init_args.push(n) };
+        {  init_args.push(n) };
         let init_slice: &[crate::Value] = &init_args;
         b.jump((loop_blk, init_slice));
 
@@ -3211,7 +3211,7 @@ use blaze_own::testing::TestHeap;
         let rem = b.param(Ty::I64);
 
         let mut chain_outs = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(4) },
+            {  blaze_own::cap::Vec::with_capacity(4) },
             move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free(alloc) },
         );
         for j in 0..4 {
@@ -3223,7 +3223,7 @@ use blaze_own::testing::TestHeap;
             let c = b.binary(Op::Mul, Flags::NONE, x, kc);
             let ab = b.binary(Op::Add, Flags::NONE, a, bv);
             let w = b.binary(Op::Xor, Flags::NONE, ab, c);
-            { let alloc = wave_alloc; chain_outs.push(w) };
+            {  chain_outs.push(w) };
         }
         let w0 = must_some(chain_outs.get(0).copied());
         let w1 = must_some(chain_outs.get(1).copied());
@@ -3236,15 +3236,15 @@ use blaze_own::testing::TestHeap;
         let cont = b.icmp(IntCond::Ne, next_rem, c0);
         b.store(Flags::NONE, sum, out_p, 0, MemAttrs::aligned(3));
         let mut back_args = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(16) },
+            {  blaze_own::cap::Vec::with_capacity(16) },
             move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free(alloc) },
         );
         for &p in live_params.iter() {
-            { let alloc = wave_alloc; back_args.push(p) };
+            {  back_args.push(p) };
         }
-        { let alloc = wave_alloc; back_args.push(x) };
-        { let alloc = wave_alloc; back_args.push(y) };
-        { let alloc = wave_alloc; back_args.push(next_rem) };
+        {  back_args.push(x) };
+        {  back_args.push(y) };
+        {  back_args.push(next_rem) };
         let back_slice: &[crate::Value] = &back_args;
         b.br(Flags::NONE, cont, (loop_blk, back_slice), (exit_blk, &[]));
 
@@ -3568,18 +3568,18 @@ use blaze_own::testing::TestHeap;
         let c56 = b.iconst(Ty::I64, 56);
         let mask16 = b.iconst(Ty::I64, 0xffff);
         let mut init_args = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(17) },
+            {  blaze_own::cap::Vec::with_capacity(17) },
             move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free(alloc) },
         );
         for i in 0u128..12 {
             let off = b.iconst(Ty::I64, i + 1);
-            { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+            {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
         }
-        { let alloc = wave_alloc; init_args.push(bits_in) };
-        { let alloc = wave_alloc; init_args.push(c0) };
-        { let alloc = wave_alloc; init_args.push(c0) };
-        { let alloc = wave_alloc; init_args.push(c0) };
-        { let alloc = wave_alloc; init_args.push(n) };
+        {  init_args.push(bits_in) };
+        {  init_args.push(c0) };
+        {  init_args.push(c0) };
+        {  init_args.push(c0) };
+        {  init_args.push(n) };
         let init_slice: &[crate::Value] = &init_args;
         b.jump((loop_blk, init_slice));
 
@@ -3613,17 +3613,17 @@ use blaze_own::testing::TestHeap;
         let cont = b.icmp(IntCond::Ne, next_rem, c0);
         b.store(Flags::NONE, of_val_64, out_p, 0, MemAttrs::aligned(3));
         let mut back_args = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(17) },
+            {  blaze_own::cap::Vec::with_capacity(17) },
             move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free(alloc) },
         );
         for &p in live_params.iter() {
-            { let alloc = wave_alloc; back_args.push(p) };
+            {  back_args.push(p) };
         }
-        { let alloc = wave_alloc; back_args.push(bits) };
-        { let alloc = wave_alloc; back_args.push(next_of) };
-        { let alloc = wave_alloc; back_args.push(not56) };
-        { let alloc = wave_alloc; back_args.push(of_val_64) };
-        { let alloc = wave_alloc; back_args.push(next_rem) };
+        {  back_args.push(bits) };
+        {  back_args.push(next_of) };
+        {  back_args.push(not56) };
+        {  back_args.push(of_val_64) };
+        {  back_args.push(next_rem) };
         let back_slice: &[crate::Value] = &back_args;
         b.br(
             Flags::NONE,
@@ -3963,21 +3963,21 @@ use blaze_own::testing::TestHeap;
             let mut init_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for i in 0..live_through {
                 let off = b.iconst(Ty::I64, must_ok(u128::try_from(i + 1)));
-                { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
             }
-            { let alloc = wave_alloc; init_args.push(tbl_p) };
+            {  init_args.push(tbl_p) };
             for i in 0u128..7 {
                 let off = b.iconst(Ty::I64, 100 + i * 7);
-                { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
             }
-            { let alloc = wave_alloc; init_args.push(n) };
+            {  init_args.push(n) };
             let init_slice: &[crate::Value] = &init_args;
             b.jump((loop_blk, init_slice));
 
             b.begin(loop_blk);
             let mut live_params = crate::simplify::scratch_vec(live_through, wave_alloc);
             for _ in 0..live_through {
-                { let alloc = wave_alloc; live_params.push(b.param(Ty::I64)) };
+                {  live_params.push(b.param(Ty::I64)) };
             }
             let tbl_ptr = b.param(Ty::PTR);
             let a0 = b.param(Ty::I64);
@@ -4008,17 +4008,17 @@ use blaze_own::testing::TestHeap;
 
             let mut back_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for &p in live_params.iter() {
-                { let alloc = wave_alloc; back_args.push(p) };
+                {  back_args.push(p) };
             }
-            { let alloc = wave_alloc; back_args.push(tbl_ptr) };
-            { let alloc = wave_alloc; back_args.push(mix_alu) };
-            { let alloc = wave_alloc; back_args.push(mix_alu2) };
-            { let alloc = wave_alloc; back_args.push(mix_load) };
-            { let alloc = wave_alloc; back_args.push(mix_d) };
-            { let alloc = wave_alloc; back_args.push(mix_all) };
-            { let alloc = wave_alloc; back_args.push(final_sum) };
-            { let alloc = wave_alloc; back_args.push(final_sum) };
-            { let alloc = wave_alloc; back_args.push(next_rem) };
+            {  back_args.push(tbl_ptr) };
+            {  back_args.push(mix_alu) };
+            {  back_args.push(mix_alu2) };
+            {  back_args.push(mix_load) };
+            {  back_args.push(mix_d) };
+            {  back_args.push(mix_all) };
+            {  back_args.push(final_sum) };
+            {  back_args.push(final_sum) };
+            {  back_args.push(next_rem) };
             let back_slice: &[crate::Value] = &back_args;
             b.br(Flags::NONE, cont, (loop_blk, back_slice), (exit_blk, &[final_sum]));
 
@@ -4172,22 +4172,22 @@ use blaze_own::testing::TestHeap;
             let mut init_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for i in 0..live_through {
                 let off = b.iconst(Ty::I64, must_ok(u128::try_from(i + 1)));
-                { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
             }
-            { let alloc = wave_alloc; init_args.push(tbl_p) };
-            { let alloc = wave_alloc; init_args.push(init_idx) };
+            {  init_args.push(tbl_p) };
+            {  init_args.push(init_idx) };
             for i in 0u128..6 {
                 let off = b.iconst(Ty::I64, 100 + i * 7);
-                { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
             }
-            { let alloc = wave_alloc; init_args.push(n) };
+            {  init_args.push(n) };
             let init_slice: &[crate::Value] = &init_args;
             b.jump((loop_blk, init_slice));
 
             b.begin(loop_blk);
             let mut live_params = crate::simplify::scratch_vec(live_through, wave_alloc);
             for _ in 0..live_through {
-                { let alloc = wave_alloc; live_params.push(b.param(Ty::I64)) };
+                {  live_params.push(b.param(Ty::I64)) };
             }
             let tbl_ptr = b.param(Ty::PTR);
             let idx = b.param(Ty::I64);
@@ -4220,17 +4220,17 @@ use blaze_own::testing::TestHeap;
 
             let mut back_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for &p in live_params.iter() {
-                { let alloc = wave_alloc; back_args.push(p) };
+                {  back_args.push(p) };
             }
-            { let alloc = wave_alloc; back_args.push(tbl_ptr) };
-            { let alloc = wave_alloc; back_args.push(idx) };
-            { let alloc = wave_alloc; back_args.push(mix_alu) };
-            { let alloc = wave_alloc; back_args.push(mix_alu2) };
-            { let alloc = wave_alloc; back_args.push(mix_load) };
-            { let alloc = wave_alloc; back_args.push(mix_d) };
-            { let alloc = wave_alloc; back_args.push(mix_all) };
-            { let alloc = wave_alloc; back_args.push(final_sum) };
-            { let alloc = wave_alloc; back_args.push(next_rem) };
+            {  back_args.push(tbl_ptr) };
+            {  back_args.push(idx) };
+            {  back_args.push(mix_alu) };
+            {  back_args.push(mix_alu2) };
+            {  back_args.push(mix_load) };
+            {  back_args.push(mix_d) };
+            {  back_args.push(mix_all) };
+            {  back_args.push(final_sum) };
+            {  back_args.push(next_rem) };
             let back_slice: &[crate::Value] = &back_args;
             b.br(Flags::NONE, cont, (loop_blk, back_slice), (exit_blk, &[final_sum]));
 
@@ -4428,12 +4428,12 @@ use blaze_own::testing::TestHeap;
         must_ok(verify(sv));
 
         let mut select_fams = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+            {  blaze_own::cap::Vec::new() },
             move |v: blaze_own::cap::Vec<bool>| { let alloc = wave_alloc; v.free(alloc) },
         );
         for inst in sv.block(Block(1)) {
             if let Some((_, _, is_zero_eq)) = select_cmp_info(&sv, inst) {
-                { let alloc = wave_alloc; select_fams.push(is_zero_eq) };
+                {  select_fams.push(is_zero_eq) };
             }
         }
         assert_eq!(
@@ -4509,24 +4509,24 @@ use blaze_own::testing::TestHeap;
             let mut init_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for i in 0..live_through {
                 let off = b.iconst(Ty::I64, must_ok(u128::try_from(i + 1)));
-                { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
             }
-            { let alloc = wave_alloc; init_args.push(tbl1_p) };
-            { let alloc = wave_alloc; init_args.push(tbl2_p) };
-            { let alloc = wave_alloc; init_args.push(init_idx1) };
-            { let alloc = wave_alloc; init_args.push(init_idx2) };
+            {  init_args.push(tbl1_p) };
+            {  init_args.push(tbl2_p) };
+            {  init_args.push(init_idx1) };
+            {  init_args.push(init_idx2) };
             for i in 0u128..4 {
                 let off = b.iconst(Ty::I64, 100 + i * 7);
-                { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
             }
-            { let alloc = wave_alloc; init_args.push(n) };
+            {  init_args.push(n) };
             let init_slice: &[crate::Value] = &init_args;
             b.jump((loop_blk, init_slice));
 
             b.begin(loop_blk);
             let mut live_params = crate::simplify::scratch_vec(live_through, wave_alloc);
             for _ in 0..live_through {
-                { let alloc = wave_alloc; live_params.push(b.param(Ty::I64)) };
+                {  live_params.push(b.param(Ty::I64)) };
             }
             let long_tbl = b.param(Ty::PTR);
             let short_tbl = b.param(Ty::PTR);
@@ -4562,17 +4562,17 @@ use blaze_own::testing::TestHeap;
 
             let mut back_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for &p in live_params.iter() {
-                { let alloc = wave_alloc; back_args.push(p) };
+                {  back_args.push(p) };
             }
-            { let alloc = wave_alloc; back_args.push(long_tbl) };
-            { let alloc = wave_alloc; back_args.push(short_tbl) };
-            { let alloc = wave_alloc; back_args.push(idx1) };
-            { let alloc = wave_alloc; back_args.push(idx2) };
-            { let alloc = wave_alloc; back_args.push(mix_alu) };
-            { let alloc = wave_alloc; back_args.push(mix_alu2) };
-            { let alloc = wave_alloc; back_args.push(mix_loads) };
-            { let alloc = wave_alloc; back_args.push(final_sum) };
-            { let alloc = wave_alloc; back_args.push(next_rem) };
+            {  back_args.push(long_tbl) };
+            {  back_args.push(short_tbl) };
+            {  back_args.push(idx1) };
+            {  back_args.push(idx2) };
+            {  back_args.push(mix_alu) };
+            {  back_args.push(mix_alu2) };
+            {  back_args.push(mix_loads) };
+            {  back_args.push(final_sum) };
+            {  back_args.push(next_rem) };
             let back_slice: &[crate::Value] = &back_args;
             b.br(Flags::NONE, cont, (loop_blk, back_slice), (exit_blk, &[final_sum]));
 
@@ -4728,24 +4728,24 @@ use blaze_own::testing::TestHeap;
         let c5 = b.iconst(Ty::I64, 5);
         let c8 = b.iconst(Ty::I64, 8);
         let mut init_args = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(23) },
+            {  blaze_own::cap::Vec::with_capacity(23) },
             move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free(alloc) },
         );
         for i in 0u128..16 {
             let off = b.iconst(Ty::I64, i + 1);
-            { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+            {  init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
         }
         let shared_init = b.binary(Op::Add, Flags::NONE, seed, c8);
         let delta_init = b.binary(Op::Add, Flags::NONE, seed, c5);
         let ml_init = b.binary(Op::Add, Flags::NONE, seed, c3);
         let work_init = b.binary(Op::Add, Flags::NONE, seed, c1);
-        { let alloc = wave_alloc; init_args.push(shared_init) };
-        { let alloc = wave_alloc; init_args.push(seed) };
-        { let alloc = wave_alloc; init_args.push(delta_init) };
-        { let alloc = wave_alloc; init_args.push(ml_init) };
-        { let alloc = wave_alloc; init_args.push(work_init) };
-        { let alloc = wave_alloc; init_args.push(c0) };
-        { let alloc = wave_alloc; init_args.push(n) };
+        {  init_args.push(shared_init) };
+        {  init_args.push(seed) };
+        {  init_args.push(delta_init) };
+        {  init_args.push(ml_init) };
+        {  init_args.push(work_init) };
+        {  init_args.push(c0) };
+        {  init_args.push(n) };
         let init_slice: &[crate::Value] = &init_args;
         b.jump((loop_blk, init_slice));
 
@@ -4776,19 +4776,19 @@ use blaze_own::testing::TestHeap;
         b.store(Flags::NONE, w2, out_p, 0, MemAttrs::aligned(3));
 
         let mut back_args = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(23) },
+            {  blaze_own::cap::Vec::with_capacity(23) },
             move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free(alloc) },
         );
         for &p in live_params.iter() {
-            { let alloc = wave_alloc; back_args.push(p) };
+            {  back_args.push(p) };
         }
-        { let alloc = wave_alloc; back_args.push(shared_in) };
-        { let alloc = wave_alloc; back_args.push(next_bits) };
-        { let alloc = wave_alloc; back_args.push(w2) };
-        { let alloc = wave_alloc; back_args.push(next_ml) };
-        { let alloc = wave_alloc; back_args.push(w2) };
-        { let alloc = wave_alloc; back_args.push(w2) };
-        { let alloc = wave_alloc; back_args.push(next_rem) };
+        {  back_args.push(shared_in) };
+        {  back_args.push(next_bits) };
+        {  back_args.push(w2) };
+        {  back_args.push(next_ml) };
+        {  back_args.push(w2) };
+        {  back_args.push(w2) };
+        {  back_args.push(next_rem) };
         let back_slice: &[crate::Value] = &back_args;
         b.br(
             Flags::NONE,

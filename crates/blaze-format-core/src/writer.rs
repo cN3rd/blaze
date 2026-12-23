@@ -356,16 +356,14 @@ impl<A: Allocator> AlignedIn<A> {
     /// `bytes`, copied into blocks of [`ALIGN`] bytes in `alloc`, the last one's tail zeros.
     /// Returns the block layout overflow or allocator refusal without publishing a partial copy.
     pub fn try_copy_from(bytes: &[u8], alloc: A) -> Result<Self, blaze_own::AllocFailure> {
-        let erased = Erased::new(&alloc);
-        let blocks = { let alloc = erased.handle(); raw::try_copy_into_blocks(bytes, alloc)? };
+        let blocks = {  raw::try_copy_into_blocks(bytes)? };
         Ok(AlignedIn { blocks, alloc, len: bytes.len() })
     }
 
     /// Copies through the allocator's infallible collection API. Use [`Self::try_copy_from`]
     /// when allocation failure needs to be returned to the caller.
     pub fn copy_from(bytes: &[u8], alloc: A) -> AlignedIn<A> {
-        let erased = Erased::new(&alloc);
-        let blocks = { let alloc = erased.handle(); raw::copy_into_blocks(bytes, alloc) };
+        let blocks = {  raw::copy_into_blocks(bytes) };
         AlignedIn { blocks, alloc, len: bytes.len() }
     }
 }

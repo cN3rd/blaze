@@ -218,7 +218,7 @@ pub fn job_vars<'a>(jobs: Jobs<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, (&'stati
 }
 
 /// `-` as `_`, uppercased: how Cargo spells a feature or cfg name in a variable's name.
-fn shout(out: &mut CapString, name: &str, alloc: Alloc<'_>) {
+fn shout(out: &mut CapString, name: &str) {
     for ch in name.chars() {
         out.push(if ch == '-' { '_' } else { ch.to_ascii_uppercase() });
     }
@@ -285,7 +285,7 @@ fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
     for feature in given.features {
         name.0.clear();
         name.0.push_str("CARGO_FEATURE_");
-        shout(&mut name.0, feature, alloc);
+        shout(&mut name.0, feature);
         set(name.0.as_str(), "1");
     }
 
@@ -309,7 +309,7 @@ fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
         if cfg_name != "test" && cfg_name != "proc_macro" {
             name.0.clear();
             name.0.push_str("CARGO_CFG_");
-            shout(&mut name.0, cfg_name, alloc);
+            shout(&mut name.0, cfg_name);
             set(name.0.as_str(), text.0.as_str());
         }
         at = end;
@@ -357,9 +357,9 @@ fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
     for dep in given.deps {
         name.0.clear();
         name.0.push_str("DEP_");
-        shout(&mut name.0, dep.links, alloc);
+        shout(&mut name.0, dep.links);
         name.0.push('_');
-        shout(&mut name.0, dep.key, alloc);
+        shout(&mut name.0, dep.key);
         set(name.0.as_str(), dep.value);
     }
 

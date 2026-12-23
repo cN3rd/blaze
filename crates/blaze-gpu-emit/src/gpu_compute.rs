@@ -425,7 +425,7 @@ impl ComputeGraph {
     }
 
     /// Appends a raw [`ComputeNode`] and returns its [`ComputeNodeId`].
-    pub fn push_node(&mut self, node: ComputeNode, alloc: Alloc<'_>) -> ComputeNodeId {
+    pub fn push_node(&mut self, node: ComputeNode) -> ComputeNodeId {
         let id = ComputeNodeId(usize_to_u32_sat(self.nodes.len()));
         // Reserve MAX as an invalid handle, never alias an earlier node on exhaustion.
         if id.0 == u32::MAX
@@ -459,10 +459,9 @@ impl ComputeGraph {
         slot: u16,
         shape: Shape,
         ty: ScalarTy,
-        policy: NumericPolicy,
-        alloc: Alloc<'_>,
+        policy: NumericPolicy
     ) -> ComputeNodeId {
-        self.push_node(ComputeNode { op: ComputeOp::Input { slot, shape, ty }, shape, ty, policy }, alloc)
+        self.push_node(ComputeNode { op: ComputeOp::Input { slot, shape, ty }, shape, ty, policy })
     }
 
     /// Adds a unary elementwise map over `input`'s dense shape.
@@ -470,8 +469,7 @@ impl ComputeGraph {
         &mut self,
         input: ComputeNodeId,
         kind: ElemOp,
-        policy: NumericPolicy,
-        alloc: Alloc<'_>,
+        policy: NumericPolicy
     ) -> ComputeNodeId {
         let (shape, ty) = self.node_shape_ty(input);
         let space = IndexSpace::Dense { len: u32::try_from(shape.elem_count()).unwrap_or(u32::MAX) };
@@ -480,8 +478,7 @@ impl ComputeGraph {
             shape,
             ty,
             policy,
-        },
-        alloc)
+        })
     }
 
     /// Adds a unary scaling node (`input * factor`).
@@ -489,22 +486,21 @@ impl ComputeGraph {
         &mut self,
         input: ComputeNodeId,
         factor: f32,
-        policy: NumericPolicy,
-        alloc: Alloc<'_>,
+        policy: NumericPolicy
     ) -> ComputeNodeId {
-        self.map_unary(input, ElemOp::scale(factor), policy, alloc)
+        self.map_unary(input, ElemOp::scale(factor), policy)
     }
 
     /// Adds a unary exponential node (`exp(input)`).
-    pub fn exp(&mut self, input: ComputeNodeId, policy: NumericPolicy, alloc: Alloc<'_>) -> ComputeNodeId
+    pub fn exp(&mut self, input: ComputeNodeId, policy: NumericPolicy) -> ComputeNodeId
     {
-        self.map_unary(input, ElemOp::Exp, policy, alloc)
+        self.map_unary(input, ElemOp::Exp, policy)
     }
 
     /// Adds a 2D causal upper-triangular `-inf` mask node.
-    pub fn causal_mask(&mut self, input: ComputeNodeId, policy: NumericPolicy, alloc: Alloc<'_>) -> ComputeNodeId
+    pub fn causal_mask(&mut self, input: ComputeNodeId, policy: NumericPolicy) -> ComputeNodeId
     {
-        self.map_unary(input, ElemOp::NegInfMask, policy, alloc)
+        self.map_unary(input, ElemOp::NegInfMask, policy)
     }
 
     /// Adds a unary scalar cast node converting `input` to `target_ty`.
@@ -512,8 +508,7 @@ impl ComputeGraph {
         &mut self,
         input: ComputeNodeId,
         target_ty: ScalarTy,
-        policy: NumericPolicy,
-        alloc: Alloc<'_>,
+        policy: NumericPolicy
     ) -> ComputeNodeId {
         let (shape, _) = self.node_shape_ty(input);
         let space = IndexSpace::Dense { len: u32::try_from(shape.elem_count()).unwrap_or(u32::MAX) };
@@ -522,8 +517,7 @@ impl ComputeGraph {
             shape,
             ty: target_ty,
             policy,
-        },
-        alloc)
+        })
     }
 
     /// Adds a binary elementwise map (`Add`, `Sub`, `Mul`) over `lhs` and `rhs`.
@@ -532,8 +526,7 @@ impl ComputeGraph {
         lhs: ComputeNodeId,
         rhs: ComputeNodeId,
         kind: ElemOp,
-        policy: NumericPolicy,
-        alloc: Alloc<'_>,
+        policy: NumericPolicy
     ) -> ComputeNodeId {
         let (shape, ty) = self.node_shape_ty(lhs);
         let space = IndexSpace::Dense { len: u32::try_from(shape.elem_count()).unwrap_or(u32::MAX) };
@@ -542,8 +535,7 @@ impl ComputeGraph {
             shape,
             ty,
             policy,
-        },
-        alloc)
+        })
     }
 
     /// Adds a dense 2D matrix multiplication (`lhs * rhs` or `lhs * rhs^T`).
@@ -552,8 +544,7 @@ impl ComputeGraph {
         lhs: ComputeNodeId,
         rhs: ComputeNodeId,
         transpose_rhs: bool,
-        policy: NumericPolicy,
-        alloc: Alloc<'_>,
+        policy: NumericPolicy
     ) -> ComputeNodeId {
         let (lhs_shape, ty) = self.node_shape_ty(lhs);
         let (rhs_shape, _) = self.node_shape_ty(rhs);
@@ -565,8 +556,7 @@ impl ComputeGraph {
             shape: Shape::d2(m, n),
             ty,
             policy,
-        },
-        alloc)
+        })
     }
 
     /// Adds a numerically stable softmax along `axis`.
@@ -574,8 +564,7 @@ impl ComputeGraph {
         &mut self,
         input: ComputeNodeId,
         axis: u8,
-        policy: NumericPolicy,
-        alloc: Alloc<'_>,
+        policy: NumericPolicy
     ) -> ComputeNodeId {
         let (shape, ty) = self.node_shape_ty(input);
         let [first, second, ..] = shape.dims;
@@ -586,8 +575,7 @@ impl ComputeGraph {
             shape,
             ty,
             policy,
-        },
-        alloc)
+        })
     }
 
     /// Adds an algebraic monoid reduction along `axis`.
@@ -596,8 +584,7 @@ impl ComputeGraph {
         input: ComputeNodeId,
         op: MonoidOp,
         axis: u8,
-        policy: NumericPolicy,
-        alloc: Alloc<'_>,
+        policy: NumericPolicy
     ) -> ComputeNodeId {
         let (in_shape, ty) = self.node_shape_ty(input);
         let out_shape = in_shape.reduce_axis(axis).unwrap_or_else(Shape::scalar);
@@ -606,8 +593,7 @@ impl ComputeGraph {
             shape: out_shape,
             ty,
             policy,
-        },
-        alloc)
+        })
     }
 
     /// Adds a bounded worklist expansion node.
@@ -616,8 +602,7 @@ impl ComputeGraph {
         initial: ComputeNodeId,
         max_waves: u32,
         capacity: u32,
-        policy: NumericPolicy,
-        alloc: Alloc<'_>,
+        policy: NumericPolicy
     ) -> ComputeNodeId {
         let (shape, ty) = self.node_shape_ty(initial);
         self.push_node(ComputeNode {
@@ -625,8 +610,7 @@ impl ComputeGraph {
             shape,
             ty,
             policy,
-        },
-        alloc)
+        })
     }
 
     /// Adds a power-of-two 2D complex/real FFT or inverse FFT over `[height, width]` or
@@ -635,8 +619,7 @@ impl ComputeGraph {
         &mut self,
         input: ComputeNodeId,
         inverse: bool,
-        policy: NumericPolicy,
-        alloc: Alloc<'_>,
+        policy: NumericPolicy
     ) -> ComputeNodeId {
         let (shape, ty) = self.node_shape_ty(input);
         let [height, width, ..] = shape.dims;
@@ -646,8 +629,7 @@ impl ComputeGraph {
             shape,
             ty,
             policy,
-        },
-        alloc)
+        })
     }
 
     /// Adds a symmetric 2D structured stencil (`radius in 1..=4`) over `[height, width]`.
@@ -656,8 +638,7 @@ impl ComputeGraph {
         input: ComputeNodeId,
         radius: u8,
         boundary: BoundaryMode,
-        policy: NumericPolicy,
-        alloc: Alloc<'_>,
+        policy: NumericPolicy
     ) -> ComputeNodeId {
         let (shape, ty) = self.node_shape_ty(input);
         let [height, width, ..] = shape.dims;
@@ -667,8 +648,7 @@ impl ComputeGraph {
             shape,
             ty,
             policy,
-        },
-        alloc)
+        })
     }
 
     /// Replaces a node in place for e-graph rewrites and clears its previous tile annotation.

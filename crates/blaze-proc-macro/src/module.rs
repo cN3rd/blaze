@@ -660,7 +660,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
         let push_deps = |u: &blaze_unit_graph::Unit<'_>,
                          visited: &mut [bool],
                          stack: &mut CapVec<usize>| -> Result<(), ClosureError> {
-            { let alloc = scratch_alloc;
+            { 
                 for dep in u.deps.iter() {
                     let didx = dep.unit.index();
                     let du = unit_graph.units.get(didx).ok_or_else(missing_root)?;
@@ -704,7 +704,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
             push_deps(u, visited, stack)?;
             if let Some(id) = u.build_script {
                 let script = unit_graph.units.get(id.index()).ok_or_else(missing_root)?;
-                { let alloc = scratch_alloc;
+                { 
                     row.push_str(" build-script-edition:");
                 }
                 append_inputs(row, script);

@@ -122,10 +122,10 @@ fn alloc() -> Alloc<'static> {
 fn test_vec<T: Copy>(items: impl IntoIterator<Item = T>) -> crate::Buffers<Vec<T>> {
     let iter = items.into_iter();
     let mut values: crate::Buffers<Vec<T>> = LinearGuard::new(
-        { let alloc = alloc(); ok(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(iter.size_hint().0)) },
+        {  ok(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(iter.size_hint().0)) },
         |v: Vec<T>| v.drop_with(alloc()),
     );
-    { let alloc = alloc();
+    { 
         for item in iter {
             values.push(item);
         }
@@ -324,14 +324,14 @@ fn over_spec(t: &Draw, lang: Lang) -> Over {
 
 fn tree(t: &Draw, lang: Lang, depth: u32, out: &mut Vec<Step>) {
     if depth == 0 || t.one_in(3, "leaf here") {
-        { let alloc = alloc(); out.push(Step::Leaf(leaf_spec(t, lang))) };
+        {  out.push(Step::Leaf(leaf_spec(t, lang))) };
     } else {
         tree(t, lang, depth - 1, out);
         tree(t, lang, depth - 1, out);
-        { let alloc = alloc(); out.push(Step::Join(join_spec(t))) };
+        {  out.push(Step::Join(join_spec(t))) };
     }
     if depth > 0 && t.one_in(4, "over here") {
-        { let alloc = alloc(); out.push(Step::Over(over_spec(t, lang))) };
+        {  out.push(Step::Over(over_spec(t, lang))) };
     }
 }
 
@@ -392,15 +392,15 @@ fn build<P: Planted<CadPlant>>(g: &mut Graph<'_, P>, spec: &[Step]) -> Result<So
     let mut stack = test_vec([]);
     for s in spec {
         match *s {
-            Step::Leaf(l) => { let alloc = alloc(); stack.push(leaf(g, &l)?) },
+            Step::Leaf(l) => {  stack.push(leaf(g, &l)?) },
             Step::Join(j) => {
                 let b = some(stack.pop(), "a join has two operands (postfix)");
                 let a = some(stack.pop(), "a join has two operands (postfix)");
-                { let alloc = alloc(); stack.push(join(g, j, a, b)?) };
+                {  stack.push(join(g, j, a, b)?) };
             }
             Step::Over(o) => {
                 let a = some(stack.pop(), "an over has an operand (postfix)");
-                { let alloc = alloc(); stack.push(over(g, o, a)?) };
+                {  stack.push(over(g, o, a)?) };
             }
         }
     }
@@ -621,7 +621,7 @@ fn levels<P: Planted<CadPlant>>(t: &Draw, plant: P) -> R {
     let near = Vec3::from_array(a.at.map(mm));
     let mut pts = test_vec([]);
     for _ in 0..48 {
-        { let alloc = alloc(); pts.push(if t.coin("near the first leaf") { near + point(t) * 0.5 } else { point(t) }) };
+        {  pts.push(if t.coin("near the first leaf") { near + point(t) * 0.5 } else { point(t) }) };
     }
     // A blend stays on its side of the sharp boolean (level table: "below the min or above
     // the max"), checked before anything a wrong sign would also break.
@@ -1004,16 +1004,16 @@ fn lane_inputs(t: &Draw) -> Result<(Tape<'static>, crate::Buffers<Vec<f64>>, cra
     let mut g = graph(NoPlant);
     let mut model = spec(t, ALL);
     // A division in every tape: a scale by a factor whose reciprocal is inexact.
-    { let alloc = alloc(); model.push(Step::Over(Over::Scale(t.int_in(1_100_000i64..=1_900_000, "scale ppm")))) };
+    {  model.push(Step::Over(Over::Scale(t.int_in(1_100_000i64..=1_900_000, "scale ppm")))) };
     let root = built(t, &mut g, &model)?;
     let tape = tape_of(&g, root, alloc())?;
     let n = t.int_in(1usize..=21, "points");
     let (mut xs, mut ys, mut zs) = (test_vec([]), test_vec([]), test_vec([]));
     for _ in 0..n {
         let p = point(t);
-        { let alloc = alloc(); xs.push(p.x) };
-        { let alloc = alloc(); ys.push(p.y) };
-        { let alloc = alloc(); zs.push(p.z) };
+        {  xs.push(p.x) };
+        {  ys.push(p.y) };
+        {  zs.push(p.z) };
     }
     Ok((tape, xs, ys, zs))
 }
@@ -1351,12 +1351,12 @@ fn row_of_spheres<P: Planted<CadPlant>>(g: &mut Graph<'_, P>, radii: &[i64], ste
     for (i, r) in (1i64..).zip(radii) {
         let s = g.sphere(SphereOpts { radius: nm(*r), .. })?;
         let x = i * step;
-        { let alloc = alloc(); layer.push(g.place(s, Placement::shift(nm(x), Length::ZERO, Length::ZERO))?.weaken::<Bound>()) };
+        {  layer.push(g.place(s, Placement::shift(nm(x), Length::ZERO, Length::ZERO))?.weaken::<Bound>()) };
     }
     while layer.len() > 1 {
         let mut next = test_vec([]);
         for pair in layer.chunks(2) {
-            { let alloc = alloc(); next.push(if pair.len() == 2 { g.union(pair[0], pair[1])? } else { pair[0] }) };
+            {  next.push(if pair.len() == 2 { g.union(pair[0], pair[1])? } else { pair[0] }) };
         }
         layer = next;
     }
@@ -1822,7 +1822,7 @@ fn scratch_reuse_matches_fresh_across_varied_tapes() -> Result<(), AllocFailure>
     for i in 0..16 {
         let s = ok(g.cuboid(BoxOpts { size: [nm(4_000_000); 3], round: nm(500_000), .. }));
         let placed = ok(g.place(s, Placement::shift(nm(i * 6_000_000), Length::ZERO, Length::ZERO)));
-        { let alloc = alloc(); big_parts.push(placed) };
+        {  big_parts.push(placed) };
     }
     let big_s = ok(g.union_all(&big_parts));
     let t_small = ok(compile(&g, small_s.id(), CompileOpts { alloc: alloc(), .. }));
@@ -1928,7 +1928,7 @@ fn balanced_csg_combinators_and_sweep_polyline() {
     let mut spheres = test_vec([]);
     for i in 0..16 {
         let sp = ok(g.sphere(SphereOpts { radius: nm(4_000_000), .. }));
-        { let alloc = alloc(); spheres.push(ok(g.place(sp, Placement::shift(nm(i * 6_000_000), Length::ZERO, Length::ZERO)))) };
+        {  spheres.push(ok(g.place(sp, Placement::shift(nm(i * 6_000_000), Length::ZERO, Length::ZERO)))) };
     }
     let u_all: Solid<Outside> = ok(g.union_all(&spheres));
     assert_eq!(g.level(u_all.id()), Level::Outside);
@@ -1955,7 +1955,7 @@ fn balanced_csg_combinators_and_sweep_polyline() {
     let prof = ok(g.profile(ProfileOpts { profile: Profile::Circle { radius: nm(1_000_000) }, .. }));
     let mut pts = test_vec([]);
     for i in 0..=16 {
-        { let alloc = alloc(); pts.push([nm(i * 10_000_000), nm((i % 2) * 2_000_000), Length::ZERO]) };
+        {  pts.push([nm(i * 10_000_000), nm((i % 2) * 2_000_000), Length::ZERO]) };
     }
     let swept = ok(g.sweep_polyline(prof, SweepPolylineOpts { points: &pts, .. }));
     // 16 segments -> balanced union depth 4 + per-segment mitre cuts (depth <= 5) => total <= 10 (vs >= 17 for left-deep).
@@ -1982,9 +1982,9 @@ fn gyroid_prop(t: &Draw) -> R {
     let (mut xs, mut ys, mut zs) = (test_vec([]), test_vec([]), test_vec([]));
     for _ in 0..10 {
         let p = point(t);
-        { let alloc = alloc(); xs.push(p.x) };
-        { let alloc = alloc(); ys.push(p.y) };
-        { let alloc = alloc(); zs.push(p.z) };
+        {  xs.push(p.x) };
+        {  ys.push(p.y) };
+        {  zs.push(p.z) };
         let got = ok(eval_point(&tape, p, &mut sc));
         let want = some(reference(&g, gyr.id(), p), "gyroid in reference");
         if (got - want).abs() > 1e-12 {
@@ -2255,7 +2255,7 @@ fn grid3_coarse_summary_sound_and_round_trips() -> Result<(), AllocFailure> {
         for j in 0..dims[1] {
             for i in 0..dims[0] {
                 let p = Vec3::new(origin[0] + f64::from(i) * step, origin[1] + f64::from(j) * step, origin[2] + f64::from(k) * step);
-                { let alloc = alloc(); values.push(p.length() - r) };
+                {  values.push(p.length() - r) };
             }
         }
     }

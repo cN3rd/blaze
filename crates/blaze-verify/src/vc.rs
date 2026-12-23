@@ -554,7 +554,7 @@ fn finish_vcs<'id>(
     let mut out = LinearGuard::new(CompactVec::new(), move |v: CompactVec<VcObligation>| {
         v.drop_with(*alloc.alloc());
     });
-    ({ let alloc = *alloc.alloc(); out.try_reserve(after.len()) })
+    ({  out.try_reserve(after.len()) })
         .map_err(|_| VerifyError::AllocFailure)?;
 
     for (i, &ob) in after.iter().enumerate() {
@@ -1457,9 +1457,9 @@ pub(crate) fn prune_context_for_slice_budgeted<'id>(
     let mut hyp_spans = scratch_vec::<(usize, usize)>(scratch);
     let mut eligible = scratch_vec::<u8>(scratch);
     let mut kept_flags = scratch_vec::<u8>(scratch);
-    ({ let alloc = scratch; hyp_spans.try_reserve(m) }).map_err(|_| VerifyError::AllocFailure)?;
-    ({ let alloc = scratch; eligible.try_reserve(m) }).map_err(|_| VerifyError::AllocFailure)?;
-    ({ let alloc = scratch; kept_flags.try_reserve(m) }).map_err(|_| VerifyError::AllocFailure)?;
+    ({  hyp_spans.try_reserve(m) }).map_err(|_| VerifyError::AllocFailure)?;
+    ({  eligible.try_reserve(m) }).map_err(|_| VerifyError::AllocFailure)?;
+    ({  kept_flags.try_reserve(m) }).map_err(|_| VerifyError::AllocFailure)?;
 
     for &(h, hyp_depth) in all_assumptions.as_slice() {
         let h_slice = classify_pred_theory_budgeted(ir, h, steps)?;

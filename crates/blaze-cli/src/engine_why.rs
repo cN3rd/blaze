@@ -380,7 +380,7 @@ impl<'n, 'm> Names<'n, 'm, '_> {
             let erased = blaze_own::Erased::new(self.frame);
             let mut names = { let alloc = erased.handle(); crate::guarded::Scratch::new(alloc) };
             while let Some(entry) = at {
-                { let alloc = erased.handle(); names.push(entry.name.map_or("_", |range| entry.text(text, range))); }
+                {  names.push(entry.name.map_or("_", |range| entry.text(text, range))); }
                 at = entry.parent.map(|up| outline.item(up));
             }
             for (i, name) in names.iter().rev().enumerate() {

@@ -304,7 +304,7 @@ impl<'a, #[blaze::linear] F: CFrontEnd<'a>> Import<'a, F> {
         let Some(dir) = search.get(self.dir) else {
             return Ok(false);
         };
-        { let alloc = self.alloc; dir.join(name, &mut self.probe, alloc); }
+        {  dir.join(name, &mut self.probe); }
         if let Err(error) = RelPath::new(self.probe.as_str()) {
             return Err(self.front_error(FrontError { file: None, at: 0, fault: FrontFault::Path(error) }));
         }

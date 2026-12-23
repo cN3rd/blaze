@@ -654,7 +654,7 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
             return Found::Unknown(*unread);
         }
         let unknown = |unread: Unread<'n>| {
-            { let alloc = self.frame.arena().alloc(); self.unread.borrow_mut().push(unread); }
+            {  self.unread.borrow_mut().push(unread); }
             Found::Unknown(unread)
         };
         if let Some(source) = self.snapshot(inner) {

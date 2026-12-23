@@ -321,7 +321,7 @@ fn struct_redefinition_evicts_direct_and_transitive_stale_vars() {
 
         // Before commit, old state is still untouched!
         assert_eq!(session.vars().len(), 3);
-        match session.state_table().check_slot("p", old_point_hash, alloc) {
+        match session.state_table().check_slot("p", old_point_hash) {
             Ok(_) => {}
             Err(err) => {
                 err.free(alloc);
@@ -351,7 +351,7 @@ fn struct_redefinition_evicts_direct_and_transitive_stale_vars() {
         assert_eq!(session.vars()[0].layout_hash, old_tag_hash);
 
         let wrong_hash = [0xFFu8; 32];
-        let err = match session.state_table().check_slot("t", wrong_hash, alloc) {
+        let err = match session.state_table().check_slot("t", wrong_hash) {
             Ok(_) => panic!("must reject stale hash"),
             Err(err) => err,
         };
@@ -1087,7 +1087,7 @@ impl crate::PipelineHost for RecordingHost {
         self.check_calls += 1;
         self.last_check_certify = Some(spec.certify);
         self.last_check_matrix = Some(spec.matrix);
-        crate::ActionExecution::ok_in("checked ok", 5, alloc)
+        crate::ActionExecution::ok_in("checked ok", 5)
     }
 
     fn execute_build(
@@ -1105,9 +1105,9 @@ impl crate::PipelineHost for RecordingHost {
         self.last_build_emit = Some(spec.emit);
         self.last_build_profile = Some(spec.profile);
         if self.fail_build {
-            crate::ActionExecution::err_in(73, "build failed", 12, alloc)
+            crate::ActionExecution::err_in(73, "build failed", 12)
         } else {
-            crate::ActionExecution::ok_in("built batch ok", 18, alloc)
+            crate::ActionExecution::ok_in("built batch ok", 18)
         }
     }
 
@@ -1128,7 +1128,7 @@ impl crate::PipelineHost for RecordingHost {
             .as_ref()
             .map(|f| CompactString::from(f.as_str()));
         replace_linear(&mut self.last_test_filter, filter).drop_with(alloc);
-        crate::ActionExecution::ok_in("all dst tests passed", 9, alloc)
+        crate::ActionExecution::ok_in("all dst tests passed", 9)
     }
 
     fn store_usage(
@@ -1642,7 +1642,6 @@ fn blzrepl_orthogonal_persistence_round_trip_reloads_bindings_closures_and_skips
                 &[0x10, 0x20, 0x30, 0x40],
                 0x80,
                 &["fs:ro", "clock"],
-                alloc,
             );
             env_a.set(
                 "compiled_fn",
@@ -1741,20 +1740,20 @@ fn session_wire_validates_names_paths_and_round_trips_frames() {
         assert!(crate::validate_session_name("has space").is_err());
 
         let ws = crate::workspace_hash_hex("/Volumes/Projects/blaze");
-        let snap_rel = ok(crate::session_snapshot_rel(&ws, "dev", alloc), "valid snapshot rel");
-        let sock_rel = ok(crate::session_socket_rel(&ws, "dev", alloc), "valid socket rel");
+        let snap_rel = ok(crate::session_snapshot_rel(&ws, "dev"), "valid snapshot rel");
+        let sock_rel = ok(crate::session_socket_rel(&ws, "dev"), "valid socket rel");
         assert!(snap_rel.as_str().starts_with("repl/"));
         assert!(snap_rel.as_str().ends_with("-dev.blzrepl"));
         assert!(sock_rel.as_str().ends_with("-dev.sock"));
         snap_rel.free(alloc);
         sock_rel.free(alloc);
         require_err(
-            crate::session_snapshot_rel(&ws, "../bad", alloc)
+            crate::session_snapshot_rel(&ws, "../bad")
                 .map(|path| path.free(alloc)),
             "invalid session path must be refused",
         );
         require_err(
-            crate::session_socket_rel(b"NOTHEX123456", "dev", alloc)
+            crate::session_socket_rel(b"NOTHEX123456", "dev")
                 .map(|path| path.free(alloc)),
             "invalid session path must be refused",
         );
@@ -2991,7 +2990,7 @@ fn join_refuses_products_that_amplify_duplicated_text() {
 
         let mut plan = crate::TableValue::new(CompactVec::new(), CompactVec::new());
         for _ in 0..512 {
-            plan.push_plan_step("Limit(1)", alloc);
+            plan.push_plan_step("Limit(1)");
         }
         let explanation = plan.explain_in(alloc);
         assert_eq!(explanation.as_str().matches("Limit(1)").count(), 1024);

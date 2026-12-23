@@ -371,8 +371,7 @@ impl<I: Id, A: Allocator> TableSet<I, A> {
             return Err(overflow(type_name::<Self>(), 0, ids));
         }
         let words = ids / 64 + usize::from(ids % 64 != 0);
-        let erased = Erased::new(&alloc);
-        let words = { let alloc = erased.handle(); <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(words) }?;
+        let words = {  <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(words) }?;
         Ok(TableSet { storage: TableWords { words, alloc }, _id: PhantomData })
     }
 

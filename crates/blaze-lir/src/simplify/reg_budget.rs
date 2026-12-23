@@ -322,7 +322,7 @@ block2 normal:
         let wave_alloc = wave_allocator.handle();
         let mut last_use = crate::simplify::scratch_vec(len, wave_alloc);
         for i in 0..len {
-            { let alloc = wave_alloc; last_use.push(i) };
+            {  last_use.push(i) };
         }
         let mut total_cycles = 0u32;
         for b in 0..view.blocks() {

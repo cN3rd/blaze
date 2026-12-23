@@ -202,7 +202,7 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
             let (key, args) = self.trait_args(tys, key, pr, me, &given?)?;
             if let Some(owner) = self.assoc_owner(tys, key, args, name, r, shown)? {
                 if !found.contains(&owner) {
-                    { let alloc = scratch;
+                    { 
                         found.push(owner);
                     }
                 }

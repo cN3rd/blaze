@@ -587,7 +587,7 @@ impl<'a, A: Allocator> Filing<'a, A> {
             ListRef::open(list, &self.base).map_err(|why| Error::List { at, why })?;
             // A successful put cannot be undone. Reserve its placement before publishing.
             if !self.forgetful {
-                { let alloc = self.alloc.handle();
+                { 
                     self.placed.try_reserve(1).map_err(|why| Error::Placement { at, why: why.into() })?;
                 }
             }

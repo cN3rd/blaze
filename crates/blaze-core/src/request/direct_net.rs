@@ -236,7 +236,7 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
             }
         };
         let token = self.alloc_token();
-        { let alloc = self.alloc;
+        { 
             self.listeners.push(MemListener {
                 token,
                 addr: share_address(&bound),
@@ -278,7 +278,7 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
         };
         let client_tok = self.alloc_token();
         let server_tok = self.alloc_token();
-        { let alloc = self.alloc;
+        { 
             self.conns.push(MemConn {
                 token: client_tok,
                 peer: Some(server_tok),
@@ -293,7 +293,7 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
             });
         }
         if let Some(listener) = self.listeners.get_mut_at(listener_idx) {
-            { let alloc = self.alloc; listener.pending.push((server_tok, peer_addr)); }
+            {  listener.pending.push((server_tok, peer_addr)); }
         }
         Ok(client_tok)
     }
@@ -817,7 +817,7 @@ impl<'io, 'b, B: DirectNetBackend> DirectNetHandler<'io, 'b, B> {
                 return Err(DirectNetHandlerError::TableFull(e));
             }
         };
-        { let alloc = self.alloc; self.listener_addrs.push((token, bound_addr)); }
+        {  self.listener_addrs.push((token, bound_addr)); }
         Ok(Ok(Listener::from_id(id)))
     }
 

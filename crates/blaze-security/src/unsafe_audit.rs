@@ -232,8 +232,7 @@ pub fn compute_unsafe_def_hash(
 pub fn sign_unsafe_approval(
     def_hash: [u8; 32],
     auditor_id: &str,
-    signing_key: &Ed25519SigningKey,
-    alloc: Alloc<'_>,
+    signing_key: &Ed25519SigningKey
 ) -> SignedUnsafeApproval
 {
     let signature = signing_key.sign_parts(&[

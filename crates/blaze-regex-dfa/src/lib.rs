@@ -226,7 +226,7 @@ impl<T, A: Allocator> DfaTable<T, A> {
         Self { rows: CapVec::new(), storage }
     }
 
-    fn with_capacity(count: usize, storage: A, alloc: Alloc<'_>) -> Result<Self, RegexDfaError> {
+    fn with_capacity(count: usize, storage: A) -> Result<Self, RegexDfaError> {
         let rows = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from).map_err(RegexDfaError::alloc)?;
         Ok(Self { rows, storage })
     }
@@ -484,7 +484,7 @@ impl<A: Allocator> MintermTable<A> {
             return Err(error);
         }
 
-        let mut ranges: DfaTable<DenseRange, A> = DfaTable::with_capacity(num_classes, output, alloc)?;
+        let mut ranges: DfaTable<DenseRange, A> = DfaTable::with_capacity(num_classes, output)?;
         for pair in splits.as_slice().windows(2) {
             let &[lo, end] = pair else { return Err(error) };
             let hi = end.checked_sub(1).ok_or(error)?;
@@ -1556,8 +1556,8 @@ fn minimize_dfa<A: Allocator + Copy>(
     let start = *owner.get(start_state).ok_or(error)?;
     let remap = |id: usize| if id == start { 0 } else if id == 0 { start } else { id };
     let count = blocks.len();
-    let mut transitions = DfaTable::with_capacity(count.checked_mul(k).ok_or(error)?, output, alloc)?;
-    let mut accept = DfaTable::with_capacity(count, output, alloc)?;
+    let mut transitions = DfaTable::with_capacity(count.checked_mul(k).ok_or(error)?, output)?;
+    let mut accept = DfaTable::with_capacity(count, output)?;
     for id in 0..count {
         let block = blocks.get(remap(id)).ok_or(error)?;
         let rep = *order.get(block.start).ok_or(error)?;
@@ -1710,8 +1710,8 @@ fn try_build_reverse_suffix_trie<A: Allocator + Copy>(
         *slot = (*slot).min(arm_u16);
     }
 
-    let mut nodes: DfaTable<TrieNode, A> = DfaTable::with_capacity(best_arms.len(), output, alloc)?;
-    let mut edges = DfaTable::with_capacity(best_arms.len() - 1, output, alloc)?;
+    let mut nodes: DfaTable<TrieNode, A> = DfaTable::with_capacity(best_arms.len(), output)?;
+    let mut edges = DfaTable::with_capacity(best_arms.len() - 1, output)?;
     for (idx, list) in adj.as_mut_slice().iter_mut().enumerate() {
         let best_arm = *best_arms.get(idx).ok_or(error)?;
         let edges_start = error.index(u32::try_from(edges.len()))?;
@@ -1951,8 +1951,8 @@ fn check_in<A: Allocator + Copy>(
     let suffix_fast_path = try_build_reverse_suffix_trie(asts.as_slice(), limits, output, alloc)?;
 
     // Only build capture extractors after the combined automaton fits.
-    let mut arm_captures = DfaTable::with_capacity(arms.len(), output, alloc)?;
-    let mut capture_extractors = DfaTable::with_capacity(arms.len(), output, alloc)?;
+    let mut arm_captures = DfaTable::with_capacity(arms.len(), output)?;
+    let mut capture_extractors = DfaTable::with_capacity(arms.len(), output)?;
     let mut capture_states = MAX_CAPTURE_STATES;
     for (arm_idx, (arm, ast)) in arms.iter().zip(asts.as_slice()).enumerate() {
         let mut bindings: DfaTable<CaptureBinding<A>, A> = DfaTable::new(output);

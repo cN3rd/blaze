@@ -2806,7 +2806,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     let encoded_list = if reuse_list {
         Ok(())
     } else {
-        needs.first().encode(&today.certificate, head, &mut bytes, alloc)
+        needs.first().encode(&today.certificate, head, &mut bytes)
     };
     // Verifying a cached record can add a proof without compiling any code.
     // Taking the cache moves its handles. Only Held::Other has inherited proofs.
@@ -3679,13 +3679,13 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
             if !tiers.opt_bindings.contains_key(&ptr.0) {
                 tiers.bind_opt(alloc, ptr, rec);
             }
-            { let alloc = out.get().1; out.push((ptr, rec)); }
+            {  out.push((ptr, rec)); }
         }
     }
 
     fn collect_captured_blzlir_keys(&self, out: &mut Covariant<'_, CapVec<CasKey>>) {
         for &key in self.captured_blzlir_keys.borrow().iter() {
-            { let alloc = out.get().1; out.push(key); }
+            {  out.push(key); }
         }
     }
 
@@ -3706,10 +3706,10 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
         match self.lent.put(&cas_key, Namespace::LOCAL, tag, lir_bytes) {
             Ok(_) => {
                 let mut keys = self.captured_blzlir_keys.borrow_mut();
-                { let alloc = keys.get().1; keys.push(cas_key); }
+                {  keys.push(cas_key); }
                 let base_ptr = blzlir_base_ptr_key(symbol.0, base_key, self.producer, self.isa, self.machine.features);
                 match self.lent.point(tag, &base_ptr, &cas_key) {
-                    Ok(_) => { let alloc = keys.get().1; keys.push(base_ptr); },
+                    Ok(_) => {  keys.push(base_ptr); },
                     Err(why) => self.defer_error(ParentError::OptStore(why)),
                 }
             }
@@ -4185,7 +4185,7 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
         if (*flags & (SymbolTierFlags::LOADED_NO_TIERUP | SymbolTierFlags::NEWLY_NO_TIERUP)).is_empty() {
             *flags |= SymbolTierFlags::NEWLY_NO_TIERUP;
             if !flags.contains(SymbolTierFlags::HAS_PROMOTED) {
-                { let alloc = *alloc.alloc(); self.changed_rows.push(row); }
+                {  self.changed_rows.push(row); }
             }
         }
     }
@@ -4210,7 +4210,7 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
             inlined_start: self.promoted_inlined.len(),
             inlined_len: inlined_callees.len(),
         };
-        { let alloc = *alloc.alloc(); self.promoted_inlined.extend_from_slice(inlined_callees); }
+        {  self.promoted_inlined.extend_from_slice(inlined_callees); }
         let row = self.ensure_row(alloc, sym);
         if let Some(overlay) = self.overlay.as_mut() {
             overlay.insert(sym);
@@ -4218,11 +4218,11 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
         let pidx = self.cols.column::<TIER_PROMOTED>()[row];
         if pidx == PROMOTED_NONE {
             let new_idx = self.promoted.len();
-            { let alloc = *alloc.alloc(); self.promoted.push(prom); }
+            {  self.promoted.push(prom); }
             self.cols.column_mut::<TIER_PROMOTED>()[row] = new_idx;
             let flags = &mut self.cols.column_mut::<TIER_FLAGS>()[row];
             if !flags.contains(SymbolTierFlags::NEWLY_NO_TIERUP) {
-                { let alloc = *alloc.alloc(); self.changed_rows.push(row); }
+                {  self.changed_rows.push(row); }
             }
             *flags |= SymbolTierFlags::HAS_PROMOTED;
         } else {
@@ -4263,7 +4263,7 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
         let row = self.ensure_row(alloc, sym);
         let slot = &mut self.cols.column_mut::<TIER_HEAT>()[row];
         if *slot == 0 {
-            { let alloc = *alloc.alloc(); self.heated_rows.push(row); }
+            {  self.heated_rows.push(row); }
         }
         if calls > *slot {
             *slot = calls;
@@ -5107,7 +5107,7 @@ impl<'a, 'b> VerifiedPromotion<'a, 'b> {
                 return Ok(None);
             };
             if !inlined_out.as_slice().contains(&slot) {
-                { let alloc = inlined_out.get().1; inlined_out.push(slot); }
+                {  inlined_out.push(slot); }
             }
         }
         match resolve_opt_values_in(lazy, sym, code_bytes, values_out) {
@@ -6100,7 +6100,7 @@ where
         result
     };
     if let Some(backing) = backing_slot.get() {
-        backing.source.drain_hit_program_air(hit_program_air, alloc);
+        backing.source.drain_hit_program_air(hit_program_air);
     }
 
     ran
@@ -6203,7 +6203,7 @@ where
         if let Some(cache) = blzlir_cache {
             cache.insert(CodeSymbol(sym), blzlir_bytes);
             let mut direct_callees = { Scratch::new(alloc) };
-            scan_blzlir_direct_callees(blzlir_bytes, MAX_TIER1_CALLEE_PROBES, &mut direct_callees, alloc);
+            scan_blzlir_direct_callees(blzlir_bytes, MAX_TIER1_CALLEE_PROBES, &mut direct_callees);
             for &callee_sym in direct_callees.iter() {
                 if callee_sym.0 == sym || cache.contains(callee_sym) {
                     continue;
@@ -7918,7 +7918,7 @@ use core::num::NonZeroUsize;
             personality: None,
         };
         let mut bytes = { Scratch::new(alloc) };
-        start_list::encode_lines(&cert, head, rows, &mut bytes, alloc).must("encode start list");
+        start_list::encode_lines(&cert, head, rows, &mut bytes).must("encode start list");
         let start_list::Held::Today(today) = start_list::read(bytes.as_slice(), alloc).must("read").under(&cert)
         else {
             panic!("expected Today");
@@ -8651,7 +8651,7 @@ use core::num::NonZeroUsize;
             let mut front = SimFront::new(&[M_MAIN], &DST_FORM, FACT, DIGEST);
             front.statics = |entry, out| {
                 if matches!(sim_item(entry)?, M_A | M_B) {
-                    { let alloc = out.get().1; out.push(WireSymbol(sym_of(M_S))); }
+                    {  out.push(WireSymbol(sym_of(M_S))); }
                 }
                 Ok(())
             };
@@ -9321,7 +9321,7 @@ use core::num::NonZeroUsize;
             ) -> Result<(), LoopError> {
                 *self.compile_counts.entry(job.symbol).or_insert(0) += 1;
                 let delay = u8::try_from(((self.seed.wrapping_mul(13) ^ u64::from(job.symbol[0]) ^ u64::from(worker.0)) % 3) + 2).must("delay is 2..=4");
-                { let alloc = self.in_flight.get().1; self.in_flight.push((worker, job, delay)); }
+                {  self.in_flight.push((worker, job, delay)); }
                 if self.in_flight.len() > self.peak_in_flight {
                     self.peak_in_flight = self.in_flight.len();
                 }
@@ -10026,7 +10026,7 @@ use core::num::NonZeroUsize;
                     TierUpDispatch::FromCachedLir { .. } => self.cached_dispatches += 1,
                     TierUpDispatch::LowerAndOptimize { .. } => self.lower_dispatches += 1,
                 }
-                { let alloc = self.in_flight_tier_ups.get().1; self.in_flight_tier_ups.push((worker, job)); }
+                {  self.in_flight_tier_ups.push((worker, job)); }
                 Ok(true)
             }
             fn try_recv_tier_up(&mut self) -> Option<TierUpOutcome<'t>> {
@@ -10300,7 +10300,7 @@ use core::num::NonZeroUsize;
             symbol: WireSymbol(sym), key: CodeKey(ContentId([2; 32])), record: RecordId([3; 32]),
         };
         let mut list = { Scratch::new(alloc) };
-        start_list::encode(&cert, head, &[start_list::Group::code(row)], &mut list, alloc).must("baseline");
+        start_list::encode(&cert, head, &[start_list::Group::code(row)], &mut list).must("baseline");
         start_list::write(&lent, &name, None, &list).must("keep baseline");
         let code = fleet_test_code_record(alloc);
         let record_id = blaze_blake3::hash(&code);
@@ -10316,7 +10316,7 @@ use core::num::NonZeroUsize;
         let keys = save_cas(&lent, key, &bytes).must("publish image");
         let mut edited = { Scratch::new(alloc) };
         let changed = start_list::Row { key: CodeKey(ContentId([8; 32])), ..row };
-        start_list::encode(&cert, head, &[start_list::Group::code(changed)], &mut edited, alloc).must("changed code key");
+        start_list::encode(&cert, head, &[start_list::Group::code(changed)], &mut edited).must("changed code key");
         let edited_key = key_for(target.producer_bytes, target.machine.features, &edited);
         assert!(load_cas(&lent, edited_key).must("changed baseline").is_none());
         let epoch = load_sota_scan_epoch(&lent, Some(shape)).must("epoch").next().must("advance");

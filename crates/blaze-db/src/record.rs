@@ -416,8 +416,7 @@ impl<A: Allocator + Copy> VerifiedRecord<A> {
         }
         let mut cursor = 8usize;
         let mut row = Row::new(alloc);
-        let heap = Erased::new(alloc);
-        { let alloc = heap.handle(); row.values.try_reserve_exact(col_count).map_err(blaze_own::AllocFailure::from)?; }
+        {  row.values.try_reserve_exact(col_count).map_err(blaze_own::AllocFailure::from)?; }
 
         for index in 0..col_count {
             let Some(&tag) = bytes.get(cursor) else {
@@ -715,7 +714,7 @@ pub fn split_composite_index_key<'a>(bytes: &'a [u8]) -> Result<(&'a [u8], &'a [
 
 /// Returns the smallest byte string strictly greater than every key that begins with `prefix`,
 /// or `None` if every byte in `prefix` is `0xFF`.
-pub fn next_prefix_upper_bound(prefix: &[u8], alloc: Alloc<'_>) -> Result<Option<Vec<u8>>, DbError> {
+pub fn next_prefix_upper_bound(prefix: &[u8]) -> Result<Option<Vec<u8>>, DbError> {
     let Some(index) = prefix.iter().rposition(|&byte| byte != u8::MAX) else {
         return Ok(None);
     };

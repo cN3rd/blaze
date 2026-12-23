@@ -24,7 +24,7 @@ fn a_const_parameter_is_the_instances_argument() {
     let mut w = TestWorld::new();
     w.generic_func(1, "main", 1, &[], U32);
     let u32_ = w.ty(U32);
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         w.const_params.0.push((0, u32_));
         w.param_names.0.push((Name::of("N"), 0));
     }

@@ -539,7 +539,7 @@ impl<'s, 'a> Reader<'s, 'a> {
                         return Err(self.expected(entry, field, "a nonempty path"));
                     }
                     if seen.insert(path, ()).is_none() {
-                        { let alloc = self.alloc; out.push((String::from_str_in(path, self.alloc), self.line(entry))); }
+                        {  out.push((String::from_str_in(path, self.alloc), self.line(entry))); }
                     }
                 }
             }
@@ -578,7 +578,7 @@ impl<'s, 'a> Reader<'s, 'a> {
                     exclusion_pattern(pattern, at)?;
                     let mut subtree = String::from_str_in(pattern, self.alloc);
                     subtree.push_str("/**");
-                    { let alloc = self.alloc;
+                    { 
                         workspace.globs.entry(base).or_insert_with(CapVec::new).push((subtree, at));
                     }
                 } else {
@@ -726,7 +726,7 @@ impl<'s, 'a> Reader<'s, 'a> {
             }
             for bin in list.children() {
                 let target = self.target(bin, "bin")?;
-                { let alloc = self.alloc; bins.push(target); }
+                {  bins.push(target); }
             }
         }
         let autotests = self.opt_bool(package, "autotests")?;
@@ -741,7 +741,7 @@ impl<'s, 'a> Reader<'s, 'a> {
                 }
                 for table in list.children() {
                     let extra = self.extra(table, key, kind)?;
-                    { let alloc = self.alloc; extras.push(extra); }
+                    {  extras.push(extra); }
                 }
             }
         }
@@ -792,7 +792,7 @@ impl<'s, 'a> Reader<'s, 'a> {
                     enables,
                     span: self.line(feature),
                 };
-                { let alloc = self.alloc; features.push(row); }
+                {  features.push(row); }
             }
         }
         let build = match package.get("build") {
@@ -950,7 +950,7 @@ impl<'s, 'a> Reader<'s, 'a> {
         self.table(deps, key)?;
         for dep in deps.children() {
             let row = self.dep(dep, key, kind, target)?;
-            { let alloc = self.alloc; out.push(row); }
+            {  out.push(row); }
         }
         Ok(())
     }

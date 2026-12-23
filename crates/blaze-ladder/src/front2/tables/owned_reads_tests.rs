@@ -93,7 +93,7 @@ struct Counted<'r, S> {
 
 impl<S: crate::front2::source::NamesSource<'static>> ConstValues<'static> for Counted<'_, S> {
     fn eval(&mut self, store: &mut Store<'static>, keys: &mut Keys, c: LibKey) -> Result<(), ConstFail> {
-        { let alloc = self.asked.get().1; self.asked.push(c); }
+        {  self.asked.push(c); }
         let prepared = blaze_scope::prepares::Prepares::new_in(self.bump);
         StoreConsts { names: self.names, index: self.index, prepared }.eval(store, keys, c)
     }
@@ -168,7 +168,7 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Frame, o
     bytes.sort_unstable_by_key(|(w, _)| want_bytes(*w));
     drop(source);
     let mut reads = Covariant::new(Vec::new(), g);
-    { let alloc = g;
+    { 
         for w in made.iter().copied() {
             reads.push((w, owned(&freeze, w), owned(&evals, w)));
         }

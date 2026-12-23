@@ -256,7 +256,7 @@ impl<A: Allocator + Copy> DrawList<A> {
     pub fn begin_frame(&mut self, width: f32, height: f32, dpr: f32, time: f32) -> Result<(), UiError> {
         let viewport = checked_viewport(width, height, dpr, time)?;
         let storage = Erased::new(self.clip_stack.alloc);
-        { let alloc = storage.handle();
+        { 
             self.clips.try_reserve(1usize.saturating_sub(self.clips.len())).map_err(blaze_own::AllocFailure::from)?;
             self.clip_stack.ids.try_reserve(1usize.saturating_sub(self.clip_stack.ids.len())).map_err(blaze_own::AllocFailure::from)?;
         }
@@ -372,10 +372,10 @@ impl<A: Allocator + Copy> DrawList<A> {
         };
         let storage = Erased::new(self.clip_stack.alloc);
         if slot.rect_len.max(new_r_len) > 0 {
-            ({ let alloc = storage.handle(); r_patches.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
+            ({  r_patches.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
         }
         if slot.glyph_len.max(new_g_len) > 0 {
-            ({ let alloc = storage.handle(); g_patches.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
+            ({  g_patches.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
         }
         if let Some(patch) = patch_instances(r_dst, slot.rect_start, slot.rect_len, new_rects, culled_rect_inst()) {
             ({ let alloc = storage.handle(); r_patches.try_push(patch, alloc) }).map_err(|r| UiError::Alloc(r.why))?;

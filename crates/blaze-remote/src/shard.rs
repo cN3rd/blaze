@@ -96,7 +96,7 @@ impl Entry {
         self.len
     }
 
-    fn encode(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) {
+    fn encode(&self, out: &mut cap::Vec<u8>) {
         out.extend_from_slice(&self.key);
         out.extend_from_slice(&self.value.0);
         out.extend_from_slice(&self.segment.digest().0.0);
@@ -167,7 +167,7 @@ pub fn encode(namespace: Namespace, generation: u64, entries: &[Entry], alloc: A
     out.extend_from_slice(&generation.to_le_bytes());
     out.resize(head_len, 0);
     for entry in entries {
-        entry.encode(&mut out, alloc);
+        entry.encode(&mut out);
     }
     if out.len() < head_len {
         return Err(Why::Malformed("truncated shard during encoding"));

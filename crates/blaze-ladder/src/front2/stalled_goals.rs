@@ -148,7 +148,7 @@ impl<'a> AsyncInteriors<'a> {
             let block = tc::ExprId(index);
             match lower_async_witness(view, done, block, facts, alloc) {
                 Ok(w) => self.keep(&w, done, block, alloc),
-                Err(refusal) => { let alloc = self.refused.get().1;
+                Err(refusal) => { 
                     self.refused.push((block, tc::CheckError::FutureWitness {
                         reason: "the async block's witness lowering refused a form or a layout", at: refusal.range,
                     }));
@@ -172,7 +172,7 @@ impl<'a> AsyncInteriors<'a> {
         };
         match tuple {
             Ok(t) => {
-                { let alloc = self.exact.get().1;
+                { 
                     self.exact.push((block, t));
                 }
                 { let alloc = self.awaits.get().1;
@@ -181,7 +181,7 @@ impl<'a> AsyncInteriors<'a> {
             }
             Err(why) => {
                 self.fields.truncate(first_field);
-                { let alloc = self.refused.get().1;
+                { 
                     self.refused.push((block, why));
                 }
             }
@@ -219,7 +219,7 @@ fn storage_tuple<'a>(
             tc::CaptureKind::ByRef => out.intern(tc::PNode::Ref(tc::Mutbl::Not, place))?,
             tc::CaptureKind::ByMutRef => out.intern(tc::PNode::Ref(tc::Mutbl::Mut, place))?,
         };
-        { let alloc = fields.get().1;
+        { 
             fields.push((block, ty, Storage::Capture(f.base)));
         }
         types.0.push(ty);
@@ -229,7 +229,7 @@ fn storage_tuple<'a>(
     for p in done.moved_whole_beside_places(block) {
         let ty = *done.local_ty.get(p.ix()).ok_or(invalid)?;
         done.types.view().node(ty)?;
-        { let alloc = fields.get().1;
+        { 
             fields.push((block, ty, Storage::Capture(p)));
         }
         types.0.push(ty);
@@ -251,7 +251,7 @@ fn storage_tuple<'a>(
             Some(m) => out.intern(tc::PNode::Ref(m, ty))?,
             None => ty,
         };
-        { let alloc = fields.get().1;
+        { 
             fields.push((block, ty, source));
         }
         types.0.push(ty);
@@ -372,7 +372,7 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             let view = tc::BodyView { types: tys, ..written };
             let world = world_at(r, &scope);
             let got = done.decide_stalled_with_storage_in(&view, out, interiors.exact.as_slice(), &world, round, scratch, |d, block, field| {
-                { let alloc = scratch;
+                { 
                     failed_fields.0.push((d, block, field));
                 }
             });
@@ -500,7 +500,7 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             if steps.is_empty() {
                 if let Some(&(_, block, field)) = failed_fields.0.iter().find(|(finding, _, _)| finding == d) {
                     if let Err(why) = {
-                            interiors.describe_storage(block, field, &written, lowered_view.item(), &mut text, alloc)
+                            interiors.describe_storage(block, field, &written, lowered_view.item(), &mut text)
                         }
                     {
                         return check(why);
@@ -599,8 +599,7 @@ impl AsyncInteriors<'_> {
     /// The flow gives the union of saved locals over its suspension points. When
     /// there are several points, list the alternatives rather than guessing one.
     fn describe_storage(
-        &self, block: tc::ExprId, field: tc::PTy, body: &tc::BodyView<'_>, item: &str, text: &mut CapString,
-        alloc: Alloc<'_>,
+        &self, block: tc::ExprId, field: tc::PTy, body: &tc::BodyView<'_>, item: &str, text: &mut CapString
     ) -> Result<(), tc::CheckError> {
         let snippet = |at: Option<&tc::Range>, bad| {
             at.and_then(|r| item.get(u32_idx(r.start)..u32_idx(r.end))).ok_or(tc::CheckError::Malformed(bad))

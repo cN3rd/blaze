@@ -492,8 +492,7 @@ impl<'a> DropWith<Alloc<'a>> for PolicyParseError {
 
 fn parse_policy_table(
     pkg_name: &str,
-    table: Item<'_, '_, '_>,
-    alloc: Alloc<'_>,
+    table: Item<'_, '_, '_>
 ) -> Result<PackageCapPolicy, PolicyParseError>
 {
     if !table.is_table() {
@@ -584,15 +583,15 @@ pub fn parse_package_cap_policies(
             let Some(pkg_name) = name_item.as_str() else {
                 return Err(PolicyParseError::MissingPackageName);
             };
-            let policy = { let alloc = cap; parse_policy_table(pkg_name, caps, alloc) }?;
-            { let alloc = cap;
+            let policy = {  parse_policy_table(pkg_name, caps) }?;
+            { 
                 out.push(policy);
             }
         }
 
         if let Some((_, caps_tbl)) = capabilities("workspace") {
             if !caps_tbl.is_table() {
-                return Err({ let alloc = cap;
+                return Err({ 
                     PolicyParseError::InvalidType {
                         package: String::from("workspace"),
                         field: String::from("capabilities"),
@@ -603,15 +602,15 @@ pub fn parse_package_cap_policies(
                 let pkg_name = pkg_entry.key();
                 for existing in out.as_slice() {
                     if existing.package_name.as_str() == pkg_name {
-                        return Err({ let alloc = cap;
+                        return Err({ 
                             PolicyParseError::DuplicatePackage {
                                 package: String::from(pkg_name),
                             }
                         });
                     }
                 }
-                let policy = { let alloc = cap; parse_policy_table(pkg_name, pkg_entry, alloc) }?;
-                { let alloc = cap;
+                let policy = {  parse_policy_table(pkg_name, pkg_entry) }?;
+                { 
                     out.push(policy);
                 }
             }
@@ -651,8 +650,7 @@ fn visit_dependency<'a>(
     observed: &'a [ObservedPackageCaps],
     visited: &mut [bool],
     queue: &mut Vec<&'a ObservedPackageCaps>,
-    name: &str,
-    alloc: Alloc<'_>,
+    name: &str
 )
 {
     for (dep, seen) in observed.iter().zip(visited) {
@@ -771,7 +769,7 @@ pub fn verify_capability_sandbox(
             }
             queue.clear();
             for dep_name in pkg.dep_names.as_slice() {
-                visit_dependency(observed, visited.as_mut_slice(), &mut queue, dep_name.as_str(), alloc);
+                visit_dependency(observed, visited.as_mut_slice(), &mut queue, dep_name.as_str());
             }
 
             let mut head = 0usize;
@@ -793,7 +791,7 @@ pub fn verify_capability_sandbox(
                 }
 
                 for next_dep in dep_pkg.dep_names.as_slice() {
-                    visit_dependency(observed, visited.as_mut_slice(), &mut queue, next_dep.as_str(), alloc);
+                    visit_dependency(observed, visited.as_mut_slice(), &mut queue, next_dep.as_str());
                 }
             }
         }

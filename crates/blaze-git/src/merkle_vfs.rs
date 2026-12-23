@@ -1118,7 +1118,7 @@ fn write_signed_or_unsigned_commit<'a>(
         parent_b3s.push(p.b3);
     }
     let mut raw_commit = Scratch::new(alloc);
-    encode_commit_into(tree.sha1, &parent_sha1s, author, committer, message, &mut raw_commit, alloc);
+    encode_commit_into(tree.sha1, &parent_sha1s, author, committer, message, &mut raw_commit);
 
     let mut signed_commit = Scratch::new(alloc);
     let final_body: &[u8] = if let Some(key) = signing_key {
@@ -1797,7 +1797,7 @@ fn export_tar_rec<'a>(
             if !crate::valid_symlink_target(target, usize::from(depth)) {
                 return Err(VfsError::Inval);
             }
-            write_ustar_header(rel.0.as_bytes(), 0o777, 0, b'2', target, out, alloc)?;
+            write_ustar_header(rel.0.as_bytes(), 0o777, 0, b'2', target, out)?;
             *count = count.saturating_add(1);
         } else if e.mode == 0o160000 {
             // Submodule gitlink: emit an empty directory placeholder in tar export.
@@ -1812,7 +1812,7 @@ fn export_tar_rec<'a>(
                 SlabPayload::InOut => blob_buf.as_slice(),
             };
             let perm = if e.mode == 0o100755 { 0o755 } else { 0o644 };
-            write_ustar_header(rel.0.as_bytes(), perm, crate::offset(data.len()), b'0', b"", out, alloc)?;
+            write_ustar_header(rel.0.as_bytes(), perm, crate::offset(data.len()), b'0', b"", out)?;
             out.extend_from_slice(data);
             let rem = data.len() % 512;
             if rem != 0 {
@@ -1830,7 +1830,7 @@ fn write_ustar_directory(path: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> 
     let mut name = guard(CapString::with_capacity(path.len() + 1), alloc);
     name.0.push_str(path);
     name.0.push('/');
-    write_ustar_header(name.0.as_bytes(), 0o755, 0, b'5', b"", out, alloc)
+    write_ustar_header(name.0.as_bytes(), 0o755, 0, b'5', b"", out)
 }
 
 /// Writes one 512-byte POSIX `ustar` header block into `out`.
@@ -1840,8 +1840,7 @@ fn write_ustar_header(
     size: u64,
     typeflag: u8,
     linkname: &[u8],
-    out: &mut CapVec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut CapVec<u8>
 ) -> Result<(), VfsError> {
     // Include the header, block padding and final two EOF blocks in the archive budget.
     if size >= 1u64 << 33 || crate::offset(out.len()) + 1536 + ((size + 511) & !511) > crate::offset(MAX_OBJECT_BYTES) {

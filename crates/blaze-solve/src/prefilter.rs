@@ -93,7 +93,7 @@ pub fn columns_of(fps: &[Fingerprint], out: &mut Vec<u8, Alloc<'_>>) -> u32 {
 }
 
 #[cfg(any(test, feature = "testing"))]
-pub(crate) fn columns_into(fps: &[Fingerprint], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> u32 {
+pub(crate) fn columns_into(fps: &[Fingerprint], out: &mut cap::Vec<u8>) -> u32 {
     build_columns(fps, move |size| {
         out.clear();
         out.resize(size, 0);
@@ -757,7 +757,7 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
         let fps: alloc::vec::Vec<Fingerprint> = impl_args.iter().map(|&l| fingerprint_impl(portable, l)).collect();
         let alloc = blaze_own::testing::heap().alloc();
         let mut cols = guard(cap::Vec::new(), alloc);
-        let stride = { columns_into(&fps, &mut cols.0, alloc) };
+        let stride = { columns_into(&fps, &mut cols.0) };
         let columns = Columns { bytes: &cols.0, stride, len: row(fps.len())? };
 
         // Construct goal `U512` in a solver TestTys arena.

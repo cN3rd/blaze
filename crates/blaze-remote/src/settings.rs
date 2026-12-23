@@ -209,7 +209,6 @@ pub(crate) fn read_json<'a, T: FromValue<Alloc<'a>>>(bytes: &[u8], alloc: Alloc<
 pub(crate) fn read_form_list<'a, T: FromValue<Alloc<'a>>>(
     list: &Cursor<'_, '_, Alloc<'a>>, out: &mut cap::Vec<T>,
 ) -> Result<(), ShapeError<Alloc<'a>>> {
-    let alloc = *list.alloc();
     out.reserve_exact(list.list()?.len().min(32));
     list.each(|item| {
         out.push(item.get()?);

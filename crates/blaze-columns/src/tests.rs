@@ -159,7 +159,7 @@ use blaze_own::{DropWith, LinearGuard, cap};
 
         let alloc = blaze_own::testing::heap().alloc();
         let mut decoded = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
-        let count = { decode(bytes, &mut decoded, alloc) }.unwrap();
+        let count = { decode(bytes, &mut decoded) }.unwrap();
         assert_eq!(count, values.len());
         assert_eq!(decoded.as_slice(), values);
 

@@ -1089,7 +1089,7 @@ pub(crate) fn header_args<'a>(
 ) -> Result<Guarded<'a, Column<Ty>>, CheckError> {
     let rest = h.types.list(h.trait_args.list())?;
     let mut args = Guarded::new(Column::<Ty>::new(), cx.alloc());
-    { let alloc = cx.alloc();
+    { 
         args.value_mut().try_reserve_exact(rest.len().min(INITIAL_CAPACITY_LIMIT) + 1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
     }
     let mut path = BinderPath::new(0, cx.alloc());

@@ -412,7 +412,7 @@ impl<'a> Findings<'a> {
         if at.checked_add(len).is_none_or(|end| end > limits.most_text) {
             return;
         }
-        { let alloc = self.table.1;
+        { 
             self.table.0.text.extend_from_slice(name);
             self.table.0.rows.push(Row { kind: (call, grant), at, len, value: None });
         }
@@ -624,11 +624,11 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
             }
             (HostState::Answering, Event::Bridged { reply }) if matches!(self.pending, Some(Pending::Bridge)) => {
                 self.pending = None;
-                self.reply(Answer::Bridge { reply }, alloc);
+                self.reply(Answer::Bridge { reply });
                 Ok(())
             }
             (HostState::Answering, Event::Spawned { status, stdout, stderr }) if matches!(self.pending, Some(Pending::Spawn { .. })) => {
-                self.spawned(status, stdout, stderr, alloc);
+                self.spawned(status, stdout, stderr);
                 Ok(())
             }
             (state, event) => Err(HostError::Unexpected { state, event: event.kind() }),
@@ -672,14 +672,14 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
     }
 
     /// Queues `answer` as the next frame and waits for the next call.
-    fn reply(&mut self, answer: Answer<'_>, alloc: Alloc<'_>) {
-        let result = put(&mut self.work.0.send, self.wire, &answer, alloc);
+    fn reply(&mut self, answer: Answer<'_>) {
+        let result = put(&mut self.work.0.send, self.wire, &answer);
         self.sent(result);
     }
 
-    fn refuse(&mut self, call: CallKind, name: &[u8], grant: Grant, error: SysError, alloc: Alloc<'_>) {
+    fn refuse(&mut self, call: CallKind, name: &[u8], grant: Grant, error: SysError) {
         self.findings.push(call, name, grant, self.grants.limits);
-        self.reply(Answer::Error(error), alloc);
+        self.reply(Answer::Error(error));
     }
 
     fn frame(&mut self, body: &[u8], alloc: Alloc<'_>) {
@@ -695,7 +695,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         };
         if self.state == HostState::Starting {
             return match call {
-                Call::Hello { protocol } if protocol == crate::PROTOCOL => self.reply(Answer::Hello { protocol }, alloc),
+                Call::Hello { protocol } if protocol == crate::PROTOCOL => self.reply(Answer::Hello { protocol }),
                 Call::Hello { protocol } => self.crashed(Crash::Protocol { protocol }),
                 other => self.crashed(Crash::Order { got: other.kind() }),
             };
@@ -708,13 +708,13 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
             Call::Look { path, want } => self.look(kind, path, Some(want), alloc),
             Call::TrackPath { path } if is_macro => self.look(kind, path, None, alloc),
             Call::Env { name } => match self.env(kind, name) {
-                Ok(value) => self.reply(Answer::Value { value }, alloc),
+                Ok(value) => self.reply(Answer::Value { value }),
                 Err(full) => self.crashed(Crash::Reads(full)),
             },
             Call::TrackEnv { name, .. } if is_macro => {
                 // The value the run depends on is the grant's, whatever the macro claims.
                 match self.env(kind, name) {
-                    Ok(_) => self.reply(Answer::Done, alloc),
+                    Ok(_) => self.reply(Answer::Done),
                     Err(full) => self.crashed(Crash::Reads(full)),
                 }
             }
@@ -725,7 +725,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                     let digest = match grant.value {
                         EnvValue::Set(value) => {
                             // Continue recording every dependency after the reply fills up.
-                            fits = fits && append_word(&mut self.work.0.spare, self.wire, &[grant.name, b"=", value], alloc);
+                            fits = fits && append_word(&mut self.work.0.spare, self.wire, &[grant.name, b"=", value]);
                             Some(Digest(blaze_blake3::hash(value)))
                         }
                         EnvValue::Unset => None,
@@ -735,27 +735,27 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                     }
                 }
                 if !fits {
-                    return self.reply(Answer::Error(SysError::TooLarge), alloc);
+                    return self.reply(Answer::Error(SysError::TooLarge));
                 }
                 let work = &mut self.work.0;
-                let result = put(&mut work.send, self.wire, &Answer::Words { words: Words(&work.spare) }, alloc);
+                let result = put(&mut work.send, self.wire, &Answer::Words { words: Words(&work.spare) });
                 self.sent(result);
             }
             Call::Args => {
                 self.work.0.spare.clear();
                 for arg in grants.args {
                     if arg.contains(&0) {
-                        return self.reply(Answer::Error(SysError::Invalid), alloc);
+                        return self.reply(Answer::Error(SysError::Invalid));
                     }
-                    if !append_word(&mut self.work.0.spare, self.wire, &[arg], alloc) {
-                        return self.reply(Answer::Error(SysError::TooLarge), alloc);
+                    if !append_word(&mut self.work.0.spare, self.wire, &[arg]) {
+                        return self.reply(Answer::Error(SysError::TooLarge));
                     }
                 }
                 let work = &mut self.work.0;
-                let result = put(&mut work.send, self.wire, &Answer::Words { words: Words(&work.spare) }, alloc);
+                let result = put(&mut work.send, self.wire, &Answer::Words { words: Words(&work.spare) });
                 self.sent(result);
             }
-            Call::Cwd => self.reply(Answer::Value { value: grants.mounts.cwd() }, alloc),
+            Call::Cwd => self.reply(Answer::Value { value: grants.mounts.cwd() }),
             Call::Clock { which } => {
                 let ns = if self.plant.has(HostPlant::HostClock) {
                     self.now.0
@@ -765,15 +765,15 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                         ClockKind::Monotonic => grants.clock.monotonic_ns,
                     }
                 };
-                self.reply(Answer::Clock { ns }, alloc);
+                self.reply(Answer::Clock { ns });
             }
             Call::Random { len } => {
                 // Rejected requests consume neither stream bytes nor scratch space.
                 if len > self.wire.most_random || !crate::wire::byte_reply_fits(len, self.wire) {
-                    return self.reply(Answer::Error(SysError::TooLarge), alloc);
+                    return self.reply(Answer::Error(SysError::TooLarge));
                 }
                 let Some(end) = self.random_at.checked_add(u64::from(len)) else {
-                    return self.reply(Answer::Error(SysError::TooLarge), alloc);
+                    return self.reply(Answer::Error(SysError::TooLarge));
                 };
                 // The stream: BLAKE3's extendable output keyed by the seed, over no input.
                 self.work.0.spare.clear();
@@ -783,22 +783,22 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                 xof.fill(&mut self.work.0.spare);
                 self.random_at = end;
                 let work = &mut self.work.0;
-                let result = put(&mut work.send, self.wire, &Answer::Random { bytes: &work.spare }, alloc);
+                let result = put(&mut work.send, self.wire, &Answer::Random { bytes: &work.spare });
                 self.sent(result);
             }
-            Call::Write { stream, bytes } => self.write(stream, bytes, alloc),
+            Call::Write { stream, bytes } => self.write(stream, bytes),
             Call::WriteFile { path, at, bytes } => self.out_op(kind, path, OutOp::Write { at, bytes }, alloc),
             Call::SetLen { path, len } => self.out_op(kind, path, OutOp::SetLen { len }, alloc),
             Call::CreateDir { path } => self.out_op(kind, path, OutOp::CreateDir, alloc),
             Call::Remove { path } => self.out_op(kind, path, OutOp::Remove, alloc),
             Call::Rename { from, to } => self.out_op(kind, from, OutOp::Rename { to }, alloc),
             // The clock is fixed, so a sleep ends at once and nothing is waited for.
-            Call::Sleep { .. } => self.reply(Answer::Done, alloc),
-            Call::Thread => self.refuse(kind, b"pthread_create", Grant::Thread, SysError::Unsupported, alloc),
-            Call::Socket => self.refuse(kind, b"socket", Grant::Network, SysError::Unsupported, alloc),
-            Call::Denied { name } => self.refuse(kind, name, Grant::Never, SysError::Unsupported, alloc),
+            Call::Sleep { .. } => self.reply(Answer::Done),
+            Call::Thread => self.refuse(kind, b"pthread_create", Grant::Thread, SysError::Unsupported),
+            Call::Socket => self.refuse(kind, b"socket", Grant::Network, SysError::Unsupported),
+            Call::Denied { name } => self.refuse(kind, name, Grant::Never, SysError::Unsupported),
             Call::Spawn { program, args, env, cwd } => match grants.spawns {
-                Spawns::None => self.refuse(kind, program, Grant::Spawn, SysError::NotFound, alloc),
+                Spawns::None => self.refuse(kind, program, Grant::Spawn, SysError::NotFound),
                 Spawns::CMode => {
                     self.work.0.scratch.clear();
                     let mut parts = [(0, 0); 4];
@@ -872,26 +872,26 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
     fn look(&mut self, call: CallKind, path: &[u8], want: Option<Want>, alloc: Alloc<'_>) {
         let root = match resolve(self.grants.mounts, path, self.grants.limits.most_path, &mut self.work.0.scratch, alloc) {
             Ok(root) => root,
-            Err(blaze_roots::Unmounted::Path(_)) => return self.refuse(call, path, Grant::Unaddressable, SysError::NotFound, alloc),
-            Err(_) => return self.refuse(call, path, Grant::Mount, SysError::NotFound, alloc),
+            Err(blaze_roots::Unmounted::Path(_)) => return self.refuse(call, path, Grant::Unaddressable, SysError::NotFound),
+            Err(_) => return self.refuse(call, path, Grant::Mount, SysError::NotFound),
         };
         let Some(r) = self.grants.roots.get(root) else {
-            return self.refuse(call, path, Grant::Mount, SysError::NotFound, alloc);
+            return self.refuse(call, path, Grant::Mount, SysError::NotFound);
         };
         if matches!(r.kind, RootKind::Output) {
             return match want {
-                Some(want) => self.look_output(want, alloc),
+                Some(want) => self.look_output(want),
                 // A macro has no output root; a tracked output is not an input.
-                None => self.reply(Answer::Done, alloc),
+                None => self.reply(Answer::Done),
             };
         }
         let admitted = match RelPath::from_bytes(&self.work.0.scratch, u32::MAX) {
             Ok(rel) => r.admits_file(rel) || r.admits_dir(rel),
-            Err(_) => return self.refuse(call, path, Grant::Unaddressable, SysError::NotFound, alloc),
+            Err(_) => return self.refuse(call, path, Grant::Unaddressable, SysError::NotFound),
         };
         if !admitted {
             if !self.plant.has(HostPlant::OutsideAnswered) {
-                return self.refuse(call, path, Grant::Glob { root }, SysError::NotFound, alloc);
+                return self.refuse(call, path, Grant::Glob { root }, SysError::NotFound);
             }
             // The plant: the refusal is recorded, and the path is looked up and answered anyway
             // (kept off the read list, so only the answer shows the bug).
@@ -947,8 +947,8 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                     }
                     // The digest covers all admitted names, including those past the cap.
                     if listing_fits && want == Some(Want::List) {
-                        { let alloc = grant;
-                            listing_fits = append_word(&mut work.spare, wire, &[name.as_bytes()], alloc);
+                        { 
+                            listing_fits = append_word(&mut work.spare, wire, &[name.as_bytes()]);
                         }
                     }
                     Some(name)
@@ -977,11 +977,11 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
             (Some(Want::List), Found::Dir { .. }) => Answer::Listing { names: Words(&work.spare) },
             (Some(_), Found::Absent) => Answer::Error(SysError::NotFound),
         };
-        let result = put(&mut work.send, self.wire, &answer, alloc);
+        let result = put(&mut work.send, self.wire, &answer);
         self.sent(result);
     }
 
-    fn spawned(&mut self, status: i32, stdout: &[u8], stderr: &[u8], alloc: Alloc<'_>) {
+    fn spawned(&mut self, status: i32, stdout: &[u8], stderr: &[u8]) {
         let Some(Pending::Spawn { parts }) = self.pending.take() else {
             return self.crashed(Crash::Order { got: CallKind::Spawn });
         };
@@ -999,13 +999,13 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         if let Err(full) = self.facts.push(FactKind::Spawn, &work.spare, Some(digest), self.grants.limits) {
             return self.crashed(Crash::Reads(full));
         }
-        self.reply(Answer::Spawned { status, stdout, stderr }, alloc);
+        self.reply(Answer::Spawned { status, stdout, stderr });
     }
 
-    fn write(&mut self, stream: Stream, bytes: &[u8], alloc: Alloc<'_>) {
+    fn write(&mut self, stream: Stream, bytes: &[u8]) {
         if self.grants.is_macro() {
             // A macro's prints go nowhere, as on the wasm path (sandbox.rs `fd_write`).
-            return self.reply(Answer::Done, alloc);
+            return self.reply(Answer::Done);
         }
         match stream {
             Stream::Out => {
@@ -1034,7 +1034,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                 }
             }
         }
-        self.reply(Answer::Done, alloc);
+        self.reply(Answer::Done);
     }
 
     /// The output root's entry at `path`, binary-searched in the sorted `files` table.
@@ -1049,7 +1049,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         }
     }
 
-    fn look_output(&mut self, want: Want, alloc: Alloc<'_>) {
+    fn look_output(&mut self, want: Want) {
         let path = self.work.0.scratch.as_slice();
         let entry = if path.is_empty() { Some(None) } else { self.find(path).map(Some) };
         let work = &mut self.work.0;
@@ -1070,8 +1070,8 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                 if path.is_empty() {
                     for file in self.buffers.0.files.iter() {
                         let name = file.path.as_slice();
-                        if !name.is_empty() && !name.contains(&b'/') && !append_word(&mut work.spare, self.wire, &[name], alloc) {
-                            return self.reply(Answer::Error(SysError::TooLarge), alloc);
+                        if !name.is_empty() && !name.contains(&b'/') && !append_word(&mut work.spare, self.wire, &[name]) {
+                            return self.reply(Answer::Error(SysError::TooLarge));
                         }
                     }
                 } else {
@@ -1080,15 +1080,15 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                         let Some(rest) = file.path.strip_prefix(path).and_then(|rest| rest.strip_prefix(b"/")) else {
                             break;
                         };
-                        if !rest.is_empty() && !rest.contains(&b'/') && !append_word(&mut work.spare, self.wire, &[rest], alloc) {
-                            return self.reply(Answer::Error(SysError::TooLarge), alloc);
+                        if !rest.is_empty() && !rest.contains(&b'/') && !append_word(&mut work.spare, self.wire, &[rest]) {
+                            return self.reply(Answer::Error(SysError::TooLarge));
                         }
                     }
                 }
                 Answer::Listing { names: Words(&work.spare) }
             }
         };
-        let result = put(&mut work.send, self.wire, &answer, alloc);
+        let result = put(&mut work.send, self.wire, &answer);
         self.sent(result);
     }
 
@@ -1097,19 +1097,19 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         match resolve(self.grants.mounts, path, self.grants.limits.most_path, &mut self.work.0.scratch, alloc) {
             Ok(root) if Some(root) == output => {}
             Ok(_) | Err(blaze_roots::Unmounted::Outside | blaze_roots::Unmounted::NoCwd) => {
-                return self.refuse(call, path, Grant::Write, SysError::ReadOnly, alloc);
+                return self.refuse(call, path, Grant::Write, SysError::ReadOnly);
             }
-            Err(blaze_roots::Unmounted::Path(_)) => return self.refuse(call, path, Grant::Unaddressable, SysError::NotFound, alloc),
+            Err(blaze_roots::Unmounted::Path(_)) => return self.refuse(call, path, Grant::Unaddressable, SysError::NotFound),
         }
         let caps = self.grants.output;
         let at = self.find(&self.work.0.scratch);
         let result = match op {
             OutOp::Write { at: offset, bytes } => {
                 let Some(end) = offset.checked_add(len64(bytes.len())) else {
-                    return self.reply(Answer::Error(SysError::NoSpace), alloc);
+                    return self.reply(Answer::Error(SysError::NoSpace));
                 };
                 let Ok(end_usize) = usize::try_from(end) else {
-                    return self.reply(Answer::Error(SysError::NoSpace), alloc);
+                    return self.reply(Answer::Error(SysError::NoSpace));
                 };
                 self.prepare_write(at, end, true, caps, alloc).map(|at| {
                     let data = &mut self.buffers.0.files[at].data;
@@ -1123,7 +1123,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
             }
             OutOp::SetLen { len } => {
                 let Ok(len_usize) = usize::try_from(len) else {
-                    return self.reply(Answer::Error(SysError::NoSpace), alloc);
+                    return self.reply(Answer::Error(SysError::NoSpace));
                 };
                 self.prepare_write(at, len, false, caps, alloc).map(|at| {
                     let data = &mut self.buffers.0.files[at].data;
@@ -1154,8 +1154,8 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
             OutOp::Rename { to } => self.rename(at, to, alloc),
         };
         match result {
-            Ok(()) => self.reply(Answer::Done, alloc),
-            Err(error) => self.reply(Answer::Error(error), alloc),
+            Ok(()) => self.reply(Answer::Done),
+            Err(error) => self.reply(Answer::Error(error)),
         }
     }
 
@@ -1380,7 +1380,7 @@ enum OutOp<'f> {
 }
 
 /// Reserve room for one whole word and its NUL before copying any of its parts.
-fn append_word(out: &mut Vec<u8>, wire: WireLimits, parts: &[&[u8]], alloc: Alloc<'_>) -> bool {
+fn append_word(out: &mut Vec<u8>, wire: WireLimits, parts: &[&[u8]]) -> bool {
     let most = wide(wire.most_words.min(wire.most_frame)).min(usize::MAX >> 1);
     let Some(mut room) = most.checked_sub(out.len()).and_then(|n| n.checked_sub(1)) else { return false };
     for part in parts {
@@ -1399,13 +1399,13 @@ fn append_word(out: &mut Vec<u8>, wire: WireLimits, parts: &[&[u8]], alloc: Allo
 
 /// `answer` into `send` as the one frame there; an answer past the frame cap is the real
 /// system's "file too large".
-fn put(send: &mut Vec<u8>, wire: WireLimits, answer: &Answer<'_>, alloc: Alloc<'_>) -> Result<(), WireError> {
+fn put(send: &mut Vec<u8>, wire: WireLimits, answer: &Answer<'_>) -> Result<(), WireError> {
     send.clear();
-    match write_answer(answer, send, wire, alloc) {
+    match write_answer(answer, send, wire) {
         Ok(()) => Ok(()),
         Err(WireError::Frame { .. } | WireError::Cbor(_)) if !matches!(answer, Answer::Clock { .. } | Answer::Hello { .. }) => {
             send.clear();
-            write_answer(&Answer::Error(SysError::TooLarge), send, wire, alloc)
+            write_answer(&Answer::Error(SysError::TooLarge), send, wire)
         }
         Err(error) => Err(error),
     }
@@ -1423,11 +1423,11 @@ mod tests {
             WireLimits { most_frame: 7, ..WireLimits::SHIPPED },
         ] {
             let mut out = guard(Vec::new(), heap);
-            { let alloc = heap;
-                assert!(!append_word(&mut out.0, wire, &[b"A", b"=", b"12"], alloc));
+            { 
+                assert!(!append_word(&mut out.0, wire, &[b"A", b"=", b"12"]));
                 assert!(out.0.is_empty());
-                assert!(append_word(&mut out.0, wire, &[b"A", b"=", b"1"], alloc));
-                assert!(!append_word(&mut out.0, wire, &[b""], alloc));
+                assert!(append_word(&mut out.0, wire, &[b"A", b"=", b"1"]));
+                assert!(!append_word(&mut out.0, wire, &[b""]));
                 assert_eq!(out.0.as_slice(), b"A=1\0");
             }
         }

@@ -99,7 +99,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub fn push(&mut self, value: T) {
-        { let alloc = self.1; self.0.push(value) }
+        {  self.0.push(value) }
     }
 
     #[inline]
@@ -112,7 +112,7 @@ impl<'a, T> GuardedVec<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.resize(len, value) }
+        {  self.0.resize(len, value) }
     }
 
     #[inline]

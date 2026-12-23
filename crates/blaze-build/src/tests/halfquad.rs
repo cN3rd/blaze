@@ -41,7 +41,7 @@ fn f_of(w: &mut TestWorld, key: u128) -> (BodyBuf, ExprId) {
     let mut body = BodyBuf::new();
     let a = body.bind("a");
     let b = body.bind("b");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         body.params.0.extend_from_slice(&[a, b]);
     }
     let root = body.local(b);
@@ -76,7 +76,7 @@ fn f16_f128_lits_and_abi() {
     assert_eq!(own_sig(&rust), (vec_of(&[Ty::F16, Ty::F128]), vec_of(&[Ty::F128])), "{text}");
     let mut w = TestWorld::new();
     let (c_body, c_root) = f_of(&mut w, 3);
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         w.c_abi.0.push(ItemKey(3));
     }
     let c = built_unemitted(&w, &c_body, ItemKey(3), c_root);
@@ -110,7 +110,7 @@ fn f16_f128_lits_and_abi() {
     w.func(1, "main", &[], F128);
     let mut b = BodyBuf::new();
     let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F128))));
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.lits.0.push((e, 0x3fff8 << 108));
     }
     let quad = built_unemitted(&w, &b, MAIN, e);
@@ -120,7 +120,7 @@ fn f16_f128_lits_and_abi() {
     w.func(1, "main", &[], F16);
     let mut b = BodyBuf::new();
     let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F16))));
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.lits.0.push((e, 0x3e00));
     }
     let half = built_unemitted(&w, &b, MAIN, e);
@@ -130,7 +130,7 @@ fn f16_f128_lits_and_abi() {
     w.func(1, "main", &[F32], F128);
     let mut b = BodyBuf::new();
     let x = b.bind("x");
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.params.0.push(x);
     }
     let xe = b.local(x);

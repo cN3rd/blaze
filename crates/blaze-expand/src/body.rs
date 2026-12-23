@@ -277,7 +277,7 @@ fn is_invisible(kind: TokenKind) -> bool {
 
 /// Writes `stream` as source text to `out`: what lexes back to its tokens, a space between
 /// two tokens unless the first is a joint punctuation.
-pub fn write_tokens(stream: &TokenStream<'_>, out: &mut String, alloc: Alloc<'_>) {
+pub fn write_tokens(stream: &TokenStream<'_>, out: &mut String) {
     let mut glued = true;
     for token in stream.tokens() {
         if is_invisible(token.kind) {
@@ -287,7 +287,7 @@ pub fn write_tokens(stream: &TokenStream<'_>, out: &mut String, alloc: Alloc<'_>
             out.push(' ');
         }
         glued = glues(token.kind);
-        write_token(stream, token, out, alloc);
+        write_token(stream, token, out);
     }
 }
 
@@ -315,7 +315,7 @@ pub fn raw_str_fits(hashes: u8, body: &str) -> bool {
 
 /// Writes the source text of `token`, one of `stream`'s, to `out`: what lexes back to it
 /// ([`spell_token`]'s pieces, in order).
-pub fn write_token(stream: &TokenStream<'_>, token: &Token, out: &mut String, alloc: Alloc<'_>) {
+pub fn write_token(stream: &TokenStream<'_>, token: &Token, out: &mut String) {
     spell_token(stream, token, &mut |piece| out.push_str(piece));
 }
 

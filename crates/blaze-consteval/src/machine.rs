@@ -2483,7 +2483,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     fn temp_region(&mut self, size: u64, align: u8) -> R<'a, Pointer> {
-        { let alloc = self.work.mem.storage(); self.work.temps.try_reserve(1).map_err(blaze_own::AllocFailure::from)?; }
+        {  self.work.temps.try_reserve(1).map_err(blaze_own::AllocFailure::from)?; }
         let id = self.grow_memory(|mem| mem.allocate(size, align, true, Origin::Data))?;
         { let alloc = self.work.mem.storage(); self.work.temps.try_push(id, alloc)?; }
         Ok(Pointer { alloc: id, offset: 0 })

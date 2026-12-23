@@ -210,7 +210,7 @@ pub fn verify_stuttering_simulation(
     // Charge the product before allocation. Each strict outer round removes a pair.
     charge(&mut fuel, pairs)?;
     let mut rel = LinearGuard::new(
-        alloc_vec(pairs, alloc).map_err(StutterError::Domain)?,
+        alloc_vec(pairs).map_err(StutterError::Domain)?,
         move |v: CompactVec<bool>| v.drop_with(alloc),
     );
     for &left in impl_lts.labels {
@@ -220,7 +220,7 @@ pub fn verify_stuttering_simulation(
         }
     }
     let mut edges = LinearGuard::new(
-        alloc_vec(spec_lts.edges.len(), alloc).map_err(StutterError::Domain)?,
+        alloc_vec(spec_lts.edges.len()).map_err(StutterError::Domain)?,
         move |v: CompactVec<(StateId, StateId)>| v.drop_with(alloc),
     );
     edges.try_extend_from_slice(spec_lts.edges, alloc)
@@ -232,7 +232,7 @@ pub fn verify_stuttering_simulation(
         move |v: CompactVec<bool>| v.drop_with(alloc),
     );
     let mut queue = LinearGuard::new(
-        alloc_vec(n_spec, alloc).map_err(StutterError::Domain)?,
+        alloc_vec(n_spec).map_err(StutterError::Domain)?,
         move |v: CompactVec<StateId>| v.drop_with(alloc),
     );
     let mut nodes = LinearGuard::new(
@@ -241,11 +241,11 @@ pub fn verify_stuttering_simulation(
         move |v: CompactVec<RankNode>| v.drop_with(alloc),
     );
     let mut dependencies = LinearGuard::new(
-        alloc_vec(impl_lts.edges.len(), alloc).map_err(StutterError::Domain)?,
+        alloc_vec(impl_lts.edges.len()).map_err(StutterError::Domain)?,
         move |v: CompactVec<(StateId, Option<NonZeroU32>)>| v.drop_with(alloc),
     );
     let mut ready = LinearGuard::new(
-        alloc_vec(n_impl, alloc).map_err(StutterError::Domain)?,
+        alloc_vec(n_impl).map_err(StutterError::Domain)?,
         move |v: CompactVec<StateId>| v.drop_with(alloc),
     );
 

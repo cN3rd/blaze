@@ -181,7 +181,7 @@ fn run_events<'s>(
     let mut starts = vector::<u32>(scratch);
     let mut bytes = vector::<u8>(scratch);
     if expand.is_some() && !m.out.buffers.0.mark_starts.is_empty() {
-        { let alloc = scratch;
+        { 
             starts.extend_from_slice(&m.out.buffers.0.mark_starts);
             bytes.extend_from_slice(&m.out.buffers.0.mark_bytes);
         }
@@ -228,7 +228,7 @@ fn run_events<'s>(
         let cfg = m.lend_cfg();
         while locals.len() < m.local_macro_count() {
             let added = m.local_macro(locals.len(), &generated, &starts, &bytes);
-            { let alloc = scratch; locals.push(added) };
+            {  locals.push(added) };
         }
         let Some(path) = request.path_range.get(m.text()) else {
             m.return_cfg(cfg);
@@ -283,7 +283,7 @@ fn run_events<'s>(
                     m.parse_error();
                     return;
                 };
-                { let alloc = scratch;
+                { 
                     levels.reserve(1);
                     let toks = Toks::Input { ranges, marked, pos: 0, end };
                     levels.push(Level { caller_end: m.last_end, output, steps: BindingStream::default(), toks });
@@ -627,7 +627,7 @@ impl<'z> ZirFeed<'z, '_> {
                     }
                     let capacity = tokens.raw.len().checked_add(Tokens::PAD)?;
                     core::alloc::Layout::array::<u32>(capacity).ok()?;
-                    let words = { let alloc = scratch;
+                    let words = { 
                         let mut words = guard(Vec::<u32>::with_capacity(capacity.min(1024)), scratch);
                         words.extend_from_slice(tokens.raw);
                         words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]);
@@ -649,7 +649,7 @@ impl<'z> ZirFeed<'z, '_> {
                 range.get(m.text())?;
                 m.lazy(kind, range);
             } else {
-                { let alloc = self.closes.alloc();
+                { 
                     self.closes.push(Close { at: end, token_end: span.end, kind });
                 }
                 m.enter(kind);
@@ -662,7 +662,7 @@ impl<'z> ZirFeed<'z, '_> {
 /// Verify the selected item's pre-order stream before exposing it to the machine.
 /// The record checks rows independently. This stack also checks their nesting,
 /// token ownership and implicit float exits, with scratch only for this item.
-fn valid_item_events(zir: ZirView<'_>, start: usize, end: usize, ends: &mut Vec<Close>, alloc: Alloc<'_>) -> bool {
+fn valid_item_events(zir: ZirView<'_>, start: usize, end: usize, ends: &mut Vec<Close>) -> bool {
     let mut at = start;
     let Some(root) = zir.inst_tokens.get(start) else { return false };
     let mut token = root.start;
@@ -751,7 +751,7 @@ fn feed_zir_item(
     };
     let scratch = m.scratch_allocator();
     let mut ends = vector::<Close>(scratch);
-    let valid = { let alloc = scratch; valid_item_events(zir, start, end, &mut ends, alloc) };
+    let valid = {  valid_item_events(zir, start, end, &mut ends) };
     if !valid {
         m.parse_error();
         return;
@@ -891,7 +891,7 @@ fn item_preflight_rejects_unknown_tags_and_conflicting_token_flags() -> Result<(
     let end = start.checked_add(size).ok_or("invalid item extent")?;
     let valid = |file: &ZirFile| {
         let mut ends = vector::<Close>(alloc);
-        valid_item_events(file.view(), start, end, &mut ends, alloc)
+        valid_item_events(file.view(), start, end, &mut ends)
     };
     assert!(valid(&file));
     *file.flags.get_mut(start).ok_or("missing flags")? |= inst_flags::TOKEN;

@@ -616,7 +616,7 @@ fn reverse_into<A: Allocator + Copy>(
     // 1. Collect reachable nodes in post-order (children always precede parents).
     let mut visited = filled_table(n, false, alloc)?;
     let mut order = cap::Vec::<ExprId>::new();
-    collect_reachable_postorder(g, root, &mut visited, &mut order, alloc)?;
+    collect_reachable_postorder(g, root, &mut visited, &mut order)?;
 
     // 2. Initialize symbolic adjoint table over the original nodes `[0..n)`.
     // Store a path predicate alongside each adjoint. A numerically zero adjoint
@@ -785,8 +785,7 @@ pub(super) fn collect_reachable_postorder<A: Allocator + Copy>(
     g: &ExprGraph<A>,
     root: ExprId,
     visited: &mut [bool],
-    order: &mut cap::Vec<ExprId>,
-    alloc: Alloc<'_>,
+    order: &mut cap::Vec<ExprId>
 ) -> Result<(), AlgebraError> {
     let mut stack = cap::Vec::<(ExprId, bool)>::new();
     stack.push((root, false));
@@ -922,7 +921,7 @@ pub fn active_vars<A: Allocator + Copy>(
     crate::table_limit::<bool>(nvars)?;
     let mut visited = filled_table(n, false, alloc)?;
     let mut order = cap::Vec::<ExprId>::new();
-    collect_reachable_postorder(g, root, &mut visited, &mut order, alloc)?;
+    collect_reachable_postorder(g, root, &mut visited, &mut order)?;
 
     let mut active = filled_table(nvars, false, alloc)?;
     for &id in order.iter() {
@@ -951,8 +950,7 @@ pub fn taylor<A: Allocator + Copy>(
     let mut sum = g.substitute(deriv, wrt, center)?;
     // Horner form uses dx/k at each level instead of materializing k!
     // (infinite from 171 onward) and dx^k separately.
-    let storage = Erased::new(g.alloc());
-    { let alloc = storage.handle();
+    { 
         let mut lower = cap::Vec::new();
         for k in 1..=order {
             charge(g.root_len(deriv)?)?;

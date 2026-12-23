@@ -121,7 +121,7 @@ impl<'a> DirListing<'a> {
             self.entries.push_in(DirEntry { name_start: 0, name_len: 0, stat });
             return;
         };
-        { let alloc = self.names.alloc(); self.names.extend_from_slice(name.as_bytes()) }
+        {  self.names.extend_from_slice(name.as_bytes()) }
         self.entries.push_in(DirEntry { name_start, name_len, stat });
     }
 
@@ -588,7 +588,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     }
 
                     if self.opts.untracked == UntrackedMode::Off {
-                        self.queue_unverified_stats(view, alloc)?;
+                        self.queue_unverified_stats(view)?;
                         self.phase = Phase::StatRemaining;
                     } else {
                         collect_tracked_dirs(
@@ -609,7 +609,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 Phase::WalkDirs => {
                     if self.walk_queue.is_empty() {
                         // Wavefront complete! Sweep any remaining unverified index entries.
-                        self.prepare_remaining_stats(alloc)?;
+                        self.prepare_remaining_stats()?;
                         self.phase = Phase::StatRemaining;
                         continue;
                     }
@@ -1249,7 +1249,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
     // Worktree & tracked file helpers
     // -----------------------------------------------------------------------
 
-    fn queue_unverified_stats(&mut self, parsed: IndexView<'_>, alloc: Alloc<'a>) -> Result<(), GitError> {
+    fn queue_unverified_stats(&mut self, parsed: IndexView<'_>) -> Result<(), GitError> {
         self.stat_pending_indices.clear();
         if parsed.entries.len() != self.verified_entries.len() {
             return Err(unexpected_reply(GitFile::Index));
@@ -1264,11 +1264,11 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         Ok(())
     }
 
-    fn prepare_remaining_stats(&mut self, alloc: Alloc<'a>) -> Result<(), GitError> {
+    fn prepare_remaining_stats(&mut self) -> Result<(), GitError> {
         let Some(owned) = self.index.take() else {
             return Ok(());
         };
-        self.queue_unverified_stats(owned.view(), alloc)?;
+        self.queue_unverified_stats(owned.view())?;
         self.index = Some(owned);
         Ok(())
     }

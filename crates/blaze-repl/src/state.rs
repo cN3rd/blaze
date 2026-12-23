@@ -122,7 +122,7 @@ impl VarBinding {
     }
 
     /// Clone into `alloc`.
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+    pub fn clone_in(&self) -> Self {
         Self {
             name: CompactString::from(self.name.as_str()),
             ty_text: CompactString::from(self.ty_text.as_str()),
@@ -187,7 +187,7 @@ pub struct StateSlot {
 
 impl StateSlot {
     /// Clone into `alloc`.
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+    pub fn clone_in(&self) -> Self {
         Self {
             name: CompactString::from(self.name.as_str()),
             ty_text: CompactString::from(self.ty_text.as_str()),
@@ -409,8 +409,7 @@ impl ReplStateTable {
     pub fn check_slot(
         &self,
         name: &str,
-        expected_layout_hash: [u8; 32],
-        alloc: Alloc<'_>,
+        expected_layout_hash: [u8; 32]
     ) -> Result<&StateSlot, StateError> {
         let Some(slot) = self.get(name) else {
             return Err(StateError::MissingSlot { name: CompactString::from(name) });
@@ -549,10 +548,10 @@ impl ReplStateTable {
     }
 
     /// Clone the entire table into `alloc`.
-    pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
+    pub fn clone_in(&self) -> Self {
         let mut slots = CompactVec::with_capacity(self.slots.len().min(crate::MAX_PREALLOC));
         for slot in self.slots.iter() {
-            slots.push(slot.clone_in(alloc));
+            slots.push(slot.clone_in());
         }
         Self { slots }
     }

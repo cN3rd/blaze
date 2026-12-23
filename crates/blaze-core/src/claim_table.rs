@@ -327,7 +327,7 @@ impl<A: Allocator> ClaimTable<A> {
         let mut table = Self {
             alloc: Erased::new(alloc), slots: Vec::new(), tasks: Vec::new(), mask: capacity - 1, plant,
         };
-        { let alloc = table.alloc.handle();
+        { 
             table.slots.try_reserve_exact(usize::try_from(capacity).map_err(|_| refused)?).map_err(|_| refused)?;
             table.tasks.try_reserve_exact(usize::try_from(tasks).map_err(|_| refused)?).map_err(|_| refused)?;
             for _ in 0..capacity {

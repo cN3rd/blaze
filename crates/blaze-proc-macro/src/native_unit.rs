@@ -641,13 +641,13 @@ impl<'w, 'a> RunWorkGuard<'w, 'a> {
     }
 
     pub(crate) fn push_dir(&mut self, rel: &str) {
-        { let alloc = self.alloc;
+        { 
             self.dirs.push(guard(CapString::from(rel), self.alloc));
         }
     }
 
     pub(crate) fn push_external_dir(&mut self, base: &str, rel: &str) {
-        { let alloc = self.alloc;
+        { 
             let base = guard(CapString::from(base), self.alloc);
             let rel = guard(CapString::from(rel), self.alloc);
             self.external_dirs.push((base, rel));
@@ -655,7 +655,7 @@ impl<'w, 'a> RunWorkGuard<'w, 'a> {
     }
 
     pub(crate) fn push_file(&mut self, rel: &str) {
-        { let alloc = self.alloc;
+        { 
             self.files.push(guard(CapString::from(rel), self.alloc));
         }
     }

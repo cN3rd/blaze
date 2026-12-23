@@ -392,9 +392,9 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         Ok(())
     }
 
-    pub fn set_dark(&mut self, dark: bool, alloc: Alloc<'a>) -> Result<bool, SiteError>
+    pub fn set_dark(&mut self, dark: bool) -> Result<bool, SiteError>
 {
-        Ok(self.reactive.set(self.sig_dark, dark, alloc)?)
+        Ok(self.reactive.set(self.sig_dark, dark)?)
     }
 
     pub fn is_dark(&self) -> bool {
@@ -542,7 +542,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
     }
 
     /// Cursor-anchored trackpad pinch-to-zoom (`factor > 1` zooms in, `< 1` zooms out).
-    pub fn on_pinch(&mut self, sx: f32, sy: f32, factor: f32, alloc: Alloc<'a>) -> Result<bool, SiteError>
+    pub fn on_pinch(&mut self, sx: f32, sy: f32, factor: f32) -> Result<bool, SiteError>
 {
         if !factor.is_finite() || factor <= 0.0 || !sx.is_finite() || !sy.is_finite() {
             return Ok(false);
@@ -551,7 +551,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         let (anchor_px, anchor_py) = self.screen_to_page(sx, sy);
         let old_z = self.zoom();
         let new_z = (old_z * factor).clamp(MIN_ZOOM, MAX_ZOOM);
-        let changed = self.reactive.set(self.sig_zoom, new_z, alloc)?;
+        let changed = self.reactive.set(self.sig_zoom, new_z)?;
         if !changed {
             return Ok(false);
         }
@@ -719,7 +719,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
 
     /// Update an active 2-finger pinch-to-zoom + pan gesture with focal scaling clamped to
     /// [`MIN_ZOOM`]..=[`MAX_ZOOM`].
-    pub fn on_touch_pinch_move(&mut self, ax: f32, ay: f32, bx: f32, by: f32, alloc: Alloc<'a>) -> Result<bool, SiteError>
+    pub fn on_touch_pinch_move(&mut self, ax: f32, ay: f32, bx: f32, by: f32) -> Result<bool, SiteError>
 {
         if !self.pinch_active || !ax.is_finite() || !ay.is_finite() || !bx.is_finite() || !by.is_finite() {
             return Ok(false);
@@ -736,7 +736,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
                 changed |= mx_moved || my_moved;
             }
             let factor = (dist / self.pinch_dist).clamp(TOUCH_PINCH_MIN_FACTOR, TOUCH_PINCH_MAX_FACTOR);
-            changed |= self.on_pinch(mx, my, factor, alloc)?;
+            changed |= self.on_pinch(mx, my, factor)?;
         }
         self.pinch_dist = dist;
         self.pinch_mid_x = mx;
@@ -751,18 +751,18 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
     }
 
     /// Reset zoom to `100%` and re-center column cleanly.
-    pub fn reset_zoom(&mut self, alloc: Alloc<'a>) -> Result<bool, SiteError>
+    pub fn reset_zoom(&mut self) -> Result<bool, SiteError>
 {
-        let changed = self.reactive.set(self.sig_zoom, 1.0, alloc)?;
+        let changed = self.reactive.set(self.sig_zoom, 1.0)?;
         self.pan_x = 0.0;
         self.clamp_camera();
         Ok(changed)
     }
 
     /// Zoom around viewport center (used for `Cmd+=` / `Cmd+-`).
-    pub fn zoom_center(&mut self, factor: f32, alloc: Alloc<'a>) -> Result<bool, SiteError>
+    pub fn zoom_center(&mut self, factor: f32) -> Result<bool, SiteError>
 {
-        self.on_pinch(self.vp_w * 0.5, self.vp_h * 0.5, factor, alloc)
+        self.on_pinch(self.vp_w * 0.5, self.vp_h * 0.5, factor)
     }
 
     // -------------------------------------------------------------------------
@@ -897,7 +897,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         if prev == next {
             return Ok(false);
         }
-        let _ = self.reactive.set(self.sig_hover_link, next, alloc)?;
+        let _ = self.reactive.set(self.sig_hover_link, next)?;
         let prev_ent = prev.and_then(|id| self.handles.as_ref()?.link_entities.get(blaze_int::idx(id)).copied());
         let next_ent = next.and_then(|id| self.handles.as_ref()?.link_entities.get(blaze_int::idx(id)).copied());
         if let Some(e) = prev_ent {
@@ -915,7 +915,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         if prev == next {
             return Ok(false);
         }
-        let _ = self.reactive.set(self.sig_hover_part, next, alloc)?;
+        let _ = self.reactive.set(self.sig_hover_part, next)?;
         let prev_ent = prev.and_then(|id| self.handles.as_ref()?.part_entities.get(blaze_int::idx(id)).copied());
         let next_ent = next.and_then(|id| self.handles.as_ref()?.part_entities.get(blaze_int::idx(id)).copied());
         if let Some(e) = prev_ent {
@@ -933,7 +933,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         if prev == next {
             return Ok(false);
         }
-        let _ = self.reactive.set(self.sig_hover_button, next, alloc)?;
+        let _ = self.reactive.set(self.sig_hover_button, next)?;
         if let Some(ent) = self.handles.as_ref().map(|h| h.copy_button) {
             self.sync_tag_hovered(ent, next, alloc)?;
         }
@@ -942,7 +942,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
 
     fn set_find_open(&mut self, open: bool, alloc: Alloc<'a>) -> Result<bool, SiteError>
 {
-        let changed = self.reactive.set(self.sig_find_open, open, alloc)?;
+        let changed = self.reactive.set(self.sig_find_open, open)?;
         if changed {
             if let Some(ent) = self.handles.as_ref().map(|h| h.find_bar) {
                 if open {
@@ -1158,7 +1158,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         // Zoom pill click -> reset zoom to 100%
         if let Some(zr) = self.zoom_pill_rect() {
             if point_in_rect(sx, sy, zr) {
-                let _ = self.reset_zoom(alloc)?;
+                let _ = self.reset_zoom()?;
                 return Ok(());
             }
         }
@@ -1476,7 +1476,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         }
         if let Some(zr) = self.zoom_pill_rect() {
             if point_in_rect(sx, sy, zr) {
-                let _ = self.reset_zoom(alloc)?;
+                let _ = self.reset_zoom()?;
                 return Ok(2);
             }
         }
@@ -1598,20 +1598,20 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
             return Ok(true);
         }
         if mod_key && code == key::ZOOM_IN {
-            let _ = self.zoom_center(1.25, alloc)?;
+            let _ = self.zoom_center(1.25)?;
             return Ok(true);
         }
         if mod_key && code == key::ZOOM_OUT {
-            let _ = self.zoom_center(0.8, alloc)?;
+            let _ = self.zoom_center(0.8)?;
             return Ok(true);
         }
         if mod_key && code == key::ZOOM_RESET {
-            let _ = self.reset_zoom(alloc)?;
+            let _ = self.reset_zoom()?;
             return Ok(true);
         }
         if mod_key && shift && code == key::THEME_L {
             let dark = !self.is_dark();
-            let _ = self.set_dark(dark, alloc)?;
+            let _ = self.set_dark(dark)?;
             return Ok(true);
         }
         if mod_key && code == key::ALL_A && !self.find_open() {

@@ -407,7 +407,7 @@ fn select_named<'u, 'f>(
             });
         };
         if let Some(member) = slot.take() {
-            { let alloc = Alloc::of(frame); selected.push(member); }
+            {  selected.push(member); }
         }
     }
     Ok(())
@@ -492,7 +492,7 @@ fn choose<'u, 'f>(snapshot: &'u mut WorkspaceSnapshot<'f>, select: Select<'_>, f
                         for &idx in *indices {
                             let Some(member) = u32_to_usize(idx).and_then(|at| members.get(at)) else { continue };
                             if !member.bins.is_empty() && seen.insert(idx) {
-                                { let alloc = Alloc::of(frame); programs.push(member); }
+                                {  programs.push(member); }
                             }
                         }
                     }
@@ -1032,7 +1032,7 @@ pub(crate) fn plan_enclosing_anchor<'f>(
         // Tuple: `(dir_from_ceiling, is_workspace_member, is_root_manifest)`.
         let mut queue: Scratch<'_, (&'f str, bool, bool)> = { let alloc = Alloc::of(frame); Scratch::with_capacity(MAX_ENCLOSING_MANIFESTS, alloc) };
         let mut seen: blaze_own::BTreeSet<&'f str, &'f Frame> = blaze_own::BTreeSet::new_in(frame);
-        { let alloc = Alloc::of(frame); queue.push((start_dir, true, true)); }
+        {  queue.push((start_dir, true, true)); }
         seen.insert(start_dir);
 
         // If `root` is a multi-member workspace beneath `here`, include its members so member-level
@@ -1047,7 +1047,7 @@ pub(crate) fn plan_enclosing_anchor<'f>(
             for mdir in member_dirs.iter().copied() {
                 let full = join_rel_in(ceiling_prefix, mdir, frame);
                 if seen.insert(full) {
-                    { let alloc = Alloc::of(frame); queue.push((full, true, false)); }
+                    {  queue.push((full, true, false)); }
                 }
             }
         }
@@ -1074,7 +1074,7 @@ pub(crate) fn plan_enclosing_anchor<'f>(
             .unwrap_or(false);
 
             if has_package && !is_within(dir, ceiling_prefix) {
-                { let alloc = Alloc::of(frame); verified_outside.push(dir); }
+                {  verified_outside.push(dir); }
             }
 
             for raw_path in extracted.iter().copied() {
@@ -1089,7 +1089,7 @@ pub(crate) fn plan_enclosing_anchor<'f>(
                     any_inside_ceiling_outside_here = true;
                 }
                 if seen.len() < MAX_ENCLOSING_MANIFESTS && seen.insert(target) {
-                    { let alloc = Alloc::of(frame); queue.push((target, false, false)); }
+                    {  queue.push((target, false, false)); }
                 }
             }
         }
@@ -1178,7 +1178,7 @@ fn collect_local_workspace_members<'f>(
             Pass::Need(needs) => needs,
             Pass::Done(units) => {
                 for m in units.members.iter() {
-                    { let alloc = Alloc::of(frame); out.push(kept(m.dir.as_str(), frame)?); }
+                    {  out.push(kept(m.dir.as_str(), frame)?); }
                 }
                 return Ok(());
             }
@@ -1230,7 +1230,7 @@ fn extract_manifest_dep_paths<'f>(
         for dep in table.children() {
             if dep.is_table() {
                 if let Some(p) = dep.get("path").and_then(|v| v.as_str()) {
-                    { let alloc = Alloc::of(frame); out.push(frame.alloc_str(p)); }
+                    {  out.push(frame.alloc_str(p)); }
                 }
             }
         }
@@ -1341,7 +1341,7 @@ pub(crate) fn join_within_ceiling<'f>(base: &str, rel: &str, frame: &'f Frame) -
     }
     let mut segs: Scratch<'_, &str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
     for seg in base.split('/').filter(|s| !s.is_empty() && *s != ".") {
-        { let alloc = Alloc::of(frame); segs.push(seg); }
+        {  segs.push(seg); }
     }
     for seg in rel.split(['/', '\\']) {
         match seg {
@@ -1349,7 +1349,7 @@ pub(crate) fn join_within_ceiling<'f>(base: &str, rel: &str, frame: &'f Frame) -
             ".." => {
                 segs.pop()?;
             }
-            part => { let alloc = Alloc::of(frame); segs.push(part) },
+            part => {  segs.push(part) },
         }
     }
     if segs.is_empty() {
@@ -1810,13 +1810,13 @@ fn above(cx: &Cx, fs: &Fs, package: &str, want: Want, frame: &Frame) -> Result<O
             let mut path: Scratch<'_, u8> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
             for lower in ancestors[..=at].iter().rev() {
                 if !path.is_empty() {
-                    { let alloc = Alloc::of(frame); path.push(b'/'); }
+                    {  path.push(b'/'); }
                 }
-                { let alloc = Alloc::of(frame); path.extend_from_slice(lower.toward().as_bytes()); }
+                {  path.extend_from_slice(lower.toward().as_bytes()); }
             }
             if !package.is_empty() {
-                { let alloc = Alloc::of(frame); path.push(b'/'); }
-                { let alloc = Alloc::of(frame); path.extend_from_slice(package.as_bytes()); }
+                {  path.push(b'/'); }
+                {  path.extend_from_slice(package.as_bytes()); }
             }
             let path = core::str::from_utf8(path.as_slice()).map_err(|_| CliError::Text { what: "folder names joined by `/` are UTF-8 (run_package.rs)" })?;
             Ok(!left_out(&workspace, path))
@@ -2005,20 +2005,20 @@ pub(crate) fn test_selection_with_manifest<'f>(
     if !select.test_packages.is_empty() {
         select_named(members, select.test_packages, frame, &mut selected).map_err(CliError::RunPackage)?;
     } else if let Some(member) = at_dir(members, select.member).map_err(CliError::RunPackage)? {
-        { let alloc = Alloc::of(frame); selected.push(member); }
+        {  selected.push(member); }
     } else {
         match &mut snapshot.defaults {
             IndexedDefaults::Listed(indices) => {
                 for &idx in *indices {
                     if let Some(member) = u32_to_usize(idx).and_then(|at| members.get(at)) {
-                        { let alloc = Alloc::of(frame); selected.push(member); }
+                        {  selected.push(member); }
                     }
                 }
             }
             IndexedDefaults::Empty => {}
             IndexedDefaults::Absent => {
                 match members.iter().find(|member| member.is_root) {
-                    Some(member) => { let alloc = Alloc::of(frame); selected.push(member) },
+                    Some(member) => {  selected.push(member) },
                     None => { let alloc = Alloc::of(frame); selected.extend_from_iter(members.iter(), alloc) },
                 }
             }
@@ -2136,7 +2136,7 @@ fn read_stamp(bytes: &[u8], at: usize) -> Option<Stamp> {
     })
 }
 
-fn push_stamp(out: &mut CapVec<u8>, stamp: Stamp, alloc: Alloc<'_>) {
+fn push_stamp(out: &mut CapVec<u8>, stamp: Stamp) {
     for part in [stamp.len, stamp.mtime_ns, stamp.ctime_ns, stamp.ino, stamp.dev] {
         out.extend_from_slice(&part.to_le_bytes());
     }
@@ -2258,8 +2258,8 @@ fn try_load_workspace_index<'f>(
             return Ok(None);
         }
         let Ok(path) = Path::new(path_str) else { return Ok(None) };
-        { let alloc = Alloc::of(frame); guards.push(GuardRow { kind, stamp }); }
-        { let alloc = Alloc::of(frame); guard_paths.push(path); }
+        {  guards.push(GuardRow { kind, stamp }); }
+        {  guard_paths.push(path); }
     }
 
     // Stat-validate all guard paths in one batched `Dir::facts_of` call.
@@ -2351,7 +2351,7 @@ struct RecordedLayout<'f> {
     root_listing_id: [u8; 32],
 }
 
-fn push_interned(strings: &mut CapVec<u8>, text: &str, alloc: Alloc<'_>) -> Option<(u32, u32)> {
+fn push_interned(strings: &mut CapVec<u8>, text: &str) -> Option<(u32, u32)> {
     let off = usize_to_u32(strings.len())?;
     let len = usize_to_u32(text.len())?;
     strings.extend_from_slice(text.as_bytes());
@@ -2379,7 +2379,7 @@ fn write_workspace_index(
         let Ok(path) = Path::new(path_str) else {
             return Ok(());
         };
-        { let alloc = Alloc::of(frame); guard_paths.push(path); }
+        {  guard_paths.push(path); }
     }
 
     let zero_stamp = Stamp { len: 0, mtime_ns: 0, ctime_ns: 0, ino: 0, dev: 0 };
@@ -2413,7 +2413,7 @@ fn write_workspace_index(
                 }
                 Some(_) | None => zero_stamp,
             };
-            { let alloc = Alloc::of(frame); guard_stamps.push(stamp); }
+            {  guard_stamps.push(stamp); }
             idx += 1;
         }
     }
@@ -2426,10 +2426,10 @@ fn write_workspace_index(
     let mut bin_cursor: u32 = 0;
 
     for member in snapshot.members.iter() {
-        let Some((name_off, name_len)) = ({ push_interned(&mut strings, member.name, alloc) }) else { return Ok(()) };
-        let Some((dir_off, dir_len)) = ({ push_interned(&mut strings, member.dir, alloc) }) else { return Ok(()) };
-        let Some((manifest_off, manifest_len)) = ({ push_interned(&mut strings, member.manifest, alloc) }) else { return Ok(()) };
-        let Some((edition_off, edition_len)) = ({ push_interned(&mut strings, member.edition, alloc) }) else { return Ok(()) };
+        let Some((name_off, name_len)) = ({ push_interned(&mut strings, member.name) }) else { return Ok(()) };
+        let Some((dir_off, dir_len)) = ({ push_interned(&mut strings, member.dir) }) else { return Ok(()) };
+        let Some((manifest_off, manifest_len)) = ({ push_interned(&mut strings, member.manifest) }) else { return Ok(()) };
+        let Some((edition_off, edition_len)) = ({ push_interned(&mut strings, member.edition) }) else { return Ok(()) };
         let bins_start = bin_cursor;
         let Ok(bcount) = u32::try_from(member.bins.len()) else { return Ok(()) };
         if bcount >= MEMBER_IS_ROOT_BIT {
@@ -2442,8 +2442,8 @@ fn write_workspace_index(
             member_rows.0.extend_from_slice(&word.to_le_bytes());
         }
         for bin in member.bins.iter() {
-            let Some((bname_off, bname_len)) = ({ push_interned(&mut strings, bin.name, alloc) }) else { return Ok(()) };
-            let Some((broot_off, broot_len)) = ({ push_interned(&mut strings, bin.root, alloc) }) else { return Ok(()) };
+            let Some((bname_off, bname_len)) = ({ push_interned(&mut strings, bin.name) }) else { return Ok(()) };
+            let Some((broot_off, broot_len)) = ({ push_interned(&mut strings, bin.root) }) else { return Ok(()) };
             for word in [bname_off, bname_len, broot_off, broot_len] {
                 bin_rows.0.extend_from_slice(&word.to_le_bytes());
             }
@@ -2459,11 +2459,11 @@ fn write_workspace_index(
 
     let mut guard_rows = { crate::guarded::guard(CapVec::with_capacity(recorded.guards.len() * PKG_INDEX_GUARD_ROW), alloc) };
     for (&(kind, path_str), &stamp) in recorded.guards.iter().zip(guard_stamps.iter()) {
-        let Some((path_off, path_len)) = ({ push_interned(&mut strings, path_str, alloc) }) else { return Ok(()) };
+        let Some((path_off, path_len)) = ({ push_interned(&mut strings, path_str) }) else { return Ok(()) };
         guard_rows.0.extend_from_slice(&[kind, 0, 0, 0]);
         guard_rows.0.extend_from_slice(&path_off.to_le_bytes());
         guard_rows.0.extend_from_slice(&path_len.to_le_bytes());
-        push_stamp(&mut guard_rows.0, stamp, alloc);
+        push_stamp(&mut guard_rows.0, stamp);
     }
 
     let Ok(start_len) = u32::try_from(start.len()) else { return Ok(()) };
@@ -2621,10 +2621,10 @@ fn with_layout_inner<'f, T>(
                     };
                     if let Some(rec) = recorded.as_deref_mut() {
                         let kind = if text.is_some() { GUARD_PRESENT_FILE } else { GUARD_ABSENT_FILE };
-                        { let alloc = Alloc::of(frame); rec.guards.push((kind, kept(path.as_str(), frame)?)); }
+                        {  rec.guards.push((kind, kept(path.as_str(), frame)?)); }
                     }
                     if let Some(text) = text {
-                        { let alloc = Alloc::of(frame); read.push((kept(path.as_str(), frame)?, text)); }
+                        {  read.push((kept(path.as_str(), frame)?, text)); }
                     }
                     layout.manifest(path.as_str(), text).map_err(|e| refused(&e))?;
                 }
@@ -2638,7 +2638,7 @@ fn with_layout_inner<'f, T>(
                             rec.root_listing_id = crate::sweep::listing_id(listing.as_ref().map(crate::sweep::Listing::entries)).1.0;
                         } else {
                             let kind = if listing.is_some() { GUARD_PRESENT_DIR } else { GUARD_ABSENT_DIR };
-                            { let alloc = Alloc::of(frame); rec.guards.push((kind, kept(dir.as_str(), frame)?)); }
+                            {  rec.guards.push((kind, kept(dir.as_str(), frame)?)); }
                         }
                     }
                     let entries: Option<Scratch<'_, Entry<'_>>> = listing.as_ref().map(|listing| {

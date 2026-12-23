@@ -109,7 +109,7 @@ fn normalize_rounds(
         for &at in reached.iter() {
             let node = ground.view().node(PTy(at)).map_err(past)?;
             children.clear();
-            crate::instance::each_child_cap(ground.view(), node, &mut children, alloc)?;
+            crate::instance::each_child_cap(ground.view(), node, &mut children)?;
             let mut changed = false;
             let mut child_dirty = false;
             for &c in children.iter() {
@@ -119,7 +119,7 @@ fn normalize_rounds(
             }
             if let PNode::Alias { trait_, name, args } = node {
                 last = Some((trait_, name));
-                let args = if changed { remap_list(ground, args, &reached, &mapped, &mut list, alloc)? } else { args };
+                let args = if changed { remap_list(ground, args, &reached, &mapped, &mut list)? } else { args };
                 if child_dirty {
                     met = true;
                     mapped.push(ground.intern(PNode::Alias { trait_, name, args }).map_err(full)?);
@@ -154,25 +154,25 @@ fn normalize_rounds(
                 mapped.get(crate::instance::reach_index(&reached, t)?).copied().ok_or_else(|| past(()))
             };
             let new = match node {
-                PNode::Tuple(l) => PNode::Tuple(remap_list(ground, l, &reached, &mapped, &mut list, alloc)?),
-                PNode::Record(s, l) => PNode::Record(s, remap_list(ground, l, &reached, &mapped, &mut list, alloc)?),
-                PNode::Union(l) => PNode::Union(remap_list(ground, l, &reached, &mapped, &mut list, alloc)?),
-                PNode::Adt(k, l) => PNode::Adt(k, remap_list(ground, l, &reached, &mapped, &mut list, alloc)?),
-                PNode::FnDef(k, l) => PNode::FnDef(k, remap_list(ground, l, &reached, &mapped, &mut list, alloc)?),
-                PNode::FnPtr(l, h) => PNode::FnPtr(remap_list(ground, l, &reached, &mapped, &mut list, alloc)?, h),
+                PNode::Tuple(l) => PNode::Tuple(remap_list(ground, l, &reached, &mapped, &mut list)?),
+                PNode::Record(s, l) => PNode::Record(s, remap_list(ground, l, &reached, &mapped, &mut list)?),
+                PNode::Union(l) => PNode::Union(remap_list(ground, l, &reached, &mapped, &mut list)?),
+                PNode::Adt(k, l) => PNode::Adt(k, remap_list(ground, l, &reached, &mapped, &mut list)?),
+                PNode::FnDef(k, l) => PNode::FnDef(k, remap_list(ground, l, &reached, &mapped, &mut list)?),
+                PNode::FnPtr(l, h) => PNode::FnPtr(remap_list(ground, l, &reached, &mapped, &mut list)?, h),
                 PNode::Closure { owner, ordinal, args } => {
-                    PNode::Closure { owner, ordinal, args: remap_list(ground, args, &reached, &mapped, &mut list, alloc)? }
+                    PNode::Closure { owner, ordinal, args: remap_list(ground, args, &reached, &mapped, &mut list)? }
                 }
                 PNode::Coroutine { owner, ordinal, args } => {
-                    PNode::Coroutine { owner, ordinal, args: remap_list(ground, args, &reached, &mapped, &mut list, alloc)? }
+                    PNode::Coroutine { owner, ordinal, args: remap_list(ground, args, &reached, &mapped, &mut list)? }
                 }
-                PNode::Opaque(k, l) => PNode::Opaque(k, remap_list(ground, l, &reached, &mapped, &mut list, alloc)?),
-                PNode::Dynamic(l) => PNode::Dynamic(remap_list(ground, l, &reached, &mapped, &mut list, alloc)?),
-                PNode::ExTrait(k, l) => PNode::ExTrait(k, remap_list(ground, l, &reached, &mapped, &mut list, alloc)?),
+                PNode::Opaque(k, l) => PNode::Opaque(k, remap_list(ground, l, &reached, &mapped, &mut list)?),
+                PNode::Dynamic(l) => PNode::Dynamic(remap_list(ground, l, &reached, &mapped, &mut list)?),
+                PNode::ExTrait(k, l) => PNode::ExTrait(k, remap_list(ground, l, &reached, &mapped, &mut list)?),
                 PNode::ExProj { trait_, name, args, term } => {
-                    PNode::ExProj { trait_, name, args: remap_list(ground, args, &reached, &mapped, &mut list, alloc)?, term: m(term)? }
+                    PNode::ExProj { trait_, name, args: remap_list(ground, args, &reached, &mapped, &mut list)?, term: m(term)? }
                 }
-                PNode::Pat(t, l) => PNode::Pat(m(t)?, remap_list(ground, l, &reached, &mapped, &mut list, alloc)?),
+                PNode::Pat(t, l) => PNode::Pat(m(t)?, remap_list(ground, l, &reached, &mapped, &mut list)?),
                 PNode::Ref(mu, t) => PNode::Ref(mu, m(t)?),
                 PNode::OutRef(t) => PNode::OutRef(m(t)?),
                 PNode::Ptr(mu, t) => PNode::Ptr(mu, m(t)?),
@@ -203,8 +203,7 @@ fn remap_list(
     l: List,
     reached: &[u32],
     mapped: &[PTy],
-    list: &mut Vec<PTy>,
-    alloc: Alloc<'_>,
+    list: &mut Vec<PTy>
 ) -> Result<List, BuildError> {
     list.clear();
     for &t in ground.view().list(l).map_err(past)? {

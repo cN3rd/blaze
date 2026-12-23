@@ -410,8 +410,7 @@ impl<A: Allocator + Clone> SignalLedger<A> {
             return Err(LedgerError::Truncated);
         }
         {
-            let owner = Erased::new(&ledger.alloc);
-            { let alloc = owner.handle();
+            { 
                 ledger.events.reserve_exact(count.min(4096));
             }
         }

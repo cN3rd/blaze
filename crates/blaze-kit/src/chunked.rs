@@ -269,8 +269,7 @@ impl<I: Id, A: AllocatorClone> ChunkedBitSet<I, A> {
     fn try_filled(domain: u32, alloc: A, word: *mut Block<A>) -> Result<ChunkedBitSet<I, A>, AllocFailure> {
         let domain = blaze_int::idx(domain);
         let n = domain / CHUNK_BITS + usize::from(domain % CHUNK_BITS != 0);
-        let erased = Erased::new(&alloc);
-        let chunks = { let alloc = erased.handle(); blaze_own::cap::try_from_elem(word, n) }?;
+        let chunks = {  blaze_own::cap::try_from_elem(word, n) }?;
         Ok(ChunkedBitSet { chunks, alloc, domain, _id: PhantomData })
     }
 
@@ -659,14 +658,13 @@ impl<I: Id, A: AllocatorClone> ChunkedBitSet<I, A> {
             domain: self.domain,
             _id: PhantomData,
         };
-        let erased = Erased::new(&copy.alloc);
-        ({ let alloc = erased.handle(); copy.chunks.try_reserve_exact(self.chunks.len()) })?;
+        ({  copy.chunks.try_reserve_exact(self.chunks.len()) })?;
         for &word in self.chunks.iter() {
             if let Chunk::Mixed(block) = chunk(word) {
                 // SAFETY: `block` is live; the copy's chunk word takes a reference.
                 unsafe { share(block) }?;
             }
-            { let alloc = erased.handle(); copy.chunks.push(word) }
+            {  copy.chunks.push(word) }
         }
         Ok(copy)
     }

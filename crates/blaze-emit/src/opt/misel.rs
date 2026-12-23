@@ -612,7 +612,7 @@ pub fn emit_tpde_stream_a64<'a>(
             let dst = MReg::V(VReg(p_u32));
             let src = get_val(sink, arg_val, true)?;
             if dst != src {
-                { let alloc = out.allocator(); out.0.push((dst, src)); }
+                {  out.0.push((dst, src)); }
             }
         }
         if !out.is_empty() {
@@ -1095,14 +1095,14 @@ pub fn emit_tpde_stream_a64<'a>(
                             return Err(refuse_fast(inst, "TPDE call argument outside GPR bank"));
                         };
                         let sr = outgoing(&mut sink, arg_val, param)?;
-                        { let alloc = scratch_pairs.allocator(); scratch_pairs.0.push((MReg::gpr(reg), sr)); }
+                        {  scratch_pairs.0.push((MReg::gpr(reg), sr)); }
                     }
                     // Copy the indirect target simultaneously with the arguments. It may
                     // live in an argument register, and no reload may clobber staged args.
                     let indirect = MReg::gpr(14);
                     if let CallCallee::Indirect(value) = callee {
                         let target = get_val(&mut sink, value, false)?;
-                        { let alloc = scratch_pairs.allocator(); scratch_pairs.0.push((indirect, target)); }
+                        {  scratch_pairs.0.push((indirect, target)); }
                     }
                     if !scratch_pairs.is_empty() {
                         sink.emit_parallel_copy(scratch_pairs.as_slice(), MInstFlags::NONE)?;
@@ -1678,7 +1678,7 @@ impl LirOrigin<'_> {
     /// Code from machine instruction `at` on was selected for LIR instruction `lir` (or for none:
     /// `NONE_U32`).
     fn mark(&mut self, at: usize, lir: u32) {
-        { let alloc = self.rows.allocator(); self.rows.0.push((u32_of(at).unwrap_or(u32::MAX), lir)); }
+        {  self.rows.0.push((u32_of(at).unwrap_or(u32::MAX), lir)); }
     }
 
     /// The LIR instruction machine instruction `m` was selected for, where one was.
@@ -3063,7 +3063,7 @@ impl<'a> TargetTable<'a> {
         }
         let idx = u32_of(self.targets.len())
             .ok_or(TierError::TooLarge { tier: TIER, what: "targets" })?;
-        { let alloc = self.targets.allocator(); self.targets.0.push(target); }
+        {  self.targets.0.push(target); }
         Ok(idx)
     }
 
@@ -3085,7 +3085,7 @@ impl<'a> TargetTable<'a> {
                 .ok_or(TierError::TooLarge { tier: TIER, what: "outside name text" })?;
             let len = u32_of(c_name.len())
                 .ok_or(TierError::TooLarge { tier: TIER, what: "outside name text" })?;
-            { let alloc = self.text.allocator();
+            { 
                 self.text.0.extend_from_slice(c_name.as_bytes());
                 self.names.0.push((sym, start, len));
             }
@@ -6216,7 +6216,7 @@ fn materialize_vec16_bytes_cached<'a>(
         cache.0.clear();
     }
     if cache.len() < 16 {
-        { let alloc = cache.allocator(); cache.0.push((bytes, block, v)); }
+        {  cache.0.push((bytes, block, v)); }
     }
     v
 }
@@ -7214,7 +7214,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
             }
             let ty = ty_at(self.view, param_inst);
             let src = self.get_val(arg_val, !is_scalar_fp(ty));
-            { let alloc = out.allocator(); out.0.push(DeferredOsrStore { cell_off, src, ty }); }
+            {  out.0.push(DeferredOsrStore { cell_off, src, ty }); }
         }
     }
 
@@ -7541,7 +7541,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
             tier: TIER,
             what: "unwind table rows",
         })?;
-        { let alloc = self.alloc; self.unwind_entries.0.push(entry); }
+        {  self.unwind_entries.0.push(entry); }
         self.mfunc.attach_note(call_inst, MNoteKind::Unwind { unwind_idx });
         Ok(())
     }
@@ -8063,7 +8063,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
             let lo = iconst_word_pair(words, 0);
             let hi = iconst_word_pair(words, 2);
             let mblk = self.resolve_deferred_edge(tgt.block, tgt.args, scratch_pairs)?;
-            { let alloc = self.alloc; resolved.0.push(((lo, hi), mblk)); }
+            {  resolved.0.push(((lo, hi), mblk)); }
         }
         if resolved.is_empty() {
             return self.emit_switch_target(default_tgt, scratch_pairs);
@@ -8111,10 +8111,10 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
                 let d_lo = MReg::V(VReg(dst_lo));
                 let d_hi = MReg::V(VReg(dst_hi));
                 if d_lo != src_lo {
-                    { let alloc = out_pairs.allocator(); out_pairs.0.push((d_lo, src_lo)); }
+                    {  out_pairs.0.push((d_lo, src_lo)); }
                 }
                 if d_hi != src_hi {
-                    { let alloc = out_pairs.allocator(); out_pairs.0.push((d_hi, src_hi)); }
+                    {  out_pairs.0.push((d_hi, src_hi)); }
                 }
                 continue;
             }
@@ -8125,7 +8125,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
             let src_reg = self.get_val(arg_val, true);
             let dst_reg = MReg::V(VReg(dst_v));
             if dst_reg != src_reg {
-                { let alloc = out_pairs.allocator(); out_pairs.0.push((dst_reg, src_reg)); }
+                {  out_pairs.0.push((dst_reg, src_reg)); }
             }
         }
         // An i128 argument can require two copies. ParallelCopy has a u16
@@ -9554,19 +9554,19 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
                     let ty = self.view.ty(rv);
                     if ty == Ty::I128 {
                         let (lo, hi) = self.get_i128_pair(rv, true);
-                        { let alloc = scratch_pairs.allocator();
+                        { 
                             scratch_pairs.0.push((MReg::gpr(gpr_r), lo));
                             scratch_pairs.0.push((MReg::gpr(gpr_r + 1), hi));
                         }
                         gpr_r += 2;
                     } else if is_scalar_fp(ty) || ty.is_vector() {
                         let sr = self.get_val(rv, false);
-                        { let alloc = scratch_pairs.allocator(); scratch_pairs.0.push((MReg::vec(fp_r), sr)); }
+                        {  scratch_pairs.0.push((MReg::vec(fp_r), sr)); }
                         fp_r += 1;
                     } else {
                         let src = self.get_val(rv, true);
                         let sr = emit_abi_value_raw(&mut self.mfunc, src, ret);
-                        { let alloc = scratch_pairs.allocator(); scratch_pairs.0.push((MReg::gpr(gpr_r), sr)); }
+                        {  scratch_pairs.0.push((MReg::gpr(gpr_r), sr)); }
                         gpr_r += 1;
                     }
                 }
@@ -9596,12 +9596,12 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
                     if self.view.ty(scrut) != Ty::I128 {
                         let sr = self.get_val(scrut, false);
                         scratch_pairs.0.clear();
-                        { let alloc = scratch_pairs.allocator(); scratch_pairs.0.push((MReg::gpr(9), sr)); }
+                        {  scratch_pairs.0.push((MReg::gpr(9), sr)); }
                         emit_parallel_copy(&mut self.mfunc, scratch_pairs.as_slice())?;
                         held = Held::Reg(9);
                     }
                 }
-                { let alloc = self.alloc; self.trap_kinds.0.push((TrapKind::Intrinsic, ord, held)); }
+                {  self.trap_kinds.0.push((TrapKind::Intrinsic, ord, held)); }
                 let mi = self.push_op(
                     MOp::Brk { imm },
                     MInstFlags::TERMINATOR.union(MInstFlags::MAY_TRAP),
@@ -10090,7 +10090,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         for (words, tgt) in cases {
             let val = iconst_word_pair(words, 0);
             let mblk = self.resolve_deferred_edge(tgt.block, tgt.args, scratch_pairs)?;
-            { let alloc = self.alloc; resolved.0.push((val, mblk)); }
+            {  resolved.0.push((val, mblk)); }
         }
         if resolved.is_empty() {
             return self.emit_switch_target(default_tgt, scratch_pairs);
@@ -10128,7 +10128,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
                 let lo_blk = self.new_mblock(false, self.cur_weight);
                 let hi_blk = self.new_mblock(false, self.cur_weight);
                 self.emit_switch_branch(scrut_reg, wide, pivot, MCond::Lo, lo_blk, hi_blk);
-                { let alloc = self.alloc;
+                { 
                     work.0.push((hi_blk, mid, cur_hi));
                     work.0.push((lo_blk, cur_lo, mid));
                 }
@@ -10380,7 +10380,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         weight: u32,
     ) -> MBlock {
         let block = mfunc.new_block(align16);
-        { let alloc = weights.allocator(); weights.0.push(weight); }
+        {  weights.0.push(weight); }
         block
     }
 
@@ -10497,7 +10497,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         let br = self.get_val(b, false);
         let target_id = self.targets.intern_c_name(if double { "fmod" } else { "fmodf" })?;
         scratch_pairs.0.clear();
-        { let alloc = scratch_pairs.allocator();
+        { 
             scratch_pairs.0.push((MReg::vec(0), ar));
             scratch_pairs.0.push((MReg::vec(1), br));
         }
@@ -10765,7 +10765,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
                     return Err(refuse(Some(inst), "sme2 gemm missing args"));
                 };
                 let sr = self.get_val(arg_val, true);
-                { let alloc = scratch_pairs.allocator(); scratch_pairs.0.push((MReg::gpr(k), sr)); }
+                {  scratch_pairs.0.push((MReg::gpr(k), sr)); }
             }
             self.call_local_stub(scratch_pairs.as_slice(), stub_kind)?;
             return Ok(());
@@ -10800,7 +10800,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
                 self.get_val(scale_v, true)
             };
             scratch_pairs.0.clear();
-            { let alloc = scratch_pairs.allocator();
+            { 
                 scratch_pairs.0.push((MReg::gpr(0), self.get_val(out_v, true)));
                 scratch_pairs.0.push((MReg::gpr(1), self.get_val(src_v, true)));
                 scratch_pairs.0.push((MReg::gpr(2), self.get_val(bias_v, true)));
@@ -10834,7 +10834,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
                 let r3 = self.get_val(v3, false);
                 let ri = self.get_val(vi, false);
                 scratch_pairs.0.clear();
-                { let alloc = scratch_pairs.allocator();
+                { 
                     scratch_pairs.0.push((MReg::vec(16), r0));
                     scratch_pairs.0.push((MReg::vec(17), r1));
                     scratch_pairs.0.push((MReg::vec(18), r2));
@@ -10926,18 +10926,18 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         match loc {
             AbiLoc::Gpr(r) => {
                 let sr = scalar(self, true);
-                { let alloc = scratch_pairs.allocator(); scratch_pairs.0.push((MReg::gpr(r), sr)); }
+                {  scratch_pairs.0.push((MReg::gpr(r), sr)); }
             }
             AbiLoc::GprPair(r0, r1) => {
                 let (lo, hi) = self.get_i128_pair(arg_val, true);
-                { let alloc = scratch_pairs.allocator();
+                { 
                     scratch_pairs.0.push((MReg::gpr(r0), lo));
                     scratch_pairs.0.push((MReg::gpr(r1), hi));
                 }
             }
             AbiLoc::Fp(v) => {
                 let sr = self.get_val(arg_val, false);
-                { let alloc = scratch_pairs.allocator(); scratch_pairs.0.push((MReg::vec(v), sr)); }
+                {  scratch_pairs.0.push((MReg::vec(v), sr)); }
             }
             AbiLoc::Stack { off, access } => {
                 let size = mem_size_for_ty(access).ok_or_else(|| refuse(None, "invalid ABI stack access width"))?;
@@ -10990,7 +10990,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         let (direct_target, clobbers) = match callee {
             CallCallee::Indirect(callee_val) => {
                 let target = self.get_val(callee_val, false);
-                { let alloc = scratch_pairs.allocator(); scratch_pairs.0.push((MReg::p(PReg::X9), target)); }
+                {  scratch_pairs.0.push((MReg::p(PReg::X9), target)); }
                 (None, CallClobbers::C_ABI_ARM64)
             }
             CallCallee::Direct(ref_id) => {
@@ -11047,7 +11047,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
             self.emit_sp_plus_off(MReg::V(dst_v), copy_off);
             let src_r = self.get_val(arg_val, false);
             self.emit_const_memcpy_regs(MReg::V(dst_v), src_r, u64::from(spec.size))?;
-            { let alloc = self.alloc; byval_ptrs.0.push(MReg::V(dst_v)); }
+            {  byval_ptrs.0.push(MReg::V(dst_v)); }
         }
 
         let mut walk = AbiWalk::new(self.opts.machine.os, call_fast);
@@ -11148,15 +11148,15 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
                 };
                 let dst_v = VReg(dst_id);
                 if is_scalar_fp(ty) || ty.is_vector() {
-                    { let alloc = scratch_pairs.allocator(); scratch_pairs.0.push((MReg::V(dst_v), MReg::vec(fp_r))); }
+                    {  scratch_pairs.0.push((MReg::V(dst_v), MReg::vec(fp_r))); }
                     fp_r += 1;
                 } else {
                     let bits = int_bits(ty);
                     if bits == 64 {
-                        { let alloc = scratch_pairs.allocator(); scratch_pairs.0.push((MReg::V(dst_v), MReg::gpr(gpr_r))); }
+                        {  scratch_pairs.0.push((MReg::V(dst_v), MReg::gpr(gpr_r))); }
                     } else {
                         let raw_v = self.mfunc.alloc_vreg(VRegClass::Gpr32);
-                        { let alloc = scratch_pairs.allocator(); scratch_pairs.0.push((MReg::V(raw_v), MReg::gpr(gpr_r))); }
+                        {  scratch_pairs.0.push((MReg::V(raw_v), MReg::gpr(gpr_r))); }
                         if n_narrow < post_narrow.len() {
                             set(&mut post_narrow, n_narrow, (dst_v, raw_v, bits));
                             n_narrow += 1;
@@ -11183,7 +11183,7 @@ impl<'a, 'v, 's, 'id> Selector<'a, 'v, 's, 'id> {
         } else if res_ty == Ty::I128 {
             let (dst_lo, dst_hi) = self.alloc_i128_pair(inst);
             scratch_pairs.0.clear();
-            { let alloc = scratch_pairs.allocator();
+            { 
                 scratch_pairs.0.push((MReg::V(dst_lo), MReg::gpr(0)));
                 scratch_pairs.0.push((MReg::V(dst_hi), MReg::gpr(1)));
             }
@@ -12884,7 +12884,7 @@ fn mark_selection_blocks(
         let mut visit = |next: Block| {
             if !at(marked, next.index(), true) {
                 set(marked, next.index(), true);
-                { let alloc = work.allocator(); work.0.push(next); }
+                {  work.0.push(next); }
             }
         };
         if op == Op::Jump {
@@ -13020,14 +13020,14 @@ fn add_unwind_cfg_edges<'a>(
     let mut s_total: u32 = 0;
     let mut p_total: u32 = 0;
     for b in 0..n_blocks {
-        { let alloc = owner;
+        { 
             succ_off.0.push(s_total);
             pred_off.0.push(p_total);
         }
         s_total = s_total.saturating_add(at(succ_counts.as_slice(), b, 0));
         p_total = p_total.saturating_add(at(pred_counts.as_slice(), b, 0));
     }
-    { let alloc = owner;
+    { 
         succ_off.0.push(s_total);
         pred_off.0.push(p_total);
     }
@@ -13185,7 +13185,7 @@ fn layout_saves(
         let mut remaining = regs.iter().copied();
         while let Some(r) = remaining.next() {
             let second = remaining.next();
-            { let alloc = entries.allocator();
+            { 
                 entries.0.push(SaveEntry { first: r, second, off: cursor, size });
             }
             cursor = cursor

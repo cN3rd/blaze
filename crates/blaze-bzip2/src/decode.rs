@@ -647,8 +647,7 @@ impl<A: Allocator + Clone, P: Planted<Bzip2Plant>> PlantedDecoder<A, P> {
         let Ok(need) = usize::try_from(words) else {
             return Err(Why::BlockOver { most: self.block_max, run: 1 });
         };
-        let storage = Erased::new(&self.storage);
-        { let alloc = storage.handle();
+        { 
             if self.tt.len() < need {
                 self.tt.try_reserve_exact(need - self.tt.len()).map_err(blaze_own::AllocFailure::from).map_err(Why::Alloc)?;
                 self.tt.resize(need, 0);

@@ -58,7 +58,7 @@ impl<'a> DropWith<Alloc<'a>> for Register {
 }
 
 impl Register {
-    fn set(&mut self, text: &str, kind: MotionKind, alloc: Alloc<'_>) {
+    fn set(&mut self, text: &str, kind: MotionKind) {
         self.text.clear();
         // An empty line is a pasteable linewise register, even at EOF.
         self.text.push_str(if kind == MotionKind::Linewise && text.is_empty() { "\n" } else { text });
@@ -435,7 +435,7 @@ impl<'a> VimMachine<'a> {
             return;
         }
         self.storage.recording_keys.clear();
-        { let alloc = self.storage.alloc; self.storage.recording_keys.push(first); }
+        {  self.storage.recording_keys.push(first); }
         self.is_recording = true;
     }
 
@@ -447,7 +447,7 @@ impl<'a> VimMachine<'a> {
                 self.storage.last_dot.clear();
                 return;
             }
-            { let alloc = self.storage.alloc; self.storage.recording_keys.push(ev); }
+            {  self.storage.recording_keys.push(ev); }
         }
     }
 
@@ -1272,12 +1272,12 @@ impl<'a> VimMachine<'a> {
                 len += 1;
             }
             for &digit in digits.iter().take(len).rev() {
-                { let alloc = self.storage.alloc;
+                { 
                     self.storage.recording_keys.push(KeyEvent::char(char::from(b'0' + digit)));
                 }
             }
         }
-        { let alloc = self.storage.alloc; self.storage.recording_keys.push(op_key); }
+        {  self.storage.recording_keys.push(op_key); }
         self.is_recording = true;
     }
 
@@ -1459,7 +1459,7 @@ impl<'a> VimMachine<'a> {
                     self.mode = Mode::Normal;
                     let outcome = self.apply_operator(Operator::Yank, span, sel_kind, buf);
                     if final_empty {
-                        { let alloc = self.storage.alloc;
+                        { 
                             self.storage.register.text.push('\n');
                         }
                     }
@@ -1517,7 +1517,7 @@ impl<'a> VimMachine<'a> {
                     let alloc = self.storage.alloc;
                     let paste = replace_linear(&mut self.storage.register.text, String::new());
                     let mut paste = LinearGuard::new(paste, move |text| text.drop_with(alloc));
-                    self.storage.register.set(selected, sel_kind, alloc);
+                    self.storage.register.set(selected, sel_kind);
                     if linewise && !separator && selected.ends_with('\n') {
                         self.storage.register.text.push('\n');
                     }
@@ -1772,8 +1772,8 @@ impl<'a> VimMachine<'a> {
 
         match op {
             Operator::Yank => {
-                { let alloc = self.storage.alloc;
-                    self.storage.register.set(selected, kind, alloc);
+                { 
+                    self.storage.register.set(selected, kind);
                 }
                 self.cursor = clamp_normal_cursor(buf.text(), span.start);
                 self.cancel_recording();
@@ -1797,8 +1797,8 @@ impl<'a> VimMachine<'a> {
                     return Outcome::Handled { mutated: false, yanked: false };
                 }
                 self.push_undo_raw(buf.text());
-                { let alloc = self.storage.alloc;
-                    self.storage.register.set(selected, kind, alloc);
+                { 
+                    self.storage.register.set(selected, kind);
                 }
                 buf.replace_range(del_start, span.end, "");
                 self.cursor = if kind == MotionKind::Linewise {
@@ -1818,8 +1818,8 @@ impl<'a> VimMachine<'a> {
                 } else {
                     selected
                 };
-                { let alloc = self.storage.alloc;
-                    self.storage.register.set(changed, kind, alloc);
+                { 
+                    self.storage.register.set(changed, kind);
                 }
                 let end = span.start + changed.len();
                 buf.replace_range(span.start, end, "");

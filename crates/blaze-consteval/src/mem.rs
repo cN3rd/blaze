@@ -470,7 +470,7 @@ impl<A: Allocator + Clone> Memory<A> {
             return Err(Refusal::MemoryLimit { limit: self.limit });
         }
         let limit = self.limit;
-        { let alloc = self.alloc.handle();
+        { 
             self.allocs.try_reserve(1).map_err(|error| memory_failure(blaze_own::AllocFailure::from(error), limit))?;
             self.regions.try_reserve(1).map_err(|error| memory_failure(blaze_own::AllocFailure::from(error), limit))?;
             if self.relocs.len() == self.allocs.len() {
@@ -479,7 +479,7 @@ impl<A: Allocator + Clone> Memory<A> {
         }
         let id = AllocId(u32::try_from(self.allocs.len()).map_err(integer_overflow(Refusal::MemoryLimit { limit }))?);
         let start = self.region(size)?;
-        { let alloc = self.alloc.handle();
+        { 
             self.allocs.push(Allocation {
                 start, len: size, align_log2, mutable, live: true, origin, loaded: true,
                 in_regions: true, addr_taken: false, promoted: false,
@@ -669,7 +669,7 @@ impl<A: Allocator + Clone> Memory<A> {
         let lo = r.partition_point(|&(at, _)| at.saturating_add(width) <= p.offset);
         let hi = lo + r.get(lo..).ok_or(BAD_RELOC)?.partition_point(|&(at, _)| at < end);
         if incoming > hi - lo {
-            { let alloc = self.alloc.handle();
+            { 
                 r.try_reserve(incoming - (hi - lo))
                     .map_err(|error| memory_failure(blaze_own::AllocFailure::from(error), limit))?;
             }
@@ -725,13 +725,13 @@ impl<A: Allocator + Clone> Memory<A> {
         }
         self.deinit_clobbered_reloc_fragments(p, end, lo, hi)?;
         let r = self.relocs.get_mut_at(host_index(p.alloc.0)).ok_or(BAD_RELOC)?;
-        { let alloc = self.alloc.handle();
+        { 
             match v {
-                Scalar::Int(_) => splice_relocs_shifted(r, lo, hi, &[], p.offset, alloc)?,
+                Scalar::Int(_) => splice_relocs_shifted(r, lo, hi, &[], p.offset)?,
                 Scalar::Ptr(q) if lo + 1 == hi => {
                     *r.get_mut(lo).ok_or(BAD_RELOC)? = (p.offset, q.alloc);
                 }
-                Scalar::Ptr(q) => splice_relocs_shifted(r, lo, hi, &[(0, q.alloc)], p.offset, alloc)?,
+                Scalar::Ptr(q) => splice_relocs_shifted(r, lo, hi, &[(0, q.alloc)], p.offset)?,
             }
         }
         let dst = self.heap.get_mut(heap_index(start + p.offset)?..heap_index(start + end)?).ok_or(BAD_HEAP)?;
@@ -752,7 +752,7 @@ impl<A: Allocator + Clone> Memory<A> {
         let (lo, hi) = self.prepare_relocs(p, end, 0)?;
         self.deinit_clobbered_reloc_fragments(p, end, lo, hi)?;
         let r = self.relocs.get_mut_at(host_index(p.alloc.0)).ok_or(BAD_RELOC)?;
-        { let alloc = self.alloc.handle(); splice_relocs_shifted(r, lo, hi, &[], p.offset, alloc)?; }
+        {  splice_relocs_shifted(r, lo, hi, &[], p.offset)?; }
         self.set_init(start + p.offset, start + end, false)?;
         Ok(())
     }
@@ -769,7 +769,7 @@ impl<A: Allocator + Clone> Memory<A> {
         let (lo, hi) = self.prepare_relocs(p, end, 0)?;
         self.deinit_clobbered_reloc_fragments(p, end, lo, hi)?;
         let r = self.relocs.get_mut_at(alloc_ix).ok_or(Refusal::Malformed { what: "allocation index" })?;
-        { let alloc = self.alloc.handle(); splice_relocs_shifted(r, lo, hi, &[], p.offset, alloc)?; }
+        {  splice_relocs_shifted(r, lo, hi, &[], p.offset)?; }
         let lo = heap_index(start + p.offset)?;
         let hi = heap_index(start + end)?;
         let dst = self.heap.get_mut(lo..hi).ok_or(Refusal::Malformed { what: "heap range" })?;
@@ -841,8 +841,8 @@ impl<A: Allocator + Clone> Memory<A> {
         // A destination fragment can be part of the source until the copy is complete.
         self.deinit_clobbered_reloc_fragments(dst, dst.offset + size, lo, hi)?;
         let d = self.relocs.get_mut_at(host_index(dst.alloc.0)).ok_or(BAD_RELOC)?;
-        { let alloc = self.alloc.handle();
-            splice_relocs_shifted(d, lo, hi, &self.scratch, dst.offset, alloc)?;
+        { 
+            splice_relocs_shifted(d, lo, hi, &self.scratch, dst.offset)?;
         }
         Ok(())
     }
@@ -881,7 +881,7 @@ impl<A: Allocator + Clone> Memory<A> {
         let start = if relocs.windows(2).all(|pair| matches!(pair, [a, b] if a.0 <= b.0)) {
             self.fill_data(id, bytes, relocs, None)?
         } else {
-            let mut sorted = { let alloc = self.alloc.handle(); blaze_own::cap::try_to_vec(relocs) }
+            let mut sorted = {  blaze_own::cap::try_to_vec(relocs) }
                 .map_err(|error| memory_failure(error, self.limit))?;
             sorted.sort_unstable_by_key(|&(at, _)| at);
             let result = self.fill_data(id, bytes, &sorted, None);
@@ -928,7 +928,7 @@ impl<A: Allocator + Clone> Memory<A> {
         }
         let limit = self.limit;
         let r = self.relocs.get_mut_at(host_index(id.0)).ok_or(BAD_RELOC)?;
-        { let alloc = self.alloc.handle();
+        { 
             r.try_reserve(relocs.len().saturating_sub(r.len())).map_err(|error| memory_failure(blaze_own::AllocFailure::from(error), limit))?;
             self.heap.get_mut(heap_index(start)?..heap_index(start + len)?).ok_or(BAD_HEAP)?.copy_from_slice(bytes);
             r.clear();
@@ -993,8 +993,7 @@ fn splice_relocs_shifted(
     lo: usize,
     hi: usize,
     src: &[(u64, AllocId)],
-    base: u64,
-    alloc: Alloc<'_>,
+    base: u64
 ) -> Result<(), Refusal<'static>> {
     let old = r.get(lo..hi).ok_or(BAD_RELOC)?.len();
     let new = src.len();

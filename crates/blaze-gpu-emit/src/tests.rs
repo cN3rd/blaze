@@ -37,7 +37,7 @@ pub(crate) struct Sink<'s, 'a>(pub(crate) &'s mut String, pub(crate) Alloc<'a>);
 
 impl fmt::Write for Sink<'_, '_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        let result = { let alloc = self.1; Ok::<_, blaze_own::AllocFailure>(self.0.push_str(text)) };
+        let result = {  Ok::<_, blaze_own::AllocFailure>(self.0.push_str(text)) };
         match result {
             Ok(()) => Ok(()),
             Err(_) => Err(fmt::Error),
@@ -225,7 +225,7 @@ fn build_structured_compute_kernel(
         &[s4],
         alloc,
     );
-    m.push_func("accum_kernel", root, true, [32, 1, 1], alloc);
+    m.push_func("accum_kernel", root, true, [32, 1, 1]);
     m
 }
 
@@ -344,7 +344,7 @@ fn air_safety_enforces_pod_loop_fuel_and_shared_budget_zero_leaks() -> Result<()
         );
         let s0 = f64_mod.region_params(root)[1];
         f64_mod.seal_region(root, &[], &[s0], alloc);
-        f64_mod.push_func("f64_kernel", root, true, [64, 1, 1], alloc);
+        f64_mod.push_func("f64_kernel", root, true, [64, 1, 1]);
         let verified_f64 = verify_module(&f64_mod, alloc)
             .unwrap_or_else(|e| panic!("verify f64 module: {}", e.describe()));
 
@@ -430,7 +430,7 @@ fn air_safety_enforces_pod_loop_fuel_and_shared_budget_zero_leaks() -> Result<()
             alloc,
         );
         dyn_mod.seal_region(root, &[c0, c1, loop_n], &[s0], alloc);
-        dyn_mod.push_func("dyn_loop", root, true, [64, 1, 1], alloc);
+        dyn_mod.push_func("dyn_loop", root, true, [64, 1, 1]);
         let verified_dyn = verify_module(&dyn_mod, alloc)
             .unwrap_or_else(|e| panic!("verify dyn_loop: {}", e.describe()));
 
@@ -470,7 +470,7 @@ fn air_safety_enforces_pod_loop_fuel_and_shared_budget_zero_leaks() -> Result<()
             alloc,
         );
         shared.seal_region(root, &[], &[], alloc);
-        shared.push_func("shared_budget", root, true, [32, 1, 1], alloc);
+        shared.push_func("shared_budget", root, true, [32, 1, 1]);
         let missing = verify_module(&shared, alloc)?;
         assert!(matches!(
             verify_safe_gpu_air(&shared, &missing, 0, GpuSafetyPolicy::default(), alloc),
@@ -544,7 +544,7 @@ fn fused_streams_require_writable_sinks_and_fit_their_allocations() -> Result<()
                 alloc,
             );
             m.seal_region(root, &[pipeline], &[m.node_outputs(pipeline)[1]], alloc);
-            m.push_func("stream", root, true, [1, 1, 1], alloc);
+            m.push_func("stream", root, true, [1, 1, 1]);
             if space == AddrSpace::Global && len == 1 {
                 let verified = verify_module(&m, alloc)?;
                 let safe = verify_safe_gpu_air(&m, &verified, 0, GpuSafetyPolicy::default(), alloc)?;
@@ -746,7 +746,7 @@ fn welder_fuses_air_map_reduce_into_one_emitted_pipeline() -> Result<(), EmitErr
             &[module.node_outputs(reduce)[0], done],
             alloc,
         );
-        module.push_func("welder_sum", root, true, [32, 1, 1], alloc);
+        module.push_func("welder_sum", root, true, [32, 1, 1]);
         let proof = verify_module(&module, alloc)?;
         let (fused, proof, stats) = fuse_module(&module, &proof, alloc).map_err(|crate::FuseError::Verify(err)| err)?;
         let fused = LinearGuard::new(fused, |v| v.drop_with(alloc));
@@ -806,9 +806,9 @@ fn rectangular_matmul_uses_msl24_simdgroups_and_graph_bound_ane_mil() -> Result<
     {
         let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
         let policy = NumericPolicy::RELAXED;
-        let a = graph.input(0, Shape::d2(32, 16), ScalarTy::F32, policy, alloc);
-        let b = graph.input(1, Shape::d2(16, 64), ScalarTy::F32, policy, alloc);
-        let c = graph.matmul(a, b, false, policy, alloc);
+        let a = graph.input(0, Shape::d2(32, 16), ScalarTy::F32, policy);
+        let b = graph.input(1, Shape::d2(16, 64), ScalarTy::F32, policy);
+        let c = graph.matmul(a, b, false, policy);
         graph.set_output(c, alloc);
         let mut source = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
         emit_compute_msl_for_target(
@@ -838,7 +838,7 @@ fn rectangular_matmul_uses_msl24_simdgroups_and_graph_bound_ane_mil() -> Result<
             choose_placement_3way(&graph, &cpu, &gpu, &APPLE_M4_ANE, PlacementGoal::MinLatency);
         assert_eq!(decision.chosen, Placement::Npu);
 
-        let edited = graph.scale(c, 0.5, policy, alloc);
+        let edited = graph.scale(c, 0.5, policy);
         graph.set_output(edited, alloc);
         source.clear();
         assert!(matches!(
@@ -862,14 +862,14 @@ fn flash_attention_respects_numeric_policy_and_emits_msl41_and_wgsl_zero_leaks()
         (NumericPolicy::FLASH_F32, true),
     ] {
         let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
-        let q = graph.input(0, Shape::d2(128, 32), ScalarTy::F32, policy, alloc);
-        let k = graph.input(1, Shape::d2(128, 32), ScalarTy::F32, policy, alloc);
-        let v = graph.input(2, Shape::d2(128, 32), ScalarTy::F32, policy, alloc);
-        let qk = graph.matmul(q, k, true, policy, alloc);
-        let scaled = graph.scale(qk, 0.125, policy, alloc);
-        let masked = if causal { graph.causal_mask(scaled, policy, alloc) } else { scaled };
-        let probs = graph.softmax(masked, 1, policy, alloc);
-        let output = graph.matmul(probs, v, false, policy, alloc);
+        let q = graph.input(0, Shape::d2(128, 32), ScalarTy::F32, policy);
+        let k = graph.input(1, Shape::d2(128, 32), ScalarTy::F32, policy);
+        let v = graph.input(2, Shape::d2(128, 32), ScalarTy::F32, policy);
+        let qk = graph.matmul(q, k, true, policy);
+        let scaled = graph.scale(qk, 0.125, policy);
+        let masked = if causal { graph.causal_mask(scaled, policy) } else { scaled };
+        let probs = graph.softmax(masked, 1, policy);
+        let output = graph.matmul(probs, v, false, policy);
         graph.set_output(output, alloc);
         assert!(graph.verify().is_ok(), "attention input graph");
         let stats = optimize_graph(&mut graph, alloc);
@@ -927,9 +927,9 @@ fn placement_accounts_for_launch_transfer_and_npu_eligibility_zero_leaks() -> Re
         ] {
             let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
             let policy = NumericPolicy::STRICT;
-            let a = graph.input(0, Shape::d2(dim, dim), ty, policy, alloc);
-            let b = graph.input(1, Shape::d2(dim, dim), ty, policy, alloc);
-            let product = graph.matmul(a, b, false, policy, alloc);
+            let a = graph.input(0, Shape::d2(dim, dim), ty, policy);
+            let b = graph.input(1, Shape::d2(dim, dim), ty, policy);
+            let product = graph.matmul(a, b, false, policy);
             graph.set_output(product, alloc);
             let _verified = graph.verify()?;
             let cpu = DeviceCostModel::APPLE_M_CPU;
@@ -1127,7 +1127,7 @@ fn device_atomics_emit_exact_msl_ptx_and_spirv_instructions_zero_leaks() {
             &[s7],
             alloc,
         );
-        m.push_func("atomic_ops_kernel", root, true, [64, 1, 1], alloc);
+        m.push_func("atomic_ops_kernel", root, true, [64, 1, 1]);
 
         let verified = verify_module(&m, alloc)
             .unwrap_or_else(|e| panic!("verify atomic module: {}", e.describe()));
@@ -1311,7 +1311,7 @@ fn device_atomics_verifier_rejects_constant_addrspace_and_type_mismatch_zero_lea
             alloc,
         );
         m.seal_region(root, &[idx0, bad], &[m.node_outputs(bad)[1]], alloc);
-        m.push_func("bad_const_atomic", root, true, [32, 1, 1], alloc);
+        m.push_func("bad_const_atomic", root, true, [32, 1, 1]);
 
         assert!(
             matches!(verify_module(&m, alloc), Err(GpuAirVerifyError::TypeMismatch { .. })),
@@ -1351,7 +1351,7 @@ fn divergent_while_cannot_reenter_a_condition_barrier() {
             alloc,
         );
         m.seal_region(root, &[loop_node], &[], alloc);
-        m.push_func("reentry", root, true, [32, 1, 1], alloc);
+        m.push_func("reentry", root, true, [32, 1, 1]);
         assert!(matches!(
             verify_module(&m, alloc),
             Err(GpuAirVerifyError::NonUniformBarrier { region, node })
@@ -1372,7 +1372,7 @@ fn portable_buffers_reject_boolean_elements() -> Result<(), GpuAirVerifyError> {
         let ptr = AirGpuTy::Ptr { elem: ScalarTy::Bool, space: AddrSpace::Global };
         let root = m.create_region(RegionKind::FuncRoot, &[(ptr, Uniformity::Uniform, EffectMask::PURE)], alloc);
         m.seal_region(root, &[], &[], alloc);
-        m.push_func("bool_buffer", root, true, [1, 1, 1], alloc);
+        m.push_func("bool_buffer", root, true, [1, 1, 1]);
         let proof = verify_module(&m, alloc)?;
         assert!(matches!(
             verify_safe_gpu_air(&m, &proof, 0, GpuSafetyPolicy::default(), alloc),
@@ -1391,8 +1391,8 @@ fn ane_reduction_reserves_padded_rows_before_reshape() -> Result<(), NpuIneligib
         for (axis, required) in [(0, 192_u64), (1, 320_u64)] {
             let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
             let policy = NumericPolicy::STRICT;
-            let input = graph.input(0, Shape::d2(2, 3), ScalarTy::F16, policy, alloc);
-            let result = graph.reduce(input, MonoidOp::Add, axis, policy, alloc);
+            let input = graph.input(0, Shape::d2(2, 3), ScalarTy::F16, policy);
+            let result = graph.reduce(input, MonoidOp::Add, axis, policy);
             graph.set_output(result, alloc);
             assert_eq!(check_npu_eligible(&graph, required)?.required_sram_bytes(), required);
             assert!(matches!(
@@ -1415,8 +1415,8 @@ fn lir_extrema_propagate_nan_and_keep_the_right_operand_on_ties() -> Result<(), 
     { let alloc = erased.handle();
         for (op, cmp) in [(MonoidOp::Min, FloatCond::Olt), (MonoidOp::Max, FloatCond::Ogt)] {
             let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
-            let input = graph.input(0, Shape::d2(2, 4), ScalarTy::F32, NumericPolicy::STRICT, alloc);
-            let out = graph.reduce(input, op, 1, NumericPolicy::STRICT, alloc);
+            let input = graph.input(0, Shape::d2(2, 4), ScalarTy::F32, NumericPolicy::STRICT);
+            let out = graph.reduce(input, op, 1, NumericPolicy::STRICT);
             graph.set_output(out, alloc);
             let lowered = crate::lower_graph_to_lir(&graph, None, &counting)?;
             let view = lowered.func.view();
@@ -1502,9 +1502,9 @@ fn evaluator_rounds_half_casts_once_including_subnormals() -> Result<(), crate::
     { let alloc = erased.handle();
         let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
         let policy = NumericPolicy::STRICT;
-        let x = graph.input(0, Shape::d1(9), ScalarTy::F32, policy, alloc);
+        let x = graph.input(0, Shape::d1(9), ScalarTy::F32, policy);
         for ty in [ScalarTy::F16, ScalarTy::Bf16] {
-            let cast = graph.cast(x, ty, policy, alloc);
+            let cast = graph.cast(x, ty, policy);
             graph.add_output(cast, alloc);
         }
         let input = [
@@ -1541,10 +1541,10 @@ fn map_fusion_cannot_hide_invalid_arity_or_mask_rank() {
     { let alloc = erased.handle();
         let policy = NumericPolicy::STRICT;
         let mut graph = ComputeGraph::new();
-        let x = graph.input(0, Shape::d2(2, 4), ScalarTy::F32, policy, alloc);
-        let invalid = graph.map_unary(x, ElemOp::Sub, policy, alloc);
-        let r = graph.reduce(invalid, MonoidOp::Add, 0, policy, alloc);
-        let s = graph.stencil2d(invalid, 1, BoundaryMode::Clamp, policy, alloc);
+        let x = graph.input(0, Shape::d2(2, 4), ScalarTy::F32, policy);
+        let invalid = graph.map_unary(x, ElemOp::Sub, policy);
+        let r = graph.reduce(invalid, MonoidOp::Add, 0, policy);
+        let s = graph.stencil2d(invalid, 1, BoundaryMode::Clamp, policy);
         graph.add_output(r, alloc);
         graph.add_output(s, alloc);
         let stats = optimize_graph(&mut graph, alloc);
@@ -1553,7 +1553,7 @@ fn map_fusion_cannot_hide_invalid_arity_or_mask_rank() {
         graph.free(alloc);
 
         let mut graph = ComputeGraph::new();
-        let input = graph.input(0, Shape::d1(4), ScalarTy::F32, policy, alloc);
+        let input = graph.input(0, Shape::d1(4), ScalarTy::F32, policy);
         let masked = graph.push_node(ComputeNode {
             op: ComputeOp::FusedMapReduce {
                 input, map_op: ElemOp::NegInfMask, reduce_op: MonoidOp::Add, axis: 0,
@@ -1561,8 +1561,7 @@ fn map_fusion_cannot_hide_invalid_arity_or_mask_rank() {
             shape: Shape::scalar(),
             ty: ScalarTy::F32,
             policy,
-        },
-        alloc);
+        });
         graph.set_output(masked, alloc);
         assert!(matches!(graph.verify(), Err(ComputeGraphError::InvalidRank { rank: 1, .. })));
         graph.free(alloc);
@@ -1582,8 +1581,8 @@ fn direct_emitters_refuse_unimplemented_casts_before_writing_any_shader() -> Res
         let mut src = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
         for ty in [ScalarTy::F16, ScalarTy::Bf16, ScalarTy::Fp8, ScalarTy::F64, ScalarTy::F32] {
             let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
-            let input = graph.input(0, shape, ScalarTy::F32, policy, alloc);
-            let cast = graph.cast(input, ty, policy, alloc);
+            let input = graph.input(0, shape, ScalarTy::F32, policy);
+            let cast = graph.cast(input, ty, policy);
             let reduce = graph.push_node(ComputeNode {
                 op: ComputeOp::FusedMapReduce {
                     input, map_op: ElemOp::Cast, reduce_op: MonoidOp::Add, axis: 1,
@@ -1591,8 +1590,7 @@ fn direct_emitters_refuse_unimplemented_casts_before_writing_any_shader() -> Res
                 shape: Shape::d1(2),
                 ty,
                 policy,
-            },
-            alloc);
+            });
             let stencil = graph.push_node(ComputeNode {
                 op: ComputeOp::FusedMapStencil {
                     input, map_op: ElemOp::Cast, width: 4, height: 2, radius: 1,
@@ -1601,8 +1599,7 @@ fn direct_emitters_refuse_unimplemented_casts_before_writing_any_shader() -> Res
                 shape,
                 ty,
                 policy,
-            },
-            alloc);
+            });
             for output in [cast, reduce, stencil] {
                 graph.set_output(output, alloc);
                 let _verified = graph.verify()?;
@@ -1635,19 +1632,19 @@ fn fusion_keeps_stricter_intermediate_numeric_contracts() -> Result<(), crate::C
     { let alloc = erased.handle();
         let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
         let relaxed = NumericPolicy::FLASH_F32;
-        let x = graph.input(0, Shape::d2(128, 32), ScalarTy::F32, relaxed, alloc);
-        let strict_exp = graph.exp(x, NumericPolicy::STRICT, alloc);
-        let sum = graph.reduce(strict_exp, MonoidOp::Add, 1, relaxed, alloc);
-        let blur = graph.stencil2d(strict_exp, 1, crate::BoundaryMode::Clamp, relaxed, alloc);
+        let x = graph.input(0, Shape::d2(128, 32), ScalarTy::F32, relaxed);
+        let strict_exp = graph.exp(x, NumericPolicy::STRICT);
+        let sum = graph.reduce(strict_exp, MonoidOp::Add, 1, relaxed);
+        let blur = graph.stencil2d(strict_exp, 1, crate::BoundaryMode::Clamp, relaxed);
         graph.add_output(sum, alloc);
         graph.add_output(blur, alloc);
 
         // Both stages allow online fusion, but the final matmul's policy would
         // loosen the intermediate softmax's exp error bound.
         let exact_exp = NumericPolicy { fast_exp_ulp: 0, ..relaxed };
-        let scores = graph.matmul(x, x, true, relaxed, alloc);
-        let weights = graph.softmax(scores, 1, exact_exp, alloc);
-        let attention = graph.matmul(weights, x, false, relaxed, alloc);
+        let scores = graph.matmul(x, x, true, relaxed);
+        let weights = graph.softmax(scores, 1, exact_exp);
+        let attention = graph.matmul(weights, x, false, relaxed);
         graph.add_output(attention, alloc);
         let _verified = graph.verify()?;
         let stats = optimize_graph(&mut graph, alloc);

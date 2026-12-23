@@ -216,7 +216,7 @@ fn member_lens(items: &ItemsRecord<'_>, g: blaze_own::Alloc<'static>) -> Scratch
         }
         let Ok(Some(members)) = items.members(id.key) else { continue };
         for member in members.iter().flatten() {
-            { let alloc = g; lens.push((member.key, member.text.map_or(0, |span| span.len))); }
+            {  lens.push((member.key, member.text.map_or(0, |span| span.len))); }
         }
     }
     lens.sort_unstable_by_key(|member| member.0);
@@ -2026,8 +2026,7 @@ impl SyncOwedReach {
         file: Name,
         cut: crate::engine_plan_cfg::Cut,
         rank: u32,
-        views: &mut CapVec<ViewKey>,
-        alloc: blaze_own::Alloc<'_>,
+        views: &mut CapVec<ViewKey>
     ) -> Option<blaze_drive::view::UnitView> {
         let from = self.file_ranks.partition_point(|&(f, _)| f < file);
         let rest = self.file_ranks.get(from..).unwrap_or(&[]);
@@ -2371,8 +2370,8 @@ fn execute_member_job<'f, 'r, 'snap>(
                     let made = crate::engine_member_rows::make(records, expansions.as_ref(), member_frame, worker_g);
                     let mut fresh = { let alloc = worker_g; Scratch::new(alloc) };
                     let mut read = { let alloc = worker_g; Scratch::new(alloc) };
-                    crate::engine_member_rows::encode(&made, &mut |chunk| { let alloc = worker_g; fresh.extend_from_slice(chunk) });
-                    crate::engine_member_rows::encode(&row, &mut |chunk| { let alloc = worker_g; read.extend_from_slice(chunk) });
+                    crate::engine_member_rows::encode(&made, &mut |chunk| {  fresh.extend_from_slice(chunk) });
+                    crate::engine_member_rows::encode(&row, &mut |chunk| {  read.extend_from_slice(chunk) });
                     if fresh != read {
                         out.rows.unequal = 1;
                     }
@@ -2524,15 +2523,15 @@ fn execute_member_job<'f, 'r, 'snap>(
                         Err(why) => Err(why),
                         Ok(own_body_keys) => 'own: {
                             for &key in own_body_keys.iter() {
-                                { let alloc = worker_g; entry_keys.push(key); }
-                                { let alloc = worker_g; entry_written.push(RawUnplaced::None); }
+                                {  entry_keys.push(key); }
+                                {  entry_written.push(RawUnplaced::None); }
                             }
                             for &(_, _, _, w) in at_written.iter() {
                                 match w.key {
                                     Some(key) => {
-                                        { let alloc = worker_g; entry_keys.push(key); }
+                                        {  entry_keys.push(key); }
                                         let (from, to) = took_buf.push_str(w.label);
-                                        { let alloc = worker_g; entry_written.push(RawUnplaced::Text {
+                                        {  entry_written.push(RawUnplaced::Text {
                                             from,
                                             to,
                                             words: crate::body_types::covered::WRITTEN_UNPLACED,
@@ -2561,8 +2560,8 @@ fn execute_member_job<'f, 'r, 'snap>(
                             if body && entry_keys.is_empty() && !taken_above {
                                 match absent_entry_with(records, item, text, root_file, max_steps, parent_item, file_cfg, eval_attrs, ctx.silent_absent, worker_g) {
                                     Ok(key) => {
-                                        { let alloc = worker_g; entry_keys.push(key); }
-                                        { let alloc = worker_g; entry_written.push(RawUnplaced::Static {
+                                        {  entry_keys.push(key); }
+                                        {  entry_written.push(RawUnplaced::Static {
                                             label: REPLACED_MAIN,
                                             words: crate::body_types::covered::WRITTEN_UNPLACED,
                                         }); }
@@ -2588,8 +2587,8 @@ fn execute_member_job<'f, 'r, 'snap>(
                                         let text_from = took_buf.text.len();
                                         BlockLabel { entry: entry_label, name: b.name }.append(&mut took_buf.text);
                                         let text_to = took_buf.text.len();
-                                        { let alloc = worker_g; entry_keys.push(b.key); }
-                                        { let alloc = worker_g; entry_written.push(RawUnplaced::Text {
+                                        {  entry_keys.push(b.key); }
+                                        {  entry_written.push(RawUnplaced::Text {
                                             from: text_from,
                                             to: text_to,
                                             words: crate::body_types::covered::BLOCK_UNPLACED,
@@ -2622,7 +2621,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                         if !block_locals.is_empty() {
                             let krate = items.key();
                             block_queue.clear();
-                            { let alloc = worker_g; block_queue.extend_from_slice(keys); }
+                            {  block_queue.extend_from_slice(keys); }
                             let mut alias_indexes = None;
                             let mut head = 0usize;
                             let limit = block_locals.len().saturating_add(keys.len());
@@ -2640,7 +2639,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                                     ));
                                     let asked_alias = blaze_ladder::front2::keys::asked_key(records, alias);
                                     if called_keys.insert(asked_alias) {
-                                        { let alloc = worker_g; entry_called.push(asked_alias); }
+                                        {  entry_called.push(asked_alias); }
                                     }
                                     if let Some((alias_text, atoms)) = NamesSource::text_of(records, alias)
                                         .and_then(|text| NamesSource::cfg_atoms(records, 0).map(|atoms| (text, atoms)))
@@ -2663,14 +2662,14 @@ fn execute_member_job<'f, 'r, 'snap>(
                                                 if let Ok(local_key) = local.key {
                                                     let asked_local = blaze_ladder::front2::keys::checker_of(local_key);
                                                     if called_keys.insert(asked_local) {
-                                                        { let alloc = worker_g; entry_called.push(asked_local); }
+                                                        {  entry_called.push(asked_local); }
                                                     }
                                                 }
                                             }
                                         }
                                     }
                                     if queued_blocks.insert(alias) {
-                                        { let alloc = worker_g; block_queue.push(alias); }
+                                        {  block_queue.push(alias); }
                                     }
                                 }
                             }
@@ -2754,7 +2753,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                                     if name != base {
                                         continue;
                                     }
-                                    { let alloc = worker_g; matched.push((entry_u32, item, body, name, chain)); }
+                                    {  matched.push((entry_u32, item, body, name, chain)); }
                                     break;
                                 }
                             };
@@ -2815,7 +2814,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                                         if body {
                                             for listed in by.all(file, chain) {
                                                 match crate::body_types::covered::body_key(records, listed) {
-                                                    Some(key) => { let alloc = worker_g; own_keys_buf.push(key) },
+                                                    Some(key) => {  own_keys_buf.push(key) },
                                                     None => {
                                                         missing = true;
                                                         break;
@@ -2873,7 +2872,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                                     let own_view = match (ctx.owed_reach, job.own_rank) {
                                         (Some(plan), Some(rank)) => {
                                             let cut = file_cuts.as_ref().map_or(crate::engine_plan_cfg::Cut::HOLDS, |cuts| cuts.of(item.range.start));
-                                            let view = { let alloc = worker_g; plan.view_in(file_name, cut, rank, &mut views, alloc) };
+                                            let view = {  plan.view_in(file_name, cut, rank, &mut views) };
                                             match view {
                                                 Some(v) => v,
                                                 None => continue,
@@ -2892,7 +2891,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                                             if body {
                                                 for listed in by.all(file, chain) {
                                                     match crate::body_types::covered::body_key(records, listed) {
-                                                        Some(key) => { let alloc = worker_g; own_keys_buf.push(key) },
+                                                        Some(key) => {  own_keys_buf.push(key) },
                                                         None => {
                                                             missing = true;
                                                             break;
@@ -2977,9 +2976,9 @@ fn scope_cells_of<'f>(
     g: blaze_own::Alloc<'static>,
 ) -> &'f [CellId] {
     let mut ids: Scratch<'static, CellId> = { let alloc = g; Scratch::new(alloc) };
-    { let alloc = g; ids.push(CellId { of: graph_name, cell: WHOLE }); }
+    {  ids.push(CellId { of: graph_name, cell: WHOLE }); }
     for one in crates.iter() {
-        { let alloc = g; ids.push(grains.place(CellId { of: *one, cell: WHOLE }, false)); }
+        {  ids.push(grains.place(CellId { of: *one, cell: WHOLE }, false)); }
     }
     ids.sort_unstable();
     ids.dedup();
@@ -3108,7 +3107,7 @@ impl<'f> WorkspaceScopeSetup<'f> {
     fn new(count: usize, g: blaze_own::Alloc<'static>) -> Self {
         let mut inputs = { let alloc = g; Scratch::with_capacity(count, alloc) };
         let mut rows = { let alloc = g; Scratch::with_capacity(count, alloc) };
-        { let alloc = g;
+        { 
             for _ in 0..count {
                 inputs.push(core::cell::OnceCell::new());
                 rows.push([core::cell::OnceCell::new(), core::cell::OnceCell::new()]);
@@ -3247,7 +3246,7 @@ fn try_stand_member<'f, 'h>(
         }
     };
     if below_heads {
-        { let alloc = ctx.g; below.push((slot.member, slot.unit)); }
+        {  below.push((slot.member, slot.unit)); }
     } else {
         state.tally.members_stood = state.tally.members_stood.saturating_add(1);
     }
@@ -3259,7 +3258,7 @@ fn try_stand_member<'f, 'h>(
         state.tally.files = state.tally.files.saturating_add(u32::try_from(files.len()).unwrap_or(u32::MAX));
     }
     state.member_files.extend(kept.not_held.iter().map(|file| FileClaim { file: *file, unit: slot.unit, is, reads: slot.own_cells }));
-    { let alloc = ctx.g; state.deferred_out.push(DeferredMemberOut::Stood { place: slot.place }); }
+    {  state.deferred_out.push(DeferredMemberOut::Stood { place: slot.place }); }
     state.tally.parts.stood_ns = state.tally.parts.stood_ns.saturating_add(lap(ctx.handles.clock, &mut member_mark));
     true
 }
@@ -3345,7 +3344,7 @@ fn scan_member_files_and_probe_row<'f, 'h, 'snap, S: SetupInputs>(
         };
         let file_count = u32::try_from(items.files())
             .map_err(|_| CliError::Text { what: "member file count exceeds u32" })?;
-        { let alloc = g;
+        { 
             file_heads.try_reserve_exact(items.files())
                 .map_err(|_| EngineCheckError::Grow { what: "member file heads", had: file_heads.len() })?;
         }
@@ -3388,7 +3387,7 @@ fn scan_member_files_and_probe_row<'f, 'h, 'snap, S: SetupInputs>(
                     None => crate::engine_member_rows::FileHead::NotOutlined,
                 }
             };
-            { let alloc = g; file_heads.push(head); }
+            {  file_heads.push(head); }
         }
         owed_files.extend(files.iter().copied().filter(|(_, outline)| ctx.owed.binary_search(outline).is_ok()));
         if ctx.row_key_unit_only {
@@ -3564,12 +3563,12 @@ fn queue_or_complete_stage1_member<'f, 'r, 'h, 'snap>(
         for &(file, at) in files.iter() {
             let one = ctx.handles.outlined.get(bstd::int::idx(at)).ok_or_else(|| CliError::Text { what: "held member outline missing" })?;
             held_slots.insert(one.name);
-            { let alloc = g; held_kept.push(rec::Held { file, slot: one.name, path: one.path.as_slice(), entries: crate::engine_listing_record::entries_of(one) }); }
+            {  held_kept.push(rec::Held { file, slot: one.name, path: one.path.as_slice(), entries: crate::engine_listing_record::entries_of(one) }); }
         }
         for &file in reach.iter() {
             if !held_slots.contains(&file) {
                 state.member_files.push(FileClaim { file, unit: slot.unit, is: FileIs::NotHeld, reads: slot.own_cells });
-                { let alloc = g; not_held_kept.push(file); }
+                {  not_held_kept.push(file); }
             }
         }
         state.tally.files = state.tally.files.saturating_add(u32::try_from(files.len()).unwrap_or(u32::MAX));
@@ -3634,7 +3633,7 @@ fn queue_or_complete_stage1_member<'f, 'r, 'h, 'snap>(
         };
         state.tally.parts.opened_ns = state.tally.parts.opened_ns.saturating_add(lap(ctx.handles.clock, &mut member_mark));
         if slot.again.is_none() {
-            { let alloc = g; state.deferred_out.push(DeferredMemberOut::Ready {
+            {  state.deferred_out.push(DeferredMemberOut::Ready {
                 record,
                 kept,
                 has_row,
@@ -3654,7 +3653,7 @@ fn queue_or_complete_stage1_member<'f, 'r, 'h, 'snap>(
     }
     let job_idx = state.jobs.len();
     let own_rank = ctx.plan_reach.and_then(|plan| plan.rank_of(slot.own_name));
-    { let alloc = g; state.jobs.push(MemberJob {
+    {  state.jobs.push(MemberJob {
         member: slot.member,
         unit: slot.unit,
         group_at,
@@ -3668,7 +3667,7 @@ fn queue_or_complete_stage1_member<'f, 'r, 'h, 'snap>(
         owed_files,
     }); }
     if slot.again.is_none() {
-        { let alloc = g; state.deferred_out.push(DeferredMemberOut::FromJob { job_idx, record }); }
+        {  state.deferred_out.push(DeferredMemberOut::FromJob { job_idx, record }); }
     }
     Ok(())
 }
@@ -3713,7 +3712,7 @@ fn visit_stage1_member<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
             slot.own_cells,
         );
         if slot.again.is_none() {
-            { let alloc = g; state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why, reach }); }
+            {  state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why, reach }); }
         }
         return Ok(Ok(()));
     };
@@ -3735,7 +3734,7 @@ fn visit_stage1_member<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
                 );
                 bstd::error::ignored(cause, Ignore::SaidInRefusal);
                 if slot.again.is_none() {
-                    { let alloc = g; state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why: rec::RefusedWhy::Unstood, reach }); }
+                    {  state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why: rec::RefusedWhy::Unstood, reach }); }
                 }
                 return Ok(Ok(()));
             }
@@ -3758,7 +3757,7 @@ fn visit_stage1_member<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
                 );
                 bstd::error::ignored(cause, Ignore::SaidInRefusal);
                 if slot.again.is_none() {
-                    { let alloc = g; state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why: rec::RefusedWhy::Unstood, reach }); }
+                    {  state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why: rec::RefusedWhy::Unstood, reach }); }
                 }
                 return Ok(Ok(()));
             }
@@ -3814,7 +3813,7 @@ fn visit_stage1_member<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
                 );
                 bstd::error::ignored(cause, Ignore::SaidInRefusal);
                 if slot.again.is_none() {
-                    { let alloc = g; state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why: rec::RefusedWhy::Unstood, reach }); }
+                    {  state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why: rec::RefusedWhy::Unstood, reach }); }
                 }
                 return Ok(Ok(()));
             }
@@ -3891,7 +3890,7 @@ fn groups_stage1_collect<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
                     continue;
                 }
                 state.tally.members_needed = state.tally.members_needed.saturating_add(1);
-                { let alloc = g; state.needed.push(unit); }
+                {  state.needed.push(unit); }
                 (member, Some(unit))
             }
         };
@@ -4098,7 +4097,7 @@ fn emit_deferred_member_record<'h>(
         *uncovered = uncovered.saturating_add(row_uncovered);
         for label in row_named.iter() {
             if uncovered_named.len() < MOST_UNCOVERED_NAMED {
-                { let alloc = g; uncovered_named.push(crate::engine_head_notes::leak(g, format_args!("{}", label.as_str()))); }
+                {  uncovered_named.push(crate::engine_head_notes::leak(g, format_args!("{}", label.as_str()))); }
             }
         }
     }
@@ -4170,7 +4169,7 @@ fn apply_member_setup_stage3<'f, 'r, 'h, 'snap, 'a, 'v>(
                         uncovered = uncovered.saturating_add(held.uncovered);
                         for label in held.named.iter() {
                             if uncovered_named.len() < MOST_UNCOVERED_NAMED {
-                                { let alloc = g; uncovered_named.push(crate::engine_head_notes::leak(g, format_args!("{label}"))); }
+                                {  uncovered_named.push(crate::engine_head_notes::leak(g, format_args!("{label}"))); }
                             }
                         }
                     }
@@ -4256,8 +4255,8 @@ fn own_row_entered(kept: &crate::engine_members_record::Member<'_>, rows: &RowsI
 fn slot_names(path: &str, g: blaze_own::Alloc<'static>) -> [Option<Name>; 2] {
     let alt = crate::sweep::module_slot_stem(path).map(|stem| {
         let mut slot: Scratch<'static, u8> = { let alloc = g; Scratch::with_capacity(stem.len() + 3, alloc) };
-        { let alloc = g; slot.extend_from_slice(stem.as_bytes()); }
-        { let alloc = g; slot.extend_from_slice(b".rs"); }
+        {  slot.extend_from_slice(stem.as_bytes()); }
+        {  slot.extend_from_slice(b".rs"); }
         Name::file(&slot)
     });
     [Some(Name::file(path.as_bytes())), alt]
@@ -4526,12 +4525,12 @@ impl<'r> GroupCrates<'_, 'r> {
     fn opened<'a>(&'a self, records: &'a dyn crate::front_load::OpenByNeed, g: blaze_own::Alloc<'static>) -> Scratch<'static, Crate<'a>> {
         let mut all = { let alloc = g; Scratch::with_capacity(self.len(), alloc) };
         match self {
-            GroupCrates::Opened(crates) => { let alloc = g; all.extend_from_slice(crates) },
+            GroupCrates::Opened(crates) => {  all.extend_from_slice(crates) },
             GroupCrates::ByNeed { own, rest } => {
-                { let alloc = g; all.push(*own); }
+                {  all.push(*own); }
                 for one in rest.iter() {
                     let Ok(opened) = records.open(one) else { break };
-                    { let alloc = g; all.push(Crate { records: opened, name: one.name, package: one.package, world_at: one.world_at }); }
+                    {  all.push(Crate { records: opened, name: one.name, package: one.package, world_at: one.world_at }); }
                 }
             }
         }
@@ -5215,7 +5214,7 @@ impl<'a, 'r> MembersOut<'a, 'r> {
         if let Some(writer) = self.writer.as_mut() {
             writer.member(kept);
         } else if self.prior.is_some() {
-            { let alloc = self.alloc; self.pending_stood.push(kept.at); }
+            {  self.pending_stood.push(kept.at); }
         } else {
             let mut writer = crate::engine_members_record::Writer::new(&self.header, self.alloc);
             writer.member(kept);
@@ -5985,7 +5984,7 @@ impl DependencyFiles {
                 if let Some(entry) = slot.get() {
                     let bytes = entry.owned().and_then(|record| record.record_bytes());
                     if bytes.is_some() || entry.pin != DepFilePin::LocalOnly {
-                        { let alloc = g; entries.push((entry.key, entry.pin, bytes)); }
+                        {  entries.push((entry.key, entry.pin, bytes)); }
                     }
                 }
             }
@@ -7427,12 +7426,10 @@ impl<'f> BodiesStage<'f> {
     pub(crate) fn note_entered(&mut self, names: impl Iterator<Item = Name>, heap: blaze_own::Alloc<'static>) {
         let grains = self.grains_entered.get_or_insert_with(|| Covariant::new(CapVec::new(), heap));
         let outlines = self.outlines_entered.get_or_insert_with(|| Covariant::new(CapVec::new(), heap));
-        let grains_alloc = grains.get().1;
-        let outlines_alloc = outlines.get().1;
         for name in names {
             match name.kind {
-                Kind::CrateScope | Kind::ImplBucket => { let alloc = grains_alloc; grains.push(name) },
-                Kind::FileItems => { let alloc = outlines_alloc; outlines.push(name) },
+                Kind::CrateScope | Kind::ImplBucket => {  grains.push(name) },
+                Kind::FileItems => {  outlines.push(name) },
                 Kind::Units | Kind::UnitGraph | Kind::Fetch | Kind::ModuleScope | Kind::Group
                 | Kind::Expansion | Kind::Signature | Kind::BodyCheck | Kind::Code | Kind::Test
                 | Kind::MacroModule | Kind::Surface | Kind::Owners | Kind::Script | Kind::Links
@@ -8587,7 +8584,7 @@ impl<'f> BodiesStage<'f> {
             if let Some(reach) = plan_reach {
                 for row in rows.iter() {
                     if let Some(unit) = reach.unit(row.rank) {
-                        { let alloc = g; needed_units.push(unit.unit); }
+                        {  needed_units.push(unit.unit); }
                     }
                 }
                 needed_units.sort_unstable();
@@ -8608,7 +8605,7 @@ impl<'f> BodiesStage<'f> {
         let mut owed_slots: Scratch<'static, (Name, u32)> = { let alloc = g; Scratch::with_capacity(owed.len(), alloc) };
         for &outline_at in owed.iter() {
             if let Some(one) = usize::try_from(outline_at).ok().and_then(|at| handles.outlined.get(at)) {
-                { let alloc = g; owed_slots.push((one.name, outline_at)); }
+                {  owed_slots.push((one.name, outline_at)); }
             }
         }
         owed_slots.sort_unstable_by_key(|&(slot, _)| slot);
@@ -9808,7 +9805,6 @@ impl<'w> ImplBucketWidener<'w> {
             }
             let limit = bstd::int::idx(OWN_IMPL_WIDEN_THRESHOLD);
             if self.own_buckets.len() < limit {
-                let alloc = self.foreign.1;
                 if self.own_buckets.capacity() == 0 {
                     self.own_buckets.reserve_exact(limit);
                 }
@@ -11945,7 +11941,7 @@ where
                         mem.allocating = "the constant text cell list";
                         if let Err(unplaced) = crate::engine_head_consts::eval_reads(opened.records, shared.heads, &body.const_texts, &mut |cell| {
                             if entry_shared.as_mut().map_or(true, |seen| seen.insert(cell)) {
-                                { let alloc = w; reads.push(cell); }
+                                {  reads.push(cell); }
                             }
                         }) {
                             let crates = group.crates.opened(shared.by_need, g);
@@ -11964,7 +11960,7 @@ where
                         let direct_impl_widen = !shared.plants.fine_buckets && !shared.plants.all_dependencies_settled;
                         #[cfg(not(test))]
                         let direct_impl_widen = !shared.plants.fine_buckets;
-                        { let alloc = w; reads.reserve(body.reads.len()); }
+                        {  reads.reserve(body.reads.len()); }
                         let placements = active.transferred_placements();
                         if body.reads.len() != placements.len() {
                             return Err(GatherFailure::Placement("body read placements lost alignment"));
@@ -11977,7 +11973,7 @@ where
                                     } else if (id.of.kind != Kind::UnitGraph && id.cell != WHOLE)
                                         || entry_shared.as_mut().map_or(true, |seen| seen.insert(id))
                                     {
-                                        { let alloc = w; reads.push(id); }
+                                        {  reads.push(id); }
                                     }
                                 }
                                 Ok(None) => {}
@@ -12120,7 +12116,7 @@ where
                             // The owner's root and the graph selected the lang crates
                             // and the unit in which body_of looked for this item.
                             // An unplaceable key below restores the scope requirement.
-                            { let alloc = w; reads.push(CellId { of: group.own, cell: WHOLE }); }
+                            {  reads.push(CellId { of: group.own, cell: WHOLE }); }
                             // D187: the graph's cells of the owner's crate and of its lang
                             // crates (engine_units.rs `crate_cell`), what selected them, not
                             // the whole graph's: a bump of another crate leaves this body.
@@ -12128,7 +12124,7 @@ where
                             // precondition of any group (engine_check.rs `publish`).
                             for &at in core::iter::once(&0).chain(group.lang.iter()) {
                                 if let Some(world_at) = group.crates.world_at(at) {
-                                    { let alloc = w; reads.push(crate::engine_units::crate_cell_id(&group.list.key(world_at))); }
+                                    {  reads.push(crate::engine_units::crate_cell_id(&group.list.key(world_at))); }
                                 }
                             }
                             match active.keys() {
@@ -12143,7 +12139,7 @@ where
                                                 if !shared.plants.fine_buckets && id.of.kind == Kind::ImplBucket && id.of.subject != ABSENT && impl_widener.borrow().is_widened(id.of) {
                                                     id.cell = WHOLE;
                                                 }
-                                                { let alloc = w; reads.push(id); }
+                                                {  reads.push(id); }
                                             }
                                             Ok(None) => {}
                                             Err(EvalReadError::Full(_) | EvalReadError::Id(_) | EvalReadError::InvalidKind(_) | EvalReadError::Text(_)) => {
@@ -12172,7 +12168,7 @@ where
             let mut data_unnamed = false;
             for &(path, _, bytes) in opened.sources.0.data.borrow().iter().skip(data_at) {
                 let read = data_read(shared.reads, path, bytes);
-                { let alloc = w;
+                { 
                     data_reads.push(read.id);
                     data_seen.push((read.id, read.seen));
                 }
@@ -12360,12 +12356,12 @@ where
                         // to its file would wake unrelated edits; keep its exact head cell.
                         let raw = head_cell_id(want);
                         match owners.place(opened.records, &raw, g) {
-                            Some(crate::engine_heads::HeadAt::Cell { cell, .. }) => { let alloc = w; data_reads.push(cell) },
+                            Some(crate::engine_heads::HeadAt::Cell { cell, .. }) => {  data_reads.push(cell) },
                             Some(
                                 crate::engine_heads::HeadAt::Dependency(of)
                                 | crate::engine_heads::HeadAt::OfTheBody(of)
                                 | crate::engine_heads::HeadAt::Unlisted { scope: of, .. },
-                            ) => { let alloc = w; data_reads.push(CellId { of, cell: WHOLE }) },
+                            ) => {  data_reads.push(CellId { of, cell: WHOLE }) },
                             None => scope_required = true,
                         }
                     }
@@ -12390,7 +12386,7 @@ where
                     mem.count_scope(&done);
                     (done, Stands::ByReads)
                 } else {
-                    { let alloc = w; reads.extend_from_slice(&eval.ids); }
+                    {  reads.extend_from_slice(&eval.ids); }
                     let mut widener_ref = impl_widener.borrow_mut();
                     mem.before = u64::try_from(reads.len())
                         .unwrap_or(u64::MAX)
@@ -12430,9 +12426,9 @@ where
                 None => (whole.finish(), true),
             };
             if one.items.is_empty() {
-                { let alloc = w; reads.push(CellId { of: group.own, cell: WHOLE }); }
+                {  reads.push(CellId { of: group.own, cell: WHOLE }); }
             }
-            { let alloc = w; reads.extend_from_slice(&eval.ids); }
+            {  reads.extend_from_slice(&eval.ids); }
             let mut widener_ref = impl_widener.borrow_mut();
             mem.before = u64::try_from(reads.len())
                 .unwrap_or(u64::MAX)
@@ -13134,8 +13130,7 @@ impl EvalReads<'_> {
         }
         for &key in keys.iter().skip(self.placed) {
             if let Some(id) = EvalReadError::place(key, memo, records, subjects, frozen, fine_buckets, interface_own)? {
-                let owner = self.ids.get().1;
-                { let alloc = owner; self.ids.push(id); }
+                {  self.ids.push(id); }
             }
             self.placed += 1;
         }
@@ -14632,7 +14627,7 @@ use super::{
         // 4. `WrittenIndex` matches brute-force `MemberRow::written_in` + `find`/`filter`/`any`.
         let ik = |v: u8| ItemKey(ContentId([v; 32]));
         let mut written = Covariant::new(CapVec::new(), g);
-        { let alloc = g;
+        { 
             written.push(crate::engine_member_rows::Written { top: (1, blaze_surface::ItemIndex(4)), key: Some(ik(1)), by: "m1", label: "l1" });
             written.push(crate::engine_member_rows::Written { top: (0, blaze_surface::ItemIndex(2)), key: Some(ik(2)), by: "m0", label: "l0" });
             written.push(crate::engine_member_rows::Written { top: (1, blaze_surface::ItemIndex(4)), key: Some(ik(3)), by: "m2", label: "l2" });

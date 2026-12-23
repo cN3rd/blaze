@@ -375,7 +375,7 @@ fn civil(days: i64) -> Result<(i64, u32, u32), Refused> {
     Ok((yoe + era * 400 + i64::from(month <= 2), month, day))
 }
 
-fn digits(out: &mut CapString, value: u64, width: usize, alloc: Alloc<'_>) {
+fn digits(out: &mut CapString, value: u64, width: usize) {
     let mut buf = [b'0'; 20];
     let mut at = buf.len();
     let mut rest = value;
@@ -441,110 +441,110 @@ impl BrokenDate {
         })
     }
 
-    fn write_ymd(&self, out: &mut CapString, alloc: Alloc<'_>) {
-        digits(out, self.year, 4, alloc);
+    fn write_ymd(&self, out: &mut CapString) {
+        digits(out, self.year, 4);
         out.push('-');
-        digits(out, u64::from(self.month), 2, alloc);
+        digits(out, u64::from(self.month), 2);
         out.push('-');
-        digits(out, u64::from(self.day), 2, alloc);
+        digits(out, u64::from(self.day), 2);
     }
 
-    fn write_hms(&self, out: &mut CapString, alloc: Alloc<'_>) {
-        digits(out, self.hour, 2, alloc);
+    fn write_hms(&self, out: &mut CapString) {
+        digits(out, self.hour, 2);
         out.push(':');
-        digits(out, self.minute, 2, alloc);
+        digits(out, self.minute, 2);
         out.push(':');
-        digits(out, self.second, 2, alloc);
+        digits(out, self.second, 2);
     }
 
-    fn write_zone(&self, out: &mut CapString, colon: bool, alloc: Alloc<'_>) {
+    fn write_zone(&self, out: &mut CapString, colon: bool) {
         out.push(if self.zone < 0 { '-' } else { '+' });
         let zone = self.zone.unsigned_abs();
-        digits(out, u64::from(zone / 100), 2, alloc);
+        digits(out, u64::from(zone / 100), 2);
         if colon {
             out.push(':');
         }
-        digits(out, u64::from(zone % 100), 2, alloc);
+        digits(out, u64::from(zone % 100), 2);
     }
 
-    fn write_iso_strict(&self, out: &mut CapString, alloc: Alloc<'_>) {
-        self.write_ymd(out, alloc);
+    fn write_iso_strict(&self, out: &mut CapString) {
+        self.write_ymd(out);
         out.push('T');
-        self.write_hms(out, alloc);
+        self.write_hms(out);
         if self.zone == 0 {
             out.push('Z');
         } else {
-            self.write_zone(out, true, alloc);
+            self.write_zone(out, true);
         }
     }
 
-    fn write_iso(&self, out: &mut CapString, alloc: Alloc<'_>) {
-        self.write_ymd(out, alloc);
+    fn write_iso(&self, out: &mut CapString) {
+        self.write_ymd(out);
         out.push(' ');
-        self.write_hms(out, alloc);
+        self.write_hms(out);
         out.push(' ');
-        self.write_zone(out, false, alloc);
+        self.write_zone(out, false);
     }
 
-    fn write_default(&self, out: &mut CapString, alloc: Alloc<'_>) {
+    fn write_default(&self, out: &mut CapString) {
         out.push_str(self.weekday);
         out.push(' ');
         out.push_str(self.month_name);
         out.push(' ');
-        digits(out, u64::from(self.day), 1, alloc);
+        digits(out, u64::from(self.day), 1);
         out.push(' ');
-        self.write_hms(out, alloc);
+        self.write_hms(out);
         out.push(' ');
-        digits(out, self.year, 4, alloc);
+        digits(out, self.year, 4);
         out.push(' ');
-        self.write_zone(out, false, alloc);
+        self.write_zone(out, false);
     }
 
-    fn write_date_format(&self, out: &mut CapString, run: &mut Scratch<'_, u8>, fmt: crate::git::DateFormat, alloc: Alloc<'_>) -> Result<(), Refused> {
+    fn write_date_format(&self, out: &mut CapString, run: &mut Scratch<'_, u8>, fmt: crate::git::DateFormat) -> Result<(), Refused> {
         use crate::git::{DateFormat, StrftimePiece, flush_literal};
         match fmt {
-            DateFormat::Default => self.write_default(out, alloc),
-            DateFormat::Short => self.write_ymd(out, alloc),
-            DateFormat::Iso => self.write_iso(out, alloc),
-            DateFormat::IsoStrict => self.write_iso_strict(out, alloc),
-            DateFormat::Unix => digits(out, self.timestamp, 1, alloc),
+            DateFormat::Default => self.write_default(out),
+            DateFormat::Short => self.write_ymd(out),
+            DateFormat::Iso => self.write_iso(out),
+            DateFormat::IsoStrict => self.write_iso_strict(out),
+            DateFormat::Unix => digits(out, self.timestamp, 1),
             DateFormat::Raw => {
-                digits(out, self.timestamp, 1, alloc);
+                digits(out, self.timestamp, 1);
                 out.push(' ');
-                self.write_zone(out, false, alloc);
+                self.write_zone(out, false);
             }
             DateFormat::Strftime(strftime) => {
                 for piece in strftime.pieces() {
                     if !run.is_empty() && !matches!(piece, StrftimePiece::Byte(_)) {
-                        flush_literal(out, run, alloc)?;
+                        flush_literal(out, run)?;
                     }
                     match *piece {
                         StrftimePiece::Byte(b) => run.push(b),
-                        StrftimePiece::Year => digits(out, self.year, 4, alloc),
-                        StrftimePiece::Month => digits(out, u64::from(self.month), 2, alloc),
-                        StrftimePiece::Day => digits(out, u64::from(self.day), 2, alloc),
+                        StrftimePiece::Year => digits(out, self.year, 4),
+                        StrftimePiece::Month => digits(out, u64::from(self.month), 2),
+                        StrftimePiece::Day => digits(out, u64::from(self.day), 2),
                         StrftimePiece::DaySpace => {
                             if self.day < 10 {
                                 out.push(' ');
-                                digits(out, u64::from(self.day), 1, alloc);
+                                digits(out, u64::from(self.day), 1);
                             } else {
-                                digits(out, u64::from(self.day), 2, alloc);
+                                digits(out, u64::from(self.day), 2);
                             }
                         }
-                        StrftimePiece::Hour => digits(out, self.hour, 2, alloc),
-                        StrftimePiece::Minute => digits(out, self.minute, 2, alloc),
-                        StrftimePiece::Second => digits(out, self.second, 2, alloc),
-                        StrftimePiece::Zone => self.write_zone(out, false, alloc),
-                        StrftimePiece::ZoneColon => self.write_zone(out, true, alloc),
-                        StrftimePiece::IsoDate => self.write_ymd(out, alloc),
-                        StrftimePiece::IsoTime => self.write_hms(out, alloc),
-                        StrftimePiece::UnixSeconds => digits(out, self.timestamp, 1, alloc),
+                        StrftimePiece::Hour => digits(out, self.hour, 2),
+                        StrftimePiece::Minute => digits(out, self.minute, 2),
+                        StrftimePiece::Second => digits(out, self.second, 2),
+                        StrftimePiece::Zone => self.write_zone(out, false),
+                        StrftimePiece::ZoneColon => self.write_zone(out, true),
+                        StrftimePiece::IsoDate => self.write_ymd(out),
+                        StrftimePiece::IsoTime => self.write_hms(out),
+                        StrftimePiece::UnixSeconds => digits(out, self.timestamp, 1),
                         StrftimePiece::WeekdayShort => out.push_str(self.weekday),
                         StrftimePiece::MonthShort => out.push_str(self.month_name),
                         StrftimePiece::Percent => out.push('%'),
                     }
                 }
-                flush_literal(out, run, alloc)?;
+                flush_literal(out, run)?;
             }
         }
         Ok(())
@@ -559,25 +559,24 @@ pub(crate) fn placeholder(
     which: crate::git::Placeholder,
     date_format: crate::git::DateFormat,
     commit: &Commit<'_>,
-    oid: &Oid,
-    alloc: Alloc<'_>,
+    oid: &Oid
 ) -> Result<(), Refused> {
     use crate::git::Placeholder;
     match which {
-        Placeholder::CommitterIsoStrict => BrokenDate::of(commit.committed, commit.zone)?.write_iso_strict(out, alloc),
-        Placeholder::CommitterIso => BrokenDate::of(commit.committed, commit.zone)?.write_iso(out, alloc),
-        Placeholder::CommitterShort => BrokenDate::of(commit.committed, commit.zone)?.write_ymd(out, alloc),
+        Placeholder::CommitterIsoStrict => BrokenDate::of(commit.committed, commit.zone)?.write_iso_strict(out),
+        Placeholder::CommitterIso => BrokenDate::of(commit.committed, commit.zone)?.write_iso(out),
+        Placeholder::CommitterShort => BrokenDate::of(commit.committed, commit.zone)?.write_ymd(out),
         Placeholder::CommitterSeconds => {
-            digits(out, BrokenDate::of(commit.committed, commit.zone)?.timestamp, 1, alloc);
+            digits(out, BrokenDate::of(commit.committed, commit.zone)?.timestamp, 1);
         }
-        Placeholder::CommitterDate => BrokenDate::of(commit.committed, commit.zone)?.write_date_format(out, run, date_format, alloc)?,
-        Placeholder::AuthorIsoStrict => BrokenDate::of(commit.authored, commit.author_zone)?.write_iso_strict(out, alloc),
-        Placeholder::AuthorIso => BrokenDate::of(commit.authored, commit.author_zone)?.write_iso(out, alloc),
-        Placeholder::AuthorShort => BrokenDate::of(commit.authored, commit.author_zone)?.write_ymd(out, alloc),
+        Placeholder::CommitterDate => BrokenDate::of(commit.committed, commit.zone)?.write_date_format(out, run, date_format)?,
+        Placeholder::AuthorIsoStrict => BrokenDate::of(commit.authored, commit.author_zone)?.write_iso_strict(out),
+        Placeholder::AuthorIso => BrokenDate::of(commit.authored, commit.author_zone)?.write_iso(out),
+        Placeholder::AuthorShort => BrokenDate::of(commit.authored, commit.author_zone)?.write_ymd(out),
         Placeholder::AuthorSeconds => {
-            digits(out, BrokenDate::of(commit.authored, commit.author_zone)?.timestamp, 1, alloc);
+            digits(out, BrokenDate::of(commit.authored, commit.author_zone)?.timestamp, 1);
         }
-        Placeholder::AuthorDate => BrokenDate::of(commit.authored, commit.author_zone)?.write_date_format(out, run, date_format, alloc)?,
+        Placeholder::AuthorDate => BrokenDate::of(commit.authored, commit.author_zone)?.write_date_format(out, run, date_format)?,
         Placeholder::Hash => out.push_str(blaze_hex::encode_array_str(&oid.0, &mut [0; 40])),
         Placeholder::Percent => out.push('%'),
     }
@@ -898,7 +897,7 @@ pub(crate) fn whole<'a>(gitdir: &str, common: &str, work: &str, untracked: bool,
         walk.untracked("", false, files, &mut ignores, &mut found, &mut seen, alloc)?;
         found.sort_unstable_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
         for path in found.iter() {
-            push_line(&mut out.0, "?? ", &path.0, alloc)?;
+            push_line(&mut out.0, "?? ", &path.0)?;
         }
     }
     Ok(Computed { text: out, text_auto: prepared.text_auto })
@@ -919,7 +918,7 @@ struct Prepared<'a> {
 }
 
 /// `prefix path\n` appended to `out` (the path plain, else refused by name).
-fn push_line(out: &mut CapString, prefix: &str, path: &str, alloc: Alloc<'_>) -> Result<(), Refused> {
+fn push_line(out: &mut CapString, prefix: &str, path: &str) -> Result<(), Refused> {
     out.push_str(prefix);
     out.push_str(plain(path)?);
     out.push('\n');
@@ -971,7 +970,7 @@ fn tracked_line<'a>(entry: &Entry<'_>, work: &str, common: &str, prepared: &Prep
         _ => return Err(Refused::IndexMalformed { at: 0 }),
     }
     let Some(stat) = stat else {
-        return push_line(out, " D ", &entry.path, alloc);
+        return push_line(out, " D ", &entry.path);
     };
     let want_kind = if entry.mode & 0o170000 == 0o120000 { FileKind::Symlink } else { FileKind::File };
     if stat.kind != want_kind {
@@ -1033,7 +1032,7 @@ fn tracked_line<'a>(entry: &Entry<'_>, work: &str, common: &str, prepared: &Prep
         oid_of(Kind::Blob, &content) != entry.id
     };
     if changed {
-        push_line(out, " M ", &entry.path, alloc)?;
+        push_line(out, " M ", &entry.path)?;
     }
     Ok(())
 }
@@ -1616,7 +1615,7 @@ pub(crate) fn status_after<'a, F: GitFiles>(
     lines.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     dedup_sorted(&mut lines);
     for path in lines.iter() {
-        push_line(&mut out.0, "?? ", path, alloc)?;
+        push_line(&mut out.0, "?? ", path)?;
     }
     let regions = u32::try_from(regions.len()).unwrap_or(u32::MAX);
     let text = GuardedString::from_guarded(out);

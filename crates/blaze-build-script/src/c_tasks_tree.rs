@@ -314,7 +314,7 @@ pub fn tree_key(job: &TreeJob<'_, '_>, outputs: &OutputsRef<'_>, inputs: &TreeIn
 }
 
 /// `files` (sorted, checked) as a tree record into `out`.
-fn encode_tree(files: &[StoredFile<'_>], left_out: u32, out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), core::num::TryFromIntError> {
+fn encode_tree(files: &[StoredFile<'_>], left_out: u32, out: &mut blaze_own::cap::Vec<u8>) -> Result<(), core::num::TryFromIntError> {
     out.clear();
     out.extend_from_slice(TREE_MAGIC);
     out.extend_from_slice(&left_out.to_le_bytes());
@@ -464,7 +464,7 @@ pub fn run_tree<'a, 'b>(
     }
     let bytes = {
         let mut bytes = Scratch::new(alloc);
-        encode_tree(&files, left_out, &mut bytes, alloc).map_err(|error| TreeError::RecordLength { package, error })?;
+        encode_tree(&files, left_out, &mut bytes).map_err(|error| TreeError::RecordLength { package, error })?;
         bytes
     };
     store.put(key, &bytes).map_err(|crate::c_tasks::StoreFailed| TreeError::Store { package, operation: "write" })?;

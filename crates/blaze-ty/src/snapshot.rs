@@ -121,7 +121,7 @@ impl TySnapshot<'_> {
         self.0[at + 4..at + 8].copy_from_slice(&narrow(count)?.to_le_bytes());
         let end = align(self.0.len())?;
         narrow(end)?;
-        { let alloc = self.1; self.0.resize(end, 0); }
+        {  self.0.resize(end, 0); }
         Ok(end)
     }
 }

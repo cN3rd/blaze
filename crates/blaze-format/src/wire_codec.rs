@@ -2391,7 +2391,7 @@ mod tests {
 
     /// Synthesize a realistic AArch64 machine code stream (`CodeRecord`) with repeated prologues,
     /// `BL` calls to shared runtime helpers, `ADRP`+`ADD` page references, and `B` branches.
-    fn synthetic_aarch64_code(blocks: usize, alloc: Alloc<'_>) -> Vec<u8> {
+    fn synthetic_aarch64_code(blocks: usize) -> Vec<u8> {
         let mut raw = Vec::with_capacity(blocks * 32);
         let mut pc = 0usize;
         for b in 0..blocks {
@@ -2415,7 +2415,7 @@ mod tests {
     }
 
     /// Synthesize a realistic x86-64 machine code stream with repeated `E8 CALL rel32` and `E9 JMP rel32`.
-    fn synthetic_x86_64_code(blocks: usize, alloc: Alloc<'_>) -> Vec<u8> {
+    fn synthetic_x86_64_code(blocks: usize) -> Vec<u8> {
         let mut raw = Vec::with_capacity(blocks * 20);
         let helpers: [i32; 3] = [0x1_0000, 0x1_0200, 0x1_0400];
         for b in 0..blocks {
@@ -2692,7 +2692,7 @@ mod tests {
             );
 
             // 4. Aarch64Code stream (256 functions/blocks = 8192 B).
-            let arm64 = synthetic_aarch64_code(256, alloc);
+            let arm64 = synthetic_aarch64_code(256);
             let meta_arm = round_trip_assert(PayloadKind::Aarch64Code, arm64.as_slice(), &mut wire, alloc);
             assert_ne!(meta_arm.method, Method::Raw);
             assert_eq!(meta_arm.flags, FLAG_AARCH64_BCJ_TRANSPOSE);
@@ -2704,7 +2704,7 @@ mod tests {
             );
 
             // 5. X86_64Code stream (256 blocks = 6144 B).
-            let x64 = synthetic_x86_64_code(256, alloc);
+            let x64 = synthetic_x86_64_code(256);
             let meta_x64 = round_trip_assert(PayloadKind::X86_64Code, x64.as_slice(), &mut wire, alloc);
             assert_ne!(meta_x64.method, Method::Raw);
             assert_eq!(meta_x64.flags, FLAG_X86_64_BCJ);
@@ -2748,7 +2748,7 @@ mod tests {
     #[test]
     fn security_corruption_truncation_and_size_bomb_refused() {
         { let alloc = heap();
-            let arm64 = synthetic_aarch64_code(32, alloc);
+            let arm64 = synthetic_aarch64_code(32);
             let mut wire = Vec::new();
             round_trip_assert(PayloadKind::Aarch64Code, arm64.as_slice(), &mut wire, alloc);
 
@@ -2824,7 +2824,7 @@ mod tests {
         { let alloc = heap();
 
             // Plant 1: Skipping AArch64 BCJ reverse transform MUST be caught immediately by BLAKE3!
-            let arm64 = synthetic_aarch64_code(16, alloc);
+            let arm64 = synthetic_aarch64_code(16);
             let mut wire_arm = Vec::new();
             round_trip_assert(PayloadKind::Aarch64Code, arm64.as_slice(), &mut wire_arm, alloc);
             let mut out = Vec::new();
@@ -2843,7 +2843,7 @@ mod tests {
             );
 
             // Plant 1b: Skipping x86-64 BCJ reverse transform MUST be caught immediately by BLAKE3!
-            let x64 = synthetic_x86_64_code(16, alloc);
+            let x64 = synthetic_x86_64_code(16);
             let mut wire_x64 = Vec::new();
             round_trip_assert(PayloadKind::X86_64Code, x64.as_slice(), &mut wire_x64, alloc);
             assert!(

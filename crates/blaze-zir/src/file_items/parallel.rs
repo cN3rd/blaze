@@ -227,7 +227,7 @@ fn try_outline_parts<'a>(
     });
     drop(jobs);
     let mut outlines = vector::<Outline<'_>>(shared.local());
-    { let alloc = shared.local();
+    { 
         outlines.reserve_exact(rows.len().min(super::INITIAL_ROWS));
         for slot in rows.iter_mut() {
             let part = blaze_own::take_option(slot)?;

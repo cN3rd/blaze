@@ -86,8 +86,8 @@ fn make_lock_for_manifest<'a>(
             layer,
             manifest_digest,
             blaze_pin: blaze_art.as_locked(),
-            packages: { let alloc = arena.alloc(); ArenaGuard::try_from_slice(pkgs, alloc) }.expect("copy arena rows"),
-            vars: { let alloc = arena.alloc(); ArenaGuard::try_from_slice(vars, alloc) }.expect("copy arena rows"),
+            packages: {  ArenaGuard::try_from_slice(pkgs) }.expect("copy arena rows"),
+            vars: {  ArenaGuard::try_from_slice(vars) }.expect("copy arena rows"),
         },
         arena,
     )
@@ -357,11 +357,11 @@ fn direnv_entering_and_leaving_repo_switches_path_and_restores_global_env() {
     // Build applied state after entering repo.
     let in_repo_state = AppliedEnvState {
         active_env_key: Some(enter_delta.cache_key),
-        applied_path_entries: { let alloc = arena.alloc();
-            ArenaGuard::try_from_slice(enter_delta.path_prepend.as_slice(), alloc).expect("copy arena rows")
+        applied_path_entries: { 
+            ArenaGuard::try_from_slice(enter_delta.path_prepend.as_slice()).expect("copy arena rows")
         },
-        applied_vars: { let alloc = arena.alloc();
-            ArenaGuard::try_from_slice(enter_delta.exports.as_slice(), alloc).expect("copy arena rows")
+        applied_vars: { 
+            ArenaGuard::try_from_slice(enter_delta.exports.as_slice()).expect("copy arena rows")
         },
     };
 
@@ -1103,7 +1103,7 @@ fn atomic_generation_switch_and_o1_rollback_with_unverified_abort() {
     let raw = encoded.as_str();
     let idx = raw.find("current=1").expect("current=1");
     let mut bad_ledger = LinearGuard::new(String::new(), drop);
-    { let alloc = arena.alloc();
+    { 
         bad_ledger.push_str(&raw[..idx]);
         bad_ledger.push_str("current=2");
         bad_ledger.push_str(&raw[idx + 9..]);

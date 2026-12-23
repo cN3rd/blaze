@@ -799,7 +799,7 @@ impl MemberPattern<'_> {
             let mut next = Covariant::new(Vec::new(), alloc);
             for dir in dirs.into_items() {
                 if !part.has_metachars() {
-                    next.push(join_dir(dir, part.as_str(), alloc));
+                    next.push(join_dir(dir, part.as_str()));
                     continue;
                 }
                 let mut add_dir = |name: &str| -> Result<(), CliError> {
@@ -807,7 +807,7 @@ impl MemberPattern<'_> {
                         if next.len() >= MAX_WORKSPACE_MEMBERS {
                             return Err(member_limit());
                         }
-                        next.push(join_dir(dir.clone(), name, alloc));
+                        next.push(join_dir(dir.clone(), name));
                     }
                     Ok(())
                 };
@@ -842,7 +842,7 @@ impl MemberPattern<'_> {
     }
 }
 
-fn join_dir(mut base: Text, name: &str, alloc: Alloc<'static>) -> Text {
+fn join_dir(mut base: Text, name: &str) -> Text {
     if !base.is_empty() {
         base.push('/');
     }

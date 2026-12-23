@@ -181,7 +181,7 @@ pub fn tokenize_command_spans<'a>(source: &str, alloc: Alloc<'a>) -> Vec<Command
 }
 
 fn tokenize<'a>(source: &str, alloc: Alloc<'a>) -> Vec<CommandToken<'a>> {
-    let raw_spans = LinearGuard::new(scan_raw_spans(source, alloc), move |v| v.drop_with(alloc));
+    let raw_spans = LinearGuard::new(scan_raw_spans(source), move |v| v.drop_with(alloc));
     let mut out = Vec::new();
 
     let mut stage_has_cmd = false;
@@ -337,7 +337,7 @@ fn tokenize<'a>(source: &str, alloc: Alloc<'a>) -> Vec<CommandToken<'a>> {
     out
 }
 
-fn scan_raw_spans(source: &str, alloc: Alloc<'_>) -> Vec<RawSpan> {
+fn scan_raw_spans(source: &str) -> Vec<RawSpan> {
     let mut spans = Vec::new();
     let mut i = 0usize;
 
@@ -676,7 +676,7 @@ fn explain_command_in<'a>(
 
     let spec = spec.filter(|sp| !sp.is_empty());
     if let Some(bs) = builtin_summary.map(str::trim).filter(|s| !s.is_empty()) {
-        let details = spec_count_details(spec, alloc)?;
+        let details = spec_count_details(spec)?;
         return Some(TokenExplanation {
             alloc,
             badge: "BUILTIN",
@@ -688,7 +688,7 @@ fn explain_command_in<'a>(
     }
 
     if let Some(ms) = man_summary.map(str::trim).filter(|s| !s.is_empty()) {
-        let details = spec_count_details(spec, alloc)?;
+        let details = spec_count_details(spec)?;
         let mut note = String::from("man ");
         note.push_str(cmd);
         return Some(TokenExplanation {
@@ -702,9 +702,9 @@ fn explain_command_in<'a>(
     }
 
     if let Some(curated) = curated_command_summary(cmd) {
-        let details = spec_count_details(spec, alloc)?;
+        let details = spec_count_details(spec)?;
         let source_note = match spec {
-            Some(sp) => spec_source_note(sp, tok, alloc),
+            Some(sp) => spec_source_note(sp, tok),
             None => String::from("curated spec"),
         };
         return Some(TokenExplanation {
@@ -733,11 +733,11 @@ fn explain_command_in<'a>(
         title: String::from(cmd),
         summary: String::from(summary.as_str()),
         details: Vec::new(),
-        source_note: spec_source_note(sp, tok, alloc),
+        source_note: spec_source_note(sp, tok),
     })
 }
 
-fn spec_count_details(spec: Option<&CliSpec<'_>>, alloc: Alloc<'_>) -> Option<Vec<ExplainLine>> {
+fn spec_count_details(spec: Option<&CliSpec<'_>>) -> Option<Vec<ExplainLine>> {
     let Some(sp) = spec else { return Some(Vec::new()) };
     let mut text = FixedString::<96>::new();
     let result = match (sp.flags.len(), sp.subcommands.len()) {
@@ -794,7 +794,7 @@ fn explain_subcommand_in<'a>(
             title,
             summary: String::from(s.description.as_str()),
             details,
-            source_note: spec_source_note(sp, tok, alloc),
+            source_note: spec_source_note(sp, tok),
         });
     }
 
@@ -835,7 +835,7 @@ fn explain_subcommand_in<'a>(
             title,
             summary,
             details: Vec::new(),
-            source_note: spec_source_note(sp, tok, alloc),
+            source_note: spec_source_note(sp, tok),
         });
     }
 
@@ -919,7 +919,7 @@ fn explain_flag_in<'a>(
                 title: String::from(raw),
                 summary: String::from(summary.as_str()),
                 details,
-                source_note: spec_source_note(sp, tok, alloc),
+                source_note: spec_source_note(sp, tok),
             });
         }
         details.drop_with_alloc_elems(alloc);
@@ -1026,7 +1026,7 @@ fn build_matched_flag_explanation<'a>(
         title: String::from(raw),
         summary,
         details,
-        source_note: spec_source_note(sp, tok, alloc),
+        source_note: spec_source_note(sp, tok),
     }
 }
 
@@ -1063,7 +1063,7 @@ fn explain_flag_value_in<'a>(
     }
 
     let source_note = match (spec, matched) {
-        (Some(sp), Some(_)) => spec_source_note(sp, tok, alloc),
+        (Some(sp), Some(_)) => spec_source_note(sp, tok),
         (None, None) | (None, Some(_)) | (Some(_), None) => String::from("command syntax"),
     };
 
@@ -1091,7 +1091,7 @@ fn find_flag<'a, 'b>(spec: &'b CliSpec<'a>, flag: &str) -> Option<&'b FlagSpec> 
     })
 }
 
-fn spec_source_note<'a>(spec: &CliSpec<'_>, tok: &CommandToken<'_>, alloc: Alloc<'a>) -> String {
+fn spec_source_note<'a>(spec: &CliSpec<'_>, tok: &CommandToken<'_>) -> String {
     let cmd = if !spec.command.as_str().is_empty() {
         spec.command.as_str()
     } else {
@@ -1236,8 +1236,7 @@ mod tests {
         long: Option<&str>,
         short: Option<&str>,
         value_hint: Option<&str>,
-        desc: &str,
-        alloc: Alloc<'_>,
+        desc: &str
     ) -> FlagSpec {
         FlagSpec {
             long: long.map(|s| String::from(s)),
@@ -1289,14 +1288,12 @@ mod tests {
             Some("-n"),
             Some("<number>"),
             "Limit the number of commits to output",
-            alloc,
         ));
         spec.flags.push(make_flag(
             Some("--stat"),
             None,
             None,
             "Generate a diffstat",
-            alloc,
         ));
 
         // Subcommand explanation from man_summary
@@ -1350,14 +1347,12 @@ mod tests {
             Some("-r"),
             None,
             "Remove directories and their contents recursively",
-            alloc,
         ));
         spec.flags.push(make_flag(
             Some("--force"),
             Some("-f"),
             None,
             "Ignore nonexistent files and never prompt",
-            alloc,
         ));
 
         let exp = must_some(explain_token_in(&toks[1], Some(&spec), None, None, alloc));
@@ -1402,14 +1397,12 @@ mod tests {
             None,
             Some("<depth>"),
             "Create a shallow clone with history truncated to <depth> commits",
-            alloc,
         ));
         spec.flags.push(make_flag(
             Some("--origin"),
             Some("-o"),
             Some("<name>"),
             "Use <name> instead of origin to track upstream",
-            alloc,
         ));
 
         let depth_exp = must_some(explain_token_in(&toks[2], Some(&spec), None, None, alloc));
@@ -1540,7 +1533,6 @@ mod tests {
             None,
             None,
             "Enable fast mode",
-            alloc,
         ));
         let cmd_exp =
             must_some(explain_token_in(&custom_toks[0], Some(&custom_spec), None, None, alloc));

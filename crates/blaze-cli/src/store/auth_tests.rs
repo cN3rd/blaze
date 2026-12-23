@@ -163,7 +163,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
             );
             let diff = LinearGuard::new(
                 server
-                    .subtract(client, alloc)
+                    .subtract(client)
                     .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?,
                 move |s: RatelessSketch| s.drop_with(alloc),
             );
@@ -272,7 +272,7 @@ fn logged_out_default_makes_zero_network_calls() {
             assert!(remote.bearer_token.is_none());
             BrandedAlloc::scope(&TestHeap, |alloc| {
                 let mut client = LinearGuard::new(
-                    must_ok(RemoteCasClient::start(remote.endpoint, false, alloc), "client start"),
+                    must_ok(RemoteCasClient::start(remote.endpoint, false), "client start"),
                     |c| c.free(alloc),
                 );
                 assert!(!must_ok(client.prefetch_boot_ribbon(&mut transport, None, 0, alloc), "absent ribbon"));
@@ -352,7 +352,7 @@ fn logged_in_attaches_bearer_auth_on_ribbon_and_iblt_without_leaking_secret() {
         let mut transport = RecordingAuthTransport::new(ribbon_wire, remote_key, payload);
         let mut sink = SingleRecordSink { stored: None };
         let mut client = LinearGuard::new(
-            must_ok(RemoteCasClient::start(resolved.endpoint, false, alloc), "client start"),
+            must_ok(RemoteCasClient::start(resolved.endpoint, false), "client start"),
             |c| c.free(alloc),
         );
         assert!(must_ok(

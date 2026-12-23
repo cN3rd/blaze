@@ -550,33 +550,33 @@ impl Ed25519SigningKey {
         let mut raw = Scratch::new(alloc);
         raw.try_reserve(256 + comment.len()).map_err(blaze_own::AllocFailure::from).map_err(SshKeyError::Allocation)?;
         raw.extend_from_slice(b"openssh-key-v1\0");
-        push_ssh_str(&mut raw, b"none", alloc);
-        push_ssh_str(&mut raw, b"none", alloc);
-        push_ssh_str(&mut raw, b"", alloc);
+        push_ssh_str(&mut raw, b"none");
+        push_ssh_str(&mut raw, b"none");
+        push_ssh_str(&mut raw, b"");
         raw.extend_from_slice(&1u32.to_be_bytes());
-        push_ssh_str(&mut raw, &pub_blob, alloc);
+        push_ssh_str(&mut raw, &pub_blob);
         const BEGIN: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\n";
         const END: &str = "-----END OPENSSH PRIVATE KEY-----\n";
         let mut sk64 = [0u8; 64];
         for (slot, &byte) in sk64.iter_mut().zip(self.seed.iter().chain(&self.public_key)) {
             *slot = byte;
         }
-        push_ssh_str(&mut priv_sec, &sk64, alloc);
-        push_ssh_str(&mut priv_sec, comment.as_bytes(), alloc);
+        push_ssh_str(&mut priv_sec, &sk64);
+        push_ssh_str(&mut priv_sec, comment.as_bytes());
         let mut pad = 1u8;
         while priv_sec.len() % 8 != 0 {
             priv_sec.push(pad);
             pad = pad.wrapping_add(1);
         }
 
-        push_ssh_str(&mut raw, &priv_sec, alloc);
+        push_ssh_str(&mut raw, &priv_sec);
 
         let b64 = encode_base64(raw.as_slice(), alloc)?;
         let mut out = guard(String::new(), alloc);
         out.0.try_reserve(BEGIN.len() + b64.len() + b64.chunks(70).len() + END.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(SshKeyError::Allocation)?;
         out.0.push_str(BEGIN);
-        append_wrapped_70(b64.as_slice(), &mut out.0, alloc);
+        append_wrapped_70(b64.as_slice(), &mut out.0);
 
         out.0.push_str(END);
         Ok(Text::from_guard(out))
@@ -656,13 +656,13 @@ impl Ed25519SigningKey {
 fn ed25519_blob<'a, const N: usize>(bytes: &[u8; N], alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, SshKeyError> {
     let mut blob = Scratch::new(alloc);
     blob.try_reserve(19 + bytes.len()).map_err(blaze_own::AllocFailure::from).map_err(SshKeyError::Allocation)?;
-    push_ssh_str(&mut blob, b"ssh-ed25519", alloc);
-    push_ssh_str(&mut blob, bytes, alloc);
+    push_ssh_str(&mut blob, b"ssh-ed25519");
+    push_ssh_str(&mut blob, bytes);
     Ok(blob)
 }
 
 #[inline]
-fn push_ssh_str(out: &mut Vec<u8>, s: &[u8], alloc: Alloc<'_>) {
+fn push_ssh_str(out: &mut Vec<u8>, s: &[u8]) {
     // All fields are fixed-size except the bounded comment and its enclosing record.
     let [lo, b1, b2, hi, ..] = s.len().to_le_bytes();
     out.extend_from_slice(&[hi, b2, b1, lo]);
@@ -699,7 +699,7 @@ pub(crate) fn encode_base64<'a>(input: &[u8], alloc: Alloc<'a>) -> Result<Scratc
     Ok(out)
 }
 
-fn append_wrapped_70(bytes: &[u8], out: &mut String, alloc: Alloc<'_>) {
+fn append_wrapped_70(bytes: &[u8], out: &mut String) {
     for chunk in bytes.chunks(70) {
         for &byte in chunk {
             out.push(char::from(byte));
@@ -765,10 +765,10 @@ fn build_sshsig_preimage<'a>(prefix: &[u8], suffix: &[u8], alloc: Alloc<'a>) -> 
     let mut msg = Scratch::new(alloc);
     msg.try_reserve(128).map_err(blaze_own::AllocFailure::from).map_err(SshKeyError::Allocation)?;
     msg.extend_from_slice(b"SSHSIG");
-    push_ssh_str(&mut msg, b"git", alloc);
-    push_ssh_str(&mut msg, b"", alloc);
-    push_ssh_str(&mut msg, b"sha512", alloc);
-    push_ssh_str(&mut msg, &digest, alloc);
+    push_ssh_str(&mut msg, b"git");
+    push_ssh_str(&mut msg, b"");
+    push_ssh_str(&mut msg, b"sha512");
+    push_ssh_str(&mut msg, &digest);
     Ok(msg)
 }
 
@@ -793,17 +793,17 @@ pub fn sign_sshsig_git<'a>(
     wire.try_reserve(192).map_err(blaze_own::AllocFailure::from).map_err(SshKeyError::Allocation)?;
     wire.extend_from_slice(b"SSHSIG");
     wire.extend_from_slice(&1u32.to_be_bytes());
-    push_ssh_str(&mut wire, &pub_blob, alloc);
-    push_ssh_str(&mut wire, b"git", alloc);
-    push_ssh_str(&mut wire, b"", alloc);
-    push_ssh_str(&mut wire, b"sha512", alloc);
-    push_ssh_str(&mut wire, &sig_blob, alloc);
+    push_ssh_str(&mut wire, &pub_blob);
+    push_ssh_str(&mut wire, b"git");
+    push_ssh_str(&mut wire, b"");
+    push_ssh_str(&mut wire, b"sha512");
+    push_ssh_str(&mut wire, &sig_blob);
 
     let b64 = encode_base64(wire.as_slice(), alloc)?;
     let mut out = guard(String::new(), alloc);
     out.0.try_reserve(64 + b64.len() + b64.chunks(70).len()).map_err(blaze_own::AllocFailure::from).map_err(SshKeyError::Allocation)?;
     out.0.push_str("-----BEGIN SSH SIGNATURE-----\n");
-    append_wrapped_70(b64.as_slice(), &mut out.0, alloc);
+    append_wrapped_70(b64.as_slice(), &mut out.0);
 
     out.0.push_str("-----END SSH SIGNATURE-----");
     Ok(Text::from_guard(out))

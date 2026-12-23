@@ -2078,13 +2078,13 @@ struct Out<'s, 'b: 's, 't, 'o> {
 
 impl Out<'_, '_, '_, '_> {
     fn zero_range(&mut self, start: usize) {
-        { let alloc = self.alloc;
+        { 
             self.zero_ranges.push((start, self.body.len()));
         }
     }
 
     fn erased_skip_range(&mut self, start: usize) {
-        { let alloc = self.alloc;
+        { 
             self.erased_skip_ranges.push((start, self.body.len()));
         }
     }
@@ -2706,7 +2706,7 @@ impl Out<'_, '_, '_, '_> {
             return Ok(at);
         }
         self.stack.clear();
-        { let alloc = self.alloc;
+        { 
             self.stack.push((root, false));
         }
         while let Some((t, open)) = self.stack.pop() {
@@ -2722,9 +2722,9 @@ impl Out<'_, '_, '_, '_> {
                     self.seen.insert(t, at, alloc);
                 }
             } else {
-                { let alloc = self.alloc;
+                { 
                     self.stack.push((t, true));
-                    self.push_children(node, alloc)?;
+                    self.push_children(node)?;
                 }
             }
         }
@@ -2733,7 +2733,7 @@ impl Out<'_, '_, '_, '_> {
 
     /// Pushes `n`'s children not yet written, the first on top. Every form is named: one a
     /// head never holds is refused here.
-    fn push_children(&mut self, n: PNode, alloc: Alloc<'_>) -> Result<(), E> {
+    fn push_children(&mut self, n: PNode) -> Result<(), E> {
         self.kids.clear();
         match n {
             PNode::Bool
@@ -2755,7 +2755,7 @@ impl Out<'_, '_, '_, '_> {
             }
             PNode::Pat(base, ranges) => {
                 self.kids.push(base);
-                self.kid_list(ranges, alloc)?;
+                self.kid_list(ranges)?;
             }
             PNode::Tuple(l)
             | PNode::Record(_, l)
@@ -2766,9 +2766,9 @@ impl Out<'_, '_, '_, '_> {
             | PNode::Alias { args: l, .. }
             | PNode::Opaque(_, l)
             | PNode::Dynamic(l)
-            | PNode::ExTrait(_, l) => self.kid_list(l, alloc)?,
+            | PNode::ExTrait(_, l) => self.kid_list(l)?,
             PNode::ExProj { args, term, .. } => {
-                self.kid_list(args, alloc)?;
+                self.kid_list(args)?;
                 self.kids.push(term);
             }
             PNode::Infer => return Err(E::Unencoded { what: "an inference hole `_` (a body's type, never a head's)" }),
@@ -2787,7 +2787,7 @@ impl Out<'_, '_, '_, '_> {
         Ok(())
     }
 
-    fn kid_list(&mut self, l: List, alloc: Alloc<'_>) -> Result<(), E> {
+    fn kid_list(&mut self, l: List) -> Result<(), E> {
         let ts = self.tys.list(l).map_err(E::table)?;
         self.kids.extend_from_slice(ts);
         Ok(())
@@ -3174,7 +3174,7 @@ impl<'s, const N: usize> SmallPTys<'s, N> {
                     }
                 }
             }
-            Self::Heap(v) => { let alloc = v.1; v.0.reserve(additional) },
+            Self::Heap(v) => {  v.0.reserve(additional) },
         }
     }
 
@@ -3193,7 +3193,7 @@ impl<'s, const N: usize> SmallPTys<'s, N> {
                     *self = Self::Heap(v);
                 }
             }
-            Self::Heap(v) => { let alloc = v.1; v.0.push(value) },
+            Self::Heap(v) => {  v.0.push(value) },
         }
     }
 }
@@ -3818,7 +3818,7 @@ impl<'r> In<'r, '_, '_, '_> {
                 };
                 let origin = OpaqueOrigin { want, owner, index };
                 self.accept(origin.check(k))?;
-                { let alloc = self.alloc;
+                { 
                     self.origins.0.push((k, origin));
                 }
                 PNode::Opaque(k, self.list("an opaque type's arguments")?)
@@ -4467,7 +4467,7 @@ impl<'r> In<'r, '_, '_, '_> {
         let marks = self.coherence_marks()?;
         let always_sized = self.flag("an ADT's syntactic always-sized flag")?;
         let lifetimes = self.u32("an ADT's declared lifetime arity")?;
-        let (field_region_at, field_region_list) = { let alloc = self.alloc;
+        let (field_region_at, field_region_list) = { 
             let mut field_region_at = Covariant::new(CapVec::with_capacity(fields.len()), self.alloc);
             let mut field_region_list = Covariant::new(CapVec::new(), self.alloc);
             for _ in &fields {

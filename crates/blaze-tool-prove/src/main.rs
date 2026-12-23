@@ -59,7 +59,7 @@ impl CliError {
     ) -> Self {
         let reason = blaze_own::text::format(frame, format_args!("{error}"));
         let storage = Alloc::from(diagnostics);
-        let saved = { let alloc = storage; blaze_own::cap::try_to_owned(reason.as_str()) };
+        let saved = {  blaze_own::cap::try_to_owned(reason.as_str()) };
         match saved {
             Ok(text) => Self::Layout(guard(text, storage)),
             Err(source) => Self::LayoutAllocation { reason: blaze_own::TextHead::of(reason.as_str()), source },
@@ -234,7 +234,7 @@ pub(crate) mod sweep {
                 continue;
             }
             let is_dir = matches!(listed.kind(idx), EntryKind::Dir);
-            { let alloc = Alloc::of(frame); entries.push(Entry { name: &*frame.alloc_str(name), is_dir }) };
+            {  entries.push(Entry { name: &*frame.alloc_str(name), is_dir }) };
         }
         Ok(Some(entries))
     }
@@ -400,7 +400,7 @@ fn run_check_hook(
                 let pkg = iter
                     .next()
                     .ok_or(CliError::Usage("--check-hook: -p requires a package name"))?;
-                { let alloc = Alloc::of(frame); packages.push(pkg) };
+                {  packages.push(pkg) };
             }
             "--explicit" => explicit = true,
             "--view" => {

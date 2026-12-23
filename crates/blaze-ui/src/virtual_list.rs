@@ -262,7 +262,7 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
         }
         // Keep the previous bindings intact until both buffers can hold the new pool.
         let row_storage = Erased::new(self.rows.alloc);
-        { let alloc = row_storage.handle();
+        { 
             self.pool.try_reserve_exact(pool_size.saturating_sub(self.pool.len())).map_err(blaze_own::AllocFailure::from)?;
             let bound = &mut self.rows.bound_item;
             bound.try_reserve_exact(pool_size.saturating_sub(bound.len())).map_err(blaze_own::AllocFailure::from)?;

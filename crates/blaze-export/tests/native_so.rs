@@ -80,7 +80,7 @@ fn put64(bytes: &mut [u8], at: u64, value: u64) {
 /// (0x30080, value 7) and an 8-byte `.tbss` one (0x30088); 16 bytes of zero fill; libraries c, m,
 /// pthread.
 fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
-    { let alloc = alloc();
+    { 
         let mut regions = cap::Vec::new();
         let rows: [(Region, u64, u64, u8); 12] = [
             (Region::Text, 0x1_0000, 8, 2),
@@ -179,7 +179,7 @@ fn u16_at(b: &[u8], at: usize) -> u16 {
 /// One program header: (type, flags, offset, vaddr, filesz, memsz).
 type Phdr = (u32, u32, u64, u64, u64, u64);
 
-fn phdrs(file: &[u8], alloc: Alloc<'_>) -> cap::Vec<Phdr> {
+fn phdrs(file: &[u8]) -> cap::Vec<Phdr> {
     let phoff = offset(u64_at(file, 32));
     let phnum = usize::from(u16_at(file, 56));
     let mut out = cap::Vec::with_capacity(phnum);
@@ -199,7 +199,7 @@ fn offset_of(ph: &[Phdr], v: u64) -> usize {
 }
 
 /// The dynamic section's entries.
-fn dynamic(file: &[u8], ph: &[Phdr], alloc: Alloc<'_>) -> cap::Vec<(u64, u64)> {
+fn dynamic(file: &[u8], ph: &[Phdr]) -> cap::Vec<(u64, u64)> {
     let Some(d) = ph.iter().find(|p| p.0 == PT_DYNAMIC) else { panic!("missing PT_DYNAMIC") };
     let mut at = offset(d.2);
     let mut out = cap::Vec::new();
@@ -274,8 +274,8 @@ fn so_shape() {
     assert_eq!(&file[..7], &[0x7F, b'E', b'L', b'F', 2, 1, 1], "ELF64 little-endian, version 1");
     assert_eq!((u16_at(&file, 16), u16_at(&file, 18)), (3, 183), "ET_DYN for EM_AARCH64");
     {
-        let ph = phdrs(&file, alloc);
-        let d = dynamic(&file, &ph, alloc);
+        let ph = phdrs(&file);
+        let d = dynamic(&file, &ph);
         let strtab = offset_of(&ph, tag(&d, DT_STRTAB));
         let needed = d.iter().filter(|e| e.0 == DT_NEEDED).map(|e| cstr(&file, strtab + offset(e.1)));
         assert!(needed.eq([&b"libc.so.6"[..], &b"libm.so.6"[..]]));
@@ -334,8 +334,8 @@ fn static_tls_flag_follows_tp_rel() {
     let flags = |tp_rel: bool| {
         let file = written(&image(tp_rel));
         { let alloc = alloc();
-            let ph = phdrs(&file, alloc);
-            let entries = dynamic(&file, &ph, alloc);
+            let ph = phdrs(&file);
+            let entries = dynamic(&file, &ph);
             let flags = tag(&entries, DT_FLAGS);
             entries.free(alloc);
             ph.free(alloc);
@@ -380,8 +380,8 @@ fn bare_linux_so_links_libm_for_rtld_local_dlsym() -> TestResult<()> {
     img.libraries.clear();
     let file = written(&img);
     { let alloc = alloc();
-        let ph = phdrs(&file, alloc);
-        let entries = dynamic(&file, &ph, alloc);
+        let ph = phdrs(&file);
+        let entries = dynamic(&file, &ph);
         let strtab = offset_of(&ph, tag(&entries, DT_STRTAB));
         let needed = entries.iter().filter(|e| e.0 == DT_NEEDED).map(|e| cstr(&file, strtab + offset(e.1)));
         assert!(needed.eq([&b"libc.so.6"[..], &b"libm.so.6"[..]]));

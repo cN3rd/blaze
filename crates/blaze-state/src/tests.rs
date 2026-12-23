@@ -1770,7 +1770,7 @@ fn pack_raw_layout<A: Allocator + Copy>(
             max_align = align;
         }
         cursor = align_up(cursor, align);
-        { let alloc = erased.handle();
+        { 
             fields.push(raw_field(fname, type_id, cursor, size, align, fflags));
         }
         cursor += size;

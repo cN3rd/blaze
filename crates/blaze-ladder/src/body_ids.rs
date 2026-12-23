@@ -1085,7 +1085,7 @@ impl<'a> DeclaredList<'a> {
 
     /// A thread-local the entry declares (its record names it): its template is a row.
     pub fn push_thread_local(&mut self, item: ItemKey) {
-        { let alloc = self.thread_locals.get().1;
+        { 
             self.thread_locals.push(item);
         }
     }
@@ -1097,7 +1097,7 @@ impl<'a> DeclaredList<'a> {
 
     pub fn push(&mut self, tabled: ItemKey, name: &[u8]) {
         let at = self.text.len();
-        { let alloc = self.rows.get().1;
+        { 
             self.text.extend_from_slice(name);
             self.rows.push((tabled, at, self.text.len()));
         }
@@ -1105,7 +1105,7 @@ impl<'a> DeclaredList<'a> {
 
     /// A static the entry declares (its record names it).
     pub fn push_static(&mut self, item: ItemKey) {
-        { let alloc = self.statics.get().1;
+        { 
             self.statics.push(item);
         }
     }
@@ -1929,7 +1929,7 @@ impl<'a> Walk<'a> {
     /// The slots doubled (16 at first) and every row filed again.
     fn grow<E>(&mut self, most: usize) -> Result<(), WalkError<E>> {
         let len = self.slots.len().checked_mul(2).ok_or(WalkError::Cap { most })?.max(16);
-        { let alloc = self.alloc;
+        { 
             self.slots = Covariant::new(CapVec::from_iter(core::iter::repeat_n(0, len)), self.alloc);
         }
         for (row, symbol) in self.rows.symbols().iter().enumerate() {
@@ -2438,7 +2438,7 @@ impl<'a> Walk<'a> {
         let symbol = self.rows.symbols().get(row).copied().unwrap_or(Symbol([0u8; 32]));
         name.clear();
         if let Some(slice) = self.rows.names().get(row).and_then(|&range| slice_range(self.arena.as_slice(), range)) {
-            { let alloc = name.get().1;
+            { 
                 name.extend_from_slice(slice);
             }
         }
@@ -2460,7 +2460,6 @@ impl<'a> Walk<'a> {
                 // item once per distinct node (symbols.rs' forest), so `items` is at most the
                 // name's bytes / 21 long, and `facts` is as long as the distinct items.
                 items.clear();
-                let alloc = items.get().1;
                 each_item(name.as_slice(), |item| items.push(item)).map_err(|why| WalkError::Name { tabled, why })?;
                 items.sort_unstable();
                 dedup_sorted(items);
@@ -2990,7 +2989,7 @@ use super::{
             let (_, callees) = CALLS.iter().find(|(f, _)| *f == tabled.0).ok_or(NameError::Tag { tag: 255, at: 0 })?;
             for &(callee, arg) in callees.iter() {
                 let name = name_of(callee, arg, self.alloc);
-                { let alloc = entry.get().1;
+                { 
                     entry.extend_from_slice(&callee.to_le_bytes());
                     entry.extend_from_slice(&crate::must_ok(u32::try_from(name.len()), "instance name length fits u32").to_le_bytes());
                     entry.extend_from_slice(&name);
@@ -3024,7 +3023,7 @@ use super::{
         fn make(&mut self, _grant: &Fixture, tabled: ItemKey, _name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), NameError> {
             assert_eq!(tabled.0, MAIN, "the statics model has one fn");
             self.fns += 1;
-            { let alloc = entry.get().1;
+            { 
                 entry.extend_from_slice(&S.to_le_bytes());
                 entry.extend_from_slice(&u32::MAX.to_le_bytes());
             }
@@ -3032,11 +3031,11 @@ use super::{
         }
 
         fn make_static(&mut self, _grant: &Fixture, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), NameError> {
-            { let alloc = self.statics.get().1;
+            { 
                 self.statics.push(item);
             }
             if item.0 == S {
-                { let alloc = entry.get().1;
+                { 
                     entry.extend_from_slice(&T.to_le_bytes());
                     entry.extend_from_slice(&u32::MAX.to_le_bytes());
                 }
@@ -3382,7 +3381,7 @@ use super::{
     const R: u128 = 0xC001;
 
     /// The name of `r` at depth `depth` (symbols.rs' form, written by hand).
-    fn r_name(depth: u32, out: &mut CapVec<u8>, alloc: Alloc<'_>) {
+    fn r_name(depth: u32, out: &mut CapVec<u8>) {
         out.extend_from_slice(&R.to_le_bytes());
         out.extend_from_slice(&1u32.to_le_bytes());
         out.extend_from_slice(&(depth + 1).to_le_bytes());
@@ -3445,8 +3444,8 @@ use super::{
             let depth = u32::from_le_bytes([name[20], name[21], name[22], name[23]]) - 1;
             if depth + 1 < self.stop {
                 let mut callee = Covariant::new(CapVec::new(), self.alloc);
-                r_name(depth + 1, &mut callee, self.alloc);
-                { let alloc = entry.get().1;
+                r_name(depth + 1, &mut callee);
+                { 
                     entry.extend_from_slice(&R.to_le_bytes());
                     entry.extend_from_slice(&crate::must_ok(u32::try_from(callee.len()), "recursive callee name length fits u32").to_le_bytes());
                     entry.extend_from_slice(&callee);
@@ -3484,7 +3483,7 @@ use super::{
             }
             let mut model = RecModel { alloc, stop };
             let mut root = Covariant::new(CapVec::new(), alloc);
-            r_name(0, &mut root, alloc);
+            r_name(0, &mut root);
             let ran = walk.run((ItemKey(R), &root), &ids, &mut store, &builder(), &producer, &mut model, &Toy, 1 << 16);
             (ran, walk.len())
         };
@@ -3860,7 +3859,7 @@ use super::{
                 self.inner.get(key)
             }
             fn put(&mut self, class: CodeClass, key: CodeKey, entry: &[u8]) -> Result<(), StoreError> {
-                { let alloc = self.put_classes.get().1;
+                { 
                     self.put_classes.push((key, class));
                 }
                 self.inner.put(class, key, entry)
@@ -3869,7 +3868,7 @@ use super::{
                 self.inner.pointed(key)
             }
             fn point(&mut self, class: CodeClass, key: CodeKey, content: CodeKey) -> Result<(), StoreError> {
-                { let alloc = self.point_classes.get().1;
+                { 
                     self.point_classes.push((key, class));
                 }
                 self.inner.point(class, key, content)

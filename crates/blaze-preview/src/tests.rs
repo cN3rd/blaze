@@ -17,7 +17,7 @@ fn repeated(unit: &str) -> LinearGuard<String, fn(String)> {
     let mut text = LinearGuard::<String, fn(String)>::new(String::new(), |s| {
         s.drop_with(heap().alloc())
     });
-    { let alloc = heap().alloc();
+    { 
         for _ in 0..4096 {
             Ok::<_, blaze_own::AllocFailure>(text.push_str(unit)).expect("fixture allocation");
         }

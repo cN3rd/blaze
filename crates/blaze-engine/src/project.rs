@@ -142,7 +142,7 @@ pub fn project_kept_base<'a>(
 
     let allocation = |why| PagesError::allocation(crate::pages::ROOT_PAGE, "base projection", why);
     let mut kept_sorted = try_guarded_column(kept_files.len(), alloc.local()).map_err(allocation)?;
-    { let alloc = alloc.local(); kept_sorted.extend_from_slice(kept_files) };
+    {  kept_sorted.extend_from_slice(kept_files) };
     kept_sorted.sort_unstable();
     kept_sorted.dedup();
     stats.kept_files = PagesError::wire_u32(crate::pages::ROOT_PAGE, "projected files", kept_sorted.len())?;
@@ -418,7 +418,7 @@ pub fn project_kept_base<'a>(
             if sparse.contains(cid) {
                 return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "missing projected cell" });
             }
-            { let alloc = alloc.local(); reader_pairs.push((*cid, reader_name)) };
+            {  reader_pairs.push((*cid, reader_name)) };
             if is_gen {
                 // Like decode_compact_at, preserve pre-existing debt even if
                 // the stored generation alone would certify the placeholder.

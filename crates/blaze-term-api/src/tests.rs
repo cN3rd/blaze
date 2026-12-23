@@ -277,20 +277,20 @@ fn entity_id_file_lookup_compact_parse_and_hex_colors() {
         assert_eq!(file_id.id.as_str(), "16777234:9812345");
         assert_eq!(file_id.parse_file_dev_ino(), Some((16777234, 9812345)));
 
-        let compact_file = LinearGuard::new(EntityId::parse_compact("file:16777234:9812345", alloc).unwrap().expect("compact file"), |id| id.drop_with(alloc));
+        let compact_file = LinearGuard::new(EntityId::parse_compact("file:16777234:9812345").unwrap().expect("compact file"), |id| id.drop_with(alloc));
         assert_eq!(*compact_file, *file_id);
 
-        let compact_host = LinearGuard::new(EntityId::parse_compact("host:hydra", alloc).unwrap().expect("compact host"), |id| id.drop_with(alloc));
+        let compact_host = LinearGuard::new(EntityId::parse_compact("host:hydra").unwrap().expect("compact host"), |id| id.drop_with(alloc));
         assert_eq!(compact_host.kind, EntityKind::Host);
         assert_eq!(compact_host.id.as_str(), "hydra");
         assert_eq!(compact_host.parse_file_dev_ino(), None);
 
-        let compact_repo = LinearGuard::new(EntityId::parse_compact("repo:abc123", alloc).unwrap().expect("compact repo"), |id| id.drop_with(alloc));
+        let compact_repo = LinearGuard::new(EntityId::parse_compact("repo:abc123").unwrap().expect("compact repo"), |id| id.drop_with(alloc));
         assert_eq!(compact_repo.kind, EntityKind::Repo);
         assert_eq!(compact_repo.id.as_str(), "abc123");
 
         for raw in ["unknown:123", "host:", "no-colon"] {
-            let invalid = LinearGuard::new(EntityId::parse_compact(raw, alloc).unwrap(), |id| id.drop_with(alloc));
+            let invalid = LinearGuard::new(EntityId::parse_compact(raw).unwrap(), |id| id.drop_with(alloc));
             assert!(invalid.is_none());
         }
 
@@ -315,11 +315,11 @@ fn entity_id_file_lookup_compact_parse_and_hex_colors() {
 
         // Hex color parse & format round-trip.
         assert_eq!(parse_hex_color("#12Ab34"), Some([0x12, 0xAB, 0x34, 0xFF]));
-        let hex = format_hex_color([0x12, 0xAB, 0x34, 0xFF], alloc);
+        let hex = format_hex_color([0x12, 0xAB, 0x34, 0xFF]);
         assert_eq!(hex.as_str(), "#12ab34");
         hex.free(alloc);
         assert_eq!(parse_hex_color("#12ab3480"), Some([0x12, 0xAB, 0x34, 0x80]));
-        let hex = format_hex_color([0x12, 0xAB, 0x34, 0x80], alloc);
+        let hex = format_hex_color([0x12, 0xAB, 0x34, 0x80]);
         assert_eq!(hex.as_str(), "#12ab3480");
         hex.free(alloc);
         assert_eq!(parse_hex_color("123456"), None);
@@ -678,7 +678,7 @@ fn canonical_snapshot_exact_deterministic_roundtrip() {
         reg.register_symbol("mid", None, 1, SymbolSource::Png { data_b64: core::convert::identity::<&str>(png_b64.as_str()).into() }, alloc)
             .unwrap();
 
-        let mut e_host = LinearGuard::new(EntityMeta::new(EntityId::new(EntityKind::Host, "hydra", alloc)), |m| m.drop_with(alloc));
+        let mut e_host = LinearGuard::new(EntityMeta::new(EntityId::new(EntityKind::Host, "hydra")), |m| m.drop_with(alloc));
         e_host.attrs.reserve(2);
         replace_linear(&mut e_host.symbol, Some(core::convert::identity::<&str>("alpha").into())).drop_with(alloc);
         replace_linear(&mut e_host.display_name, Some(core::convert::identity::<&str>("Hydra").into())).drop_with(alloc);
@@ -737,7 +737,7 @@ fn binding_deduplicates_before_replacement_and_snapshot_failure() {
     let alloc = test_alloc();
     {
         let mut reg = TermRegistry::new_in(alloc);
-        let mut meta = LinearGuard::new(EntityMeta::new(EntityId::new(EntityKind::Host, "host", alloc)), |m| m.drop_with(alloc));
+        let mut meta = LinearGuard::new(EntityMeta::new(EntityId::new(EntityKind::Host, "host")), |m| m.drop_with(alloc));
         meta.attrs.reserve(3);
         for (key, value) in [("b", "old"), ("a", "first"), ("b", "new")] {
             meta.attrs.push((core::convert::identity::<&str>(key).into(), core::convert::identity::<&str>(value).into()));
@@ -748,7 +748,7 @@ fn binding_deduplicates_before_replacement_and_snapshot_failure() {
         assert_eq!(stored.attrs[1].1.as_str(), "new");
 
         let copy = reg.try_clone().expect("clone registry");
-        reg.bind_entity(EntityMeta::new(EntityId::new(EntityKind::Host, "host", alloc)), alloc).unwrap();
+        reg.bind_entity(EntityMeta::new(EntityId::new(EntityKind::Host, "host")), alloc).unwrap();
         assert!(reg.entities()[0].attrs.is_empty());
         assert_eq!(copy.entities()[0].attrs.len(), 2);
         assert!(reg.unbind_entity(EntityKind::Host, "host"));
@@ -774,7 +774,7 @@ fn framing_conflicts_and_opaque_ids() {
             b"op=entity.bind;kind=file;id=01:2;name=a;display_name=b", TEST_META, alloc,
         ), |o| o.drop_with(alloc));
         assert!(!out.mutated);
-        reg.bind_entity(EntityMeta::new(EntityId::new(EntityKind::File, "01:2", alloc)), alloc).unwrap();
+        reg.bind_entity(EntityMeta::new(EntityId::new(EntityKind::File, "01:2")), alloc).unwrap();
         let snap = LinearGuard::new(reg.encode_snapshot(alloc), |s| s.drop_with(alloc));
         let restored = TermRegistry::decode_snapshot(snap.as_bytes(), alloc).unwrap();
         assert_eq!(reg, restored);

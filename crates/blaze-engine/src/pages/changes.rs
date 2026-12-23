@@ -106,15 +106,15 @@ fn file_record<'a>(
     let capacity = file_capacity(count, wire_count.len()).ok_or_else(overflow)?;
     let initial = if replacement.is_some() { capacity } else { wire_reserve::<u8>(capacity) };
     let mut record = guarded_column(initial, alloc.local());
-    { let alloc = alloc.local();
-        put_flat_name(&mut record, file, alloc);
+    { 
+        put_flat_name(&mut record, file);
         record.extend_from_slice(&wire_count);
     }
     Ok(record)
 }
 
-pub(super) fn put_member(bytes: &mut CapVec<u8>, name: Name, claim: Option<Claim>, alloc: Alloc<'_>) {
-    put_flat_name(bytes, name, alloc);
+pub(super) fn put_member(bytes: &mut CapVec<u8>, name: Name, claim: Option<Claim>) {
+    put_flat_name(bytes, name);
     bytes.push(u8::from(claim.is_some()));
     match claim {
         Some(claim) => {
@@ -155,13 +155,13 @@ pub fn plan_digest(file: Name, plans: &[Planned], tools: &crate::Tools, alloc: S
         let mut pair = guarded_column(ID * 2, alloc.local());
         for half in plans.chunks((plans.len() / 2 + plans.len() % 2).max(1)) {
             let digest = plan_digest(file, half, tools, alloc);
-            { let alloc = alloc.local(); pair.extend_from_slice(&digest.0) };
+            {  pair.extend_from_slice(&digest.0) };
         }
         return ContentId::of("blaze-engine oversized file plan 1", &pair);
     };
     let mut bytes = guarded_column(capacity, alloc.local());
-    { let alloc = alloc.local();
-        put_flat_name(&mut bytes, file, alloc);
+    { 
+        put_flat_name(&mut bytes, file);
         bytes.extend_from_slice(count);
         let mut mixed = false;
         for plan in plans {
@@ -170,14 +170,13 @@ pub fn plan_digest(file: Name, plans: &[Planned], tools: &crate::Tools, alloc: S
                 &mut bytes,
                 plan.name,
                 Some(Claim { key: tools.key(plan.name, &plan.source), phase: plan.phase, source: plan.source }),
-                alloc,
             );
         }
         // The stored representation encodes the common file only once. A mixed
         // group must never certify a standing file, even if all task keys match.
         if mixed {
             for plan in plans {
-                put_flat_name(&mut bytes, plan.file, alloc);
+                put_flat_name(&mut bytes, plan.file);
             }
             return ContentId::of("blaze-engine mixed file plan 1", &bytes);
         }
@@ -1550,7 +1549,7 @@ fn collect_old_entries<'a, 'p>(
     for &page in old_pages {
         for bytes in page.entries(section) {
             let key = page.entry_key(section, bytes).ok_or(PagesError::Magic { page: page.page })?;
-            { let alloc = alloc.local(); out.push((key, page, bytes)) };
+            {  out.push((key, page, bytes)) };
         }
     }
     out.sort_unstable_by_key(|(k, _, _)| *k);
@@ -1579,7 +1578,7 @@ impl<T: Copy> ReaderColumns<T> {
         LinearGuard::new(value, move |v: Self| (v.values, v.blooms).drop_with(alloc))
     }
 
-    fn append(&mut self, id: CellId, values: &[T], blooms: &[ModBloom], alloc: Alloc<'_>) -> Option<MergedReaderSpan> {
+    fn append(&mut self, id: CellId, values: &[T], blooms: &[ModBloom]) -> Option<MergedReaderSpan> {
         if values.is_empty() {
             return None;
         }
@@ -1644,8 +1643,7 @@ fn merge_one_reader_names(
     edits: Option<crate::readers::Edits<'_>>,
     bloom_edits: Option<&SMap<'_, (CellId, Name), Option<ModBloom>>>,
     scratch: &mut ReaderColumns<Name>,
-    arena: &mut ReaderColumns<Name>,
-    alloc: Alloc<'_>,
+    arena: &mut ReaderColumns<Name>
 ) -> Result<Option<MergedReaderSpan>, PagesError> {
     scratch.values.clear();
     scratch.blooms.clear();
@@ -1707,7 +1705,7 @@ fn merge_one_reader_names(
         }
     }
 
-    Ok(arena.append(id, &scratch.values, &scratch.blooms, alloc))
+    Ok(arena.append(id, &scratch.values, &scratch.blooms))
 }
 
 /// Merge one cell's old compact `BEP7` `READERS` entry with `edits` + `bloom_edits` directly in
@@ -1720,8 +1718,7 @@ fn merge_one_reader_ids(
     bloom_edits: Option<&SMap<'_, (CellId, Name), Option<ModBloom>>>,
     tasks: &TaskTable<'_>,
     scratch: &mut CompactReaderScratch,
-    arena: &mut ReaderColumns<TaskId>,
-    alloc: Alloc<'_>,
+    arena: &mut ReaderColumns<TaskId>
 ) -> Result<Option<MergedReaderSpan>, PagesError> {
     scratch.edit_ids.clear();
     scratch.bloom_overrides.clear();
@@ -1845,7 +1842,7 @@ fn merge_one_reader_ids(
         }
     }
 
-    Ok(arena.append(id, &scratch.out_ids, &scratch.out_blooms, alloc))
+    Ok(arena.append(id, &scratch.out_ids, &scratch.out_blooms))
 }
 
 // A lazy store lookup may defer row validation. A merge consumes every
@@ -1894,7 +1891,7 @@ where
                 return Err(PagesError::Missing { page: u32::try_from(idx).unwrap_or(u32::MAX), key: last_key });
             };
             check_base_page(Some(page), last_key, bep7::sat_u32(idx), last, None)?;
-            { let alloc = alloc.local(); old_pages.push(page) };
+            {  old_pages.push(page) };
         }
     } else {
         for (shard_idx, &shard_key) in last.page_shards.iter().enumerate() {
@@ -1915,7 +1912,7 @@ where
                     return Err(PagesError::Missing { page: u32::try_from(idx).unwrap_or(u32::MAX), key: last_key });
                 };
                 check_base_page(Some(page), last_key, bep7::sat_u32(idx), last, None)?;
-                { let alloc = alloc.local(); old_pages.push(page) };
+                {  old_pages.push(page) };
             }
         }
     }
@@ -2033,8 +2030,8 @@ where
             {
                 if let Some(base_page) = base {
                     if let Some(saved) = base_page.member_v7(old_members, name, None) {
-                        all_stand &= { let alloc = local;
-                            bep7::write_flat_file_member_from_v7(base_page.dicts(), None, saved, &mut record, alloc)
+                        all_stand &= { 
+                            bep7::write_flat_file_member_from_v7(base_page.dicts(), None, saved, &mut record)
                                 .map_err(|count| PagesError::Count { page: content_page_of(file, last.bits), count })?
                         };
                         return Ok(());
@@ -2052,7 +2049,7 @@ where
                 }
             };
             all_stand &= claim.is_some();
-            { let alloc = local; put_member(&mut record, name, claim, alloc) };
+            {  put_member(&mut record, name, claim) };
             Ok(())
         };
         if let Some(Some(names)) = replacement {
@@ -2151,7 +2148,7 @@ where
     let mut bufs = job_buffer(count, alloc);
     for _ in 0..count {
         let page = PageBuf::new_in(alloc);
-        { let alloc = alloc.local(); bufs.push(page) };
+        {  bufs.push(page) };
     }
     let blooms_opt = (!work.reader_blooms.is_empty()).then_some(&work.reader_blooms);
     let row_blooms = blooms_opt.map_or(RowBlooms::None, RowBlooms::Delta);
@@ -2298,12 +2295,12 @@ where
     // 8. READERS (merged into one flat arena with reusable scratch, zero per-cell Vec or Option<ModBloom> bloat).
     let mut reader_scratch = ReaderColumns::guarded(alloc.local());
     let mut merged_readers_store = guarded_column(0, alloc.local());
-    { let alloc = alloc.local();
+    { 
         let mut updates = work.readers.iter().peekable();
         for &(k, page, old_bytes) in old_readers.iter() {
             while let Some((id, changes)) = updates.next_if(|entry| entry.0 < k) {
                 if let Some(span) =
-                    merge_one_reader_names(id, None, Some(changes), blooms_opt, &mut reader_scratch, &mut merged_arena, alloc)?
+                    merge_one_reader_names(id, None, Some(changes), blooms_opt, &mut reader_scratch, &mut merged_arena)?
                 {
                     merged_readers_store.push((readers_page_of(&id, new_bits), span));
                 }
@@ -2319,7 +2316,6 @@ where
                     blooms_opt,
                     &mut reader_scratch,
                     &mut merged_arena,
-                    alloc,
                 )? {
                     merged_readers_store.push((readers_page_of(&k, new_bits), span));
                 }
@@ -2329,7 +2325,7 @@ where
         }
         for (id, changes) in updates {
             if let Some(span) =
-                merge_one_reader_names(id, None, Some(changes), blooms_opt, &mut reader_scratch, &mut merged_arena, alloc)?
+                merge_one_reader_names(id, None, Some(changes), blooms_opt, &mut reader_scratch, &mut merged_arena)?
             {
                 merged_readers_store.push((readers_page_of(&id, new_bits), span));
             }
@@ -2349,7 +2345,7 @@ where
     let mut jobs = job_buffer(count, alloc);
     for (index, buf) in bufs.iter().enumerate() {
         let idx_u32 = u32::try_from(index).unwrap_or(u32::MAX);
-        { let alloc = alloc.local(); jobs.push(PageJob { batch, index: idx_u32, bits: new_bits, kind: PageJobKind::Repage { buf } }) };
+        {  jobs.push(PageJob { batch, index: idx_u32, bits: new_bits, kind: PageJobKind::Repage { buf } }) };
     }
     let built = complete_pages(&jobs, run_pages.take().ok_or(PagesError::Base { serial: work.serial() })?)?;
     let mut flat_pages = SVec::with_capacity_in(count, alloc);
@@ -2649,7 +2645,6 @@ fn merge_page<'a>(
                                 bloom_edits,
                                 &mut reader_scratch,
                                 &mut names_arena,
-                                alloc,
                             )
                         }).transpose()?.flatten() {
                             let slot = merged_spans.len();
@@ -2666,7 +2661,6 @@ fn merge_page<'a>(
                                 bloom_edits,
                                 &mut reader_scratch,
                                 &mut names_arena,
-                                alloc,
                             )
                         }).transpose()?.flatten() {
                             let slot = merged_spans.len();
@@ -2680,7 +2674,7 @@ fn merge_page<'a>(
             }
             for (&id, &cell_edits) in edits {
                 if let Some(span) =
-                    merge_one_reader_names(id, None, cell_edits, bloom_edits, &mut reader_scratch, &mut names_arena, alloc)?
+                    merge_one_reader_names(id, None, cell_edits, bloom_edits, &mut reader_scratch, &mut names_arena)?
                 {
                     let slot = merged_spans.len();
                     merged_spans.push(span);
@@ -2900,7 +2894,6 @@ fn merge_page<'a>(
                         t,
                         &mut reader_scratch,
                         &mut ids_arena,
-                        alloc,
                     )? {
                         let slot = merged_spans.len();
                         merged_spans.push(span);
@@ -2915,7 +2908,7 @@ fn merge_page<'a>(
     for (&id, &cell_edits) in change.readers.iter() {
         let already_on_base = base.is_some_and(|bp| bp.readers_ids(&id, Some(t)).len() > 0);
         if !already_on_base {
-            if let Some(span) = merge_one_reader_ids(id, None, cell_edits, bloom_edits, t, &mut reader_scratch, &mut ids_arena, alloc)? {
+            if let Some(span) = merge_one_reader_ids(id, None, cell_edits, bloom_edits, t, &mut reader_scratch, &mut ids_arena)? {
                 let slot = merged_spans.len();
                 merged_spans.push(span);
                 reader_keyed.push((cell_key(id)?, Ok(slot)));
@@ -3170,8 +3163,8 @@ fn file_changes<'w, 'm, 'a>(
             {
                 if let Some(base_page) = base {
                     if let Some(saved) = base_page.member_v7(old_members, name, tasks) {
-                        all_stand &= { let alloc = local;
-                            bep7::write_flat_file_member_from_v7(base_page.dicts(), tasks, saved, &mut record, alloc)
+                        all_stand &= { 
+                            bep7::write_flat_file_member_from_v7(base_page.dicts(), tasks, saved, &mut record)
                                 .map_err(|count| PagesError::Count { page: content_page_of(file, last.bits), count })?
                         };
                         return Ok(());
@@ -3189,7 +3182,7 @@ fn file_changes<'w, 'm, 'a>(
                 }
             };
             all_stand &= claim.is_some();
-            { let alloc = local; put_member(&mut record, name, claim, alloc) };
+            {  put_member(&mut record, name, claim) };
             Ok(())
         };
         if let Some(Some(names)) = replacement {
@@ -3205,7 +3198,7 @@ fn file_changes<'w, 'm, 'a>(
                     let name = t.name_of(TaskId(raw)).ok_or(PagesError::Count {
                         page: content_page_of(file, last.bits), count: raw,
                     })?;
-                    { let alloc = delta.alloc.local(); existing.push(name) };
+                    {  existing.push(name) };
                 }
                 existing.sort_unstable();
                 for &name in existing.iter() {
@@ -3358,7 +3351,7 @@ where
             page: content_page_of(cid.of, last.bits), field: "cell owner in task table",
         })?;
         if staged.table().cell_no_of_parts(of, cid.cell).is_none() {
-            { let alloc = alloc.local(); sorted_cells.push((of, cid.cell)) };
+            {  sorted_cells.push((of, cid.cell)) };
         }
     }
     sorted_cells.sort_unstable();
@@ -3587,7 +3580,7 @@ where
             let base = source.page_for(change.witness, Ask::Witness)?;
             let last_key = last.pages.get(usize::try_from(index).unwrap_or(usize::MAX)).copied().unwrap_or_default();
             check_base_page(base, last_key, index, last, base_tasks)?;
-            { let alloc = alloc.local(); jobs.push(PageJob {
+            {  jobs.push(PageJob {
                 batch,
                 index,
                 bits: last.bits,
@@ -3655,7 +3648,7 @@ where
                 .copied()
                 .unwrap_or_default();
             check_base_page(base, last_key, index, last, base_tasks)?;
-            { let alloc = alloc.local(); jobs.push(PageJob {
+            {  jobs.push(PageJob {
                 batch,
                 index,
                 bits: last.bits,
@@ -3825,7 +3818,7 @@ mod tests {
             let shared = alloc;
             let result = { let alloc = alloc.local();
                 for &name in members {
-                    put_member(&mut flat, name, None, alloc);
+                    put_member(&mut flat, name, None);
                 }
                 let entry = EntrySource::FileFlat(flat.as_slice());
                 let mut sections: [&[EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];

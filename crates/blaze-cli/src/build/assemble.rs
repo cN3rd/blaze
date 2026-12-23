@@ -241,7 +241,7 @@ pub(super) fn push_datum<'a>(
         let view = DatumView::read(datum_bytes)
             .map_err(|why| box_err(ExportCliError::Decode { symbol: target.symbol.0, what: "datum record", shown: owned_fmt(format_args!("{why}"), frame, heap.alloc()) }, heap))?;
         let datum = datum_to_export(target, &view, bump, heap).map_err(|e| box_err(e, heap))?;
-        { let alloc = heap.alloc(); data.push(datum); }
+        {  data.push(datum); }
         if target.space == Space::Tls {
             *tls_count += 1;
         }
@@ -949,7 +949,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                     sym_frame,
                     export_bump,
                 );
-                { let alloc = heap.alloc(); symbol_names.push((symbol, sym_name)); }
+                {  symbol_names.push((symbol, sym_name)); }
             }
         }
     }
@@ -1008,7 +1008,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
             let Some(input) = inputs_slice.get(row_idx) else {
                 return Err(box_err(ExportCliError::AssembleRow { row: row_idx, what: "missing symbol input" }, heap));
             };
-            { let alloc = heap.alloc(); symbol_names.push((input.symbol, export_bump.alloc_str(name.as_str()))); }
+            {  symbol_names.push((input.symbol, export_bump.alloc_str(name.as_str()))); }
         }
         if let Some((sym, rec, tier)) = assembled.func {
             let view = match rec {
@@ -1030,14 +1030,14 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                     view
                 }
             };
-            { let alloc = heap.alloc(); functions.push(RecordFunction { symbol: sym, record: view, tier }); }
+            {  functions.push(RecordFunction { symbol: sym, record: view, tier }); }
         }
         for d in assembled.datums {
             let first_datum = { let alloc = heap.alloc(); seen_data.insert(d.target, alloc) };
             if first_datum {
                 let words = export_bump.alloc_slice_copy(d.words.as_slice());
                 let outside = export_bump.alloc_slice_copy(d.outside.as_slice());
-                { let alloc = heap.alloc();
+                { 
                     data.push(Data { target: d.target, bytes: d.bytes, align: d.align, words, outside, place: d.place });
                 }
                 if d.target.space == Space::Tls {
@@ -1115,7 +1115,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                 &mut sym_frame,
                 export_bump,
             );
-            { let alloc = heap.alloc(); symbol_names.push((symbol, sym_name)); }
+            {  symbol_names.push((symbol, sym_name)); }
         }
         match input.payload {
             AssemblePayload::LtoCached { raw_lto_bytes } => {
@@ -1134,7 +1134,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                 if !*detected_tls && code_touches_tls(&view, tls_getter_sym, tls_desc_sym) {
                     *detected_tls = true;
                 }
-                { let alloc = heap.alloc(); functions.push(RecordFunction { symbol, record: view, tier: Tier::Optimized }); }
+                {  functions.push(RecordFunction { symbol, record: view, tier: Tier::Optimized }); }
                 hdr.each_vtable(|vtable_sym, datum_bytes| {
                     push_datum(
                         data,
@@ -1162,7 +1162,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                 if !*detected_tls && code_touches_tls(&view, tls_getter_sym, tls_desc_sym) {
                     *detected_tls = true;
                 }
-                { let alloc = heap.alloc(); functions.push(RecordFunction { symbol, record: view, tier: Tier::Optimized }); }
+                {  functions.push(RecordFunction { symbol, record: view, tier: Tier::Optimized }); }
                 for (vtable_sym, datum_bytes) in vtable_data.iter() {
                     push_datum(
                         data,
@@ -1190,7 +1190,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                 if !*detected_tls && code_touches_tls(&view, tls_getter_sym, tls_desc_sym) {
                     *detected_tls = true;
                 }
-                { let alloc = heap.alloc(); functions.push(RecordFunction { symbol, record: view, tier: Tier::Fast }); }
+                {  functions.push(RecordFunction { symbol, record: view, tier: Tier::Fast }); }
             }
             AssemblePayload::DeadStripped => {}
             AssemblePayload::Entry { entry_bytes } => {
@@ -1211,7 +1211,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                         if !*detected_tls && code_touches_tls(&view, tls_getter_sym, tls_desc_sym) {
                             *detected_tls = true;
                         }
-                        { let alloc = heap.alloc(); functions.push(RecordFunction { symbol, record: view, tier: Tier::Fast }); }
+                        {  functions.push(RecordFunction { symbol, record: view, tier: Tier::Fast }); }
                         statics::each_vtable_datum(
                             entry_bytes,
                             |vtable_sym, datum_bytes| {
@@ -1471,8 +1471,8 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
                     heap,
                 )
                 .map_err(|e| box_err(e, heap))?;
-                { let alloc = heap.alloc(); functions.push(RecordFunction { symbol: sym, record: view, tier: Tier::Fast }); }
-                { let alloc = heap.alloc(); symbol_names.push((sym, sym_name)); }
+                {  functions.push(RecordFunction { symbol: sym, record: view, tier: Tier::Fast }); }
+                {  symbol_names.push((sym, sym_name)); }
             }
             Some(TlsRuntime { descriptor: tls_desc_sym, ender: tls_ender_sym })
         }
@@ -1506,11 +1506,11 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
                     heap,
                 )
                 .map_err(|e| box_err(e, heap))?;
-                { let alloc = heap.alloc(); functions.push(RecordFunction { symbol: sym, record: view, tier: Tier::Fast }); }
-                { let alloc = heap.alloc(); symbol_names.push((sym, sym_name)); }
+                {  functions.push(RecordFunction { symbol: sym, record: view, tier: Tier::Fast }); }
+                {  symbol_names.push((sym, sym_name)); }
             }
-            { let alloc = heap.alloc(); late_tls_program_roots.extend_from_slice(tls_codes.reached().as_slice()); }
-            { let alloc = heap.alloc(); late_tls_toolchain_roots.extend_from_slice(tls_codes.toolchain_made().as_slice()); }
+            {  late_tls_program_roots.extend_from_slice(tls_codes.reached().as_slice()); }
+            {  late_tls_toolchain_roots.extend_from_slice(tls_codes.toolchain_made().as_slice()); }
             Some(TlsRuntime { descriptor: tls_desc_sym, ender: tls_ender_sym })
         }
         None => None,

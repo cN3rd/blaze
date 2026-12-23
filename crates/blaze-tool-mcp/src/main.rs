@@ -56,8 +56,7 @@ enum Frame {
 fn read_bounded_line(
     cx: &Cx,
     reader: &mut BufReader<'_, ToolInput<'_>>,
-    out: &mut blaze_own::cap::Vec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut blaze_own::cap::Vec<u8>
 ) -> Result<Frame, CliError> {
     out.clear();
     let max_keep = MAX_MESSAGE_BYTES + 2;
@@ -207,7 +206,7 @@ fn run_over_reader(
         let mut line_buf = guarded::Scratch::with_capacity(4096, alloc);
 
         loop {
-            match read_bounded_line(cx, reader, &mut line_buf, alloc) {
+            match read_bounded_line(cx, reader, &mut line_buf) {
                 Ok(Frame::Eof) => break Ok(Status::OK),
                 Ok(Frame::Complete) => {
                     if line_buf.as_slice().trim_ascii().is_empty() {
@@ -291,7 +290,7 @@ fn run_over_reader(
                         Response::Err { .. } => true,
                         Response::Ok { exit_code, .. } => *exit_code != 0,
                     };
-                    let summary = format_rpc_summary_in(&rpc_resp, alloc);
+                    let summary = format_rpc_summary_in(&rpc_resp);
                     let structured = rpc_resp.to_value(raw_alloc);
                     let reply = encode_tool_result_in(&id, summary.as_str(), &structured, is_error, alloc);
                     let res = out.line(cx, reply.as_str());
@@ -461,7 +460,7 @@ use super::{
                 Frame::Complete, Frame::Oversized, Frame::Complete, Frame::UnsupportedHeader,
                 Frame::Truncated, Frame::Eof,
             ] {
-                let Ok(frame) = read_bounded_line(&cx, &mut reader, &mut line, alloc) else {
+                let Ok(frame) = read_bounded_line(&cx, &mut reader, &mut line) else {
                     return Err("could not read bounded frame");
                 };
                 assert_eq!(frame, expected);
@@ -489,12 +488,12 @@ use super::{
             .map_err(|_| "empty input buffer")?;
         {
             let mut line = guarded::Scratch::new(alloc);
-            let Ok(frame) = read_bounded_line(&cx, &mut reader, &mut line, alloc) else {
+            let Ok(frame) = read_bounded_line(&cx, &mut reader, &mut line) else {
                 return Err("could not read padded header");
             };
             assert_eq!(frame, Frame::UnsupportedHeader);
             assert!(matches!(
-                read_bounded_line(&cx, &mut reader, &mut line, alloc),
+                read_bounded_line(&cx, &mut reader, &mut line),
                 Err(CliError::Text { what: "no MCP newline within 8 MiB" })
             ));
             assert!(line.len() <= MAX_MESSAGE_BYTES + 2);
@@ -560,7 +559,7 @@ use super::{
             let mut replies = guarded::Scratch::new(alloc);
             let mut core = McpCore::new();
             for index in 0..4 {
-                let Ok(frame) = read_bounded_line(&cx, &mut cursor, &mut line, alloc) else {
+                let Ok(frame) = read_bounded_line(&cx, &mut cursor, &mut line) else {
                     return Err("could not read request");
                 };
                 assert_eq!(frame, Frame::Complete);
@@ -586,7 +585,7 @@ use super::{
                     }
                 }
             }
-            let Ok(frame) = read_bounded_line(&cx, &mut cursor, &mut line, alloc) else {
+            let Ok(frame) = read_bounded_line(&cx, &mut cursor, &mut line) else {
                 return Err("could not read end of stream");
             };
             assert_eq!(frame, Frame::Eof);

@@ -732,7 +732,7 @@ fn expand_replacement(
                 }
                 if j > digit_start && bytes.get(j).copied() == Some(b'}') {
                     if !overflow {
-                        push_group_span(text, slots, num_groups, group, out, alloc)?;
+                        push_group_span(text, slots, num_groups, group, out)?;
                     }
                     i = j.saturating_add(1);
                 } else {
@@ -756,7 +756,7 @@ fn expand_replacement(
                     j = j.saturating_add(1);
                 }
                 if !overflow {
-                    push_group_span(text, slots, num_groups, group, out, alloc)?;
+                    push_group_span(text, slots, num_groups, group, out)?;
                 }
                 i = j;
             }
@@ -774,8 +774,7 @@ fn push_group_span(
     slots: &[Option<usize>],
     num_groups: usize,
     group: usize,
-    out: &mut cap::String,
-    alloc: Alloc<'_>,
+    out: &mut cap::String
 ) -> Result<(), RegexError> {
     if group >= num_groups {
         return Ok(());

@@ -1225,7 +1225,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let signed = base_int.is_signed();
         let pair_count = Cast::<u32, usize>::widen(n / 2);
         let mut ranges = crate::scratch_vec::<IntInterval>(self.alloc);
-        ({ let alloc = self.alloc; ranges.try_reserve(pair_count.min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from)
+        ({  ranges.try_reserve(pair_count.min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from)
             .map_err(table_alloc)?;
         let mut i = 0u32;
         while i < n {

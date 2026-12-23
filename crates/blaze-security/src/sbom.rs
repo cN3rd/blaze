@@ -470,11 +470,11 @@ fn validate_caller_graph(fns: &[ReachableFn], fn_count: u32, alloc: Alloc<'_>) -
     Ok(())
 }
 
-fn push_u32(out: &mut Vec<u8>, v: u32, alloc: Alloc<'_>) {
+fn push_u32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
-fn push_str(out: &mut Vec<u8>, s: &str, alloc: Alloc<'_>) -> Result<(), SbomBuildError> {
+fn push_str(out: &mut Vec<u8>, s: &str) -> Result<(), SbomBuildError> {
     let end = out.len().saturating_add(4).saturating_add(s.len());
     let too_large = SbomBuildError::PayloadTooLarge { len: end, max: MAX_SBOM_BYTES };
     if end > MAX_SBOM_BYTES {
@@ -482,7 +482,7 @@ fn push_str(out: &mut Vec<u8>, s: &str, alloc: Alloc<'_>) -> Result<(), SbomBuil
     }
     let len = u32::try_from(s.len())
         .map_err(|cause| SbomBuildError::StringLengthOverflow { len: s.len(), cause })?;
-    push_u32(out, len, alloc);
+    push_u32(out, len);
     out.extend_from_slice(s.as_bytes());
     Ok(())
 }
@@ -559,24 +559,24 @@ pub fn encode_canonical_sbom(input: &BuildSbomInput, alloc: Alloc<'_>) -> Result
     let mut out = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
     out.extend_from_slice(&SBOM_MAGIC);
     out.push(SBOM_VERSION);
-    push_str(&mut out, input.binary_name.as_str(), alloc)?;
-    push_str(&mut out, input.target_triple.as_str(), alloc)?;
+    push_str(&mut out, input.binary_name.as_str())?;
+    push_str(&mut out, input.target_triple.as_str())?;
     out.extend_from_slice(&input.binary_sha256);
 
-    push_u32(&mut out, pkg_count, alloc);
+    push_u32(&mut out, pkg_count);
     for &p in pkg_order.as_slice() {
-        push_str(&mut out, p.name.as_str(), alloc)?;
-        push_str(&mut out, p.version.as_str(), alloc)?;
+        push_str(&mut out, p.name.as_str())?;
+        push_str(&mut out, p.version.as_str())?;
         out.extend_from_slice(&p.source_digest);
-        push_str(&mut out, p.license.as_str(), alloc)?;
+        push_str(&mut out, p.license.as_str())?;
     }
 
-    push_u32(&mut out, fn_count, alloc);
+    push_u32(&mut out, fn_count);
     for &(old_idx, f) in fn_order.as_slice() {
         out.extend_from_slice(&f.def_hash);
-        push_str(&mut out, f.crate_name.as_str(), alloc)?;
-        push_str(&mut out, f.symbol_path.as_str(), alloc)?;
-        push_u32(&mut out, f.emitted_bytes, alloc);
+        push_str(&mut out, f.crate_name.as_str())?;
+        push_str(&mut out, f.symbol_path.as_str())?;
+        push_u32(&mut out, f.emitted_bytes);
         let remapped_caller = match f.caller_idx {
             Some(old_parent) => {
                 let invalid = SbomBuildError::InvalidCallerIndex {
@@ -588,7 +588,7 @@ pub fn encode_canonical_sbom(input: &BuildSbomInput, alloc: Alloc<'_>) -> Result
             }
             None => NO_CALLER_SENTINEL,
         };
-        push_u32(&mut out, remapped_caller, alloc);
+        push_u32(&mut out, remapped_caller);
     }
 
     if out.len() > MAX_SBOM_BYTES {
@@ -665,8 +665,8 @@ pub fn verify_attestation(
         return Err(SbomVerifyError::UnsupportedVersion { version });
     }
 
-    let binary_name = LinearGuard::new(cur.take_str(invalid_utf8, alloc)?, |s| s.drop_with(cap));
-    let target_triple = LinearGuard::new(cur.take_str(invalid_utf8, alloc)?, |s| s.drop_with(cap));
+    let binary_name = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
+    let target_triple = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
     let binary_sha256 = cur.take_exact::<32>()?;
 
     let pkg_count = cur.take_u32()?;
@@ -677,10 +677,10 @@ pub fn verify_attestation(
         v.drop_with_alloc_elems(cap);
     });
     for _ in 0..pkg_count {
-        let name = LinearGuard::new(cur.take_str(invalid_utf8, alloc)?, |s| s.drop_with(cap));
-        let version_str = LinearGuard::new(cur.take_str(invalid_utf8, alloc)?, |s| s.drop_with(cap));
+        let name = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
+        let version_str = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
         let source_digest = cur.take_exact::<32>()?;
-        let license = LinearGuard::new(cur.take_str(invalid_utf8, alloc)?, |s| s.drop_with(cap));
+        let license = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
         packages.push(SbomPackage {
             name: LinearGuard::dismiss(name),
             version: LinearGuard::dismiss(version_str),
@@ -698,8 +698,8 @@ pub fn verify_attestation(
     });
     for _ in 0..fn_count {
         let def_hash = cur.take_exact::<32>()?;
-        let crate_name = LinearGuard::new(cur.take_str(invalid_utf8, alloc)?, |s| s.drop_with(cap));
-        let symbol_path = LinearGuard::new(cur.take_str(invalid_utf8, alloc)?, |s| s.drop_with(cap));
+        let crate_name = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
+        let symbol_path = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
         let emitted_bytes = cur.take_u32()?;
         let caller_raw = cur.take_u32()?;
         let caller_idx = if caller_raw == NO_CALLER_SENTINEL { None } else { Some(caller_raw) };
@@ -808,7 +808,7 @@ fn hex_digit(nibble: u8, alpha: u8) -> char {
 
 /// Percent-encode a PURL component (RFC 3986 unreserved bytes pass through verbatim;
 /// delimiters, whitespace, and control bytes are encoded as `%XX`).
-fn push_purl_component(out: &mut String, s: &str, alloc: Alloc<'_>) {
+fn push_purl_component(out: &mut String, s: &str) {
     for &b in s.as_bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
             out.push(char::from(b));
@@ -820,14 +820,14 @@ fn push_purl_component(out: &mut String, s: &str, alloc: Alloc<'_>) {
     }
 }
 
-fn push_hex_lower(out: &mut String, bytes: &[u8], alloc: Alloc<'_>) {
+fn push_hex_lower(out: &mut String, bytes: &[u8]) {
     for &b in bytes {
         out.push(hex_digit(b >> 4, b'a'));
         out.push(hex_digit(b & 0x0f, b'a'));
     }
 }
 
-fn push_u32_dec(out: &mut String, mut n: u32, alloc: Alloc<'_>) {
+fn push_u32_dec(out: &mut String, mut n: u32) {
     if n == 0 {
         out.push('0');
         return;
@@ -846,7 +846,7 @@ fn push_u32_dec(out: &mut String, mut n: u32, alloc: Alloc<'_>) {
     }
 }
 
-fn push_json_str(out: &mut String, text: &str, alloc: Alloc<'_>) {
+fn push_json_str(out: &mut String, text: &str) {
     out.push('"');
     for ch in text.chars() {
         match ch {
@@ -858,7 +858,7 @@ fn push_json_str(out: &mut String, text: &str, alloc: Alloc<'_>) {
             c if u32::from(c) < 0x20 => {
                 let [code, ..] = u32::from(c).to_le_bytes();
                 out.push_str("\\u00");
-                push_hex_lower(out, &[code], alloc);
+                push_hex_lower(out, &[code]);
             }
             c => out.push(c),
         }
@@ -874,15 +874,15 @@ pub fn emit_cyclonedx_json(sbom: &VerifiedSbom, alloc: Alloc<'_>) -> String {
     let cap = alloc;
     let mut out = LinearGuard::new(String::new(), |s| s.drop_with(cap));
     out.push_str("{\"bomFormat\":\"CycloneDX\",\"specVersion\":\"1.5\",\"version\":1,\"metadata\":{\"component\":{\"type\":\"application\",\"name\":");
-    push_json_str(&mut out, sbom.binary_name(), alloc);
+    push_json_str(&mut out, sbom.binary_name());
     out.push_str(",\"hashes\":[{\"alg\":\"SHA-256\",\"content\":\"");
-    push_hex_lower(&mut out, sbom.binary_sha256(), alloc);
+    push_hex_lower(&mut out, sbom.binary_sha256());
     out.push_str("\"}],\"properties\":[{\"name\":\"blaze:target_triple\",\"value\":");
-    push_json_str(&mut out, sbom.target_triple(), alloc);
+    push_json_str(&mut out, sbom.target_triple());
     out.push_str("},{\"name\":\"blaze:sbom_digest_blake3\",\"value\":\"");
-    push_hex_lower(&mut out, &sbom.canonical_digest(), alloc);
+    push_hex_lower(&mut out, &sbom.canonical_digest());
     out.push_str("\"},{\"name\":\"blaze:signer_pubkey_ed25519\",\"value\":\"");
-    push_hex_lower(&mut out, sbom.signer_pubkey(), alloc);
+    push_hex_lower(&mut out, sbom.signer_pubkey());
     out.push_str("\"}]}},\"components\":[");
 
     for (i, pkg) in sbom.packages().iter().enumerate() {
@@ -890,20 +890,20 @@ pub fn emit_cyclonedx_json(sbom: &VerifiedSbom, alloc: Alloc<'_>) -> String {
             out.push(',');
         }
         out.push_str("{\"type\":\"library\",\"name\":");
-        push_json_str(&mut out, pkg.name.as_str(), alloc);
+        push_json_str(&mut out, pkg.name.as_str());
         out.push_str(",\"version\":");
-        push_json_str(&mut out, pkg.version.as_str(), alloc);
+        push_json_str(&mut out, pkg.version.as_str());
         out.push_str(",\"purl\":");
         let mut purl_inner = LinearGuard::new(String::new(), |s| s.drop_with(cap));
         purl_inner.push_str("pkg:cargo/");
-        push_purl_component(&mut purl_inner, pkg.name.as_str(), alloc);
+        push_purl_component(&mut purl_inner, pkg.name.as_str());
         purl_inner.push('@');
-        push_purl_component(&mut purl_inner, pkg.version.as_str(), alloc);
-        push_json_str(&mut out, purl_inner.as_str(), alloc);
+        push_purl_component(&mut purl_inner, pkg.version.as_str());
+        push_json_str(&mut out, purl_inner.as_str());
         out.push_str(",\"hashes\":[{\"alg\":\"BLAKE3\",\"content\":\"");
-        push_hex_lower(&mut out, &pkg.source_digest, alloc);
+        push_hex_lower(&mut out, &pkg.source_digest);
         out.push_str("\"}],\"licenses\":[{\"license\":{\"id\":");
-        push_json_str(&mut out, pkg.license.as_str(), alloc);
+        push_json_str(&mut out, pkg.license.as_str());
         out.push_str("}}]}");
     }
 
@@ -911,7 +911,6 @@ pub fn emit_cyclonedx_json(sbom: &VerifiedSbom, alloc: Alloc<'_>) -> String {
     push_u32_dec(
         &mut out,
         u32::try_from(sbom.reachable_fns().len()).unwrap_or(u32::MAX),
-        alloc,
     );
     out.push_str("\"}],\"blazeReachability\":[");
 
@@ -920,16 +919,16 @@ pub fn emit_cyclonedx_json(sbom: &VerifiedSbom, alloc: Alloc<'_>) -> String {
             out.push(',');
         }
         out.push_str("{\"crate\":");
-        push_json_str(&mut out, f.crate_name.as_str(), alloc);
+        push_json_str(&mut out, f.crate_name.as_str());
         out.push_str(",\"symbol\":");
-        push_json_str(&mut out, f.symbol_path.as_str(), alloc);
+        push_json_str(&mut out, f.symbol_path.as_str());
         out.push_str(",\"defHash\":\"");
-        push_hex_lower(&mut out, &f.def_hash, alloc);
+        push_hex_lower(&mut out, &f.def_hash);
         out.push_str("\",\"emittedBytes\":");
-        push_u32_dec(&mut out, f.emitted_bytes, alloc);
+        push_u32_dec(&mut out, f.emitted_bytes);
         out.push_str(",\"callerIdx\":");
         match f.caller_idx {
-            Some(idx) => push_u32_dec(&mut out, idx, alloc),
+            Some(idx) => push_u32_dec(&mut out, idx),
             None => out.push_str("null"),
         }
         out.push('}');

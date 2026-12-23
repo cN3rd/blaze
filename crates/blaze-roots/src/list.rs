@@ -141,7 +141,7 @@ impl<'a> ReadList<'a> {
         if at.checked_add(len).map_or(true, |end| end > most_text) {
             return Err(Full::Text { most: most_text });
         }
-        { let alloc = buffers.alloc;
+        { 
             buffers.text.push_str(path);
             buffers.rows.push(Row { root, at, len, seen });
         }

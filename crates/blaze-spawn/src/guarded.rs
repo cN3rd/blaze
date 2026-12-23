@@ -132,7 +132,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub(crate) fn push(&mut self, value: T) {
-        { let alloc = self.alloc(); self.0.0.push(value) }
+        {  self.0.0.push(value) }
     }
 
     pub fn pop(&mut self) -> Option<T> {
@@ -140,7 +140,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub(crate) fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        { let alloc = self.alloc(); self.0.0.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
+        {  self.0.0.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
     }
 
     pub fn insert_shift(&mut self, index: usize, value: T) -> Result<(), InsertError> {
@@ -213,7 +213,7 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
     }
 
     pub(crate) fn extend_from_slice(&mut self, values: &[T]) {
-        { let alloc = self.alloc(); self.0.0.extend_from_slice(values) }
+        {  self.0.0.extend_from_slice(values) }
     }
 
     pub fn resize(&mut self, len: usize, value: T) -> Result<(), AllocFailure> {
@@ -317,7 +317,7 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn try_push_str(&mut self, text: &str) -> Result<(), AllocFailure> {
-        { let alloc = self.0.1; Ok::<_, blaze_own::AllocFailure>(self.0.0.push_str(text)) }
+        {  Ok::<_, blaze_own::AllocFailure>(self.0.0.push_str(text)) }
     }
 
     pub fn try_push(&mut self, ch: char) -> Result<(), AllocFailure> {
@@ -325,11 +325,11 @@ impl<'a> GuardedString<'a> {
     }
 
     pub(crate) fn push_str(&mut self, text: &str) {
-        { let alloc = self.0.1; self.0.0.push_str(text) }
+        {  self.0.0.push_str(text) }
     }
 
     pub(crate) fn push(&mut self, ch: char) {
-        { let alloc = self.0.1; self.0.0.push(ch) }
+        {  self.0.0.push(ch) }
     }
 }
 

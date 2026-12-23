@@ -228,7 +228,7 @@ impl CopyNodes<'_> {
         Ok(id)
     }
 
-    fn text(&mut self, first: u32, len: u32, alloc: Alloc<'_>) -> Result<u32, CheckError> {
+    fn text(&mut self, first: u32, len: u32) -> Result<u32, CheckError> {
         let start = index(self.out.asm_text.len())?;
         start.checked_add(len).ok_or(CheckError::Limit(Limit::Table))?;
         self.out.asm_text.push_str(self.source.asm_text_at(first, len)?);
@@ -241,7 +241,7 @@ impl CopyNodes<'_> {
         start.checked_add(pieces.len).ok_or(CheckError::Limit(Limit::Table))?;
         for mut piece in crate::body::slice("asm_pieces", source.asm_pieces, *pieces)?.iter().copied() {
             if let AsmPiece::Text { first, len } = &mut piece {
-                *first = self.text(*first, *len, alloc)?;
+                *first = self.text(*first, *len)?;
             }
             self.out.asm_pieces.try_push(piece, alloc).map_err(|r| table_alloc(r.why))?;
         }
@@ -252,7 +252,7 @@ impl CopyNodes<'_> {
             if let Some(reg) = &mut operand.reg {
                 match reg {
                     AsmReg::Class { first, len } | AsmReg::Explicit { first, len } => {
-                        *first = self.text(*first, *len, alloc)?;
+                        *first = self.text(*first, *len)?;
                     }
                 }
             }
@@ -264,7 +264,7 @@ impl CopyNodes<'_> {
         let start = index(self.out.asm_clobbers.len())?;
         start.checked_add(abis.len).ok_or(CheckError::Limit(Limit::Table))?;
         for &(first, len) in crate::body::slice("asm_clobbers", source.asm_clobbers, *abis)? {
-            let first = self.text(first, len, alloc)?;
+            let first = self.text(first, len)?;
             self.out.asm_clobbers.try_push((first, len), alloc).map_err(|r| table_alloc(r.why))?;
         }
         abis.start = start;
@@ -391,7 +391,7 @@ impl CopyNodes<'_> {
                 *lo = lo.map(|id| self.pat(id)).transpose()?;
                 *hi = hi.map(|id| self.pat(id)).transpose()?;
             }
-            Pat::Regex { first, len } => *first = self.text(*first, *len, alloc)?,
+            Pat::Regex { first, len } => *first = self.text(*first, *len)?,
         }
         if let Pat::Struct { path, .. } = &mut node {
             *path = self.path(*path, PathNs::Type, alloc)?;
@@ -446,7 +446,7 @@ impl CopyNodes<'_> {
                 self.out.exprs.try_push(node, alloc).map_err(|r| table_alloc(r.why))?;
                 self.out.source_exprs.try_push(body.source_expr(old), alloc).map_err(|r| table_alloc(r.why))?;
                 self.out.expr_ranges.try_push(body.expr_range(old), alloc).map_err(|r| table_alloc(r.why))?;
-                push_run(&mut self.out.expr_editions, id, body.expr_edition(old), body.edition, alloc);
+                push_run(&mut self.out.expr_editions, id, body.expr_edition(old), body.edition);
             }
         }
         for (i, &new) in ids.pats.iter().enumerate() {
@@ -456,7 +456,7 @@ impl CopyNodes<'_> {
                 self.out.pats.try_push(node, alloc).map_err(|r| table_alloc(r.why))?;
                 self.out.source_pats.try_push(body.source_pat(old), alloc).map_err(|r| table_alloc(r.why))?;
                 self.out.pat_ranges.try_push(body.pat_range(old), alloc).map_err(|r| table_alloc(r.why))?;
-                push_run(&mut self.out.pat_editions, id, body.pat_edition(old), body.edition, alloc);
+                push_run(&mut self.out.pat_editions, id, body.pat_edition(old), body.edition);
             }
         }
         for (i, new) in ids.stmts.iter().enumerate() {

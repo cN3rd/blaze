@@ -54,7 +54,7 @@ fn alloc() -> Alloc<'static> {
 /// value placed in the return register by its caller.
 fn call(platform: Platform, target: Symbol, value: Option<u8>, nops: usize) -> TestResult<RecordBytes<'static>> {
     let mut record = Emitted::new_in(alloc());
-    { let alloc = record.allocator();
+    { 
         let (at, kind, addend) = if platform.is_x86_64() {
             for _ in 0..nops {
                 record.code.push(0x90);

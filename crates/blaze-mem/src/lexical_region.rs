@@ -222,7 +222,7 @@ use std::panic;
             assert!(used_after_outer > 0);
 
             let inner_sum = outer.nested(|inner| {
-                { let alloc = inner.alloc();
+                { 
                     let bump = inner.bump();
                     let mut v = cap::Vec::with_capacity(64);
                     for i in 0..64u64 {
@@ -315,7 +315,7 @@ use std::panic;
         assert!(before > 0);
 
         let sum = with_nested_region(&mut frame, |inner| {
-            { let alloc = inner.alloc();
+            { 
                 let bump = inner.bump();
                 let mut v = cap::Vec::with_capacity(32);
                 v.extend_from_slice(&[5u64, 15, 25]);
@@ -415,7 +415,7 @@ use std::panic;
 
         let total = with_region(&mut frame, 0, |r| {
             let arena = r.arena();
-            { let alloc = arena.alloc();
+            { 
                 let mut v = cap::Vec::with_capacity(64);
                 for i in 0..64u64 {
                     v.push(i);

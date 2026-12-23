@@ -945,7 +945,7 @@ fn child_main<'a>(suite: &dyn Suite, row: u32, child: &mut Child<'_, 'a>, report
             Step::Signals => signals(),
             Step::Descriptors => descriptors(report, output, alloc),
             Step::TempFolder { path } => {
-                let Some(text) = c_text(path, alloc) else {
+                let Some(text) = c_text(path) else {
                     setup_failed(row, &step, i32::from(Errno::Overflow.raw()));
                 };
                 temp_path = guard(text, alloc);
@@ -1168,7 +1168,7 @@ fn close_above_three(alloc: Alloc<'_>) -> Option<i32> {
 }
 
 /// A NUL-terminated copy of `text` in `alloc`.
-fn c_text(text: &str, alloc: Alloc<'_>) -> Option<cap::Vec<u8>> {
+fn c_text(text: &str) -> Option<cap::Vec<u8>> {
     let size = text.len().checked_add(1).filter(|n| *n <= isize::MAX.cast_unsigned())?;
     let mut out = cap::Vec::with_capacity(size);
     out.extend_from_slice(text.as_bytes());

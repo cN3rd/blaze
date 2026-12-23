@@ -638,7 +638,7 @@ pub fn open(bytes: &[u8]) -> Result<JudgeFinding, JudgeRecordError> {
 /// Judges one change: pushes to `out`, in item order then kind code order, one finding per test
 /// and kind whose judge the change weakened (see the module's documentation for when).
 /// Allocates nothing itself; `out` grows by at most five findings per base test.
-pub fn judge(change: &Change<'_>, out: &mut Vec<JudgeFinding>, alloc: Alloc<'_>) -> Result<(), JudgeError> {
+pub fn judge(change: &Change<'_>, out: &mut Vec<JudgeFinding>) -> Result<(), JudgeError> {
     rows_in_order(change.base, Side::Base)?;
     rows_in_order(change.tree, Side::Tree)?;
     for (a, b) in change.moved.iter().zip(change.moved.iter().skip(1)) {
@@ -671,7 +671,7 @@ pub fn judge(change: &Change<'_>, out: &mut Vec<JudgeFinding>, alloc: Alloc<'_>)
             }),
             Some(tree) => {
                 at += 1;
-                both_sides(change, base, tree, last, out, alloc);
+                both_sides(change, base, tree, last, out);
             }
         }
     }
@@ -693,8 +693,7 @@ fn both_sides(
     base: &JudgeRow<'_>,
     tree: &JudgeRow<'_>,
     last: Option<RowRef>,
-    out: &mut Vec<JudgeFinding>,
-    alloc: Alloc<'_>,
+    out: &mut Vec<JudgeFinding>
 ) {
     let reach = match last {
         None => Reach::Unknown,

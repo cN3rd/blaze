@@ -689,7 +689,7 @@ use super::{
         assert!(writer.try_start_section(&mut bytes, 1, arena).is_err());
         must_ok(writer.try_start_section(&mut bytes, 0, arena));
         assert!(writer.try_start_section(&mut bytes, 0, arena).is_err());
-        { let alloc = arena; bytes.push(42) };
+        {  bytes.push(42) };
         assert!(writer.try_end_section(&bytes, 1).is_err());
         must_ok(writer.try_end_section(&bytes, 0));
         must_ok(writer.try_start_section(&mut bytes, 1, arena));
@@ -753,12 +753,12 @@ use super::{
         for bytes in [&raw[..], &packed[..]] {
             assert_eq!(must_ok(read_to_func_in(bytes, TestHeap)).view(), view);
             let mut shifted = blaze_own::LinearGuard::new(
-                { let alloc = arena; blaze_own::cap::Vec::<u8>::with_capacity(bytes.len() + 1) },
+                {  blaze_own::cap::Vec::<u8>::with_capacity(bytes.len() + 1) },
                 |v: blaze_own::cap::Vec<u8>| { let alloc = arena; v.free(alloc) },
             );
             let offset =
                 usize::from(shifted.as_ptr().addr() % blaze_format::ALIGN == 0);
-            { let alloc = arena;
+            { 
                 shifted.resize(offset, 0);
                 shifted.extend_from_slice(bytes);
             };

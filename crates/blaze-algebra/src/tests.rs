@@ -844,8 +844,8 @@ fn symbolic_linear_system_and_exact_newton_raphson_solver() {
     let (_, u) = g.var("u");
     let (_, v) = g.var("v");
 
-    { let alloc = heap();
-        let Some(sol) = test_value(solve_linear_system(&mut g, &[a, b, c, d], &[u, v], 2, alloc)) else {
+    { 
+        let Some(sol) = test_value(solve_linear_system(&mut g, &[a, b, c, d], &[u, v], 2)) else {
             panic!("non-singular");
         };
         assert_eq!(sol.len(), 2);
@@ -867,7 +867,7 @@ fn symbolic_linear_system_and_exact_newton_raphson_solver() {
             g.lit(-2.0), g.lit(1.0), g.lit(2.0),
         ];
         let rhs3 = [g.lit(8.0), g.lit(-11.0), g.lit(-3.0)];
-        let Some(sol3) = test_value(solve_linear_system(&mut g, &mat3, &rhs3, 3, alloc)) else {
+        let Some(sol3) = test_value(solve_linear_system(&mut g, &mat3, &rhs3, 3)) else {
             panic!("non-singular 3x3");
         };
         assert!(close(test_value(g.eval(sol3[0], &env)), 2.0, 1e-12));
@@ -1136,8 +1136,8 @@ fn linear_solver_prefers_a_known_well_scaled_pivot() {
     let one = g.lit(1.0);
     let zero = g.lit(0.0);
     for first in [tiny, parameter] {
-        { let alloc = heap();
-            let Some(result) = test_value(solve_linear_system(&mut g, &[first, one, one, zero], &[one, one], 2, alloc)) else {
+        { 
+            let Some(result) = test_value(solve_linear_system(&mut g, &[first, one, one, zero], &[one, one], 2)) else {
                 panic!("invertible even when the first entry is zero");
             };
             assert_eq!(test_value(g.eval(result[0], &[0.0])), 1.0);

@@ -358,13 +358,13 @@ fn zset_algebra_identities_and_bilinear_join() {
             })?;
 
             // Exact `distinct` semantics: weight > 0 -> 1, weight <= 0 -> dropped.
-            let dist1 = guard(a.0.distinct(alloc), alloc);
+            let dist1 = guard(a.0.distinct(), alloc);
             let want_dist: Vec<_> =
                 a.0.as_slice().iter().filter(|&&(_, w)| w > 0).map(|&(k, _)| (k, 1)).collect();
             oracle(dist1.0.as_slice() == want_dist.as_slice(), || {
                 format!("distinct mismatch: got {:?}, want {want_dist:?}", dist1.0)
             })?;
-            let dist2 = guard(dist1.0.distinct(alloc), alloc);
+            let dist2 = guard(dist1.0.distinct(), alloc);
             oracle(dist1.0 == dist2.0, || "distinct not idempotent".into())?;
 
             // Exact bilinear incremental join with MANY-TO-ONE projection (consolidating
@@ -393,14 +393,14 @@ fn zset_algebra_identities_and_bilinear_join() {
 fn zset_overflow_and_wide_cancellation() -> Result<(), TraitDbspError> {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut z = guard(ZSet::singleton(1u32, i32::MAX, alloc), alloc);
-        let one = guard(ZSet::singleton(1u32, 1, alloc), alloc);
+        let mut z = guard(ZSet::singleton(1u32, i32::MAX), alloc);
+        let one = guard(ZSet::singleton(1u32, 1), alloc);
         let value = i128::from(i32::MAX) + 1;
         let Err(cause) = i32::try_from(value) else { panic!("{value} fits in i32") };
         assert_eq!(z.0.integrate(&one.0, alloc), Err(TraitDbspError::WeightOutOfRange { value, cause }));
         assert_eq!(z.0.weight(&1), i32::MAX);
 
-        let min_z = guard(ZSet::singleton(2u32, i32::MIN, alloc), alloc);
+        let min_z = guard(ZSet::singleton(2u32, i32::MIN), alloc);
         match min_z.0.negate(alloc) {
             Err(TraitDbspError::WeightOverflow) => {}
             Err(other) => panic!("expected WeightOverflow, got {other:?}"),
@@ -415,7 +415,7 @@ fn zset_overflow_and_wide_cancellation() -> Result<(), TraitDbspError> {
             ZSet::from_entries([(0u32, 100_000), (1u32, -100_000)], alloc)?,
             alloc,
         );
-        let b = guard(ZSet::singleton(0u32, 100_000, alloc), alloc);
+        let b = guard(ZSet::singleton(0u32, 100_000), alloc);
         let joined = guard(zset_join(&a.0, &b.0, |_, _| true, |_, _| 0u32, alloc)?, alloc);
         assert!(joined.0.is_empty());
 
@@ -424,7 +424,7 @@ fn zset_overflow_and_wide_cancellation() -> Result<(), TraitDbspError> {
             ZSet::from_entries([(1u32, -5), (2u32, 0), (3u32, 4)], alloc)?,
             alloc,
         );
-        let dist = guard(signed.0.distinct(alloc), alloc);
+        let dist = guard(signed.0.distinct(), alloc);
         assert_eq!(dist.0.as_slice(), &[(3u32, 1)]);
     }
     Ok(())

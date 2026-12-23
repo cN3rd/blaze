@@ -371,7 +371,7 @@ impl<'n, 'a> WorkspaceScopes<'n, 'a> {
         let sysroot = graph.sysroot();
         let mut reached = WordSet::new(count, alloc)?;
         'owners: for owner in 0..count {
-            let side = match closure.reach_owner(graph, owner, &mut reached, alloc) {
+            let side = match closure.reach_owner(graph, owner, &mut reached) {
                 Ok(side) => side,
                 Err(error) => {
                     scopes.push([Err(error), Err(error)]);
@@ -382,7 +382,7 @@ impl<'n, 'a> WorkspaceScopes<'n, 'a> {
             let mut changed = false;
             if side == Side::Target {
                 for root in sysroot.into_iter().flatten().filter(|&root| root != owner) {
-                    let Some(added) = closure.extend(root, &mut reached, alloc) else {
+                    let Some(added) = closure.extend(root, &mut reached) else {
                         scopes.push([Err(ScopeError::NoSuchCrate { krate: root, crates: count }), without]);
                         continue 'owners;
                     };
@@ -487,7 +487,7 @@ impl<'a> WordSet<'a> {
         Some(())
     }
 
-    fn add(&mut self, word: usize, bits: u64, alloc: Alloc<'_>) -> Option<bool> {
+    fn add(&mut self, word: usize, bits: u64) -> Option<bool> {
         let slot = self.bits.get_mut(word)?;
         let old = *slot;
         if (old | bits) == old {
@@ -500,10 +500,10 @@ impl<'a> WordSet<'a> {
         Some(true)
     }
 
-    fn union(&mut self, row: &[(usize, u64)], alloc: Alloc<'_>) -> Option<bool> {
+    fn union(&mut self, row: &[(usize, u64)]) -> Option<bool> {
         let mut changed = false;
         for &(word, bits) in row {
-            changed |= self.add(word, bits, alloc)?;
+            changed |= self.add(word, bits)?;
         }
         Some(changed)
     }
@@ -646,7 +646,7 @@ impl<'a> DependencyClosure<'a> {
             for &at in group {
                 #[cfg(test)]
                 order.push(at);
-                if row.add(at / 64, 1 << (at % 64), alloc).is_none() {
+                if row.add(at / 64, 1 << (at % 64)).is_none() {
                     return Ok(Err(at));
                 }
                 if graph.proc_macro(at) {
@@ -657,7 +657,7 @@ impl<'a> DependencyClosure<'a> {
                     let Some(&other) = components.as_slice().get(dep) else { return Ok(Err(dep)) };
                     if component != other {
                         let Some(words) = component_words(bits.as_slice(), row_bounds.as_slice(), other) else { return Ok(Err(dep)) };
-                        if row.union(words, alloc).is_none() {
+                        if row.union(words).is_none() {
                             return Ok(Err(dep));
                         }
                     }
@@ -673,7 +673,7 @@ impl<'a> DependencyClosure<'a> {
         Ok(Ok(Self { edges, ends, components, bits, row_bounds, #[cfg(test)] order }))
     }
 
-    fn reach_owner<'n, G: CrateGraph<'n>>(&self, graph: &G, owner: usize, reached: &mut WordSet<'_>, alloc: Alloc<'_>) -> Result<Side, ScopeError<'n>> {
+    fn reach_owner<'n, G: CrateGraph<'n>>(&self, graph: &G, owner: usize, reached: &mut WordSet<'_>) -> Result<Side, ScopeError<'n>> {
         let missing = |krate| ScopeError::NoSuchCrate { krate, crates: self.components.as_slice().len() };
         let deps = segment(self.edges.as_slice(), self.ends.as_slice(), owner).ok_or_else(|| missing(owner))?;
         let side = check_side_with(graph, owner, || deps.iter().copied())?;
@@ -681,17 +681,17 @@ impl<'a> DependencyClosure<'a> {
         // A proc macro is terminal for other owners. Expand its own direct edges only here.
         if graph.proc_macro(owner) {
             for &dep in deps {
-                self.extend(dep, reached, alloc).ok_or_else(|| missing(dep))?;
+                self.extend(dep, reached).ok_or_else(|| missing(dep))?;
             }
         } else {
-            self.extend(owner, reached, alloc).ok_or_else(|| missing(owner))?;
+            self.extend(owner, reached).ok_or_else(|| missing(owner))?;
         }
         Ok(side)
     }
 
-    fn extend(&self, at: usize, reached: &mut WordSet<'_>, alloc: Alloc<'_>) -> Option<bool> {
+    fn extend(&self, at: usize, reached: &mut WordSet<'_>) -> Option<bool> {
         let component = *self.components.as_slice().get(at)?;
-        reached.union(component_words(self.bits.as_slice(), self.row_bounds.as_slice(), component)?, alloc)
+        reached.union(component_words(self.bits.as_slice(), self.row_bounds.as_slice(), component)?)
     }
 }
 

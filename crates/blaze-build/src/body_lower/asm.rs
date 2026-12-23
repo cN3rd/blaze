@@ -70,7 +70,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             let input = operand.expr;
             if kind.takes() && (!kind.gives() || operand.out_expr.is_some()) {
                 let value = self.operand(input, alloc)?;
-                let arg = self.freeze(value, input, alloc)?;
+                let arg = self.freeze(value, input)?;
                 self.expr_scratch.0.operands.push(arg);
             }
             if kind.gives() {
@@ -83,7 +83,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 };
                 if kind.takes() && operand.out_expr.is_none() {
                     let place = place.ok_or(malformed("an AIR inout operand without a place"))?;
-                    let arg = self.freeze(Operand::Copy(place), input, alloc)?;
+                    let arg = self.freeze(Operand::Copy(place), input)?;
                     self.expr_scratch.0.operands.push(arg);
                 }
                 outputs.push(place);
@@ -157,7 +157,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             clobbers_first,
             clobbers_len,
         });
-        let operands = self.commit_operands(mark, alloc)?;
+        let operands = self.commit_operands(mark)?;
         let next = if options & AsmRec::NORETURN == 0 {
             Some(self.block(BlockKind::Normal)?)
         } else {
@@ -175,7 +175,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         self.emit(StmtKind::InlineAsm { asm, arch, operands, outputs, next, unwind }, span)?;
         if let Some(next) = next {
             self.begin(next)?;
-            self.unit(dest, span, alloc)?;
+            self.unit(dest, span)?;
         }
         Ok(())
     }
@@ -185,7 +185,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
 {
         let snapshot = |this: &mut Self, source: PlaceId| {
             let ty = this.place_row(source)?.ty;
-            let saved = this.temp(ty, expr, alloc)?;
+            let saved = this.temp(ty, expr)?;
             this.assign(saved, Value::Use(Operand::Copy(source)), this.span(expr))?;
             Ok::<_, BuildError>(saved)
         };
@@ -201,7 +201,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 Proj::DerefBox => {
                     let pointee = self.ground_row(row.ty)?;
                     let ptr = self.new_type(PNode::Ptr(blaze_typeck::Mutbl::Mut, pointee), alloc)?;
-                    let saved = self.temp(ptr, expr, alloc)?;
+                    let saved = self.temp(ptr, expr)?;
                     self.assign(saved, Value::RawAddress { place: base, mutable: true }, self.span(expr))?;
                     base = self.project(saved, Proj::Deref, row.ty, alloc)?;
                     break;
@@ -233,15 +233,15 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     fn asm_sym(&mut self, expr: ExprId, alloc: Alloc<'a>) -> Result<u32, BuildError> {
         let ty = self.check_type(self.raw_ty(expr)?, alloc)?;
         let (kind, place) = if let PNode::FnDef(item, args) = self.node(ty)? {
-            let id = self.item(item, ref_kind::FN, alloc)?;
+            let id = self.item(item, ref_kind::FN)?;
             let row = Callee::FnItem { item: id, args: self.type_list(args, 0, alloc)? };
-            (RefKind::Func, self.callee(row, super::CalleeTarget::Direct(Instance { item, args }), alloc)?.0)
+            (RefKind::Func, self.callee(row, super::CalleeTarget::Direct(Instance { item, args }))?.0)
         } else if let Some(Def::Static(key, _)) = self.expr_def(expr) {
             let static_ = self.adts.static_item(key).ok_or(BuildError::NoStatic { expr, item: key })?;
             if static_.thread_local {
                 return Err(self.unsupported(expr, "an assembly symbol for a thread-local static"));
             }
-            (RefKind::Static, self.item(key, ref_kind::STATIC, alloc)?.0)
+            (RefKind::Static, self.item(key, ref_kind::STATIC)?.0)
         } else {
             return Err(malformed("an AIR assembly symbol without a function or static"));
         };
@@ -279,7 +279,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         } else {
             return Err(self.unsupported(expr, "an assembly const operand without an evaluated constant"));
         };
-        let Operand::Const(id) = self.constant(ty, kind, alloc)? else {
+        let Operand::Const(id) = self.constant(ty, kind)? else {
             return Err(malformed("an AIR assembly constant"));
         };
         Ok((id.0, width | (u32::from(signed) << 8)))

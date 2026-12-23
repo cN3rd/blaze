@@ -682,7 +682,7 @@ fn fixture(frame: &'static Frame, a: Alloc<'static>, text: &str) -> Fixture {
             Err(OriginsError::Rewritten { .. } | OriginsError::Unplaced { .. }) => &[],
             Err(err) => panic!("the origins of expansion {call:x}: {err:?}"),
         };
-        { let alloc = a;
+        { 
             made.push((*call, frame.alloc_str(m.text), origins));
         }
     }
@@ -754,7 +754,7 @@ fn casts_to_inferred_targets_check_over_records() {
     let mut failed = 0usize;
     for row in ROWS {
         let mut text = Covariant::new(CapString::new(), a);
-        { let alloc = a;
+        { 
             text.push_str(row.head);
             text.push_str(row.impls);
             text.push_str(row.items);

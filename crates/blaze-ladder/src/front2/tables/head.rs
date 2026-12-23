@@ -941,7 +941,7 @@ fn freeze_frame_step<'n, 'a, N: NamesSource<'n>, H: ConstSource<'n>>(
     }
     while frame.asked.len() <= MOST_FREEZE_CONSTS {
         if frame.stack.is_empty() {
-            { let alloc = scratch; frame.stack.push(HeadFrame::new(want)); }
+            {  frame.stack.push(HeadFrame::new(want)); }
         }
         let c = match ensure_in_stack(names, want, source, &mut *frame.store, &mut frame.keys, &mut frame.stack, &mut frame.noted, &mut frame.pending_seed, import_cache, record_owner_members, scratch) {
             Ok(()) => {
@@ -965,7 +965,7 @@ fn freeze_frame_step<'n, 'a, N: NamesSource<'n>, H: ConstSource<'n>>(
             frame.keys.item(c).map_err(|clash| FreezeError::failed(FreezeFailure::Head { want, error: HeadError::key(clash) }))?;
             frame.in_const = Some(c);
             frame.const_stack.clear();
-            { let alloc = scratch; frame.const_stack.push(HeadFrame::new(Want::Fn(c))); }
+            {  frame.const_stack.push(HeadFrame::new(Want::Fn(c))); }
             match ensure_in_stack(names, want, source, &mut *frame.store, &mut frame.keys, &mut frame.const_stack, &mut frame.noted, &mut frame.pending_seed, import_cache, record_owner_members, scratch) {
                 Ok(()) => {
                     frame.in_const = None;
@@ -1076,8 +1076,7 @@ fn ensure_in_stack<'n, 'a, N: NamesSource<'n>, H: HeadSource>(
     scratch: Alloc<'static>,
 ) -> Result<(), Need> {
     let mut failed: Option<FreezeError> = None;
-    let notes_alloc = needed.get().1;
-    let made = store.ensure_seeded_in(names, keys, stack, &mut |w| { let alloc = notes_alloc; needed.push(w); }, &mut |store, keys, need| {
+    let made = store.ensure_seeded_in(names, keys, stack, &mut |w| {  needed.push(w); }, &mut |store, keys, need| {
         seed_cached(names, Some(own), need, source, store, keys, import_cache, record_owner_members, scratch).map_err(|e| {
             if matches!(e, FreezeError::Unfrozen { .. }) {
                 *pending_seed = Some(need);
@@ -1125,8 +1124,7 @@ fn ensure_in<'n, 'a, N: NamesSource<'n>, H: HeadSource>(
     scratch: Alloc<'static>,
 ) -> Result<(), Need> {
     let mut failed: Option<FreezeError> = None;
-    let notes_alloc = needed.get().1;
-    let made = store.ensure_seeded(names, keys, target, &mut |w| { let alloc = notes_alloc; needed.push(w); }, &mut |store, keys, need| {
+    let made = store.ensure_seeded(names, keys, target, &mut |w| {  needed.push(w); }, &mut |store, keys, need| {
         seed(names, Some(own), need, source, store, keys, scratch).map_err(|e| {
             failed = Some(e);
             SeedFailed
@@ -1460,7 +1458,7 @@ pub(crate) fn transfer_cell_in_process<'n, N: NamesSource<'n>>(
 
     let head_ats = want_heads(src, cell, scratch);
     let tys_before = dst.tys.view().len_now();
-    let mut heads = { let alloc = scratch; Covariant::new(CapVec::with_capacity(head_ats.len()), scratch) };
+    let mut heads = {  Covariant::new(CapVec::with_capacity(head_ats.len()), scratch) };
     let mut origins = Covariant::new(CapVec::new(), scratch);
     let mut refused_regions = Covariant::new(CapVec::new(), scratch);
     let origin = |key| opaque_origin(names, src_keys, src, key);
@@ -1468,7 +1466,7 @@ pub(crate) fn transfer_cell_in_process<'n, N: NamesSource<'n>>(
         let rec = |error| FreezeError::failed(FreezeFailure::Record { want: cell, at, error });
         let head_ref = head_record::from_store(src, at).map_err(rec)?;
         if let RecordedRegions::Refused(kind) = RecordedRegions::of(src, at, head_ref) {
-            { let alloc = scratch; refused_regions.push((at, kind)); }
+            {  refused_regions.push((at, kind)); }
         }
         let text = head_ref.text();
         head_record::encode_in_process_into(head_ref, src.tys.view(), &origin, enc_scratch, buf).map_err(rec)?;
@@ -1480,17 +1478,17 @@ pub(crate) fn transfer_cell_in_process<'n, N: NamesSource<'n>>(
             &mut |s| dst.locals.keep_text(s),
             &mut |_, _, _, _, _| true,
             &mut |key, orig| {
-                { let alloc = scratch; origins.push((key, orig)); }
+                {  origins.push((key, orig)); }
                 Ok(())
             },
         )
         .map_err(rec)?;
         if let (HeadAt::Opaque(k), Head::Opaque { key, fn_, index, .. }) = (at, &*decoded) {
             if k == *key {
-                { let alloc = scratch; origins.push((*key, head_record::OpaqueOrigin { want: cell, owner: *fn_, index: *index })); }
+                {  origins.push((*key, head_record::OpaqueOrigin { want: cell, owner: *fn_, index: *index })); }
             }
         }
-        { let alloc = scratch; heads.push((at, decoded)); }
+        {  heads.push((at, decoded)); }
     }
     let clash = |error| FreezeError::failed(FreezeFailure::Head { want: cell, error: HeadError::key(error) });
     for &(key, orig) in origins.iter() {
@@ -2230,7 +2228,7 @@ pub fn import<'n, 'a>(
             | HeadAt::Alias(_) | HeadAt::TraitAlias(_) | HeadAt::Opaque(_) => None,
         };
         let head = head_record::decode(e.record, text, tys, alloc).map_err(|error| FreezeError::failed(FreezeFailure::Record { want, at: e.at, error }))?;
-        { let alloc = out; heads.push((e.at, head)); }
+        {  heads.push((e.at, head)); }
     }
     Ok(heads)
 }
@@ -2404,7 +2402,7 @@ impl<'a> Kept<'a> {
             Some(at) => at,
             None => {
                 let head = OwnedHead::read(want, make()?)?;
-                { let alloc = self.cells.get().1; self.cells.push(head); }
+                {  self.cells.push(head); }
                 self.cells.len() - 1
             }
         };
@@ -3052,7 +3050,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
                 last_const: want.key(),
             }, self.alloc)
         };
-        { let alloc = self.scratch; frame.stack.push(HeadFrame::new(want)); }
+        {  frame.stack.push(HeadFrame::new(want)); }
         frame
     }
 
@@ -3064,7 +3062,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
             frame.const_stack.clear();
             frame.asked.clear();
             frame.noted.clear();
-            { let alloc = self.alloc; self.free_stores.push(frame); }
+            {  self.free_stores.push(frame); }
         }
     }
 
@@ -3325,7 +3323,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
             None => top_unmade.again(top),
         };
         if matches!(top_unmade, Unmade::Own(_)) {
-            { let alloc = self.alloc; self.own.push(Some(e)); }
+            {  self.own.push(Some(e)); }
         }
         answer
     }

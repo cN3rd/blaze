@@ -486,7 +486,7 @@ impl blaze_cas::plain::Par for CxPar<'_> {
         {
             let scope = self.cx.scope();
             scope.narrow_workers(self.workers, bstd::task::Class::Foreground);
-            let mut handles = { let alloc = STORE_BUFFERS.handle(); blaze_own::cap::Vec::with_capacity(workers - 1) };
+            let mut handles = {  blaze_own::cap::Vec::with_capacity(workers - 1) };
             let mut stripes = stripes.as_mut_slice().iter_mut();
             let first = stripes.next();
             let run_ref = &run;
@@ -496,7 +496,7 @@ impl blaze_cas::plain::Par for CxPar<'_> {
                     *result = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_ref(*at, mine))));
                     Ok(())
                 });
-                { let alloc = STORE_BUFFERS.handle(); handles.push(handle); }
+                {  handles.push(handle); }
             }
             if let Some((at, mine, result)) = first {
                 *result = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(*at, mine))));
@@ -1973,7 +1973,6 @@ impl<'m, D: Driver, S: Sharing> Store<'m> for CommandStore<'m, '_, D, S> {
     }
 
     fn toolchain_crates(&mut self, subjects: &[ContentId]) {
-        let alloc = *self.place.lent().alloc();
         self.toolchain.extend_from_slice(subjects);
         self.toolchain.as_mut_slice().sort_unstable();
         self.toolchain.dedup();
@@ -1982,7 +1981,6 @@ impl<'m, D: Driver, S: Sharing> Store<'m> for CommandStore<'m, '_, D, S> {
     fn keep_with_toolchain(&mut self, key: Key) -> Result<(), CliError> {
         // keep_toolchain sorts and deduplicates the batch once at publication.
         let had = self.toolchain_records.len();
-        let alloc = *self.place.lent().alloc();
         ({ self.toolchain_records.try_reserve(1) }).map_err(|_| CliError::EngineCheck(crate::engine_check::EngineCheckError::Grow { what: "the store's records of the toolchain alone", had }))?;
         self.toolchain_records.push(key);
         Ok(())

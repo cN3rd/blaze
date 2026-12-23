@@ -832,8 +832,7 @@ fn segment_may_have_variant_count_site(
     seg_start: usize,
     seg_end: usize,
     file_len: usize,
-    toks: &mut blaze_own::cap::Vec<SiteTok>,
-    alloc: Alloc<'_>,
+    toks: &mut blaze_own::cap::Vec<SiteTok>
 ) -> bool {
     if !seg.as_bytes().iter().any(u8::is_ascii_digit) {
         return false;
@@ -1003,8 +1002,7 @@ fn may_have_variant_count_site(
     text: &str,
     plan: UnitPlan,
     holes: &[Span],
-    toks: &mut blaze_own::cap::Vec<SiteTok>,
-    alloc: Alloc<'_>,
+    toks: &mut blaze_own::cap::Vec<SiteTok>
 ) -> bool {
     let Ok(base) = usize::try_from(plan.base) else { return true };
     let Ok(end) = usize::try_from(plan.end) else { return true };
@@ -1014,13 +1012,13 @@ fn may_have_variant_count_site(
         let Ok(h_start) = usize::try_from(hole.start) else { return true };
         let Ok(h_end) = usize::try_from(hole.end) else { return true };
         let Some(seg) = whole.get(from..h_start) else { return true };
-        if segment_may_have_variant_count_site(seg, base + from, base + h_start, text.len(), toks, alloc) {
+        if segment_may_have_variant_count_site(seg, base + from, base + h_start, text.len(), toks) {
             return true;
         }
         from = h_end;
     }
     let Some(rest) = whole.get(from..) else { return true };
-    segment_may_have_variant_count_site(rest, base + from, end, text.len(), toks, alloc)
+    segment_may_have_variant_count_site(rest, base + from, end, text.len(), toks)
 }
 
 /// Dense planning hands over the existing blaze-lint buffer without copying it.
@@ -1264,7 +1262,7 @@ fn prepare_units<'a>(
                 let mut tok_buf = { Scratch::new(alloc) };
                 lone.iter().any(|&(_, one)| {
                     let unit_holes = blaze_lint::holes_in(one.plan, holes.as_slice());
-                    may_have_variant_count_site(text, one.plan, unit_holes, &mut tok_buf, alloc)
+                    may_have_variant_count_site(text, one.plan, unit_holes, &mut tok_buf)
                 })
             } else {
                 true

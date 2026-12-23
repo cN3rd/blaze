@@ -72,7 +72,6 @@ pub(super) fn bytes<'a>(token: &str, bump: Bump<'a>) -> Option<&'a [u8]> {
     if !byte && !c_string {
         return Some(text(src, raw, BraceMode::None, bump)?.as_bytes());
     }
-    let alloc = bump.alloc();
     let mut out = LinearGuard::new(
         { cap::Vec::<u8>::with_capacity(src.len()) },
         |v| v.drop_in_bump(),
@@ -127,7 +126,6 @@ pub(super) fn template<'a>(
     let prefix = view.text_at(range).ok()?.get(..start)?.strip_suffix('"')?;
     let (raw, braces) = template_mode(prefix);
     let rows = view.rows(fmt.pieces).ok()?;
-    let alloc = bump.alloc();
     let capacity = rows.len().checked_add(usize::from(fmt.newline))?;
     let mut pieces = LinearGuard::new(
         { cap::Vec::<FmtPiece<'a>>::with_capacity(capacity) },

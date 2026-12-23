@@ -422,7 +422,7 @@ impl UnitKey {
     /// `__blaze_c_<16 hex digits of the key>_<name>`. Equal for the rendering and the compile
     /// side, which both compute it from the key; `__` begins a name C reserves, so no header's
     /// own symbol is one.
-    pub fn symbol(&self, name: &str, out: &mut String, alloc: Alloc<'_>) {
+    pub fn symbol(&self, name: &str, out: &mut String) {
         out.push_str("__blaze_c_");
         for &byte in self.0.0.iter().take(SYMBOL_KEY_BYTES) {
             let [hi, lo] = blaze_hex::byte(byte);
@@ -531,7 +531,7 @@ impl<'a> ReadsBuilder<'a> {
     /// The read list: sorted by place, one entry a place, refused when a place was answered two
     /// ways.
     pub(crate) fn seal(mut self) -> Result<ReadList<'a>, ReadsError> {
-        { let alloc = self.alloc;
+        { 
             let text = &self.text;
             let path = |e: &Entry| text.as_slice().get(at(e.start)..at(e.end));
             self.entries.sort_unstable_by(|x, y| (x.root, path(x)).cmp(&(y.root, path(y))));

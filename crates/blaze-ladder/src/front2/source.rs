@@ -1243,7 +1243,7 @@ impl<'n> Log<'n> {
     fn put(&self, error: SourceError<'n>) {
         let mut errors = self.errors.borrow_mut();
         if errors.len() < MOST_ERRORS {
-            { let alloc = errors.get().1;
+            { 
                 errors.push(error);
             }
         } else {
@@ -2352,7 +2352,7 @@ impl<'n> Records<'n> {
         let crates: &'n [usize] = frame.alloc_slice_fill_with(count, |_| each.next().unwrap_or(usize::MAX));
         // The fact's digest: each crate asked, by key, with its answer.
         let mut bytes = Covariant::new(Vec::new(), self.alloc);
-        { let alloc = self.alloc;
+        { 
             for krate in lang_crates.iter() {
                 if let Some(key) = self.keys.get(*krate) {
                     bytes.extend_from_slice(&key.0.0);

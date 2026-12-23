@@ -133,8 +133,8 @@ impl<'a> Nests<'a> {
 /// Fills `program.nests` from its arms' locations. A definition with an error has none: no
 /// call of it is matched.
 pub(crate) fn nest(program: &mut Program<'_>) {
-    { let alloc = program.nests.tables.1;
-        if nest_in(program, alloc).is_none() {
+    { 
+        if nest_in(program).is_none() {
             program.error = Some(super::DefError::Message("invalid macro repetition table"));
         }
     }
@@ -147,7 +147,7 @@ pub(super) fn force_exact(program: &mut Program<'_>) {
     }
 }
 
-fn nest_in(program: &mut Program<'_>, alloc: Alloc<'_>) -> Option<()> {
+fn nest_in(program: &mut Program<'_>) -> Option<()> {
     const UNSEEN: u32 = NONE - 1;
     if program.error.is_some() {
         return Some(());

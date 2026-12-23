@@ -1177,14 +1177,14 @@ impl<'a> StageUnpacker<'a> {
         self.flush_pending_file()?;
         self.buf.clear();
         if let Ok(cap) = usize::try_from(size) {
-            let reserved = { let alloc = self.alloc; self.buf.try_reserve(cap) };
+            let reserved = {  self.buf.try_reserve(cap) };
             reserved.map_err(|alloc_err| RemoteCheckoutError::Unpack {
                 sha: owned_str(self.sha_hex, self.alloc),
                 url: owned_str(self.url, self.alloc),
                 why: format_owned(format_args!("reserving {size} bytes for `{rel_path}`: {alloc_err}"), self.alloc),
             })?;
         }
-        self.pending_path = Some({ let alloc = self.alloc;
+        self.pending_path = Some({ 
             guard(str::to_owned(rel_path), self.alloc)
         });
         self.pending_exec = (mode & 0o111) != 0;
@@ -1576,7 +1576,7 @@ mod tests {
         ({ encode_tree_into(&entries, &mut scratch, alloc) }).unwrap_or_else(|e| panic!("tree: {e:?}"));
         let root = store.write_object(ObjectKind::Tree, scratch.as_slice()).unwrap_or_else(|e| panic!("root: {e:?}"));
         let author = Signature { name: "Blaze", email: "blaze@ix.dev", timestamp: 1, tz: "+0000" };
-        encode_commit_into(root, &[], author, author, "demo", &mut scratch, alloc);
+        encode_commit_into(root, &[], author, author, "demo", &mut scratch);
         let sha = store.write_object(ObjectKind::Commit, scratch.as_slice()).unwrap_or_else(|e| panic!("commit: {e:?}"));
         let mut pack = { crate::guarded::Scratch::new(alloc) };
         write_pack_from_store_planted(&store, &[sha, root, blob], PackWriteOpts::FAST, alloc, &mut pack, blaze_own::planted::NoPlant).unwrap_or_else(|e| panic!("pack: {e:?}"));

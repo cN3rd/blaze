@@ -648,7 +648,7 @@ impl<'id> GenerationLog<'id> {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         let mut seen = LinearGuard::new(
-            { let alloc = handle; BitCol::try_from_elem(false, self.nodes.len(), alloc)? },
+            {  BitCol::try_from_elem(false, self.nodes.len())? },
             |bits| bits.drop_with(handle),
         );
         let mut stack = Frontier::new(None);

@@ -113,8 +113,7 @@ impl<'a> DropWith<Alloc<'a>> for ByteCas {
 fn reference_compute(
     spec: &TaskSpec,
     required_blobs: &[Digest],
-    cas: &ByteCas,
-    alloc: Alloc<'_>,
+    cas: &ByteCas
 ) -> (Vec<u8>, Digest) {
     let mut hasher = blaze_blake3::Hasher::new();
     hasher.update(b"blaze-compute-quic/oracle/v1\0");
@@ -1219,7 +1218,7 @@ fn build_worker_response(
         }
 
         let (mut out_bytes, mut out_digest) =
-            reference_compute(spec, req_blobs, &worker.cas, alloc);
+            reference_compute(spec, req_blobs, &worker.cas);
 
         match worker.behavior {
             PeerBehavior::Honest => {}
@@ -1636,7 +1635,7 @@ fn run_cluster_dst(
             let input_root = root_hasher.finalize();
             let spec = make_task_spec(kind, cost, input_root, policy);
             let (expected_bytes, expected_digest) =
-                reference_compute(&spec, req_blobs.as_slice(), &coordinator_cas, alloc);
+                reference_compute(&spec, req_blobs.as_slice(), &coordinator_cas);
             let expected_bytes = LinearGuard::new(expected_bytes, |v| v.drop_with(alloc));
 
             let sub = TaskSubmission {

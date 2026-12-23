@@ -607,8 +607,7 @@ fn cap_pressure(
 
 fn interference<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     heads: &[u32], events: &[Event], loc: &[AllocLoc], out: &mut Vec<Edge<()>>, planted_any: &mut bool,
-    mut discover: impl FnMut(usize, u32) -> Result<(), MRaError>,
-    alloc: Alloc<'_>,
+    mut discover: impl FnMut(usize, u32) -> Result<(), MRaError>
 ) -> Result<(), MRaError> {
     let mut planted = None;
     sweep(heads, events, |active, v, point| {
@@ -906,7 +905,6 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
                 }
                 Ok(())
             },
-            alloc,
         )?;
     }
     if vertices.is_empty() {
@@ -1552,7 +1550,7 @@ pub mod testing {
             } else {
                 add_imm(&mut f, v, base, i);
             }
-            { let alloc = test_alloc(); gprs.0.push(v); }
+            {  gprs.0.push(v); }
         }
         let mut fps = { let alloc = test_alloc(); scratch_vec(Vec::with_capacity(usize::from(shape.fps)), alloc) };
         for i in 1..=shape.fps {
@@ -1562,7 +1560,7 @@ pub mod testing {
             f.push_inst(MOp::FpAlu {
                 op: FpAluOp::Ucvtf { int_wide: true }, dst: v, rn: int, rm: None, ra: None, double: true,
             }, MInstFlags::NONE);
-            { let alloc = test_alloc(); fps.0.push(v); }
+            {  fps.0.push(v); }
         }
 
         let a_init = gpr(&mut f);

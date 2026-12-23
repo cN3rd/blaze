@@ -472,7 +472,7 @@ impl<'s> ExpansionRecord<'s> {
     }
 
     /// Writes the raw (uncompressed, `FLAG_RAW`) record of `text` with `column` to `out`.
-    pub fn write_raw(text: &str, column: &[u8], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), ExpansionRecordsError> {
+    pub fn write_raw(text: &str, column: &[u8], out: &mut Vec<u8>) -> Result<(), ExpansionRecordsError> {
         let head = head_with_flags(text, column, FLAG_RAW)?;
         let padded = pad4(text.len());
         let additional = RECORD_HEAD.checked_add(padded).and_then(|n| n.checked_add(column.len()))
@@ -527,7 +527,7 @@ impl<'s> ExpansionRecord<'s> {
                 return Ok(());
             }
         }
-        Self::write_raw(text, column, out, alloc)
+        Self::write_raw(text, column, out)
     }
 
     /// The record of `text` with `column`, appended to `out` (zstd-compressed when smaller).
@@ -864,7 +864,7 @@ fn fill_keys(calls: &mut [Call<'_>], alloc: Alloc<'_>) -> Result<(), ExpansionRe
             calls[at].key = key_of(text, column)?;
             continue;
         }
-        ({ ExpansionRecord::write_raw(text, column, &mut scratch.0, alloc) })?;
+        ({ ExpansionRecord::write_raw(text, column, &mut scratch.0) })?;
         members[count] = at;
         count += 1;
         ends[count] = scratch.0.len();
@@ -1171,7 +1171,7 @@ mod tests {
             let mut encoded = guard(Vec::new(), alloc);
             ({
                 if flag == FLAG_RAW {
-                    ExpansionRecord::write_raw(text, column, &mut encoded.0, alloc)
+                    ExpansionRecord::write_raw(text, column, &mut encoded.0)
                 } else {
                     ExpansionRecord::write(text, column, &mut encoded.0, alloc)
                 }
@@ -1274,7 +1274,7 @@ mod tests {
             for (at, call) in calls.iter().enumerate() {
                 let alone = key_of(call.text, call.column).expect("drawn records fit a u32");
                 let mut raw = guard(Vec::new(), alloc);
-                ({ ExpansionRecord::write_raw(call.text, call.column, &mut raw.0, alloc) }).expect("drawn records fit a u32");
+                ({ ExpansionRecord::write_raw(call.text, call.column, &mut raw.0) }).expect("drawn records fit a u32");
                 assert_eq!(call.key, alone, "call {at}: {} B of text, {} B of column", call.text.len(), call.column.len());
                 assert_eq!(call.key, ContentId::of_domain(&DEDUP, &raw.0), "call {at}: the raw record's dedup digest");
                 let mut encoded = guard(Vec::new(), alloc);
@@ -1324,7 +1324,7 @@ mod tests {
             for call in &calls {
                 let alone = key_of(call.text, call.column).expect("records fit a u32");
                 let mut bytes = guard(Vec::new(), alloc);
-                ({ ExpansionRecord::write_raw(call.text, call.column, &mut bytes.0, alloc) }).expect("records fit a u32");
+                ({ ExpansionRecord::write_raw(call.text, call.column, &mut bytes.0) }).expect("records fit a u32");
                 let sizes = (bytes.0.len(), call.text.len(), call.column.len());
                 assert_eq!(call.key, alone, "record, text, column {sizes:?}: batched against key_of");
                 assert_eq!(alone, ContentId::of_domain(&DEDUP, &bytes.0), "record, text, column {sizes:?}: key_of against the raw record's one-shot digest");

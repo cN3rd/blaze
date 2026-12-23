@@ -57,7 +57,7 @@ impl<'a> ListIndex<'a> {
             return Err(CheckError::Limit(Limit::Table));
         }
         self.newest.try_reserve(1).map_err(table_alloc)?;
-        ({ let alloc = self.alloc(); self.prev.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)
+        ({  self.prev.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)
     }
 
     /// Adds the next list, numbered in insertion order, under `hash`.

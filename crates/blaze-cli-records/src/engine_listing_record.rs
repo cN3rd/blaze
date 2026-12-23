@@ -132,7 +132,7 @@ impl<'r, 'a> Rows<'r, 'a> {
     }
 
     /// Every row of `other` after these.
-    pub fn append(&mut self, other: &Rows<'r, '_>, alloc: Alloc<'_>) {
+    pub fn append(&mut self, other: &Rows<'r, '_>) {
         self.heads.extend_from_slice(&other.heads);
         self.unlisted.extend_from_slice(&other.unlisted);
         self.calls.extend_from_slice(&other.calls);
@@ -892,7 +892,7 @@ mod tests {
             bytes
         };
         let mut long = copy_bytes(&joined);
-        { let alloc = g; long.push(0); }
+        {  long.push(0); }
         assert!(matches!(open_join(&long, Check::Full, g), Err(ListingRefused::Trailing { left: 1, .. })), "a trailing byte is refused");
         assert!(matches!(open_join(&long, Check::Store, g), Err(ListingRefused::Trailing { left: 1, .. })), "Check::Store still refuses trailing bytes");
         let mut version = copy_bytes(&joined);
@@ -934,7 +934,7 @@ mod tests {
         joined.by_sig.truncate(0);
         let missing = join_bytes(&joined, heap.shared());
         assert_eq!(open_join(&missing, Check::Full, g), Err(ListingRefused::SignatureIndex));
-        { let alloc = g; joined.by_sig.push(1); }
+        {  joined.by_sig.push(1); }
         let wrong = join_bytes(&joined, heap.shared());
         assert_eq!(open_join(&wrong, Check::Full, g), Err(ListingRefused::SignatureIndex));
     }

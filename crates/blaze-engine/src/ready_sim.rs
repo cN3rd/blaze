@@ -148,7 +148,7 @@ impl TaskKind<'static> for Model<'_> {
                 }
                 continue;
             }
-            { let alloc = alloc().local(); placed.push((*read, *digest)) };
+            {  placed.push((*read, *digest)) };
         }
         if let Err(refusal) = src.placed(&placed) {
             return Ran::Failed(refusal);

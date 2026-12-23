@@ -136,7 +136,6 @@ pub(crate) fn prepare<A: Allocator + Copy>(
     let prefix = push_place(
         body,
         Place { local: Local(1), parent: Some(root), projection: Some(Proj::Deref), ty: tuple },
-        alloc,
     );
     for (index, &ty) in (0..count).zip(args.iter()) {
         let local = Local(index + 4);
@@ -153,7 +152,6 @@ pub(crate) fn prepare<A: Allocator + Copy>(
                 projection: Some(Proj::Field(index)),
                 ty,
             },
-            alloc,
         );
         body.statements.push(Statement {
             kind: StmtKind::Assign { dest, value: Value::Use(Operand::Move(source)) },
@@ -196,11 +194,10 @@ pub(crate) fn prepare<A: Allocator + Copy>(
             body, &mut air.stmt_order,
             StmtKind::DropPlace { place: prefix, next, unwind: Unwind::Terminate },
             span,
-            alloc,
         );
         air.facts.has_drop = true;
     }
-    append(body, &mut air.stmt_order, StmtKind::Cancelled, span, alloc);
+    append(body, &mut air.stmt_order, StmtKind::Cancelled, span);
     // Both extra blocks are Normal. Cancelled counts as a suspension for
     // lowering, but only real Suspend terminators count toward grace steps.
     air.facts.has_suspend = true;
@@ -286,7 +283,6 @@ fn insert_params(
     for index in first..first + count {
         let root = push_place(
             body, Place { local: Local(index), parent: None, projection: None, ty: pointer },
-            alloc,
         );
         let position = usize::try_from(index).map_err(|_| invalid())?;
         roots.insert_shift(position, Some(root), alloc);
@@ -430,7 +426,7 @@ fn witness_slot(
     })
 }
 
-fn push_place(body: &mut AirBodyBuilder, place: Place, alloc: Alloc<'_>) -> PlaceId
+fn push_place(body: &mut AirBodyBuilder, place: Place) -> PlaceId
 {
     // The caller reserves the full column range with air_column_start before pushing.
     let id = PlaceId(u32::try_from(body.places.len()).unwrap_or(u32::MAX));
@@ -439,8 +435,7 @@ fn push_place(body: &mut AirBodyBuilder, place: Place, alloc: Alloc<'_>) -> Plac
 }
 
 fn append(
-    body: &mut AirBodyBuilder, order: &mut Option<CapVec<u32>>, kind: StmtKind, span: Span,
-    alloc: Alloc<'_>,
+    body: &mut AirBodyBuilder, order: &mut Option<CapVec<u32>>, kind: StmtKind, span: Span
 )
 {
     // prepare checks the entire statement range, including both trailing blocks.
@@ -519,7 +514,6 @@ mod tests {
             });
             root_places.push(Some(push_place(
                 &mut body, Place { local, parent: None, projection: None, ty },
-                alloc,
             )));
             ground_types.push(ground);
             air_types.set(ground, ty);
@@ -575,9 +569,8 @@ mod tests {
                     unwind: Unwind::Continue,
                 },
                 Span::default(),
-                alloc,
             );
-            append(body, &mut air.stmt_order, StmtKind::Return, Span::default(), alloc);
+            append(body, &mut air.stmt_order, StmtKind::Return, Span::default());
         }
         air.callees.push(crate::CalleeTarget::Direct(Instance { item: method_key, args: instance_args }));
         air

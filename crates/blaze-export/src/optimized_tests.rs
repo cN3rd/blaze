@@ -742,7 +742,7 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
 fn icf_branches(code: &[u32], sites: &[(u32, Target)]) -> Result<RecordBytes<'static>, FormError> {
     let mut emitted = Emitted::new_in(blaze_own::testing::heap().alloc());
     code_of(&mut emitted, code);
-    { let alloc = emitted.allocator();
+    { 
         for &(at, target) in sites {
             let target = emitted.target(target);
             emitted.relocs.push(Reloc {
@@ -757,7 +757,7 @@ fn icf_thunk(code: &[u32], target: Target) -> Result<RecordBytes<'static>, FormE
     let mut emitted = Emitted::new_in(blaze_own::testing::heap().alloc());
     code_of(&mut emitted, code);
     let target = emitted.target(target);
-    { let alloc = emitted.allocator();
+    { 
         emitted.relocs.push(Reloc {
             at: 0, in_relro: false, kind: RelocKind::Page21, target, addend: 0,
         });

@@ -272,7 +272,7 @@ impl<A: Allocator + Copy> StaticImage<A> {
         let erased = Erased::new(alloc);
         let scratch = erased.handle();
         let mut order = crate::guarded::scratch(CapVec::new(), scratch);
-        { let alloc = scratch;
+        { 
             order.try_reserve_exact(statics.len()).map_err(blaze_own::AllocFailure::from).map_err(DataError::Memory)?;
             for row in statics {
                 order.push(row);

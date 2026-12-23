@@ -818,7 +818,7 @@ mod tests {
     }
 
     fn append<T>(items: &mut Guarded<'_, Vec<T>>, #[blaze::consumes] value: T) {
-        { let alloc = items.1;
+        { 
             items.0.push(value);
         }
     }

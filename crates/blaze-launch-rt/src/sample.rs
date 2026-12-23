@@ -59,7 +59,7 @@ fn slots<'a, T>(
         values.drop_with(shared.local());
     }
     let cleanup: for<'b> fn((Vec<T>, SharedAlloc<'b>)) = release::<T>;
-    { let alloc = shared.local();
+    { 
         let values = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(blaze_own::blaze_int::idx(count))
             .map_err(|_| SampleError::Alloc { what, count: u64::from(count) })?;
         let mut slots = LinearGuard::new((values, shared), cleanup);

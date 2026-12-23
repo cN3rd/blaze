@@ -967,11 +967,11 @@ impl<'a, S, T> BinProtocol<'a, S, T> {
                 if let Some(session) = dead.session.as_mut() {
                     on_reap(dead.bin_id, session);
                 }
-                { let alloc = self.alloc;
+                { 
                     self.free_slots.push(dead.slot);
                 }
                 if let Some((suite, row)) = dead.owner {
-                    { let alloc = self.alloc;
+                    { 
                         self.evidence.push(OwnerEvidence {
                             suite,
                             row,
@@ -1049,7 +1049,7 @@ impl<'a, S, T> BinProtocol<'a, S, T> {
                     }
                 }
                 while let Some(entry) = conn.entered_fns.pop() {
-                    { let alloc = self.alloc;
+                    { 
                         entered_fns.push(entry);
                     }
                 }
@@ -1067,7 +1067,7 @@ impl<'a, S, T> BinProtocol<'a, S, T> {
                     }
                 }
                 while let Some(entry) = ev.entered_fns.pop() {
-                    { let alloc = self.alloc;
+                    { 
                         entered_fns.push(entry);
                     }
                 }
@@ -1701,7 +1701,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 )?;
                 toolchain_id = Some(sc.toolchain());
                 for key in sc.toolchain_code_keys() {
-                    { let alloc = self.alloc;
+                    { 
                         toolchain_keys.push(key);
                     }
                 }
@@ -1784,7 +1784,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                     crate::engine_native::NativeLoadMode::Eager => "native=",
                     crate::engine_native::NativeLoadMode::Lazy => "native=lazy:",
                 };
-                { let alloc = self.alloc;
+                { 
                     base_config.push_str(prefix);
                     base_config.push_str(send.hex);
                     base_config.push('\n');
@@ -1801,7 +1801,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 })
             };
             if let Some((img_path, _, _, _)) = active_boot.filter(|(path, _, _, _)| !boot_images.contains(path)) {
-                { let alloc = row_alloc;
+                { 
                     boot_images.push(img_path);
                 }
             }
@@ -1830,7 +1830,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             #[cfg(target_os = "linux")]
             {
                 let env_v = crate::work::held_str(bin.guest_path.as_str(), frame);
-                { let alloc = row_alloc;
+                { 
                     env_pairs.push((env_k, env_v));
                 }
             }
@@ -1903,7 +1903,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
 
         let mut imgs = bin.boot_images.borrow_mut();
         let generation = u32::try_from(imgs.len().saturating_add(1)).unwrap_or(u32::MAX);
-        { let alloc = self.alloc;
+        { 
             imgs.push(BinBootImage {
                 generation,
                 path,
@@ -2163,7 +2163,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                             self.proto.mark_unservable(bin_id);
                         }
                         if err.is_tests() {
-                            { let alloc = self.alloc;
+                            { 
                                 self.not_served.push(err);
                             }
                         } else if serve_err.is_none() {
@@ -2193,7 +2193,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 match self.proto.feed_bytes(idx, &[], &mut backend) {
                     Ok(_) => {}
                     Err(err) if err.is_tests() => {
-                        { let alloc = self.alloc;
+                        { 
                             self.not_served.push(err);
                         }
                     }
@@ -2243,7 +2243,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             }
 
             self.pollfds.clear();
-            { let alloc = self.alloc;
+            { 
                 self.pollfds.push(PollFd::new(self.listener.fd(), PollEvents::IN));
             }
             for conn in self.proto.conns() {
@@ -2251,7 +2251,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 if conn.out_at < conn.outbox.len() {
                     ev = ev.with(PollEvents::OUT);
                 }
-                { let alloc = self.alloc;
+                { 
                     self.pollfds.push(PollFd::new(conn.transport.fd(), ev));
                 }
             }
@@ -2363,7 +2363,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                                     // One test's (its peer is dead): kept for its owner's NOT
                                     // RUN; every other peer goes on (rule 20).
                                     Err(err) if err.is_tests() => {
-                                        { let alloc = self.alloc;
+                                        { 
                                             self.not_served.push(err);
                                         }
                                         burst_progress = true;
@@ -2404,7 +2404,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             self.proto.reap_dead_with(|bin_id, session| {
                 release_session_parked(bins_ref, bin_id, session);
                 if let Some(id) = bin_id.filter(|id| !reaped_bins.contains(id)) {
-                    { let alloc = self.alloc;
+                    { 
                         reaped_bins.push(id);
                     }
                 }
@@ -2740,7 +2740,7 @@ fn prepare_shared_row_stub_files<'a, 'f>(
         let (shared_abs, dir_handle) = match (shared_stubs.dir_guard.as_mut(), shared_stubs.dir_handle.as_ref()) {
             (Some(sguard), Some(shandle)) => {
                 let abs = format_covariant(alloc, format_args!("{}/{}", sguard.dir.as_str(), shared_name.as_str()));
-                { let alloc = tables;
+                { 
                     sguard.files.push(owned_text(abs.as_str(), tables));
                 }
                 (abs, shandle)
@@ -2783,18 +2783,18 @@ fn prepare_shared_row_stub_files<'a, 'f>(
     let pkg_abs = format_covariant(tables, format_args!("{}/{}", guard.dir.as_str(), package));
     ensure_dir_posix(pkg_abs.as_str(), tables)?;
     if !guard.pkg_dirs.iter().any(|p| p.as_str() == pkg_abs.as_str()) {
-        { let alloc = tables;
+        { 
             guard.pkg_dirs.push(pkg_abs);
         }
     }
     let host_path = format_covariant(row_alloc, format_args!("{}/{}/{}", guard.dir.as_str(), package, bin_name));
-    { let alloc = tables;
+    { 
         guard.files.push(owned_text(host_path.as_str(), tables));
     }
     link_path(shared_path, host_path.as_str(), tables)?;
 
     let sidecar_path = blaze_own::text::format(frame, core::format_args!("{}.blaze-program", host_path.as_str()));
-    { let alloc = tables;
+    { 
         guard.files.push(owned_text(sidecar_path.as_str(), tables));
     }
     let mut sidecar = Covariant::new(String::new(), alloc);
@@ -3111,7 +3111,7 @@ use super::{
                 // Push more than `max_outbox` bytes into `outbox` to verify `BinProtocol` catches it.
                 let over = max_outbox.saturating_add(128);
                 let mut big = { let alloc = self.alloc; Scratch::with_capacity(over, alloc) };
-                { let alloc = self.alloc;
+                { 
                     big.resize(over, 0xAB);
                 }
                 if self.bug != PlantedBug::IgnoreOutboxCap {
@@ -3152,11 +3152,11 @@ use super::{
         closed: bool,
     }
 
-    fn encode_handshake(bin_id: u32, owner: Option<(u32, u32)>, out: &mut Vec<u8>, alloc: Alloc<'_>) {
-        encode_handshake_with_image(bin_id, owner, 0, out, alloc);
+    fn encode_handshake(bin_id: u32, owner: Option<(u32, u32)>, out: &mut Vec<u8>) {
+        encode_handshake_with_image(bin_id, owner, 0, out);
     }
 
-    fn encode_handshake_with_image(bin_id: u32, owner: Option<(u32, u32)>, image_gen: u32, out: &mut Vec<u8>, alloc: Alloc<'_>) {
+    fn encode_handshake_with_image(bin_id: u32, owner: Option<(u32, u32)>, image_gen: u32, out: &mut Vec<u8>) {
         out.extend_from_slice(&bin_id.to_le_bytes());
         let (s, r) = owner.unwrap_or((u32::MAX, u32::MAX));
         out.extend_from_slice(&s.to_le_bytes());
@@ -3241,7 +3241,7 @@ use super::{
                     Some((u32::try_from(rng.range(2)).unwrap_or(0), u32::try_from(rng.range(4)).unwrap_or(0)))
                 };
                 let mut to_send = { Scratch::new(alloc) };
-                encode_handshake(u32::try_from(bin_id).unwrap_or(0), owner, &mut to_send, alloc);
+                encode_handshake(u32::try_from(bin_id).unwrap_or(0), owner, &mut to_send);
                 let mut frame_ends = { Scratch::new(alloc) };
                 let frames = 1 + rng.range(4);
                 for f in 0..frames {
@@ -3638,7 +3638,7 @@ use super::{
                     let mut bytes: Scratch<'static, u8> = { Scratch::new(alloc) };
                     let today = *cert_today.bytes();
                     let stale = *cert_stale.bytes();
-                    encode_verified(today, today, pairs.as_slice(), &[], &mut bytes, alloc);
+                    encode_verified(today, today, pairs.as_slice(), &[], &mut bytes);
                     let mut reloaded_closed: Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>> =
                         Set::new(SetOpts { hasher: FixedState::default(), alloc, capacity: None });
                     let mut reloaded_ws: Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>> =
@@ -3835,7 +3835,7 @@ use super::{
             let idx = proto.conns().len();
             proto.accept(true, ()).expect("a slot");
             let mut hello = { Scratch::new(alloc) };
-            encode_handshake(0, Some((0, row)), &mut hello, alloc);
+            encode_handshake(0, Some((0, row)), &mut hello);
             let err = proto.feed_bytes(idx, hello.as_slice(), &mut backend).expect_err("the binary's code is refused");
             assert!(err.is_tests(), "row {row}: one test's failure, not the suite's: {err}");
             assert_eq!(err.owner, Some((0, row)), "row {row}: the failure names its own test");
@@ -4146,7 +4146,7 @@ use super::{
                 proto.on_eof(idx);
             } else {
                 let mut hs = { Scratch::new(alloc) };
-                encode_handshake(0, Some((0, peer_num)), &mut hs, alloc);
+                encode_handshake(0, Some((0, peer_num)), &mut hs);
                 hs.push(peer_num.to_le_bytes()[0]);
                 proto
                     .feed_bytes(idx, hs.as_slice(), &mut backend)
@@ -4487,7 +4487,7 @@ use super::{
             _out_at: usize,
             _max_outbox: usize,
         ) -> Result<Self::Session, BinServeError> {
-            { let alloc = self.alloc;
+            { 
                 self.seen_gens.push(image_gen);
             }
             let mut needs = Needs::new(self.alloc);
@@ -4672,7 +4672,7 @@ use super::{
 
         // 2. Verify 16-byte handshake layout (`[bin_id, suite, row, image_gen]`).
         let mut hs = { Scratch::new(alloc) };
-        encode_handshake_with_image(3, Some((7, 19)), 2, &mut hs, alloc);
+        encode_handshake_with_image(3, Some((7, 19)), 2, &mut hs);
         assert_eq!(hs.len(), HANDSHAKE_LEN);
         assert_eq!(u32::from_le_bytes([hs[0], hs[1], hs[2], hs[3]]), 3);
         assert_eq!(u32::from_le_bytes([hs[4], hs[5], hs[6], hs[7]]), 7);
@@ -4747,7 +4747,7 @@ use super::{
         // Cold peer (gen = 0): emits initial wire bytes and stays pure (`Ok(())`).
         proto.accept(true, ()).expect("accept cold");
         let mut hs0 = { Scratch::new(alloc) };
-        encode_handshake_with_image(0, Some((0, 0)), 0, &mut hs0, alloc);
+        encode_handshake_with_image(0, Some((0, 0)), 0, &mut hs0);
         proto.feed_bytes(0, hs0.as_slice(), &mut backend).expect("cold handshake");
         assert!(!proto.pending_out(0).is_empty(), "cold peer emits initial frames");
         assert!(proto.conn(0).expect("c0").keep.is_ok());
@@ -4756,7 +4756,7 @@ use super::{
         // settled in `Needs`, cold callee declared (not settled), and `keep` marked `Untraced`.
         proto.accept(true, ()).expect("accept warm");
         let mut hs1 = { Scratch::new(alloc) };
-        encode_handshake_with_image(0, Some((0, 1)), 1, &mut hs1, alloc);
+        encode_handshake_with_image(0, Some((0, 1)), 1, &mut hs1);
         proto.feed_bytes(1, hs1.as_slice(), &mut backend).expect("warm handshake");
         assert!(proto.pending_out(1).is_empty(), "BZEX01 warm-boot handshake must emit 0 wire bytes");
         let c1 = proto.conn(1).expect("c1");
@@ -4770,7 +4770,7 @@ use super::{
         // Invalid generation (gen = 99): refused loudly with typed `BinServeWhy::Protocol` (Rule 3).
         proto.accept(true, ()).expect("accept bad gen");
         let mut hs_bad = { Scratch::new(alloc) };
-        encode_handshake_with_image(0, Some((0, 2)), 99, &mut hs_bad, alloc);
+        encode_handshake_with_image(0, Some((0, 2)), 99, &mut hs_bad);
         let bad_err = proto.feed_bytes(2, hs_bad.as_slice(), &mut backend).expect_err("unknown gen must fail");
         assert!(matches!(bad_err.why, BinServeWhy::Protocol(_)), "unknown gen must fail with BinServeWhy::Protocol");
         assert_eq!(bad_err.owner, Some((0, 2)));

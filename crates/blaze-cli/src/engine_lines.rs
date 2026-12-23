@@ -1195,7 +1195,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
                             tally.failures += 1;
                             tally.waited += 1;
                             let (on, label) = crate::not_checked::waited::read(words.as_bytes())?;
-                            { let alloc = frame.arena().alloc();
+                            { 
                                 waits.push(crate::not_checked::waited::Wait { name, on, label: work::held_str(label, frame), file: None });
                             }
                         }

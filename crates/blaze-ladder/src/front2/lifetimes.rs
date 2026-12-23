@@ -516,7 +516,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
     /// The number of origin positions of `t` (the module's "POSITIONS").
     fn count(&mut self, t: PTy) -> Result<u32, LifeRefusal> {
         let mut stack = Covariant::new(CapVec::<PTy>::new(), self.alloc);
-        { let alloc = self.alloc; stack.push(t); }
+        {  stack.push(t); }
         let (mut n, mut steps) = (0u32, 0u32);
         while let Some(t) = stack.pop() {
             steps += 1;
@@ -526,17 +526,17 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
             match self.node(t)? {
                 PNode::Ref(_, i) => {
                     n += 1;
-                    { let alloc = self.alloc; stack.push(i); }
+                    {  stack.push(i); }
                 }
-                PNode::Ptr(_, i) | PNode::Slice(i) | PNode::Pat(i, _) | PNode::Array(i, _) => { let alloc = self.alloc;
+                PNode::Ptr(_, i) | PNode::Slice(i) | PNode::Pat(i, _) | PNode::Array(i, _) => { 
                     stack.push(i);
                 },
-                PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) => { let alloc = self.alloc;
+                PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) => { 
                     stack.extend_from_slice(self.list(l)?);
                 },
                 PNode::Adt(k, l) => {
                     n += self.adt_positions(k)?;
-                    { let alloc = self.alloc; stack.extend_from_slice(self.list(l)?); }
+                    {  stack.extend_from_slice(self.list(l)?); }
                 }
                 PNode::Opaque(_, _) | PNode::Alias { .. } | PNode::Dynamic(_) => n += 1,
                 PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } => return Err(LifeRefusal::TypeNode),
@@ -554,7 +554,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         let mut n = 0u32;
         for &row in v.rows(v.list(head::GENERICS))? {
             if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(row)? {
-                { let alloc = self.alloc; self.scope.push((v.name(name)?, self.named)); }
+                {  self.scope.push((v.name(name)?, self.named)); }
                 self.named += 1;
                 n += 1;
             }
@@ -567,7 +567,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         for &row in v.rows(v.list(head::GENERICS))? {
             match lf::GenericParam::decode(row)? {
                 lf::GenericParam::Lifetime { .. } => {}
-                lf::GenericParam::Type { name, .. } | lf::GenericParam::Const { name, .. } => { let alloc = self.alloc;
+                lf::GenericParam::Type { name, .. } | lf::GenericParam::Const { name, .. } => { 
                     self.params.push(Name(v.name(name)?));
                 },
             }
@@ -620,7 +620,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
             None => self.elided(mode, at)?,
         };
         if mode == Elide::Input && !self.used.iter().any(|u| *u == r) {
-            { let alloc = self.alloc; self.used.push(r); }
+            {  self.used.push(r); }
         }
         Ok(r)
     }
@@ -630,12 +630,12 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         let mut preds = Covariant::new(CapVec::<(lf::NameIdx, tc::List)>::new(), self.alloc);
         for &row in v.rows(v.list(head::GENERICS))? {
             if let lf::GenericParam::Lifetime { name, bounds } = lf::GenericParam::decode(row)? {
-                { let alloc = self.alloc; preds.push((name, bounds)); }
+                {  preds.push((name, bounds)); }
             }
         }
         for &row in v.rows(v.list(head::WHERE))? {
             if let lf::WherePred::Lifetime { name, bounds } = lf::WherePred::decode(row)? {
-                { let alloc = self.alloc; preds.push((name, bounds)); }
+                {  preds.push((name, bounds)); }
             }
         }
         for &(name, bounds) in preds.iter() {
@@ -681,14 +681,14 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                         if is_last && !s.parenthesized {
                             written_pos_args += 1;
                         }
-                        { let alloc = self.alloc; todo.push(t); }
+                        {  todo.push(t); }
                     }
                     lf::GenericArg::Const(_) => {
                         if is_last && !s.parenthesized {
                             written_pos_args += 1;
                         }
                     }
-                    lf::GenericArg::AssocType { args, ty, .. } if v.rows(args)?.is_empty() => { let alloc = self.alloc;
+                    lf::GenericArg::AssocType { args, ty, .. } if v.rows(args)?.is_empty() => { 
                         todo.push(ty);
                     },
                     lf::GenericArg::Lifetime(nm) if is_last && bound.contains(&v.name(nm)?) => {
@@ -700,7 +700,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
             }
             if s.parenthesized {
                 if let Some(ret) = s.ty {
-                    { let alloc = self.alloc; todo.push(ret); }
+                    {  todo.push(ret); }
                 }
             }
         }
@@ -773,11 +773,11 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                                 todo.push(def_ty);
                             }
                         }
-                        { let alloc = self.alloc; self.params.push(Name(av.name(name)?)); }
+                        {  self.params.push(Name(av.name(name)?)); }
                         pos += 1;
                     }
                     lf::GenericParam::Const { name, .. } => {
-                        { let alloc = self.alloc; self.params.push(Name(av.name(name)?)); }
+                        {  self.params.push(Name(av.name(name)?)); }
                         pos += 1;
                     }
                 }
@@ -790,7 +790,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         self.module = saved_module;
         self.marks = saved_marks;
         self.params.clear();
-        { let alloc = self.alloc; self.params.extend_from_slice(&saved_params); }
+        {  self.params.extend_from_slice(&saved_params); }
         match res {
             Ok(inner) => inner,
             Err(_) => Ok(false),
@@ -836,11 +836,11 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                                 todo.push(def_ty);
                             }
                         }
-                        { let alloc = self.alloc; self.params.push(Name(av.name(name)?)); }
+                        {  self.params.push(Name(av.name(name)?)); }
                         pos += 1;
                     }
                     lf::GenericParam::Const { name, .. } => {
-                        { let alloc = self.alloc; self.params.push(Name(av.name(name)?)); }
+                        {  self.params.push(Name(av.name(name)?)); }
                         pos += 1;
                     }
                 }
@@ -856,7 +856,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         self.module = saved_module;
         self.marks = saved_marks;
         self.params.clear();
-        { let alloc = self.alloc; self.params.extend_from_slice(&saved_params); }
+        {  self.params.extend_from_slice(&saved_params); }
         match res {
             Ok(inner) => inner,
             Err(_) => Ok(false),
@@ -889,11 +889,11 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                             return Ok(false);
                         }
                     } else {
-                        let mut nested = Covariant::new({ let alloc = self.alloc; CapVec::<u64>::with_capacity(bound.len() + binder_rows.len()) }, self.alloc);
-                        { let alloc = self.alloc; nested.extend_from_slice(bound); }
+                        let mut nested = Covariant::new({  CapVec::<u64>::with_capacity(bound.len() + binder_rows.len()) }, self.alloc);
+                        {  nested.extend_from_slice(bound); }
                         for &brow in binder_rows {
                             if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(brow)? {
-                                { let alloc = self.alloc; nested.push(v.name(name)?); }
+                                {  nested.push(v.name(name)?); }
                             }
                         }
                         let mut sub_todo = Covariant::new(CapVec::<lf::TypeId>::new(), self.alloc);
@@ -921,11 +921,11 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
     /// bound lifetimes nested inside type arguments (e.g. `for<'a> Tr<&'a u8>`) are recognized as
     /// bound rather than free input lifetimes.
     fn quiet_all_bound(&mut self, v: &ZirBodyView<'_>, bound: &[u64], todo: Covariant<'static, CapVec<lf::TypeId>>, alias_depth: u8) -> Result<bool, LifeRefusal> {
-        let mut bound_stack = Covariant::new({ let alloc = self.alloc; CapVec::<u64>::with_capacity(bound.len()) }, self.alloc);
-        { let alloc = self.alloc; bound_stack.extend_from_slice(bound); }
-        let mut work = Covariant::new({ let alloc = self.alloc; CapVec::<QuietWork>::with_capacity(todo.len()) }, self.alloc);
+        let mut bound_stack = Covariant::new({  CapVec::<u64>::with_capacity(bound.len()) }, self.alloc);
+        {  bound_stack.extend_from_slice(bound); }
+        let mut work = Covariant::new({  CapVec::<QuietWork>::with_capacity(todo.len()) }, self.alloc);
         for &t in todo.iter() {
-            { let alloc = self.alloc; work.push(QuietWork::Ty(t)); }
+            {  work.push(QuietWork::Ty(t)); }
         }
         let mut sub_todo = Covariant::new(CapVec::<lf::TypeId>::new(), self.alloc);
         let mut cur_depth = alias_depth;
@@ -946,20 +946,20 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
             match v.ty(t)? {
                 lf::TypeRef::Never | lf::TypeRef::Infer => {}
                 lf::TypeRef::Ref { lifetime: Some(nm), inner, .. } if bound_stack.contains(&v.name(nm)?) => {
-                    { let alloc = self.alloc; work.push(QuietWork::Ty(inner)); }
+                    {  work.push(QuietWork::Ty(inner)); }
                 }
-                lf::TypeRef::Ptr { inner, .. } | lf::TypeRef::Slice(inner) => { let alloc = self.alloc;
+                lf::TypeRef::Ptr { inner, .. } | lf::TypeRef::Slice(inner) => { 
                     work.push(QuietWork::Ty(inner));
                 },
-                lf::TypeRef::Array { elem, .. } => { let alloc = self.alloc;
+                lf::TypeRef::Array { elem, .. } => { 
                     work.push(QuietWork::Ty(elem));
                 },
-                lf::TypeRef::Pat { base, .. } | lf::TypeRef::InRegion { ty: base, .. } | lf::TypeRef::Refined { base, .. } => { let alloc = self.alloc;
+                lf::TypeRef::Pat { base, .. } | lf::TypeRef::InRegion { ty: base, .. } | lf::TypeRef::Refined { base, .. } => { 
                     work.push(QuietWork::Ty(base));
                 },
                 lf::TypeRef::Tuple(l) | lf::TypeRef::Union(l) => {
                     for &i in v.ids(l)? {
-                        { let alloc = self.alloc; work.push(QuietWork::Ty(lf::TypeId(i))); }
+                        {  work.push(QuietWork::Ty(lf::TypeId(i))); }
                     }
                 }
                 lf::TypeRef::Path(p) => {
@@ -968,7 +968,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                         return Ok(false);
                     }
                     for &st in sub_todo.iter() {
-                        { let alloc = self.alloc; work.push(QuietWork::Ty(st)); }
+                        {  work.push(QuietWork::Ty(st)); }
                     }
                 }
                 lf::TypeRef::Dyn(b) | lf::TypeRef::Impl(b) => {
@@ -977,7 +977,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                         return Ok(false);
                     }
                     for &st in sub_todo.iter() {
-                        { let alloc = self.alloc; work.push(QuietWork::Ty(st)); }
+                        {  work.push(QuietWork::Ty(st)); }
                     }
                 }
                 lf::TypeRef::For { binder, inner } if cur_depth < 8 => {
@@ -985,11 +985,11 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                     let prev_depth = cur_depth;
                     for &brow in v.rows(binder)? {
                         if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(brow)? {
-                            { let alloc = self.alloc; bound_stack.push(v.name(name)?); }
+                            {  bound_stack.push(v.name(name)?); }
                         }
                     }
                     cur_depth = cur_depth.saturating_add(1);
-                    { let alloc = self.alloc;
+                    { 
                         work.push(QuietWork::PopBound { prev_len, prev_depth });
                         work.push(QuietWork::Ty(inner));
                     }
@@ -1008,7 +1008,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
             Syn::SelfTy => Ok(true),
             Syn::Ty(t) => {
                 let mut todo = Covariant::new(CapVec::<lf::TypeId>::new(), self.alloc);
-                { let alloc = self.alloc; todo.push(t); }
+                {  todo.push(t); }
                 self.quiet_all(v, todo)
             }
         }
@@ -1068,13 +1068,13 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         if last.has_args {
             for &row in v.rows(last.args)? {
                 match lf::GenericArg::decode(row)? {
-                    lf::GenericArg::Lifetime(n) => { let alloc = self.alloc;
+                    lf::GenericArg::Lifetime(n) => { 
                         lifetimes.push(self.written(v, n)?);
                     },
-                    lf::GenericArg::Type(t) => { let alloc = self.alloc;
+                    lf::GenericArg::Type(t) => { 
                         args.push(Some(t));
                     },
-                    lf::GenericArg::Const(_) => { let alloc = self.alloc;
+                    lf::GenericArg::Const(_) => { 
                         args.push(None);
                     },
                     lf::GenericArg::AssocType { .. } | lf::GenericArg::AssocConst { .. } | lf::GenericArg::AssocBound { .. } => return Err(unaligned),
@@ -1091,9 +1091,9 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                 None => self.elided(mode, at)?,
             };
             if mode == Elide::Input && !self.used.iter().any(|u| *u == r) {
-                { let alloc = self.alloc; self.used.push(r); }
+                {  self.used.push(r); }
             }
-            { let alloc = self.alloc; per.push(r); }
+            {  per.push(r); }
         }
         let mut off = pair.base;
         match GRAIN {
@@ -1126,7 +1126,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                     } else {
                         self.adt_param_bound(found.key, j, &per)?
                     };
-                    { let alloc = self.alloc;
+                    { 
                         work.push(Pair { syn: Syn::Ty(t), ty: e, base: off, ctx: Ctx::Adt(bound) });
                     }
                 }
@@ -1243,7 +1243,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
     /// Lines up one input, output, field or self type: fills `regions[first.base..]`.
     fn line_up(&mut self, v: &ZirBodyView<'_>, first: Pair, mode: Elide, regions: &mut List<Region>) -> Result<(), LifeRefusal> {
         let mut work = Covariant::new(CapVec::<Pair>::new(), self.alloc);
-        { let alloc = self.alloc; work.push(first); }
+        {  work.push(first); }
         let mut steps = 0u32;
         while let Some(p) = work.pop() {
             steps += 1;
@@ -1284,27 +1284,27 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                     let idx = usize::try_from(p.base).map_err(|_| unaligned)?;
                     let slot = regions.get_mut(idx).ok_or(unaligned)?;
                     *slot = r;
-                    { let alloc = self.alloc;
+                    { 
                         work.push(Pair { syn: Syn::Ty(inner), ty: pi, base: p.base + 1, ctx: Ctx::Ref(r) });
                     }
                 }
                 (lf::TypeRef::Ptr { inner, .. }, PNode::Ptr(_, pi)) | (lf::TypeRef::Slice(inner), PNode::Slice(pi)) => {
-                    { let alloc = self.alloc;
+                    { 
                         work.push(Pair { syn: Syn::Ty(inner), ty: pi, base: p.base, ctx: Ctx::Other });
                     }
                 }
                 (lf::TypeRef::Array { elem, .. }, PNode::Array(pi, _)) => {
-                    { let alloc = self.alloc;
+                    { 
                         work.push(Pair { syn: Syn::Ty(elem), ty: pi, base: p.base, ctx: Ctx::Other });
                     }
                 }
                 (lf::TypeRef::Pat { base, .. }, PNode::Pat(pi, _)) => {
-                    { let alloc = self.alloc;
+                    { 
                         work.push(Pair { syn: Syn::Ty(base), ty: pi, base: p.base, ctx: Ctx::Other });
                     }
                 }
                 (lf::TypeRef::InRegion { ty: inner, .. } | lf::TypeRef::Refined { base: inner, .. }, _) => {
-                    { let alloc = self.alloc;
+                    { 
                         work.push(Pair { syn: Syn::Ty(inner), ty: p.ty, base: p.base, ctx: p.ctx });
                     }
                 }
@@ -1316,7 +1316,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                     }
                     let mut off = p.base;
                     for (&id, &e) in ids.iter().zip(elems.iter()) {
-                        { let alloc = self.alloc;
+                        { 
                             work.push(Pair { syn: Syn::Ty(lf::TypeId(id)), ty: e, base: off, ctx: Ctx::Other });
                         }
                         off += self.count(e)?;
@@ -1360,7 +1360,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                         }
                         for &row in v.rows(binder)? {
                             if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(row)? {
-                                { let alloc = self.alloc; bound.push(v.name(name)?); }
+                                {  bound.push(v.name(name)?); }
                             }
                         }
                         cur = v.ty(inner)?;
@@ -1430,7 +1430,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
     /// Records `r` in `self.used` if not already present.
     fn record_used(&mut self, r: Region) {
         if !self.used.iter().any(|&u| u == r) {
-            { let alloc = self.alloc; self.used.push(r); }
+            {  self.used.push(r); }
         }
     }
 
@@ -1729,7 +1729,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                 }
                 for &row in v.rows(s.args)? {
                     match lf::GenericArg::decode(row)? {
-                        lf::GenericArg::Type(t) => { let alloc = self.alloc;
+                        lf::GenericArg::Type(t) => { 
                             todo.push((t, true));
                         },
                         lf::GenericArg::Const(_) | lf::GenericArg::Lifetime(_) | lf::GenericArg::AssocType { .. }
@@ -1737,7 +1737,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                     }
                 }
                 if let Some(ret) = s.ty {
-                    { let alloc = self.alloc; todo.push((ret, true)); }
+                    {  todo.push((ret, true)); }
                 }
                 continue;
             }
@@ -1747,14 +1747,14 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                         if is_last {
                             written_pos_args += 1;
                         }
-                        { let alloc = self.alloc; todo.push((t, elide_bound)); }
+                        {  todo.push((t, elide_bound)); }
                     }
                     lf::GenericArg::Const(_) => {
                         if is_last {
                             written_pos_args += 1;
                         }
                     }
-                    lf::GenericArg::AssocType { args, ty, .. } if v.rows(args)?.is_empty() => { let alloc = self.alloc;
+                    lf::GenericArg::AssocType { args, ty, .. } if v.rows(args)?.is_empty() => { 
                         todo.push((ty, elide_bound));
                     },
                     lf::GenericArg::Lifetime(nm) => {
@@ -1765,7 +1765,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                             return Ok(false);
                         };
                         if is_last {
-                            { let alloc = self.alloc; last_lts.push(opt_r); }
+                            {  last_lts.push(opt_r); }
                         }
                     }
                     lf::GenericArg::AssocType { .. } | lf::GenericArg::AssocConst { .. } | lf::GenericArg::AssocBound { .. } => return Ok(false),
@@ -1788,19 +1788,19 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
             Kind::Builtin(_) => Ok(true),
             Kind::Struct | Kind::Enum | Kind::Union | Kind::Trait => {
                 let Ok(declared) = self.lifetimes_of(found.key) else { return Ok(false) };
-                let mut lt_vals = Covariant::new({ let alloc = self.alloc; CapVec::<Option<Region>>::with_capacity(usize::try_from(declared.min(MOST)).map_err(|_| LifeRefusal::Bound)?) }, self.alloc);
+                let mut lt_vals = Covariant::new({  CapVec::<Option<Region>>::with_capacity(usize::try_from(declared.min(MOST)).map_err(|_| LifeRefusal::Bound)?) }, self.alloc);
                 if eff_lts.is_empty() {
                     for _ in 0..declared {
                         if elide_bound {
-                            { let alloc = self.alloc; lt_vals.push(None); }
+                            {  lt_vals.push(None); }
                         } else {
                             let r = self.elided(Elide::Input, at)?;
                             self.record_used(r);
-                            { let alloc = self.alloc; lt_vals.push(Some(r)); }
+                            {  lt_vals.push(Some(r)); }
                         }
                     }
                 } else if u32::try_from(eff_lts.len()).ok() == Some(declared) {
-                    { let alloc = self.alloc; lt_vals.extend_from_slice(eff_lts); }
+                    {  lt_vals.extend_from_slice(eff_lts); }
                 } else {
                     return Ok(false);
                 }
@@ -1859,11 +1859,11 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                                 todo.push((def_ty, elide_bound));
                             }
                         }
-                        { let alloc = self.alloc; self.params.push(Name(av.name(name)?)); }
+                        {  self.params.push(Name(av.name(name)?)); }
                         pos += 1;
                     }
                     lf::GenericParam::Const { name, .. } => {
-                        { let alloc = self.alloc; self.params.push(Name(av.name(name)?)); }
+                        {  self.params.push(Name(av.name(name)?)); }
                         pos += 1;
                     }
                 }
@@ -1879,7 +1879,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         self.module = saved_module;
         self.marks = saved_marks;
         self.params.clear();
-        { let alloc = self.alloc; self.params.extend_from_slice(&saved_params); }
+        {  self.params.extend_from_slice(&saved_params); }
         match res {
             Ok(inner) => inner,
             Err(_) => Ok(false),
@@ -1979,11 +1979,11 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                                 todo.push((def_ty, elide_bound));
                             }
                         }
-                        { let alloc = self.alloc; self.params.push(Name(av.name(name)?)); }
+                        {  self.params.push(Name(av.name(name)?)); }
                         pos += 1;
                     }
                     lf::GenericParam::Const { name, .. } => {
-                        { let alloc = self.alloc; self.params.push(Name(av.name(name)?)); }
+                        {  self.params.push(Name(av.name(name)?)); }
                         pos += 1;
                     }
                 }
@@ -2013,7 +2013,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         self.module = saved_module;
         self.marks = saved_marks;
         self.params.clear();
-        { let alloc = self.alloc; self.params.extend_from_slice(&saved_params); }
+        {  self.params.extend_from_slice(&saved_params); }
         match res {
             Ok(inner) => inner,
             Err(_) => Ok(false),
@@ -2043,11 +2043,11 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                             return Ok(false);
                         }
                     } else {
-                        let mut nested = Covariant::new({ let alloc = self.alloc; CapVec::<u64>::with_capacity(bound.len() + binder_rows.len()) }, self.alloc);
-                        { let alloc = self.alloc; nested.extend_from_slice(bound); }
+                        let mut nested = Covariant::new({  CapVec::<u64>::with_capacity(bound.len() + binder_rows.len()) }, self.alloc);
+                        {  nested.extend_from_slice(bound); }
                         for &brow in binder_rows {
                             if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(brow)? {
-                                { let alloc = self.alloc; nested.push(v.name(name)?); }
+                                {  nested.push(v.name(name)?); }
                             }
                         }
                         let mut sub_todo = Covariant::new(CapVec::<(lf::TypeId, bool)>::new(), self.alloc);
@@ -2080,11 +2080,11 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         todo: Covariant<'static, CapVec<(lf::TypeId, bool)>>,
         depth: u8,
     ) -> Result<bool, LifeRefusal> {
-        let mut bound_stack = Covariant::new({ let alloc = self.alloc; CapVec::<u64>::with_capacity(bound.len()) }, self.alloc);
-        { let alloc = self.alloc; bound_stack.extend_from_slice(bound); }
-        let mut work = Covariant::new({ let alloc = self.alloc; CapVec::<RecordInputWork>::with_capacity(todo.len()) }, self.alloc);
+        let mut bound_stack = Covariant::new({  CapVec::<u64>::with_capacity(bound.len()) }, self.alloc);
+        {  bound_stack.extend_from_slice(bound); }
+        let mut work = Covariant::new({  CapVec::<RecordInputWork>::with_capacity(todo.len()) }, self.alloc);
         for &(t, elide_bound) in todo.iter() {
-            { let alloc = self.alloc; work.push(RecordInputWork::Ty(t, elide_bound)); }
+            {  work.push(RecordInputWork::Ty(t, elide_bound)); }
         }
         let mut sub_todo = Covariant::new(CapVec::<(lf::TypeId, bool)>::new(), self.alloc);
         let mut cur_depth = depth;
@@ -2118,20 +2118,20 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                             }
                         }
                     }
-                    { let alloc = self.alloc; work.push(RecordInputWork::Ty(inner, elide_bound)); }
+                    {  work.push(RecordInputWork::Ty(inner, elide_bound)); }
                 }
-                lf::TypeRef::Ptr { inner, .. } | lf::TypeRef::Slice(inner) => { let alloc = self.alloc;
+                lf::TypeRef::Ptr { inner, .. } | lf::TypeRef::Slice(inner) => { 
                     work.push(RecordInputWork::Ty(inner, elide_bound));
                 },
-                lf::TypeRef::Array { elem, .. } => { let alloc = self.alloc;
+                lf::TypeRef::Array { elem, .. } => { 
                     work.push(RecordInputWork::Ty(elem, elide_bound));
                 },
-                lf::TypeRef::Pat { base, .. } => { let alloc = self.alloc;
+                lf::TypeRef::Pat { base, .. } => { 
                     work.push(RecordInputWork::Ty(base, elide_bound));
                 },
                 lf::TypeRef::Tuple(l) | lf::TypeRef::Union(l) => {
                     for &i in v.ids(l)? {
-                        { let alloc = self.alloc; work.push(RecordInputWork::Ty(lf::TypeId(i), elide_bound)); }
+                        {  work.push(RecordInputWork::Ty(lf::TypeId(i), elide_bound)); }
                     }
                 }
                 lf::TypeRef::Path(p) => {
@@ -2140,7 +2140,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                         return Ok(false);
                     }
                     for &(st, eb) in sub_todo.iter() {
-                        { let alloc = self.alloc; work.push(RecordInputWork::Ty(st, eb)); }
+                        {  work.push(RecordInputWork::Ty(st, eb)); }
                     }
                 }
                 lf::TypeRef::Dyn(b) | lf::TypeRef::Impl(b) => {
@@ -2149,7 +2149,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                         return Ok(false);
                     }
                     for &(st, eb) in sub_todo.iter() {
-                        { let alloc = self.alloc; work.push(RecordInputWork::Ty(st, eb)); }
+                        {  work.push(RecordInputWork::Ty(st, eb)); }
                     }
                 }
                 lf::TypeRef::For { binder, inner } if cur_depth < 8 => {
@@ -2157,11 +2157,11 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                     let prev_depth = cur_depth;
                     for &brow in v.rows(binder)? {
                         if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(brow)? {
-                            { let alloc = self.alloc; bound_stack.push(v.name(name)?); }
+                            {  bound_stack.push(v.name(name)?); }
                         }
                     }
                     cur_depth = cur_depth.saturating_add(1);
-                    { let alloc = self.alloc;
+                    { 
                         work.push(RecordInputWork::PopBound { prev_len, prev_depth });
                         work.push(RecordInputWork::Ty(inner, elide_bound));
                     }
@@ -2640,9 +2640,9 @@ impl<'n> Store<'n> {
         let Store { tys, adts, lives, locals, .. } = self;
         let Lives { counts, alloc, .. } = lives;
         let Some(row) = adts.get(&checker_of(lib)) else { return Ok(()) };
-        let mut field_tys = Covariant::new({ let alloc = *alloc; CapVec::<PTy>::with_capacity(row.fields.len()) }, *alloc);
+        let mut field_tys = Covariant::new({  CapVec::<PTy>::with_capacity(row.fields.len()) }, *alloc);
         for f in row.fields.iter() {
-            { let alloc = *alloc; field_tys.push(f.ty); }
+            {  field_tys.push(f.ty); }
         }
         let marks = if let Some(local) = locals.head(checker_of(lib)) {
             local.marks
@@ -2780,7 +2780,7 @@ impl<'n> Store<'n> {
             let mut r = Reader::new(names, keys, locals, tys.view(), counts, h.module, marks, *alloc);
             // The container's type parameters shadow items too: every name the head was read with.
             for &(name, _) in h.params.iter() {
-                { let alloc = *alloc; r.params.push(name); }
+                {  r.params.push(name); }
             }
             read_fn(&mut r, v, h.inputs.as_slice(), h_output, container, receiver_self)
         })
@@ -2812,9 +2812,9 @@ impl<'n> Store<'n> {
         let Store { tys, adts, lives, locals, .. } = self;
         let Lives { counts, alloc, .. } = lives;
         let row = adts.get(&checker_of(lib)).ok_or(LifeRefusal::NoHead)?;
-        let mut field_tys = Covariant::new({ let alloc = *alloc; CapVec::<PTy>::with_capacity(row.fields.len()) }, *alloc);
+        let mut field_tys = Covariant::new({  CapVec::<PTy>::with_capacity(row.fields.len()) }, *alloc);
         for f in row.fields.iter() {
-            { let alloc = *alloc; field_tys.push(f.ty); }
+            {  field_tys.push(f.ty); }
         }
         let (text, module) = item_text(names, locals, lib)?;
         let marks = if let Some(local) = locals.head(checker_of(lib)) {

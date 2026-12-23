@@ -525,7 +525,7 @@ fn direct_slot(view: View<'_>, ptr: Value) -> Option<u32> {
 
 /// Include lifetime markers among the writes. Any use beyond a direct memory address
 /// disqualifies the whole slot, including uses of another SlotAddr naming the same slot.
-fn slot_tag_history(view: View<'_>, alloc: Alloc<'_>) -> Vec<SlotTagHistory> {
+fn slot_tag_history(view: View<'_>) -> Vec<SlotTagHistory> {
     let mut slots = {
         Vec::from_iter(core::iter::repeat_n(SlotTagHistory::default(), view.slots.len()))
     };
@@ -704,7 +704,7 @@ fn promote_enum_slot_tags<'a>(
     if limit == 0 || view.slots.is_empty() || !view.ops.contains(&Op::Load.to_byte()) {
         return Ok(None);
     }
-    let slots = guard_vec(slot_tag_history(view, alloc), alloc);
+    let slots = guard_vec(slot_tag_history(view), alloc);
     let n = view.blocks();
     let mut nearest_merge = guard_vec({ Vec::from_iter(core::iter::repeat_n(0u32, n)) }, alloc);
     let mut phis = [(0u32, 0usize); MAX_TAG_PHIS];
@@ -1421,7 +1421,7 @@ fn rel_implies<P: RulePlantPolicy>(
 }
 
 #[inline]
-fn push_rel_fact(out: &mut Vec<RelFact>, fact: RelFact, fact_cap: usize, alloc: Alloc<'_>) {
+fn push_rel_fact(out: &mut Vec<RelFact>, fact: RelFact, fact_cap: usize) {
     if out.len() < fact_cap {
         out.push(fact);
     }
@@ -1469,7 +1469,6 @@ fn collect_relational_facts<P: RulePlantPolicy>(
                             from_colored_branch: false,
                         },
                         fact_cap,
-                        alloc,
                     );
                 }
             }
@@ -1531,7 +1530,6 @@ fn collect_relational_facts<P: RulePlantPolicy>(
                     from_colored_branch: false,
                 },
                 fact_cap,
-                alloc,
             );
         }
         if eff_cond == IntCond::Ult && iv_nonneg && lim_nonneg {
@@ -1546,7 +1544,6 @@ fn collect_relational_facts<P: RulePlantPolicy>(
                     from_colored_branch: false,
                 },
                 fact_cap,
-                alloc,
             );
         }
 
@@ -1599,7 +1596,6 @@ fn collect_relational_facts<P: RulePlantPolicy>(
                         from_colored_branch: f.from_colored_branch,
                     },
                     fact_cap,
-                    alloc,
                 );
             }
         }
@@ -1634,7 +1630,6 @@ fn collect_relational_facts<P: RulePlantPolicy>(
                     from_colored_branch: true,
                 },
                 fact_cap,
-                alloc,
             );
         }
     }
@@ -2681,8 +2676,7 @@ fn intern_helper_class(
     classes: &mut Vec<DpEClass>,
     ty: Ty,
     loc: u32,
-    alt: DpNodeAlt,
-    alloc: Alloc<'_>,
+    alt: DpNodeAlt
 ) -> Option<u16> {
     if let Some(existing) = find_class_with_alt(classes.as_slice(), ty, alt) {
         return Some(existing);
@@ -3347,7 +3341,7 @@ fn build_and_extract_block_dp<'a>(
                             rhs_const: 1,
                             node_cost: op_dag_cost(Op::Shl),
                         };
-                        if let Some(c_2x) = intern_helper_class(&mut classes, ty, loc, shl1, alloc) {
+                        if let Some(c_2x) = intern_helper_class(&mut classes, ty, loc, shl1) {
                             if !class_can_reach(classes.as_slice(), c_2x, cid) {
                                 let (a, b) = canonical_bin_operands(Op::Add, DpOperand::Class(c_2x), lhs_opnd);
                                 classes.get_mut(usize::from(cid)).ok_or(RULE_BOUNDS)?.push_alt(DpNodeAlt::Bin {
@@ -3366,7 +3360,7 @@ fn build_and_extract_block_dp<'a>(
                             rhs_const: 2,
                             node_cost: op_dag_cost(Op::Shl),
                         };
-                        if let Some(c_4x) = intern_helper_class(&mut classes, ty, loc, shl2, alloc) {
+                        if let Some(c_4x) = intern_helper_class(&mut classes, ty, loc, shl2) {
                             if !class_can_reach(classes.as_slice(), c_4x, cid) {
                                 let (a, b) = canonical_bin_operands(Op::Add, DpOperand::Class(c_4x), lhs_opnd);
                                 classes.get_mut(usize::from(cid)).ok_or(RULE_BOUNDS)?.push_alt(DpNodeAlt::Bin {
@@ -3408,8 +3402,8 @@ fn build_and_extract_block_dp<'a>(
                             node_cost: op_dag_cost(Op::Shl),
                         };
                         if let (Some(c_2x), Some(c_4x)) = (
-                            intern_helper_class(&mut classes, ty, loc, shl1, alloc),
-                            intern_helper_class(&mut classes, ty, loc, shl2, alloc),
+                            intern_helper_class(&mut classes, ty, loc, shl1),
+                            intern_helper_class(&mut classes, ty, loc, shl2),
                         ) {
                             if !class_can_reach(classes.as_slice(), c_2x, cid)
                                 && !class_can_reach(classes.as_slice(), c_4x, cid)
@@ -3435,7 +3429,7 @@ fn build_and_extract_block_dp<'a>(
                             rhs_const: 3,
                             node_cost: op_dag_cost(Op::Shl),
                         };
-                        if let Some(c_8x) = intern_helper_class(&mut classes, ty, loc, shl3, alloc) {
+                        if let Some(c_8x) = intern_helper_class(&mut classes, ty, loc, shl3) {
                             if !class_can_reach(classes.as_slice(), c_8x, cid) {
                                 classes.get_mut(usize::from(cid)).ok_or(RULE_BOUNDS)?.push_alt(DpNodeAlt::Bin {
                                     op: Op::Sub,
@@ -3453,7 +3447,7 @@ fn build_and_extract_block_dp<'a>(
                             rhs_const: 3,
                             node_cost: op_dag_cost(Op::Shl),
                         };
-                        if let Some(c_8x) = intern_helper_class(&mut classes, ty, loc, shl3, alloc) {
+                        if let Some(c_8x) = intern_helper_class(&mut classes, ty, loc, shl3) {
                             if !class_can_reach(classes.as_slice(), c_8x, cid) {
                                 let (a, b) = canonical_bin_operands(Op::Add, DpOperand::Class(c_8x), lhs_opnd);
                                 classes.get_mut(usize::from(cid)).ok_or(RULE_BOUNDS)?.push_alt(DpNodeAlt::Bin {
@@ -3505,7 +3499,7 @@ fn build_and_extract_block_dp<'a>(
                             rhs: nb,
                             node_cost: op_dag_cost(eff_op),
                         };
-                        if let Some(c_ab) = intern_helper_class(&mut classes, ty, loc, inner_alt, alloc) {
+                        if let Some(c_ab) = intern_helper_class(&mut classes, ty, loc, inner_alt) {
                             if !class_can_reach(classes.as_slice(), c_ab, cid) {
                                 classes.get_mut(usize::from(cid)).ok_or(RULE_BOUNDS)?.push_alt(DpNodeAlt::BinConst {
                                     op: Op::Mul,
@@ -3540,7 +3534,7 @@ fn build_and_extract_block_dp<'a>(
                                 node_cost: op_dag_cost(eff_op),
                             };
                             if let Some(c_xy) =
-                                intern_helper_class(&mut classes, ty, loc, inner_alt, alloc)
+                                intern_helper_class(&mut classes, ty, loc, inner_alt)
                             {
                                 if !class_can_reach(classes.as_slice(), c_xy, cid) {
                                     let (ml, mr) =
@@ -3802,8 +3796,7 @@ fn emit_dp_class(
     writer: &mut FuncWriter<'_>,
     val_map: &[u32],
     plans: &[RewritePlan],
-    val_fixups: &mut Vec<(FixupSite, u32)>,
-    alloc: Alloc<'_>,
+    val_fixups: &mut Vec<(FixupSite, u32)>
 ) -> Result<u32, RuleError> {
     if *dp_emitted.get(usize::from(root_cid)).ok_or(RULE_BOUNDS)? != NONE_U32 {
         return Ok(*dp_emitted.get(usize::from(root_cid)).ok_or(RULE_BOUNDS)?);
@@ -3979,7 +3972,7 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
 
     // Layer only equalities, slot tags and relational guards over canonical ValueInfo.
     let fact_cap = (n_blocks.saturating_mul(6)).min(to_idx(fuel.max_facts));
-    let slots = guard_vec(slot_tag_history(view, alloc), alloc);
+    let slots = guard_vec(slot_tag_history(view), alloc);
     let colored = LinearGuard::new(
         ColoredBranchLayer::build(view, cfg, slots.as_slice(), fact_cap, alloc)?,
         move |layer| layer.drop_with_alloc(alloc),
@@ -4619,7 +4612,6 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
                             val_map.as_slice(),
                             plans.as_slice(),
                             &mut val_fixups,
-                            alloc,
                         )?;
                         *val_map.get_mut(inst).ok_or(RULE_BOUNDS)? = new_v;
                     }

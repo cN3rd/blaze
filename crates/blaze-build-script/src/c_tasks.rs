@@ -1128,7 +1128,7 @@ fn compile_key(unit: &Compile<'_, '_>, source: [u8; 32], compiler: ContentId) ->
 pub const PATH_SET_MAGIC: &[u8; 5] = b"BCPS1";
 
 /// Encodes a path set: `reads` and `listed` sorted and without repeats.
-fn encode_path_set(reads: &[&str], listed: &[&str], out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), &'static str> {
+fn encode_path_set(reads: &[&str], listed: &[&str], out: &mut blaze_own::cap::Vec<u8>) -> Result<(), &'static str> {
     out.clear();
     out.extend_from_slice(PATH_SET_MAGIC);
     for count in [reads.len(), listed.len()] {
@@ -1346,7 +1346,7 @@ pub const AR_MAGIC: &[u8; 8] = b"!<arch>\n";
 /// member's data starts at a multiple of 8 from the archive's start, as Apple's `libtool`
 /// lays it; date, uid and gid 0, mode `644`; no symbol index (blaze-native indexes the
 /// members' own symbol tables and skips one). Equal members give equal bytes.
-pub fn write_archive(members: &[(&str, &[u8])], out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), StoreFailed> {
+pub fn write_archive(members: &[(&str, &[u8])], out: &mut blaze_own::cap::Vec<u8>) -> Result<(), StoreFailed> {
     out.clear();
     out.extend_from_slice(AR_MAGIC);
     for (name, bytes) in members {
@@ -1593,7 +1593,7 @@ pub fn admit<'a, 'b, 'r>(
         folders.sort_unstable();
         dedup_sorted(&mut folders);
         let mut bytes = Scratch::new(alloc);
-        encode_path_set(&files, &folders, &mut bytes, alloc).map_err(refused)?;
+        encode_path_set(&files, &folders, &mut bytes).map_err(refused)?;
         let set = PathSet::open(&bytes).ok_or_else(|| refused("invalid compiler dependency paths"))?;
         let key = free_slot.key;
         let same = match free_slot.destination {
@@ -1694,7 +1694,7 @@ pub fn archive<'a, 'b>(
             named.push((name, body.as_slice()));
         }
         let mut bytes = Scratch::new(alloc);
-        write_archive(&named, &mut bytes, alloc).map_err(|StoreFailed| TaskError::Store { package, what: "an archive exceeding its format limits" })?;
+        write_archive(&named, &mut bytes).map_err(|StoreFailed| TaskError::Store { package, what: "an archive exceeding its format limits" })?;
         let file = area.put(&bytes).map_err(|StoreFailed| TaskError::Store { package, what: "an archive's bytes" })?;
         store.put(key, &encode_file_record(file)).map_err(|StoreFailed| TaskError::Store { package, what: "an archive" })?;
         Ok((Made { name: plan.name, file }, true))

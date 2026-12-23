@@ -192,11 +192,11 @@ impl CleanLine<'_> {
 }
 
 /// Strip ANSI CSI/OSC escape sequences so colored `--help` output parses cleanly.
-fn strip_ansi_in<'s>(s: &'s str, alloc: Alloc<'_>) -> CleanLine<'s> {
+fn strip_ansi_in<'s>(s: &'s str) -> CleanLine<'s> {
     if !s.chars().any(char::is_control) {
         return CleanLine::Borrowed(s);
     }
-    CleanLine::Owned(crate::help_parser::strip_ansi_and_overstrike_in(s, alloc))
+    CleanLine::Owned(crate::help_parser::strip_ansi_and_overstrike_in(s))
 }
 
 fn starts_with_ascii_ci(haystack: &str, prefix: &str) -> bool {
@@ -404,7 +404,7 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
         v.drop_with_alloc_elems(alloc);
     });
     for &line in raw_lines {
-        clean_lines.push(strip_ansi_in(line, alloc));
+        clean_lines.push(strip_ansi_in(line));
     }
 
     let mut doc = HelpDoc {
@@ -603,14 +603,14 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
 
     let command = extract_command_name_in(cmd_source, usage.as_slice(), alloc);
     if examples.is_empty() {
-        replace_linear(examples, curated_examples_for_in(command.as_str(), alloc)).drop_with_alloc_elems(alloc);
+        replace_linear(examples, curated_examples_for_in(command.as_str())).drop_with_alloc_elems(alloc);
     }
     replace_linear(&mut doc.command, command).free(alloc);
     Some(doc)
 }
 
 /// Curated practical TLDR-style examples for common CLIs when their `--help` omits an `EXAMPLES` block.
-pub fn curated_examples_for_in(command: &str, alloc: Alloc<'_>) -> Vec<HelpExample> {
+pub fn curated_examples_for_in(command: &str) -> Vec<HelpExample> {
     let pairs: &[(&str, &str)] = match command {
         "git" => &[
             ("git status", "Inspect modified, staged, and untracked files"),
@@ -711,7 +711,7 @@ pub fn curated_examples_for_in(command: &str, alloc: Alloc<'_>) -> Vec<HelpExamp
 
 /// Promote single-quoted CLI invocations like `'git help -a'` in footer notes into Markdown
 /// inline `` `code` `` spans so they render as clickable chips.
-pub fn promote_single_quoted_commands_in(text: &str, root_cmd: &str, alloc: Alloc<'_>) -> String {
+pub fn promote_single_quoted_commands_in(text: &str, root_cmd: &str) -> String {
     {
         let root = root_cmd.split_whitespace().next().unwrap_or(root_cmd);
         // Replacing single quotes with backticks preserves the byte length.
@@ -926,14 +926,14 @@ use blaze_own::DropWith;
     #[test]
     fn curated_examples_returns_entries_for_known_and_empty_for_unknown() {
         let alloc = blaze_own::testing::heap().alloc();
-        let git_ex = { curated_examples_for_in("git", alloc) };
+        let git_ex = { curated_examples_for_in("git") };
         assert!(git_ex.len() >= 4);
         assert_eq!(git_ex[0].cmd.as_str(), "git status");
 
-        let sub_ex = { curated_examples_for_in("git switch", alloc) };
+        let sub_ex = { curated_examples_for_in("git switch") };
         assert_eq!(sub_ex.len(), 3);
 
-        let unknown = { curated_examples_for_in("nonexistent-cli-xyz", alloc) };
+        let unknown = { curated_examples_for_in("nonexistent-cli-xyz") };
         assert!(unknown.is_empty());
         unknown.drop_with_alloc_elems(alloc);
         sub_ex.drop_with_alloc_elems(alloc);
@@ -944,7 +944,7 @@ use blaze_own::DropWith;
     fn promotes_single_quoted_commands_without_touching_contractions() {
         let alloc = blaze_own::testing::heap().alloc();
         let note = "Run 'git help -a' or 'git' with '-v'; don't touch 'other text' or it's fine.";
-        let promoted = promote_single_quoted_commands_in(note, "git switch", alloc);
+        let promoted = promote_single_quoted_commands_in(note, "git switch");
         assert_eq!(
             promoted.as_str(),
             "Run `git help -a` or `git` with `-v`; don't touch 'other text' or it's fine."

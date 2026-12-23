@@ -1207,7 +1207,7 @@ where
         cap::Vec::<Option<(&'static str, Result<T, TaskError>)>>::new(),
         move |v| v.drop_with(scratch_alloc),
     );
-    let reserved = { let alloc = scratch_alloc; outcomes.try_reserve(count) };
+    let reserved = {  outcomes.try_reserve(count) };
     if let Err(error) = reserved {
         return Err(TaskError {
             scope: cx.name(),
@@ -1216,7 +1216,7 @@ where
         });
     }
     for _ in 0..count {
-        { let alloc = scratch_alloc; outcomes.push(None); }
+        {  outcomes.push(None); }
     }
 
     let winner = AtomicU32::new(u32::MAX);

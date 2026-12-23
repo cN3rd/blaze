@@ -46,7 +46,7 @@ impl<'a> FromValue<Alloc<'a>> for Run<'a> {
             let suite = f.take("suite")?;
             let timeout = f.take("timeout")?;
             let ids = match f.cursor_opt("ids")? {
-                Some(field) if !field.is_null() => { let alloc = *c.alloc();
+                Some(field) if !field.is_null() => { 
                     let mut ids = cap::Vec::new();
                     for index in 0..field.list()?.len() {
                         ids.push(field.index(index)?.get::<u64>()?);
@@ -475,7 +475,7 @@ fn what_json_cannot_say_is_refused_by_path() {
 fn the_reader_streams_events() {
     let text = br#"{"a": [1, "x\n"], "b": "y"}"#;
     let mut reader = ok(Reader::new_in(text, Limits::SHIPPED, heap()));
-    { let alloc = heap();
+    { 
         let mut seen = cap::Vec::new();
         while let Some(item) = ok(reader.next()) {
             let shown = match item.event {

@@ -28,7 +28,7 @@ use super::reflect::ReflectError;
 pub(crate) struct ArchetypeKey(pub(crate) cap::Vec<Id>);
 
 impl ArchetypeKey {
-    pub(crate) fn from_slice(ids: &[Id], alloc: Alloc<'_>) -> Result<Self, EcsError> {
+    pub(crate) fn from_slice(ids: &[Id]) -> Result<Self, EcsError> {
         Ok(Self(blaze_own::cap::try_to_vec(ids)?))
     }
 }

@@ -406,7 +406,7 @@ impl<'a> ReadGrains<'a> {
         let no_entered = from.entered.is_empty();
         let copy_held = no_entered && stored.is_ok();
         if let (true, Ok((_, held))) = (copy_held, stored) {
-            { let alloc = alloc.local(); record.extend_from_slice(held); }
+            {  record.extend_from_slice(held); }
         }
         // Of the graph's record alone: whether the graph could settle crate `at`. Short-circuits
         // members, refused crates, build-script crates and proc macros before parsing the root
@@ -470,12 +470,12 @@ impl<'a> ReadGrains<'a> {
                 }
             };
             if !copy_held {
-                { let alloc = alloc.local(); record.push(facts); }
+                {  record.push(facts); }
             }
             let cells = facts & CELL_TABLE != 0;
             let is_settled = !cells && facts & NAMES_STAND != 0 && candidate_opt.unwrap_or_else(|| is_candidate(at, is_member));
             any_settled |= is_settled;
-            { let alloc = alloc.local();
+            { 
                 crates.push((key, cached_names, is_member, cells, facts & TABLES_STAND != 0));
                 settled.push(is_settled);
                 prefixes.push((u64::from_ne_bytes(key.prefix()), at));
@@ -545,7 +545,7 @@ impl<'a> ReadGrains<'a> {
             // Missing/failed tables may become available independently of a graph edit.
             let tables_grain = if is_settled && !tables_stand { ReadGrain::Record } else { grain };
             if grain == ReadGrain::Cell && tables_grain == ReadGrain::Cell {
-                { let alloc = alloc.local();
+                { 
                     sig_targets.push(None);
                     frozen_targets.push(None);
                 }
@@ -577,7 +577,7 @@ impl<'a> ReadGrains<'a> {
                 key16.copy_from_slice(&key.0.0[..16]);
                 (key16, CellId { of: graph.of, cell }, tables_stand)
             });
-            { let alloc = alloc.local();
+            { 
                 sig_targets.push(sig_target);
                 frozen_targets.push(frozen_target);
             }

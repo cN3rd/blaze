@@ -642,7 +642,7 @@ impl<A: Allocator + Copy> InternPool<A> {
     }
 
     fn try_reserve_columns(&mut self, rows: usize, words: usize, items: usize) -> Result<(), AllocFailure> {
-        { let alloc = self.alloc.handle();
+        { 
             self.tags.try_reserve(rows)?;
             self.payloads.try_reserve(rows)?;
             self.extra.try_reserve(words)?;
@@ -709,7 +709,7 @@ impl<A: Allocator + Copy> InternPool<A> {
                 while self.slots[p] != 0 { p = (p + 1) & (new_cap - 1); }
             }
         }
-        { let alloc = self.alloc.handle();
+        { 
             self.tags.push(tag.code());
             self.payloads.push(payload);
         }
@@ -719,7 +719,7 @@ impl<A: Allocator + Copy> InternPool<A> {
 
     fn append(&mut self, tag: Tag, words: &[u32]) -> InternId {
         let p = self.begin_row(words.len());
-        { let alloc = self.alloc.handle(); self.extra.extend_from_slice(words); }
+        {  self.extra.extend_from_slice(words); }
         self.finish(tag, p)
     }
 
@@ -758,7 +758,7 @@ impl<A: Allocator + Copy> InternPool<A> {
     pub fn intern_ty_node(&mut self, kind: u32, children: &[PoolTyId], data: &[u32]) -> PoolTyId {
         let list = self.intern_ty_list(children);
         let p = self.begin_row(3 + data.len());
-        { let alloc = self.alloc.handle();
+        { 
             self.extra.extend_from_slice(&[kind, list.raw(), narrow(data.len())]);
             self.extra.extend_from_slice(data);
         }
@@ -769,13 +769,13 @@ impl<A: Allocator + Copy> InternPool<A> {
         let list = self.intern_ty_list(args);
         let p = self.begin_row(2);
         let idx = allocated(self.try_item_idx(item));
-        { let alloc = self.alloc.handle(); self.extra.extend_from_slice(&[idx, list.raw()]); }
+        {  self.extra.extend_from_slice(&[idx, list.raw()]); }
         PoolTyId(self.finish(Tag::TyItem, p))
     }
 
     pub fn intern_ty_list(&mut self, types: &[PoolTyId]) -> PoolTyListId {
         let p = self.begin_row(1 + types.len());
-        { let alloc = self.alloc.handle();
+        { 
             self.extra.push(narrow(types.len()));
             let mut i = 0;
             while i < types.len() {
@@ -788,7 +788,7 @@ impl<A: Allocator + Copy> InternPool<A> {
 
     pub fn intern_const_list(&mut self, values: &[ConstValId]) -> ConstListId {
         let p = self.begin_row(1 + values.len());
-        { let alloc = self.alloc.handle();
+        { 
             self.extra.push(narrow(values.len()));
             let mut i = 0;
             while i < values.len() {
@@ -818,7 +818,7 @@ impl<A: Allocator + Copy> InternPool<A> {
 
     pub fn intern_bytes(&mut self, ty: PoolTyId, bytes: &[u8]) -> ConstValId {
         let p = self.begin_row(2 + bytes.len().div_ceil(4));
-        { let alloc = self.alloc.handle();
+        { 
             self.extra.extend_from_slice(&[ty.raw(), narrow(bytes.len())]);
             let mut i = 0;
             while i < bytes.len() {
@@ -872,7 +872,7 @@ impl<A: Allocator + Copy> InternPool<A> {
     fn mono(&mut self, item: ItemKey, tys: PoolTyListId, consts: ConstListId, bits: &[u32]) -> MonoKeyId {
         let p = self.begin_row(4 + bits.len());
         let idx = allocated(self.try_item_idx(item));
-        { let alloc = self.alloc.handle();
+        { 
             self.extra.extend_from_slice(&[idx, tys.raw(), consts.raw(), narrow(bits.len())]);
             self.extra.extend_from_slice(bits);
         }
@@ -1043,7 +1043,7 @@ impl<A: Allocator + Copy> InternPool<A> {
     fn copy_columns(view: InternPoolView<'_>, alloc: A) -> Self {
         let mut pool = Self::new_in(alloc);
         allocated(pool.try_reserve_columns(view.len(), view.extra.len(), view.item_count()));
-        { let alloc = pool.alloc.handle();
+        { 
             pool.tags.extend_from_slice(view.tags);
             let mut i = 0;
             while i < view.item_count() {
@@ -1175,7 +1175,7 @@ impl<A: Allocator + Copy> InternPool<A> {
             ranks: Vec::new(),
         };
         let SnapshotOrder { order, item_map, ranks, .. } = &mut columns;
-        { let alloc = scratch.handle();
+        { 
             order.reserve(self.len().max(self.items.len()));
             ranks.reserve(self.len());
             item_map.resize(self.items.len(), 0);
@@ -1207,7 +1207,7 @@ impl<A: Allocator + Copy> InternPool<A> {
                 if tag.edge(j).is_some() { depth = depth.max(ranks[ix(row.at(j))] + 1); }
                 j += 1;
             }
-            { let alloc = scratch.handle();
+            { 
                 ranks.push(depth);
                 order.push(id.raw());
             }

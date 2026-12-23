@@ -108,7 +108,7 @@ impl<A: Allocator> Area<A> {
             return Err(Error::Full { need: len, room: self.room() });
         };
         let pages = self.reserve_counts(after)?;
-        { let alloc = self.alloc.handle();
+        { 
             self.live.resize(pages, 0);
         }
         let Ok(first) = usize::try_from(at / self.page) else {

@@ -539,12 +539,12 @@ impl Put for Vec<u8> {
 
     #[inline]
     fn put_uleb(&mut self, value: u64, alloc: Alloc<'_>) {
-        leb::write_u64_in(self, value, alloc);
+        leb::write_u64_in(self, value);
     }
 
     #[inline]
     fn put_sleb(&mut self, value: i64, alloc: Alloc<'_>) {
-        leb::write_i64_in(self, value, alloc);
+        leb::write_i64_in(self, value);
     }
 
     #[inline]
@@ -578,7 +578,7 @@ impl Put for Vec<u8> {
     fn put_bytes_uleb(&mut self, bytes: &[u8], alloc: Alloc<'_>) {
         let len = crate::derive_record::usize_to_u64(bytes.len());
         self.reserve(bytes.len().saturating_add(leb::len_u64(len)));
-        leb::write_u64_in(self, len, alloc);
+        leb::write_u64_in(self, len);
         self.extend_from_slice(bytes);
     }
 

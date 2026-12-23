@@ -846,7 +846,7 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
     // 1. Oversized streamed commit (`LayoutSink::Borrowed`): ~160 KiB under a 64 KiB cap -> rotates
     //    into >= 3 segments atomically in one generation.
     let mut expected_streamed: std::vec::Vec<(u32, std::vec::Vec<u8>)> = std::vec::Vec::new();
-    { let alloc = Alloc::of(&root);
+    { 
         let mut s = open_capped(&mut sim, d, &mut next_id, boot, durable, plant, true, &root)?;
         let count = tape.int_in(18..=24u32, "streamed records");
         let mut keys = cap::Vec::with_capacity(blaze_int::idx(count));
@@ -875,7 +875,7 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
     // 2. Oversized non-streamed batch commit (`LayoutSink::Owned`): ~144 KiB via external Batch ->
     //    rotates into >= 2 segments atomically.
     let mut expected_laid: std::vec::Vec<(u32, std::vec::Vec<u8>)> = std::vec::Vec::new();
-    { let alloc = Alloc::of(&root);
+    { 
         let mut s = open_capped(&mut sim, d, &mut next_id, boot, durable, plant, false, &root)?;
         let mut batch = Batch::new(Namespace::LOCAL);
         let count = tape.int_in(16..=20u32, "laid records");
@@ -908,7 +908,7 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
     //    them, drop `carry.root` in another writer, run GC to sweep their segments, then commit
     //    `stale` -> `carry()` MUST split the carried records across >= 2 segments <= CAP!
     let mut carry_expected: std::vec::Vec<(u32, std::vec::Vec<u8>)> = std::vec::Vec::new();
-    { let alloc = Alloc::of(&root);
+    { 
         let mut s = open_capped(&mut sim, d, &mut next_id, boot, durable, Plant::None, true, &root)?;
         let mut keys = cap::Vec::with_capacity(12);
         for i in 2000..2012u32 {

@@ -501,9 +501,8 @@ impl<'o, A: Allocator, S: Allocator> Encoder<'o, A, S> {
                 return self.fail(StreamWhat::TooMany);
             }
         }
-        let erased = Erased::new(&self.stack.storage);
         if matches!(event, Event::StartList { .. } | Event::StartMap { .. }) {
-            { let alloc = erased.handle(); self.stack.frames.reserve(1); }
+            {  self.stack.frames.reserve(1); }
         }
         head.append(self.out, payload);
         if let Some(top) = self.stack.frames.as_mut_slice().last_mut() {
@@ -511,7 +510,7 @@ impl<'o, A: Allocator, S: Allocator> Encoder<'o, A, S> {
         }
         if let Event::StartList { len } | Event::StartMap { len } = *event {
             let map = matches!(event, Event::StartMap { .. });
-            { let alloc = erased.handle();
+            { 
                 self.stack.frames.push(Frame::opened(len, map, self.out.len()));
             }
         }

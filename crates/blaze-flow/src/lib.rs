@@ -118,8 +118,7 @@ impl<T, A: Allocator> ScratchVec<T, A> {
 
     pub fn with_capacity_in(capacity: usize, alloc: A) -> Self {
         let mut out = Self::new_in(alloc);
-        let erased = Erased::new(&out.alloc);
-        { let alloc = erased.handle(); out.values.reserve_exact(capacity); }
+        {  out.values.reserve_exact(capacity); }
         out
     }
 
@@ -154,8 +153,7 @@ impl<T, A: Allocator> ScratchVec<T, A> {
     }
 
     pub fn push(&mut self, value: T) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.values.push(value); }
+        {  self.values.push(value); }
     }
 
     pub fn insert_shift(&mut self, index: usize, value: T) {
@@ -164,18 +162,15 @@ impl<T, A: Allocator> ScratchVec<T, A> {
     }
 
     pub fn reserve(&mut self, additional: usize) {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.values.reserve(additional); }
+        {  self.values.reserve(additional); }
     }
 
     pub fn resize(&mut self, len: usize, value: T) where T: Clone {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.values.resize(len, value); }
+        {  self.values.resize(len, value); }
     }
 
     pub fn extend_from_slice(&mut self, slice: &[T]) where T: Clone {
-        let erased = Erased::new(&self.alloc);
-        { let alloc = erased.handle(); self.values.extend_from_slice(slice); }
+        {  self.values.extend_from_slice(slice); }
     }
 }
 

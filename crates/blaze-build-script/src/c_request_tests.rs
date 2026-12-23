@@ -13,7 +13,7 @@ use blaze_spawn::{Input, SpawnRequest, Tool, fixed_env};
 
 use crate::c_request::{CContext, CRequestError, to_spawn};
 
-fn tool(name: &str, byte: u8, guest_path: &str, alloc: Alloc<'_>) -> Tool {
+fn tool(name: &str, byte: u8, guest_path: &str) -> Tool {
     Tool { name: String::from(name), digest: [byte; 32], guest_path: String::from(guest_path) }
 }
 
@@ -21,7 +21,7 @@ fn tool(name: &str, byte: u8, guest_path: &str, alloc: Alloc<'_>) -> Tool {
 fn others() -> impl Deref<Target = [Tool; 2]> {
     let alloc = blaze_own::testing::heap().alloc();
     LinearGuard::new(
-        [tool("clang++", 2, "/toolchain/bin/clang++", alloc), tool("llvm-ar", 3, "/toolchain/bin/llvm-ar", alloc)],
+        [tool("clang++", 2, "/toolchain/bin/clang++"), tool("llvm-ar", 3, "/toolchain/bin/llvm-ar")],
         move |[cpp, ar]| {
             cpp.drop_with(alloc);
             ar.drop_with(alloc);
@@ -34,7 +34,7 @@ fn context<'c>(tools: &'c [Tool], present: &'c [(&'c str, ContentId)]) -> impl D
     let at = {
         CContext {
             step: ContentId::of("c_request test step", b"zstd-sys build script"),
-            clang: tool("clang", 1, "/toolchain/bin/clang", alloc),
+            clang: tool("clang", 1, "/toolchain/bin/clang"),
             tools,
             seen: SeenRoot::Package,
             package_tree: ContentId::of("c_request test tree", b"zstd-sys 2.0.16"),

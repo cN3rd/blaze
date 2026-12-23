@@ -1932,7 +1932,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         mut lower: impl FnMut(&mut Self, T) -> Result<Ty, Stop>,
     ) -> Result<TyList, Stop> {
         let mut types = crate::scratch_vec(self.alloc);
-        { let alloc = self.alloc;
+        { 
             types.try_reserve_exact(items.len()).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
             for item in items {
                 types.push(lower(self, item)?);

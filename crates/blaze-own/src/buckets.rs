@@ -188,7 +188,7 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
         capacity: usize,
     ) -> Result<Self, AllocFailure> {
         let scratch = Erased::new(arena.inner());
-        let tagged = { let alloc = scratch.handle(); <CompactVec<_> as crate::cap::TryAlloc>::try_reserved(capacity) }?;
+        let tagged = {  <CompactVec<_> as crate::cap::TryAlloc>::try_reserved(capacity) }?;
         Ok(Self { tagged, counts: BucketCounts::new(), _brand: PhantomData })
     }
 

@@ -2650,8 +2650,7 @@ fn matched<
     dfa: &TokenDfa<A, C, S, I, B, P>,
     patterns: &[TokenPattern],
     syms: &[u8],
-    plant: MatchPlant,
-    alloc: Alloc<'_>,
+    plant: MatchPlant
 ) -> Vec<(u16, u32, u32)> {
     let mut state = 0u16;
     let mut got = Vec::new();
@@ -2672,7 +2671,7 @@ fn matched<
 }
 
 /// The oracle: each sequence compared at each position on its own.
-fn scanned(patterns: &[TokenPattern], syms: &[u8], alloc: Alloc<'_>) -> Vec<(u16, u32, u32)> {
+fn scanned(patterns: &[TokenPattern], syms: &[u8]) -> Vec<(u16, u32, u32)> {
     let mut got = Vec::new();
     for (row, pattern) in patterns.iter().enumerate() {
         let pattern = pattern.as_slice();
@@ -2691,8 +2690,8 @@ fn match_case(tape: &Tape, plant: MatchPlant) -> Result<(), Broke> {
     let syms = tape.vec(0..=48, "symbols", |t| t.int_in(0u8..=4, "symbol"));
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let want = scanned(&TEST_PATTERNS, &syms, alloc);
-        let got = matched(&TEST_DFA, &TEST_PATTERNS, &syms, plant, alloc);
+        let want = scanned(&TEST_PATTERNS, &syms);
+        let got = matched(&TEST_DFA, &TEST_PATTERNS, &syms, plant);
         let result = if want.as_slice() != got.as_slice() {
             Err(blaze_sim::broke!(oracle: format_args!("the matcher differs from the scan over {syms:?}:\nscan    {:?}\nmatcher {:?}", want.as_slice(), got.as_slice())))
         } else {
@@ -2739,8 +2738,8 @@ fn rule_trie_equals_a_scan_per_sequence() {
                 syms.push(OTHER);
             }
         }
-        let want = scanned(&PATTERNS, &syms, alloc);
-        let got = matched(&SEQ_DFA, &PATTERNS, &syms, MatchPlant::None, alloc);
+        let want = scanned(&PATTERNS, &syms);
+        let got = matched(&SEQ_DFA, &PATTERNS, &syms, MatchPlant::None);
         let result = if want.as_slice() != got.as_slice() {
             Err(blaze_sim::broke!(oracle: format_args!("the rules' DFA differs from the scan over {:?}:\nscan    {:?}\ndfa     {:?}", syms.as_slice(), want.as_slice(), got.as_slice())))
         } else {
@@ -3058,7 +3057,7 @@ const SIGNATURES: [&str; 8] = [
 const BEFORE: [&str; 5] = ["", "", "// clone: arc", "// SAFETY: x", "// recursion: calls another impl"];
 const ATTRS: [&str; 5] = ["", "", "#[test]", "#[cfg(test)]", "#[inline]"];
 
-fn put_lines(out: &mut String, indent: &str, text: &str, alloc: Alloc<'_>) {
+fn put_lines(out: &mut String, indent: &str, text: &str) {
     for line in text.split('\n') {
         out.push_str(indent);
         out.push_str(line);
@@ -3066,19 +3065,19 @@ fn put_lines(out: &mut String, indent: &str, text: &str, alloc: Alloc<'_>) {
     }
 }
 
-fn gen_fn(tape: &Tape, indent: &str, names: &mut u32, out: &mut String, alloc: Alloc<'_>) {
+fn gen_fn(tape: &Tape, indent: &str, names: &mut u32, out: &mut String) {
     let name = fixture_text(format_args!("f{names}"));
     *names += 1;
     let before = *tape.one_of(&BEFORE, "before");
     if !before.is_empty() {
-        put_lines(out, indent, before, alloc);
+        put_lines(out, indent, before);
     }
     let attr = *tape.one_of(&ATTRS, "attr");
     if !attr.is_empty() {
-        put_lines(out, indent, attr, alloc);
+        put_lines(out, indent, attr);
     }
     let signature = *tape.one_of(&SIGNATURES, "signature");
-    put_lines(out, indent, &fixture_text(format_args!("fn {name}{signature} {{")), alloc);
+    put_lines(out, indent, &fixture_text(format_args!("fn {name}{signature} {{")));
     let body = fixture_text(format_args!("{indent}    "));
     let statements = tape.vec(0..=4, "statements", |t| *t.one_of(&STATEMENTS, "statement"));
     for statement in statements {
@@ -3093,54 +3092,54 @@ fn gen_fn(tape: &Tape, indent: &str, names: &mut u32, out: &mut String, alloc: A
             out.push('\n');
         }
     }
-    put_lines(out, indent, "}", alloc);
+    put_lines(out, indent, "}");
 }
 
-fn gen_fns(tape: &Tape, indent: &str, names: &mut u32, out: &mut String, alloc: Alloc<'_>) {
+fn gen_fns(tape: &Tape, indent: &str, names: &mut u32, out: &mut String) {
     let count = tape.below(3, "fns") + 1;
     for _ in 0..count {
-        gen_fn(tape, indent, names, out, alloc);
+        gen_fn(tape, indent, names, out);
     }
 }
 
 /// A file of items, each starting its own line, two or three levels deep.
-fn gen_file(tape: &Tape, alloc: Alloc<'_>) -> String {
+fn gen_file(tape: &Tape) -> String {
     let mut out = String::new();
     let mut names = 0u32;
     let count = tape.below(4, "items") + 1;
     for _ in 0..count {
         match tape.below(11, "item") {
-            9 => put_lines(&mut out, "", "enum E3 {\n    A,\n    B(u8),\n    C { x: u8 },\n}", alloc),
-            10 => put_lines(&mut out, "", "const N: usize = 3;", alloc),
-            0 => gen_fn(tape, "", &mut names, &mut out, alloc),
+            9 => put_lines(&mut out, "", "enum E3 {\n    A,\n    B(u8),\n    C { x: u8 },\n}"),
+            10 => put_lines(&mut out, "", "const N: usize = 3;"),
+            0 => gen_fn(tape, "", &mut names, &mut out),
             1 | 2 => {
                 let before = *tape.one_of(&BEFORE, "before");
                 if !before.is_empty() {
-                    put_lines(&mut out, "", before, alloc);
+                    put_lines(&mut out, "", before);
                 }
-                put_lines(&mut out, "", if tape.coin("trait") { "impl Tr for S {" } else { "impl S {" }, alloc);
-                gen_fns(tape, "    ", &mut names, &mut out, alloc);
-                put_lines(&mut out, "", "}", alloc);
+                put_lines(&mut out, "", if tape.coin("trait") { "impl Tr for S {" } else { "impl S {" });
+                gen_fns(tape, "    ", &mut names, &mut out);
+                put_lines(&mut out, "", "}");
             }
             3 => {
-                put_lines(&mut out, "", "mod m {", alloc);
-                gen_fns(tape, "    ", &mut names, &mut out, alloc);
+                put_lines(&mut out, "", "mod m {");
+                gen_fns(tape, "    ", &mut names, &mut out);
                 if tape.coin("nested impl") {
-                    put_lines(&mut out, "    ", "impl S {", alloc);
-                    gen_fns(tape, "        ", &mut names, &mut out, alloc);
-                    put_lines(&mut out, "    ", "}", alloc);
+                    put_lines(&mut out, "    ", "impl S {");
+                    gen_fns(tape, "        ", &mut names, &mut out);
+                    put_lines(&mut out, "    ", "}");
                 }
-                put_lines(&mut out, "", "}", alloc);
+                put_lines(&mut out, "", "}");
             }
             4 => {
-                put_lines(&mut out, "", "#[cfg(test)]\nmod tests {", alloc);
-                gen_fns(tape, "    ", &mut names, &mut out, alloc);
-                put_lines(&mut out, "", "}", alloc);
+                put_lines(&mut out, "", "#[cfg(test)]\nmod tests {");
+                gen_fns(tape, "    ", &mut names, &mut out);
+                put_lines(&mut out, "", "}");
             }
-            5 => put_lines(&mut out, "", "type R = Result<u8, String>;", alloc),
-            6 => put_lines(&mut out, "", "use std::collections::HashMap;", alloc),
-            7 => put_lines(&mut out, "", "struct S {\n    a: u32,\n    b: std::vec::Vec<u8>,\n}", alloc),
-            _ => put_lines(&mut out, "", "const C: u32 = 1 as u32;", alloc),
+            5 => put_lines(&mut out, "", "type R = Result<u8, String>;"),
+            6 => put_lines(&mut out, "", "use std::collections::HashMap;"),
+            7 => put_lines(&mut out, "", "struct S {\n    a: u32,\n    b: std::vec::Vec<u8>,\n}"),
+            _ => put_lines(&mut out, "", "const C: u32 = 1 as u32;"),
         }
     }
     out
@@ -3172,7 +3171,7 @@ fn boundaries(text: &str, alloc: Alloc<'_>) -> BTreeSet<u32> {
 
 /// The significant tokens of `text` (no whitespace or comment): ranges, and whether any is an
 /// error token.
-fn significant(text: &str, alloc: Alloc<'_>) -> (Vec<(u32, u32)>, bool) {
+fn significant(text: &str) -> (Vec<(u32, u32)>, bool) {
     let mut at = 0u32;
     let mut out = Vec::new();
     let mut bad = false;
@@ -3215,11 +3214,11 @@ fn significant(text: &str, alloc: Alloc<'_>) -> (Vec<(u32, u32)>, bool) {
 fn fix_oracle_rejects_malformed_literals_and_trivia() {
     { let alloc = blaze_own::testing::heap().alloc();
         for text in ["/*", "\"", "b\"", "c\"", "b'", "r#\"x\"", "br\"", "cr\"", "0x", "1e+"] {
-            let (tokens, bad) = significant(text, alloc);
+            let (tokens, bad) = significant(text);
             tokens.free(alloc);
             assert!(bad, "{text}");
         }
-        let (tokens, bad) = significant("/* ok */ 'x' b'x' r#\"x\"# 0xff 1e+3", alloc);
+        let (tokens, bad) = significant("/* ok */ 'x' b'x' r#\"x\"# 0xff 1e+3");
         tokens.free(alloc);
         assert!(!bad);
     }
@@ -3284,7 +3283,7 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
         Ok(new) => LinearGuard::new(new, move |new| new.drop_with(alloc)),
         Err(error) => return Err(blaze_sim::broke!(oracle: format_args!("the fixes were refused: {error:?} in\n{text}"))),
     };
-    let (old_tokens, _) = significant(text, alloc);
+    let (old_tokens, _) = significant(text);
     let old_tokens = LinearGuard::new(old_tokens, move |tokens| tokens.drop_with(alloc));
     let mut expected = LinearGuard::new(Vec::new(), move |tokens: Vec<&str>| tokens.drop_with(alloc));
     let mut used = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(false, edits.len())), move |used| used.drop_with(alloc));
@@ -3334,7 +3333,7 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
             Some(at) => {
                 if !used[at] {
                     used[at] = true;
-                    let (put, _) = significant(edits[at].1, alloc);
+                    let (put, _) = significant(edits[at].1);
                     expected.extend_from_iter(put.iter().map(|(a, b)| &edits[at].1[crate::index(*a)..crate::index(*b)]), alloc);
                     put.free(alloc);
                 }
@@ -3344,7 +3343,7 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
         for (at, (r, put)) in edits.iter().enumerate() {
             if r.is_empty() && r.start == end {
                 used[at] = true;
-                let (tokens, _) = significant(put, alloc);
+                let (tokens, _) = significant(put);
                 expected.extend_from_iter(tokens.iter().map(|(a, b)| &put[crate::index(*a)..crate::index(*b)]), alloc);
                 tokens.free(alloc);
             }
@@ -3358,7 +3357,7 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
         )));
     }
     let new = new.as_str();
-    let (new_tokens, bad) = significant(new, alloc);
+    let (new_tokens, bad) = significant(new);
     let matches = new_tokens.iter().map(|(a, b)| &new[crate::index(*a)..crate::index(*b)]).eq(expected.iter().copied());
     new_tokens.free(alloc);
     if bad {
@@ -3414,7 +3413,7 @@ fn fix_oracle_catches_a_recurring_non_rename_after_an_earlier_deletion() {
 fn run_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let text = gen_file(tape, alloc);
+        let text = gen_file(tape);
         let scope = Scope::file(TestBits::NONE, tape.coin("bin root"), false);
         let result = check_file(&text, scope, plant, alloc);
         text.free(alloc);
@@ -3725,9 +3724,9 @@ const HATCH_AFTER_CHILD: &str = "impl S {\n    fn hatch(&self) -> u8 {\n        
 fn run_own_case(tape: &Tape, plant: OwnPlant) -> Result<(), Broke> {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut text = LinearGuard::new(gen_file(tape, alloc), move |text| text.drop_with(alloc));
+        let mut text = LinearGuard::new(gen_file(tape), move |text| text.drop_with(alloc));
         if tape.coin("a finding after a child") {
-            put_lines(&mut text, "", HATCH_AFTER_CHILD, alloc);
+            put_lines(&mut text, "", HATCH_AFTER_CHILD);
         }
         let text = text.as_str();
         let scope = Scope::file(TestBits::NONE, tape.coin("bin root"), false);
@@ -3764,7 +3763,7 @@ fn units_plan_matches_zir_item_parents() {
     blaze_sim::check(Config::cases(200), |tape| {
         let alloc = blaze_own::testing::heap().alloc();
         {
-        let text = LinearGuard::new(gen_file(tape, alloc), move |text| text.drop_with(alloc));
+        let text = LinearGuard::new(gen_file(tape), move |text| text.drop_with(alloc));
         let zir = parsed_zir(&text, alloc);
         let view = zir.view();
         let units = Units::plan_zir(view, alloc).map_err(|e| blaze_sim::broke!(oracle: format_args!("{e:?}")))?;
@@ -3943,8 +3942,7 @@ fn profile_guided_linting_and_advisor() {
     let hints = PgoHints::from_sites(&[
             HotSite::for_symbol("hot_fn", 90_000, 90_000),
             HotSite::for_symbol("cold_fn", 10, 100),
-    ],
-    alloc);
+    ]);
 
     let rules = RuleSet::only(&[Rule::Clones]);
     let mut findings = Findings::new_in(alloc);
@@ -4947,8 +4945,7 @@ fn jit_telemetry_driven_perf_lints_rank_soa_and_hot_paths() {
             HotSite::for_symbol("sim::step_particles", 900_000, 120_000), // Critical (12%)
             HotSite::for_symbol("rpc::decode_frame", 200_000, 25_000),    // Hot (2.5%)
             HotSite::for_symbol("cli::rare_help", 10, 50),                // Cold (0.005%)
-        ],
-        alloc)
+        ])
     };
 
     let obs = [
@@ -5001,7 +4998,7 @@ fn jit_telemetry_driven_perf_lints_rank_soa_and_hot_paths() {
         ),
     ];
 
-    let adv = { suggest_from_jit(&obs, &hints, Heat::Hot, alloc) };
+    let adv = { suggest_from_jit(&obs, &hints, Heat::Hot) };
     assert_eq!(adv.len(), 6, "expected exactly 6 hot JIT findings, got {:?}", adv.as_slice());
     // Critical findings come strictly before Hot findings.
     assert_eq!(adv[0].heat, Heat::Critical);

@@ -775,7 +775,7 @@ pub struct ReadLog<'a> {
 
 impl Clone for ReadLog<'_> {
     fn clone(&self) -> Self {
-        { let alloc = self.alloc;
+        { 
             let mut entries = LinearGuard::new(Vec::with_capacity(self.entries.len()), |v: Vec<Seen>| {
                 v.drop_with_alloc_elems(self.alloc);
             });
@@ -816,7 +816,7 @@ impl<'a> ReadLog<'a> {
         if path.len() >= MAX_PATH_LEN {
             return Err(SentryErrno::ENAMETOOLONG);
         }
-        let path = { let alloc = self.alloc; blaze_own::cap::try_to_owned(path) }?;
+        let path = {  blaze_own::cap::try_to_owned(path) }?;
         self.push_bounded(Seen::Read { path, digest })
     }
 
@@ -824,7 +824,7 @@ impl<'a> ReadLog<'a> {
         if path.len() >= MAX_PATH_LEN {
             return Err(SentryErrno::ENAMETOOLONG);
         }
-        let path = { let alloc = self.alloc; blaze_own::cap::try_to_owned(path) }?;
+        let path = {  blaze_own::cap::try_to_owned(path) }?;
         self.push_bounded(Seen::Miss { path })
     }
 
@@ -832,7 +832,7 @@ impl<'a> ReadLog<'a> {
         if path.len() >= MAX_PATH_LEN {
             return Err(SentryErrno::ENAMETOOLONG);
         }
-        let path = { let alloc = self.alloc; blaze_own::cap::try_to_owned(path) }?;
+        let path = {  blaze_own::cap::try_to_owned(path) }?;
         self.push_bounded(Seen::List { path, digest })
     }
 
@@ -840,7 +840,7 @@ impl<'a> ReadLog<'a> {
         if name.len() >= MAX_PATH_LEN || !crate::request::valid_env_entry(name, "") {
             return Err(SentryErrno::EINVAL);
         }
-        let key = { let alloc = self.alloc;
+        let key = { 
             let mut key = LinearGuard::new(
                 blaze_own::cap::try_to_owned("env:")?,
                 |s: String| s.drop_with(self.alloc),

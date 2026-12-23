@@ -152,8 +152,7 @@ impl Source for LocalDir {
             }
             Ok(entries) => entries,
         };
-        let owner = Erased::new(Global);
-        { let alloc = owner.handle();
+        { 
             let mut digests = cap::Vec::new();
             for entry in entries {
                 let entry = entry.map_err(|e| StoreError::Io {
@@ -573,9 +572,8 @@ impl<D: Driver, A: Allocator + Clone> Driven<D, A> {
         if self.core.report().lost.is_empty() || self.core.keeps_holed_root() {
             return Ok(());
         }
-        let owner = Erased::new(self.core.alloc().clone());
-        { let alloc = owner.handle();
-            let holed = self.core.holed_roots(alloc);
+        { 
+            let holed = self.core.holed_roots();
             if holed.is_empty() {
                 return Ok(());
             }
@@ -2558,8 +2556,7 @@ mod par_commit_and_open_dst_tests {
     fn run_workload<'a, P: Par>(
         sim_seed: u64,
         par: &P,
-        root: &'a Frame,
-        alloc: Alloc<'_>,
+        root: &'a Frame
     ) -> (Driven<Sim, &'a Frame>, cap::Vec<u64>, std::vec::Vec<u8>) {
         let mut store = must_ok(Driven::with_par(
             Sim::new(sim_seed, Faults::default()),
@@ -2650,9 +2647,8 @@ mod par_commit_and_open_dst_tests {
     #[test]
     fn shuffled_par_matches_serial_bit_for_bit_across_large_commits_ribbon_roots_and_cold_reopen() {
         let root = test_root();
-        let owner = Erased::new(&root);
-        { let alloc = owner.handle();
-            let (mut serial_store, serial_segs, serial_ribbon) = run_workload(4242, &Serial, &root, alloc);
+        { 
+            let (mut serial_store, serial_segs, serial_ribbon) = run_workload(4242, &Serial, &root);
             let serial_gen = serial_store.core().generation();
             let serial_roots = serial_store.core().roots();
             let serial_mapped_count = serial_store.core().mapped_count();
@@ -2665,7 +2661,7 @@ mod par_commit_and_open_dst_tests {
 
             for shuffle_seed in 0..4u64 {
                 let par = ShuffledPar::from_seed(8, 0x507a_1200 + shuffle_seed);
-                let (par_store, par_segs, par_ribbon) = run_workload(4242, &par, &root, alloc);
+                let (par_store, par_segs, par_ribbon) = run_workload(4242, &par, &root);
                 assert_eq!(par_segs.as_slice(), serial_segs.as_slice(), "seed {shuffle_seed}: segment IDs must match Serial");
                 assert_eq!(par_store.core().generation(), serial_gen, "seed {shuffle_seed}: generation must match Serial");
                 assert_eq!(par_store.core().roots(), serial_roots, "seed {shuffle_seed}: roots must match Serial");

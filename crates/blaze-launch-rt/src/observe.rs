@@ -1641,7 +1641,6 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
                 rec.checkout_root.as_str(),
                 rec.temp_dir.as_str(),
                 &mut norm.get_mut().0,
-                alloc,
             );
             let op = make_op(resolved);
             // These wrappers forward to libc. Only a seeded provider can

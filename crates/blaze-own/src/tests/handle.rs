@@ -225,7 +225,7 @@ fn heap_is_the_global_allocator() {
     assert!(tests.alloc().same(crate::Heap::process().alloc()), "a test's heap is not the process's");
     assert!(tests.alloc().same(Alloc::global()), "a test's heap is not the global allocator");
     let mut v = cap::Vec::<u32>::new();
-    { let alloc = tests.alloc();
+    { 
         v.extend_from_slice(&[1, 2, 3]);
     }
     { let alloc = tests.shared().local();

@@ -1075,7 +1075,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
             for name in self.held.iter() {
                 match self.kinds.of(name.kind) {
                     None => return Err(Error::NoKind { name: *name }),
-                    Some(facts) if facts.stage == stage => { let alloc = self.alloc.local(); names.push(*name) },
+                    Some(facts) if facts.stage == stage => {  names.push(*name) },
                     Some(_) => {}
                 }
             }
@@ -1121,7 +1121,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
                         waits_on = Some(*read);
                     }
                 }
-                { let alloc = alloc.local(); looked.push((*name, waits_on)) };
+                {  looked.push((*name, waits_on)) };
             }
         }
         self.absorb(&memo)?;
@@ -1272,7 +1272,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
         let count = answered.len();
         let mut entered = try_guarded_column(count, alloc.local())?;
         let mut buffers = LinearGuard::new(
-            { let alloc = alloc.local(); <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count) }.map_err(blaze_own::AllocFailure::from)?,
+            {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count) }.map_err(blaze_own::AllocFailure::from)?,
             |v: CapVec<Buffer<'a>>| v.drop_with(alloc.local()),
         );
         let mut merged = try_guarded_column(count, alloc.local())?;
@@ -1281,7 +1281,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
             if let TaskState::Answered(buffer) = core::mem::replace(&mut entry.state, TaskState::Merged) {
                 let count = self.live_by_stage.get_mut(entry.stage.index()).ok_or(Error::Accounting("live_by_stage"))?;
                 *count = count.checked_sub(1).ok_or(Error::Accounting("live_by_stage"))?;
-                { let alloc = alloc.local();
+                { 
                     entered.push((entry.task, entry.cause));
                     buffers.push(buffer);
                     merged.push(*name);

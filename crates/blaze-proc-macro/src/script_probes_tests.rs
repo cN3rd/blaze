@@ -248,7 +248,6 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
                 &Call::Hello { protocol: blaze_comptime::PROTOCOL },
                 &mut hello_buf,
                 WireLimits::SHIPPED,
-                alloc,
             )
             .required("encode hello");
             hello_buf
@@ -271,7 +270,6 @@ fn traced_driver_answers_unpinned_probe_via_script_probes_and_caches_it() {
                 },
                 &mut frame_buf,
                 WireLimits::SHIPPED,
-                alloc,
             )
             .required("encode spawn");
             frame_buf

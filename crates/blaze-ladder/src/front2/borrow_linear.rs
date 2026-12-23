@@ -282,7 +282,6 @@ impl LinearView<'_, '_> {
             for tier in candidates {
                 match drop_with::select_need_for_candidates(
                     needs.0.as_slice(), tier.bindings, self.store_tys, work_tys.view(), scratch,
-                    alloc,
                 ) {
                     MultiResolveOutcome::Resolved { need_idx, local } => {
                         let &need = needs.0.as_slice().get(need_idx)?;
@@ -600,8 +599,7 @@ fn adts_in(
     through: bool,
     stack: &mut Vec<tc::PTy>,
     out: &mut Vec<tc::ItemKey>,
-    steps: &mut usize,
-    alloc: Alloc<'_>,
+    steps: &mut usize
 ) -> Result<(), WalkError> {
     stack.clear();
     stack.push(t);
@@ -720,12 +718,12 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
     dedup_sorted(&mut seen.0);
     let tys = done.types.view();
     for &t in seen.0.iter() {
-        g.reach(tys, t, alloc)?;
+        g.reach(tys, t)?;
     }
-    g.make(r, langs, alloc)?;
+    g.make(r, langs)?;
     if !g.any_mark {
         // Read all the same: a mark added to any reached ADT changes its answer (rule 21).
-        ({ let alloc = reads.get().1; file_reads(&g.s, reads, alloc) })?;
+        ({  file_reads(&g.s, reads) })?;
         return Ok(None);
     }
     if let Some(why) = g.unmade.take() {
@@ -739,7 +737,7 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
     g.soft_from = g.keys.len();
     let mut within = true;
     for &t in seen.0.iter() {
-        if !g.reach_through(tys, t, alloc)? {
+        if !g.reach_through(tys, t)? {
             within = false;
             break;
         }
@@ -752,9 +750,9 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
         let &(t, _) = g.s.fields.as_slice().get(i).ok_or(FactUnread::Malformed {
             item: body.owner, what: "a missing linearity field",
         })?;
-        within = g.reach_through(store_tys, t, alloc)?;
+        within = g.reach_through(store_tys, t)?;
     }
-    g.make(r, langs, alloc)?;
+    g.make(r, langs)?;
     // Reuse the borrow pass's explicit Drop answer. The linear walk also reaches
     // nested field types without a place row. Ask the same whole-program trait
     // bucket for those, never structural needs_drop or an inherent method name.
@@ -791,7 +789,7 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
         };
         n.adt.drop_boundary = LinearAdt::drop_boundary(n.adt.mark, has_drop, has_drop_with);
     }
-    g.solve(r.store.tys.view(), alloc)?;
+    g.solve(r.store.tys.view())?;
     // Gather `DropWith<C>` impl patterns for every reached ADT and 2-tuple so `check_linear` can
     // resolve contextual teardown via `blaze_typeck::rules::drop_with::resolve_drop_with_context`.
     if let Some(dw_tr) = langs.drop_with {
@@ -839,7 +837,7 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
         }
         g.s.drop_with_impls.sort_unstable_by_key(|&(sh, _, _)| sh);
     }
-    ({ let alloc = reads.get().1; file_reads(&g.s, reads, alloc) })?;
+    ({  file_reads(&g.s, reads) })?;
     let mut desugar_containers = Covariant::new(Vec::new(), alloc);
     for lang in [
         "Try",
@@ -906,15 +904,15 @@ struct Gather<'a> {
 
 impl<'a> Gather<'a> {
     /// The ADTs in owned positions of `t` (a type of `tys`) reached.
-    fn reach(&mut self, tys: tc::PTys<'_>, t: tc::PTy, alloc: Alloc<'_>) -> Result<(), FactUnread> {
+    fn reach(&mut self, tys: tc::PTys<'_>, t: tc::PTy) -> Result<(), FactUnread> {
         let owner = self.owner;
-        adts_in(tys, t, false, &mut self.stack, &mut self.keys, &mut self.steps, alloc)
+        adts_in(tys, t, false, &mut self.stack, &mut self.keys, &mut self.steps)
             .map_err(|why| why.unread(owner))
     }
 
     /// Only fuel exhaustion can truncate this optional walk behind references.
-    fn reach_through(&mut self, tys: tc::PTys<'_>, t: tc::PTy, alloc: Alloc<'_>) -> Result<bool, FactUnread> {
-        match adts_in(tys, t, true, &mut self.stack, &mut self.keys, &mut self.steps, alloc) {
+    fn reach_through(&mut self, tys: tc::PTys<'_>, t: tc::PTy) -> Result<bool, FactUnread> {
+        match adts_in(tys, t, true, &mut self.stack, &mut self.keys, &mut self.steps) {
             Ok(()) => Ok(true),
             Err(WalkError::FuelExhausted) => Ok(false),
             Err(why @ WalkError::Malformed(_)) => Err(why.unread(self.owner)),
@@ -928,8 +926,7 @@ impl<'a> Gather<'a> {
     fn make<'n, S: NamesSource<'n>>(
         &mut self,
         r: &mut Records<'_, 'n, S>,
-        langs: BorrowLangs,
-        alloc: Alloc<'_>,
+        langs: BorrowLangs
     ) -> Result<(), FactUnread> {
         while let Some(&key) = self.keys.as_slice().get(self.cursor) {
             let soft = self.cursor >= self.soft_from;
@@ -1005,8 +1002,8 @@ impl<'a> Gather<'a> {
                     item: key, what: "a missing field in a linearity summary",
                 })?;
                 if !soft {
-                    self.reach(tys, t, alloc)?;
-                } else if !self.reach_through(tys, t, alloc)? {
+                    self.reach(tys, t)?;
+                } else if !self.reach_through(tys, t)? {
                     // Past the walk's bound: the ADTs not reached have no answer.
                     break;
                 }
@@ -1019,7 +1016,7 @@ impl<'a> Gather<'a> {
     /// holding nothing, and each round adds what its fields hold under the last round's
     /// summaries (a node solved before holds the same: its fields reach only nodes made with
     /// it). `tys`: the store's table, where the fields' types are.
-    fn solve(&mut self, tys: tc::PTys<'_>, alloc: Alloc<'_>) -> Result<(), FactUnread> {
+    fn solve(&mut self, tys: tc::PTys<'_>) -> Result<(), FactUnread> {
         let s = &mut self.s;
         s.index.clear();
         for (i, n) in s.nodes.iter().enumerate() {
@@ -1158,7 +1155,7 @@ fn show_marked<'n, 'a, S: NamesSource<'n>>(w: &mut (dyn core::fmt::Write + '_), 
                 keys.0.clear();
                 let mut steps = 0usize;
                 let reached = {
-                    adts_in(tys, t, false, &mut stack.0, &mut keys.0, &mut steps, alloc)
+                    adts_in(tys, t, false, &mut stack.0, &mut keys.0, &mut steps)
                 };
                 if reached.is_err() {
                     continue;
@@ -1175,7 +1172,7 @@ fn show_marked<'n, 'a, S: NamesSource<'n>>(w: &mut (dyn core::fmt::Write + '_), 
 
 /// One `BorrowAdt` read per reached ADT, detail [`LINEAR_DETAIL`]: its summary's digest, or no
 /// answer for an ADT whose head was not made.
-fn file_reads(s: &Summaries<'_>, reads: &mut Vec<Read>, alloc: Alloc<'_>) -> Result<(), FactUnread> {
+fn file_reads(s: &Summaries<'_>, reads: &mut Vec<Read>) -> Result<(), FactUnread> {
     for n in s.nodes.iter() {
         let fact = Fact { kind: FactKind::BorrowAdt, key: n.key.0, detail: LINEAR_DETAIL };
         let Some((vs, vn)) = n.variants else {
@@ -1230,8 +1227,7 @@ fn owned_or_mut_params(
     tys: tc::PTys<'_>,
     langs: BorrowLangs,
     ty: tc::PTy,
-    stack: &mut Vec<tc::PTy>,
-    alloc: Alloc<'_>,
+    stack: &mut Vec<tc::PTy>
 ) -> u64 {
     stack.clear();
     stack.push(ty);
@@ -1367,7 +1363,7 @@ fn callee_kind<'n, 'a, S: NamesSource<'n>>(
             continue;
         }
         used_in_input |= {
-            owned_or_mut_params(tys, langs, inp_ty, &mut stack.0, alloc)
+            owned_or_mut_params(tys, langs, inp_ty, &mut stack.0)
         };
     }
     let unmarked = used_in_input & !f.linear_type_params;
@@ -1477,7 +1473,7 @@ pub(super) fn check_body<'n, 'a, S: NamesSource<'n>>(
         Ok(LinearOutcome::Checked(found)) => {
             for &LinearFinding { lo, hi, kind, must_handle } in found.iter() {
                 let code = if must_handle { "must_handle" } else { "linear" };
-                { let alloc = verdict.findings.get().1;
+                { 
                     verdict.findings.push(BorrowDiagnostic { start: lo, end: hi, code, text: words(kind, must_handle), borrowed: None, kept: None });
                 }
             }
@@ -1707,7 +1703,7 @@ mod tests {
             let stored = i != 10;
             let mut steps = 0;
             keys.0.clear();
-            crate::must_ok(adts_in(tys, ty, false, &mut stack.0, &mut keys.0, &mut steps, alloc), "gather stored ADTs");
+            crate::must_ok(adts_in(tys, ty, false, &mut stack.0, &mut keys.0, &mut steps), "gather stored ADTs");
             assert_eq!(keys.0.contains(&TOK), stored);
             assert_eq!(crate::must_ok(ty_holds(&s, tys, ty, 0, TOK), "compute held kinds").fixed == HOLDS_LINEAR, stored);
             assert_eq!(view.ty_holds_linear(tys, ty, 0), stored);
@@ -1726,14 +1722,14 @@ mod tests {
         {
             for ty in [tc::PTy(1), tc::PTy(2)] {
                 let mut steps = 0;
-                let walk = adts_in(tys, ty, false, &mut stack.0, &mut keys.0, &mut steps, alloc);
+                let walk = adts_in(tys, ty, false, &mut stack.0, &mut keys.0, &mut steps);
                 let field = ty_holds(&s, tys, ty, 0, TOK);
                 assert!(matches!((walk.map_err(|why| why.unread(TOK)), field),
                     (Err(FactUnread::Table { item: Some(TOK), error, .. }),
                      Err(FactUnread::Table { item: Some(TOK), error: cause, .. })) if cause == error));
             }
             let mut steps = blaze_own::blaze_int::idx(MOST_STEPS);
-            let walk = adts_in(tys, tc::PTy(0), false, &mut stack.0, &mut keys.0, &mut steps, alloc);
+            let walk = adts_in(tys, tc::PTy(0), false, &mut stack.0, &mut keys.0, &mut steps);
             assert!(matches!(walk.map_err(|why| why.unread(TOK)),
                 Err(FactUnread::Bound { item: TOK, most: MOST_STEPS, .. })));
         }

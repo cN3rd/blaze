@@ -46,25 +46,25 @@ pub fn encode_cache_in<'a>(
         for f in spec.flags.iter() {
             out.push_str("F\t");
             if let Some(l) = f.long.as_ref() {
-                push_sanitized(&mut out, l.as_str(), alloc);
+                push_sanitized(&mut out, l.as_str());
             }
             out.push('\t');
             if let Some(s) = f.short.as_ref() {
-                push_sanitized(&mut out, s.as_str(), alloc);
+                push_sanitized(&mut out, s.as_str());
             }
             out.push('\t');
             if let Some(h) = f.value_hint.as_ref() {
-                push_sanitized(&mut out, h.as_str(), alloc);
+                push_sanitized(&mut out, h.as_str());
             }
             out.push('\t');
-            push_sanitized(&mut out, f.description.as_str(), alloc);
+            push_sanitized(&mut out, f.description.as_str());
             out.push('\n');
         }
         for s in spec.subcommands.iter() {
             out.push_str("S\t");
-            push_sanitized(&mut out, s.name.as_str(), alloc);
+            push_sanitized(&mut out, s.name.as_str());
             out.push('\t');
-            push_sanitized(&mut out, s.description.as_str(), alloc);
+            push_sanitized(&mut out, s.description.as_str());
             out.push('\n');
         }
         out.push_str("E\n");
@@ -149,7 +149,7 @@ pub fn decode_cache_in<'a>(
     Some(spec)
 }
 
-fn push_sanitized(out: &mut String, s: &str, alloc: Alloc<'_>) {
+fn push_sanitized(out: &mut String, s: &str) {
     for ch in s.chars() {
         if ch.is_control() {
             out.push(' ');

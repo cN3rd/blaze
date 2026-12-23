@@ -248,7 +248,7 @@ impl Line {
         })
     }
 
-    fn write(&self, bytes: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), Error> {
+    fn write(&self, bytes: &mut Vec<u8>) -> Result<(), Error> {
         bytes.try_reserve(SEGMENT).map_err(blaze_own::AllocFailure::from).map_err(Error::Allocation)?;
         bytes.extend_from_slice(&self.key.to_le_bytes());
         bytes.extend_from_slice(&self.anchor.to_le_bytes());
@@ -295,7 +295,7 @@ fn fit(
         let lower = Point { x, y: point.y - i64::from(epsilon) };
         if rank == 0 || !cone.extend(upper, lower, alloc)? {
             if rank != 0 {
-                cone.line(first, epsilon)?.write(bytes, alloc)?;
+                cone.line(first, epsilon)?.write(bytes)?;
                 segments += 1;
             }
             cone.reset(upper, lower, alloc)?;
@@ -303,7 +303,7 @@ fn fit(
         }
     }
     if len != 0 {
-        cone.line(first, epsilon)?.write(bytes, alloc)?;
+        cone.line(first, epsilon)?.write(bytes)?;
         segments += 1;
     }
     Ok(segments)
@@ -681,7 +681,7 @@ use super::{
         for n in 0..bytes.len() {
             assert!(RePgmView::from_bytes(&bytes[..n]).is_err());
         }
-        { let alloc = blaze_own::testing::heap().alloc();
+        { 
             let mut corrupted = <[_]>::to_vec(bytes);
             for i in 0..corrupted.len() {
                 corrupted[i] ^= 1;
@@ -702,7 +702,7 @@ use super::{
     fn re_pgm_rejects_corrupted_slope_numerator() {
         let keys = [0, 1, 2];
         let image = must_ok(RePgm::build(&keys, 0, Kept(Tag::Store)), "build index");
-        { let alloc = blaze_own::testing::heap().alloc();
+        { 
             let mut bytes = <[_]>::to_vec(image.as_bytes());
             let view = must_ok(RePgmView::from_bytes(&bytes), "validate original image");
             assert_eq!(view.lower_bound(&keys, 1), 1);

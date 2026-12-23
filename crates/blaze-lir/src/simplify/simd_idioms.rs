@@ -5174,11 +5174,11 @@ mod tests {
         let wave_alloc = wave_allocator.handle();
         let mut padded = super::super::scratch_vec::<u8>(align_off + bytes.len().max(1), wave_alloc);
         for _ in 0..align_off {
-            { let alloc = wave_alloc; padded.push(0xAA) };
+            {  padded.push(0xAA) };
         }
-        { let alloc = wave_alloc; padded.extend_from_slice(bytes) };
+        {  padded.extend_from_slice(bytes) };
         if padded.is_empty() {
-            { let alloc = wave_alloc; padded.push(0) };
+            {  padded.push(0) };
         }
 
         let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);

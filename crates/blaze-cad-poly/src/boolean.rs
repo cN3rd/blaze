@@ -807,7 +807,6 @@ fn assemble_watertight_mesh(
     next_lineage: u64,
     next_op: u32,
     op: OpId,
-    alloc: Alloc<'_>,
     scratch: Alloc<'_>,
 ) -> Result<PolyMesh, PolyError> {
     let n_raw = raw_tris.len();
@@ -1262,7 +1261,7 @@ pub fn boolean_op(
     }
 
     let next_lin = a.next_lineage_counter().max(b.next_lineage_counter());
-    let res = assemble_watertight_mesh(kept.as_slice(), next_lin, next_op, op, alloc, scratch);
+    let res = assemble_watertight_mesh(kept.as_slice(), next_lin, next_op, op, alloc);
     kept.free(scratch);
     res
 }

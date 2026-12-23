@@ -193,8 +193,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
         if inputs.is_empty() {
             return Err(Failed { input: None, doing: "starting a merge of no input", error: ParquetError::SchemaDiffers });
         }
-        let storage = Erased::new(&alloc);
-        let out = { let alloc = storage.handle(); blaze_own::cap::try_to_vec(&MAGIC) };
+        let out = {  blaze_own::cap::try_to_vec(&MAGIC) };
         let Ok(out) = out else {
             return Err(Failed { input: None, doing: "starting a merge", error: ParquetError::TooLarge {
                 column: crate::column_name(""), what: "merge output allocation refused",
@@ -388,7 +387,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
         let storage = Erased::new(&alloc);
         let created_by = match &first.created_by {
             Some(creator) => {
-                let copy = { let alloc = storage.handle(); blaze_own::cap::try_to_owned(creator.as_str()) };
+                let copy = {  blaze_own::cap::try_to_owned(creator.as_str()) };
                 match copy {
                     Ok(name) => Some(name),
                     Err(why) => return Err(refused(why.what())),

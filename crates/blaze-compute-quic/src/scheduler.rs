@@ -727,7 +727,7 @@ impl ComputeCluster {
                         deadline_ms: self.config.deadline_ms,
                     };
                     event.drop_with(alloc);
-                    return self.fail_cluster(err, actions, alloc);
+                    return self.fail_cluster(err, actions);
                 }
                 break;
             }
@@ -810,7 +810,7 @@ impl ComputeCluster {
 
         self.evict_peer_slices(peer_id, alloc);
 
-        if self.check_all_peers_failed(Some(peer_id), actions, alloc)? {
+        if self.check_all_peers_failed(Some(peer_id), actions)? {
             return Ok(());
         }
         self.dispatch_pending(now_ms, actions, alloc)?;
@@ -834,7 +834,6 @@ impl ComputeCluster {
             return self.fail_cluster(
                 ClusterError::TooManyTasks { count, limit: MAX_SLICE_TASKS },
                 actions,
-                alloc,
             );
         }
 
@@ -844,7 +843,6 @@ impl ComputeCluster {
             return self.fail_cluster(
                 ClusterError::TooManyTasks { count: total, limit: MAX_RETAINED_TASKS },
                 actions,
-                alloc,
             );
         }
 
@@ -862,11 +860,10 @@ impl ComputeCluster {
                 return self.fail_cluster(
                     ClusterError::TooManyBlobs { task_id, count, limit: MAX_SUBTREE_BLOBS },
                     actions,
-                    alloc,
                 );
             }
             if self.task_index.get(&task_id).is_some() {
-                return self.fail_cluster(ClusterError::DuplicateTaskId { task_id }, actions, alloc);
+                return self.fail_cluster(ClusterError::DuplicateTaskId { task_id }, actions);
             }
             let index = self.tasks.len().checked_add(pos).ok_or(AllocFailure::CapacityOverflow {
                 what: "compute task index", len: self.tasks.len(), additional: pos,
@@ -877,7 +874,7 @@ impl ComputeCluster {
         let mut previous = None;
         for &(task_id, _) in ids.as_slice() {
             if previous.replace(task_id) == Some(task_id) {
-                return self.fail_cluster(ClusterError::DuplicateTaskId { task_id }, actions, alloc);
+                return self.fail_cluster(ClusterError::DuplicateTaskId { task_id }, actions);
             }
         }
 
@@ -944,12 +941,11 @@ impl ComputeCluster {
                         task_id: task.spec.task_id, peer_id: None, elapsed_ms: 0, deadline_ms: 0,
                     },
                     actions,
-                    alloc,
                 );
             }
         }
 
-        if !self.peers.is_empty() && self.check_all_peers_failed(None, actions, alloc)? {
+        if !self.peers.is_empty() && self.check_all_peers_failed(None, actions)? {
             return Ok(());
         }
         self.dispatch_pending(now_ms, actions, alloc)?;
@@ -1447,7 +1443,7 @@ impl ComputeCluster {
         actions.try_reserve(2)?;
         actions.push(ClusterAction::QuarantinePeer { peer_id, reason });
 
-        if self.check_all_peers_failed(Some(peer_id), actions, alloc)? {
+        if self.check_all_peers_failed(Some(peer_id), actions)? {
             return Ok(());
         }
         self.dispatch_pending(now_ms, actions, alloc)?;
@@ -1475,8 +1471,7 @@ impl ComputeCluster {
     fn check_all_peers_failed(
         &mut self,
         last_peer: Option<PeerId>,
-        actions: &mut Vec<ClusterAction>,
-        alloc: Alloc<'_>,
+        actions: &mut Vec<ClusterAction>
     ) -> Result<bool, AllocFailure> {
         let Some(task) = self.tasks.get(self.first_unfinished) else {
             return Ok(false);
@@ -1501,7 +1496,6 @@ impl ComputeCluster {
                 disconnected_peers,
             },
             actions,
-            alloc,
         )?;
         Ok(true)
     }
@@ -1509,8 +1503,7 @@ impl ComputeCluster {
     fn fail_cluster(
         &mut self,
         err: ClusterError,
-        actions: &mut Vec<ClusterAction>,
-        alloc: Alloc<'_>,
+        actions: &mut Vec<ClusterAction>
     ) -> Result<(), AllocFailure> {
         actions.try_reserve(1)?;
         self.outcome = ClusterOutcome::Failed(err);

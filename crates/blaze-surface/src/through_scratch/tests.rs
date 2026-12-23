@@ -73,7 +73,7 @@ impl<'g> Sources<'g> for Reader<'g> {
     }
 
     fn node(&mut self, source: Def) -> Result<Node<'g>, Halt> {
-        { let alloc = heap();
+        { 
             self.calls.push(source.key);
         }
         let graph: &'g [Spec] = self.graph;

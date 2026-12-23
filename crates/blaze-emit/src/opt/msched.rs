@@ -431,7 +431,7 @@ impl<'a> HybridRegSet<'a> {
         let w = to_idx(id >> 6);
         if let Some(slot) = self.vwords.get_mut(w) {
             if *slot == 0 {
-                { let alloc = self.alloc; self.dirty_words.push(w); }
+                {  self.dirty_words.push(w); }
             }
             *slot |= 1u64 << (id & 63);
         }

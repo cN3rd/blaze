@@ -185,7 +185,7 @@ fn whole_local_scrutinee_bound_in_or_pattern_drops_once() {
         let body1 = b.block(&[], None);
 
         let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture index") };
-        { let alloc = blaze_own::testing::heap().alloc();
+        { 
             b.arms.0.push(Arm { pat: pat_or, guard: None, body: body0 });
             b.arms.0.push(Arm { pat: pat_c, guard: None, body: body1 });
         }
@@ -287,7 +287,7 @@ fn whole_local_scrutinee_or_pattern_unwind_verifies_with_flag_guard() {
     let body1 = b.block(&[], None);
 
     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture index") };
-    { let alloc = blaze_own::testing::heap().alloc();
+    { 
         b.arms.0.push(Arm { pat: pat_or, guard: None, body: body0 });
         b.arms.0.push(Arm { pat: pat_c, guard: None, body: body1 });
     }

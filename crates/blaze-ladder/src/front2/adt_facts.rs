@@ -343,13 +343,13 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         let row = self.rows.as_slice().get(at)?;
         let fields = self.fields.as_slice().get(row.fields.0..row.fields.1)?;
         let look = Look { rows: &self.rows, table };
-        { let alloc = self.alloc;
+        { 
             let mut ctx = guard(Vec::new(), self.alloc);
             let mut out = guard(Vec::new(), self.alloc);
             out.0.resize(table.variances(key)?.len(), Solving::Bi);
             for (index, field) in fields.iter().enumerate() {
                 let laid = self.laid.as_slice().get(field.laid.0..field.laid.1)?;
-                constrain_field(laid, field.col, row.lifetimes, row.generics, &look, &mut ctx.0, &mut out.0, alloc).ok()?;
+                constrain_field(laid, field.col, row.lifetimes, row.generics, &look, &mut ctx.0, &mut out.0).ok()?;
                 if matches!(*out.0.as_slice().get(slot)?, Solving::In | Solving::Contra) {
                     return Some(index);
                 }
@@ -435,7 +435,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         for g in groups.groups.iter() {
             let members = groups.members.as_slice().get(usize::try_from(g.0).ok()?..usize::try_from(g.1).ok()?)?;
             let group_key = self.group_key(members, &edge_at.0, &edges.0, table)?;
-            self.solve_variances(members, table, &mut ctx.0, &mut next.0, alloc)?;
+            self.solve_variances(members, table, &mut ctx.0, &mut next.0)?;
             self.solve_outlives(members, table, alloc)?;
             for &m in members.iter() {
                 let result = table.result_digest(usize::try_from(m).ok()?, group_key)?;
@@ -470,7 +470,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     /// The variances of a group: the fixed point from all-bivariant down (Jacobi rounds: each
     /// round reads the last round's answers). A member whose constraints cannot be taken is
     /// refused and the rounds start again without it: at most one restart per member.
-    fn solve_variances(&self, members: &[u32], table: &mut AdtFactsTable<'a>, ctx: &mut Vec<Solving>, next: &mut Vec<Solving>, alloc: Alloc<'a>) -> Option<()> {
+    fn solve_variances(&self, members: &[u32], table: &mut AdtFactsTable<'a>, ctx: &mut Vec<Solving>, next: &mut Vec<Solving>) -> Option<()> {
         for &m in members.iter() {
             let row = self.rows.as_slice().get(usize::try_from(m).ok()?)?;
             let lo = u32::try_from(table.variances.len()).ok()?;
@@ -544,7 +544,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
                     types.get_mut(..declared.len())?.copy_from_slice(declared);
                     for f in self.fields.as_slice().get(row.fields.0..row.fields.1)? {
                         let laid = self.laid.as_slice().get(f.laid.0..f.laid.1)?;
-                        if let Err(why) = constrain_field(laid, f.col, row.lifetimes, row.generics, &look, ctx, output, alloc) {
+                        if let Err(why) = constrain_field(laid, f.col, row.lifetimes, row.generics, &look, ctx, output) {
                             failed = Some((m, why));
                             break;
                         }

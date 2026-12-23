@@ -101,7 +101,7 @@ impl<T: Clone> Clone for Covariant<'_, Vec<T>> {
 impl Clone for Covariant<'_, String> {
     fn clone(&self) -> Self {
         let (text, owner) = self.get();
-        { let alloc = *owner;
+        { 
             Self::new(String::from(text.as_str()), *owner)
         }
     }
@@ -132,7 +132,7 @@ impl<'a, T> Covariant<'a, Vec<T>> {
     }
 
     pub fn push_in(&mut self, #[blaze::consumes] value: T) {
-        { let alloc = self.get().1; self.push(value); }
+        {  self.push(value); }
     }
 
     pub fn insert_shift_in(&mut self, index: usize, #[blaze::consumes] value: T) {
@@ -140,7 +140,7 @@ impl<'a, T> Covariant<'a, Vec<T>> {
     }
 
     pub fn extend_from_slice_in(&mut self, items: &[T]) where T: Clone {
-        { let alloc = self.get().1; self.extend_from_slice(items); }
+        {  self.extend_from_slice(items); }
     }
 
     pub fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
@@ -148,11 +148,11 @@ impl<'a, T> Covariant<'a, Vec<T>> {
     }
 
     pub fn reserve_in(&mut self, additional: usize) {
-        { let alloc = self.get().1; self.reserve(additional); }
+        {  self.reserve(additional); }
     }
 
     pub fn resize_in(&mut self, len: usize, value: T) where T: Clone {
-        { let alloc = self.get().1; self.resize(len, value); }
+        {  self.resize(len, value); }
     }
 
     pub fn into_items(self) -> Items<T, Alloc<'a>> {
@@ -234,7 +234,7 @@ impl PartialEq<&str> for Covariant<'_, String> {
 
 impl fmt::Write for Covariant<'_, String> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        { let alloc = self.get().1;
+        { 
             self.push_str(text);
         }
         Ok(())
@@ -255,7 +255,7 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
 
     impl fmt::Write for Writer<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            { let alloc = self.1;
+            { 
                 self.0.push_str(text);
             }
             Ok(())
@@ -329,7 +329,7 @@ impl<'a> blaze_format::WriterIn for RecordAlloc<'a> {
     type Buffer = Covariant<'a, Vec<u8>>;
 
     fn buffer(self, capacity: usize) -> Self::Buffer {
-        { let alloc = self.0;
+        { 
             Covariant::new(Vec::with_capacity(capacity), self.0)
         }
     }
@@ -347,19 +347,19 @@ impl<'a> blaze_format::WriteBuffer for Covariant<'a, Vec<u8>> {
     }
 
     fn reserve(&mut self, additional: usize) {
-        { let alloc = self.get().1;
+        { 
             Vec::reserve(self, additional);
         }
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        { let alloc = self.get().1;
+        { 
             Vec::extend_from_slice(self, bytes);
         }
     }
 
     fn resize(&mut self, len: usize, fill: u8) {
-        { let alloc = self.get().1;
+        { 
             Vec::resize(self, len, fill);
         }
     }
@@ -382,9 +382,8 @@ impl<T, A: Allocator + Copy> SharedVec<T, A> {
     }
 
     pub fn with_capacity_in(capacity: usize, owner: A) -> Self {
-        let provider = Erased::new(owner);
         let mut out = Self::new_in(owner);
-        { let alloc = provider.handle(); out.values.reserve_exact(capacity); }
+        {  out.values.reserve_exact(capacity); }
         out
     }
 
@@ -395,8 +394,7 @@ impl<T, A: Allocator + Copy> SharedVec<T, A> {
     }
 
     pub fn push_in(&mut self, #[blaze::consumes] value: T) {
-        let provider = Erased::new(self.owner);
-        { let alloc = provider.handle(); self.values.push(value); }
+        {  self.values.push(value); }
     }
 
     pub fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
@@ -405,18 +403,15 @@ impl<T, A: Allocator + Copy> SharedVec<T, A> {
     }
 
     pub fn extend_from_slice_in(&mut self, items: &[T]) where T: Clone {
-        let provider = Erased::new(self.owner);
-        { let alloc = provider.handle(); self.values.extend_from_slice(items); }
+        {  self.values.extend_from_slice(items); }
     }
 
     pub fn resize_in(&mut self, len: usize, value: T) where T: Clone {
-        let provider = Erased::new(self.owner);
-        { let alloc = provider.handle(); self.values.resize(len, value); }
+        {  self.values.resize(len, value); }
     }
 
     pub fn reserve_in(&mut self, additional: usize) {
-        let provider = Erased::new(self.owner);
-        { let alloc = provider.handle(); self.values.reserve(additional); }
+        {  self.values.reserve(additional); }
     }
 
     pub fn as_slice(&self) -> &[T] { self.values.as_slice() }

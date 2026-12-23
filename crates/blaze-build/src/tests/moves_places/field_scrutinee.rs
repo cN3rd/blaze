@@ -78,7 +78,7 @@ fn a_match_on_an_owned_locals_field_moves_by_its_field_flags() {
         let sum = b.bin(BinOp::Add, x10, ye);
         let path = b.path("G");
         let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture index") };
-        { let alloc = blaze_own::testing::heap().alloc();
+        { 
             b.field_inits.0.push(FieldInit { name: Name::of("x"), expr: sum });
         }
         let k_init = b.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });

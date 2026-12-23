@@ -93,7 +93,7 @@ impl<'a> TiesTable<'a> {
         let (Some(h), Some(clauses)) = (head, clauses) else {
             let mut hasher = StableHasher::new(DOMAIN);
             hasher.tag(0);
-            { let alloc = self.reads.get().1;
+            { 
                 self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: k, detail: DETAIL }, answer: Some(hasher.finish()) });
             }
             return;
@@ -102,14 +102,14 @@ impl<'a> TiesTable<'a> {
             SelfTy::Trait(lib) => Some(checker_of(lib)),
             SelfTy::None | SelfTy::Ty(..) => None,
         };
-        { let alloc = self.index.get().1;
-            self.rows(k, self_trait, clauses, tys, regions, alloc);
+        { 
+            self.rows(k, self_trait, clauses, tys, regions);
         }
     }
 
     /// [`TiesTable::gather`] past the head: `self_trait` the trait of a trait method (its
     /// implicit `Self: Trait<'params>` row), `None` for any other fn.
-    fn rows(&mut self, k: u128, self_trait: Option<tc::ItemKey>, clauses: &[tc::PClause], tys: tc::PTys<'_>, regions: &dyn RegionFacts, alloc: Alloc<'_>) {
+    fn rows(&mut self, k: u128, self_trait: Option<tc::ItemKey>, clauses: &[tc::PClause], tys: tc::PTys<'_>, regions: &dyn RegionFacts) {
         let start = self.ties.len();
         if let Some(tk) = self_trait {
             match self.trait_count(tk, regions) {
@@ -121,10 +121,10 @@ impl<'a> TiesTable<'a> {
                         }
                         self.ties.push(Tie { param: 0, trait_: tk, lo: hi - n, hi, read: true });
                     } else {
-                        self.unread(start, 0, tk, alloc);
+                        self.unread(start, 0, tk);
                     }
                 }
-                None => self.unread(start, 0, tk, alloc),
+                None => self.unread(start, 0, tk),
             }
         }
         let views = regions.clauses(tc::ItemKey(k));
@@ -136,12 +136,12 @@ impl<'a> TiesTable<'a> {
                 Some(Ok(tc::PNode::Param(p))) => p,
                 Some(Ok(_)) | None => continue,
                 Some(Err(_)) => {
-                    self.unread(start, u32::MAX, trait_, alloc);
+                    self.unread(start, u32::MAX, trait_);
                     continue;
                 }
             };
             let Some(count) = self.trait_count(trait_, regions) else {
-                self.unread(start, p, trait_, alloc);
+                self.unread(start, p, trait_);
                 continue;
             };
             if count == 0 {
@@ -159,7 +159,7 @@ impl<'a> TiesTable<'a> {
                         // (`T: Tr<'a> + Tr<'b>`) are not: which answers is unread.
                         let same = t.read && self.regions.as_slice().get(blaze_own::blaze_int::idx(t.lo)..blaze_own::blaze_int::idx(t.hi)) == Some(own);
                         if !same {
-                            self.unread(start, p, trait_, alloc);
+                            self.unread(start, p, trait_);
                         }
                         continue;
                     }
@@ -167,10 +167,10 @@ impl<'a> TiesTable<'a> {
                         self.regions.extend_from_slice(own);
                         self.ties.push(Tie { param: p, trait_, lo: hi - count, hi, read: true });
                     } else {
-                        self.unread(start, p, trait_, alloc);
+                        self.unread(start, p, trait_);
                     }
                 }
-                Some(_) | None => self.unread(start, p, trait_, alloc),
+                Some(_) | None => self.unread(start, p, trait_),
             }
         }
         let mut hasher = StableHasher::new(DOMAIN);
@@ -197,7 +197,7 @@ impl<'a> TiesTable<'a> {
 
     /// The row for `(param, trait_)` of the fn whose rows start at `start` is unread: an
     /// existing one is turned unread, else an unread one is filed.
-    fn unread(&mut self, start: usize, param: u32, trait_: tc::ItemKey, alloc: Alloc<'_>) {
+    fn unread(&mut self, start: usize, param: u32, trait_: tc::ItemKey) {
         if let Some(t) = self.ties.iter_mut().skip(start).find(|t| t.param == param && t.trait_ == trait_) {
             t.read = false;
             t.lo = t.hi;
@@ -229,7 +229,7 @@ impl<'a> TiesTable<'a> {
                     super::super::borrow_reads::hash_text(&mut h, what);
                 }
             }
-            { let alloc = self.traits.get().1;
+            { 
                 self.traits.push(t.0);
                 self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: t.0, detail: TRAIT_DETAIL }, answer: Some(h.finish()) });
             }
@@ -338,8 +338,8 @@ mod tests {
         let params = tr_count.map(|n| LifetimeParams::new_in(n, a()));
         let facts = Facts { clauses: &views, tr: params.as_ref() };
         let mut table = TiesTable::new_in(a());
-        { let alloc = a();
-            table.rows(F, None, &clauses, tys.view(), &facts, alloc);
+        { 
+            table.rows(F, None, &clauses, tys.view(), &facts);
         }
         assert_eq!(table.index.len(), 1, "the fn's rows are filed");
         let got = crate::must_some(table.get(tc::ItemKey(F)), "ties for F");
@@ -381,8 +381,8 @@ mod tests {
         let params = LifetimeParams::new_in(0, a());
         let facts = Facts { clauses: &[], tr: Some(&params) };
         let mut table = TiesTable::new_in(a());
-        { let alloc = a();
-            table.rows(F, None, &clauses, tys.view(), &facts, alloc);
+        { 
+            table.rows(F, None, &clauses, tys.view(), &facts);
         }
         assert_eq!(table.get(tc::ItemKey(F)).map(|t| t.rows.len()), Some(0));
     }

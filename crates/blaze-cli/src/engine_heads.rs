@@ -3460,7 +3460,7 @@ impl Listings {
         let before = Self::filed(records);
         let walked = { let alloc = g; walk_crate(records, &over.expansions, k, alloc) };
         let mut all = listing_record::Rows::new(g);
-        { let alloc = g; all.unlisted.extend_from_slice(&walked.unlisted); }
+        {  all.unlisted.extend_from_slice(&walked.unlisted); }
         if cx.is_some() && walked.files.len() >= 8 {
             struct PendingPart<'n, 's> {
                 slot: usize,
@@ -3496,25 +3496,25 @@ impl Listings {
                         Ok(rows) => {
                             self.hold_read(at, data, slot, false)?;
                             self.parts_read.fetch_add(1, Ordering::Relaxed);
-                            { let alloc = g; file_slots.push(Some(rows)); }
+                            {  file_slots.push(Some(rows)); }
                         }
                         Err(_) => {
                             self.damaged.fetch_add(1, Ordering::Relaxed);
-                            { let alloc = g; file_slots.push(None); }
+                            {  file_slots.push(None); }
                             queued_key = Some(None);
                         }
                     },
                     Some((at, Found::Absent)) => {
-                        { let alloc = g; file_slots.push(None); }
+                        {  file_slots.push(None); }
                         queued_key = Some(Some(at));
                     }
                     Some((_, Found::NoStore)) => {
                         self.unstored.fetch_add(1, Ordering::Relaxed);
-                        { let alloc = g; file_slots.push(None); }
+                        {  file_slots.push(None); }
                         queued_key = Some(None);
                     }
                     None => {
-                        { let alloc = g; file_slots.push(None); }
+                        {  file_slots.push(None); }
                         queued_key = Some(None);
                     }
                 }
@@ -3633,7 +3633,7 @@ impl Listings {
                 }
             }
             for rows in file_slots.into_iter().flatten() {
-                { let alloc = g; all.append(&rows, alloc); }
+                {  all.append(&rows); }
             }
         } else {
             for file in walked.files.iter().copied() {
@@ -3670,7 +3670,7 @@ impl Listings {
                     }
                     None => self.make_part(records, k, subject, edition, heads, calls, None)?,
                 };
-                { let alloc = g; all.append(&rows, alloc); }
+                {  all.append(&rows); }
             }
         }
         let joined = listing_record::join(all, g);
@@ -3707,7 +3707,7 @@ impl Listings {
         let before = Self::filed(records);
         let mut rows: listing_record::Rows<'n, 'static> = listing_record::Rows::new(g);
         file_rows(records, k, subject, edition, heads, calls, self.plant, g, &mut |row| {
-            { let alloc = g; row.append_to(&mut rows, alloc); }
+            {  row.append_to(&mut rows); }
         });
         let mut bytes = Vec::new_in(self.heap.shared());
         listing_record::encode_part(&rows, &mut bytes);
@@ -3906,7 +3906,7 @@ enum CrateRow<'n> {
 }
 
 impl<'n> CrateRow<'n> {
-    fn append_to(self, rows: &mut listing_record::Rows<'n, '_>, alloc: Alloc<'_>) {
+    fn append_to(self, rows: &mut listing_record::Rows<'n, '_>) {
         match self {
             CrateRow::Head(one) => rows.heads.push(listing_record::Head {
                 entry: one.entry,
@@ -4139,7 +4139,7 @@ fn encode_part_pure<'n>(
 ) -> Vec<u8, SharedAlloc<'static>> {
     let mut rows: listing_record::Rows<'n, 'static> = listing_record::Rows::new(g);
     file_rows_over(text, edition, subject, heads, module_paths, at_calls, plant, g, &mut |row| {
-        { let alloc = g; row.append_to(&mut rows, alloc); }
+        {  row.append_to(&mut rows); }
     });
     let mut bytes = Vec::new_in(shared);
     listing_record::encode_part(&rows, &mut bytes);
@@ -4230,7 +4230,7 @@ fn file_rows<'n>(
     }
     let mut module_paths: Scratch<'static, Option<&'n str>> = { let alloc = g; Scratch::with_capacity(heads.len(), alloc) };
     for &(_, one) in heads.iter() {
-        { let alloc = g; module_paths.push(NamesSource::module_path(records, one.module)); }
+        {  module_paths.push(NamesSource::module_path(records, one.module)); }
     }
     file_rows_over(text, edition, subject, heads, module_paths.as_slice(), at_calls, plant, g, each);
 }
@@ -5773,7 +5773,7 @@ pub(crate) fn ready_order(
     for (weight, reachable) in weights {
         let node = dag.add_node(weight);
         if reachable {
-            { let alloc = g; roots.push(node); }
+            {  roots.push(node); }
         }
     }
     let mode = if roots.is_empty() || roots.len() == tasks {

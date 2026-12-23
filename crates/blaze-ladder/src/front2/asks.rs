@@ -316,7 +316,7 @@ impl Gate {
     /// and hashed into [`Need`]s if a round actually ends in `Outcome::Need` ([`Self::materialize`]).
     pub fn note(&mut self, questions: &[tc::Question]) {
         if let Gate::Collecting(qs) = self {
-            { let alloc = qs.get().1; qs.extend_from_slice(questions); }
+            {  qs.extend_from_slice(questions); }
         }
     }
 

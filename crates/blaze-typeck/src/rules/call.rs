@@ -145,7 +145,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let Some(sig) = self.reads.fn_sig(k)? else { return Ok(None) };
         let first_row = self.projected.len();
         let mut inputs = crate::scratch_vec::<Ty>(self.alloc);
-        ({ let alloc = self.alloc; inputs.try_reserve(sig.inputs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        ({  inputs.try_reserve(sig.inputs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for &t in sig.inputs {
             let value = self.lower(sig.types, t, Lower::Args(args), cause)?;
             ({ let alloc = self.alloc; inputs.try_push(value, alloc) }).map_err(|r| table_alloc(r.why))?;

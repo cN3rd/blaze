@@ -149,11 +149,11 @@ pub struct CanaryReloc {
 const X17: enc::Reg = 17;
 const X16: enc::Reg = enc::X16;
 
-fn a64_load_guard(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource, alloc: Alloc<'_>) -> Option<()> {
+fn a64_load_guard(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource) -> Option<()> {
     match source {
         CanarySource::Aarch64TpidrEl0 { offset } => {
             code.push(0xd53b_d050); // mrs x16, tpidr_el0
-            a64_access(code, true, X16, X16, X17, offset, alloc);
+            a64_access(code, true, X16, X16, X17, offset);
         }
         CanarySource::GotSymbol { name } => {
             relocs.push(CanaryReloc { byte_offset: code.len() * 4, kind: CanaryRelocKind::GotPage, symbol: name });
@@ -167,7 +167,7 @@ fn a64_load_guard(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: Ca
     Some(())
 }
 
-fn a64_access(code: &mut Vec<u32>, load: bool, reg: enc::Reg, base: enc::Reg, scratch: enc::Reg, offset: u32, alloc: Alloc<'_>) {
+fn a64_access(code: &mut Vec<u32>, load: bool, reg: enc::Reg, base: enc::Reg, scratch: enc::Reg, offset: u32) {
     if offset % 8 == 0 && offset / 8 < 4096 {
         code.push(if load {
             enc::ldr(enc::Size::X, reg, base, offset / 8)
@@ -194,22 +194,20 @@ fn a64_access(code: &mut Vec<u32>, load: bool, reg: enc::Reg, base: enc::Reg, sc
 }
 
 pub fn emit_aarch64_prologue_canary(
-    code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource, guard_offset: u32,
-    alloc: Alloc<'_>,
+    code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource, guard_offset: u32
 ) -> Option<()> {
-    a64_load_guard(code, relocs, source, alloc)?;
-    a64_access(code, false, X16, enc::SP, X17, guard_offset, alloc);
+    a64_load_guard(code, relocs, source)?;
+    a64_access(code, false, X16, enc::SP, X17, guard_offset);
     Some(())
 }
 
 /// Returns the index of the unconditional branch to patch once the cold block
 /// is placed. The short conditional branch skips that branch on a matching guard.
 pub fn emit_aarch64_epilogue_check(
-    code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource, guard_offset: u32,
-    alloc: Alloc<'_>,
+    code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource, guard_offset: u32
 ) -> Option<usize> {
-    a64_load_guard(code, relocs, source, alloc)?;
-    a64_access(code, true, X17, enc::SP, X17, guard_offset, alloc);
+    a64_load_guard(code, relocs, source)?;
+    a64_access(code, true, X17, enc::SP, X17, guard_offset);
     code.push(enc::eor(X16, X16, X17));
     code.push(enc::cbz(X16, 2));
     let branch = code.len();
@@ -217,7 +215,7 @@ pub fn emit_aarch64_epilogue_check(
     Some(branch)
 }
 
-pub fn emit_aarch64_fail_block(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, alloc: Alloc<'_>) {
+pub fn emit_aarch64_fail_block(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>) {
     relocs.push(CanaryReloc { byte_offset: code.len() * 4, kind: CanaryRelocKind::Call, symbol: STACK_CHK_FAIL });
     code.push(enc::bl(0));
     code.push(enc::brk(0xfffe));
@@ -226,8 +224,7 @@ pub fn emit_aarch64_fail_block(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc
 /// Close the cold block for a machine-code stream whose caller owns the
 /// prologue, stack layout, exits, and relocation translation.
 pub fn finish_aarch64_canary_branches(
-    code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, branches: &[usize],
-    alloc: Alloc<'_>,
+    code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, branches: &[usize]
 ) -> Option<()> {
     if branches.is_empty() {
         return Some(());
@@ -243,7 +240,7 @@ pub fn finish_aarch64_canary_branches(
     for &branch in branches {
         *code.get_mut(branch)? = enc::b(i32::try_from(cold.checked_sub(branch)?).ok()?);
     }
-    emit_aarch64_fail_block(code, relocs, alloc);
+    emit_aarch64_fail_block(code, relocs);
     Some(())
 }
 
@@ -356,12 +353,12 @@ mod tests {
         let mut words = scratch_vec(Vec::new(), alloc);
         let mut relocs = scratch_vec(Vec::new(), alloc);
         let tls = CanarySource::Aarch64TpidrEl0 { offset: 0x28 };
-        must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, tls, 40, alloc));
+        must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, tls, 40));
         assert_eq!(words.as_slice(), &[0xd53b_d050, 0xf940_1610, 0xf900_17f0]);
         assert!(relocs.is_empty());
-        let at = must_some(emit_aarch64_epilogue_check(&mut words.0, &mut relocs.0, tls, 40, alloc));
+        let at = must_some(emit_aarch64_epilogue_check(&mut words.0, &mut relocs.0, tls, 40));
         words.0.push(enc::ret());
-        must_some(finish_aarch64_canary_branches(&mut words.0, &mut relocs.0, &[at], alloc));
+        must_some(finish_aarch64_canary_branches(&mut words.0, &mut relocs.0, &[at]));
         assert_eq!(&words.as_slice()[3..], &[
             0xd53b_d050, 0xf940_1610, 0xf940_17f1, 0xca11_0210, 0xb400_0050,
             0x1400_0002, 0xd65f_03c0, 0x9400_0000, 0xd43f_ffc0,
@@ -371,14 +368,14 @@ mod tests {
         words.0.clear();
         relocs.0.clear();
         let unscaled_tls = CanarySource::Aarch64TpidrEl0 { offset: 41 };
-        must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, unscaled_tls, 43, alloc));
+        must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, unscaled_tls, 43));
         assert_eq!(words.as_slice(), &[0xd53b_d050, 0xf842_9210, 0xf802_b3f0]);
 
         words.0.clear();
         relocs.0.clear();
         let mac = must_some(CanarySource::for_target(Arch::Arm64, true));
         assert_eq!(CanarySource::for_target(Arch::Arm64, false), Some(mac));
-        must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, mac, 0x1_0008, alloc));
+        must_some(emit_aarch64_prologue_canary(&mut words.0, &mut relocs.0, mac, 0x1_0008));
         assert_eq!(words.as_slice(), &[0x9000_0010, 0xf940_0210, 0xf940_0210, 0xd280_0111, 0xf2a0_0031, 0xf831_6bf0]);
         assert_eq!(relocs.as_slice(), &[
             CanaryReloc { byte_offset: 0, kind: CanaryRelocKind::GotPage, symbol: STACK_CHK_GUARD },

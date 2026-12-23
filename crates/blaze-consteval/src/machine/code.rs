@@ -1665,7 +1665,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             .record_names(schema)
             .or_else(|| cc.typed.types.record_names(schema))
             .ok_or(malformed("a structural record schema missing its field names"))?;
-        Ok({ let alloc = self.alloc; blaze_own::cap::try_to_vec(names) }?)
+        Ok({  blaze_own::cap::try_to_vec(names) }?)
     }
 
     fn record_field_index_c(&self, cc: &Cc<'w, '_>, schema: RecordSchema, name: Name) -> R<'a, u32> {
@@ -1919,7 +1919,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             let pat = body.pats.get(q.ix()).copied().ok_or(malformed("a pattern past the body"))?;
             if matches!(pat, Pat::Or { .. }) {
                 if cc.or_canon.is_empty() {
-                    { let alloc = self.alloc; cc.or_canon.try_reserve(body.pats.len()).map_err(blaze_own::AllocFailure::from)?; }
+                    {  cc.or_canon.try_reserve(body.pats.len()).map_err(blaze_own::AllocFailure::from)?; }
                     for i in 0..body.pats.len() {
                         { let alloc = self.alloc; cc.or_canon.try_push(PatId(u32::from_usize(i).ok_or(malformed("pattern count past u32"))?), alloc)?; }
                     }

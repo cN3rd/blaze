@@ -496,7 +496,7 @@ impl<'b, 'a> Strings<'b, 'a> {
         let Ok(start) = u16::try_from(self.section.decoded.len()) else {
             return Err(QpackError::SectionTooLarge);
         };
-        { let alloc = self.section.grant.local();
+        { 
             Ok::<_, blaze_own::AllocFailure>(self.section.decoded.push_str(text)).map_err(QpackError::Allocation)?;
         }
         let Ok(end) = u16::try_from(self.section.decoded.len()) else {

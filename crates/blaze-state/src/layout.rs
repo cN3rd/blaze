@@ -705,7 +705,7 @@ impl<A: Allocator + Copy> RawStructLayout<A> {
         let erased = Erased::new(alloc);
         let storage = erased.handle();
         let fields = LinearGuard::new(self.fields.clone(), move |fields| fields.drop_with(storage));
-        let name = { let alloc = storage; blaze_own::cap::try_to_owned(self.name()) }?;
+        let name = {  blaze_own::cap::try_to_owned(self.name()) }?;
         Ok(Self {
             alloc,
             name,
@@ -733,7 +733,7 @@ impl<A: Allocator + Copy> RawStructLayout<A> {
         ({ let alloc = erased.handle(); fields.try_extend_from_iter(source, alloc) })?;
         validate_struct_layout(name, size, align, fields.as_slice())?;
         let layout_id = compute_raw_layout_id(name, size, align, flags, fields.as_slice());
-        let owned = { let alloc = erased.handle(); blaze_own::cap::try_to_owned(name) }?;
+        let owned = {  blaze_own::cap::try_to_owned(name) }?;
         Ok(Self {
             alloc,
             name: owned,
@@ -1295,7 +1295,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
         );
         return Ok(RawMigrationPlan {
             alloc,
-            type_name: { let alloc = storage; blaze_own::cap::try_to_owned(type_name) }?,
+            type_name: {  blaze_own::cap::try_to_owned(type_name) }?,
             old_layout_id: old.layout_id,
             new_layout_id: new.layout_id,
             old_size: old.size,
@@ -1445,7 +1445,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
     );
     Ok(RawMigrationPlan {
         alloc,
-        type_name: { let alloc = storage; blaze_own::cap::try_to_owned(type_name) }?,
+        type_name: {  blaze_own::cap::try_to_owned(type_name) }?,
         old_layout_id: old.layout_id,
         new_layout_id: new.layout_id,
         old_size: old.size,

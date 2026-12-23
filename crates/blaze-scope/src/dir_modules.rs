@@ -107,7 +107,6 @@ impl<'t> Lowered<'t, '_, '_> {
         if self.cfg_disabled || count == 0 {
             return Ok(());
         }
-        let alloc = self.decls.1;
         let decls = &mut self.decls.0;
         let last = decls.mods.iter().map(|m| m.pos)
             .chain(decls.uses.iter().map(|u| u.pos))

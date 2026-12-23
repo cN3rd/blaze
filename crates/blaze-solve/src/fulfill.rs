@@ -222,13 +222,13 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
         let stamp = *self.stamp.get(crate::index(ob)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         crate::error::row(self.wait_entries.len().saturating_add(self.vars.len()))?;
         self.wait_head.try_reserve(self.vars.len()).map_err(SolveError::Allocation)?;
-        { let alloc = self.alloc;
+        { 
             self.wait_entries.try_reserve(self.vars.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
         }
         for &v in self.vars.iter() {
             let e = crate::error::row(self.wait_entries.len())?;
             let prev = self.wait_head.insert(v, e).unwrap_or(NONE);
-            { let alloc = self.alloc; self.wait_entries.push((ob, stamp, prev)); }
+            {  self.wait_entries.push((ob, stamp, prev)); }
         }
         Ok(())
     }

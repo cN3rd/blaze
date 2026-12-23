@@ -330,8 +330,8 @@ impl Reads<'_, '_, '_, '_, '_, '_, '_> {
             scratch: self.subst.scratch,
         };
         let layout_error = crate::shims::layout_error;
-        self.layouts.field_types(from, &mut cx, &mut a, alloc).map_err(layout_error)?;
-        self.layouts.field_types(to, &mut cx, &mut b, alloc).map_err(layout_error)?;
+        self.layouts.field_types(from, &mut cx, &mut a).map_err(layout_error)?;
+        self.layouts.field_types(to, &mut cx, &mut b).map_err(layout_error)?;
         if a.len() != b.len() {
             return Err(malformed("an unsized struct with different field counts"));
         }

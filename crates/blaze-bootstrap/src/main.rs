@@ -760,7 +760,6 @@ fn capture_tree<'a>(
     tree: &StageWorkspace<'_, 'a>, outputs: Option<&[PathBuf]>,
 ) -> Result<(ScriptInputs<'a>, Generated<'a>), BootstrapError<'a>> {
     let bump = tree.bump;
-    let alloc = bump.alloc();
     let mut exclusions = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| v.drop_in_bump());
     if let Some(paths) = outputs {
         exclusions.push(".git");
@@ -1160,7 +1159,6 @@ impl<'a> WorkspaceFs<'a> for StageWorkspace<'_, 'a> {
         let listing = stage_directory(&full).map_err(|err| BootstrapError::Io(fmt_msg(
             format_args!("stage directory {}: {err}", full.display()), self.bump.alloc(),
         )))?;
-        let alloc = self.bump.alloc();
         let mut rows = LinearGuard::new(cap::Vec::<(&'a str, bool)>::new(), |v| v.drop_in_bump());
         // Stage 0 exposes only the entries returned by the host's directory read.
         #[cfg(mblaze)]

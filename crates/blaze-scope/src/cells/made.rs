@@ -59,10 +59,10 @@ fn textual_table<'n, 'o, N: crate::Name>(scope: &'n ScopeBuilder<'_, N>, alloc: 
         // Never empty: an entry is made with its first place.
         let (first, last) = (at[0], at[at.len() - 1]);
         let t = &scope.textual[idx(last)];
-        b.textual(cell, t.name.as_ref(), def_of(t), t.expansion, last, first, alloc);
+        b.textual(cell, t.name.as_ref(), def_of(t), t.expansion, last, first);
     }
     for m in scope.marks.iter() {
-        b.mark(m.child, m.len, alloc);
+        b.mark(m.child, m.len);
     }
     // Only a redefinition can require a cut row. Between consecutive definitions at j and
     // k, exactly the marks with j < len <= k see j. Visit only those marks for each pair;
@@ -78,7 +78,7 @@ fn textual_table<'n, 'o, N: crate::Name>(scope: &'n ScopeBuilder<'_, N>, alloc: 
                 let end = marks.partition_point(|m| m.0 <= pair[1]);
                 let t = &scope.textual[idx(j)];
                 for &(_, child) in &marks[start..end] {
-                    b.textual(textual_cut_key(child, t.name.as_ref()).0, t.name.as_ref(), def_of(t), t.expansion, j, at[0], alloc);
+                    b.textual(textual_cut_key(child, t.name.as_ref()).0, t.name.as_ref(), def_of(t), t.expansion, j, at[0]);
                 }
             }
         }
@@ -225,12 +225,12 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             // depth and from any module (one table a crate, D116 point 6).
             if origin == Origin::MacroExport {
                 if let Some(table) = exported.as_mut() {
-                    table.0.def(cell, ns, name, def, vis, origin, depth, alloc);
+                    table.0.def(cell, ns, name, def, vis, origin, depth);
                     continue;
                 }
             }
             let table = if depth == 0 { &mut outline } else { made.get_or_insert_with(|| links(Table::Made)) };
-            table.0.def(cell, ns, name, def, vis, origin, depth, alloc);
+            table.0.def(cell, ns, name, def, vis, origin, depth);
             if ns == Namespace::Types && def.kind == DefKind::Trait {
                 imports.trait_in_scope(def.key);
             }

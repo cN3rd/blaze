@@ -13997,7 +13997,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule> Lower<'b, 'c,
         let mut alias = LinearGuard::new(cap::Vec::new(), move |rows: cap::Vec<(PatId, PatId, usize)>| {
             rows.drop_with(cap)
         });
-        let (binds, no_peel) = { let alloc = cap; self.first_binds(p, &mut alias, alloc) }?;
+        let (binds, no_peel) = {  self.first_binds(p, &mut alias) }?;
         // Traversal order breaks ties for malformed patterns that repeat an ID.
         alias.sort_unstable_by_key(|&(id, _, order)| (id, order));
         let first_binding = |p: PatId| {

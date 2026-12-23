@@ -596,7 +596,7 @@ fn is_rust_keyword(s: &str) -> bool {
 }
 
 /// Writes `ident` as a valid Rust identifier (`r#{ident}` when `ident` is a keyword).
-fn write_rust_ident(out: &mut String, ident: &str, alloc: Alloc<'_>) {
+fn write_rust_ident(out: &mut String, ident: &str) {
     let bare = display_variant_name(ident);
     if is_rust_keyword(bare) {
         out.push_str("r#");
@@ -609,11 +609,11 @@ impl EnumPrefix<'_> {
         match self {
             EnumPrefix::Anchored(ty) => {
                 format_into(out, format_args!("<{}>::", ty.as_str()), alloc);
-                write_rust_ident(out, variant, alloc);
+                write_rust_ident(out, variant);
             }
             EnumPrefix::Path(path) => {
                 format_into(out, format_args!("{}::", path.as_str()), alloc);
-                write_rust_ident(out, variant, alloc);
+                write_rust_ident(out, variant);
             }
         }
     }
@@ -644,7 +644,7 @@ fn mentions_ident(haystack: &str, ident: &str) -> bool {
 }
 
 /// Writes `s` converted to ASCII lowercase into `out` (UTF-8 safe).
-fn write_ascii_lower(out: &mut String, s: &str, alloc: Alloc<'_>) {
+fn write_ascii_lower(out: &mut String, s: &str) {
     for ch in s.chars() {
         out.push(ch.to_ascii_lowercase());
     }
@@ -659,7 +659,7 @@ fn write_ascii_lower(out: &mut String, s: &str, alloc: Alloc<'_>) {
 /// - `snake`: `"OnDeleteCascade"` -> `"on_delete_cascade"`, `"HTTPServer"` -> `"http_server"`
 /// - `kebab`: `"OnDeleteCascade"` -> `"on-delete-cascade"`, `"HTTPServer"` -> `"http-server"`
 /// - `screaming`: `"OnDeleteCascade"` -> `"ON_DELETE_CASCADE"`, `"HTTPServer"` -> `"HTTP_SERVER"`
-fn write_separated_case(out: &mut String, s: &str, sep: char, upper: bool, alloc: Alloc<'_>) {
+fn write_separated_case(out: &mut String, s: &str, sep: char, upper: bool) {
     let mut iter = s.chars().peekable();
     let mut prev: Option<char> = None;
     while let Some(ch) = iter.next() {
@@ -689,22 +689,22 @@ fn write_separated_case(out: &mut String, s: &str, sep: char, upper: bool, alloc
 }
 
 /// Writes `s` converted into `snake_case` via [`write_separated_case`].
-fn write_snake_case(out: &mut String, s: &str, alloc: Alloc<'_>) {
-    write_separated_case(out, s, '_', false, alloc);
+fn write_snake_case(out: &mut String, s: &str) {
+    write_separated_case(out, s, '_', false);
 }
 
 /// Writes `s` converted into `kebab-case` via [`write_separated_case`].
-fn write_kebab_case(out: &mut String, s: &str, alloc: Alloc<'_>) {
-    write_separated_case(out, s, '-', false, alloc);
+fn write_kebab_case(out: &mut String, s: &str) {
+    write_separated_case(out, s, '-', false);
 }
 
 /// Writes `s` converted into `SCREAMING_SNAKE_CASE` via [`write_separated_case`].
-fn write_screaming_case(out: &mut String, s: &str, alloc: Alloc<'_>) {
-    write_separated_case(out, s, '_', true, alloc);
+fn write_screaming_case(out: &mut String, s: &str) {
+    write_separated_case(out, s, '_', true);
 }
 
 /// Writes `s` escaped for inside a Rust double-quoted string literal (`"..."`).
-fn write_rust_str_escaped(out: &mut String, s: &str, alloc: Alloc<'_>) {
+fn write_rust_str_escaped(out: &mut String, s: &str) {
     for ch in s.chars() {
         match ch {
             '\\' => out.push_str("\\\\"),
@@ -1097,7 +1097,7 @@ enum IterKind<'a> {
 }
 
 /// Escapes `s` for inclusion inside a Rust double-quoted string literal (without outer quotes).
-fn write_str_lit_escaped(out: &mut String, s: &str, alloc: Alloc<'_>) {
+fn write_str_lit_escaped(out: &mut String, s: &str) {
     for ch in s.chars() {
         match ch {
             '\\' => out.push_str("\\\\"),
@@ -1113,11 +1113,11 @@ fn write_str_lit_escaped(out: &mut String, s: &str, alloc: Alloc<'_>) {
 
 /// Writes a field accessor token (`0`, `1` for tuples/tuple-structs; identifier or `r#kw` for
 /// named fields).
-fn write_field_accessor(out: &mut String, access: &str, alloc: Alloc<'_>) {
+fn write_field_accessor(out: &mut String, access: &str) {
     if access.as_bytes().first().is_some_and(u8::is_ascii_digit) {
         out.push_str(access);
     } else {
-        write_rust_ident(out, access, alloc);
+        write_rust_ident(out, access);
     }
 }
 
@@ -2220,27 +2220,27 @@ fn write_enum_meta_binding(
         }
         EnumFieldKind::Lower => {
             format_into(out, format_args!("let {pat_src}: &'static str = \""), alloc);
-            write_ascii_lower(out, disp, alloc);
+            write_ascii_lower(out, disp);
             out.push_str("\"; ");
         }
         EnumFieldKind::Snake => {
             format_into(out, format_args!("let {pat_src}: &'static str = \""), alloc);
-            write_snake_case(out, disp, alloc);
+            write_snake_case(out, disp);
             out.push_str("\"; ");
         }
         EnumFieldKind::Kebab => {
             format_into(out, format_args!("let {pat_src}: &'static str = \""), alloc);
-            write_kebab_case(out, disp, alloc);
+            write_kebab_case(out, disp);
             out.push_str("\"; ");
         }
         EnumFieldKind::Screaming => {
             format_into(out, format_args!("let {pat_src}: &'static str = \""), alloc);
-            write_screaming_case(out, disp, alloc);
+            write_screaming_case(out, disp);
             out.push_str("\"; ");
         }
         EnumFieldKind::Tag => {
             format_into(out, format_args!("let {pat_src}: &'static str = \""), alloc);
-            write_rust_str_escaped(out, tag.unwrap_or(disp), alloc);
+            write_rust_str_escaped(out, tag.unwrap_or(disp));
             out.push_str("\"; ");
         }
         EnumFieldKind::Index => {
@@ -2261,15 +2261,15 @@ fn write_descriptor_meta_fields(
 ) {
     let disp = display_variant_name(raw_variant_name);
     format_into(out, format_args!("name: \"{disp}\", lower: \""), alloc);
-    write_ascii_lower(out, disp, alloc);
+    write_ascii_lower(out, disp);
     out.push_str("\", snake: \"");
-    write_snake_case(out, disp, alloc);
+    write_snake_case(out, disp);
     out.push_str("\", kebab: \"");
-    write_kebab_case(out, disp, alloc);
+    write_kebab_case(out, disp);
     out.push_str("\", screaming: \"");
-    write_screaming_case(out, disp, alloc);
+    write_screaming_case(out, disp);
     out.push_str("\", tag: \"");
-    write_rust_str_escaped(out, tag.unwrap_or(disp), alloc);
+    write_rust_str_escaped(out, tag.unwrap_or(disp));
     format_into(out, format_args!("\", index: {idx}usize"), alloc);
 }
 
@@ -2469,7 +2469,7 @@ fn render_variants_unrolled<'a>(
                     write_descriptor_meta_fields(&mut out, variant.name.as_str(), variant.tag.as_ref().map(|tag| tag.as_str()), v_idx, alloc);
                     if is_unit {
                         format_into(&mut out, format_args!(", value: <{ty_src}>::"), alloc);
-                        write_rust_ident(&mut out, variant.name.as_str(), alloc);
+                        write_rust_ident(&mut out, variant.name.as_str());
                     }
                     out.push_str(" }; ");
                 }
@@ -2477,7 +2477,7 @@ fn render_variants_unrolled<'a>(
                     for b in binds.iter() {
                         if matches!(b.kind, EnumFieldKind::Value) {
                             format_into(&mut out, format_args!("let {} = <{ty_src}>::", b.pat_src), alloc);
-                            write_rust_ident(&mut out, variant.name.as_str(), alloc);
+                            write_rust_ident(&mut out, variant.name.as_str());
                             out.push_str("; ");
                         } else {
                             write_enum_meta_binding(
@@ -2736,8 +2736,7 @@ fn write_body_with_reflected_fields(
     out: &mut String,
     body_src: &str,
     reflected_spans: &[(usize, usize)],
-    access: &str,
-    alloc: Alloc<'_>,
+    access: &str
 ) {
     if reflected_spans.is_empty() {
         out.push_str(body_src);
@@ -2761,7 +2760,7 @@ fn write_body_with_reflected_fields(
             out.push(' ');
         }
         out.push('.');
-        write_field_accessor(out, access, alloc);
+        write_field_accessor(out, access);
         cursor = rel_end;
     }
     if let Some(tail) = body_src.get(cursor..) {
@@ -2770,7 +2769,7 @@ fn write_body_with_reflected_fields(
 }
 
 /// Pushes the decimal representation of `n` onto `out` without `core::fmt`.
-fn push_u64_decimal(out: &mut String, mut n: u64, alloc: Alloc<'_>) {
+fn push_u64_decimal(out: &mut String, mut n: u64) {
     if n == 0 {
         out.push('0');
         return;
@@ -2866,23 +2865,23 @@ fn render_fields_unrolled<'a>(
                 FieldsMetaPat::Wild => {}
                 FieldsMetaPat::Descriptor { pat_src, .. } => {
                     format_into(&mut out, format_args!("let {pat_src} = {{ name: \""), alloc);
-                    write_str_lit_escaped(&mut out, field.name.as_str(), alloc);
+                    write_str_lit_escaped(&mut out, field.name.as_str());
                     format_into(&mut out, format_args!("\", index: {idx}usize, offset: "), alloc);
                     if meta.need.offset {
                         format_into(&mut out, format_args!("builtin # offset_of({ty_src}, "), alloc);
-                        write_field_accessor(&mut out, field.access.as_str(), alloc);
+                        write_field_accessor(&mut out, field.access.as_str());
                         out.push(')');
                     } else {
                         out.push_str("0usize");
                     }
                     out.push_str(", size: ");
-                    push_u64_decimal(&mut out, field.size, alloc);
+                    push_u64_decimal(&mut out, field.size);
                     out.push_str("usize, align: ");
-                    push_u64_decimal(&mut out, field.align, alloc);
+                    push_u64_decimal(&mut out, field.align);
                     out.push_str("usize, ty_name: \"");
-                    write_str_lit_escaped(&mut out, field.ty_name.as_str(), alloc);
+                    write_str_lit_escaped(&mut out, field.ty_name.as_str());
                     out.push_str("\", type_tag: \"");
-                    write_str_lit_escaped(&mut out, field.type_tag, alloc);
+                    write_str_lit_escaped(&mut out, field.type_tag);
                     out.push_str("\" }; ");
                 }
                 FieldsMetaPat::Fields(binds) => {
@@ -2890,7 +2889,7 @@ fn render_fields_unrolled<'a>(
                         match b.kind {
                             TypeFieldKind::Name => {
                                 format_into(&mut out, format_args!("let {}: &'static str = \"", b.pat_src), alloc);
-                                write_str_lit_escaped(&mut out, field.name.as_str(), alloc);
+                                write_str_lit_escaped(&mut out, field.name.as_str());
                                 out.push_str("\"; ");
                             }
                             TypeFieldKind::Index => {
@@ -2898,40 +2897,40 @@ fn render_fields_unrolled<'a>(
                             }
                             TypeFieldKind::Offset => {
                                 format_into(&mut out, format_args!("let {}: usize = builtin # offset_of({ty_src}, ", b.pat_src), alloc);
-                                write_field_accessor(&mut out, field.access.as_str(), alloc);
+                                write_field_accessor(&mut out, field.access.as_str());
                                 out.push_str("); ");
                             }
                             TypeFieldKind::Size => {
                                 out.push_str("let ");
                                 out.push_str(b.pat_src);
                                 out.push_str(": usize = ");
-                                push_u64_decimal(&mut out, field.size, alloc);
+                                push_u64_decimal(&mut out, field.size);
                                 out.push_str("usize; ");
                             }
                             TypeFieldKind::Align => {
                                 out.push_str("let ");
                                 out.push_str(b.pat_src);
                                 out.push_str(": usize = ");
-                                push_u64_decimal(&mut out, field.align, alloc);
+                                push_u64_decimal(&mut out, field.align);
                                 out.push_str("usize; ");
                             }
                             TypeFieldKind::TyName => {
                                 format_into(&mut out, format_args!("let {}: &'static str = \"", b.pat_src), alloc);
-                                write_str_lit_escaped(&mut out, field.ty_name.as_str(), alloc);
+                                write_str_lit_escaped(&mut out, field.ty_name.as_str());
                                 out.push_str("\"; ");
                             }
                             TypeFieldKind::TypeTag => {
                                 out.push_str("let ");
                                 out.push_str(b.pat_src);
                                 out.push_str(": &'static str = \"");
-                                write_str_lit_escaped(&mut out, field.type_tag, alloc);
+                                write_str_lit_escaped(&mut out, field.type_tag);
                                 out.push_str("\"; ");
                             }
                         }
                     }
                 }
             }
-            write_body_with_reflected_fields(&mut out, meta.body_src, &meta.reflected_spans, field.access.as_str(), alloc);
+            write_body_with_reflected_fields(&mut out, meta.body_src, &meta.reflected_spans, field.access.as_str());
             out.push_str(" }");
         }
         out.push_str(" }");
@@ -5368,22 +5367,22 @@ pub extern \"C\" fn main() -> i32 {
         let alloc = heap.alloc();
         let lower_of = |s: &str| {
             let mut out = Covariant::new(String::new(), alloc);
-            write_ascii_lower(&mut out, s, alloc);
+            write_ascii_lower(&mut out, s);
             out
         };
         let snake_of = |s: &str| {
             let mut out = Covariant::new(String::new(), alloc);
-            write_snake_case(&mut out, s, alloc);
+            write_snake_case(&mut out, s);
             out
         };
         let kebab_of = |s: &str| {
             let mut out = Covariant::new(String::new(), alloc);
-            write_kebab_case(&mut out, s, alloc);
+            write_kebab_case(&mut out, s);
             out
         };
         let screaming_of = |s: &str| {
             let mut out = Covariant::new(String::new(), alloc);
-            write_screaming_case(&mut out, s, alloc);
+            write_screaming_case(&mut out, s);
             out
         };
         assert_eq!(lower_of("Inspector").as_str(), "inspector");

@@ -174,7 +174,7 @@ fn memo_ctx(
     let slot = probe_row(
         &mut scratch.slots.0, memo.len(), memo_hash(key),
         |at| memo.get(at).map_or(0, |entry| memo_hash(entry.key)),
-        |at| matches!(memo.get(at), Some(entry) if entry.key == key), alloc,
+        |at| matches!(memo.get(at), Some(entry) if entry.key == key),
     );
     let invalid = ExpandError::ForeignOrigin { origin };
     let cell = scratch.slots.0.get_mut(slot).ok_or(StreamError::TooLarge { table: Table::Contexts })?;

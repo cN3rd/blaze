@@ -445,8 +445,7 @@ const _: fn() = || {
 pub(crate) fn scan_blzlir_direct_callees(
     blzlir_bytes: &[u8],
     limit: usize,
-    out: &mut blaze_own::cap::Vec<CodeSymbol>,
-    alloc: Alloc<'_>,
+    out: &mut blaze_own::cap::Vec<CodeSymbol>
 ) {
     if limit == 0 {
         return;
@@ -624,7 +623,7 @@ impl Bodies for BlzlirBodies<'_, '_> {
     }
 }
 
-fn put_at_place<T: Copy>(vec: &mut blaze_own::cap::Vec<T>, place: usize, val: T, fill: T, alloc: Alloc<'_>) -> Option<()> {
+fn put_at_place<T: Copy>(vec: &mut blaze_own::cap::Vec<T>, place: usize, val: T, fill: T) -> Option<()> {
     if place >= vec.len() {
         let len = place.checked_add(1)?;
         if vec.try_reserve(len - vec.len()).is_err() {
@@ -774,14 +773,14 @@ fn emit_opt_code_record_with_cache_in<'a>(
                                 import_ok = false;
                                 break;
                             };
-                            put_at_place(&mut funcs, place, callee, Callee::Symbol(CodeSymbol([0; 32])), alloc)?;
+                            put_at_place(&mut funcs, place, callee, Callee::Symbol(CodeSymbol([0; 32])))?;
                         }
                         RefKind::Static => {
                             let Some(&item) = src_built.statics.get(src_place) else {
                                 import_ok = false;
                                 break;
                             };
-                            put_at_place(&mut statics, place, item, ItemKey(0), alloc)?;
+                            put_at_place(&mut statics, place, item, ItemKey(0))?;
                             for cs in src_built.c_statics.iter() {
                                 if cs.item == item && !c_statics.iter().any(|e| e.item == item) {
                                     let Some(st) = usize::try_from(cs.start).ok() else {
@@ -808,14 +807,14 @@ fn emit_opt_code_record_with_cache_in<'a>(
                                 import_ok = false;
                                 break;
                             };
-                            put_at_place(&mut vtables, place, vsym, CodeSymbol([0; 32]), alloc)?;
+                            put_at_place(&mut vtables, place, vsym, CodeSymbol([0; 32]))?;
                         }
                         RefKind::Tls => {
                             let Some(&item) = src_built.tls.get(src_place) else {
                                 import_ok = false;
                                 break;
                             };
-                            put_at_place(&mut tls, place, item, ItemKey(0), alloc)?;
+                            put_at_place(&mut tls, place, item, ItemKey(0))?;
                         }
                         RefKind::Data => {
                             import_ok = false;
@@ -1107,7 +1106,7 @@ mod tests {
 
         // Verify fast O(1)-skip direct callee scanner sees `sym_helper`.
         let mut scanned = { Scratch::new(alloc) };
-        scan_blzlir_direct_callees(caller_blzlir.as_slice(), 8, &mut scanned, alloc);
+        scan_blzlir_direct_callees(caller_blzlir.as_slice(), 8, &mut scanned);
         assert_eq!(scanned.as_slice(), &[sym_helper]);
 
         // Verify Rule 18 byte/entry bounds and zero-clone Arc sharing in `BlzlirBodyCache`.

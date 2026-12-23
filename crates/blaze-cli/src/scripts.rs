@@ -3212,7 +3212,7 @@ mod shared_command_probes_dst {
         let mut first_dep_hex: Option<crate::native_module_compile::Hex64> = None;
 
         let test_alloc = env.heap.alloc();
-        let snapshot = |text: &str| { let alloc = test_alloc;
+        let snapshot = |text: &str| { 
             crate::guarded::guard(str::to_owned(text), test_alloc)
         };
         let test_shared = env.heap.shared();

@@ -2875,7 +2875,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         // A survey seeds every non-generic fn with a checked body, by key (the program's order,
         // never the asking's); a generic one is met at the instances built bodies call it at.
         let mut seeds = guard(CapVec::new(), self.alloc);
-        { let alloc = self.alloc;
+        { 
             for c in 0..program.fn_count() {
                 let row = program.function(c).ok_or_else(|| missing_row(c))?;
                 if Some(c) != self.entry && row.body.is_some() && matches!(self.checked_bodies.checked.get(c), Some(Some(_))) && !is_generic_fn(program, c)? {
@@ -2930,7 +2930,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
                     let row = program.function(c).ok_or_else(|| missing_row(c))?;
                     if row.kind == FnKind::Foreign {
                         // Only the first occurrence misses `canonical`.
-                        let name = { let alloc = self.alloc; CapString::from(row.symbol) };
+                        let name = {  CapString::from(row.symbol) };
                         let name = Covariant::new(name, self.alloc);
                         { let alloc = self.alloc; self.foreign_static_fns.insert(key, name, alloc) };
                         { let alloc = self.alloc; canonical.0.insert(key, key, alloc) };
@@ -2983,7 +2983,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
             for reloc in &image.relocs {
                 if let ImageTarget::Vtable(key) = reloc.target {
                     if !keys_todo.0.contains(&key) {
-                        { let alloc = self.alloc; keys_todo.0.push(key) };
+                        {  keys_todo.0.push(key) };
                     }
                 }
             }
@@ -3031,7 +3031,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
                     Err(e) => return Err(e),
                 }
             };
-            { let alloc = Alloc::global(); self.static_vtables.push((key, table_idx)) };
+            {  self.static_vtables.push((key, table_idx)) };
         }
         Ok(())
     }
@@ -3124,7 +3124,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         if !self.const_needs.is_empty() {
             let named = self.program.function(i).ok_or_else(|| missing_row(i))?.named();
             let mut need_tys = guard(CapVec::new(), self.alloc);
-            { let alloc = self.alloc;
+            { 
                 for (_, a) in self.const_needs.iter() {
                     need_tys.0.extend_from_slice(a);
                 }
@@ -3209,7 +3209,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
                     .each_declared(
                         |d| {
                             let (item, args) = crate::symbols::decode_instance(d.name, &mut self.ground, self.alloc).map_err(CodeRecordError::Symbol)?;
-                            { let alloc = self.alloc; declared.0.push((d.tabled, Instance { item, args })) };
+                            {  declared.0.push((d.tabled, Instance { item, args })) };
                             Ok(())
                         },
                         CodeRecordError::Entry,
@@ -3352,7 +3352,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
                 .view()
                 .list(owner_args_list)
                 .map_err(|_| RunError::Build { function: owner_row.named(), error: BuildError::Malformed { what: "a coroutine owner's arguments past the ground table" }, range: None })?;
-            { let alloc = self.alloc; owner_args_buf.0.extend_from_slice(args) };
+            {  owner_args_buf.0.extend_from_slice(args) };
             let oview = obody.view(self.program.body_types(ci));
             let ofacts = FrontAdts(&*self.program, ci, &self.consts, &self.langs, &self.checked_bodies);
             crate::front2::const_at::needs_of(&oview, odone, &owner_args_buf.0, &mut self.ground, &ofacts, self.alloc, &mut self.const_needs)
@@ -3361,7 +3361,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
                 continue;
             }
             let mut need_tys = guard(CapVec::new(), self.alloc);
-            { let alloc = self.alloc;
+            { 
                 for (_, a) in self.const_needs.iter() {
                     need_tys.0.extend_from_slice(a);
                 }
@@ -3836,7 +3836,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         }
         // The soft-float routines after the instance's own references, as run/make_one.rs
         // binds them: `make_entry` declares those the emitter says the record calls.
-        let routines = { self.bound.bind(&mut funcs, alloc) }.map_err(fail)?;
+        let routines = { self.bound.bind(&mut funcs) }.map_err(fail)?;
         let mut c_statics = guard(CapVec::new(), alloc);
         for &s in built.statics.iter() {
             if let Some(c) = program.foreign_static(s) {
@@ -4477,7 +4477,7 @@ mod missing_record_retry_tests {
         fn note_missing(&self, kind: AskedKind, item: ItemKey) -> Missing {
             let mut asked = self.asked.borrow_mut();
             if !asked.contains(&(kind, item)) {
-                { let alloc = self.alloc; asked.push((kind, item)) };
+                {  asked.push((kind, item)) };
             }
             Missing { item }
         }
@@ -4524,7 +4524,7 @@ mod missing_record_retry_tests {
             let mut added = false;
             for entry in pending.iter().copied() {
                 if !self.filled.contains(&entry) {
-                    { let alloc = self.alloc; self.filled.push(entry) };
+                    {  self.filled.push(entry) };
                     added = true;
                 }
             }

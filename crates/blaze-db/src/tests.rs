@@ -927,7 +927,7 @@ impl RefUsers {
         Self { rows: cap::Vec::new() }
     }
 
-    fn insert(&mut self, row: RefUser, alloc: Alloc<'_>) -> bool {
+    fn insert(&mut self, row: RefUser) -> bool {
         if self.rows.iter().any(|r| r.id == row.id) {
             return false;
         }
@@ -955,8 +955,7 @@ impl RefUsers {
     fn select_score_range(
         &self,
         lo: i64,
-        hi: i64,
-        alloc: Alloc<'_>,
+        hi: i64
     ) -> cap::Vec<(i64, &'static str, Option<&'static str>, i64)> {
         let mut out = cap::Vec::new();
         for r in self.rows.as_slice() {
@@ -1045,7 +1044,7 @@ fn differential_oracle_randomized_sql_workload() {
                                     ParamBind::scalar("active", ValueRef::Boolean(active)),
                                 ],
                             );
-                            let ref_ok = ref_db.insert(RefUser { id, name, dept, score, active }, alloc);
+                            let ref_ok = ref_db.insert(RefUser { id, name, dept, score, active });
                             match (db_res, ref_ok) {
                                 (Ok(r), true) if r.changed_rows == 1 => {}
                                 (Err(DbError::DuplicatePrimaryKey), false) => {}
@@ -1115,7 +1114,7 @@ fn differential_oracle_randomized_sql_workload() {
                                     "expected secondary index on score BETWEEN",
                                 )));
                             }
-                            let expected = ref_db.select_score_range(lo, hi, alloc);
+                            let expected = ref_db.select_score_range(lo, hi);
                             if db_res.rows().len() != expected.len() {
                                 return Err(Broken::Oracle(OracleBroken::Mismatch(
                                     "SELECT range row count diverged",

@@ -76,7 +76,7 @@ struct WriteText<'s, 'a> {
 
 impl fmt::Write for WriteText<'_, '_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        let result = { let alloc = self.alloc; Ok::<_, blaze_own::AllocFailure>(self.text.push_str(text)) };
+        let result = {  Ok::<_, blaze_own::AllocFailure>(self.text.push_str(text)) };
         result.map_err(|error| {
             self.refusal = Some(error);
             fmt::Error
@@ -90,7 +90,7 @@ const BIN_DIRS: [&str; 2] = ["bin", "examples"];
 const ROOT_FILES: [&str; 4] = ["lib.rs", "main.rs", "mod.rs", "build.rs"];
 
 /// `parts` joined by `/`.
-fn joined(parts: &[String], alloc: Alloc<'_>) -> String {
+fn joined(parts: &[String]) -> String {
     let mut path = String::new();
     for (i, part) in parts.iter().enumerate() {
         if i > 0 {
@@ -104,7 +104,7 @@ fn joined(parts: &[String], alloc: Alloc<'_>) -> String {
 fn plan(cx: &Cx, parts: Vec<String>, text: String, alloc: Alloc<'_>) -> Result<File, Error> {
     let parts = LinearGuard::new(parts, move |parts| parts.drop_with_alloc_elems(alloc));
     let text = LinearGuard::new(text, move |text| text.drop_with(alloc));
-    let path = LinearGuard::new(joined(&parts, alloc), move |path| path.drop_with(alloc));
+    let path = LinearGuard::new(joined(&parts), move |path| path.drop_with(alloc));
     let zir = lower_file(text.as_bytes(), Edition::Edition2024, Extensions::NONE, alloc)
         .map_err(|error| Error::new(format_in!(cx.frame(), "{}: {error:?}", path.as_str()).as_str()))?;
     let zir = LinearGuard::new(zir, move |zir| zir.drop_with(alloc));
@@ -234,9 +234,9 @@ impl File {
 }
 
 /// The two files `mod name;` in the file at `parts` may be, as paths joined by `/`.
-fn module_files(parts: &[String], name: &str, alloc: Alloc<'_>) -> (String, String) {
+fn module_files(parts: &[String], name: &str) -> (String, String) {
     let (file, dirs) = parts.split_last().map_or(("", &[][..]), |(f, d)| (f.as_str(), d));
-    let mut base = joined(dirs, alloc);
+    let mut base = joined(dirs);
     if !(ROOT_FILES.contains(&file) || dirs.last().is_some_and(|d| d == "bin")) {
         if !base.is_empty() {
             base.push_str("/");
@@ -311,7 +311,7 @@ fn walk(cx: &Cx, root: &Dir<ReadWrite>, start: Option<&Path>, alloc: Alloc<'_>) 
 
 /// `bytes` as text, as the driver reads a file: a byte that is not UTF-8 is U+FFFD, and a
 /// `\r\n` is `\n`.
-fn text_of(bytes: &[u8], alloc: Alloc<'_>) -> String {
+fn text_of(bytes: &[u8]) -> String {
     let mut text = String::new();
     for chunk in bytes.utf8_chunks() {
         for (i, line) in chunk.valid().split("\r\n").enumerate() {
@@ -408,7 +408,7 @@ fn mark_test_modules(files: &mut [File], none: &RuleSet, alloc: Alloc<'_>) -> Re
             alloc)?.free(alloc);
             for (at, name) in file.mods.iter() {
                 if test_mods.contains(at) {
-                    let (source, module) = module_files(&file.parts, name, alloc);
+                    let (source, module) = module_files(&file.parts, name);
                     for candidate in [source.as_str(), module.as_str()] {
                         if let Some(&j) = index.get(candidate) {
                             if !tests[j] {
@@ -446,11 +446,11 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
     while let Some(parts) = paths.pop() {
         let parts = LinearGuard::new(parts, move |parts| parts.drop_with_alloc_elems(alloc));
         held.clear();
-        let path = joined(&parts, alloc);
+        let path = joined(&parts);
         let file_path = Path::new(&path);
         path.drop_with(alloc);
         root.read_all(cx, &file_path?, &mut held)?;
-        files.push(plan(cx, LinearGuard::dismiss(parts), text_of(held.as_slice(), alloc), alloc)?);
+        files.push(plan(cx, LinearGuard::dismiss(parts), text_of(held.as_slice()), alloc)?);
     }
 
     // Which files are test code: a test path, or a module declared in test code (to a fixed

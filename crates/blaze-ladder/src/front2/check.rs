@@ -1114,7 +1114,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
         }
         if let Some(asked) = asked.as_deref_mut() {
             asked.questions.clear();
-            { let alloc = asked.questions.get().1; asked.questions.extend_from_slice(&needs.questions); }
+            {  asked.questions.extend_from_slice(&needs.questions); }
         }
         if fills.is_empty() && !all_gaps.is_empty() {
             if !r.store.inferring_output_stack.is_empty() {
@@ -1244,7 +1244,7 @@ fn handle_check_error<'n, S: NamesSource<'n>>(
         Ok(false) => {}
         Err(why) => {
             if let (Some(asked), tc::CheckError::OpaqueHiddenUnknown { opaque, .. }) = (asked, &error) {
-                { let alloc = asked.questions.get().1; asked.questions.push(tc::Question::Opaque(*opaque)); }
+                {  asked.questions.push(tc::Question::Opaque(*opaque)); }
             }
             return Err(why);
         }

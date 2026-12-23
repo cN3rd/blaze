@@ -678,13 +678,13 @@ fn resource_solver_non_monotonic_transitions_and_rejection() {
 
         // A single live linear frame cannot back two exported obligations.
         let mut duplicate = solver.current_boundary().expect("live frame");
-        let live = LinearGuard::new(solver.emit_proof(&duplicate, alloc).expect("emit"), |p| {
+        let live = LinearGuard::new(solver.emit_proof(&duplicate).expect("emit"), |p| {
             p.drop_with(handle)
         });
         let slot = duplicate.slots.as_slice()[0];
         duplicate.slots.push(slot).expect("duplicate slot");
         assert!(ProofKernel::verify_resource(&live, &duplicate).is_err());
-        match solver.emit_proof(&duplicate, alloc) {
+        match solver.emit_proof(&duplicate) {
             Err(error) => assert_eq!(error, ResourceError::BoundaryMismatch(slot.res)),
             Ok(proof) => {
                 proof.drop_with(handle);
@@ -736,7 +736,7 @@ fn resource_solver_non_monotonic_transitions_and_rejection() {
 
         let boundary = BoundaryContract::new();
         let res_proof =
-            LinearGuard::new(solver.emit_proof(&boundary, alloc).expect("emit"), |p| p.drop_with(handle));
+            LinearGuard::new(solver.emit_proof(&boundary).expect("emit"), |p| p.drop_with(handle));
         let verified = ProofKernel::verify_resource(&res_proof, &boundary).expect("kernel ok");
         assert_eq!(verified.ops_checked, 11);
 

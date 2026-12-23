@@ -90,7 +90,7 @@ impl TlsVars {
         if u64::from(next) >= index::CAP {
             return Err(cap);
         }
-        { let alloc = self.order.get().1;
+        { 
             self.order.push(key);
         }
         Ok(next)

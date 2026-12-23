@@ -67,7 +67,7 @@ fn put64(bytes: &mut [u8], at: u64, value: u64) {
 /// `_puts`, the descriptor, a data pointer to `_c_entry`, a data pointer to `_weak_hook + 8`,
 /// one Rust word, one initializer (`_c_entry2`), 16 bytes of zero fill; libraries c, z, m.
 fn image<'a>(word_pointer: bool) -> common::TestGuard<Image<'a>> {
-    { let alloc = alloc();
+    { 
         let mut regions = cap::Vec::new();
         let rows: [(Region, u64, u64, u8); 12] = [
             (Region::Text, 0x4000, 8, 2),
@@ -295,7 +295,7 @@ fn long_install_names_read_back_by_walking_and_past_the_room_is_refused_by_type(
     let with = |count: usize| {
         let mut img = image(false);
         for stub in &stubs[..count] {
-            { let alloc = alloc(); img.libraries.push(mac_dylib("z", stub.as_str())) };
+            {  img.libraries.push(mac_dylib("z", stub.as_str())) };
         }
         img
     };

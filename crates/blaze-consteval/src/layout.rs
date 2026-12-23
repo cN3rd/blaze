@@ -503,7 +503,7 @@ pub(crate) fn field_ty(key: ItemKey, adt: &Adt<'_>, field: u32, args: List, grou
     let f = adt.fields.get(crate::host_index(field)).ok_or(Refusal::Malformed { what: "a field past its ADT" })?;
     // Grounding can move the type table that owns the argument list.
     let source = type_list(ground.view(), args).ok_or_else(bad)?;
-    let args = { let alloc = scratch; blaze_own::cap::try_to_vec(source) }
+    let args = {  blaze_own::cap::try_to_vec(source) }
         .map_err(crate::machine::scratch_failure)?;
     let result = blaze_build::ground(adt.types, f.ty, args.as_slice(), ground, scratch, facts);
     args.drop_with(scratch);

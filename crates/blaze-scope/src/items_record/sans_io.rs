@@ -56,8 +56,7 @@ fn set_coverage(
     intervals: &mut Vec<(usize, usize)>,
     open: &mut Option<usize>,
     target: usize,
-    covered: bool,
-    alloc: Alloc<'_>,
+    covered: bool
 ) {
     match (*open, covered) {
         (None, true) => *open = Some(target - 1),
@@ -177,9 +176,9 @@ fn scan_file(
                         }
                         j += 1;
                     }
-                    set_coverage(intervals, &mut open, target, active.is_some(), alloc);
+                    set_coverage(intervals, &mut open, target, active.is_some());
                 }
-                set_coverage(intervals, &mut open, next, covering.is_some(), alloc);
+                set_coverage(intervals, &mut open, next, covering.is_some());
             }
             i = next;
             continue;
@@ -188,7 +187,7 @@ fn scan_file(
             b'{' => {
                 if covering.is_none() && depth < DEPTH_LIMIT && leading_at(i + 1) {
                     covering = Some(depth);
-                    set_coverage(intervals, &mut open, i + 1, true, alloc);
+                    set_coverage(intervals, &mut open, i + 1, true);
                 }
                 depth += 1;
             }
@@ -196,7 +195,7 @@ fn scan_file(
                 depth -= 1;
                 if covering == Some(depth) {
                     covering = None;
-                    set_coverage(intervals, &mut open, i + 1, false, alloc);
+                    set_coverage(intervals, &mut open, i + 1, false);
                 }
             }
             _ => {}

@@ -505,7 +505,7 @@ use blaze_lex::{LiteralKind, TokenKind};
         }
     }
 
-    fn decode_byte_str_into(raw: &str, kind: ByteStrKind, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Option<(usize, usize)> {
+    fn decode_byte_str_into(raw: &str, kind: ByteStrKind, out: &mut Vec<u8>) -> Option<(usize, usize)> {
         let start = out.len();
         match kind {
             ByteStrKind::RawByteStr(hashes) => {
@@ -698,7 +698,7 @@ use blaze_lex::{LiteralKind, TokenKind};
                         ";" if depth == 0 => break,
                         "=" if depth == 0 => saw_eq = true,
                         _ if saw_eq => {
-                            if let Some((ds, de)) = byte_str(kt).and_then(|kind| decode_byte_str_into(ks, kind, data, alloc)) {
+                            if let Some((ds, de)) = byte_str(kt).and_then(|kind| decode_byte_str_into(ks, kind, data)) {
                                 if de.saturating_sub(ds) >= 4 {
                                     hits.push(MagicHit { byte: kt.start, data_start: ds, data_end: de });
                                 } else {
@@ -713,7 +713,7 @@ use blaze_lex::{LiteralKind, TokenKind};
                 i = k + 1;
                 continue;
             }
-            if let Some((ds, de)) = byte_str(tok).and_then(|kind| decode_byte_str_into(s, kind, data, alloc)) {
+            if let Some((ds, de)) = byte_str(tok).and_then(|kind| decode_byte_str_into(s, kind, data)) {
                 let is_blaze = data
                     .as_slice()
                     .get(ds..de)

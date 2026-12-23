@@ -275,7 +275,6 @@ impl<'o, 'a> Assembled<'o, 'a> {
         for (error, message) in self.errors() {
             super::walk::push_error(
                 &mut out.errors, &mut out.messages, error.range, error.origin, message,
-                alloc,
             );
         }
         out

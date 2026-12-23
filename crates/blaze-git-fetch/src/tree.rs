@@ -435,7 +435,7 @@ mod tests {
             let heap = blaze_own::testing::heap().alloc();
             let mut child = crate::scratch::<u8>(heap);
             let mut root = crate::scratch::<u8>(heap);
-            { let alloc = heap;
+            { 
                 child.extend_from_slice(head);
                 child.extend_from_slice(&[1; 20]);
                 root.extend_from_slice(b"40000 src\0");
@@ -478,7 +478,7 @@ mod tests {
     fn validate_before_visiting() {
         let heap = blaze_own::testing::heap().alloc();
         let mut tree = crate::scratch::<u8>(heap);
-        { let alloc = heap;
+        { 
             for head in [&b"120000 Link\0"[..], b"100644 other\0", b"40000 link\0"] {
                 tree.extend_from_slice(head);
                 tree.extend_from_slice(&[1; 20]);
@@ -513,7 +513,7 @@ mod tests {
         assert_eq!(run(oid_of(Kind::Commit, bad), bad, tree.as_slice(), limits), Err(TreeWhy::Commit));
 
         let mut unicode = crate::scratch::<u8>(heap);
-        { let alloc = heap;
+        { 
             for head in ["100644 CAFÉ\0", "100644 café\0"] {
                 unicode.extend_from_slice(head.as_bytes());
                 unicode.extend_from_slice(&[1; 20]);
@@ -524,7 +524,7 @@ mod tests {
         assert_eq!(run(commit, body.as_bytes(), unicode.as_slice(), limits), Err(TreeWhy::Name));
 
         let mut dirs = crate::scratch::<u8>(heap);
-        { let alloc = heap;
+        { 
             for name in [b"40000 a\0", b"40000 b\0"] {
                 dirs.extend_from_slice(name);
                 dirs.extend_from_slice(&oid_of(Kind::Tree, b"").0);

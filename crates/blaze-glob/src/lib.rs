@@ -186,8 +186,7 @@ impl<A: Allocator> Drop for Pattern<'_, A> {
 impl<A: Allocator + Clone> Clone for Pattern<'_, A> {
     fn clone(&self) -> Self {
         let mut copy = Self::empty(self.original, self.storage.clone());
-        let erased = Erased::new(&copy.storage);
-        { let alloc = erased.handle();
+        { 
             for token in self.tokens.as_slice() {
                 copy.tokens.push(token.clone());
             }
@@ -311,7 +310,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
     /// Fixed ends and patterns with at most one star token need no scratch allocation.
     pub fn matches(&self, text: &str) -> bool {
         match self.match_with(text, |a, n, value| {
-            Ok::<_, core::convert::Infallible>({ let alloc = a; cap::Vec::from_iter(core::iter::repeat_n(value, n)) })
+            Ok::<_, core::convert::Infallible>({  cap::Vec::from_iter(core::iter::repeat_n(value, n)) })
         }) {
             Ok(found) => found,
             Err(never) => match never {},
@@ -319,7 +318,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
     }
 
     fn try_matches(&self, text: &str) -> Result<bool, AllocFailure> {
-        self.match_with(text, |a, n, value| { let alloc = a; blaze_own::cap::try_from_elem(value, n) })
+        self.match_with(text, |a, n, value| {  blaze_own::cap::try_from_elem(value, n) })
     }
 
     fn match_with<E>(

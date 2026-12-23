@@ -123,11 +123,11 @@ impl<T> core::ops::DerefMut for GuardedVec<'_, T> {
 
 impl<T> GuardedVec<'_, T> {
     fn try_reserve(&mut self, additional: usize) -> Result<(), blaze_own::AllocFailure> {
-        { let alloc = self.1; self.0.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
+        {  self.0.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
     }
 
     fn try_reserve_exact(&mut self, additional: usize) -> Result<(), blaze_own::AllocFailure> {
-        { let alloc = self.1; self.0.try_reserve_exact(additional).map_err(blaze_own::AllocFailure::from) }
+        {  self.0.try_reserve_exact(additional).map_err(blaze_own::AllocFailure::from) }
     }
 
     fn try_push(&mut self, #[blaze::consumes] value: T) -> Result<(), blaze_own::Refused<T>> {
@@ -135,14 +135,14 @@ impl<T> GuardedVec<'_, T> {
     }
 
     fn push(&mut self, #[blaze::consumes] value: T) {
-        { let alloc = self.1; self.0.push(value) }
+        {  self.0.push(value) }
     }
 
     fn extend_from_slice(&mut self, other: &[T])
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.extend_from_slice(other) }
+        {  self.0.extend_from_slice(other) }
     }
 
     fn extend_from_iter(&mut self, iter: impl IntoIterator<Item = T>) {
@@ -153,7 +153,7 @@ impl<T> GuardedVec<'_, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.resize(len, value) }
+        {  self.0.resize(len, value) }
     }
 
     #[blaze::consumes]

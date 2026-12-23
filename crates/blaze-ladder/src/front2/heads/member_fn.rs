@@ -233,7 +233,7 @@ impl<'n> Store<'n> {
 }
 
 /// Appends a decimal `usize` to a `cap::String` without `std::fmt`.
-fn push_usize(out: &mut cap::String, mut n: usize, alloc: Alloc<'_>) {
+fn push_usize(out: &mut cap::String, mut n: usize) {
     let mut buf = [0u8; 20];
     let mut pos = buf.len();
     for digit in buf.iter_mut().rev() {
@@ -531,7 +531,7 @@ pub(crate) fn synthesize_delegated_method<'a>(
     let arg_count = param_spans.0.len().saturating_sub(1);
     for (idx_arg, &ty_slice) in param_spans.0.iter().skip(1).enumerate() {
         out.0.push_str(", __blaze_del_arg");
-        push_usize(&mut out.0, idx_arg, alloc);
+        push_usize(&mut out.0, idx_arg);
         out.0.push_str(": ");
         out.0.push_str(ty_slice);
     }
@@ -560,7 +560,7 @@ pub(crate) fn synthesize_delegated_method<'a>(
             out.0.push_str(", ");
         }
         out.0.push_str("__blaze_del_arg");
-        push_usize(&mut out.0, i, alloc);
+        push_usize(&mut out.0, i);
     }
     out.0.push_str(")");
     if is_async {

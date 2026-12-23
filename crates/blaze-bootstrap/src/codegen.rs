@@ -2076,7 +2076,7 @@ pub fn emit_and_link<'a, R: ExportRunner>(
             let layout_error = |why: &'static str| BootstrapError::Export(fmt_msg(format_args!("{why}"), alloc));
             match target {
                 TargetSpec::MacosArm64 => {
-                    let text = macho_data_symbols(&mut out_bytes, &rows, &exported.identity, bin_name, alloc)
+                    let text = macho_data_symbols(&mut out_bytes, &rows, &exported.identity, bin_name)
                         .map_err(layout_error)?;
                     match blaze_export::sign::sign_par(&mut out_bytes, bin_name, text, true, runner, alloc) {
                         Ok(true) => {}
@@ -2160,8 +2160,7 @@ fn elf_section(
     image: &mut cap::Vec<u8>,
     names_at: usize,
     name: &[u8],
-    kind: u32,
-    alloc: Alloc<'_>,
+    kind: u32
 ) -> Result<u16, &'static str> {
     let at = headers.len();
     if image.len() < names_at || name.len() >= MAX_IMAGE_LEN - image.len() {
@@ -2226,11 +2225,11 @@ fn elf_data_symbols(
         let writable = index != 0;
         if rows.iter().any(|row| row.writable == writable) {
             let name: &[u8] = if writable { b".data" } else { b".rodata" };
-            *slot = elf_section(&mut headers, image, names_at, name, 1, alloc)?;
+            *slot = elf_section(&mut headers, image, names_at, name, 1)?;
         }
     }
-    let strings = elf_section(&mut headers, image, names_at, b".strtab", 3, alloc)?;
-    let symbols = elf_section(&mut headers, image, names_at, b".symtab", 2, alloc)?;
+    let strings = elf_section(&mut headers, image, names_at, b".strtab", 3)?;
+    let symbols = elf_section(&mut headers, image, names_at, b".symtab", 2)?;
     let names_len = crate::len64(image.len() - names_at);
     write_field(&mut headers, names + 32, &names_len.to_le_bytes())?;
 
@@ -2305,8 +2304,7 @@ fn macho_data_symbols(
     image: &mut cap::Vec<u8>,
     rows: &[DataSymbol<'_>],
     identity: &[u8; 16],
-    identifier: &str,
-    alloc: Alloc<'_>,
+    identifier: &str
 ) -> Result<u64, &'static str> {
     use blaze_export::{macho, sign};
 

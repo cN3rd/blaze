@@ -424,13 +424,13 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
     let mut d = 0usize;
     for (at, c) in crates.iter().enumerate() {
         rows.extend_from_slice(&c.input.key.0.0);
-        rows.extend_from_slice(&text(c.input.name, heap, alloc)?);
-        rows.extend_from_slice(&text(c.input.root, heap, alloc)?);
-        rows.extend_from_slice(&text(c.input.shown_from, heap, alloc)?);
+        rows.extend_from_slice(&text(c.input.name, heap)?);
+        rows.extend_from_slice(&text(c.input.root, heap)?);
+        rows.extend_from_slice(&text(c.input.shown_from, heap)?);
         rows.extend_from_slice(&u32_of(d, "dependency count")?.to_le_bytes());
         rows.extend_from_slice(&u32_of(c.input.deps.len(), "dependency count")?.to_le_bytes());
         for (name, dep) in c.input.deps.iter() {
-            deps.extend_from_slice(&text(name, heap, alloc)?);
+            deps.extend_from_slice(&text(name, heap)?);
             deps.extend_from_slice(&row_of(*dep, "a dependency names no crate")?.to_le_bytes());
             d += 1;
         }
@@ -473,17 +473,17 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
         // script's record: that is read by each reader as its own input).
         let env = world.texts.crate_env(at).ok_or(ListError::NoEnv { at })?.facts();
         let mut env_flags = 0;
-        rows.extend_from_slice(&text(env.crate_name, heap, alloc)?);
+        rows.extend_from_slice(&text(env.crate_name, heap)?);
         let (package, version) = (c.package, c.version);
         if env.package.is_some() {
             env_flags |= ENV_PACKAGE;
         }
-        rows.extend_from_slice(&text(package, heap, alloc)?);
-        rows.extend_from_slice(&text(version, heap, alloc)?);
+        rows.extend_from_slice(&text(package, heap)?);
+        rows.extend_from_slice(&text(version, heap)?);
         if env.bin.is_some() {
             env_flags |= ENV_BIN;
         }
-        rows.extend_from_slice(&text(env.bin.unwrap_or(""), heap, alloc)?);
+        rows.extend_from_slice(&text(env.bin.unwrap_or(""), heap)?);
         let dir = match env.seen {
             SeenRoot::Package => "",
             SeenRoot::Git { dir } => {
@@ -495,7 +495,7 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
                 dir
             }
         };
-        rows.extend_from_slice(&text(dir, heap, alloc)?);
+        rows.extend_from_slice(&text(dir, heap)?);
         if env.build_script {
             env_flags |= ENV_BUILD_SCRIPT;
         }
@@ -507,9 +507,9 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
         }
         rows.extend_from_slice(&[env_flags, 0, 0, 0]);
         for value in env.meta.unwrap_or_default().values() {
-            rows.extend_from_slice(&text(value, heap, alloc)?);
+            rows.extend_from_slice(&text(value, heap)?);
         }
-        rows.extend_from_slice(&text(env.bin_exes.joined(), heap, alloc)?);
+        rows.extend_from_slice(&text(env.bin_exes.joined(), heap)?);
     }
     // The trees past the checkout, in the world's order (tree `k` is pack `k - 1`).
     let (packs, origins) = (world.texts.packs(), world.texts.origins());
@@ -530,8 +530,8 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
     corrected.reserve_exact(table_bytes(corrected_files.len(), CORRECTED)?);
     for (tree, path, text_of) in corrected_files.iter() {
         corrected.extend_from_slice(&tree.to_le_bytes());
-        corrected.extend_from_slice(&text(path, heap, alloc)?);
-        corrected.extend_from_slice(&text(text_of, heap, alloc)?);
+        corrected.extend_from_slice(&text(path, heap)?);
+        corrected.extend_from_slice(&text(text_of, heap)?);
     }
     by_key.reserve_exact(table_bytes(n, 4)?);
     for at in order.iter() {
@@ -556,7 +556,7 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
         modules.extend_from_slice(&u32_of(*at, "module row")?.to_le_bytes());
         modules.extend_from_slice(&[module.ran_as, 0, 0, 0]);
         modules.extend_from_slice(&module.subject);
-        modules.extend_from_slice(&text(module.root, heap, alloc)?);
+        modules.extend_from_slice(&text(module.root, heap)?);
     }
     let mut last: Option<[u8; 32]> = None;
     let mut bad: Result<(), ListError> = Ok(());
@@ -573,8 +573,8 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
             runs.extend_from_slice(&run.subject);
             runs.extend_from_slice(&run.unit.to_le_bytes());
             runs.extend_from_slice(&[side_byte(run.side), 0, 0, 0]);
-            runs.extend_from_slice(&text(run.name, heap, alloc)?);
-            runs.extend_from_slice(&text(run.version, heap, alloc)?);
+            runs.extend_from_slice(&text(run.name, heap)?);
+            runs.extend_from_slice(&text(run.version, heap)?);
             runs.extend_from_slice(&u32_of(producers.len() / SUBJECT, "producer count")?.to_le_bytes());
             runs.extend_from_slice(&u32_of(run.producers.len(), "producer count")?.to_le_bytes());
             for producer in run.producers.iter() {
@@ -661,7 +661,7 @@ pub struct TreeRow {
 }
 
 /// `s` into `heap`: its (offset, length), each a `u32`.
-fn text(s: &str, heap: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<[u8; 8], ListError> {
+fn text(s: &str, heap: &mut Vec<u8>) -> Result<[u8; 8], ListError> {
     let off = u32_of(heap.len(), "string heap")?;
     let len = u32_of(s.len(), "string length")?;
     let end = off.checked_add(len).ok_or(ListError::TooLarge { what: "string heap" })?;

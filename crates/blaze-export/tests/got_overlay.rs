@@ -61,7 +61,7 @@ fn encode_rec(platform: Platform, mut rec: Emitted<'static>) -> TestResult<Recor
 
 fn make_tail_call(platform: Platform, target: Symbol, value: u8, nops: usize) -> TestResult<RecordBytes<'static>> {
     let mut rec = Emitted::new_in(alloc());
-    { let alloc = rec.allocator();
+    { 
         let (at, kind, addend) = if platform.is_x86_64() {
             for _ in 0..nops {
                 rec.code.push(0x90);

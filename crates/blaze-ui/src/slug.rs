@@ -262,7 +262,7 @@ impl<A: Allocator + Copy> PathBuilder<A> {
     pub fn cubic_to(&mut self, c1: [f64; 2], c2: [f64; 2], p: [f64; 2]) -> Result<(), UiError> {
         let storage = Erased::new(self.alloc);
         let quads = cubic_quads([self.at, c1, c2, p], TOLERANCE, storage.handle())?;
-        ({ let alloc = storage.handle(); self.cur.try_reserve(quads.0.len()) }).map_err(blaze_own::AllocFailure::from)?;
+        ({  self.cur.try_reserve(quads.0.len()) }).map_err(blaze_own::AllocFailure::from)?;
         let before = self.cur.len();
         let mut pending = LinearGuard::new(&mut self.cur, |cur| cur.truncate(before));
         for &[a, b, c] in quads.0.as_slice() {
@@ -278,7 +278,7 @@ impl<A: Allocator + Copy> PathBuilder<A> {
     pub fn close(&mut self) -> Result<(), UiError> {
         if !self.cur.is_empty() {
             let storage = Erased::new(self.alloc);
-            ({ let alloc = storage.handle(); self.done.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
+            ({  self.done.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
             self.line_to(self.start)?;
             let finished = blaze_own::replace_linear(&mut self.cur, Vec::new());
             let pushed = { let alloc = storage.handle(); self.done.try_push(finished, alloc) };

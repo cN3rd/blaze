@@ -288,8 +288,7 @@ impl DataOutput<'_, '_> {
         &mut self,
         tables: &blaze_lir::LirTablesView<'_>,
         row: DataId,
-        start: u32,
-        alloc: Alloc<'_>,
+        start: u32
     ) -> Result<(), DataError> {
         let (bytes, positions, direct) = match self {
             Self::Emitted(o) => (&mut o.relro, &mut o.position_slots, false),
@@ -324,7 +323,7 @@ impl DataOutput<'_, '_> {
         Ok(())
     }
 
-    fn push_word(&mut self, word: Word, alloc: Alloc<'_>) {
+    fn push_word(&mut self, word: Word) {
         match self {
             Self::Emitted(out) => out.words.push(word),
             Self::Selected(out, _) | Self::Direct(out, _) => out.words.0.push(word),
@@ -438,7 +437,7 @@ pub(super) fn place_data_rows<'a>(
             *slot = Some(start);
 
             if !direct {
-                { out.place_positions(tables, row, start, alloc)?; }
+                { out.place_positions(tables, row, start)?; }
             }
             for r in relocs {
                 let at = start.checked_add(r.offset).ok_or_else(|| data_too_large("relro word offset"))?;
@@ -481,10 +480,10 @@ pub(super) fn place_data_rows<'a>(
                         targets.intern_outside(of, space, allow_c, names, inst)
                     }
                 }.map_err(Tier)?;
-                out.push_word(Word { at, target, addend: r.addend }, alloc);
+                out.push_word(Word { at, target, addend: r.addend });
             }
             if direct {
-                out.place_positions(tables, row, start, alloc)?;
+                out.place_positions(tables, row, start)?;
             }
         }
         for &(at, row, addend) in pending.iter() {
@@ -492,7 +491,7 @@ pub(super) fn place_data_rows<'a>(
                 .ok_or(Unsupported("missing data relro offset"))?;
             // Match the record placer's wrapping address arithmetic in every tier.
             let addend = i64::from(off).wrapping_add(addend);
-            out.push_word(Word { at, target: OWN_RELRO, addend }, alloc);
+            out.push_word(Word { at, target: OWN_RELRO, addend });
         }
         offsets.get(root.index()).copied().flatten().ok_or(Unsupported(
             if direct { "data placement failed" } else { "missing root data relro offset" },
