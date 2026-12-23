@@ -63,7 +63,7 @@ impl From<AllocFailure> for MapBuildError {
     }
 }
 
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> MapBuilder<A> {
+impl<A: core::alloc::AllocatorClone> MapBuilder<A> {
     pub(crate) fn new(capacity: usize, alloc: A) -> Result<Self, AllocFailure> {
         Ok(Self {
             map: Map::try_with_capacity_in(capacity, alloc.clone())?,
@@ -362,7 +362,7 @@ impl<A: Allocator> Map<A> {
         self.entries.as_mut_slice().last_mut().map(|(_, value)| value)
     }
 
-    pub fn copy_in<B: Allocator + Clone>(&self, alloc: B) -> Map<B> {
+    pub fn copy_in<B: core::alloc::AllocatorClone>(&self, alloc: B) -> Map<B> {
         let mut copy = MapCopy::new_in(self, alloc.clone());
         loop {
             match copy.next_entry() {
@@ -415,7 +415,7 @@ pub(crate) struct MapCopy<'v, A: Allocator, B: Allocator> {
     prefix: Map<B>,
 }
 
-impl<'v, A: Allocator, B: Allocator + Clone> MapCopy<'v, A, B> {
+impl<'v, A: Allocator, B: core::alloc::AllocatorClone> MapCopy<'v, A, B> {
     pub(crate) fn new_in(source: &'v Map<A>, alloc: B) -> Self {
         Self { source, prefix: Map::with_capacity_in(source.len(), alloc) }
     }
@@ -439,7 +439,7 @@ impl<'v, A: Allocator, B: Allocator + Clone> MapCopy<'v, A, B> {
     }
 }
 
-impl<A: Allocator + Clone> Clone for Map<A> {
+impl<A: core::alloc::AllocatorClone> Clone for Map<A> {
     fn clone(&self) -> Map<A> {
         self.copy_in(self.storage.clone())
     }

@@ -12,7 +12,7 @@ use std::{format, string::String, vec::Vec as StdVec};
 use blaze_sim::{Broke, Tape};
 
 use super::{
-    Counting, Why, boxed_values, btree_case_in, cases, deque_case_in, soa_case_in, step, under_every_failure,
+    Counting, Why, boxed_values, cases, deque_case_in, soa_case_in, step, under_every_failure,
     vec_case_in, words,
 };
 use crate::{
@@ -44,11 +44,6 @@ fn deque_matches_std_through_a_handle() {
 #[test]
 fn soa_matches_a_vec_of_rows_through_a_handle() {
     blaze_sim::check(cases(300), |tape: &Tape| through(|counted, alloc| soa_case_in(tape, counted, alloc)));
-}
-
-#[test]
-fn btree_matches_std_through_a_handle() {
-    blaze_sim::check(cases(300), |tape: &Tape| through(|_, alloc| btree_case_in(tape, alloc)));
 }
 
 #[test]

@@ -239,13 +239,13 @@ struct Paint<A: Allocator> {
     size: Option<u32>,
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Paint<A> {
+impl<A: core::alloc::AllocatorClone> FromValue<A> for Paint<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| Ok(Self { color: f.take_opt("color")?, size: f.take_opt("size")? }))
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for Paint<A> {
+impl<A: core::alloc::AllocatorClone> ToValue<A> for Paint<A> {
     fn to_value(&self, alloc: A) -> Value<A> {
         Value::record(alloc).opt_field("color", &self.color).opt_field("size", &self.size).build()
     }
@@ -256,13 +256,13 @@ struct Pen<A: Allocator> {
     color: String<A>,
 }
 
-impl<A: Allocator + Clone> FromValue<A> for Pen<A> {
+impl<A: core::alloc::AllocatorClone> FromValue<A> for Pen<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| Ok(Self { color: f.take("color")? }))
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for Pen<A> {
+impl<A: core::alloc::AllocatorClone> ToValue<A> for Pen<A> {
     fn to_value(&self, alloc: A) -> Value<A> {
         Value::record(alloc).field("color", &self.color).build()
     }

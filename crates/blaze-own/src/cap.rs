@@ -6290,9 +6290,9 @@ use crate::cap::{StringCompat, VecCompat};
         assert_eq!(range_count, 10);
         let cloned = map.clone_in(alloc);
         assert_eq!(cloned.len(), map.len());
-        cloned.free(alloc);
+        drop(cloned);
         let map_len = map.len();
-        map.free(alloc);
+        drop(map);
 
         let mut set = crate::cap::BTreeSet::<u32>::new();
         for i in 0..50u32 {
@@ -6302,7 +6302,7 @@ use crate::cap::{StringCompat, VecCompat};
         assert!(set.contains(&10));
         assert!(set.remove(&10));
         let set_len = set.len();
-        set.free(alloc);
+        drop(set);
         (map_len, set_len, removed)
     }
 

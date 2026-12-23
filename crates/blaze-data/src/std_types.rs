@@ -24,7 +24,7 @@ use core::alloc::Allocator;
 
     use crate::{Cursor, FromValue, Kind, ShapeError, ToValue, Value};
 
-    impl<A: Allocator + Clone> ToValue<A> for Path {
+    impl<A: core::alloc::AllocatorClone> ToValue<A> for Path {
         fn to_value(&self, alloc: A) -> Value<A> {
             match self.to_str() {
                 Some(text) => text.to_value(alloc),
@@ -33,14 +33,14 @@ use core::alloc::Allocator;
         }
     }
 
-    impl<A: Allocator + Clone> ToValue<A> for PathBuf {
+    impl<A: core::alloc::AllocatorClone> ToValue<A> for PathBuf {
         fn to_value(&self, alloc: A) -> Value<A> {
             self.as_path().to_value(alloc)
         }
     }
 
     /// Text, or on unix the bytes of a path that is not UTF-8.
-    impl<A: Allocator + Clone> FromValue<A> for PathBuf {
+    impl<A: core::alloc::AllocatorClone> FromValue<A> for PathBuf {
         fn from_value(c: &Cursor<'_, '_, A>) -> Result<PathBuf, ShapeError<A>> {
             match c.value() {
                 Value::Text(text) => Ok(PathBuf::from(text.as_str())),

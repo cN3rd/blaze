@@ -141,7 +141,7 @@ impl<T, A: Allocator> Decoded<T, A> {
     }
 }
 
-impl<T: Clone, A: Allocator + Clone> Clone for Decoded<T, A> {
+impl<T: Clone, A: core::alloc::AllocatorClone> Clone for Decoded<T, A> {
     fn clone(&self) -> Decoded<T, A> {
         Decoded {
             value: self.value.clone(),
@@ -178,14 +178,14 @@ impl<T: fmt::Debug, A: Allocator> fmt::Debug for Decoded<T, A> {
 
 /// A type read lossily from the value under a [`Cursor`], explicitly returning every unknown field
 /// and every defaulted field path alongside the decoded value.
-pub trait FromValueLossy<A: Allocator + Clone>: Sized {
+pub trait FromValueLossy<A: core::alloc::AllocatorClone>: Sized {
     fn from_value_lossy(cursor: &Cursor<'_, '_, A>) -> Result<Decoded<Self, A>, ShapeError<A>>;
 }
 
 /// Reads `T` strictly. Struct readers reject unknown keys even in nested calls to
 /// [`Cursor::fields_allowing_extra`] or [`Cursor::fields_lossy`]. A custom [`FromValue`]
 /// reading a raw map directly is responsible for validating its own schema.
-pub fn decode_strict<T: FromValue<A>, A: Allocator + Clone>(
+pub fn decode_strict<T: FromValue<A>, A: core::alloc::AllocatorClone>(
     cursor: &Cursor<'_, '_, A>,
 ) -> Result<T, ShapeError<A>> {
     T::from_value(&cursor.strict())
@@ -193,7 +193,7 @@ pub fn decode_strict<T: FromValue<A>, A: Allocator + Clone>(
 
 /// Reads `T` lossily: returns a [`Decoded`] that surfaces every unconsumed key (with its exact
 /// [`Value`]) and every missing/null field filled from a default.
-pub fn decode_lossy<T: FromValueLossy<A>, A: Allocator + Clone>(
+pub fn decode_lossy<T: FromValueLossy<A>, A: core::alloc::AllocatorClone>(
     cursor: &Cursor<'_, '_, A>,
 ) -> Result<Decoded<T, A>, ShapeError<A>> {
     T::from_value_lossy(cursor)
@@ -210,13 +210,13 @@ struct LossyState<A: Allocator + core::alloc::AllocatorClone> {
 /// defaulted fields record their exact dotted path when missing or null, nested lossy structs
 /// merge their `unknown` and `defaulted` with full paths, and every unconsumed key is captured
 /// into [`Decoded::unknown`].
-pub struct LossyFields<'f, 'v, 'p, A: Allocator + Clone + core::alloc::AllocatorClone> {
+pub struct LossyFields<'f, 'v, 'p, A: core::alloc::AllocatorClone> {
     cursor: &'f Cursor<'v, 'p, A>,
     map: &'v Map<A>,
     state: RefCell<LossyState<A>>,
 }
 
-impl<'f, 'v, 'p, A: Allocator + Clone + core::alloc::AllocatorClone> LossyFields<'f, 'v, 'p, A> {
+impl<'f, 'v, 'p, A: core::alloc::AllocatorClone> LossyFields<'f, 'v, 'p, A> {
     fn new(cursor: &'f Cursor<'v, 'p, A>) -> Result<LossyFields<'f, 'v, 'p, A>, ShapeError<A>> {
         let map = cursor.map()?;
         let alloc = cursor.alloc().clone();
@@ -399,7 +399,7 @@ impl<'f, 'v, 'p, A: Allocator + Clone + core::alloc::AllocatorClone> LossyFields
     }
 }
 
-impl<'v, 'p, A: Allocator + Clone + core::alloc::AllocatorClone> Cursor<'v, 'p, A> {
+impl<'v, 'p, A: core::alloc::AllocatorClone> Cursor<'v, 'p, A> {
     /// This value read lossily as a `T`.
     pub fn get_lossy<T: FromValueLossy<A>>(&self) -> Result<Decoded<T, A>, ShapeError<A>> {
         T::from_value_lossy(self)
@@ -435,12 +435,12 @@ impl<'v, 'p, A: Allocator + Clone + core::alloc::AllocatorClone> Cursor<'v, 'p, 
 /// When both `map[k]` and `unknown[k]` are [`Value::Map`], their entries are merged iteratively
 /// (using an explicit stack in `alloc`, never recursing on depth) so nested unknown fields from
 /// newer schema versions survive a downgrade + edit + re-upgrade cycle with zero data loss.
-pub fn merge_unknown_into<A: Allocator + Clone>(map: &mut Map<A>, unknown: &Map<A>, alloc: A) {
+pub fn merge_unknown_into<A: core::alloc::AllocatorClone>(map: &mut Map<A>, unknown: &Map<A>, alloc: A) {
     merge_unknown_into_planted(map, unknown, alloc, NoPlant);
 }
 
 /// [`merge_unknown_into`] with a control's plant. Shipped code calls [`merge_unknown_into`].
-pub fn merge_unknown_into_planted<A: Allocator + Clone>(
+pub fn merge_unknown_into_planted<A: core::alloc::AllocatorClone>(
     map: &mut Map<A>,
     unknown: &Map<A>,
     alloc: A,
@@ -493,7 +493,7 @@ pub fn merge_unknown_into_planted<A: Allocator + Clone>(
 /// [`Shape::Expected`](crate::Shape::Expected), and any tag outside `allowed` with
 /// [`Shape::UnknownVariant`](crate::Shape::UnknownVariant) naming the closest match and all
 /// allowed versions.
-pub fn decode_versioned_str<'v, A: Allocator + Clone>(
+pub fn decode_versioned_str<'v, A: core::alloc::AllocatorClone>(
     cursor: &Cursor<'v, '_, A>,
     key: &str,
     allowed: &[&str],
@@ -627,7 +627,7 @@ pub fn decode_list_isolated<'v, T, A, F>(
     mut decode_one: F,
 ) -> Result<IsolatedList<T, A>, ShapeError<A>>
 where
-    A: Allocator + Clone,
+    A: core::alloc::AllocatorClone,
     F: FnMut(&Cursor<'v, '_, A>) -> Result<T, ShapeError<A>>,
 {
     let list = cursor.list()?;

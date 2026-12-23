@@ -160,7 +160,7 @@ pub enum Value<A: Allocator> {
     Map(Map<A>),
 }
 
-enum CopyFrame<'v, A: Allocator, B: Allocator + Clone> {
+enum CopyFrame<'v, A: Allocator, B: core::alloc::AllocatorClone> {
     List(&'v [Value<A>], ArrayBuilder<B>),
     Map(MapCopy<'v, A, B>, &'v str),
 }
@@ -212,7 +212,7 @@ impl<A: Allocator> Value<A> {
 
 /// Owners taken out. `Value` has a `Drop`, so `match v { Value::Map(m) => m, .. }` by value
 /// does not compile; these take the owner and leave an empty one in the same allocator.
-impl<A: Allocator + Clone> Value<A> {
+impl<A: core::alloc::AllocatorClone> Value<A> {
     pub fn into_text(mut self) -> Option<String<A>> {
         match &mut self {
             Value::Text(text) => {
@@ -370,7 +370,7 @@ impl<A: Allocator> Value<A> {
     }
 
     /// A deep copy into `alloc`, walked without recursion (its stack in `alloc` too).
-    pub fn copy_in<B: Allocator + Clone>(&self, alloc: B) -> Value<B> {
+    pub fn copy_in<B: core::alloc::AllocatorClone>(&self, alloc: B) -> Value<B> {
         let owner = &alloc;
         { 
             let mut open = cap::Vec::<CopyFrame<'_, A, B>>::new();
@@ -435,7 +435,7 @@ impl<A: Allocator> Value<A> {
     }
 }
 
-impl<A: Allocator + Clone> Clone for Value<A> {
+impl<A: core::alloc::AllocatorClone> Clone for Value<A> {
     fn clone(&self) -> Value<A> {
         match self {
             Value::Null => Value::Null,

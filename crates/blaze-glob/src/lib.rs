@@ -559,7 +559,7 @@ impl<'a> DropWith<Alloc<'a>> for WalkPath {
                 while let Some(((_, name), _)) = edges.pop_last() {
                     drop(name);
                 }
-                edges.free(alloc);
+                drop(edges);
             };
         }
     }

@@ -10,7 +10,7 @@ use blaze_own::{AllocFailure, Refused, String, Vec};
 
 use crate::{Map, ToValue, Value};
 
-impl<A: Allocator + Clone> Value<A> {
+impl<A: core::alloc::AllocatorClone> Value<A> {
     /// Encode a borrowed value in the given allocator.
     pub fn from_in<T: ToValue<A> + ?Sized>(value: &T, alloc: A) -> Self {
         value.to_value(alloc)
@@ -102,11 +102,11 @@ impl<'a, A: Allocator> Field<'a, A> {
 }
 
 /// Build a map in insertion order. Repeated names replace values in place.
-pub struct RecordBuilder<A: Allocator + Clone> {
+pub struct RecordBuilder<A: core::alloc::AllocatorClone> {
     map: Map<A>,
 }
 
-impl<A: Allocator + Clone> RecordBuilder<A> {
+impl<A: core::alloc::AllocatorClone> RecordBuilder<A> {
     /// Start an empty record.
     pub fn new(alloc: A) -> Self {
         Self { map: Map::new_in(alloc) }
@@ -176,11 +176,11 @@ impl<A: Allocator + Clone> RecordBuilder<A> {
 }
 
 /// Build a list in insertion order.
-pub struct ArrayBuilder<A: Allocator + Clone> {
+pub struct ArrayBuilder<A: core::alloc::AllocatorClone> {
     items: Vec<Value<A>, A>,
 }
 
-impl<A: Allocator + Clone> ArrayBuilder<A> {
+impl<A: core::alloc::AllocatorClone> ArrayBuilder<A> {
     /// Start an empty list.
     pub fn new(alloc: A) -> Self {
         Self { items: Vec::new_in(alloc) }

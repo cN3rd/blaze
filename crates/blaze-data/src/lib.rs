@@ -136,7 +136,7 @@ pub mod __private {
     }
 
     /// `key` into `map`, a later one replacing an earlier one as a literal's would.
-    pub fn insert<A: Allocator + Clone, K: AsRef<str> + ?Sized>(
+    pub fn insert<A: core::alloc::AllocatorClone, K: AsRef<str> + ?Sized>(
         map: &mut Map<A>,
         key: &K,
         value: Value<A>,

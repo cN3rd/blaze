@@ -133,6 +133,8 @@ unsafe impl Allocator for &Bump {
 }
 
 impl core::alloc::AllocatorNightly for &Bump {}
+// SAFETY: a copied reference frees into the same arena.
+unsafe impl core::alloc::AllocatorClone for &Bump {}
 
 /// Pushes per measurement, whatever the vector's final length.
 const PUSHES: usize = 1 << 25;

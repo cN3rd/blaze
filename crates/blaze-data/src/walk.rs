@@ -203,7 +203,7 @@ impl<'v, A: Allocator, S: Allocator + Clone> Iterator for Walk<'v, A, S> {
     }
 }
 
-enum Open<A: Allocator + Clone + core::alloc::AllocatorClone> {
+enum Open<A: core::alloc::AllocatorClone> {
     List(ArrayBuilder<A>),
     /// A map and the key whose value is due, if one is.
     Map(MapBuilder<A>, Option<String<A>>),
@@ -227,20 +227,20 @@ impl<A: Allocator> From<MapBuildError> for Root<A> {
 
 /// A value made from events, its open containers on a stack in `S`. Malformed events or
 /// refused allocations invalidate the build. Its `finish` then returns None.
-pub struct Build<A: Allocator + Clone + core::alloc::AllocatorClone, S: Allocator> {
+pub struct Build<A: core::alloc::AllocatorClone, S: Allocator> {
     open: cap::Vec<Open<A>>,
     scratch: S,
     root: Root<A>,
     alloc: A,
 }
 
-impl<A: Allocator + Clone + core::alloc::AllocatorClone, S: Allocator> Drop for Build<A, S> {
+impl<A: core::alloc::AllocatorClone, S: Allocator> Drop for Build<A, S> {
     fn drop(&mut self) {
         drop(replace_linear(&mut self.open, cap::Vec::new()));
     }
 }
 
-impl<A: Allocator + Clone + core::alloc::AllocatorClone, S: Allocator> Build<A, S> {
+impl<A: core::alloc::AllocatorClone, S: Allocator> Build<A, S> {
     /// A build of a value in `alloc`, its stack in `scratch`.
     pub fn new_in(alloc: A, scratch: S) -> Build<A, S> {
         Build { open: cap::Vec::new(), scratch, root: Root::Pending, alloc }

@@ -436,6 +436,8 @@ unsafe impl<const BYTES: usize> Allocator for &Inline<BYTES> {
 }
 
 impl<const BYTES: usize> core::alloc::AllocatorNightly for &Inline<BYTES> {}
+// SAFETY: a copied reference frees into the same buffer.
+unsafe impl<const BYTES: usize> core::alloc::AllocatorClone for &Inline<BYTES> {}
 
 // Sound under `min_specialization`: a concrete type, its lifetime and length standing once.
 // The answer is decided on addresses alone, so a block of any other allocator (whose address

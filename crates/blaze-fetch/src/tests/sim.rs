@@ -92,6 +92,8 @@ unsafe impl Allocator for &Bounded {
 }
 
 impl core::alloc::AllocatorNightly for &Bounded {}
+// SAFETY: a copied reference frees into the same allocator.
+unsafe impl core::alloc::AllocatorClone for &Bounded {}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hostile {

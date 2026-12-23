@@ -11,31 +11,31 @@ use blaze_own::{LenIdx, String, cap};
 
 use crate::{Cursor, FromValue, Map, ShapeError, ToValue, Value};
 
-impl<A: Allocator + Clone, T: ToValue<A>, I: LenIdx> ToValue<A> for cap::VecIdx<T, I> {
+impl<A: core::alloc::AllocatorClone, T: ToValue<A>, I: LenIdx> ToValue<A> for cap::VecIdx<T, I> {
     fn to_value(&self, alloc: A) -> Value<A> {
         self.as_slice().to_value(alloc)
     }
 }
 
-impl<A: Allocator + Clone, I: LenIdx> ToValue<A> for cap::StringIdx<I> {
+impl<A: core::alloc::AllocatorClone, I: LenIdx> ToValue<A> for cap::StringIdx<I> {
     fn to_value(&self, alloc: A) -> Value<A> {
         self.as_str().to_value(alloc)
     }
 }
 
-impl<A: Allocator + Clone, T: ToValue<A>> ToValue<A> for cap::Box<T> {
+impl<A: core::alloc::AllocatorClone, T: ToValue<A>> ToValue<A> for cap::Box<T> {
     fn to_value(&self, alloc: A) -> Value<A> {
         (**self).to_value(alloc)
     }
 }
 
-impl<A: Allocator + Clone, T: ToValue<A>> ToValue<A> for cap::FlatSet<T> {
+impl<A: core::alloc::AllocatorClone, T: ToValue<A>> ToValue<A> for cap::FlatSet<T> {
     fn to_value(&self, alloc: A) -> Value<A> {
         self.as_slice().to_value(alloc)
     }
 }
 
-impl<A: Allocator + Clone, K: AsRef<str>, V: ToValue<A>> ToValue<A> for cap::FlatMap<K, V> {
+impl<A: core::alloc::AllocatorClone, K: AsRef<str>, V: ToValue<A>> ToValue<A> for cap::FlatMap<K, V> {
     fn to_value(&self, alloc: A) -> Value<A> {
         let entries = self.as_slice();
         let mut map = Map::with_capacity_in(entries.len(), alloc.clone());
@@ -48,13 +48,13 @@ impl<A: Allocator + Clone, K: AsRef<str>, V: ToValue<A>> ToValue<A> for cap::Fla
     }
 }
 
-impl<A: Allocator + Clone> ToValue<A> for cap::String {
+impl<A: core::alloc::AllocatorClone> ToValue<A> for cap::String {
     fn to_value(&self, alloc: A) -> Value<A> {
         self.as_str().to_value(alloc)
     }
 }
 
-impl<A: Allocator + Clone> FromValue<A> for cap::String {
+impl<A: core::alloc::AllocatorClone> FromValue<A> for cap::String {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<cap::String, ShapeError<A>> {
         c.text().map(cap::String::from)
     }
