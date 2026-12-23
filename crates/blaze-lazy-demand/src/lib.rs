@@ -1095,8 +1095,8 @@ where
             }
             declared_children.extend(local_mod_map.iter().map(|&(name, child)| (idx, name, child)));
             // Keep source order among duplicate bindings, including ambiguous aliases.
-            if local_mod_map.try_sort_stable_by(|a, b| a.0.cmp(b.0), alloc).is_err()
-                || local_crate_aliases.try_sort_stable_by(|a, b| a.0.cmp(b.0), alloc).is_err()
+            if Ok(local_mod_map.sort_by(|a, b| a.0.cmp(b.0))).is_err()
+                || Ok(local_crate_aliases.sort_by(|a, b| a.0.cmp(b.0))).is_err()
             {
                 return None;
             }

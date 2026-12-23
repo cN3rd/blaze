@@ -1700,7 +1700,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
             p.at_stmt(s);
             p.agg_row(s, e, fmt);
         }
-        p.aggs.sort_stable_by(|a, b| a.0.cmp(&b.0), alloc);
+        p.aggs.sort_by(|a, b| a.0.cmp(&b.0));
         for &(s, e) in hooks.arms.iter() {
             p.at_stmt(s);
             p.arm_facts(s, e);
@@ -1932,7 +1932,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
             }
         }
         self.fresh_mut.sort_unstable_by_key(|&(l, _)| l);
-        self.field_refs.sort_stable_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)), self.alloc);
+        self.field_refs.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
         if seeds.is_empty() {
             return Ok(());
         }
@@ -2481,7 +2481,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
                 // An unnamed field makes the whole pattern unusable for narrowing.
                 list.push((self.lower.facts.field(adt, v, fp.name)?, fp.pat));
             }
-            list.sort_stable_by(|a, b| a.0.cmp(&b.0), self.alloc);
+            list.sort_by(|a, b| a.0.cmp(&b.0));
             list
         } else if matches!(shape, Pat::Path(_)) {
             Vec::new_in(self.alloc)

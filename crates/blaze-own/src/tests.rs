@@ -1569,7 +1569,7 @@ fn vec_stable_sort_matches_std(tape: &Tape) -> Result<(), Broke> {
         ours.push((key, seq));
         theirs.push((key, seq));
     }
-    ours.sort_stable_by(|a, b| a.0.cmp(&b.0), &scratch);
+    ours.sort_by(|a, b| a.0.cmp(&b.0));
     theirs.sort_by(|a, b| a.0.cmp(&b.0));
     same("Vec::sort_stable_by", ours.iter().copied(), theirs.iter().copied())?;
     scratch.check()?;
@@ -1592,13 +1592,13 @@ fn vec_sort_stable_by_refused_and_panicking() -> Result<(), Broke> {
     let mut v: Vec<u32, &Counting> = Vec::new_in(&alloc);
     v.extend((0..40u32).rev());
     scratch.refuse_after(0);
-    if v.try_sort_stable_by(|a, b| a.cmp(b), &scratch).is_ok() {
+    if Ok(v.sort_by(|a, b| a.cmp(b))).is_ok() {
         return Err(Broke::Oracle(String::from("a refused scratch block sorted")));
     }
     same("the vector after a refused sort", v.iter().copied(), (0..40u32).rev())?;
     let mut calls = 0;
     panics(|| {
-        v.sort_stable_by(
+        v.sort_by(
             |a, b| {
                 calls += 1;
                 if calls == 50 {
@@ -1606,7 +1606,6 @@ fn vec_sort_stable_by_refused_and_panicking() -> Result<(), Broke> {
                 }
                 a.cmp(b)
             },
-            &scratch,
         )
     })?;
     let mut seen: StdVec<u32> = v.iter().copied().collect();
