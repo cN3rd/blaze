@@ -447,11 +447,11 @@ use core::sync::atomic::{AtomicUsize, Ordering};
             fv.push(1);
             fv.push(2);
             assert_eq!(fv.as_slice(), &[1, 2]);
-            fv.drop_in_bump();
+            drop(fv);
             let mut fs = CapString::new();
             fs.push_str("bump-hello");
             assert_eq!(fs.as_str(), "bump-hello");
-            fs.drop_in_bump();
+            drop(fs);
         }
         let mut bytes = mem::Bytes::new_in(&frame, "std-bridge-scratch");
         bytes.try_extend(b"ok").expect("bytes extend");

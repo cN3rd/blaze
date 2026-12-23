@@ -389,7 +389,7 @@ impl core::error::Error for StoreReadError {}
 pub trait RecordStore {
     /// Appends the raw bytes for `id` into `out` and returns `Ok(true)`, or returns `Ok(false)`
     /// if `id` is absent.
-    fn read_record(&self, id: RecordId, out: &mut blaze_own::cap::Vec<u8>, alloc: blaze_own::Alloc<'_>) -> Result<bool, StoreReadError>;
+    fn read_record(&self, id: RecordId, out: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreReadError>;
 }
 
 /// Stable handle to an exported function slot inside an [`EmbeddedRuntime`].
@@ -1090,7 +1090,7 @@ impl EmbeddedRuntime {
         let alloc = opts.alloc.local();
         let mut storage = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
         let bytes = &mut storage.get_mut().0;
-        let found = { store.read_record(root_id, bytes, alloc) }.map_err(EmbedError::Store)?;
+        let found = { store.read_record(root_id, bytes) }.map_err(EmbedError::Store)?;
         if !found {
             return Err(EmbedError::RecordNotFound { id: root_id });
         }
@@ -1108,7 +1108,7 @@ impl EmbeddedRuntime {
                 let (_, extent) = bzex::local_extent(bytes.as_slice(), root_id.0).map_err(EmbedError::Bzex)?;
                 let id = RecordId(extent.id.0);
                 bytes.clear();
-                let found = { store.read_record(id, bytes, alloc) }.map_err(EmbedError::Store)?;
+                let found = { store.read_record(id, bytes) }.map_err(EmbedError::Store)?;
                 if !found {
                     return Err(EmbedError::RecordNotFound { id });
                 }
@@ -1931,7 +1931,7 @@ mod tests {
     }
 
     impl RecordStore for MemStore<'_> {
-        fn read_record(&self, id: RecordId, out: &mut blaze_own::cap::Vec<u8>, alloc: blaze_own::Alloc<'_>) -> Result<bool, StoreReadError> {
+        fn read_record(&self, id: RecordId, out: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreReadError> {
             match self.entries.get(&id.0) {
                 Some(bytes) => {
                     out.extend_from_slice(bytes);

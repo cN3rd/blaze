@@ -1058,8 +1058,7 @@ pub trait ActionExecutor: Sync {
         &self,
         worker_id: usize,
         node: ActionNode,
-        payload_out: &mut Vec<u8>,
-        alloc: Alloc<'_>,
+        payload_out: &mut Vec<u8>
     ) -> Result<ResultDigest, ActionFailCode>;
 }
 
@@ -1413,7 +1412,6 @@ impl ActionScheduler {
             };
             // The exclusive slot, not a host-supplied callback index, owns this bottom.
             let worker_id = slot.worker_id;
-            let worker_alloc = shared.local();
             let mut rng = splitmix64(
                 cfg.seed
                     ^ u64::from(slot.slab.worker_id)
@@ -1493,7 +1491,6 @@ impl ActionScheduler {
                             action,
                             &exec_ctx,
                             slot,
-                            worker_alloc,
                         );
                         if let Err(err) = res {
                             slot.error = Some(err);
@@ -1604,7 +1601,6 @@ impl ActionScheduler {
                         action,
                         &exec_ctx,
                         slot,
-                        alloc,
                     ) {
                         slot.error = Some(err);
                         state.aborted.store(true, Ordering::Release);
@@ -1968,8 +1964,7 @@ fn execute_and_wake<E, C, P>(
     worker_id: usize,
     action: ActionId,
     ctx: &ExecCtx<'_, E, C, P>,
-    slot: &mut WorkerSlot,
-    alloc: Alloc<'_>,
+    slot: &mut WorkerSlot
 ) -> Result<(), SchedError>
 where
     E: ActionExecutor,
@@ -1994,7 +1989,7 @@ where
     let t0 = ctx.clock.now_ns();
     let digest = ctx
         .executor
-        .execute(worker_id, node, &mut slot.slab.payload_bytes, alloc)
+        .execute(worker_id, node, &mut slot.slab.payload_bytes)
         .map_err(|code| SchedError::ActionFailed { action, code })?;
     let duration_ns = ctx.clock.now_ns().saturating_sub(t0);
 
@@ -2344,8 +2339,7 @@ use ::alloc::format;
             &self,
             _worker_id: usize,
             node: ActionNode,
-            payload_out: &mut Vec<u8>,
-            alloc: Alloc<'_>,
+            payload_out: &mut Vec<u8>
         ) -> Result<ResultDigest, ActionFailCode> {
             let idx = usize::try_from(node.id.0).require("fits");
             self.seen_counts[idx].fetch_add(1, Ordering::AcqRel);
@@ -2495,8 +2489,7 @@ use ::alloc::format;
             &self,
             _worker_id: usize,
             node: ActionNode,
-            payload_out: &mut Vec<u8>,
-            alloc: Alloc<'_>,
+            payload_out: &mut Vec<u8>
         ) -> Result<ResultDigest, ActionFailCode> {
             let chain = node.payload_tag;
             if chain == 0 && node.kind == ActionKind::OutlineChunk {
@@ -2765,8 +2758,7 @@ use ::alloc::format;
             &self,
             _worker_id: usize,
             node: ActionNode,
-            payload_out: &mut Vec<u8>,
-            alloc: Alloc<'_>,
+            payload_out: &mut Vec<u8>
         ) -> Result<ResultDigest, ActionFailCode> {
             let idx = usize::try_from(node.id.0).require("fits");
             let seq = self.order_seq.fetch_add(1, Ordering::AcqRel);

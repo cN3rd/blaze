@@ -2369,7 +2369,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                     let mut steps = crate::scratch_vec(self.alloc);
                     if let Some(crate::diag::WhyLeaf::InteriorUnknown {
                         coroutine: crate::diag::WhyDef::Expr(block),
-                    }) = self.ty.why_maybe_chain(ask, &mut steps, &mut self.reads, self.alloc)? {
+                    }) = self.ty.why_maybe_chain(ask, &mut steps, &mut self.reads)? {
                         if self.futures.iter().any(|f| f.expr == block && f.witness != crate::CoroutineWitness::Complete) {
                             match self.interior {
                                 crate::stalled::Interior::Gap => return Err(self.witness_gap_of(Witness::LocalFlow, at).into()),
@@ -2493,7 +2493,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     /// `None`: the root itself, or no step above the interior's.
     fn leaf_above_interior(&mut self, trait_: ItemKey, args: TyList) -> Result<Option<(ItemKey, TyList)>, Stop> {
         let mut steps = crate::scratch_vec(self.alloc);
-        if self.ty.why_chain(Goal::Trait { trait_, args }, &mut steps, &mut self.reads, self.alloc)?.is_none() {
+        if self.ty.why_chain(Goal::Trait { trait_, args }, &mut steps, &mut self.reads)?.is_none() {
             return Ok(None);
         }
         let into = |s: &crate::diag::PendingWhyStep| matches!(s.reached, crate::diag::WhyReached::CoroutineSlot { .. } | crate::diag::WhyReached::Interior { .. });
@@ -2506,7 +2506,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     /// the walk).
     fn why_chain(&mut self, trait_: ItemKey, args: TyList) -> Result<Option<crate::diag::PendingWhy>, Stop> {
         let start = self.why_steps.len();
-        let Some(leaf) = self.ty.why_chain(Goal::Trait { trait_, args }, self.why_steps.value_mut(), &mut self.reads, self.alloc)? else {
+        let Some(leaf) = self.ty.why_chain(Goal::Trait { trait_, args }, self.why_steps.value_mut(), &mut self.reads)? else {
             self.why_steps.value_mut().truncate(start);
             return Ok(None);
         };
@@ -2548,7 +2548,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     /// `None`, and no step, when the goal is decided under the walk.
     fn why_maybe_chain(&mut self, goal: Goal) -> Result<Option<crate::diag::PendingWhy>, Stop> {
         let start = self.why_steps.len();
-        let Some(leaf) = self.ty.why_maybe_chain(goal, self.why_steps.value_mut(), &mut self.reads, self.alloc)? else {
+        let Some(leaf) = self.ty.why_maybe_chain(goal, self.why_steps.value_mut(), &mut self.reads)? else {
             self.why_steps.value_mut().truncate(start);
             return Ok(None);
         };

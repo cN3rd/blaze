@@ -174,7 +174,7 @@ impl SoaColumnPlan {
     /// Drops the column plan without deallocating in a bump arena.
     #[inline]
     pub fn drop_in_bump(self) {
-        self.columns.drop_in_bump();
+        drop(self.columns);
     }
 }
 

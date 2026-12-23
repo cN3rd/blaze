@@ -439,7 +439,7 @@ pub struct DecodedLineTable<'r, 'a> {
 
 impl Drop for DecodedLineTable<'_, '_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.ranges, Vec::new()).drop_in_bump();
+        drop(replace_linear(&mut self.ranges, Vec::new()));
     }
 }
 

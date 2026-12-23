@@ -657,7 +657,7 @@ pub(crate) fn restore_world_snapshot<'a>(
                 world.mark_component_sparse_by_id(id)?;
             }
             if toggle {
-                world.mark_component_toggleable_by_id(id, alloc)?;
+                world.mark_component_toggleable_by_id(id)?;
             }
         }
     }

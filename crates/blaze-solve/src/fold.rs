@@ -972,18 +972,18 @@ pub(crate) fn instantiate_bound<T: Tys>(tys: &mut T, s: &mut Scratch<'_>, root: 
 /// Term walks and canonical encoding share a single implementation across
 /// caller-owned typeck/cert vectors and the solver's capability-backed scratch.
 pub(crate) trait WorkBuffer<T: Copy>: core::ops::Deref<Target = [T]> {
-    fn try_reserve(#[blaze::consumes] &mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure>;
-    fn push(#[blaze::consumes] &mut self, item: T, alloc: Alloc<'_>);
+    fn try_reserve(#[blaze::consumes] &mut self, additional: usize) -> Result<(), AllocFailure>;
+    fn push(#[blaze::consumes] &mut self, item: T);
     fn pop(#[blaze::consumes] &mut self) -> Option<T>;
     fn truncate(#[blaze::consumes] &mut self, len: usize);
 }
 
 impl<T: Copy> WorkBuffer<T> for cap::Vec<T> {
-    fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+    fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
         cap::Vec::try_reserve(self, additional).map_err(blaze_own::AllocFailure::from)
     }
 
-    fn push(&mut self, item: T, alloc: Alloc<'_>) {
+    fn push(&mut self, item: T) {
         cap::Vec::push(self, item);
     }
 
@@ -992,11 +992,11 @@ impl<T: Copy> WorkBuffer<T> for cap::Vec<T> {
 }
 
 impl<T: Copy> WorkBuffer<T> for Vec<T, Alloc<'_>> {
-    fn try_reserve(&mut self, additional: usize, _alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+    fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
         Vec::try_reserve(self, additional)
     }
 
-    fn push(&mut self, item: T, _alloc: Alloc<'_>) {
+    fn push(&mut self, item: T) {
         Vec::push(self, item);
     }
 
@@ -1028,11 +1028,10 @@ impl<'a> VisitDag<'a> {
 
     pub(crate) fn visit<T: Tys>(&mut self, tys: &T, root: Ty, mut f: impl FnMut(TyKind) -> bool) -> Result<(), SolveError> {
         let seen = &mut self.seen;
-        { let alloc = seen.alloc;
+        { 
             visit_with_fuel(tys, &mut self.work, root, &mut WalkFuel(MAX_WALK), |t, k, _| {
                 Ok(seen.insert(t, 0, t)? && f(k))
-            },
-            alloc)
+            })
         }
     }
 }
@@ -1046,17 +1045,16 @@ pub fn visit<T: Tys>(
     root: Ty,
     f: impl FnMut(Ty, TyKind) -> bool,
 ) -> Result<(), SolveError> {
-    { let alloc = *work.allocator(); visit_cap(tys, work, root, f, alloc) }
+    {  visit_cap(tys, work, root, f) }
 }
 
 pub(crate) fn visit_cap<T: Tys, #[blaze::linear] W: WorkBuffer<(Ty, u32)>>(
     tys: &T,
     work: &mut W,
     root: Ty,
-    mut f: impl FnMut(Ty, TyKind) -> bool,
-    alloc: Alloc<'_>,
+    mut f: impl FnMut(Ty, TyKind) -> bool
 ) -> Result<(), SolveError> {
-    visit_with_fuel(tys, work, root, &mut WalkFuel(MAX_WALK), |t, k, _| Ok(f(t, k)), alloc)
+    visit_with_fuel(tys, work, root, &mut WalkFuel(MAX_WALK), |t, k, _| Ok(f(t, k)))
 }
 
 pub(crate) fn visit_with_fuel<T: Tys, #[blaze::linear] W: WorkBuffer<(Ty, u32)>>(
@@ -1064,15 +1062,14 @@ pub(crate) fn visit_with_fuel<T: Tys, #[blaze::linear] W: WorkBuffer<(Ty, u32)>>
     work: &mut W,
     root: Ty,
     remaining: &mut WalkFuel,
-    mut f: impl FnMut(Ty, TyKind, u32) -> Result<bool, SolveError>,
-    alloc: Alloc<'_>,
+    mut f: impl FnMut(Ty, TyKind, u32) -> Result<bool, SolveError>
 ) -> Result<(), SolveError> {
     // Charge at scheduling time, including siblings still on the stack.
     // No child is read until the entire batch fits.
     remaining.charge(1)?;
     let base = work.len();
-    work.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
-    work.push((root, 0), alloc);
+    work.try_reserve(1).map_err(SolveError::Allocation)?;
+    work.push((root, 0));
     while work.len() > base {
         let (t, depth) = work.pop().ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         let t = tys.shallow_resolve(t);
@@ -1087,7 +1084,7 @@ pub(crate) fn visit_with_fuel<T: Tys, #[blaze::linear] W: WorkBuffer<(Ty, u32)>>
         let width = arity(c);
         let next = remaining.charge(crate::index(width)).and_then(|()| child_depth(k, depth))
             .and_then(|next| {
-                work.try_reserve(crate::index(width), alloc).map_err(SolveError::Allocation)?;
+                work.try_reserve(crate::index(width)).map_err(SolveError::Allocation)?;
                 Ok(next)
             })
             .map_err(|e| {
@@ -1095,7 +1092,7 @@ pub(crate) fn visit_with_fuel<T: Tys, #[blaze::linear] W: WorkBuffer<(Ty, u32)>>
                 e
             })?;
         for i in (0..width).rev() {
-            work.push((child(c, i, |l, j| tys.list_get(l, j)), next), alloc);
+            work.push((child(c, i, |l, j| tys.list_get(l, j)), next));
         }
     }
     Ok(())
@@ -1132,8 +1129,7 @@ fn visit_charges_pending_siblings_and_preserves_occurrences() -> Result<(), Solv
         visit_with_fuel(&tys, &mut work.0, root, &mut WalkFuel(4), |_, _, _| {
             visits += 1;
             Ok(true)
-        },
-        alloc)
+        })
     };
     assert_eq!(failed, Err(SolveError::Limit(Limit::Walk)));
     assert_eq!(visits, 2);
@@ -1142,8 +1138,7 @@ fn visit_charges_pending_siblings_and_preserves_occurrences() -> Result<(), Solv
     visit_with_fuel(&tys, &mut work.0, root, &mut WalkFuel(5), |t, _, _| {
         order.0.push(t);
         Ok(true)
-    },
-    alloc)?;
+    })?;
     assert_eq!(order.0.as_slice(), &[root, child, leaf, leaf, leaf]);
     assert_eq!(work.0.as_slice(), &[(leaf, 17)]);
     let mut dag = VisitDag::new_in(blaze_own::testing::heap().alloc());

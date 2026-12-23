@@ -3128,7 +3128,7 @@ use core::alloc::{Allocator, Layout};
             }
             assert_eq!(items.len(), 128);
             assert_eq!(items[127], 381);
-            items.drop_in_bump();
+            drop(items);
         }
         assert!(vstack.committed_bytes() > 0, "allocating commits OS pages on demand");
 

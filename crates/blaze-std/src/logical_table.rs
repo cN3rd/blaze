@@ -365,7 +365,7 @@ impl<T> Table<T> {
 
     /// Drop every row without reclaiming bump storage.
     #[inline]
-    pub fn drop_in_bump(self) { self.rows.drop_in_bump(); }
+    pub fn drop_in_bump(self) { drop(self.rows); }
 }
 
 impl<T> Default for Table<T> {

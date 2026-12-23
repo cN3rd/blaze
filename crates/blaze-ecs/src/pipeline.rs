@@ -200,9 +200,9 @@ impl Batches {
     #[blaze::consumes]
     pub fn drop_in_bump(self) {
         let Self { phases, batches, systems } = self;
-        phases.drop_in_bump();
-        batches.drop_in_bump();
-        systems.drop_in_bump();
+        drop(phases);
+        drop(batches);
+        drop(systems);
     }
 }
 

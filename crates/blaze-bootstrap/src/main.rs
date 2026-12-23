@@ -276,7 +276,7 @@ fn drive<'a>(
     let mut members: Buffer<'a, Member<'a>> = Buffer::new_in(alloc);
     let mut member_dirs = LinearGuard::new(
         { cap::Vec::<Option<&'a str>>::from_iter(core::iter::repeat_n(None, lock.packages.len())) },
-        |v| v.drop_in_bump(),
+        |v| drop(v),
     );
 
     for m in ws.members.iter().chain(ws.path_packages.iter()) {
@@ -379,7 +379,7 @@ fn drive<'a>(
     let empty: &'a [(&'a str, &'a str)] = &[];
     let mut vars = LinearGuard::new(
         { cap::Vec::<&'a [(&'a str, &'a str)]>::from_iter(core::iter::repeat_n(empty, unit_crates_val.crates.len())) },
-        |v| v.drop_in_bump(),
+        |v| drop(v),
     );
     let mut generated: Buffer<'a, Option<(String, Generated<'a>)>> =
         Buffer::from_elem_in(None, unit_crates_val.crates.len(), alloc);
@@ -760,7 +760,7 @@ fn capture_tree<'a>(
     tree: &StageWorkspace<'_, 'a>, outputs: Option<&[PathBuf]>,
 ) -> Result<(ScriptInputs<'a>, Generated<'a>), BootstrapError<'a>> {
     let bump = tree.bump;
-    let mut exclusions = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| v.drop_in_bump());
+    let mut exclusions = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| drop(v));
     if let Some(paths) = outputs {
         exclusions.push(".git");
         exclusions.push("target");
@@ -773,7 +773,7 @@ fn capture_tree<'a>(
     let excluded: &'a [&'a str] = bump.alloc_slice_copy(exclusions.as_slice());
     let rows = tree_rows(tree, excluded)?;
     let mut key = Hasher::new("blaze-bootstrap capture tree 1");
-    let mut files = LinearGuard::new(cap::Vec::<(&'a str, &'a [u8])>::new(), |v| v.drop_in_bump());
+    let mut files = LinearGuard::new(cap::Vec::<(&'a str, &'a [u8])>::new(), |v| drop(v));
     for &(path, directory) in rows.iter() {
         key.part(path.as_bytes()).part(&[u8::from(directory)]);
         if !directory {
@@ -835,7 +835,7 @@ fn script_inputs<'a, R: Records<'a>>(
     let alloc = bump.alloc();
     let mut needed = LinearGuard::new(
         { cap::Vec::<bool>::from_iter(core::iter::repeat_n(false, graph.units.len())) },
-        |v| v.drop_in_bump(),
+        |v| drop(v),
     );
     let invalid_unit = |id: UnitId| BootstrapError::UnitGraph(fmt_msg(
         format_args!("invalid script input unit u{}", id.0), alloc,
@@ -874,7 +874,7 @@ fn script_inputs<'a, R: Records<'a>>(
     let manifest = ContentId::of("blaze-bootstrap workspace manifest 1", &workspace.read_file("Cargo.toml")?);
     let mut trees = LinearGuard::new(
         { cap::Vec::<Option<ScriptInputs<'a>>>::from_iter(core::iter::repeat_n(None, members.len())) },
-        |v| v.drop_in_bump(),
+        |v| drop(v),
     );
     for &id in topo {
         if !*needed.get(id.index()).ok_or_else(|| invalid_unit(id))? {
@@ -1159,7 +1159,7 @@ impl<'a> WorkspaceFs<'a> for StageWorkspace<'_, 'a> {
         let listing = stage_directory(&full).map_err(|err| BootstrapError::Io(fmt_msg(
             format_args!("stage directory {}: {err}", full.display()), self.bump.alloc(),
         )))?;
-        let mut rows = LinearGuard::new(cap::Vec::<(&'a str, bool)>::new(), |v| v.drop_in_bump());
+        let mut rows = LinearGuard::new(cap::Vec::<(&'a str, bool)>::new(), |v| drop(v));
         // Stage 0 exposes only the entries returned by the host's directory read.
         #[cfg(mblaze)]
         let listing = listing.flatten();

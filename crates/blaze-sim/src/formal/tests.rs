@@ -923,8 +923,7 @@ impl TransitionSystem for RoundRobinScheduler {
     fn successors(
         &self,
         state: &SchedState,
-        out: &mut CompactVec<SchedState>,
-        alloc: Alloc<'_>,
+        out: &mut CompactVec<SchedState>
     ) -> Result<(), BuchiError> {
         if self.planted_starve_actor0 {
             // Planted starvation/livelock: scheduler spins on actor 1 forever, never acking actor 0!
@@ -1050,8 +1049,7 @@ impl TransitionSystem for NondetFairScheduler {
     fn successors(
         &self,
         state: &FairSchedState,
-        out: &mut CompactVec<FairSchedState>,
-        alloc: Alloc<'_>,
+        out: &mut CompactVec<FairSchedState>
     ) -> Result<(), BuchiError> {
         // Branch 1: schedule actor 1 (never services actor 0's request).
         out.push(

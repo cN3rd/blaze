@@ -2874,7 +2874,7 @@ mod linux_sysroot_tests {
         let obj_bytes = {
             let mut bytes = guarded::Scratch::new(alloc);
             let area = FileArea { folder: must_some(area_real.to_str(), "utf8") };
-            must_ok(area.read(object, &mut bytes, alloc), "read stored object");
+            must_ok(area.read(object, &mut bytes), "read stored object");
             bytes
         };
         assert!(

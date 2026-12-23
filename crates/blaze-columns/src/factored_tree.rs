@@ -34,7 +34,7 @@ pub trait FactoredColumns<const N: usize>: for<'a> DropWith<Alloc<'a>> {
     fn new() -> Self;
     fn payload_bytes(&self) -> usize;
     fn heap_bytes(&self) -> usize;
-    fn shrink_to_fit(&mut self, alloc: Alloc<'_>) -> Result<(), AllocFailure>;
+    fn shrink_to_fit(&mut self) -> Result<(), AllocFailure>;
 }
 
 /// The typed buffer and cursor slot for payloads of type `T`.
@@ -57,7 +57,7 @@ where
     C: FactoredColumns<N>,
 {
     fn encode_scalar(&self, tree: &mut FactoredTree<E, C, N>, shape: &mut Shape<N>, alloc: Alloc<'_>) -> Result<(), TreeError>;
-    fn encode_child(&self, tree: &mut FactoredTree<E, C, N>, alloc: Alloc<'_>) -> Result<(), TreeError>;
+    fn encode_child(&self, tree: &mut FactoredTree<E, C, N>) -> Result<(), TreeError>;
 }
 
 /// Per-variant counts for direct scalar payloads and immediate children.
@@ -452,7 +452,7 @@ impl<E, C: FactoredColumns<N>, const N: usize> FactoredField<E, C, N>
         shape.add_child()
     }
 
-    fn encode_child(&self, tree: &mut FactoredTree<E, C, N>, alloc: Alloc<'_>) -> Result<(), TreeError> {
+    fn encode_child(&self, tree: &mut FactoredTree<E, C, N>) -> Result<(), TreeError> {
         encode(self.0, tree)
     }
 }
@@ -465,7 +465,7 @@ where
         tree.push_scalar(shape, *self, alloc)
     }
 
-    fn encode_child(&self, _: &mut FactoredTree<E, C, N>, alloc: Alloc<'_>) -> Result<(), TreeError> { Ok(()) }
+    fn encode_child(&self, _: &mut FactoredTree<E, C, N>) -> Result<(), TreeError> { Ok(()) }
 }
 
 impl<E, C: FactoredColumns<N>, const N: usize>
@@ -475,7 +475,7 @@ impl<E, C: FactoredColumns<N>, const N: usize>
         shape.add_child()
     }
 
-    fn encode_child(&self, tree: &mut FactoredTree<E, C, N>, alloc: Alloc<'_>) -> Result<(), TreeError> {
+    fn encode_child(&self, tree: &mut FactoredTree<E, C, N>) -> Result<(), TreeError> {
         encode(&**self, tree)
     }
 }
@@ -509,7 +509,7 @@ impl FactoredColumns<2> for ExprColumns {
             .saturating_add(self.names.len().saturating_mul(size_of::<u32>()))
     }
 
-    fn shrink_to_fit(&mut self, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+    fn shrink_to_fit(&mut self) -> Result<(), AllocFailure> {
         compact(&mut self.literals)?;
         compact(&mut self.names)
     }

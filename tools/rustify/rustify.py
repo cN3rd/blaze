@@ -2468,6 +2468,99 @@ def own_okunit(source):
     return apply_edits(source, kept), []
 
 
+def _param_name(param, source):
+    pattern = param.child_by_field_name("pattern")
+    if pattern is not None and pattern.type == "mut_pattern":
+        pattern = pattern.named_children[0] if pattern.named_child_count else None
+    if pattern is None or pattern.type != "identifier":
+        return None
+    return source[pattern.start_byte:pattern.end_byte].decode()
+
+
+def _param_span(param, source):
+    """Bytes removing `param` and its comma, as `unparam_site` does."""
+    nxt, prev = param.next_sibling, param.prev_sibling
+    after_comma = prev is not None and prev.type == ","
+    if nxt is not None and nxt.type == ",":
+        end = nxt.end_byte
+        while end < len(source) and source[end:end + 1] in b" \t\r\n":
+            end += 1
+        if source[end:end + 1] != b")":
+            return param.start_byte, end
+        return (prev.start_byte if after_comma else param.start_byte), nxt.end_byte
+    return (prev.start_byte if after_comma else param.start_byte), param.end_byte
+
+
+def own_traitparam(files):
+    """{path: [(start, end, "")]}: allocator parameters of trait methods that no implementation
+    in `files` uses. A (trait, method, position) qualifies when the trait is declared exactly
+    once among `files`, the declared parameter is allocator-typed, and the parameter's name
+    appears in no impl's body nor in the default body. Callers then fail with E0061, which
+    own-diags answers."""
+    trees = {}
+    decls, impls = {}, {}
+    for path in files:
+        source = path.read_bytes()
+        if b"fn " not in source:
+            continue
+        root = PARSER.parse(source).root_node
+        trees[path] = source
+        for node in walk(root):
+            if node.type == "trait_item":
+                name = source[node.child_by_field_name("name").start_byte:node.child_by_field_name("name").end_byte].decode()
+                for item in node.child_by_field_name("body").named_children:
+                    if item.type in ("function_signature_item", "function_item"):
+                        method = item.child_by_field_name("name").text.decode()
+                        decls.setdefault((name, method), []).append((path, item))
+            elif node.type == "impl_item" and node.child_by_field_name("trait") is not None:
+                trait = node.child_by_field_name("trait")
+                base = trait
+                while base.type in ("generic_type", "scoped_type_identifier") and base.named_child_count:
+                    base = base.child_by_field_name("type") or base.child_by_field_name("name") or base.named_children[-1]
+                name = source[base.start_byte:base.end_byte].decode().split("::")[-1].split("<")[0]
+                body = node.child_by_field_name("body")
+                if body is None:
+                    continue
+                for item in body.named_children:
+                    if item.type == "function_item":
+                        method = item.child_by_field_name("name").text.decode()
+                        impls.setdefault((name, method), []).append((path, item))
+    edits = {}
+    for key, found in decls.items():
+        if len(found) != 1 or key not in impls:
+            continue
+        decl_path, decl = found[0]
+        decl_source = trees[decl_path]
+        params = [p for p in decl.child_by_field_name("parameters").named_children if p.type in ("parameter", "self_parameter")]
+        for index, param in enumerate(params):
+            if param.type != "parameter":
+                continue
+            kind = param.child_by_field_name("type")
+            if kind is None or not ALLOC_TYPE.search(decl_source[kind.start_byte:kind.end_byte].decode()):
+                continue
+            sites = [(decl_path, decl)] + impls[key]
+            removals, ok = [], True
+            for path, item in sites:
+                source = trees[path]
+                ps = [p for p in item.child_by_field_name("parameters").named_children if p.type in ("parameter", "self_parameter")]
+                if len(ps) != len(params):
+                    ok = False
+                    break
+                name = _param_name(ps[index], source)
+                body = item.child_by_field_name("body")
+                if body is not None:
+                    if name is None or (not name.startswith("_") and re.search(rf"\b{re.escape(name)}\b", source[body.start_byte:body.end_byte].decode())):
+                        ok = False
+                        break
+                removals.append((path, _param_span(ps[index], source)))
+            if not ok:
+                continue
+            for path, (start, end) in removals:
+                edits.setdefault(path, []).append((start, end, ""))
+            break  # one parameter per method per pass: spans of a second would overlap
+    return edits
+
+
 def own_refallible(source):
     """Restore the refusal own-diags lost: `Ok::<_, AllocFailure>(T::with_capacity(n))` and its
     `from_iter(repeat_n(..))`, `<[_]>::to_vec(..)` and string forms become the fallible
@@ -2508,7 +2601,7 @@ def own_refallible(source):
     return apply_edits(source, edits), []
 
 
-RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible, "own-unparam": None, "own-std": None, "own-infallible": None, "own-okunit": own_okunit}
+RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible, "own-unparam": None, "own-std": None, "own-infallible": None, "own-okunit": own_okunit, "own-traitparam": None}
 
 
 def rust_files(paths):
@@ -2561,6 +2654,20 @@ def main():
         print(f"{args.rule}: {total} edits {'applied' if args.apply else 'proposed'}", file=sys.stderr)
         return
     files = list(rust_files(names))
+    if args.rule == "own-traitparam":
+        total = 0
+        for path, path_edits in own_traitparam(files).items():
+            source = path.read_bytes()
+            rewritten = apply_edits(source, sorted(set(path_edits)))
+            total += len(path_edits)
+            if args.apply:
+                path.write_bytes(rewritten)
+            else:
+                sys.stdout.buffer.writelines(difflib.diff_bytes(
+                    difflib.unified_diff, source.splitlines(keepends=True),
+                    rewritten.splitlines(keepends=True), f"a/{path}".encode(), f"b/{path}".encode()))
+        print(f"{args.rule}: {total} edits {'applied' if args.apply else 'proposed'}", file=sys.stderr)
+        return
     rule = RULES[args.rule]
     if args.rule == "with-restore":
         rule = None

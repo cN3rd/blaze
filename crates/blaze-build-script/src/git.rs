@@ -60,7 +60,7 @@ pub trait GitFiles {
     /// `into`. The link is never followed: git stores a link as a blob of exactly this text
     /// (`ce_compare_link`), so its target may name anything, inside the tree or not. A reader
     /// that cannot read links keeps this default, and `status` refuses by name.
-    fn read_link(&mut self, rel: &str, into: &mut Vec<u8>, _alloc: Alloc<'_>) -> Result<(), LinkUnread> {
+    fn read_link(&mut self, rel: &str, into: &mut Vec<u8>) -> Result<(), LinkUnread> {
         let _ = (rel, into);
         Err(LinkUnread::ReaderCannot)
     }

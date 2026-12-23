@@ -1455,8 +1455,7 @@ impl ExportLirBuilder for NoFallbackLirBuilder<'_> {
         &mut self,
         rows: &[usize],
         _machine: ExportLtoMachine,
-        _shared: SharedAlloc<'static>,
-        _alloc: Alloc<'_>,
+        _shared: SharedAlloc<'static>
     ) -> Result<
         Vec<
             (

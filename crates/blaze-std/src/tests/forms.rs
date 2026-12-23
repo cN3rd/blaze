@@ -129,7 +129,7 @@ fn many_strings_are_one_buffer() {
         let mut s = CapString::from("blaze");
         s.push_str("-cap");
         assert_eq!(s.as_str(), "blaze-cap");
-        s.drop_in_bump();
+        drop(s);
     }
 
     let mut short: FixedString<8> = FixedString::new();

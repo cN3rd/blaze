@@ -616,7 +616,7 @@ impl<'x, 'm, 'a> OnCStore<'x, 'm, 'a> {
 
 impl CStore for OnCStore<'_, '_, '_> {
     // The build-script trait supplies its own growable output buffer.
-    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<bool, StoreFailed> {
+    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreFailed> {
         into.clear();
         if let Some(bytes) = self.pending.as_ref().and_then(|entries| entries.0.get(&key)) {
             into.extend_from_slice(bytes.as_slice());
@@ -2247,7 +2247,7 @@ mod checkout_tests {
             on.put(k1, b"obj-v1").expect("buffered put k1");
             on.put(k2, b"archive-v1").expect("buffered put k2");
             let mut got = { Scratch::new(alloc) };
-            assert!({ on.get(k1, &mut got, alloc) }.expect("buffered get k1"), "buffered put must be readable during run");
+            assert!({ on.get(k1, &mut got) }.expect("buffered get k1"), "buffered put must be readable during run");
             assert_eq!(got.as_slice(), b"obj-v1");
             // Simulate `pin.verify_unchanged` refusing commit.
             on.discard();
@@ -2273,9 +2273,9 @@ mod checkout_tests {
         let mut peer = SpyStore { puts: std::vec::Vec::new() };
         let mut on = OnCStore::new(&mut peer, &cx, Some(cache()), false, alloc);
         let mut got = { Scratch::new(alloc) };
-        assert!({ on.get(k1, &mut got, alloc) }.expect("peer cache read"));
+        assert!({ on.get(k1, &mut got) }.expect("peer cache read"));
         assert_eq!(got.as_slice(), b"obj-v2");
-        assert!({ on.get(k2, &mut got, alloc) }.expect("peer cache read"));
+        assert!({ on.get(k2, &mut got) }.expect("peer cache read"));
         assert_eq!(got.as_slice(), b"archive-v1");
     }
 }

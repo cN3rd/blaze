@@ -87,13 +87,13 @@ impl From<LoadError> for ReadError {
 /// seam). [`InPlace`] is the command's; [`Copying`], the tests' control, copies it as the old
 /// path does (front_load.rs `crate_records`) and counts the copy.
 pub(crate) trait Route {
-    fn section<'r>(name: Name, which: &'static str, bytes: &'r [u8], counts: &mut ReadCounts, alloc: Alloc<'r>) -> Result<&'r [u8], ReadError>;
+    fn section<'r>(name: Name, which: &'static str, bytes: &'r [u8], counts: &mut ReadCounts) -> Result<&'r [u8], ReadError>;
 
     /// A dependency's exports section, as a names task reads it (names/scope.rs `prepare`,
     /// [`EngineRecords::exports`]): in place on [`InPlace`]; on [`Copying`] as the names stage
     /// read it before, copied twice (the record out of the store into the wave's frame, then the
     /// section 16-aligned again), each copy counted.
-    fn exports<'r>(name: Name, bytes: &'r [u8], counts: &mut ReadCounts, alloc: Alloc<'r>) -> Result<&'r [u8], ReadError>;
+    fn exports<'r>(name: Name, bytes: &'r [u8], counts: &mut ReadCounts) -> Result<&'r [u8], ReadError>;
 
     /// Whether records opened on this route use O(1) lazy header validation (verifying accessed
     /// module scopes, enum variants, and strings on demand) instead of eager full-section scans.
@@ -106,11 +106,11 @@ pub(crate) trait Route {
 pub(crate) enum InPlace {}
 
 impl Route for InPlace {
-    fn section<'r>(name: Name, which: &'static str, bytes: &'r [u8], _counts: &mut ReadCounts, _alloc: Alloc<'r>) -> Result<&'r [u8], ReadError> {
+    fn section<'r>(name: Name, which: &'static str, bytes: &'r [u8], _counts: &mut ReadCounts) -> Result<&'r [u8], ReadError> {
         Aligned16::new(bytes).map(Aligned16::bytes).map_err(|why| ReadError::Misaligned { name, which, why })
     }
 
-    fn exports<'r>(name: Name, bytes: &'r [u8], _counts: &mut ReadCounts, _alloc: Alloc<'r>) -> Result<&'r [u8], ReadError> {
+    fn exports<'r>(name: Name, bytes: &'r [u8], _counts: &mut ReadCounts) -> Result<&'r [u8], ReadError> {
         Aligned16::new(bytes).map(Aligned16::bytes).map_err(|why| ReadError::Misaligned { name, which: "exports section", why })
     }
 
@@ -125,12 +125,12 @@ pub(crate) enum Copying {}
 
 #[cfg(test)]
 impl Route for Copying {
-    fn section<'r>(_name: Name, _which: &'static str, bytes: &'r [u8], counts: &mut ReadCounts, _alloc: Alloc<'r>) -> Result<&'r [u8], ReadError> {
+    fn section<'r>(_name: Name, _which: &'static str, bytes: &'r [u8], counts: &mut ReadCounts) -> Result<&'r [u8], ReadError> {
         counts.copied += bytes.len().widen_to::<u64>();
         Ok(blaze_scope::resolve::aligned(bytes, blaze_own::testing::bump()))
     }
 
-    fn exports<'r>(_name: Name, bytes: &'r [u8], counts: &mut ReadCounts, _alloc: Alloc<'r>) -> Result<&'r [u8], ReadError> {
+    fn exports<'r>(_name: Name, bytes: &'r [u8], counts: &mut ReadCounts) -> Result<&'r [u8], ReadError> {
         // Twice, as before: out of the store, then aligned again (names/scope.rs before this
         // reader: `work::payload` into the round's frame, then `aligned`).
         counts.copied += 2 * bytes.len().widen_to::<u64>();
@@ -181,9 +181,9 @@ pub(crate) fn open_record<'r, R: Route>(
     let exports = Aligned16::new(parts.exports)
         .map(Aligned16::bytes)
         .map_err(|why| ReadError::Misaligned { name, which: "exports section", why })?;
-    let names = R::section(name, "names section", parts.names, counts, alloc)?;
-    let items = R::section(name, "items section", parts.items, counts, alloc)?;
-    let expansions = R::section(name, "expansions directory", parts.expansions, counts, alloc)?;
+    let names = R::section(name, "names section", parts.names, counts)?;
+    let items = R::section(name, "items section", parts.items, counts)?;
+    let expansions = R::section(name, "expansions directory", parts.expansions, counts)?;
     if R::check_lazy() {
         Ok(crate::front_load::checked_records_lazy(name, key, exports, names, items, expansions)?)
     } else {
@@ -280,7 +280,7 @@ impl<'r> EngineRecords<'r> {
     /// Committed-only in-place lookup of a dependency's exports section: borrows a committed
     /// segment for `'r` without pinning any uncommitted arena, returning `Ok(None)` when the
     /// record lives in this command's uncommitted arena (caller reads through a snapshot).
-    pub(crate) fn exports_committed<'j, R: Route>(&mut self, cx: &Cx, store: &mut dyn Store<'r>, input: &Input, alloc: Alloc<'j>) -> Result<Option<Exports<'j>>, ReadError>
+    pub(crate) fn exports_committed<'j, R: Route>(&mut self, cx: &Cx, store: &mut dyn Store<'r>, input: &Input) -> Result<Option<Exports<'j>>, ReadError>
     where
         'r: 'j,
     {
@@ -300,7 +300,7 @@ impl<'r> EngineRecords<'r> {
         self.counts.bytes += u64::try_from(record.len()).unwrap_or(u64::MAX);
         store_read(record.len());
         self.counts.sections += u64::try_from(parts.exports.len()).unwrap_or(u64::MAX);
-        let exports = R::exports(input.name, parts.exports, &mut self.counts, alloc)?;
+        let exports = R::exports(input.name, parts.exports, &mut self.counts)?;
         if let Ok(aligned) = Aligned16::new(parts.exports) {
             self.exports_cache.insert((input.name, input.at), Exports { payload: payload.bytes(), exports: aligned.bytes() });
         }
@@ -314,8 +314,7 @@ impl<'r> EngineRecords<'r> {
     pub(crate) fn exports_from_snapshot<'j, R: Route>(
         &mut self,
         snap: &'j crate::store::StoreSnapshot,
-        input: &Input,
-        alloc: Alloc<'j>,
+        input: &Input
     ) -> Result<(Exports<'j>, usize, usize), ReadError> {
         let bytes = snap
             .get(input.at)
@@ -329,7 +328,7 @@ impl<'r> EngineRecords<'r> {
         self.counts.bytes += u64::try_from(record.len()).unwrap_or(u64::MAX);
         store_read(record.len());
         self.counts.sections += u64::try_from(len).unwrap_or(u64::MAX);
-        let exports = R::exports(input.name, parts.exports, &mut self.counts, alloc)?;
+        let exports = R::exports(input.name, parts.exports, &mut self.counts)?;
         Ok((Exports { payload: payload.bytes(), exports }, offset, len))
     }
 
@@ -340,7 +339,7 @@ impl<'r> EngineRecords<'r> {
     /// reader's counts. The record was put and committed by an earlier names phase of this request
     /// (engine_check.rs, `commit_puts` after each phase's puts) or by an earlier request; one in
     /// this command's arena is [`ReadError::NotInPlace`] (rule 3).
-    pub(crate) fn exports<'j, R: Route>(&mut self, cx: &Cx, store: &mut dyn Store<'r>, input: &Input, alloc: Alloc<'j>) -> Result<Exports<'j>, ReadError>
+    pub(crate) fn exports<'j, R: Route>(&mut self, cx: &Cx, store: &mut dyn Store<'r>, input: &Input) -> Result<Exports<'j>, ReadError>
     where
         'r: 'j,
     {
@@ -358,7 +357,7 @@ impl<'r> EngineRecords<'r> {
         self.counts.bytes += record.len().widen_to::<u64>();
         store_read(record.len());
         self.counts.sections += parts.exports.len().widen_to::<u64>();
-        let exports = R::exports(input.name, parts.exports, &mut self.counts, alloc)?;
+        let exports = R::exports(input.name, parts.exports, &mut self.counts)?;
         if let Ok(aligned) = Aligned16::new(parts.exports) {
             self.exports_cache.insert((input.name, input.at), Exports { payload: payload.bytes(), exports: aligned.bytes() });
         }

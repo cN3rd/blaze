@@ -428,7 +428,7 @@ fn unescape_str_literal<'a>(
     if !inner.contains('\\') {
         return Ok(inner);
     }
-    let mut out = LinearGuard::new(String::new(), String::drop_in_bump);
+    let mut out = LinearGuard::new(String::new(), drop);
     let mut chars = inner.chars();
     while let Some(ch) = chars.next() {
         let decoded = if ch == '\\' {

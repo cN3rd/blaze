@@ -1003,7 +1003,7 @@ fn wide_signatures_bound_rehash_work_and_rollback_the_whole_path() -> Result<(),
         let right = tys.mk(TyKind::Tuple(right))?;
         let words = |t| {
             let mut out = guard(Vec::new(), alloc);
-            canon::Canon::new_in(alloc).term_into(&tys, &mut out.0, t, alloc)?;
+            canon::Canon::new_in(alloc).term_into(&tys, &mut out.0, t)?;
             Ok::<_, crate::SolveError>(out)
         };
         Ok::<_, crate::SolveError>((words(left)?, words(right)?, words(a)?, words(b)?))

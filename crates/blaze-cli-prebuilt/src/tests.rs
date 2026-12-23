@@ -304,8 +304,7 @@ impl StreamChunkStore for InMemoryChunkStore {
     fn get_chunk(
         &self,
         digest: &[u8; 32],
-        out_buf: &mut CapVec<u8>,
-        alloc: Alloc<'_>,
+        out_buf: &mut CapVec<u8>
     ) -> Result<bool, StreamDriverError> {
         for c in self.items.as_slice() {
             if &c.digest == digest {
@@ -637,7 +636,7 @@ fn stream_exec_driver_launches_main_after_startup_spine_while_hot_and_cold_strea
         let mut out = { let alloc = erased.handle(); Scratch::new(alloc) };
         let header = driver.scheduler().machine().header();
         assert_eq!(header.chunk_for_slot(6), Some(2));
-        must_ok(super::reconstruct_binary(header, &store, &mut out, erased.handle()), "restore range order");
+        must_ok(super::reconstruct_binary(header, &store, &mut out), "restore range order");
         assert!(out.as_slice().chunks(64).eq(bufs.iter().map(|buf| buf.as_slice())));
     });
     counting.assert_empty();
@@ -1291,7 +1290,7 @@ fn stream_exec_driver_bzbt01_single_flight_incremental_launch_and_tamper_refusal
         let header = driver.scheduler().machine().header();
         assert_eq!(header.chunk_for_slot(5), Some(2));
         let mut out = { let alloc = erased.handle(); Scratch::new(alloc) };
-        must_ok(super::reconstruct_binary(header, &store, &mut out, erased.handle()), "restore boot order");
+        must_ok(super::reconstruct_binary(header, &store, &mut out), "restore boot order");
         assert!(out.as_slice().chunks(64).eq(bufs.iter().map(|buf| buf.as_slice())));
 
         // 2. Flip 1 bit in the last payload byte -> MUST abort with SecurityRefusal!

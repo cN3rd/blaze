@@ -56,7 +56,7 @@ pub trait Graph {
     /// The body `instance` is compiled from, or `None` when it has none.
     fn body(&self, instance: InstanceKey) -> Option<Body>;
     /// Pushes every call edge out of `instance`'s body onto `out`, in any order.
-    fn callees(&self, instance: InstanceKey, out: &mut Vec<Edge>, alloc: Alloc<'_>);
+    fn callees(&self, instance: InstanceKey, out: &mut Vec<Edge>);
 }
 
 /// The offer's bounds: the largest one body taken, the most instructions taken in all, and how
@@ -153,7 +153,7 @@ fn offer_inner<'a>(
     let mut edges = LinearGuard::new(Vec::new(), |v: Vec<Edge>| v.drop_with(alloc));
     let mut running: u64 = 0;
     if bound.depth >= 1 {
-        expand(root, 1, graph, &mut edges, &mut heap, alloc)?;
+        expand(root, 1, graph, &mut edges, &mut heap)?;
     }
     while let Some(next) = pop(&mut heap) {
         if next.instance == root || !decided.insert(next.instance) {
@@ -167,7 +167,7 @@ fn offer_inner<'a>(
         taken.push(Callee { instance: next.instance, code: next.code });
         running += size;
         if next.depth < bound.depth {
-            expand(next.instance, next.depth + 1, graph, &mut edges, &mut heap, alloc)?;
+            expand(next.instance, next.depth + 1, graph, &mut edges, &mut heap)?;
         }
     }
     taken.sort_unstable_by_key(|row| row.instance);
@@ -181,11 +181,10 @@ fn expand(
     depth: u8,
     graph: &dyn Graph,
     edges: &mut Vec<Edge>,
-    heap: &mut Vec<Candidate>,
-    alloc: Alloc<'_>,
+    heap: &mut Vec<Candidate>
 ) -> Result<(), OfferError> {
     edges.clear();
-    graph.callees(instance, edges, alloc);
+    graph.callees(instance, edges);
     edges.sort_unstable_by(|a, b| a.callee.cmp(&b.callee).then(b.heat.cmp(&a.heat)));
     for edge in edges.iter() {
         let Some(body) = graph.body(edge.callee) else {

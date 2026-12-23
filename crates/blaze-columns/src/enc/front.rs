@@ -103,10 +103,10 @@ fn lcp(a: &[u8], b: &[u8]) -> usize {
 }
 
 /// `v` as minimal LEB128 (blaze-leb128, the one home).
-fn put_varint(out: &mut Vec<u8>, v: u32, alloc: Alloc<'_>) -> Result<(), EncError> {
+fn put_varint(out: &mut Vec<u8>, v: u32) -> Result<(), EncError> {
     let (bytes, n) = blaze_leb128::encode_u64(u64::from(v));
     let encoded = bytes.get(..n).ok_or(EncError::Corrupt { what: "invalid encoded length", at: out.len() })?;
-    out.put(encoded, alloc)
+    out.put(encoded)
 }
 
 /// The LEB128 length at `*at`, before `end`: minimal, at most 5 bytes, a `u32`; else the
@@ -140,7 +140,7 @@ fn varint_at(data: &[u8], at: &mut usize) -> Result<usize, EncError> {
 /// Appends `strs`, sorted by bytes and each once, as a front-coded column; refuses the first
 /// string out of order by its index. Two passes over `strs`, no scratch: the bucket starts are
 /// reserved and patched as the buckets are written. The column's bytes.
-pub fn encode_front(strs: &[&[u8]], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<usize, FrontError> {
+pub fn encode_front(strs: &[&[u8]], out: &mut Vec<u8>) -> Result<usize, FrontError> {
     let n = strs.len();
     let count = len32(n, "a front-coded column")?;
     let mut longest = 0usize;
@@ -157,14 +157,14 @@ pub fn encode_front(strs: &[&[u8]], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Resu
     }
     let buckets = super::groups(n, BUCKET);
     let start = out.len();
-    out.put(&[KIND_FRONT], alloc)?;
-    out.put(&count.to_le_bytes(), alloc)?;
-    out.put(&len32(longest, "a front-coded string")?.to_le_bytes(), alloc)?;
+    out.put(&[KIND_FRONT])?;
+    out.put(&count.to_le_bytes())?;
+    out.put(&len32(longest, "a front-coded string")?.to_le_bytes())?;
     let data_len_at = out.len();
-    out.put(&[0; 4], alloc)?;
+    out.put(&[0; 4])?;
     let starts_at = out.len();
     for _ in 0..buckets {
-        out.put(&[0; 4], alloc)?;
+        out.put(&[0; 4])?;
     }
     let data_at = out.len();
     let mut previous: &[u8] = &[];
@@ -173,13 +173,13 @@ pub fn encode_front(strs: &[&[u8]], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Resu
         if i % BUCKET == 0 {
             let at = len32(out.len() - data_at, "a front-coded column's buckets")?;
             patch32(out, starts_at + 4 * (i / BUCKET), at)?;
-            put_varint(out, len32(s.len(), "a front-coded string")?, alloc)?;
-            out.put(s, alloc)?;
+            put_varint(out, len32(s.len(), "a front-coded string")?)?;
+            out.put(s)?;
         } else {
             let shared = lcp(previous, s);
-            put_varint(out, len32(shared, "a shared prefix")?, alloc)?;
-            put_varint(out, len32(s.len() - shared, "a front-coded string")?, alloc)?;
-            out.put(s.get(shared..).ok_or(EncError::Corrupt { what: "invalid prefix", at: i })?, alloc)?;
+            put_varint(out, len32(shared, "a shared prefix")?)?;
+            put_varint(out, len32(s.len() - shared, "a front-coded string")?)?;
+            out.put(s.get(shared..).ok_or(EncError::Corrupt { what: "invalid prefix", at: i })?)?;
         }
         previous = s;
     }
@@ -478,7 +478,7 @@ mod tests {
 
     fn column(strs: &[&[u8]]) -> Bytes {
         let mut out = buffer();
-        ({ let alloc = global(); encode_front(strs, &mut out, alloc) }).expect("a sorted set is written");
+        ({  encode_front(strs, &mut out) }).expect("a sorted set is written");
         out
     }
 
@@ -547,13 +547,13 @@ mod tests {
     fn the_writer_refuses_an_unsorted_or_repeated_string_by_index() {
         let mut out = buffer();
         let unsorted: [&[u8]; 2] = [b"b", b"a"];
-        assert_eq!({ let alloc = global(); encode_front(&unsorted, &mut out, alloc) }, Err(FrontError::NotIncreasing { index: 1, duplicate: false }));
+        assert_eq!({ let alloc = global(); encode_front(&unsorted, &mut out) }, Err(FrontError::NotIncreasing { index: 1, duplicate: false }));
         let repeated: [&[u8]; 3] = [b"a", b"b", b"b"];
-        assert_eq!({ let alloc = global(); encode_front(&repeated, &mut out, alloc) }, Err(FrontError::NotIncreasing { index: 2, duplicate: true }));
+        assert_eq!({ let alloc = global(); encode_front(&repeated, &mut out) }, Err(FrontError::NotIncreasing { index: 2, duplicate: true }));
         let owned: Vec<Vec<u8>> = (0..=BUCKET).map(|i| vec![b'a' + u8::try_from(i).unwrap_or(0)]).collect();
         let mut across: Vec<&[u8]> = owned.iter().map(Vec::as_slice).collect();
         across.swap(BUCKET - 1, BUCKET);
-        assert_eq!({ let alloc = global(); encode_front(&across, &mut out, alloc) }, Err(FrontError::NotIncreasing { index: BUCKET, duplicate: false }));
+        assert_eq!({ let alloc = global(); encode_front(&across, &mut out) }, Err(FrontError::NotIncreasing { index: BUCKET, duplicate: false }));
     }
 
     #[test]

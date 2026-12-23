@@ -1415,8 +1415,8 @@ fn crate_digest<'a>(
     bump: Bump<'a>,
 ) -> Result<StageDigest, BootstrapError<'a>> {
     let mut hash = StageHasher::crate_sources(name, manifest_bytes);
-    let mut files = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| v.drop_in_bump());
-    let mut pending = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| v.drop_in_bump());
+    let mut files = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| drop(v));
+    let mut pending = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| drop(v));
     let build = joined(dir, "build.rs", bump);
     if fs.file_exists(build)? {
         files.push(build);
@@ -1444,7 +1444,7 @@ fn crate_digest<'a>(
     files.dedup();
     for &file in files.iter() {
         if file.contains('\\') {
-            let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_in_bump());
+            let mut text = LinearGuard::new(cap::String::new(), |s| drop(s));
             for ch in file.chars() {
                 text.push(if ch == '\\' { '/' } else { ch });
             }
@@ -1485,8 +1485,8 @@ fn stage_crates<'a>(
             return Err(invalid_manifest("Cargo.toml", bump));
         }
     }
-    let mut pending = LinearGuard::new(cap::Vec::<(&'a str, &'a str)>::new(), |v| v.drop_in_bump());
-    let mut edges = LinearGuard::new(cap::Vec::<(&'a str, &'a str)>::new(), |v| v.drop_in_bump());
+    let mut pending = LinearGuard::new(cap::Vec::<(&'a str, &'a str)>::new(), |v| drop(v));
+    let mut edges = LinearGuard::new(cap::Vec::<(&'a str, &'a str)>::new(), |v| drop(v));
     for spec in SPECS {
         for &name in spec.root_crates {
             let &dir = indexed.get(name).ok_or_else(|| BootstrapError::Layout(fmt_msg(
@@ -1541,8 +1541,8 @@ pub fn compute_cli_stage_envs<'a>(
     let manifest_digest = manifests.finalize();
     let crates = stage_crates(fs, workspace, bump)?;
     let mut drivers: StageMap<'a, &'a str, StageDigest> = StageMap::new_in(bump);
-    let mut vars = LinearGuard::new(cap::Vec::<(&'a str, &'a str)>::new(), |v| v.drop_in_bump());
-    let mut pending = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| v.drop_in_bump());
+    let mut vars = LinearGuard::new(cap::Vec::<(&'a str, &'a str)>::new(), |v| drop(v));
+    let mut pending = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| drop(v));
     vars.push(("BLAZE_STAGE_SCHEMA", "1"));
     for spec in SPECS {
         let mut hash = StageHasher::stage(spec.domain_tag, spec.name, &manifest_digest.0);

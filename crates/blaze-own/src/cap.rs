@@ -4346,7 +4346,7 @@ impl<T: Ord> Heap4<T> {
     #[blaze::consumes]
     pub fn drop_in_bump(self) {
         let Self { data } = self;
-        data.drop_in_bump();
+        drop(data);
     }
 }
 
@@ -6079,7 +6079,7 @@ pub(crate) mod tests {
             v.push(i);
         }
         let summary = (v.len(), v[0], v[39]);
-        v.drop_in_bump();
+        drop(v);
         summary
     }
 

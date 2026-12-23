@@ -1711,8 +1711,7 @@ pub trait StreamChunkStore {
     fn get_chunk(
         &self,
         digest: &[u8; 32],
-        out_buf: &mut CapVec<u8>,
-        alloc: Alloc<'_>,
+        out_buf: &mut CapVec<u8>
     ) -> Result<bool, StreamDriverError>;
 
     /// Persists a newly BLAKE3+Merkle-verified chunk under `digest`.
@@ -1784,8 +1783,7 @@ impl<D: Driver> StreamChunkStore for LocalCasChunkStore<'_, D> {
     fn get_chunk(
         &self,
         digest: &[u8; 32],
-        out_buf: &mut CapVec<u8>,
-        alloc: Alloc<'_>,
+        out_buf: &mut CapVec<u8>
     ) -> Result<bool, StreamDriverError> {
         let key = Self::chunk_cas_key(digest);
         match self.lent.get(&key) {
@@ -3036,7 +3034,7 @@ impl Descriptor {
         alloc: Alloc<'_>,
     ) -> Result<(), StreamDriverError> {
         // get_chunk verifies cached bytes under the same content digest.
-        if store.get_chunk(digest, out, alloc)? {
+        if store.get_chunk(digest, out)? {
             return self.check_format(out.as_slice());
         }
         if url.is_empty() {
@@ -3056,8 +3054,7 @@ impl Descriptor {
 fn reconstruct_binary(
     header: &VerifiedStreamHeader<'_>,
     store: &impl StreamChunkStore,
-    out: &mut CapVec<u8>,
-    alloc: Alloc<'_>,
+    out: &mut CapVec<u8>
 ) -> Result<(), StreamDriverError> {
     let invalid = StreamDriverError::Stream(StreamExecError::InvalidHeader);
     let slots = header.slot_map();
@@ -3073,7 +3070,7 @@ fn reconstruct_binary(
         }
         let desc = header.chunk(slot.chunk_id).ok_or(invalid)?;
         let start = out.len();
-        if !store.get_chunk(&desc.digest, out, alloc)?
+        if !store.get_chunk(&desc.digest, out)?
             || out.len().checked_sub(start) != Some(usize::try_from(desc.byte_len).map_err(|_| invalid)?)
         {
             return Err(StreamDriverError::ChunkStoreFailed);
@@ -3153,7 +3150,7 @@ pub fn stream_and_verify_prebuilt_payload<'bytes, 'id, D: Driver, T: StreamTrans
                 return Err(StreamDriverError::Stream(StreamExecError::InvalidHeader));
             };
             let header = drv.scheduler().machine().header();
-            reconstruct_binary(header, chunk_store, out_binary, scratch)?;
+            reconstruct_binary(header, chunk_store, out_binary)?;
             let launch_mode = launch_ready
                 .map(|r| r.launch_mode)
                 .unwrap_or_else(|| drv.initial_launch_mode());
@@ -3224,7 +3221,7 @@ pub fn stream_and_verify_prebuilt_payload<'bytes, 'id, D: Driver, T: StreamTrans
             )?;
 
             let header = driver.scheduler().machine().header();
-            reconstruct_binary(header, chunk_store, out_binary, scratch)?;
+            reconstruct_binary(header, chunk_store, out_binary)?;
             let chunks_verified = header.chunk_count();
             let bytes_downloaded = driver.scheduler().machine().bytes_downloaded();
             let bytes_from_local_store = driver.scheduler().machine().bytes_from_local_store();

@@ -209,8 +209,7 @@ pub trait ExportLirBuilder {
         &mut self,
         rows: &[usize],
         machine: Machine,
-        shared: SharedAlloc<'static>,
-        alloc: Alloc<'_>,
+        shared: SharedAlloc<'static>
     ) -> Result<
         Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>,
         ExportLtoError,
@@ -5297,7 +5296,7 @@ where
         if !missing_rows.0.is_empty() {
             times.lir_misses = times.lir_misses.saturating_add(missing_rows.0.len());
             let built_batch =
-                lir_builder.build_lir_batch(missing_rows.0.as_slice(), machine, shared, alloc)?;
+                lir_builder.build_lir_batch(missing_rows.0.as_slice(), machine, shared)?;
             if built_batch.len() != missing_rows.0.len() {
                 return Err(ExportLtoError::BadRef {
                     symbol: [0; 32],
@@ -9771,8 +9770,7 @@ mod tests {
             &mut self,
             rows: &[usize],
             _machine: Machine,
-            shared: SharedAlloc<'static>,
-            _alloc: Alloc<'_>,
+            shared: SharedAlloc<'static>
         ) -> Result<Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>, ExportLtoError> {
             let mut out = Vec::with_capacity_in(rows.len(), shared);
             for &r in rows {
@@ -10073,8 +10071,7 @@ mod tests {
                 &mut self,
                 rows: &[usize],
                 _machine: Machine,
-                shared: SharedAlloc<'static>,
-                _alloc: Alloc<'_>,
+                shared: SharedAlloc<'static>
             ) -> Result<Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>, ExportLtoError> {
                 let mut out = Vec::with_capacity_in(rows.len(), shared);
                 for &r in rows {
@@ -10234,8 +10231,7 @@ mod tests {
             &mut self,
             rows: &[usize],
             _machine: Machine,
-            shared: SharedAlloc<'static>,
-            _alloc: Alloc<'_>,
+            shared: SharedAlloc<'static>
         ) -> Result<Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>, ExportLtoError> {
             let mut out = Vec::with_capacity_in(rows.len(), shared);
             for &r in rows {
@@ -10350,8 +10346,7 @@ mod tests {
             &mut self,
             _rows: &[usize],
             _machine: Machine,
-            _shared: SharedAlloc<'static>,
-            _alloc: Alloc<'_>,
+            _shared: SharedAlloc<'static>
         ) -> Result<
             Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>,
             ExportLtoError,
@@ -10859,8 +10854,7 @@ mod tests {
                 &mut self,
                 rows: &[usize],
                 _machine: Machine,
-                shared: SharedAlloc<'static>,
-                _alloc: Alloc<'_>,
+                shared: SharedAlloc<'static>
             ) -> Result<Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>, ExportLtoError> {
                 let mut out = Vec::with_capacity_in(rows.len(), shared);
                 for &r in rows {
@@ -11132,8 +11126,7 @@ mod tests {
                 &mut self,
                 rows: &[usize],
                 _machine: Machine,
-                _shared: SharedAlloc<'static>,
-                _alloc: Alloc<'_>,
+                _shared: SharedAlloc<'static>
             ) -> Result<
                 Vec<(BuiltLir<SharedAlloc<'static>>, Vec<DeclaredRow, SharedAlloc<'static>>), SharedAlloc<'static>>,
                 ExportLtoError,

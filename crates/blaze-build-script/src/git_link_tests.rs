@@ -135,7 +135,7 @@ impl GitFiles for Served<'_> {
         None
     }
 
-    fn read_link(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), LinkUnread> {
+    fn read_link(&mut self, rel: &str, into: &mut Vec<u8>) -> Result<(), LinkUnread> {
         let Some((_, Node::Link(target))) = self.node(rel) else { return Err(LinkUnread::NotALink) };
         into.extend_from_slice(target);
         Ok(())

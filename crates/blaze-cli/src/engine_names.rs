@@ -1268,11 +1268,11 @@ impl<'f> NamesStage<'f> {
                         )? {
                             Mapped::Lazy(lazy, defined)
                         } else {
-                            let got = match exports.exports_committed(&cx, store, &input, krate_g, wave) {
+                            let got = match exports.exports_committed(&cx, store, &input, krate_g) {
                                 Ok(Some(bytes)) => Ok(bytes),
                                 Ok(None) => match phase_snap.as_ref() {
-                                    Some(snap) => exports.exports_from_snapshot(snap.as_ref(), &input, krate_g, wave).map(|(bytes, _, _)| bytes),
-                                    None => exports.exports(&cx, store, &input, krate_g, &own, wave),
+                                    Some(snap) => exports.exports_from_snapshot(snap.as_ref(), &input, krate_g).map(|(bytes, _, _)| bytes),
+                                    None => exports.exports(&cx, store, &input, krate_g),
                                 },
                                 Err(error) => Err(error),
                             };
@@ -1800,16 +1800,16 @@ struct ReadExports<'e, 'r> {
 }
 
 impl<'e, 'r> ReadExports<'e, 'r> {
-    fn exports_committed<'j>(&mut self, cx: &Cx, store: &mut dyn crate::store::Store<'r>, input: &Input, krate: &str, alloc: blaze_own::Alloc<'j>) -> Result<Option<&'j [u8]>, ReadError>
+    fn exports_committed<'j>(&mut self, cx: &Cx, store: &mut dyn crate::store::Store<'r>, input: &Input, krate: &str) -> Result<Option<&'j [u8]>, ReadError>
     where
         'r: 'j,
     {
         // The store lends live scopes too. Use one reader so both routes account
         // for their bytes and cache hits even before durable publication.
         let read = match self.route {
-            crate::engine_memory::ExportsRoute::InPlace => self.read.exports_committed::<InPlace>(cx, store, input, alloc)?,
+            crate::engine_memory::ExportsRoute::InPlace => self.read.exports_committed::<InPlace>(cx, store, input)?,
             #[cfg(test)]
-            crate::engine_memory::ExportsRoute::Copying => self.read.exports_committed::<crate::engine_records::Copying>(cx, store, input, alloc)?,
+            crate::engine_memory::ExportsRoute::Copying => self.read.exports_committed::<crate::engine_records::Copying>(cx, store, input)?,
         };
         let Some(read) = read else { return Ok(None) };
         #[cfg(test)]
@@ -1819,11 +1819,11 @@ impl<'e, 'r> ReadExports<'e, 'r> {
         Ok(Some(read.exports))
     }
 
-    fn exports_from_snapshot<'j>(&mut self, snap: &'j crate::store::StoreSnapshot, input: &Input, krate: &str, alloc: blaze_own::Alloc<'j>) -> Result<(&'j [u8], usize, usize), ReadError> {
+    fn exports_from_snapshot<'j>(&mut self, snap: &'j crate::store::StoreSnapshot, input: &Input, krate: &str) -> Result<(&'j [u8], usize, usize), ReadError> {
         let (read, offset, len) = match self.route {
-            crate::engine_memory::ExportsRoute::InPlace => self.read.exports_from_snapshot::<InPlace>(snap, input, alloc)?,
+            crate::engine_memory::ExportsRoute::InPlace => self.read.exports_from_snapshot::<InPlace>(snap, input)?,
             #[cfg(test)]
-            crate::engine_memory::ExportsRoute::Copying => self.read.exports_from_snapshot::<crate::engine_records::Copying>(snap, input, alloc)?,
+            crate::engine_memory::ExportsRoute::Copying => self.read.exports_from_snapshot::<crate::engine_records::Copying>(snap, input)?,
         };
         #[cfg(test)]
         crate::names::sections::watch(krate, read.payload);
@@ -1834,11 +1834,11 @@ impl<'e, 'r> ReadExports<'e, 'r> {
 }
 
 impl<'j, 'r: 'j> crate::names::DepExports<'j, 'r> for ReadExports<'_, 'r> {
-    fn exports(&mut self, cx: &Cx, store: &mut dyn crate::store::Store<'r>, input: &Input, krate: &str, _frame: &'j Frame, alloc: blaze_own::Alloc<'j>) -> Result<&'j [u8], ReadError> {
+    fn exports(&mut self, cx: &Cx, store: &mut dyn crate::store::Store<'r>, input: &Input, krate: &str) -> Result<&'j [u8], ReadError> {
         let read = match self.route {
-            crate::engine_memory::ExportsRoute::InPlace => self.read.exports::<InPlace>(cx, store, input, alloc)?,
+            crate::engine_memory::ExportsRoute::InPlace => self.read.exports::<InPlace>(cx, store, input)?,
             #[cfg(test)]
-            crate::engine_memory::ExportsRoute::Copying => self.read.exports::<crate::engine_records::Copying>(cx, store, input, alloc)?,
+            crate::engine_memory::ExportsRoute::Copying => self.read.exports::<crate::engine_records::Copying>(cx, store, input)?,
         };
         #[cfg(test)]
         crate::names::sections::watch(krate, read.payload);
@@ -2679,7 +2679,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
                     dep.exports = Some(ExportRef::Lazy(lazy));
                     dep.has_exports = defined;
                 } else {
-                    match exports.exports_committed(cx, store, &input, krate_g, self.local) {
+                    match exports.exports_committed(cx, store, &input, krate_g) {
                         Ok(Some(bytes)) => {
                             let (lazy, has_exports) = stage.sidecars.mapped_exports(input, bytes, krate_g, early_digest, &view);
                             let lazy = self.frame.alloc(lazy);
@@ -2709,7 +2709,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
                                 }
                             }
                             if let Some((_, snap)) = self.uncommitted_snap.as_ref().filter(|_| use_snapshot) {
-                                match exports.exports_from_snapshot(snap.as_ref(), &input, krate_g, self.local) {
+                                match exports.exports_from_snapshot(snap.as_ref(), &input, krate_g) {
                                     Ok((bytes, offset, len)) => {
                                         let cell_digest = blaze_engine::CellDigests::cell(&view, &CellId { of: input.name, cell: EXPORTS });
                                         let api_digest = stage.sidecars.pending.get(&input.at).map(|s| s.summary.api_digest);
@@ -2738,7 +2738,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
                                 }
                             } else {
                                 // `Copying` test control (or non-snapshot test store).
-                                match exports.exports(cx, store, &input, krate_g, self.frame, self.local) {
+                                match exports.exports(cx, store, &input, krate_g) {
                                     Ok(bytes) => {
                                         let (lazy, has_exports) = stage.sidecars.mapped_exports(input, bytes, krate_g, early_digest, &view);
                                         let lazy = self.frame.alloc(lazy);

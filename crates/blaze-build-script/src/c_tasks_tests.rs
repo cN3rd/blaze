@@ -219,7 +219,7 @@ impl Area for AreaOf<'_> {
         self.0.borrow_mut().put(bytes)
     }
 
-    fn read(&self, file: FileRef, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), StoreFailed> {
+    fn read(&self, file: FileRef, into: &mut blaze_own::cap::Vec<u8>) -> Result<(), StoreFailed> {
         into.clear();
         into.extend_from_slice(self.0.borrow().bytes(file).ok_or(StoreFailed)?);
         Ok(())
@@ -238,7 +238,7 @@ struct Store {
 }
 
 impl CStore for Store {
-    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<bool, StoreFailed> {
+    fn get(&mut self, key: ContentId, into: &mut blaze_own::cap::Vec<u8>) -> Result<bool, StoreFailed> {
         self.gets += 1;
         into.clear();
         match self.held.iter().find(|(k, _)| *k == key) {

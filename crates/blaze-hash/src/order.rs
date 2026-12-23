@@ -816,7 +816,7 @@ impl<T, S, A: Allocator + Clone> OrderSet<T, S, A> {
         let mut drain = DropGuard::new(entries, |rest| {
             // Restore ownership before invoking any remaining destructors.
             // The exclusive borrow kept the placeholder empty and unallocated.
-            blaze_own::replace_linear(home, rest).drop_in_bump();
+            drop(blaze_own::replace_linear(home, rest));
             home.reverse();
             home.clear();
         });

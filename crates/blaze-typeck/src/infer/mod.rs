@@ -3046,7 +3046,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         Some(e)
     }
 
-    fn pending_goals(&self, out: &mut blaze_own::cap::Vec<Goal>, alloc: blaze_own::Alloc<'_>) -> Result<(), CheckError> {
+    fn pending_goals(&self, out: &mut blaze_own::cap::Vec<Goal>) -> Result<(), CheckError> {
         for (ob, &st) in self.buffers.obs.iter().zip(self.buffers.state.iter()).skip(self.first_pending_ob) {
             if st == State::Pending {
                 out.push(ob.goal);
@@ -3055,7 +3055,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         Ok(())
     }
 
-    fn pending_obligations(&self, out: &mut blaze_own::cap::Vec<Obligation>, alloc: blaze_own::Alloc<'_>) -> Result<(), CheckError> {
+    fn pending_obligations(&self, out: &mut blaze_own::cap::Vec<Obligation>) -> Result<(), CheckError> {
         for (ob, &st) in self.buffers.obs.iter().zip(self.buffers.state.iter()).skip(self.first_pending_ob) {
             if st == State::Pending {
                 out.push(*ob);
@@ -3076,8 +3076,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         &mut self,
         goal: Goal,
         steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, '_, W>,
-        steps_alloc: blaze_own::Alloc<'_>,
+        reads: &mut Reads<'_, '_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         self.why_walk(goal, steps, reads)
     }
@@ -3086,8 +3085,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         &mut self,
         goal: Goal,
         steps: &mut blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, '_, W>,
-        steps_alloc: blaze_own::Alloc<'_>,
+        reads: &mut Reads<'_, '_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         self.why_maybe_walk(goal, steps, reads)
     }
@@ -3445,8 +3443,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         shape: crate::world::Shape,
         name: Name,
         reads: &mut Reads<'_, '_, W>,
-        out: &mut blaze_own::cap::Vec<crate::world::AssocItem>,
-        alloc: blaze_own::Alloc<'_>,
+        out: &mut blaze_own::cap::Vec<crate::world::AssocItem>
     ) -> Result<(), Stop> {
         out.try_extend_from_slice(self.facts.inherent(shape, name, reads)?).map_err(crate::error::table_alloc)?;
         Ok(())

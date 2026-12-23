@@ -93,33 +93,33 @@ impl<T> OwnedView for [T] {
 /// Opt-in materialization from a borrowed view into an owned value backed by `using alloc: Alloc<'_>`.
 pub trait MaterializeOwned<Owned> {
     /// Allocates an owned copy of `self` in the ambient `alloc` capability.
-    fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<Owned, AllocFailure>;
+    fn materialize_owned(&self) -> Result<Owned, AllocFailure>;
 }
 
 impl MaterializeOwned<CapString> for str {
     #[inline]
-    fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapString, AllocFailure> {
+    fn materialize_owned(&self) -> Result<CapString, AllocFailure> {
         blaze_own::cap::try_to_owned(self)
     }
 }
 
 impl MaterializeOwned<CapString> for &str {
     #[inline]
-    fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapString, AllocFailure> {
+    fn materialize_owned(&self) -> Result<CapString, AllocFailure> {
         blaze_own::cap::try_to_owned(*self)
     }
 }
 
 impl<T: Copy> MaterializeOwned<CapVec<T>> for [T] {
     #[inline]
-    fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapVec<T>, AllocFailure> {
+    fn materialize_owned(&self) -> Result<CapVec<T>, AllocFailure> {
         blaze_own::cap::try_to_vec(self)
     }
 }
 
 impl<T: Copy> MaterializeOwned<CapVec<T>> for &[T] {
     #[inline]
-    fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapVec<T>, AllocFailure> {
+    fn materialize_owned(&self) -> Result<CapVec<T>, AllocFailure> {
         blaze_own::cap::try_to_vec(self)
     }
 }
@@ -395,7 +395,7 @@ impl<'a> ArenaStrBuilder<'a> {
 
 impl Drop for ArenaStrBuilder<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.buf, CapString::new()).drop_in_bump();
+        drop(replace_linear(&mut self.buf, CapString::new()));
     }
 }
 
@@ -489,7 +489,7 @@ impl<'a, T> ArenaSliceBuilder<'a, T> {
 
 impl<T> Drop for ArenaSliceBuilder<'_, T> {
     fn drop(&mut self) {
-        replace_linear(&mut self.buf, CapVec::new()).drop_in_bump();
+        drop(replace_linear(&mut self.buf, CapVec::new()));
     }
 }
 
@@ -592,14 +592,14 @@ mod tests {
         let alloc = heap().alloc();
         {
             let owned_s = LinearGuard::new(
-                "blaze-zero-cow".materialize_owned(alloc).expect("materialize str"),
+                "blaze-zero-cow".materialize_owned().expect("materialize str"),
                 move |s: CapString| s.drop_with(alloc),
             );
             assert_eq!(owned_s.as_borrowed(), "blaze-zero-cow");
 
             let slice: &[u32] = &[10, 20, 30];
             let owned_v = LinearGuard::new(
-                slice.materialize_owned(alloc).expect("materialize slice"),
+                slice.materialize_owned().expect("materialize slice"),
                 move |v: CapVec<u32>| v.drop_with(alloc),
             );
             assert_eq!(owned_v.as_borrowed(), &[10, 20, 30]);

@@ -30,7 +30,7 @@ pub const CRATES_IO: [&str; 2] = ["registry+https://github.com/rust-lang/crates.
 /// The index files blaze has.
 pub trait Index {
     /// Write the index file into the cleared buffer. Return false when it is absent.
-    fn file(&mut self, registry: &str, package: &str, into: &mut CapVec<u8>, alloc: Alloc<'_>) -> bool;
+    fn file(&mut self, registry: &str, package: &str, into: &mut CapVec<u8>) -> bool;
 }
 
 /// The advisory database, as the driver found it.
@@ -381,7 +381,7 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
                 }
                 let mut mismatch = false;
                 bytes.clear();
-                let said = if index.file(url, &package.name, &mut bytes, alloc) {
+                let said = if index.file(url, &package.name, &mut bytes) {
                     inspect(&package.name, &package.version.clone_in(Global), &bytes, |sum| {
                         if let Checksum::Sha256(locked) = &package.checksum {
                             mismatch |= !sum.is_some_and(|text| locked.as_str().eq_ignore_ascii_case(text));

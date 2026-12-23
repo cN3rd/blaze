@@ -45,7 +45,7 @@ impl Unquoted<'_> {
     pub fn drop_in_bump(self) {
         match self {
             Unquoted::Borrowed(_) => {}
-            Unquoted::Owned(text) => text.drop_in_bump(),
+            Unquoted::Owned(text) => drop(text),
         }
     }
 }

@@ -165,7 +165,7 @@ impl FetchIo for CargoIo<'_> {
         }
     }
 
-    fn local_archive(&mut self, name: &str, version: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> LocalArchive
+    fn local_archive(&mut self, name: &str, version: &str, out: &mut CapVec<u8>) -> LocalArchive
 {
         self.local.push(name.to_owned());
         match self.cache.get(&(name.to_owned(), version.to_owned())) {

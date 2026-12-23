@@ -74,7 +74,7 @@ pub(super) fn bytes<'a>(token: &str, bump: Bump<'a>) -> Option<&'a [u8]> {
     }
     let mut out = LinearGuard::new(
         { cap::Vec::<u8>::with_capacity(src.len()) },
-        |v| v.drop_in_bump(),
+        |v| drop(v),
     );
     let mut valid = true;
     if byte {
@@ -129,7 +129,7 @@ pub(super) fn template<'a>(
     let capacity = rows.len().checked_add(usize::from(fmt.newline))?;
     let mut pieces = LinearGuard::new(
         { cap::Vec::<FmtPiece<'a>>::with_capacity(capacity) },
-        |v| v.drop_in_bump(),
+        |v| drop(v),
     );
     for &node in rows {
         match view.fmt_piece(node).ok()? {

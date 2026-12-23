@@ -438,7 +438,7 @@ pub fn run_tree<'a, 'b>(
     let present = |file: &StoredFile<'_>| area.verify(FileRef { sha256: file.sha256, len: file.len }).is_some();
     {
         let mut held = Scratch::new(alloc);
-        if store.get(key, &mut held, alloc).map_err(|crate::c_tasks::StoreFailed| TreeError::Store { package, operation: "read" })? {
+        if store.get(key, &mut held).map_err(|crate::c_tasks::StoreFailed| TreeError::Store { package, operation: "read" })? {
             let TreeRecord { files, left_out } = decode_record(&held, alloc).ok_or(TreeError::Damaged { package, key })?;
             if files.iter().all(present) {
                 return Ok(TreeDone { key, files, ran: false, left_out });

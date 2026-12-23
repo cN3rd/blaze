@@ -23,14 +23,14 @@ fn format_label(prefix: &str, suffix: &str) -> CapString {
 fn exercise_frame_vec(count: u8) -> (usize, u8, u8) {
     let v = build_packet_payload(count);
     let summary = (v.len(), v[0], v[v.len() - 1]);
-    v.drop_in_bump();
+    drop(v);
     summary
 }
 
 fn exercise_frame_string() -> (usize, bool) {
     let s = format_label("blaze-", "using-alloc");
     let out = (s.len(), s.as_str() == "blaze-using-alloc");
-    s.drop_in_bump();
+    drop(s);
     out
 }
 

@@ -1880,7 +1880,7 @@ impl<K, V, S> OrderMap<K, V, S> {
     #[blaze::consumes]
     pub fn drop_in_bump(self) {
         let Self { entries, .. } = self;
-        entries.drop_in_bump();
+        drop(entries);
     }
 }
 
