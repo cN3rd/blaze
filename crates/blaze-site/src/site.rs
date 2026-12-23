@@ -1692,7 +1692,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         let scratch = storage.handle();
         let mut matches = guard_in(Vec::new(), scratch);
         visit_matches(&self.layout, self.find_query.as_str(), self.alloc, |range| {
-            ({ matches.0.try_push(range) }).map_err(|r| SiteError::Alloc(r.why))
+            Ok(matches.0.push(range))
         })?;
         // Keep the old matches intact on failure.
         replace_linear(&mut self.find_matches, dismiss_in(matches)).drop_with(scratch);
@@ -1863,10 +1863,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
                         }
                     }
                     if !merged {
-                        ({
-                            rows.0.try_push(Row { left: lx, top: ty, right: rx, bottom: by })
-                        })
-                        .map_err(|e| SiteError::Alloc(e.why))?;
+                        rows.0.push(Row { left: lx, top: ty, right: rx, bottom: by });
                     }
                 }
                 let alpha = if mi == self.find_current { 0.55 } else { 0.22 };
@@ -1892,15 +1889,12 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
             let hi = sel.anchor.max(sel.focus).min(self.layout.chars.len());
             for ci in lo..hi {
                 let Some(c) = self.layout.chars.get(ci) else { continue };
-                ({
-                    rows.0.try_push(Row {
+                rows.0.push(Row {
                         left: p2d_x(c.x0),
                         top: gpu::math::round(p2d_y(c.top)),
                         right: p2d_x(c.x1),
                         bottom: gpu::math::round(p2d_y(c.bottom)),
-                    })
-                })
-                .map_err(|e| SiteError::Alloc(e.why))?;
+                    });
             }
         }
         let joined = { join_rows(rows.0.as_slice(), 10.0 * page_scale, 1.0, scratch) }?;
@@ -2153,7 +2147,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
 
     #[inline]
     fn push_inst(&mut self, inst: SiteInst) -> Result<(), SiteError> {
-        ({  self.insts.try_push(inst) }).map_err(|r| SiteError::Alloc(r.why))
+        Ok(self.insts.push(inst))
     }
 
     fn emit_shape(

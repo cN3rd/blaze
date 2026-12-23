@@ -311,13 +311,13 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
         let w = &mut owner.0;
         w.mark_tag_dont_fragment::<HoveredSparse>(a).expect("df");
 
-        let hero = w.spawn(a).expect("hero");
-        let enemy = w.spawn(a).expect("enemy");
-        let root = w.spawn(a).expect("root");
-        let child = w.spawn(a).expect("child");
-        let grandchild = w.spawn(a).expect("grandchild");
-        let frozen = w.spawn(a).expect("frozen");
-        let prefab = w.spawn(a).expect("prefab");
+        let hero = w.spawn().expect("hero");
+        let enemy = w.spawn().expect("enemy");
+        let root = w.spawn().expect("root");
+        let child = w.spawn().expect("child");
+        let grandchild = w.spawn().expect("grandchild");
+        let frozen = w.spawn().expect("frozen");
+        let prefab = w.spawn().expect("prefab");
 
         // Hierarchy: root (depth 0) -> child (depth 1) -> grandchild (depth 2)
         w.set_copy(root, Pos { x: 10, y: 0 }, a).expect("p");
@@ -351,7 +351,7 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
 
         // 1. Inline Flecs `each` query with `&mut`, `&`, `!Frozen`, `tag(Active)` (excludes prefab & frozen)
         w.query::<(&mut Pos, &Vel)>()
-            .without::<Frozen>(a).expect("not frozen")
+            .without::<Frozen>().expect("not frozen")
             .with_tag::<Active>(a).expect("active")
             .each(|(p, v)| p.x += v.dx, a)
             .expect("inline each");
@@ -364,21 +364,21 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
         // 2. Flecs `cascade(ChildOf)` visits strictly parent-before-child (`0 -> 1 -> 2`)!
         let mut visited_depths = guard_in(Vec::<u32>::new(), a);
         w.query::<&Depth>().cascade::<ChildOf>(a).expect("cascade filter")
-            .each(|d| visited_depths.0.try_push(d.0).expect("depth"), a)
+            .each(|d| visited_depths.0.push(d.0), a)
             .expect("cascade");
         assert_eq!(visited_depths.0.as_slice(), &[0, 1, 2]);
 
         // 3. Flecs 4.2 `DontFragment` sparse tag filtering (`tag(HoveredSparse)` & `!tag(HoveredSparse)`)!
         let mut hovered_ents = guard_in(Vec::<Entity>::new(), a);
         w.query::<&Pos>().with_tag::<HoveredSparse>(a).expect("hovered")
-            .each_with_entity(|ent, _p| hovered_ents.0.try_push(ent).expect("entity"), a)
+            .each_with_entity(|ent, _p| hovered_ents.0.push(ent), a)
             .expect("sparse tag query");
         assert_eq!(hovered_ents.0.as_slice(), &[child]);
 
         let not_hovered = w.query::<&Pos>()
             .with_tag::<Active>(a).expect("active")
-            .without::<Frozen>(a).expect("not frozen")
-            .without_tag::<HoveredSparse>(a)
+            .without::<Frozen>().expect("not frozen")
+            .without_tag::<HoveredSparse>()
             .expect("not hovered")
             .count(a)
             .expect("count");
@@ -389,7 +389,7 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
         assert_eq!(likes_any, 2);
         let likes_not_enemy = w.query::<&Pos>()
             .with_any_relation::<Likes>(a).expect("likes")
-            .without_relation::<Likes>(enemy, a)
+            .without_relation::<Likes>(enemy)
             .expect("q")
             .count(a)
             .expect("c");
@@ -410,7 +410,7 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
         let with_prefabs = w.query::<&Pos>().include_prefabs().count(a).expect("prefabs");
         assert_eq!(with_prefabs, 5);
 
-        let cached = w.query::<(&Pos, &Vel)>().without::<Frozen>(a)
+        let cached = w.query::<(&Pos, &Vel)>().without::<Frozen>()
             .expect("build")
             .build_cached(a)
             .expect("cached");

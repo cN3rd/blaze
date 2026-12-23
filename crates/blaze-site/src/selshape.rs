@@ -168,16 +168,12 @@ pub fn outline_rows(
                 let r = bb.min(dl * 0.5);
                 *bottom_left = ba.min(dl * 0.5);
                 top_left = 0.0;
-                fillets.0
-                    .try_push(Fillet { x: b.left - r, y, r, towards: [-1.0, 1.0] })
-                    .map_err(|e| SiteError::Alloc(e.why))?;
+                fillets.0.push(Fillet { x: b.left - r, y, r, towards: [-1.0, 1.0] });
             } else {
                 let r = ba.min((-dl) * 0.5);
                 top_left = bb.min((-dl) * 0.5);
                 *bottom_left = 0.0;
-                fillets.0
-                    .try_push(Fillet { x: a.left - r, y: y - r, r, towards: [-1.0, -1.0] })
-                    .map_err(|e| SiteError::Alloc(e.why))?;
+                fillets.0.push(Fillet { x: a.left - r, y: y - r, r, towards: [-1.0, -1.0] });
             }
 
             let dr = a.right - b.right;
@@ -188,19 +184,15 @@ pub fn outline_rows(
                 let r = bb.min(dr * 0.5);
                 *bottom_right = ba.min(dr * 0.5);
                 top_right = 0.0;
-                fillets.0
-                    .try_push(Fillet { x: b.right, y, r, towards: [1.0, 1.0] })
-                    .map_err(|e| SiteError::Alloc(e.why))?;
+                fillets.0.push(Fillet { x: b.right, y, r, towards: [1.0, 1.0] });
             } else {
                 let r = ba.min((-dr) * 0.5);
                 top_right = bb.min((-dr) * 0.5);
                 *bottom_right = 0.0;
-                fillets.0
-                    .try_push(Fillet { x: a.right, y: y - r, r, towards: [1.0, -1.0] })
-                    .map_err(|e| SiteError::Alloc(e.why))?;
+                fillets.0.push(Fillet { x: a.right, y: y - r, r, towards: [1.0, -1.0] });
             }
         }
-        radii.0.try_push([top_left, top_right, bb, bb]).map_err(|e| SiteError::Alloc(e.why))?;
+        radii.0.push([top_left, top_right, bb, bb]);
         previous = Some(b);
     }
 
