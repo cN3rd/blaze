@@ -44,7 +44,6 @@
 //!   eh_out.rs, which builds the file's ONE `__eh_frame` and ONE `__unwind_info` / `.eh_frame_hdr`
 //!   from the Rust rows and these ([`crate::eh_out::Outside`]).
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 

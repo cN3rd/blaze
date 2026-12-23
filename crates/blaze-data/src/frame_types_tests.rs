@@ -1,6 +1,5 @@
 //! Compare capability containers with their slice, text and map representations.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::{DropWith, LinearGuard, cap, testing};
 

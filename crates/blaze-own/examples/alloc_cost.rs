@@ -19,7 +19,6 @@
 
 use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
-use blaze_own::cap::StringCompat;
 use std::str::FromStr;
 use std::{
     alloc::{AllocError, Allocator, Global, Layout},

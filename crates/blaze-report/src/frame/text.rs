@@ -3,7 +3,6 @@
 //! ([`escape`]), and the [`Pen`] that writes lines of cells with as few SGR sequences as the
 //! styles need while counting the columns it fills.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard};

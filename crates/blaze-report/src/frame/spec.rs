@@ -2,7 +2,6 @@
 //! all, from the design (one loud thing, three colour places, quiet code, the enclosing scope as
 //! context, the label hung from its span); none is regenerated from the renderer.
 
-use blaze_own::cap::StringCompat;
 use std::str::FromStr;
 use super::tests::{at, must_ok};
 use super::words::{Area, say_into};

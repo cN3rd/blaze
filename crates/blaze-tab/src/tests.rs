@@ -3,7 +3,6 @@
 //! commas, typed `FromValue`/`ToValue` API, adversarial error and depth tests, and a 50-item
 //! CI diagnostic byte-size comparison against compact JSON (`blaze-json`).
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 

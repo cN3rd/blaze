@@ -1,7 +1,6 @@
 //! The rules on written cases and their look-alikes, the fix round trip, the item-alone
 //! property over generated files, and planted bugs those checks must catch.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt::{Arguments, Write};
 

@@ -8,7 +8,6 @@
 //! give the value asserted. Each passes with the harness's `ok` line and prints nothing else.
 
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use super::{root, world};
 use crate::{

@@ -2,7 +2,6 @@
 //! or a fixed stack buffer ([`FixedString<N>`]).
 //! [`Count`] measures the output so a buffer can be sized exactly before it is filled.
 
-use blaze_own::cap::StringCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Alloc, Arena, DropWith, FixedString, LinearGuard, String, cap};

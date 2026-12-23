@@ -13,7 +13,6 @@
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::any::TypeId;
 use core::fmt::Write as _;

@@ -3807,7 +3807,6 @@ fn push_f32_lit(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use blaze_own::testing::{Counting, TestHeap};
     use blaze_own::{Alloc, DropWith, Erased, LinearGuard};
 

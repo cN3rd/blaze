@@ -1,7 +1,6 @@
 //! Sans-IO HTML-to-visual-blocks renderer: lowers a [`Document`] into layout-ready
 //! [`RenderBlock`]s using an explicit stack worklist (zero recursion, zero IO, bounded output).
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BrandedVec, String, Vec};
 use blaze_own::{Alloc, AllocFailure, BrandedAlloc, DropWith, LinearGuard};

@@ -1,7 +1,6 @@
 //! Unit tests and `blaze-sim` planted-bug DSTs proving all 9 `StatePlant` controls
 //! (rule 43 `dst-not-review`).
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;

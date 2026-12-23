@@ -5,7 +5,6 @@
 //! with usage synopses, categorized subcommand/option sections, status/default badges,
 //! runnable examples (parsed from `EXAMPLES:` or curated TLDR defaults), and footer notes.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 

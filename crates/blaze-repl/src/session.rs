@@ -14,7 +14,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
 use core::fmt;

@@ -5,7 +5,6 @@
 //! no unchecked index or stop macro is used, and every error reports byte offset, `line:col`,
 //! and structural path.
 
-use blaze_own::cap::StringCompat;
 use core::ops::Range;
 
 use blaze_data::{Build, Int, Step, Value};

@@ -18,7 +18,6 @@
 //!   header shared verbatim with `library/std` via [`wire`].
 //! - [`load_grants_spec_with`]: sans-IO loader over caller-supplied readers.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 

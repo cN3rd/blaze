@@ -2336,7 +2336,8 @@ def orphan_generic(node, source, site):
 # A place, indexed only by a name or literal, so naming it twice reads the same element.
 INDEXED_PLACE = re.compile(r"[&*]*\s*(?:[A-Za-z_]\w*(?:\(\))?|\d+)(?:(?:::|\.)(?:[A-Za-z_]\w*(?:\(\))?|\d+)|\[\s*(?:[A-Za-z_]\w*|\d+)\s*\])*")
 STD_NAMES = {"get_mut_at": "get_mut", "remove_shift": "remove", "remove_swap": "swap_remove",
-             "insert_shift": "insert", "extend_from_iter": "extend", "clone_in": "clone"}
+             "insert_shift": "insert", "extend_from_iter": "extend", "clone_in": "clone",
+             "sort_stable_by": "sort_by"}
 
 
 def own_std_edits(diagnostics):
@@ -2397,7 +2398,9 @@ def own_std_edits(diagnostics):
 INFALLIBLE = {"try_push": "push", "try_push_str": "push_str", "try_insert_shift": "insert", "try_extend_from_iter": "extend",
               # std's deque and B-trees, whose blocks cannot be refused (option A).
               "try_push_back": "push_back", "try_push_front": "push_front", "try_insert": "insert",
-              "try_get_or_insert_with": "get_or_insert_with", "try_split_off": "split_off"}
+              "try_get_or_insert_with": "get_or_insert_with", "try_split_off": "split_off",
+              # std's stable sort takes its buffer from the global heap and cannot refuse.
+              "try_sort_stable_by": "sort_by"}
 # Ways of consuming a fallible result that become nothing once the call cannot fail.
 DISCARDING = ("map_err", "expect", "unwrap", "ok", "map")
 

@@ -10,7 +10,6 @@
 //!   word boundaries, `and_with`, `blaze-sim` property tests)
 //! - Ordered removal and panic-safe teardown of nested capability vectors.
 
-use crate::cap::StringCompat;
 use crate::cap::VecCompat;
 use core::str::FromStr;
 use core::{

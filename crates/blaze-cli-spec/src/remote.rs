@@ -4,7 +4,6 @@
 //! `npm/bun/pnpm/yarn`, `brew`), builds percent-encoded API endpoints, and parses JSON responses
 //! with a zero-dependency streaming recursive-descent scanner over explicit `blaze_own::Alloc<'a>`.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 

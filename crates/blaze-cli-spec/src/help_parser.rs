@@ -1,7 +1,6 @@
 //! Sans-IO parser for `--help` / `-h` output across clap, commander (`claude`), cobra (`gh`,
 //! `docker`, `kubectl`), GNU (`git`, `tar`, `curl`), argparse (`python3`), and POSIX CLI tools.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeSet, String, Vec};
 use blaze_own::{Alloc, DropWith};
@@ -428,7 +427,6 @@ fn collapse_spaces(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use super::{parse_help_output_in, strip_ansi_and_overstrike_in};
 
     #[test]

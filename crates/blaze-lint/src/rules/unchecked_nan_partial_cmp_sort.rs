@@ -294,7 +294,6 @@ fn comparison(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use super::RULE;
     use crate::rules::tests::{FILE, found, none};
 

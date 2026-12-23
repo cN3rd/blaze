@@ -1,6 +1,5 @@
 //! Generic [`TextBuffer`] trait and UTF-8 / line / word / delimiter navigation primitives.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::String;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, replace_linear};
 

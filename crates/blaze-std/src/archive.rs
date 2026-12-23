@@ -2297,7 +2297,6 @@ fn resolve_ptr_at<'a, U: ArchiveValidate>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
     use blaze_own::testing::heap;

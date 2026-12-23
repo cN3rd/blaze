@@ -3,7 +3,6 @@
 //! hard cases, and read back; random decimal text against `str::parse`; parse offsets; the
 //! fixed buffer's bound; escapes; human units; the adapter.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt::{self, Binary, Display, LowerHex, Octal, UpperHex};
 use alloc::{

@@ -8,7 +8,6 @@
 #![deny(blaze::sans_io_core)]
 
 use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeMap, Vec};
 use blaze_own::{ABTreeMap, ARc, Alloc, AllocFailure, DropWith, LinearGuard, Refused};

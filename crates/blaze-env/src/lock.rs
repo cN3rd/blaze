@@ -3,7 +3,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::{Arena, LinearGuard, cap::String};
 use blaze_text::{Put, Writes};
 

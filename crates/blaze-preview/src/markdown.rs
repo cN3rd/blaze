@@ -6,7 +6,6 @@
 //! `<code>`, `<a href="...">`, `<br>`, `<table>`, `<details>`, HTML comments & entities) to
 //! `blaze-html` for direct GPU rendering.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_html::{
     ColorScheme, HtmlLimits, InlineStyle, RenderBlock, RenderSpan, RenderTable, TextAlign,

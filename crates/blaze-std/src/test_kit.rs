@@ -64,7 +64,6 @@
 //! interleavings; a plain spawn is a `cx.scope` task in a world); `Vec<T>` values handed to an
 //! API that takes `Vec<T>` (port the API, or pass `&list[..]`).
 
-use blaze_own::cap::StringCompat;
 use core::{
     borrow::Borrow,
     cmp::Ordering,

@@ -464,7 +464,6 @@ impl<'n> Commands<'n> {
 /// one byte short of the need, in every build.
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 

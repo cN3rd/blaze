@@ -16,7 +16,6 @@
 //!   `bstd::machine::Handler<GpuDispatchNeed>` implementation), and provides a bit-exact
 //!   deterministic CPU reference executor (`run_vocoder_cpu_reference`) for dispatch parity.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_gpu_emit::gpu::{
     AddrSpace, AirGpuModule, AirGpuTy, BinaryOp, EffectMask, NodeKind, NumericPolicy, RegionKind,

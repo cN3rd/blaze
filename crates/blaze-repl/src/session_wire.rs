@@ -10,7 +10,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use core::str::FromStr;
 use core::alloc::Allocator;
 use core::fmt;

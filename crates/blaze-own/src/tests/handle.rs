@@ -6,7 +6,6 @@
 
 use crate::cap::VecInCompat;
 use crate::cap::VecCompat;
-use crate::cap::StringCompat;
 use std::{format, string::String, vec::Vec as StdVec};
 
 use blaze_sim::{Broke, Tape};

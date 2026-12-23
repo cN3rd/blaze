@@ -1,6 +1,5 @@
 //! Bind a capability container to its original allocator when it escapes a
 //! single call. Elements must have ordinary drop glue (including other guards).
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
 use core::fmt;

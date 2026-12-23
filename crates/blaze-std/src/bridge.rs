@@ -237,7 +237,6 @@ pub fn scratch_frame(limit: usize) -> Result<Frame, MemError> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc as StdArc;

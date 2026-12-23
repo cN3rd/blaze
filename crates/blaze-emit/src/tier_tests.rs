@@ -14,7 +14,6 @@
 //! The ladder's rungs are not here: blaze-ladder exposes no rung's LIR, and it depends on this
 //! crate (a dev-dependency on it would be a cycle).
 
-use blaze_own::cap::StringCompat;
 use crate::test_support::{must_ok, must_ok_msg, must_some_msg};
 use core::cell::RefCell;
 

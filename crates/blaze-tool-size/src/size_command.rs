@@ -1,6 +1,5 @@
 //! Binary section and symbol accounting. Only the command driver touches files or the terminal.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 mod demangle;
 mod formats;

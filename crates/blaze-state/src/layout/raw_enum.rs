@@ -3,7 +3,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_ids::Hasher;
 use blaze_own::cap::{String as CapString, Vec as CapVec};

@@ -16,7 +16,6 @@
 #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 pub mod highlight;
 pub mod markdown;

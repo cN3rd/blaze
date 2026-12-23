@@ -11,7 +11,6 @@
 //! }
 //! ```
 
-use blaze_own::cap::StringCompat;
 use core::fmt::{self, Debug, Display, Write};
 
 use blaze_own::{AllocFailure, LinearGuard};
@@ -583,7 +582,6 @@ pub fn println<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, out: &Out, cx: &Cx) 
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use super::{
         FmtError, FmtSpec, FmtSpecError, PrintError, PutSink, dbg, format, format_into, format_to,
         format_to_bytes, print, println, validate_fmt,

@@ -7,7 +7,6 @@
 //! exactly what passes it.
 
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 

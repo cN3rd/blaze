@@ -155,7 +155,6 @@ fn first_comma(view: &View<'_, '_>, from: usize, to: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use crate::rules::tests::{FILE, found, kinds, none};
     use crate::{Rule, Scope, Template, TestBits};
 

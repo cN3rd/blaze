@@ -3378,7 +3378,6 @@ pub fn validate_spirv(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use super::*;
     use crate::gpu::{EffectMask, NumericPolicy, RegionKind, SwitchArm, Uniformity};
     use crate::verify_module;

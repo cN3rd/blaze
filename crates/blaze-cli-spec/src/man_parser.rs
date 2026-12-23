@@ -1,6 +1,5 @@
 //! Sans-IO parsers for Fish completion files (`complete -c <cmd> ...`) and BSD/GNU `man` pages.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, replace_linear};
@@ -386,7 +385,6 @@ fn split_shell_words(line: &str, alloc: Alloc<'_>) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use blaze_own::cap::String;
     use blaze_own::{DropWith, Erased, Inline};
 

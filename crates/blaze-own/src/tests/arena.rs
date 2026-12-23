@@ -3,7 +3,6 @@
 //! compare with std, including multibyte truncation and refusal.
 
 use crate::cap::VecCompat;
-use crate::cap::StringCompat;
 use core::alloc::{Allocator, Layout};
 use std::{
     format,

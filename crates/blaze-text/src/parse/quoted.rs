@@ -3,7 +3,6 @@
 //! Kept in a separate file gated behind `#[cfg(not(blaze_stage0_rustc))]` so the one-time
 //! Stage-0 `rustc` bootstrap never parses Blaze's `using` clause syntax.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::String as CapString;
 use blaze_own::{Alloc, Arena, Bump, DropWith, ParseIn};
 

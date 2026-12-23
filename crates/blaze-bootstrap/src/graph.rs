@@ -1,7 +1,6 @@
 //! Offline workspace unit-graph assembly, deterministic Kahn topological sorting, binary target
 //! selection, and `--print-closure` formatting.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt::Write as _;
 

@@ -17,7 +17,6 @@
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeSet, String, Vec};
 use blaze_own::{Alloc, DropWith, FixedString, LinearGuard, replace_linear, take_option};

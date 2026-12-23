@@ -600,7 +600,6 @@ pub fn emit_msl41_coop_matmul_chain(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use blaze_own::Erased;
     use blaze_own::testing::{Counting, TestHeap};
 

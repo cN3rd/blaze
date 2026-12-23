@@ -19,7 +19,6 @@
 #![blaze::sans_io]
 
 use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_deflate::{GzipDecoder, Limits as Inflate};
 use blaze_git_fetch::{

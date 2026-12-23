@@ -18,7 +18,6 @@
 //!     directly (zero ANSI, zero verbose repeated-key JSON).
 //!   - Interactive TTY `blaze repl` renders a clean aligned human table over the exact same rows.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::time::Duration;
 

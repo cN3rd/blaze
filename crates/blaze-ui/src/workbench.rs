@@ -9,7 +9,6 @@
 //!   `(Inspects, target)` on the Inspector pane so you can inspect and live-edit the UI's own
 //!   relational ECS entities at 120 FPS.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt::Write as _;

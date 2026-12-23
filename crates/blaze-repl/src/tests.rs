@@ -8,7 +8,6 @@
 //! - `EvalResponse` strict JSON round-trip,
 //! - deterministic randomized multi-turn state-machine property test.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
 

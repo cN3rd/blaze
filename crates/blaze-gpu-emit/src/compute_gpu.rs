@@ -4478,7 +4478,6 @@ fn emit_wgsl_looplet_scalar_expr<W: Write>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use super::*;
     use crate::tests::Sink;
     use blaze_own::{Erased, cap::String, testing::{Counting, TestHeap}};

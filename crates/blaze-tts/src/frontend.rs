@@ -12,7 +12,6 @@
 //!    generates natural `F0` intonation contours (declination, stress peaks, statement fall,
 //!    question rise, exclamation peak).
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::{CompactString, CompactVec}};
 

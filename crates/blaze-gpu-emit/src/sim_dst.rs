@@ -1,4 +1,3 @@
-use blaze_own::cap::StringCompat;
 use core::fmt::Write;
 
 use crate::gpu::{

@@ -13,7 +13,6 @@
 #![forbid(unsafe_code)]
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::mem::needs_drop;

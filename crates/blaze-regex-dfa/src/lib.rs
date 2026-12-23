@@ -33,7 +33,6 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
@@ -1928,7 +1927,6 @@ fn scratch<'a, T: DropWith<Alloc<'a>>>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use blaze_own::testing::heap;
     use blaze_regex::RegexErrorKind;
 

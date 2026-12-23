@@ -3,7 +3,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use core::cmp::Ordering;
 
 use blaze_own::cap::{CompactString, CompactVec};

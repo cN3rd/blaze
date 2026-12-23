@@ -20,7 +20,6 @@
 //! - Vectorized columnar physical executor ([`execute`]) returning [`ExecResult`] with causal
 //!   [`ExecStats`] (`columns_scanned`, `rows_scanned`, `rows_entering_join`, `fused_passes`, ...).
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use crate::int::Int;
 use core::cmp::Ordering;
@@ -3253,7 +3252,6 @@ fn push_tab_str(out: &mut String, s: &str) {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::Erased;
     use blaze_own::testing::{Counting, TestHeap};

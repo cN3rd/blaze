@@ -4,7 +4,6 @@
 //! classification, and explains any token using parsed [`CliSpec`] flags/subcommands, `man`
 //! page summaries, shell builtin summaries, and curated common-tool fallbacks.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 

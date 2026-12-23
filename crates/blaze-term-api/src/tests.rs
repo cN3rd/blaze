@@ -1,4 +1,3 @@
-use blaze_own::cap::StringCompat;
 use blaze_data::Value;
 use blaze_json::{Limits, read_in};
 use blaze_own::cap::{String, Vec};

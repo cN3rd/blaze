@@ -6,7 +6,6 @@
 //! - Deterministic `binary_archive_key` sensitivity across device name, content, and target.
 //! - Zero-leak verification under `blaze_own::testing::Counting::assert_empty()` on every test.
 
-use blaze_own::cap::StringCompat;
 use core::fmt;
 
 use crate::gpu::{

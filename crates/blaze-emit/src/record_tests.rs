@@ -15,7 +15,6 @@
 //! tracked call: equal record bytes, caller placed at 2:5 then 5:5
 //! ```
 
-use blaze_own::cap::StringCompat;
 use crate::test_support::{must_err_msg, must_ok, must_ok_msg, must_some};
 use blaze_code::place::At;
 use blaze_code::record::{OWN_CODE, PositionField, PositionPart, PositionRow, Space, Symbol, Target};

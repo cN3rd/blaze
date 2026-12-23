@@ -8,7 +8,6 @@
 
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
-use blaze_own::cap::StringCompat;
 use core::mem::size_of;
 
 use blaze_api::{CompileMode, DiagnosticSeverity, Request, Response, ResponseError, Target};

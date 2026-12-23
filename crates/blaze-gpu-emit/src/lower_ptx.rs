@@ -2178,7 +2178,6 @@ fn push_i64(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use super::*;
     use crate::gpu::{EffectMask, RegionKind, Uniformity};
     use crate::verify::verify_module;

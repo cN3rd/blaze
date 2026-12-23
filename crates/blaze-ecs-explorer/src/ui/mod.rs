@@ -12,7 +12,6 @@
 
 // Rendering stops at the first failed write. Keep the underlying allocation
 // error available even where the WASM host requires an empty string on failure.
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 pub mod graph;
 pub mod icons;

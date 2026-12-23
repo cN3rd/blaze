@@ -12,7 +12,6 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_api::{ARequest, AResponse, Response, ResponseError, decode_response_json, encode_request_json};
 use blaze_data::ToValue;
@@ -419,7 +418,6 @@ fn main() -> Exit {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use super::{
         BufReader, BufReaderOpts, CliError, Cx, Frame, Io, MAX_MESSAGE_BYTES, McpCore,
         Response, Step, ToolInput, decode_sibling_reply, guarded, read_bounded_line,

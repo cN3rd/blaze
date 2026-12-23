@@ -25,7 +25,6 @@
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
 use core::alloc::Allocator;

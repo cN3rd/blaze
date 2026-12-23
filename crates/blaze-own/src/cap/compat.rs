@@ -129,8 +129,6 @@ pub trait VecCompat<T> {
     fn scan_for(&self, needle: &T) -> Option<usize>
     where
         T: PartialEq;
-    fn sort_stable_by<B: Allocator>(&mut self, cmp: impl FnMut(&T, &T) -> Ordering, scratch: B);
-    fn try_sort_stable_by<B: Allocator>(&mut self, cmp: impl FnMut(&T, &T) -> Ordering, scratch: B) -> Result<(), AllocFailure>;
     fn dedup_range_by<R: RangeBounds<usize>>(&mut self, range: R, same: impl FnMut(&mut T, &mut T) -> bool);
     fn dedup_range<R: RangeBounds<usize>>(&mut self, range: R)
     where
@@ -209,78 +207,6 @@ impl<T, A: Allocator> VecCompat<T> for Vec<T, A> {
         T: PartialEq,
     {
         <T as Find>::find(self.as_slice(), needle)
-    }
-
-    fn sort_stable_by<B: Allocator>(&mut self, cmp: impl FnMut(&T, &T) -> Ordering, scratch: B) {
-        if let Err(failure) = self.try_sort_stable_by(cmp, scratch) {
-            fail(failure)
-        }
-    }
-
-    fn try_sort_stable_by<B: Allocator>(&mut self, mut cmp: impl FnMut(&T, &T) -> Ordering, scratch: B) -> Result<(), AllocFailure> {
-        let values = self.as_mut_slice();
-        let n = values.len();
-        if n <= 20 {
-            // Insertion by adjacent swaps: the slice is a permutation of itself after every step.
-            for end in 1..n {
-                for at in (1..=end).rev() {
-                    let (before, after) = values.split_at_mut(at);
-                    let (Some(prev), Some(curr)) = (before.last_mut(), after.first_mut()) else { break };
-                    if cmp(curr, prev) != Ordering::Less {
-                        break;
-                    }
-                    core::mem::swap(prev, curr);
-                }
-            }
-            return Ok(());
-        }
-        let Some(cells) = n.checked_mul(2) else {
-            return Err(AllocFailure::CapacityOverflow { what: type_name::<usize>(), len: n, additional: n });
-        };
-        let mut positions: Vec<usize, B> = Vec::try_with_capacity_in(cells, scratch)?;
-        positions.extend((0..n).chain(0..n));
-        let (order, spare) = positions.as_mut_slice().split_at_mut(n);
-        // Bottom-up merge sort of the positions by their values; `cmp` sees only `values`, which
-        // nothing moves until the order is known.
-        let (mut from, mut into) = (order, spare);
-        let mut width = 1;
-        while width < n {
-            for (runs, output) in from.chunks(2 * width).zip(into.chunks_mut(2 * width)) {
-                let (mut left, mut right) = runs.split_at(width.min(runs.len()));
-                let mut out = output.iter_mut();
-                while let (Some((&l, ls)), Some((&r, rs))) = (left.split_first(), right.split_first()) {
-                    let (Some(a), Some(b)) = (values.get(l), values.get(r)) else { break };
-                    let Some(slot) = out.next() else { break };
-                    // Stable: the right run's value goes first only when strictly less.
-                    if cmp(b, a) == Ordering::Less {
-                        *slot = r;
-                        right = rs;
-                    } else {
-                        *slot = l;
-                        left = ls;
-                    }
-                }
-                for (slot, &source) in out.zip(left.iter().chain(right.iter())) {
-                    *slot = source;
-                }
-            }
-            core::mem::swap(&mut from, &mut into);
-            width *= 2;
-        }
-        // `from[k]` is the position of the value that goes to `k`: follow each cycle once.
-        const DONE: usize = usize::MAX;
-        for first in 0..n {
-            let mut at = first;
-            while let Some(slot) = from.get_mut(at) {
-                let source = core::mem::replace(slot, DONE);
-                if source == DONE || source == first {
-                    break;
-                }
-                values.swap(at, source);
-                at = source;
-            }
-        }
-        Ok(())
     }
 
     #[track_caller]
@@ -466,13 +392,6 @@ impl<A: Allocator> VecBytesCompat<A> for Vec<u8, A> {
     fn byte_cursor(&mut self) -> crate::ByteCursor<'_, A> {
         crate::ByteCursor::new(self)
     }
-}
-
-/// The arena string's methods std's `String` lacks (see the module).
-pub trait StringCompat {
-}
-
-impl StringCompat for String {
 }
 
 /// Fallible construction where the arena collections refused rather than aborted: an input-size

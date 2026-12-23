@@ -67,7 +67,7 @@ use core::{
 
 mod compat;
 mod owned;
-pub use compat::{BTreeMapCompat, SharedSliceIn, SharedStrIn, BTreeSetCompat, DequeCompat, DequeInCompat, StringCompat, TryAlloc, VecBytesCompat, VecCompat, VecInCompat, try_from_elem, try_to_owned, try_to_vec};
+pub use compat::{BTreeMapCompat, SharedSliceIn, SharedStrIn, BTreeSetCompat, DequeCompat, DequeInCompat, TryAlloc, VecBytesCompat, VecCompat, VecInCompat, try_from_elem, try_to_owned, try_to_vec};
 pub use owned::{Owned, OwnedBox, OwnedSoa, OwnedString, OwnedVec, Owner, OwnerAlloc, SharedOwned};
 pub use crate::MayDangleDropWith;
 
@@ -5014,7 +5014,7 @@ impl<'a> ByteCursor<'a> {
 #[cfg(test)]
 pub(crate) mod tests {
     use crate::cap::BTreeMapCompat;
-use crate::cap::{StringCompat, VecCompat};
+use crate::cap::VecCompat;
     use core::str::FromStr;
     use core::mem::size_of;
 

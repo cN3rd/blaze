@@ -5,7 +5,6 @@
 //!   an isolated `.blaze/{repl,mcp}-sessions/<id>` directory under `fs.root()`.
 //! - Executes incremental JIT turns via the sibling core `blaze` binary (`blaze run --quiet <dir>`).
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_api::DiagnosticSeverity;
 use blaze_mcp::parse_blaze_diagnostics;

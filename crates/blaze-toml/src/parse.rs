@@ -1,6 +1,5 @@
 //! The reader: TOML 1.1 text to a [`Document`], line by line, one pass, no backtracking.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
