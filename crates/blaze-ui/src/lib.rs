@@ -25,6 +25,8 @@
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::std_use)]
+#![feature(btreemap_alloc)]
+#![feature(allocator_ext)]
 
 pub mod components;
 pub mod dock;

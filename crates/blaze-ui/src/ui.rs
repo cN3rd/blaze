@@ -2,6 +2,7 @@
 //! [`ReactiveGraph`], `IsA` [`StylePrefabs`], incremental [`LayoutEngine`], [`DockWorkspace`],
 //! [`InputState`], and retained [`DrawList`] with $O(\Delta)$ GPU slab patching.
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
@@ -72,7 +73,7 @@ struct ReactiveBinding<A: Allocator + Copy + 'static> {
 
 /// Complete `#![no_std]` incremental relational ECS UI context.
 #[blaze::linear]
-pub struct UiContext<'a, A: Allocator + Copy + 'static> {
+pub struct UiContext<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> {
     alloc: A,
     pub world: World<'a>,
     /// Glitch-free push-pull reactive signal/memo graph (Solid / Svelte 5 Runes runtime).
@@ -99,7 +100,7 @@ pub struct UiContext<'a, A: Allocator + Copy + 'static> {
     next_order: u32,
 }
 
-impl<'a, A: Allocator + Copy + 'static> DropWith<Alloc<'a>> for UiContext<'a, A> {
+impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> DropWith<Alloc<'a>> for UiContext<'a, A> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { reactive, world, bindings, alloc: storage, .. } = self;
@@ -109,7 +110,7 @@ impl<'a, A: Allocator + Copy + 'static> DropWith<Alloc<'a>> for UiContext<'a, A>
     }
 }
 
-impl<'a, A: Allocator + Copy + 'static> UiContext<'a, A> {
+impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> UiContext<'a, A> {
     /// Construct a fresh relational ECS UI context backed by explicit allocator `storage`.
     pub fn new_in(storage: A, alloc: Alloc<'a>) -> Result<Self, UiError>
 {

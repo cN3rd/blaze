@@ -667,8 +667,8 @@ impl<'a> SysMonEngine<'a> {
     pub fn toggle_collapse(&mut self, pid: u32) {
         let (state, alloc) = &mut *self.owner;
         { let alloc = *alloc;
-            if !state.collapsed.remove(&pid, alloc) {
-                state.collapsed.insert(pid, alloc);
+            if !state.collapsed.remove(&pid) {
+                state.collapsed.insert(pid);
             }
         }
         state.rebuild_rows(*alloc);
@@ -815,17 +815,17 @@ impl<'a> SysMonEngine<'a> {
 
         let mut by_pid = BTreeMap::new();
         for proc in state.computed_procs.iter() {
-            by_pid.insert(proc.pid, proc, alloc);
+            by_pid.insert(proc.pid, proc);
         }
 
         // Index pane root PID -> ShellPanePid and identify panes whose root cwd is in `folder`.
         let mut pane_by_pid = BTreeMap::new();
         let mut panes_in_folder = BTreeSet::new();
         for &root in pane_roots.iter().rev() {
-            pane_by_pid.insert(root.pid, root, alloc);
+            pane_by_pid.insert(root.pid, root);
             if let Some(root_proc) = by_pid.get(&root.pid) {
                 if path_is_within(root_proc.cwd.as_str(), folder) {
-                    panes_in_folder.insert(root.pane_id, alloc);
+                    panes_in_folder.insert(root.pane_id);
                 }
             }
         }
@@ -1089,8 +1089,7 @@ impl MonitorState {
                 gpu_time_ns: proc.gpu_time_ns,
                 disk_read_bytes: proc.disk_read_bytes,
                 disk_write_bytes: proc.disk_write_bytes,
-            },
-            alloc);
+            });
             if proc.app_bundle_path.is_none() {
                 if let Some(bundle) = extract_app_bundle_path(proc.exe_path.as_str()) {
                     let path = core::convert::identity::<&str>(bundle).into();
@@ -1318,7 +1317,7 @@ impl MonitorState {
         // 1. Map each unique PID to its index.
         let mut pid_to_idx = BTreeMap::new();
         for (i, proc) in self.computed_procs.iter().enumerate() {
-            pid_to_idx.insert(proc.pid, i, alloc);
+            pid_to_idx.insert(proc.pid, i);
         }
 
         // 2. Resolve parent index per node, treating ppid == 0 or self-parent as root.

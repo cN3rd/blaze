@@ -61,7 +61,7 @@ const ACT_VLIST_ROW_BASE: u32 = 20_000;
 
 /// Live self-hosting Blaze UI + ECS Workbench application.
 #[blaze::linear]
-pub struct WorkbenchApp<'a, A: Allocator + Copy + 'static> {
+pub struct WorkbenchApp<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> {
     pub ui: UiContext<'a, A>,
     pub inspected: Entity,
     inspector_pane: Entity,
@@ -115,7 +115,7 @@ fn bind_lab_row<A: Allocator>(idx: usize, label: &mut OwnString<A>, sub: &mut Ow
     sub.push_str(if idx % 3 == 0 { "unread" } else { "read" });
 }
 
-impl<'a, A: Allocator + Copy + 'static> DropWith<Alloc<'a>> for WorkbenchApp<'a, A> {
+impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> DropWith<Alloc<'a>> for WorkbenchApp<'a, A> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { lab_unread, ui, storage, tree_entities, graph_nodes, events_scratch, .. } = self;
@@ -128,7 +128,7 @@ impl<'a, A: Allocator + Copy + 'static> DropWith<Alloc<'a>> for WorkbenchApp<'a,
     }
 }
 
-impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
+impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> WorkbenchApp<'a, A> {
     /// Construct a fresh Workbench app backed by explicit allocator `storage`.
     pub fn new_in(storage: A, alloc: Alloc<'a>) -> Result<Self, UiError>
 {

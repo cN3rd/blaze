@@ -16,6 +16,7 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeSet, String, Vec};
@@ -204,7 +205,7 @@ impl DustMachine {
                 // The entry budget bounds the inode set too. Never follow a link.
                 if entry.nlink > 1 {
                     if let Some(ino) = entry.inode {
-                        match self.seen_inodes.try_insert(ino, alloc) {
+                        match self.seen_inodes.try_insert(ino) {
                             Ok(true) => {}
                             Ok(false) => return true,
                             Err(_) => {

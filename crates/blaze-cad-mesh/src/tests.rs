@@ -102,7 +102,7 @@ fn set<T: Ord>(items: impl IntoIterator<Item = T>) -> Fixture<cap::BTreeSet<T>> 
     let mut out = fixture(cap::BTreeSet::new());
     { let alloc = heap();
         for item in items {
-            out.insert(item, alloc);
+            out.insert(item);
         }
     };
     out
@@ -110,7 +110,7 @@ fn set<T: Ord>(items: impl IntoIterator<Item = T>) -> Fixture<cap::BTreeSet<T>> 
 
 fn entry<K: Ord + Copy, V>(map: &mut cap::BTreeMap<K, V>, key: K, init: impl FnOnce() -> V) -> &mut V {
     if map.get(&key).is_none() {
-        let previous = { let alloc = heap(); map.insert(key, init(), alloc) };
+        let previous = { let alloc = heap(); map.insert(key, init()) };
         assert!(previous.is_none());
     }
     some(map.get_mut(&key), "inserted test entry")
@@ -637,7 +637,7 @@ fn corners(mesh: &Built) -> Buffer<P3> {
     let mut marked = fixture(cap::BTreeSet::new());
     for e in mesh.creases.iter() {
         let (a, b) = (key(mesh.positions[e.lo().index()]), key(mesh.positions[e.hi().index()]));
-        { let alloc = heap(); marked.insert(if a < b { (a, b) } else { (b, a) }, alloc) };
+        { let alloc = heap(); marked.insert(if a < b { (a, b) } else { (b, a) }) };
     }
     let mut degree: Fixture<cap::BTreeMap<Key, u32>> = fixture(cap::BTreeMap::new());
     for (edge, tris) in edges.iter() {
@@ -1048,7 +1048,7 @@ fn axis_planes(mesh: &Built) -> Option<usize> {
         let &[k] = axes.as_slice() else {
             return None;
         };
-        { let alloc = heap(); planes.insert((k, n[k] > 0.0, a[k].to_bits()), alloc) };
+        { let alloc = heap(); planes.insert((k, n[k] > 0.0, a[k].to_bits())) };
     }
     Some(planes.len())
 }

@@ -145,6 +145,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use blaze_blake3::Hasher;
 use blaze_cad_field::{
@@ -398,7 +399,7 @@ impl<T: Copy, M: Copy> PieceTable<T, M> {
         }
         // Roll back the unpublished rows if indexing them fails.
         ({ self.rows.try_extend_from_slice(rows) })?;
-        let inserted = { self.spans.try_insert(key, (start..end, meta), alloc) };
+        let inserted = { self.spans.try_insert(key, (start..end, meta)) };
         if let Err(refused) = inserted {
             self.rows.truncate(start);
             return Err(refused.why);

@@ -83,7 +83,7 @@ impl<A: Allocator + Copy> Drop for RowStorage<A> {
     }
 }
 
-impl<A: Allocator + Copy + 'static> VirtualList<A> {
+impl<A: Allocator + Copy + 'static + core::alloc::AllocatorClone> VirtualList<A> {
     /// Create a fixed-height virtual list over `total_items` items (zero per-item allocation!).
     pub fn new_fixed_in(total_items: usize, row_height: f32, alloc: A) -> Self {
         Self {
