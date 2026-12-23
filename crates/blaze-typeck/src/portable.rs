@@ -2204,7 +2204,10 @@ impl<'a> PortableTys<'a> {
     /// (crate::checked_record) keeps so a decode lays each list at the same index.
     pub(crate) fn list_rows_in<'b>(&self, alloc: Alloc<'b>) -> Result<crate::zir::Guarded<'b, CapVec<List>>, CheckError> {
         let mut rows = scratch_vec(alloc);
-        let mut append = |l| rows.push(l);
+        let mut append = |l| {
+            rows.push(l);
+            Ok(())
+        };
         if let Some(b) = self.base {
             b.each_list_row(&mut append)?;
         }

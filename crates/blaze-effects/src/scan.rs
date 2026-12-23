@@ -321,10 +321,8 @@ type Step<T, F> = Result<T, Exit<<F as EffectFacts>::Need, <F as EffectFacts>::E
 
 fn append<T: Copy, N, E>(rows: &mut Vec<T>, value: T) -> Result<(), Exit<N, E>>
 {
-    match Ok(rows.push(value)) {
-        Ok(()) => Ok(()),
-        Err(_) => Err(Exit::LIMIT),
-    }
+    rows.push(value);
+    Ok(())
 }
 
 fn need_or<T, N, E>(r: Result<Answer<T, N>, E>) -> Result<T, Exit<N, E>> {

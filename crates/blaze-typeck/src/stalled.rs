@@ -1173,9 +1173,8 @@ impl<W: World> ClosureSource for Exact<'_, '_, '_, '_, '_, '_, '_, '_, W> {
                 } else {
                     match cx.fresh(crate::ty::VarKind::Ty) {
                         Ok(v) => {
-                            ({ 
-                                Ok(self.open_interiors.value_mut().push(((owner, ordinal, args), v)))
-                            }).map(|()| v).map_err(|r| StalledError::Check(table_alloc(r.why)))
+                            self.open_interiors.value_mut().push(((owner, ordinal, args), v));
+                            Ok(v)
                         }
                         Err(e) => Err(StalledError::Check(e.into())),
                     }
