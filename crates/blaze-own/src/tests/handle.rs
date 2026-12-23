@@ -249,7 +249,7 @@ fn the_default_test_heap_is_the_process_heap() {
 
     let mut v: Vec<u32, TestHeap> = Vec::new_in(TestHeap::default());
     v.extend_from_slice(&[4, 5, 6]);
-    let (ptr, len, cap, _test_heap) = v.into_raw_parts_with_alloc();
+    let (ptr, len, cap, _test_heap) = v.into_raw_parts_with_allocator();
     // SAFETY: the parts are the vector's own, moved out once; its allocator, `TestHeap`, is the
     // process heap's shared handle, which `heap().alloc()` is a handle of.
     let adopted = unsafe { Vec::from_raw_parts_in(ptr, len, cap, heap().alloc()) };
