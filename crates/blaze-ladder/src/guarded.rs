@@ -336,7 +336,6 @@ impl<'a> blaze_format::WriterIn for RecordAlloc<'a> {
 }
 
 impl<'a> blaze_format::WriteBuffer for Covariant<'a, Vec<u8>> {
-    type In = RecordAlloc<'a>;
 
     fn len(&self) -> usize {
         Vec::len(self)
