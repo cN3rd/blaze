@@ -207,7 +207,7 @@ fn extend_root_keys(
     }
     held.sort_unstable();
     held.dedup();
-    let mut new = GuardedVec::from_slice_in(keys, held.alloc());
+    let mut new = keys.to_vec();
     new.sort_unstable();
     new.dedup();
     new.retain(|candidate| held.binary_search(candidate).is_err());

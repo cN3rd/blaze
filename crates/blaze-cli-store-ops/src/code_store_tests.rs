@@ -619,7 +619,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
 
     for seed in 1..=24u64 {
         run_protocol_schedule(seed, ProtocolPlant::None)
-            .unwrap_or_else(|why| panic!("DST invariant violated on seed {seed}: {}", why.0.as_str()));
+            .unwrap_or_else(|why| panic!("DST invariant violated on seed {seed}: {}", why.as_str()));
     }
 
     // Planted-bug controls (Rules 23, 43): each disabled mechanism MUST be caught by the oracle.
