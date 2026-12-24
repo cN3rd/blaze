@@ -908,7 +908,7 @@ fn extract_enum_variants<'n, 'a, S: NamesSource<'n>>(
     spellings: &mut InlineForSpellings,
     adt_key: ItemKey,
     alloc: Alloc<'a>,
-) -> Result<Vec<EnumVariantSpec<'a>>, AdtReadError> {
+) -> Result<Vec<EnumVariantSpec>, AdtReadError> {
     {
         if !r.store.adts.contains_key(&adt_key) {
             if let Some(lib) = r.keys.library_in(r.names, adt_key) {
@@ -925,7 +925,7 @@ fn extract_enum_variants<'n, 'a, S: NamesSource<'n>>(
             return Ok(Covariant::new(Vec::new(), alloc));
         }
         let head_spell = adt_spelling(r, spellings, adt_key, true)?;
-        let mut variants: Vec<EnumVariantSpec<'a>> =
+        let mut variants: Vec<EnumVariantSpec> =
             Covariant::new(Vec::with_capacity(adt.variants.len()), alloc);
         for (vi, v) in adt.variants.iter().enumerate() {
             let Some(v_text) = head_spell.get(v.name) else {
@@ -1084,14 +1084,14 @@ fn concrete_enum_prefix<'n, 'a, S: NamesSource<'n>>(
 }
 
 /// Classification of an `inline for` iterable's type.
-enum IterKind<'a> {
+enum IterKind {
     Head(HeadError),
     /// Depends on a generic type parameter (`T`, `&T`, `&mut T`): defer to monomorphic specialization.
     Generic,
     /// Concrete record, tuple, or single-variant struct (optionally behind `&` or `&mut`).
     Concrete { shape: AggShape, ref_mutbl: Option<Mutbl>, fields: Vec<FieldSpec> },
     /// Concrete enum (optionally behind `&` or `&mut`), unrolled as an exhaustive `match`.
-    Enum { adt: ItemKey, inner_ty: PTy, variants: Vec<EnumVariantSpec<'a>> },
+    Enum { adt: ItemKey, inner_ty: PTy, variants: Vec<EnumVariantSpec> },
     /// Not a record, tuple, struct, or enum.
     NotIterable(&'static str),
 }
@@ -1522,7 +1522,7 @@ impl<'a> FieldLayouts<'a> {
 /// whose definition must be ensured/inspected via `&mut Records` after dropping any `PTys` view
 /// borrowing `&r.store.tys`.
 enum FieldStep<'a> {
-    Done(IterKind<'a>),
+    Done(IterKind),
     Adt {
         ref_mutbl: Option<tc::Mutbl>,
         inner: PTy,
@@ -1675,7 +1675,7 @@ fn extract_adt_fields<'n, 'a, S: NamesSource<'n>>(
     mut args: MetaArgsView<'_, 'a>,
     need: NeedMeta,
     alloc: Alloc<'a>,
-) -> IterKind<'a> {
+) -> IterKind {
     {
         if !r.store.adts.contains_key(&adt_key) {
             if let Some(lib) = r.keys.library_in(r.names, adt_key) {
@@ -1779,7 +1779,7 @@ fn extract_fields<'n, 'a, S: NamesSource<'n>>(
     ty: PTy,
     body_spell: &Spelling<'_>,
     alloc: Alloc<'a>,
-) -> IterKind<'a> {
+) -> IterKind {
     let need = NeedMeta::default();
     match extract_fields_step(r, tys, ty, body_spell, need, None, alloc) {
         FieldStep::Done(res) => res,
@@ -2277,7 +2277,7 @@ fn write_descriptor_meta_fields(
 /// `__blaze_ef_{round}_{site_idx}_{i}`.
 fn write_enum_payload_expr(
     out: &mut String,
-    variant: &EnumVariantSpec<'_>,
+    variant: &EnumVariantSpec,
     round: usize,
     site_idx: usize,
     alloc: Alloc<'_>,
@@ -2322,7 +2322,7 @@ fn render_enum_unrolled<'a>(
     view: &blaze_zir::body::ZirBodyView<'_>,
     site: InlineForSite,
     prefix: &EnumPrefix,
-    variants: &[EnumVariantSpec<'a>],
+    variants: &[EnumVariantSpec],
     round: usize,
     site_idx: usize,
     alloc: Alloc<'a>,
@@ -2430,7 +2430,7 @@ fn render_variants_unrolled<'a>(
     view: &blaze_zir::body::ZirBodyView<'_>,
     site: InlineForSite,
     ty_arg: blaze_zir::body::TypeId,
-    variants: &[EnumVariantSpec<'a>],
+    variants: &[EnumVariantSpec],
     alloc: Alloc<'a>,
 ) -> Result<String, EnumRenderError> {
     {

@@ -879,7 +879,7 @@ struct WaveCapture {
 /// Destination for one built instance inside [`run_instance_loop`]: either emit an encoded `CodeStore`
 /// entry (optionally also capturing encoded `BLZLIR03` bytes for release LTO), or hand back the
 /// verified LIR and resolved reference tables directly.
-enum BuildSink<'e, 'a, A: core::alloc::Allocator = Alloc<'a>> {
+enum BuildSink<'e, A: core::alloc::Allocator = Alloc<'a>> {
     Entry {
         entry: &'e mut EntryBuffer<'a>,
         lir_capture: Option<EntryLirCapture<'e>>,
@@ -2493,7 +2493,7 @@ fn make_instance_timed<P: FrontEnd, T: Typing<P>, A: core::alloc::Allocator + Co
     checks: &mut CheckCount,
     tabled: ItemKey,
     name: &[u8],
-    mut sink: BuildSink<'_, '_, A>,
+    mut sink: BuildSink<'_, A>,
     tile: Option<Alloc<'_>>,
 ) -> Result<(), RunError> {
     let made_from = state.core.work.clock.map(|c| {
@@ -2558,7 +2558,7 @@ fn run_instance_loop<'a, 'f, P: FrontEnd, T: Typing<P>, A: core::alloc::Allocato
     checks: &mut CheckCount,
     tabled: ItemKey,
     name: &[u8],
-    sink: &mut BuildSink<'_, 'a, A>,
+    sink: &mut BuildSink<'_, A>,
 ) -> Result<(), RunError> {
     core.work.last_poly_artifact = None;
     if tabled == blaze_build::vtable::VWT_ENUM_TAG_ITEM {
@@ -3262,7 +3262,7 @@ fn run_resolve_and_emit_phase2<'a, 'f, P: FrontEnd, T: Typing<P>, A: core::alloc
     skip_lir_capture: bool,
     post_abi: Option<ContentId>,
     owners: &mut usize,
-    sink: &mut BuildSink<'_, 'a, A>,
+    sink: &mut BuildSink<'_, A>,
 ) -> Result<(), RunError> {
     let mut ref_asked = AskProgress::new_in(fn_alloc);
     let mut tried_table = guard(CapSet::new(), fn_alloc);
@@ -5598,7 +5598,7 @@ fn resolve_and_emit_phase<'a, 'f, P: FrontEnd, A: core::alloc::Allocator + Copy>
     skip_lir_capture: bool,
     post_abi: Option<ContentId>,
     fn_alloc: Alloc<'f>,
-    sink: &mut BuildSink<'_, 'a, A>,
+    sink: &mut BuildSink<'_, A>,
 ) -> Result<Phase2<'f>, RunError> {
     let function = program.function(i).ok_or_else(|| missing_row(i))?;
     let name = || function.named();
@@ -6506,7 +6506,7 @@ enum InterprocPolyMode {
 ///   zero `NeedPoly` retries, 100% worker-order independent, 100% LIR-signature-invariant).
 #[inline]
 fn interproc_poly_mode_for<A: core::alloc::Allocator>(
-    sink: &BuildSink<'_, '_, A>,
+    sink: &BuildSink<'_, A>,
     has_shared_front: bool,
     allow_full_bfs: bool,
 ) -> InterprocPolyMode {

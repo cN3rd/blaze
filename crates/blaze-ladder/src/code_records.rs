@@ -1773,8 +1773,8 @@ pub struct MemoryStore {
     pub puts: usize,
 }
 
-impl<'a> MemoryStore<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> MemoryStore<'a> {
+impl<'a> MemoryStore {
+    pub fn new_in(alloc: Alloc<'a>) -> MemoryStore {
         MemoryStore {
             rows: Covariant::new(CapVec::new(), alloc),
             pointers: Covariant::new(CapVec::new(), alloc),
@@ -1792,7 +1792,7 @@ impl<'a> MemoryStore<'a> {
     }
 }
 
-impl CodeStore for MemoryStore<'_> {
+impl CodeStore for MemoryStore {
     fn get(&self, key: CodeKey) -> Result<Option<&[u8]>, StoreError> {
         match self.rows.binary_search_by(|row| row.0.cmp(&key)) {
             Ok(at) => {

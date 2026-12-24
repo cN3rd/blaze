@@ -22,7 +22,7 @@ pub(super) enum SmallPathBuf<'a> {
     Spill(OwnedVec<'b, &'a str>),
 }
 
-impl<'a, 'b> SmallPathBuf<'a, 'b> {
+impl<'a, 'b> SmallPathBuf<'a> {
     #[inline]
     fn with_capacity(cap: usize, alloc: Alloc<'b>) -> Self {
         if cap <= 8 {
@@ -46,12 +46,12 @@ impl<'a, 'b> SmallPathBuf<'a, 'b> {
                     *self = Self::Spill(v);
                 }
             }
-            Self::Spill(v) => v.push_in(value),
+            Self::Spill(v) => v.push(value),
         }
     }
 }
 
-impl<'a, 'b> core::ops::Deref for SmallPathBuf<'a, 'b> {
+impl<'a, 'b> core::ops::Deref for SmallPathBuf<'a> {
     type Target = [&'a str];
 
     #[inline]
@@ -496,7 +496,7 @@ pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: P
 /// block-module items).
 pub(super) struct ExpandedLocalUse<'a, 'l> {
     pub abs: bool,
-    pub segments: SmallPathBuf<'a, 'b>,
+    pub segments: SmallPathBuf<'a>,
     pub module: blaze_id::ItemKey,
     pub dollar: Option<blaze_id::CrateItemKey>,
     pub local_type: Option<super::locals::Row<'l>>,
@@ -517,7 +517,7 @@ pub(super) fn expand_local_use<'n, 'a, 'b, 'l: 'a, S: super::source::NamesSource
     row: super::locals::Row<'l>,
     tail: &[&'a str],
     alloc: Alloc<'b>,
-) -> Result<ExpandedLocalUse<'a, 'b, 'l>, LocalGap> {
+) -> Result<ExpandedLocalUse<'a, 'b>, LocalGap> {
     let mut abs = row.abs;
     let mut cur_scope = row.scope;
     let mut first_mark = row.first_mark;

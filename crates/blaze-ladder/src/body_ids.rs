@@ -1689,7 +1689,7 @@ pub type EntryBuffer<'a> = CapVec<u8>;
 
 /// The buffers one step of the walk ([`Walk::one`]) fills, made once by the caller and reused
 /// by every step, so a step allocates nothing once they have grown.
-pub struct Scratch<'a> {
+pub struct Scratch {
     /// The instance name of the row being done (copied out of the walk's arena).
     name: CapVec<u8>,
     /// The entry the maker made in the last step; empty when that step made nothing.
@@ -1699,8 +1699,8 @@ pub struct Scratch<'a> {
     declared: DeclaredList,
 }
 
-impl<'a> Scratch<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Scratch<'a> {
+impl<'a> Scratch {
+    pub fn new_in(alloc: Alloc<'a>) -> Scratch {
         Scratch {
             name: Covariant::new(CapVec::new(), alloc),
             made: EntryBuffer::new(CapVec::new(), alloc),
@@ -2125,7 +2125,7 @@ impl<'a> Walk<'a> {
         grant: &M::Grant,
         form: &dyn Form,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<One<'w>, WalkError<M::Error>> {
         scratch.made.clear();
         // The same three parts the pool drives apart (D194: begin and finish on the relay, the
@@ -2189,7 +2189,7 @@ impl<'a> Walk<'a> {
         verify: &mut M,
         form: &dyn Form,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<Begun<'w>, WalkError<M::Error>> {
         Ok(match self.start(row, ids, store, builder, producer, verify, form, most, scratch)? {
             Began::Stepped(stepped) => Begun::Stepped(One { stepped, declared: self.declared(row) }),
@@ -2214,7 +2214,7 @@ impl<'a> Walk<'a> {
         store: &dyn CodeStore,
         form: &dyn Form,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<PlacedStep, WalkError<E>> {
         match self.rows.how().get(row).copied() {
             Some(How::Done(stepped)) => return Ok(PlacedStep::Stepped(stepped)),
@@ -2261,7 +2261,7 @@ impl<'a> Walk<'a> {
         form: &dyn Form,
         edge_cache: &WalkEdgeCache<'_>,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<Begun<'w>, WalkError<M::Error>> {
         Ok(match self.start_from_cached_edges(row, ids, store, builder, producer, verify, form, edge_cache, most, scratch)? {
             Began::Stepped(stepped) => Begun::Stepped(One { stepped, declared: self.declared(row) }),
@@ -2282,7 +2282,7 @@ impl<'a> Walk<'a> {
         form: &dyn Form,
         edge_cache: &WalkEdgeCache<'_>,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<Began, WalkError<M::Error>> {
         match self.rows.how().get(row).copied() {
             Some(How::Done(stepped)) => return Ok(Began::Stepped(stepped)),
@@ -2379,7 +2379,7 @@ impl<'a> Walk<'a> {
         store: &mut dyn CodeStore,
         form: &dyn Form,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<One<'w>, WalkError<E>> {
         self.finish_with_poly(pending, made, None, ids, store, form, most, scratch)
     }
@@ -2395,7 +2395,7 @@ impl<'a> Walk<'a> {
         store: &mut dyn CodeStore,
         form: &dyn Form,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<One<'w>, WalkError<E>> {
         let row = pending.row();
         let stepped = self.end(pending, made, artifact, ids, store, form, most, &mut scratch.declared)?;
@@ -2431,7 +2431,7 @@ impl<'a> Walk<'a> {
         ids: &dyn BodyIds,
         builder: &Builder,
         producer: &ProducerId<CodeBuilder>,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<Result<CodeKey, Unkeyed>, WalkError<E>> {
         let Scratch { name, made: _, facts, items, declared } = scratch;
         let tabled = self.rows.tabled().get(row).copied().unwrap_or(ItemKey(0));
@@ -2487,7 +2487,7 @@ impl<'a> Walk<'a> {
         verify: &mut M,
         form: &dyn Form,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<Began, WalkError<M::Error>> {
         let Scratch { name, made: _, facts: _, items, declared } = scratch;
         // Found: through the key's pointer to its content key (a key of an older walk may hold
@@ -2575,7 +2575,7 @@ impl<'a> Walk<'a> {
         verify: &mut M,
         form: &dyn Form,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<Began, WalkError<M::Error>> {
         match self.rows.how().get(row).copied() {
             Some(How::Done(stepped)) => return Ok(Began::Stepped(stepped)),

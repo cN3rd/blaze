@@ -2641,8 +2641,7 @@ def own_teardown_edits(diagnostics):
                     # rustc marks "remove the lifetime argument" MaybeIncorrect; a pure removal is safe.
                     if sp2.get("suggested_replacement") == "" and sp2.get("suggestion_applicability") in ("MachineApplicable", "MaybeIncorrect") and not sp2.get("expansion"):
                         opath = Path(os.path.normpath(sp2["file_name"]))
-                        if (opath, sp2["byte_start"]) not in seen:
-                            seen.add((opath, sp2["byte_start"]))
+                        if True:
                             osrc = opath.read_bytes()
                             start, end = sp2["byte_start"], sp2["byte_end"]
                             # The span is the lifetime alone: take its comma, and the brackets if
@@ -2656,6 +2655,9 @@ def own_teardown_edits(diagnostics):
                                 start = before.start()
                             if bare and osrc[start - 1:start] == b"<" and osrc[end:end + 1] == b">":
                                 start, end = start - 1, end + 1
+                            # Two suggestions can name one removal (`<'_>` whole, and `'_` widened).
+                            if any(a < end and start < b for a, b, _ in edits.get(opath, [])):
+                                continue
                             edits.setdefault(opath, []).append((start, end, ""))
             continue
         if msg and msg.get("level") == "error" and code in ("E0609", "E0308", "E0614"):

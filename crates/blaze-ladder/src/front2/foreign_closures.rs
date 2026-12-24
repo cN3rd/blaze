@@ -75,8 +75,8 @@ impl fmt::Display for Missing {
     }
 }
 
-impl<'a> ClosureRows<'a> {
-    pub fn new_in(alloc: blaze_own::Alloc<'a>) -> ClosureRows<'a> {
+impl<'a> ClosureRows {
+    pub fn new_in(alloc: blaze_own::Alloc<'a>) -> ClosureRows {
         ClosureRows { owners: Vec::new(), rows: Vec::new() }
     }
 
@@ -124,9 +124,9 @@ impl<'a> ClosureRows<'a> {
                 },
                 Err(e) => Err(RowRefusal::Copy(build_error_text(&e))),
             };
-            self.rows.push_in(Row { ordinal, got });
+            self.rows.push(Row { ordinal, got });
         }
-        self.owners.insert_shift_in(at, (owner, first, count));
+        self.owners.insert(at, (owner, first, count));
     }
 
     /// The kind and signature (in the store's table) of closure `ordinal` of `owner`.

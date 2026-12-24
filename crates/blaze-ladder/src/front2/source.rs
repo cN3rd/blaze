@@ -287,7 +287,7 @@ pub trait NamesSource<'n>: Copy {
     /// rule): each crate's extern prelude and each `extern crate` it writes, transitively, a
     /// proc-macro unit reached never linked. `None`: a fact of a crate's links not answered
     /// (filed in the log).
-    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::linked::Linked<'a>, super::linked::RootsError>>;
+    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::linked::Linked, super::linked::RootsError>>;
 
     /// The index of Rust's `std` among the crates (`Some(None)`: the program has none).
     fn sysroot_std(self) -> Option<Option<usize>>;
@@ -764,7 +764,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         self.crates().get(krate).map(|c| c.crate_root.as_ref().features.binary_search(&name).is_ok())
     }
 
-    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::linked::Linked<'a>, super::linked::RootsError>> {
+    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
         Some(super::linked::Linked::of(self, roots, alloc))
     }
 
@@ -2397,7 +2397,7 @@ impl<'n> Records<'n> {
         roots: &[usize],
         alloc: Alloc<'a>,
         touch: impl Fn(usize),
-    ) -> Option<Result<super::linked::Linked<'a>, super::linked::RootsError>> {
+    ) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
         let closure = super::linked::Linked::closure(
             self.keys.len(),
             roots,
@@ -2640,7 +2640,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
     /// the names library's, already made) adds no link. `extern crate name as _;` binds no
     /// name, so no scope holds it: such a crate is linked only if something else names it
     /// (the end form: the items record's `extern crate` row with its target crate).
-    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::linked::Linked<'a>, super::linked::RootsError>> {
+    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
         self.linked_logged(roots, alloc, |_| {})
     }
 

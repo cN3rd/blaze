@@ -390,13 +390,13 @@ pub(crate) fn layout_order<'a>(
     roots: &[CoroutineOf],
     held_by: &mut dyn FnMut(CoroutineOf) -> Result<Option<OwnedVec<'a, CoroutineOf>>, BuildError>,
     alloc: Alloc<'a>,
-) -> Result<OwnedVec<'a, CoroutineOf>, OrderError<'a>> {
+) -> Result<OwnedVec<'a, CoroutineOf>, OrderError> {
     let mut order: OwnedVec<'a, CoroutineOf> = Vec::new();
     let mut ordered: Set<(ItemKey, List, u32), FixedState, Alloc<'a>> =
         Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
     let mut on_stack: Set<(ItemKey, List, u32), FixedState, Alloc<'a>> =
         Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
-    let mut stack: OwnedVec<'a, Frame<'a>> = Vec::new();
+    let mut stack: OwnedVec<'a, Frame> = Vec::new();
     for &root in roots {
         let root_key = coro_key(root);
         if ordered.contains(&root_key) {

@@ -3044,7 +3044,7 @@ pub fn decode_with_origins_boxed<'n>(
     register: &mut dyn FnMut(ItemKey, OpaqueOrigin) -> Result<(), HeadRecordError>,
 ) -> Result<blaze_own::Box<Head<'n>, Mem>, HeadRecordError> {
     let record = decode_retaining(bytes, text, tys, alloc)?;
-    for &(key, origin) in record.origins.0.iter() {
+    for &(key, origin) in record.origins.iter() {
         register(key, origin)?;
     }
     Ok(record.head)
@@ -3069,7 +3069,7 @@ pub fn decode_with_origins_boxed_inline<'n>(
     register: &mut dyn FnMut(ItemKey, OpaqueOrigin) -> Result<(), HeadRecordError>,
 ) -> Result<blaze_own::Box<Head<'n>, Mem>, HeadRecordError> {
     let record = decode_retaining_with(bytes, ReadText::Source(text), tys, alloc, Some(keep_text), None)?;
-    for &(key, origin) in record.origins.0.iter() {
+    for &(key, origin) in record.origins.iter() {
         register(key, origin)?;
     }
     Ok(record.head)
@@ -3087,7 +3087,7 @@ pub fn decode_with_origins_boxed_inline_verified<'n>(
     register: &mut dyn FnMut(ItemKey, OpaqueOrigin) -> Result<(), HeadRecordError>,
 ) -> Result<blaze_own::Box<Head<'n>, Mem>, HeadRecordError> {
     let record = decode_retaining_with(bytes, ReadText::Source(text), tys, alloc, Some(keep_text), Some(verify_text))?;
-    for &(key, origin) in record.origins.0.iter() {
+    for &(key, origin) in record.origins.iter() {
         register(key, origin)?;
     }
     Ok(record.head)
@@ -3107,8 +3107,8 @@ impl<'n> DecodedHead<'n> {
 
     pub fn encode<'b>(&self, tys: PTys<'_>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, HeadRecordError> {
         encode_with_origins(self.as_ref(), tys, alloc, &|key| {
-            let at = self.origins.0.binary_search_by_key(&key, |&(k, _)| k).map_err(|_| E::MissingOpaqueOrigin { key })?;
-            self.origins.0.get(at).map(|entry| entry.1).ok_or(E::MissingOpaqueOrigin { key })
+            let at = self.origins.binary_search_by_key(&key, |&(k, _)| k).map_err(|_| E::MissingOpaqueOrigin { key })?;
+            self.origins.get(at).map(|entry| entry.1).ok_or(E::MissingOpaqueOrigin { key })
         })
     }
 }
@@ -3126,7 +3126,7 @@ enum SmallPTys<const N: usize> {
     Heap(CapVec<PTy>),
 }
 
-impl<'s, const N: usize> SmallPTys<'s, N> {
+impl<'s, const N: usize> SmallPTys<N> {
     #[inline(always)]
     fn new() -> Self {
         Self::Inline { len: 0, buf: [PTy(0); N] }
@@ -3327,8 +3327,8 @@ struct In<'r, 't, 'a, 's> {
     tys: &'t PortableTys<'a>,
     /// The record's term `i` is `locals[i]` in `tys` (stack-inline for <= 64 terms, spilling to
     /// `scratch_alloc` for larger records).
-    locals: SmallPTys<'s, INLINE_DECODE_TERMS>,
-    scratch: SmallPTys<'s, INLINE_DECODE_SCRATCH>,
+    locals: SmallPTys<INLINE_DECODE_TERMS>,
+    scratch: SmallPTys<INLINE_DECODE_SCRATCH>,
     origins: CapVec<(ItemKey, OpaqueOrigin)>,
     alloc: Mem,
     scratch_alloc: Alloc<'s>,

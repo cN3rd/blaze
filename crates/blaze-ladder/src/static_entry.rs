@@ -323,32 +323,32 @@ where
         }
     }
     let sealed = d.seal().map_err(StaticRecordError::Datum)?;
-    let mut out = EntryBuffer::new_in(alloc);
-    out.extend_from_slice_in(&STATIC_ENTRY_MAGIC);
-    out.extend_from_slice_in(&ENTRY_FORM.to_le_bytes());
+    let mut out = EntryBuffer::new();
+    out.extend_from_slice(&STATIC_ENTRY_MAGIC);
+    out.extend_from_slice(&ENTRY_FORM.to_le_bytes());
     let datum_len_at = out.len();
-    out.extend_from_slice_in(&0u32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
     let datum_start = out.len();
     sealed.encode(&mut (&mut out, alloc));
     let datum_len = u32::try_from(out.len() - datum_start).map_err(|_| too_large("datum"))?;
     out.as_mut_slice().get_mut(datum_len_at..datum_start).ok_or_else(|| too_large("datum"))?.copy_from_slice(&datum_len.to_le_bytes());
     declared.sort_unstable_by(|a, b| (a.0, a.1.as_slice()).cmp(&(b.0, b.1.as_slice())));
     declared.dedup_with(drop);
-    out.extend_from_slice_in(&u32::try_from(declared.len()).map_err(|_| too_large("declared instances"))?.to_le_bytes());
+    out.extend_from_slice(&u32::try_from(declared.len()).map_err(|_| too_large("declared instances"))?.to_le_bytes());
     for (tabled, name) in declared.iter() {
-        out.extend_from_slice_in(&tabled.0.to_le_bytes());
+        out.extend_from_slice(&tabled.0.to_le_bytes());
         let name = name.as_slice();
-        out.extend_from_slice_in(&u32::try_from(name.len()).map_err(|_| too_large("declared instance's name"))?.to_le_bytes());
-        out.extend_from_slice_in(name);
+        out.extend_from_slice(&u32::try_from(name.len()).map_err(|_| too_large("declared instance's name"))?.to_le_bytes());
+        out.extend_from_slice(name);
     }
-    put_statics(&statics, |bytes| out.extend_from_slice_in(bytes), alloc).map_err(too_large)?;
+    put_statics(&statics, |bytes| out.extend_from_slice(bytes), alloc).map_err(too_large)?;
     let mut carried = { <[_]>::to_vec(vtables) };
     let tables = canonical_vtables(&mut carried);
-    out.extend_from_slice_in(&u32::try_from(tables.len()).map_err(|_| too_large("vtables"))?.to_le_bytes());
+    out.extend_from_slice(&u32::try_from(tables.len()).map_err(|_| too_large("vtables"))?.to_le_bytes());
     for v in tables {
-        out.extend_from_slice_in(&v.symbol.0);
-        out.extend_from_slice_in(&u32::try_from(v.datum.len()).map_err(|_| too_large("vtable's datum"))?.to_le_bytes());
-        out.extend_from_slice_in(v.datum);
+        out.extend_from_slice(&v.symbol.0);
+        out.extend_from_slice(&u32::try_from(v.datum.len()).map_err(|_| too_large("vtable's datum"))?.to_le_bytes());
+        out.extend_from_slice(v.datum);
     }
     Ok(out)
 }

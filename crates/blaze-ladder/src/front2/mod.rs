@@ -240,7 +240,7 @@ impl<'n> Front2<'n> {
     /// The old form of [`Front2::for_program_in`], its key map over the ambient process heap:
     /// kept only for its callers outside this crate's lane (blaze-real examples/tempo_front.rs,
     /// front2/program.rs `Front2Program`); they move to [`Front2::for_program_in`], then this goes.
-    pub fn for_program(names: &'n Names<'n>, frame: &'n blaze_mem::Frame, user: &[SourceFile<'_>], linked: &linked::Linked<'_>) -> Result<Front2<'n>, FrontError> {
+    pub fn for_program(names: &'n Names<'n>, frame: &'n blaze_mem::Frame, user: &[SourceFile<'_>], linked: &linked::Linked) -> Result<Front2<'n>, FrontError> {
         Self::for_program_in(names, frame, user, linked, blaze_own::Alloc::global())
     }
 
@@ -255,7 +255,7 @@ impl<'n> Front2<'n> {
         names: &'n Names<'n>,
         frame: &'n blaze_mem::Frame,
         user: &[SourceFile<'_>],
-        linked: &linked::Linked<'_>,
+        linked: &linked::Linked,
         keys_alloc: blaze_own::Alloc<'static>,
     ) -> Result<Front2<'n>, FrontError> {
         let texts = texts::Texts::new(names, user, frame).map_err(FrontError::Texts)?;

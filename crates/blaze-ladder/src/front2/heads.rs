@@ -4025,7 +4025,7 @@ pub struct Store<'n> {
     /// Each closure of each body checked clean in this run (its kind and signature, in `tys`),
     /// filed beside `reads`: what the world answers a closure of ANOTHER body from
     /// ([`super::foreign_closures`]).
-    pub closures: super::foreign_closures::ClosureRows<'static>,
+    pub closures: super::foreign_closures::ClosureRows,
     /// Each fn whose signature writes a type that names nothing (E0412, [`HeadMiss`]), by the
     /// fn's checker key: the type is the error type in its head, so the fn's callers are checked
     /// against the rest of it; the fn's own body check says the error (front2 check.rs), in
@@ -5316,7 +5316,7 @@ impl<'n> Store<'n> {
             let site = located.and_then(|(owner_item, offset)| super::anon::head_site_of(names, owner_item, offset, body_expr));
             let member_name = Self::where_const_member_name(k, site, alloc);
             let cond_key = keys
-                .member(owner_ck, MemberKind::Anon, member_name.0.as_str())
+                .member(owner_ck, MemberKind::Anon, member_name.as_str())
                 .map_err(|error| member_key_why(lib, error, r))?;
             let decl = format_scratch(alloc, format_args!("const _: bool = {body_expr};"));
             let text: &'n str = locals.keep_text(decl.as_str());
@@ -5467,7 +5467,7 @@ impl<'n> Store<'n> {
             let offset = blaze_scope::expansion_origins::offset_in(text, body_expr).and_then(|raw_off| raw_off.checked_sub(header_off));
             let site = owner_lib.and_then(|owner_item| offset.and_then(|off| super::anon::head_site_of(names, owner_item, off, body_expr)));
             let member_name = Self::where_const_member_name(k, site, alloc);
-            let cond_key = keys.member(owner_ck, MemberKind::Anon, member_name.0.as_str()).map_err(HeadError::key)?;
+            let cond_key = keys.member(owner_ck, MemberKind::Anon, member_name.as_str()).map_err(HeadError::key)?;
             k += 1;
             if let (Some(owner_item), Some(offset), Some(prefix)) = (owner_lib, offset, prefix) {
                 if blaze_zir::nested::may_write_block(body_expr) {
@@ -5627,7 +5627,7 @@ impl<'n> Store<'n> {
                         if self
                             .field_defaults
                             .iter()
-                            .any(|(&rk, ds)| rk != item_ck && ds.as_slice().get(rec_idx) == Some(&Some(owner)) && super::keys::member_key_of(rk, MemberKind::Anon, label.0.as_str()) == owner)
+                            .any(|(&rk, ds)| rk != item_ck && ds.as_slice().get(rec_idx) == Some(&Some(owner)) && super::keys::member_key_of(rk, MemberKind::Anon, label.as_str()) == owner)
                         {
                             found = Some((ty_text, value_text));
                             break 'records;
@@ -9302,7 +9302,7 @@ impl<'n> Store<'n> {
                 let site = located.and_then(|(owner_item, offset)| super::anon::head_site_of(names, owner_item, offset, value_text));
                 let label = Self::record_default_member_name(owner_lib, j, ty_text, value_text, site, alloc);
                 let dk = keys
-                    .member(scoped_rk, MemberKind::Anon, label.0.as_str())
+                    .member(scoped_rk, MemberKind::Anon, label.as_str())
                     .map_err(|clash| member_key_why(lib, clash, r))?;
                 let src = format_scratch(alloc, format_args!("const _: {ty_text} = {value_text};"));
                 let text: &'n str = self.locals.keep_text(src.as_str());

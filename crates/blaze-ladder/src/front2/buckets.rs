@@ -164,7 +164,7 @@ pub struct Sight<'l> {
 ///   records, blaze-world crate_list.rs `CrateGraph::deps`).
 struct SightRow {
     /// `None`: every crate of the records.
-    closure: Option<Linked<'static>>,
+    closure: Option<Linked>,
     /// The first 16 bytes of each seen crate's key, sorted: what a read-list row names a crate
     /// by (buckets/asked.rs [`BucketRead::krate`]). Empty when `closure` is `None`.
     ids: CapVec<u128>,

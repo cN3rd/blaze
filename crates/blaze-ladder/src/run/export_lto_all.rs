@@ -6101,7 +6101,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
     runner: &R,
     shared: SharedAlloc<'static>,
     alloc: Alloc<'a>,
-) -> Result<PreEmitDedupPlan<'a>, ExportLtoError> {
+) -> Result<PreEmitDedupPlan, ExportLtoError> {
     let mut rep_of = {
         CapVec::<Option<usize>>::from_iter(core::iter::repeat_n(None, num_nodes))
     };
@@ -6395,7 +6395,7 @@ fn materialize_dedup_duplicates<'a, C: ExportLtoCache>(
     eligible_rows: &[usize],
     nodes: &mut NodeTable,
     node_lto_keys: &[Option<[u8; 32]>],
-    dedup_plan: &PreEmitDedupPlan<'_>,
+    dedup_plan: &PreEmitDedupPlan,
     rep_emit_records: &CapMap<usize, RepEmitRecord>,
     optimized_bodies: &mut usize,
     skipped_dead_emit: &mut usize,
@@ -7740,7 +7740,7 @@ enum LtoSchedule<'a> {
         summaries: Guarded<'a, CapVec<Option<ThinNodeSummary>>>,
         slab: Option<InMemoryLirSlab>,
     },
-    Full(SccCallers<'a>),
+    Full(SccCallers),
 }
 
 struct SccCallers {
@@ -7748,7 +7748,7 @@ struct SccCallers {
     callers: CapVec<u32>,
 }
 
-impl<'a> SccCallers<'a> {
+impl<'a> SccCallers {
     fn from_edges(degrees: &[u32], edges: &[(u32, u32)], alloc: Alloc<'a>) -> Self {
         let num_sccs = degrees.len();
         let mut scc_callers_offsets = {
@@ -7850,7 +7850,7 @@ fn full_scc_callers<'a>(
     adj_offsets: &[u32],
     adj: &[u32],
     alloc: Alloc<'a>,
-) -> SccCallers<'a> {
+) -> SccCallers {
     let num_sccs = sccs.len();
     // Build the SCC dependency DAG (reverse CSR `scc_callers`, and cross-SCC caller refcounts)
     // in `O(V + E)` so continuous Kahn forward-wake execution dispatches SCCs with zero batch
@@ -8333,7 +8333,7 @@ where
         alloc,
     )?;
 
-    let mut dedup_plan: Option<PreEmitDedupPlan<'a>> = None;
+    let mut dedup_plan: Option<PreEmitDedupPlan> = None;
     let mut rep_emit_records = { let alloc = Alloc::from(shared);
         guard(CapMap::<usize, RepEmitRecord>::with_capacity(if is_thin { 0 } else { 64 }, alloc), alloc)
     };

@@ -2138,7 +2138,7 @@ fn ground_args<'a, 's>(
     scratch: Alloc<'s>,
     alloc: Alloc<'a>,
     plant: impl Planted<PolyGuardPlant>,
-) -> Result<GroundArgs<'a>, PolyError> {
+) -> Result<GroundArgs, PolyError> {
     check_arg_count(usage, args.len())?;
     let mut canon = Covariant::new({ CapVec::with_capacity(args.len()) }, alloc);
     { 

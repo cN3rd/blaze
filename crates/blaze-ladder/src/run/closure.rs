@@ -46,7 +46,7 @@ pub struct AffinityScheduler<J> {
     allow_steal: bool,
 }
 
-impl<'a, J> AffinityScheduler<'a, J> {
+impl<'a, J> AffinityScheduler<J> {
     /// Creates a scheduler for `active_workers` (clamped to `>= 1`), with at most
     /// `per_worker_cap` (clamped to `>= 1`) jobs in flight per worker and stealing triggered
     /// whenever a worker has fewer than `steal_low_water` jobs in flight.

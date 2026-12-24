@@ -359,7 +359,7 @@ impl<'n> Index<'n> {
     /// duplicate lang items). Two linked crates declaring one lang name differently is
     /// [`LangTwice`], naming both crates. The impls and the lang maps are in `frame` (the
     /// command's, which the `Front2` holding the index lives within).
-    pub fn new(names: &'n Names<'n>, linked: &Linked<'_>, frame: &'n Frame) -> Result<Index<'n>, LangTwice> {
+    pub fn new(names: &'n Names<'n>, linked: &Linked, frame: &'n Frame) -> Result<Index<'n>, LangTwice> {
         let alloc: Alloc<'n> = frame.alloc(blaze_own::Erased::new(frame)).handle();
         let mut impls = Covariant::new(Vec::new(), alloc);
         let mut langs = Covariant::new(Map::new(), alloc);
