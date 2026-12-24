@@ -53,18 +53,18 @@ struct CommittedCell {
 impl<'a> DropWith<Alloc<'a>> for CommittedCell {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.bound_var.drop_with(alloc);
-        self.used_vars.drop_with_alloc_elems(alloc);
+        drop(self.bound_var);
+        drop(self.used_vars);
     }
 }
 
-struct WrittenCell<'a> {
-    path: Guarded<'a, String>,
+struct WrittenCell {
+    path: String,
     turn: u64,
 }
 
 #[blaze::linear]
-pub struct ReplDriver<'id, 'a> {
+pub struct ReplDriver<'id> {
     session: ReplSession,
     pipeline_env: PipelineEnv,
     workspace_catalog: Option<WorkspaceCatalog>,
@@ -72,11 +72,11 @@ pub struct ReplDriver<'id, 'a> {
     committed_cells: Vec<CommittedCell>,
     // Keep branded evaluation and teardown in the same allocator scope.
     _brand: core::marker::PhantomData<fn(&'id ()) -> &'id ()>,
-    session_rel: Guarded<'a, String>,
+    session_rel: String,
     dir_initialized: bool,
 }
 
-impl<'id, 'a> DropWith<Alloc<'a>> for ReplDriver<'id, 'a> {
+impl<'id, 'a> DropWith<Alloc<'a>> for ReplDriver<'id> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         self.session.drop_with(alloc);
@@ -86,8 +86,8 @@ impl<'id, 'a> DropWith<Alloc<'a>> for ReplDriver<'id, 'a> {
     }
 }
 
-impl<'id, 'a> ReplDriver<'id, 'a> {
-    pub fn new(session_rel: Guarded<'a, String>, _raw_alloc: Alloc<'a>) -> Self {
+impl<'id, 'a> ReplDriver<'id> {
+    pub fn new(session_rel: String, _raw_alloc: Alloc<'a>) -> Self {
         Self {
             session: ReplSession::new(ReplEdition::Rust2024),
             pipeline_env: PipelineEnv::new(),
@@ -173,13 +173,13 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         }
         self.clear_generated_cells(cx, fs, raw_alloc);
         let root = fs.root();
-        let base = self.session_rel.0.as_str();
+        let base = self.session_rel.as_str();
         for tail in [".stage.lock", "Cargo.toml", "src/main.rs", "src/defs.rs", "src/state_rt.rs"] {
             let rel = join_rel(base, tail, raw_alloc);
-            remove_rel_file(cx, &root, rel.0.as_str());
+            remove_rel_file(cx, &root, rel.as_str());
         }
         let src_dir = join_rel(base, "src", raw_alloc);
-        for rel in [src_dir.0.as_str(), base] {
+        for rel in [src_dir.as_str(), base] {
             match Path::new(rel) {
                 Ok(path) => {
                     if let Err(err) = root.remove_dir_unsynced(cx, &path, Unsynced::No) {
@@ -198,7 +198,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                 Ok(()) => {
                     let root = fs.root();
                     for cell in self.committed_cells.iter() {
-                        remove_cell_file(cx, &root, self.session_rel.0.as_str(), cell.turn, alloc);
+                        remove_cell_file(cx, &root, self.session_rel.as_str(), cell.turn, alloc);
                     }
                 }
                 Err(err) => bstd::error::ignored(err, Ignore::CleanupCell),
@@ -213,7 +213,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
     // following the leaf before any path-based cleanup or reuse.
     fn check_workspace(&self, cx: &Cx, fs: &Fs) -> Result<(), crate::CliError> {
         let root = fs.root();
-        let base = Path::new(self.session_rel.0.as_str())?;
+        let base = Path::new(self.session_rel.as_str())?;
         let src = base.join(&Path::new("src")?);
         let entries = root.entries_confined(cx, &src)?
             .ok_or(crate::CliError::Usage("REPL source directory missing"))?;
@@ -240,9 +240,9 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         cx: &Cx,
         fs: &Fs,
         alloc: Alloc<'a>,
-    ) -> Result<Dir<ReadWrite>, Guarded<'a, String>> {
+    ) -> Result<Dir<ReadWrite>, String> {
         let root = fs.root();
-        let base = self.session_rel.0.as_str();
+        let base = self.session_rel.as_str();
         let session_path = Path::new(base)
             .map_err(|e| crate::guarded::format_scratch(alloc, format_args!("invalid REPL directory: {e}")))?;
         if base.starts_with('-') {
@@ -418,7 +418,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
     ) -> EvalResponse {
         let started = phases.now();
         let units = LinearGuard::new(split_snippet_units(code), |units: CompactVec<CompactString>| {
-            units.drop_with_alloc_elems(alloc);
+            drop(units);
         });
         // Bound file creation even for batches of read-only expressions, which
         // can otherwise bypass the stateful turn limit in ReplSession::stage.
@@ -450,7 +450,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
             Err(msg) => {
                 return error_eval_response(
                     self.turn(),
-                    msg.0.as_str(),
+                    msg.as_str(),
                     "",
                     "",
                     elapsed_ms(phases, started),
@@ -532,7 +532,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                     None
                 };
                 let cell_write = write_file(
-                    cx, &stage, cell_rel.0.as_str(),
+                    cx, &stage, cell_rel.as_str(),
                     separated.as_ref().map_or(source, |text| text.as_str()),
                     alloc,
                 );
@@ -541,7 +541,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                     cleanup_written_cells(cx, &session_dir, &written_cells);
                     return error_eval_response(
                         self.turn(),
-                        msg.0.as_str(),
+                        msg.as_str(),
                         "",
                         "",
                         elapsed_ms(phases, started),
@@ -654,7 +654,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                 if let Err(msg) = write_file(cx, &stage, path, text.0.as_str(), alloc) {
                     cleanup_written_cells(cx, &session_dir, &written_cells);
                     return error_eval_response(
-                        self.turn(), msg.0.as_str(), "", "", elapsed_ms(phases, started),
+                        self.turn(), msg.as_str(), "", "", elapsed_ms(phases, started),
                     );
                 }
             }
@@ -694,7 +694,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         drop(main_rs);
         if let Err(msg) = main_write {
             cleanup_written_cells(cx, &session_dir, &written_cells);
-            return error_eval_response(self.turn(), msg.0.as_str(), "", "", elapsed_ms(phases, started));
+            return error_eval_response(self.turn(), msg.as_str(), "", "", elapsed_ms(phases, started));
         }
 
         if let Err(err) = stage.unlock(cx) {
@@ -702,7 +702,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
             let msg = crate::guarded::format_scratch(alloc, format_args!("unlocking REPL workspace: {err}"));
             return error_eval_response(self.turn(), msg.as_str(), "", "", elapsed_ms(phases, started));
         }
-        let run_res = run(self.session_rel.0.as_str(), phases);
+        let run_res = run(self.session_rel.as_str(), phases);
         let wall_ms = elapsed_ms(phases, started);
         if let Err(err) = self.check_workspace(cx, fs) {
             let msg = crate::guarded::format_scratch(alloc, format_args!("checking REPL workspace after execution: {err}"));
@@ -778,13 +778,13 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
 
         for written in written_cells.iter() {
             if retained_turns.binary_search(&written.turn).is_err() {
-                remove_rel_file(cx, &session_dir, written.path.0.as_str());
+                remove_rel_file(cx, &session_dir, written.path.as_str());
             }
         }
         let root = fs.root();
         for old in self.committed_cells.iter() {
             if retained_turns.binary_search(&old.turn).is_err() {
-                remove_cell_file(cx, &root, self.session_rel.0.as_str(), old.turn, alloc);
+                remove_cell_file(cx, &root, self.session_rel.as_str(), old.turn, alloc);
             }
         }
 
@@ -940,11 +940,11 @@ fn elapsed_ms(phases: &Phases, started: Instant) -> u64 {
     phases.since(started) / 1_000_000
 }
 
-fn join_rel<'a>(base: &str, tail: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
+fn join_rel<'a>(base: &str, tail: &str, alloc: Alloc<'a>) -> String {
     crate::guarded::format_scratch(alloc, format_args!("{base}/{tail}"))
 }
 
-fn format_cell_rel<'a>(turn: u64, alloc: Alloc<'a>) -> Guarded<'a, String> {
+fn format_cell_rel<'a>(turn: u64, alloc: Alloc<'a>) -> String {
     crate::guarded::format_scratch(alloc, format_args!("src/cell_{turn}.rs"))
 }
 
@@ -953,7 +953,7 @@ fn ensure_dirs<'a>(
     root: &Dir<ReadWrite>,
     rel: &str,
     alloc: Alloc<'a>,
-) -> Result<(), Guarded<'a, String>> {
+) -> Result<(), String> {
     let mut prefix = guard(String::new(), alloc);
     for seg in rel.split('/') {
         if seg.is_empty() {
@@ -991,7 +991,7 @@ fn write_file<'a>(
     rel: &str,
     content: &str,
     alloc: Alloc<'a>,
-) -> Result<(), Guarded<'a, String>> {
+) -> Result<(), String> {
     let path = Path::new(rel)
         .map_err(|err| crate::guarded::format_scratch(alloc, format_args!("invalid REPL session file path: {err}")))?;
     if let Err(error) = stage.publish_unsynced(cx, &path, content.as_bytes()) {
@@ -1023,17 +1023,17 @@ fn remove_cell_file(
     alloc: Alloc<'_>,
 ) {
     let cell_rel = format_cell_rel(turn, alloc);
-    let full_rel = join_rel(session_rel, cell_rel.0.as_str(), alloc);
-    remove_rel_file(cx, root, full_rel.0.as_str());
+    let full_rel = join_rel(session_rel, cell_rel.as_str(), alloc);
+    remove_rel_file(cx, root, full_rel.as_str());
 }
 
 fn cleanup_written_cells(
     cx: &Cx,
     session_dir: &Dir<ReadWrite>,
-    written: &[WrittenCell<'_>],
+    written: &[WrittenCell],
 ) {
     for cell in written {
-        remove_rel_file(cx, session_dir, cell.path.0.as_str());
+        remove_rel_file(cx, session_dir, cell.path.as_str());
     }
 }
 

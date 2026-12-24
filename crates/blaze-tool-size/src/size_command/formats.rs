@@ -97,8 +97,8 @@ fn display_name<'a>(raw: &[u8], alloc: Alloc<'a>) -> Guarded<'a, String> {
 fn rows<'a>(
     total: u64,
     format: Format,
-    mut sections: Scratch<'a, Section<'a>>,
-    mut symbols: Scratch<'a, Symbol<'_>>,
+    mut sections: Scratch<Section<'a>>,
+    mut symbols: Scratch<Symbol<'_>>,
     mut name_bytes: usize,
     alloc: Alloc<'a>,
 ) -> Option<Guarded<'a, SizeReport>> {

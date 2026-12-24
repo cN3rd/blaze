@@ -947,7 +947,7 @@ fn command_with_transport_and_stdin(
         &format_args!("blaze query: could not encode the request: {err:?}"),
     )))?;
     let url = format_scratch(alloc, format_args!("{origin}/_codedb/v1/orgs/{org}/exec"));
-    let request = CodeDbQueryRequest { url: url.0.as_str(), body: body.as_str(), format, token };
+    let request = CodeDbQueryRequest { url: url.as_str(), body: body.as_str(), format, token };
 
     let reply = match transport.post(cx, &request) {
         Ok(reply) => reply,

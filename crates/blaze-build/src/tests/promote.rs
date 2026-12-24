@@ -61,7 +61,7 @@ fn a_promoted_constants_fn_pointer_is_a_reference_of_the_function() {
     let text = blaze_lir::print(built.func.view());
     assert!(text.contains("data_addr"), "`&F` is the address of its data row:\n{text}");
 
-    w.const_fns.0.clear();
+    w.const_fns.clear();
     let refused = build(&w, &b, root).err().unwrap_or_default();
     assert!(refused.contains("holds a fn pointer to instance"), "{refused}");
 }
@@ -85,13 +85,13 @@ fn a_promoted_autoref_uses_constant_row_not_frame_temporary() {
     let imp_ref = ItemKey(201);
     let u32_ref_ty = w.ty(u32_ref);
     { 
-        w.methods.0.push((
+        w.methods.push((
                 blaze_typeck::Shape::Uint(blaze_typeck::UintTy::U32),
                 blaze_typeck::Name::of("read_ref"),
                 blaze_typeck::AssocItem { container: imp_u32, item: ItemKey(20), kind: blaze_typeck::AssocKind::Fn { self_param: true } },
                 u32_t,
             ));
-        w.methods.0.push((
+        w.methods.push((
                 blaze_typeck::Shape::Ref(Mutbl::Not),
                 blaze_typeck::Name::of("read_ref_ref"),
                 blaze_typeck::AssocItem { container: imp_ref, item: ItemKey(21), kind: blaze_typeck::AssocKind::Fn { self_param: true } },

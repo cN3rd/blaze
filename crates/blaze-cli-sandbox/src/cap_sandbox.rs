@@ -633,7 +633,7 @@ pub fn materialize_cap_launch_paths<'f>(
 /// Injects `BLAZE_CAP_MANIFEST` (and optional Tier-2 Seatbelt/Landlock paths) into child launch
 /// environment `vars`, stripping any ambient copies first so unverified env values cannot override.
 pub fn apply_cap_env<'e>(
-    vars: &mut blaze_run::guarded::GuardedVec<'_, (&'e str, &'e str)>,
+    vars: &mut blaze_run::guarded::GuardedVec<(&'e str, &'e str)>,
     paths: MaterializedCapPaths<'e>,
 ) {
     vars.retain(|(k, _)| {

@@ -13425,7 +13425,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
             let erased = Erased::new(self.alloc);
             let cap = erased.handle();
             let mut pending = LinearGuard::new(cap::Vec::new(), move |rows: cap::Vec<(PatId, Coverage)>| {
-                rows.drop_with(cap)
+                drop(rows)
             });
             let push = |_this: &Self, work: &mut cap::Vec<(PatId, Coverage)>, p, state| work.push((p, state));
             for arm in arms {
@@ -13991,7 +13991,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         let erased = Erased::new(self.alloc);
         let cap = erased.handle();
         let mut alias = LinearGuard::new(cap::Vec::new(), move |rows: cap::Vec<(PatId, PatId, usize)>| {
-            rows.drop_with(cap)
+            drop(rows)
         });
         let (binds, no_peel) = {  self.first_binds(p, &mut alias) }?;
         // Traversal order breaks ties for malformed patterns that repeat an ID.

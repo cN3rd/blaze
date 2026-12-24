@@ -251,14 +251,14 @@ use blaze_own::{
     impl Task {
         #[blaze::consumes]
         pub(super) fn drop_with_alloc(self, alloc: Alloc<'_>) {
-            self.id.drop_with(alloc);
-            self.title.drop_with(alloc);
-            self.deps.drop_with_alloc_elems(alloc);
-            self.touches.drop_with_alloc_elems(alloc);
-            self.owner.drop_with(alloc);
-            self.branch.drop_with(alloc);
-            self.commit.drop_with(alloc);
-            self.notes.drop_with(alloc);
+            drop(self.id);
+            drop(self.title);
+            drop(self.deps);
+            drop(self.touches);
+            drop(self.owner);
+            drop(self.branch);
+            drop(self.commit);
+            drop(self.notes);
         }
 
         pub(super) fn clone_in(&self) -> Task {
@@ -320,7 +320,7 @@ use blaze_own::{
             self.parallel_wave.into_iter().rev().for_each(|task| task.drop_with_alloc(alloc));
             self.deferred_by_conflict.into_iter().rev().for_each(|entry| {
                 entry.task.drop_with_alloc(alloc);
-                entry.conflicts_with.drop_with_alloc_elems(alloc);
+                drop(entry.conflicts_with);
             });
         }
     }
@@ -403,7 +403,7 @@ use blaze_own::{
             alloc));
         };
 
-        let mut unknown_top = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
+        let mut unknown_top = LinearGuard::new(Vec::<String>::new(), |v| drop(v));
         for (key, _) in top.iter() {
             if key != "version" && key != "tasks" {
                 unknown_top.push(String::from(key));
@@ -438,7 +438,7 @@ use blaze_own::{
             file.tasks.push(parse_one_task(raw_task, idx, alloc)?);
         }
         // Validation already indexes and rejects duplicate IDs.
-        validate_dag(&file, alloc)?.drop_with_alloc_elems(alloc);
+        drop(validate_dag(&file, alloc)?);
         Ok(LinearGuard::dismiss(file))
     }
 
@@ -458,9 +458,9 @@ use blaze_own::{
             String::from(s.as_str())
         } else {
             frame_text_in(|out| out.str("index ").int(idx), alloc)
-        }, |s| s.drop_with(alloc));
+        }, |s| drop(s));
 
-        let mut unknown = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
+        let mut unknown = LinearGuard::new(Vec::<String>::new(), |v| drop(v));
         for (key, _) in obj.iter() {
             if !ALLOWED_FIELDS.contains(&key) {
                 unknown.push(String::from(key));
@@ -478,7 +478,7 @@ use blaze_own::{
             alloc));
         }
 
-        let mut missing = LinearGuard::new(Vec::<&str>::new(), |v| v.drop_with(alloc));
+        let mut missing = LinearGuard::new(Vec::<&str>::new(), |v| drop(v));
         for &req in REQUIRED_FIELDS.iter() {
             if !obj.contains_key(req) {
                 missing.push(req);
@@ -625,7 +625,7 @@ use blaze_own::{
             },
             alloc));
         };
-        let mut out = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
+        let mut out = LinearGuard::new(Vec::<String>::new(), |v| drop(v));
         for item in items.iter() {
             let Value::Text(s) = item else {
                 return Err(err_text(|out| {
@@ -661,7 +661,7 @@ use blaze_own::{
             },
             alloc));
         };
-        let mut out = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
+        let mut out = LinearGuard::new(Vec::<String>::new(), |v| drop(v));
         for item in items.iter() {
             let Value::Text(s) = item else {
                 return Err(err_text(|out| {
@@ -733,7 +733,7 @@ use blaze_own::{
         }
 
         let n = file.tasks.len();
-        let mut id_to_idx = LinearGuard::new(FlatMap::<&str, usize>::new(), |v| v.drop_with(alloc));
+        let mut id_to_idx = LinearGuard::new(FlatMap::<&str, usize>::new(), |v| drop(v));
 
         for (idx, task) in file.tasks.iter().enumerate() {
             if !is_valid_id(task.id.as_str()) {
@@ -780,14 +780,14 @@ use blaze_own::{
             id_to_idx.insert(task.id.as_str(), idx, alloc);
         }
 
-        let mut in_degree = LinearGuard::new(Vec::<usize>::new(), |v| v.drop_with(alloc));
-        let mut dependents = LinearGuard::new(Vec::<Vec<usize>>::new(), |v| v.drop_with_alloc_elems(alloc));
+        let mut in_degree = LinearGuard::new(Vec::<usize>::new(), |v| drop(v));
+        let mut dependents = LinearGuard::new(Vec::<Vec<usize>>::new(), |v| drop(v));
         for _ in 0..n {
             dependents.push(Vec::new());
         }
 
         for (idx, task) in file.tasks.iter().enumerate() {
-            let mut seen_deps = LinearGuard::new(FlatSet::<&str>::new(), |v| v.drop_with(alloc));
+            let mut seen_deps = LinearGuard::new(FlatSet::<&str>::new(), |v| drop(v));
             for dep in task.deps.iter() {
                 if !seen_deps.insert(dep.as_str(), alloc) {
                     return Err(err_text(|out| {
@@ -825,14 +825,14 @@ use blaze_own::{
         }
 
         // Kahn topological sort with deterministic lexicographical tie-breaking by task id.
-        let mut ready = LinearGuard::new(BTreeSet::<(&str, usize)>::new(), |v| v.drop_with(alloc));
+        let mut ready = LinearGuard::new(BTreeSet::<(&str, usize)>::new(), |v| drop(v));
         for (idx, task) in file.tasks.iter().enumerate() {
             if task.deps.is_empty() {
                 ready.insert((task.id.as_str(), idx));
             }
         }
 
-        let mut topo = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
+        let mut topo = LinearGuard::new(Vec::<String>::new(), |v| drop(v));
         while let Some((id, node)) = ready.pop_first() {
             topo.push(String::from(id));
             let incoming = dependents.as_slice().get(node).ok_or_else(|| {
@@ -857,7 +857,7 @@ use blaze_own::{
 
         if topo.len() != n {
             let cycle = LinearGuard::new(find_cycle(file, in_degree.as_slice(), &id_to_idx, alloc)?, |ids| {
-                ids.drop_with_alloc_elems(alloc);
+                drop(ids);
             });
             return Err(err_text(|out| {
                 out.str("cycle detected in task DAG: ");
@@ -882,11 +882,11 @@ use blaze_own::{
             .filter_map(|(idx, (task, &degree))| (degree > 0).then_some((task.id.as_str(), idx)))
             .min()
             .ok_or_else(|| err_text(|out| out.str("incomplete DAG traversal without remaining nodes"), alloc))?;
-        let mut positions = LinearGuard::new(Vec::<Option<usize>>::new(), |v| v.drop_with(alloc));
+        let mut positions = LinearGuard::new(Vec::<Option<usize>>::new(), |v| drop(v));
         for _ in in_degree {
             positions.push(None);
         }
-        let mut path = LinearGuard::new(Vec::<&str>::new(), |v| v.drop_with(alloc));
+        let mut path = LinearGuard::new(Vec::<&str>::new(), |v| drop(v));
         loop {
             let (id, idx) = current;
             let position = positions.as_mut_slice().get_mut(idx).ok_or_else(|| {
@@ -938,21 +938,21 @@ use blaze_own::{
         for task in file.tasks.as_mut_slice().iter_mut() {
             if !include(task.status) { continue; }
             sort_by(task.deps.as_mut_slice(), |a, b| a.as_str() < b.as_str());
-            task.deps.dedup_with(|duplicate| duplicate.drop_with(alloc));
+            task.deps.dedup_with(|duplicate| drop(duplicate));
 
             for path in task.touches.as_mut_slice() {
                 let normalized = norm_path_slice(path.as_str());
                 if normalized != path.as_str() {
                     let replacement = String::from(normalized);
-                    replace_linear(path, replacement).drop_with(alloc);
+                    drop(replace_linear(path, replacement));
                 }
             }
             sort_by(task.touches.as_mut_slice(), |a, b| a.as_str() < b.as_str());
-            task.touches.dedup_with(|duplicate| duplicate.drop_with(alloc));
+            task.touches.dedup_with(|duplicate| drop(duplicate));
 
             for field in [&mut task.owner, &mut task.branch, &mut task.commit, &mut task.notes] {
                 if field.as_ref().is_some_and(|s| s.is_empty()) {
-                    take_option(field).drop_with(alloc);
+                    drop(take_option(field));
                 }
             }
         }
@@ -1016,7 +1016,7 @@ use blaze_own::{
         }
 
         in_progress.into_iter().rev().for_each(|task| task.drop_with_alloc(alloc));
-        status_by_id.drop_with(alloc);
+        drop(status_by_id);
         ReadyReport {
             include_staged_deps,
             ready,
@@ -1348,10 +1348,10 @@ use blaze_own::{
             {
                 task.status = Status::InProgress;
                 if let Some(o) = owner.filter(|s| !s.is_empty()) {
-                    replace_linear(&mut task.owner, Some(String::from(o))).drop_with(alloc);
+                    drop(replace_linear(&mut task.owner, Some(String::from(o))));
                 }
                 if let Some(b) = branch.filter(|s| !s.is_empty()) {
-                    replace_linear(&mut task.branch, Some(String::from(b))).drop_with(alloc);
+                    drop(replace_linear(&mut task.branch, Some(String::from(b))));
                 }
             }
         }
@@ -1494,10 +1494,10 @@ use blaze_own::{
         };
 
         task.status = Status::Staged;
-        replace_linear(&mut task.branch, Some(String::from(branch))).drop_with(alloc);
-        replace_linear(&mut task.commit, Some(String::from(commit))).drop_with(alloc);
+        drop(replace_linear(&mut task.branch, Some(String::from(branch))));
+        drop(replace_linear(&mut task.commit, Some(String::from(commit))));
         if let Some(n) = notes {
-            replace_linear(&mut task.notes, Some(String::from(n))).drop_with(alloc);
+            drop(replace_linear(&mut task.notes, Some(String::from(n))));
         }
 
         canonicalize(file, alloc);
@@ -1584,10 +1584,10 @@ use blaze_own::{
             task.pr = Some(pr_num);
         }
         if let Some(c) = commit.filter(|s| !s.trim().is_empty()) {
-            replace_linear(&mut task.commit, Some(String::from(c))).drop_with(alloc);
+            drop(replace_linear(&mut task.commit, Some(String::from(c))));
         }
         if let Some(n) = notes {
-            replace_linear(&mut task.notes, Some(String::from(n))).drop_with(alloc);
+            drop(replace_linear(&mut task.notes, Some(String::from(n))));
         }
 
         canonicalize(file, alloc);
@@ -1744,9 +1744,9 @@ use blaze_own::{
                                 },
                                 alloc);
                                 write_task_line(out, task, Some(extra.as_str()));
-                                extra.drop_with(alloc);
+                                drop(extra);
                             }
-                            unmet.drop_with_alloc_elems(alloc);
+                            drop(unmet);
                         } else {
                             write_task_line(out, task, None);
                         }
@@ -1777,7 +1777,7 @@ use blaze_own::{
         grouped.into_iter().rev().for_each(|(_, bucket)| {
             bucket.into_iter().rev().for_each(|task| task.drop_with_alloc(alloc));
         });
-        status_by_id.drop_with(alloc);
+        drop(status_by_id);
         CommandOutput { updated_file: None, stdout }
     }
 
@@ -1890,26 +1890,26 @@ use blaze_own::{Alloc, DropWith, cap::{BTreeSet, FlatMap, FlatSet, String, Vec},
             .max_by_key(|(n, _, _)| *n);
         let id = if let Some((n, index, task)) = latest {
             if task.title.as_str() != title.as_str() {
-                title.drop_with(alloc);
+                drop(title);
                 return Err(DagError::of(frame_text_in(|out| {
                     out.str("converge task id already used by another task: ").str(task.id.as_str())
                 },
                 alloc)));
             }
             if task.status == Status::Pending {
-                title.drop_with(alloc);
+                drop(title);
                 let (touches, notes) = metadata();
-                replace_linear(&mut task.touches, touches).drop_with_alloc_elems(alloc);
-                replace_linear(&mut task.notes, notes).drop_with(alloc);
+                drop(replace_linear(&mut task.touches, touches));
+                drop(replace_linear(&mut task.notes, notes));
                 task.priority = priority;
                 return Ok(index);
             }
             if task.status != Status::Done {
-                title.drop_with(alloc);
+                drop(title);
                 return Ok(index);
             }
             let Some(next) = n.checked_add(1) else {
-                title.drop_with(alloc);
+                drop(title);
                 return Err(DagError::of(frame_text_in(|out| out.str("generation overflow for ").str(base), alloc)));
             };
             frame_text_in(|out| out.str(base).str("-g").int(next), alloc)
@@ -1951,7 +1951,7 @@ use blaze_own::{Alloc, DropWith, cap::{BTreeSet, FlatMap, FlatSet, String, Vec},
             {
                 Ok(slot) => slot,
                 Err(err) => {
-                    current.drop_with(alloc);
+                    drop(current);
                     return Err(err);
                 }
             };
@@ -1984,8 +1984,8 @@ use blaze_own::{Alloc, DropWith, cap::{BTreeSet, FlatMap, FlatSet, String, Vec},
                 done.insert(index, alloc);
             }
         }
-        current.drop_with(alloc);
-        green.drop_with(alloc);
+        drop(current);
+        drop(green);
 
         // Expand each end of an edge independently. Internal edges of a merged batch vanish.
         let mut removed = FlatSet::new();
@@ -2023,17 +2023,17 @@ use blaze_own::{Alloc, DropWith, cap::{BTreeSet, FlatMap, FlatSet, String, Vec},
                 }
             }
         }
-        redirects.drop_with(alloc);
-        failing.drop_with(alloc);
+        drop(redirects);
+        drop(failing);
         // Refuse both incoming prerequisites and redirected dependencies before applying the plan.
         let active = rewritten.iter().chain(edges.iter().map(|(slot, _)| slot))
             .filter_map(|slot| file.tasks.as_slice().get(*slot))
             .find(|task| task.status == Status::InProgress);
         if let Some(task) = active {
-            edges.into_iter().rev().for_each(|(_, dep)| dep.drop_with(alloc));
-            rewritten.drop_with(alloc);
-            removed.drop_with(alloc);
-            done.drop_with(alloc);
+            edges.into_iter().rev().for_each(|(_, dep)| drop(dep));
+            drop(rewritten);
+            drop(removed);
+            drop(done);
             return Err(DagError::of(frame_text_in(|out| {
                 out.str("cannot modify dependencies of InProgress task ").str(task.id.as_str())
             },
@@ -2047,7 +2047,7 @@ use blaze_own::{Alloc, DropWith, cap::{BTreeSet, FlatMap, FlatSet, String, Vec},
                 notes.push_str("All crates passed convergence checks.");
             }
         }
-        done.drop_with(alloc);
+        drop(done);
         if !removed.is_empty() {
             // Descending original slots keep the plan valid as tasks move out.
             dag::sort_by(edges.as_mut_slice(), |a, b| a.0 < b.0);
@@ -2059,7 +2059,7 @@ use blaze_own::{Alloc, DropWith, cap::{BTreeSet, FlatMap, FlatSet, String, Vec},
                     continue;
                 }
                 if rewritten.contains(&index) {
-                    replace_linear(&mut task.deps, Vec::new()).drop_with_alloc_elems(alloc);
+                    drop(replace_linear(&mut task.deps, Vec::new()));
                 }
                 while edges.as_slice().last().is_some_and(|(slot, _)| *slot == index) {
                     if let Some((_, dep)) = edges.pop() {
@@ -2068,11 +2068,11 @@ use blaze_own::{Alloc, DropWith, cap::{BTreeSet, FlatMap, FlatSet, String, Vec},
                 }
                 file.tasks.push(task);
             }
-            old_tasks.drop_with(alloc);
+            drop(old_tasks);
         }
-        edges.into_iter().rev().for_each(|(_, dep)| dep.drop_with(alloc));
-        rewritten.drop_with(alloc);
-        removed.drop_with(alloc);
+        edges.into_iter().rev().for_each(|(_, dep)| drop(dep));
+        drop(rewritten);
+        drop(removed);
         Ok(())
     }
 
@@ -2100,7 +2100,7 @@ use blaze_own::{Alloc, DropWith, cap::{BTreeSet, FlatMap, FlatSet, String, Vec},
                     .unwrap_or_else(|err| blaze_script::fail(super::SCRIPT, err.message.as_str()));
                 let parsed = dag::parse_task_file(json.as_str(), "sync", alloc)
                     .unwrap_or_else(|err| blaze_script::fail(super::SCRIPT, err.message.as_str()));
-                json.drop_with(alloc);
+                drop(json);
                 parsed.drop_with(alloc);
             }
             assert_eq!(file.tasks.len(), 2);
@@ -2131,7 +2131,7 @@ use blaze_own::{Alloc, DropWith, cap::{BTreeSet, FlatMap, FlatSet, String, Vec},
     ) -> Result<String, DagError> {
         reconcile(file, green_crates, batches, alloc)?;
         dag::canonicalize_matching(file, |status| status != Status::InProgress, alloc);
-        dag::validate_dag(file, alloc)?.drop_with_alloc_elems(alloc);
+        drop(dag::validate_dag(file, alloc)?);
         Ok(dag::task_file_to_json(file, alloc))
     }
 }
@@ -2509,7 +2509,7 @@ fn sync_batches<'a>(
     file.drop_with(alloc);
     let payload = result?;
     let saved = save_atomic(path, payload.as_str(), alloc);
-    payload.drop_with(alloc);
+    drop(payload);
     saved
 }
 
@@ -2735,9 +2735,8 @@ fn check_converge() {
         batches: &[changed::converge::Batch],
         alloc: Alloc<'_>,
     ) {
-        converge::materialize(file, green, batches, alloc)
-            .unwrap_or_else(|err| blaze_script::fail(SCRIPT, err.message.as_str()))
-            .drop_with(alloc);
+        drop(converge::materialize(file, green, batches, alloc)
+            .unwrap_or_else(|err| blaze_script::fail(SCRIPT, err.message.as_str())));
     }
 
     changed::selftest_converge()
@@ -2796,7 +2795,7 @@ fn check_converge() {
         let mut collision = changed::converge::Batch::default();
         collision.batch_id = "other".to_owned();
         match sync_batches(&path, [], &[collision], alloc) {
-            Err(err) => err.message.drop_with(alloc),
+            Err(err) => drop(err.message),
             Ok(()) => blaze_script::fail(SCRIPT, "sync overwrote unrelated work"),
         }
         let unchanged = std::fs::read_to_string(&path)
@@ -2969,16 +2968,16 @@ fn check_converge() {
             let err = match converge::materialize(&mut busy, [], batches, alloc) {
                 Err(err) => err,
                 Ok(output) => {
-                    output.drop_with(alloc);
+                    drop(output);
                     blaze_script::fail(SCRIPT, "supersession changed an active task");
                 }
             };
             check_ok(err.message.as_str().contains(active_id), "refusal names the active task");
             let after = dag::task_file_to_json(&busy, alloc);
             check_ok(before.as_str() == after.as_str(), "refusal preserves active tasks and prerequisites");
-            before.drop_with(alloc);
-            after.drop_with(alloc);
-            err.message.drop_with(alloc);
+            drop(before);
+            drop(after);
+            drop(err.message);
             busy.drop_with(alloc);
         }
 
@@ -3011,12 +3010,12 @@ fn check_rejection(
 ) {
     let rejected = match result {
         Ok(output) => {
-            output.drop_with(alloc);
+            drop(output);
             false
         }
         Err(err) => {
             let correct = expected.is_none_or(|text| text == err.message.as_str());
-            err.message.drop_with(alloc);
+            drop(err.message);
             correct
         }
     };
@@ -3080,7 +3079,7 @@ fn validation_error(file: &dag::TaskFile, msg: &str, alloc: Alloc<'_>) -> dag::D
     match dag::validate_dag(file, alloc) {
         Err(err) => err,
         Ok(topo) => {
-            topo.drop_with_alloc_elems(alloc);
+            drop(topo);
             blaze_script::fail(SCRIPT, msg);
         }
     }
@@ -3101,7 +3100,7 @@ fn check_cycle_detection_reports_exact_cycle() {
             err.message.as_str() == "cycle detected in task DAG: alpha -> gamma -> beta -> alpha",
             "cycle error follows dependency edges and closes the cycle",
         );
-        err.message.drop_with(alloc);
+        drop(err.message);
     }
 }
 
@@ -3116,7 +3115,7 @@ fn check_self_dependency_cycle_rejected() {
             err.message.as_str().contains("self-loop -> self-loop"),
             "self-dependency error names self-loop -> self-loop",
         );
-        err.message.drop_with(alloc);
+        drop(err.message);
     }
 }
 
@@ -3132,14 +3131,14 @@ fn check_dangling_dependency_rejected() {
             msg.contains("dangling dependency") && msg.contains("does-not-exist"),
             "dangling dep error names missing dependency",
         );
-        err.message.drop_with(alloc);
+        drop(err.message);
     }
 }
 
 fn check_duplicate_id_and_unknown_field_rejected() {
     fn check_invalid(json: &str, msg: &str, alloc: Alloc<'_>) {
         match dag::parse_task_file(json, "mem", alloc) {
-            Err(err) => err.message.drop_with(alloc),
+            Err(err) => drop(err.message),
             Ok(file) => {
                 file.drop_with(alloc);
                 blaze_script::fail(SCRIPT, msg);

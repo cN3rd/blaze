@@ -210,7 +210,7 @@ fn verification_only_owners_have_no_executable_body() {
     for mode in [FnMode::Spec, FnMode::Proof] {
         let mut world = TestWorld::new();
         world.func(MAIN.0, "logical", &[], UNIT);
-        world.fns.0[0].fn_mode = mode;
+        world.fns[0].fn_mode = mode;
         let mut body = BodyBuf::new();
         let root = body.block(&[], None);
         let mut view = body.view(MAIN, root);
@@ -236,7 +236,7 @@ fn stale_checked_calls_cannot_reach_verification_functions() {
     let view = body.view(MAIN, call);
     let checked = check_source(&world, &view);
     for mode in [blaze_typeck::FnMode::Spec, blaze_typeck::FnMode::Proof] {
-        world.fns.0[1].fn_mode = mode;
+        world.fns[1].fn_mode = mode;
         let adts = test_adts(&world, &body);
         let Some(sig) = world.sig(MAIN) else { panic!("caller signature") };
         let mut ground = PortableTys::new_in(alloc);
@@ -296,9 +296,9 @@ fn only_runtime_locals_and_calls_reach_air() {
     world.func(MAIN.0, "main", &[], I32);
     let logical_ty = PNode::Uint(UintTy::U16);
     world.func(2, "snapshot", &[], logical_ty);
-    world.fns.0[1].fn_mode = FnMode::Spec;
+    world.fns[1].fn_mode = FnMode::Spec;
     world.func(3, "lemma", &[], UNIT);
-    world.fns.0[2].fn_mode = FnMode::Proof;
+    world.fns[2].fn_mode = FnMode::Proof;
 
     let mut body = BodyBuf::new();
     let predicate = body.e(Expr::Lit(Lit::Bool(true)));
@@ -419,7 +419,7 @@ fn short_circuit_and_two_returning_arms_leave_an_unreachable_join() {
     let b = body.bind("b");
     let c = body.bind("c");
     { 
-        body.params.0.extend_from_slice(&[a, b, c]);
+        body.params.extend_from_slice(&[a, b, c]);
     }
     let a = body.local(a);
     let b = body.local(b);
@@ -442,7 +442,7 @@ fn loop_backedge_and_break_value() {
     world.func(MAIN.0, "main", &[PNode::Bool], I32);
     let mut body = BodyBuf::new();
     let again = body.bind("again");
-    {  body.params.0.push(again); }
+    {  body.params.push(again); }
     let target = body.e(Expr::Missing);
     let cond = body.local(again);
     let next = body.e(Expr::Continue { target });
@@ -461,14 +461,14 @@ fn integer_match_feeds_a_join_before_arithmetic() {
     world.func(MAIN.0, "main", &[I32], I32);
     let mut body = BodyBuf::new();
     let x = body.bind("x");
-    {  body.params.0.push(x); }
+    {  body.params.push(x); }
     let scrutinee = body.local(x);
     let arms = [
         Arm { pat: body.pat_int(1), guard: None, body: body.int(10, None) },
         Arm { pat: body.pat_int(2), guard: None, body: body.int(20, None) },
         Arm { pat: body.pat(Pat::Wild), guard: None, body: body.int(30, None) },
     ];
-    {  body.arms.0.extend_from_slice(&arms); }
+    {  body.arms.extend_from_slice(&arms); }
     let value = body.e(Expr::Match { scrutinee, arms: List { start: 0, len: 3 } });
     let offset = body.int(12, None);
     let root = body.bin(BinOp::Add, value, offset);
@@ -546,7 +546,7 @@ fn cold_selection_streams_the_same_record() {
     world.func(MAIN.0, "main", &[I32], I32);
     let mut body = BodyBuf::new();
     let divisor = body.bind("divisor");
-    body.params.0.push(divisor);
+    body.params.push(divisor);
     let lhs = body.int(84, None);
     let rhs = body.local(divisor);
     let root = body.bin(BinOp::Div, lhs, rhs);

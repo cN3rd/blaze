@@ -108,7 +108,7 @@ fn cached_spec_dependency_walk_respects_the_requested_step_limit() {
                 panic!("valid module");
             };
             let single = <[ObligationReport<'_>; 1]>::try_from(reports.as_slice());
-            reports.drop_with(*a.alloc());
+            drop(reports);
             let Ok([report]) = single else { panic!("expected one verification report") };
             assert_eq!(report.outcome, expected);
         }
@@ -213,7 +213,7 @@ fn caller_cache_tracks_unfolded_definitions_and_ignores_private_proof_edits() {
                 panic!("valid double module");
             };
             let pair = <[ObligationReport<'_>; 2]>::try_from(reports.as_slice());
-            reports.drop_with(*a.alloc());
+            drop(reports);
             let Ok([proof, caller]) = pair else { panic!("expected lemma and caller reports") };
             assert_eq!(proof.outcome, Outcome::Verified);
             (proof.key, caller.key, caller.outcome)

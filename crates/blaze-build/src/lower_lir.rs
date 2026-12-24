@@ -204,9 +204,9 @@ pub struct UnionStageBLayout {
 #[cfg(test)]
 impl DropWith<Alloc<'_>> for UnionStageBLayout {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.fields.drop_with(alloc);
-        self.variants.drop_with(alloc);
-        self.tags.drop_with(alloc);
+        drop(self.fields);
+        drop(self.variants);
+        drop(self.tags);
     }
 }
 
@@ -230,9 +230,9 @@ impl UnionStageBLayout {
         if count > 65_536 {
             return Err(StageBError::Layout { ty });
         }
-        let mut fields = LinearGuard::new(Vec::with_capacity(count), |v: Vec<FieldLayout>| v.drop_with(alloc));
-        let mut variants = LinearGuard::new(Vec::with_capacity(count), |v: Vec<core::ops::Range<usize>>| v.drop_with(alloc));
-        let mut tags = LinearGuard::new(Vec::with_capacity(count), |v: Vec<u128>| v.drop_with(alloc));
+        let mut fields = LinearGuard::new(Vec::with_capacity(count), |v: Vec<FieldLayout>| drop(v));
+        let mut variants = LinearGuard::new(Vec::with_capacity(count), |v: Vec<core::ops::Range<usize>>| drop(v));
+        let mut tags = LinearGuard::new(Vec::with_capacity(count), |v: Vec<u128>| drop(v));
 
         if count == 0 {
             return Ok(Self {
@@ -248,7 +248,7 @@ impl UnionStageBLayout {
 
         let mut max_payload_size = 0u64;
         let mut max_payload_align = 1u64;
-        let mut member_ids = LinearGuard::new(Vec::with_capacity(count), |v: Vec<AirTy>| v.drop_with(alloc));
+        let mut member_ids = LinearGuard::new(Vec::with_capacity(count), |v: Vec<AirTy>| drop(v));
         for member in members {
             let (m_size, m_align) = member_layout(member)?;
             align_log(m_align, ty)?;
@@ -345,9 +345,9 @@ impl UnionStageBLayout {
         if variant_count > 65_536 {
             return Err(StageBError::Layout { ty });
         }
-        let fields = LinearGuard::new(Vec::new(), |v: Vec<FieldLayout>| v.drop_with(alloc));
-        let mut variants = LinearGuard::new(Vec::with_capacity(variant_count), |v: Vec<core::ops::Range<usize>>| v.drop_with(alloc));
-        let mut tags = LinearGuard::new(Vec::with_capacity(variant_count), |v: Vec<u128>| v.drop_with(alloc));
+        let fields = LinearGuard::new(Vec::new(), |v: Vec<FieldLayout>| drop(v));
+        let mut variants = LinearGuard::new(Vec::with_capacity(variant_count), |v: Vec<core::ops::Range<usize>>| drop(v));
+        let mut tags = LinearGuard::new(Vec::with_capacity(variant_count), |v: Vec<u128>| drop(v));
 
         if variant_count <= 1 {
             return Ok(Self {
@@ -1734,7 +1734,7 @@ fn scratch<'a, T>(
     value: Vec<T>,
     alloc: Alloc<'a>,
 ) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + 'a> {
-    LinearGuard::new(value, move |v| v.drop_with(alloc))
+    LinearGuard::new(value, move |v| drop(v))
 }
 
 #[cfg(test)]
@@ -7132,7 +7132,7 @@ mod tests {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
-            let mut mem = LinearGuard::new(EvalMem::new(), |m| m.drop_with(alloc));
+            let mut mem = LinearGuard::new(EvalMem::new(), |m| drop(m));
             let report = eval(lowered.view(), &[], &mut mem, &NoCallees, alloc);
             let expected = (4u128 << 12) | (5u128 << 8) | (46u128 << 2) | 3u128;
             assert!(
@@ -7169,7 +7169,7 @@ mod tests {
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
             for (input, i5, u5) in [(-17.0f32, 0xf0u128, 0u128), (10.75, 10, 10), (32.0, 15, 31)] {
-                let mut mem = LinearGuard::new(EvalMem::new(), |m| m.drop_with(alloc));
+                let mut mem = LinearGuard::new(EvalMem::new(), |m| drop(m));
                 let args = [SimVal::Scalar(u128::from(input.to_bits()))];
                 let report = eval(lowered.view(), &args, &mut mem, &NoCallees, alloc);
                 let expected = if signed { i5 } else { u5 };
@@ -7219,7 +7219,7 @@ mod tests {
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
             for (input, expected_i32) in [(0u32, 1i32), (14, 15), (15, -16), (16, -15), (31, 0)] {
-                let mut mem = LinearGuard::new(EvalMem::new(), |m| m.drop_with(alloc));
+                let mut mem = LinearGuard::new(EvalMem::new(), |m| drop(m));
                 let report = eval(lowered.view(), &[SimVal::Scalar(u128::from(input))], &mut mem, &NoCallees, alloc);
                 let expected_bits = u128::from(u32::from_ne_bytes(expected_i32.to_ne_bytes()));
                 assert!(
@@ -7262,7 +7262,7 @@ mod tests {
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
             for (input, expected_u32) in [(0u32, 1u32), (30, 31), (31, 0), (0xFF, 0)] {
-                let mut mem = LinearGuard::new(EvalMem::new(), |m| m.drop_with(alloc));
+                let mut mem = LinearGuard::new(EvalMem::new(), |m| drop(m));
                 let report = eval(lowered.view(), &[SimVal::Scalar(u128::from(input))], &mut mem, &NoCallees, alloc);
                 assert!(
                     matches!(report.outcome, EvalOutcome::Returned([val, _], 1) if val == u128::from(expected_u32)),
@@ -7432,7 +7432,7 @@ mod tests {
             assert_eq!(lay_ba.payload_offset, lay_ab.payload_offset);
 
             // 257-member union upgrades compact discriminant tag from `u8` (`Ty::I8`) to `u16` (`Ty::I16`).
-            let mut wide_members = LinearGuard::new(Vec::with_capacity(257), |v: Vec<AirTy>| v.drop_with(alloc));
+            let mut wide_members = LinearGuard::new(Vec::with_capacity(257), |v: Vec<AirTy>| drop(v));
             for _ in 0..257 {
                 wide_members.push(u8_ty);
             }
@@ -7522,7 +7522,7 @@ mod tests {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
-            let mut mem = LinearGuard::new(EvalMem::new(), |m| m.drop_with(alloc));
+            let mut mem = LinearGuard::new(EvalMem::new(), |m| drop(m));
             let report = eval(lowered.view(), &[], &mut mem, &NoCallees, alloc);
             assert!(
                 matches!(report.outcome, EvalOutcome::Returned([val, _], 1) if val == 0x015A),

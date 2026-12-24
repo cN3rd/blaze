@@ -97,46 +97,46 @@ impl ImportRow {
 
 /// The names, each once.
 pub struct Imports<'a> {
-    text: Guarded<'a, String>,
+    text: String,
     /// Each symbol's name in `text`.
-    rows: Guarded<'a, Vec<ImportRow>>,
+    rows: Vec<ImportRow>,
     /// Name lookup independent of insertion order. Rows never move to maintain sorting.
     index: IndexSlots<Alloc<'a>>,
 }
 
 /// Every symbol's address, by id.
-pub struct Resolved<'a> {
-    addrs: Guarded<'a, Vec<u64>>,
+pub struct Resolved {
+    addrs: Vec<u64>,
 }
 
-impl Resolved<'_> {
+impl Resolved {
     /// Returns zero for an unknown ID. Resolution rejects zero addresses.
     pub fn get(&self, id: SymbolId) -> u64 {
-        self.addrs.0.get(blaze_own::blaze_int::idx(id.0)).copied().unwrap_or(0)
+        self.addrs.get(blaze_own::blaze_int::idx(id.0)).copied().unwrap_or(0)
     }
 }
 
 impl<'a> Imports<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> Imports<'a> {
-        Imports { text: guard(String::new(), alloc), rows: guard(Vec::new(), alloc), index: IndexSlots::new_in(alloc) }
+        Imports { text: String::new(), rows: Vec::new(), index: IndexSlots::new_in(alloc) }
     }
 
     pub fn len(&self) -> usize {
-        self.rows.0.len()
+        self.rows.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.rows.0.is_empty()
+        self.rows.is_empty()
     }
 
     /// Returns the empty string for an invalid ID or malformed row.
     /// Interned names are always nonempty.
     pub fn name(&self, id: SymbolId) -> &str {
         let row = match usize::try_from(id.0) {
-            Ok(i) => self.rows.0.get(i),
+            Ok(i) => self.rows.get(i),
             Err(_) => None,
         };
-        row.and_then(|r| r.name(&self.text.0)).unwrap_or("")
+        row.and_then(|r| r.name(&self.text)).unwrap_or("")
     }
 
     /// `name`'s id, the same for the same name.
@@ -148,32 +148,32 @@ impl<'a> Imports<'a> {
             return Err(BadName::Nul);
         }
         let hash = StableHasher::new("blaze-build import").bytes(name.as_bytes()).finish();
-        if let Some(i) = self.index.find_by(&self.rows.0, hash, |row| {
-            row.hash == hash && row.name(&self.text.0) == Some(name)
+        if let Some(i) = self.index.find_by(&self.rows, hash, |row| {
+            row.hash == hash && row.name(&self.text) == Some(name)
         }) {
             return u32::try_from(i).map(SymbolId).map_err(|_| BadName::TooMany);
         }
-        let start = u32::try_from(self.text.0.len()).map_err(|_| BadName::TooMany)?;
+        let start = u32::try_from(self.text.len()).map_err(|_| BadName::TooMany)?;
         let len = u32::try_from(name.len()).map_err(|_| BadName::TooMany)?;
         let end = start.checked_add(len).ok_or(BadName::TooMany)?;
-        let i = self.rows.0.len();
+        let i = self.rows.len();
         let id = SymbolId(u32::try_from(i).map_err(|_| BadName::TooMany)?);
         { 
-            self.rows.0.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(BadName::Memory)?;
-            Ok::<_, blaze_own::AllocFailure>(self.text.0.push_str(name)).map_err(BadName::Memory)?;
-            self.rows.0.push(ImportRow { start, end, hash });
+            self.rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(BadName::Memory)?;
+            Ok::<_, blaze_own::AllocFailure>(self.text.push_str(name)).map_err(BadName::Memory)?;
+            self.rows.push(ImportRow { start, end, hash });
         }
-        self.index.record_push(&self.rows.0, i, hash, |row| row.hash);
+        self.index.record_push(&self.rows, i, hash, |row| row.hash);
         Ok(id)
     }
 
     /// Every symbol's address, `lookup` asked once per symbol in id order; the absent named.
-    pub fn resolve<'b>(&self, mut lookup: impl FnMut(&str) -> Option<u64>, alloc: Alloc<'b>) -> Result<Resolved<'b>, ResolveError<'_>> {
+    pub fn resolve<'b>(&self, mut lookup: impl FnMut(&str) -> Option<u64>, alloc: Alloc<'b>) -> Result<Resolved, ResolveError<'_>> {
         let mut addrs = {
-            guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.rows.0.len()).map_err(blaze_own::AllocFailure::from).map_err(ResolveError::Memory)?, alloc)
+            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.rows.len()).map_err(blaze_own::AllocFailure::from).map_err(ResolveError::Memory)?
         };
         let mut absent: Option<Absent<'_>> = None;
-        for i in (0..=u32::MAX).take(self.rows.0.len()) {
+        for i in (0..=u32::MAX).take(self.rows.len()) {
             let name = self.name(SymbolId(i));
             let address = if name.is_empty() { None } else { lookup(name) };
             match address {
@@ -181,7 +181,7 @@ impl<'a> Imports<'a> {
                     Some(a) => a.others += 1,
                     None => absent = Some(Absent { name, others: 0 }),
                 },
-                Some(addr) => { addrs.0.push(addr) },
+                Some(addr) => { addrs.push(addr) },
             }
         }
         match absent {

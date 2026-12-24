@@ -352,7 +352,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                 let mark = self.work.0.live.len();
                 let defers = self.work.0.defers.len();
                 let mut extended = self.extended_temps(init, false, alloc)?;
-                blaze_own::swap_linear(&mut self.work.0.active_extended, &mut extended.0);
+                blaze_own::swap_linear(&mut self.work.0.active_extended, &mut extended);
                 self.lower_into(init, place, alloc)?;
                 if self.current.is_some() {
                     if self.work.0.active_extended.is_empty() {
@@ -367,7 +367,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                         self.finish_initializer(start, self.work.0.live.len() - 1, span, alloc)?;
                     }
                 }
-                blaze_own::swap_linear(&mut self.work.0.active_extended, &mut extended.0);
+                blaze_own::swap_linear(&mut self.work.0.active_extended, &mut extended);
             }
             return self.bind(pat, place);
         }
@@ -384,7 +384,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         let mark = self.work.0.live.len();
         let defers = self.work.0.defers.len();
         let mut extended = self.extended_temps(init, self.pattern_extends_temps(pat, alloc)?, alloc)?;
-        blaze_own::swap_linear(&mut self.work.0.active_extended, &mut extended.0);
+        blaze_own::swap_linear(&mut self.work.0.active_extended, &mut extended);
         let source = self.let_source(pat, init, alloc)?;
         let after_init = self.work.0.live.len();
         let mut choice = scratch(Vec::new(), alloc);
@@ -422,7 +422,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             self.begin(matched)?;
         }
         self.finish_initializer(mark, after_init, span, alloc)?;
-        blaze_own::swap_linear(&mut self.work.0.active_extended, &mut extended.0);
+        blaze_own::swap_linear(&mut self.work.0.active_extended, &mut extended);
         Ok(())
     }
 
@@ -443,10 +443,10 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         Ok(extends)
     }
 
-    fn extended_temps(&self, expr: ExprId, extend_place: bool, alloc: Alloc<'a>) -> Result<Guarded<'a, Vec<ExprId>>, BuildError> {
-        let mut extended = guard(Vec::new(), alloc);
+    fn extended_temps(&self, expr: ExprId, extend_place: bool, alloc: Alloc<'a>) -> Result<Vec<ExprId>, BuildError> {
+        let mut extended = Vec::new();
         let mut visit = |expr| {
-            extended.0.push(expr);
+            extended.push(expr);
             false
         };
         if extend_place {
@@ -835,7 +835,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             {
                 // A guard could mutate a remapped copy through interior mutability.
                 // Neither a later arm nor the committed binding would see those writes.
-                if self.guard_reads_binding(guard, &bindings.0, alloc)? {
+                if self.guard_reads_binding(guard, &bindings, alloc)? {
                     return Err(BuildError::UnsupportedPat {
                         pat: arm.pat, what: "guarded residual union narrowing",
                     });
@@ -845,7 +845,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                 false
             };
             let mut choice = scratch(Vec::new(), alloc);
-            if arm.guard.is_some() || !bindings.0.is_empty() {
+            if arm.guard.is_some() || !bindings.is_empty() {
                 self.complete_choices(arm.pat, &mut choice, alloc)?;
             }
             let arm_fail = self.block(BlockKind::Normal)?;
@@ -860,7 +860,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                 self.test_pattern(arm.pat, source, fail, expr, &choice, alloc)?;
                 if let Some(guard) = arm.guard {
                     if !guarded_residual {
-                        let phase = BindPhase::Guard { aliases: &bindings.0 };
+                        let phase = BindPhase::Guard { aliases: &bindings };
                         self.bind_pattern_phase(arm.pat, source, phase, &choice, alloc)?;
                     }
                     #[cfg(test)]
@@ -888,7 +888,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                 };
                 self.bind_pattern_phase(arm.pat, source, phase, &choice, alloc)?;
                 if !choice.is_empty() {
-                    self.alias_bindings(arm.pat, &bindings.0, &choice, alloc)?;
+                    self.alias_bindings(arm.pat, &bindings, &choice, alloc)?;
                 }
                 if let Some(site) = site
                     && arm.body == site.break_body
@@ -1043,11 +1043,11 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
     pub(super) fn pattern_bindings(
         &self, root: PatId, choice: Option<&[Choice]>,
         alloc: Alloc<'a>,
-    ) -> Result<Guarded<'a, Vec<(Name, PatId)>>, BuildError> {
-        let mut bindings = guard(Vec::new(), alloc);
+    ) -> Result<Vec<(Name, PatId)>, BuildError> {
+        let mut bindings = Vec::new();
         self.walk_pattern(root, |pat, form| {
             if let Pat::Bind { name, .. } = form {
-                bindings.0.push((name, pat));
+                bindings.push((name, pat));
             } else if matches!(form, Pat::Or { .. }) {
                 if let Some(choice) = choice {
                     return Ok(PatternChildren::Selected(self.chosen_pattern(pat, choice)?));
@@ -1064,7 +1064,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         alloc: Alloc<'a>,
     ) -> Result<(), BuildError> {
         if !all.is_empty() {
-            for &(name, pat) in self.pattern_bindings(root, Some(choice), alloc)?.0.iter() {
+            for &(name, pat) in self.pattern_bindings(root, Some(choice), alloc)?.iter() {
                 self.alias_binding(name, pat, all)?;
             }
         }
@@ -1127,8 +1127,8 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
     fn declare_pattern(&mut self, pat: PatId, alloc: Alloc<'a>) -> Result<(), BuildError>
     {
         let bindings = self.pattern_bindings(pat, None, alloc)?;
-        for (i, &(name, pat)) in bindings.0.iter().enumerate() {
-            if let Some(&(_, first)) = bindings.0.iter().take(i).find(|row| row.0 == name) {
+        for (i, &(name, pat)) in bindings.iter().enumerate() {
+            if let Some(&(_, first)) = bindings.iter().take(i).find(|row| row.0 == name) {
                 self.bind(pat, self.binding(first)?)?;
                 continue;
             }
@@ -1160,11 +1160,11 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         alloc: Alloc<'a>,
     ) -> Result<bool, BuildError> {
         let mut pending = scratch(Vec::new(), alloc);
-        let mut seen = guard(blaze_own::cap::BTreeSet::new(), alloc);
+        let mut seen = blaze_own::cap::BTreeSet::new();
         let scratch_error = |cause| BuildError::AirBody(blaze_typeck::typed_body::BodyError::Scratch(cause));
         pending.push(root);
         while let Some(id) = pending.pop() {
-            if !seen.0.insert(id) {
+            if !seen.insert(id) {
                 continue;
             }
             let expr = self.expr(id)?;
@@ -1433,7 +1433,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
             | Pat::Ref { .. }
             | Pat::Slice { .. } => {
                 let fields = self.pattern_fields(pat, source, alloc)?;
-                for &(pat, source) in fields.0.iter() {
+                for &(pat, source) in fields.iter() {
                     self.bind_pattern_phase(pat, source, phase, choice, alloc)?;
                 }
                 Ok(())
@@ -1604,12 +1604,12 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                     let cond = self.test_value(expr, BinOp::Eq, tag, bits, alloc)?;
                     self.test_switch(cond, 0, fail, span)?;
                 }
-                for &(pat, src) in self.pattern_fields(pat, source, alloc)?.0.iter() {
+                for &(pat, src) in self.pattern_fields(pat, source, alloc)?.iter() {
                     self.test_pattern(pat, src, fail, expr, choice, alloc)?;
                 }
             }
             Pat::Tuple { .. } | Pat::Ref { .. } | Pat::Record { .. } => {
-                for &(pat, src) in self.pattern_fields(pat, source, alloc)?.0.iter() {
+                for &(pat, src) in self.pattern_fields(pat, source, alloc)?.iter() {
                     self.test_pattern(pat, src, fail, expr, choice, alloc)?;
                 }
             }
@@ -1623,7 +1623,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                 let op = if rest.is_some() { BinOp::Ge } else { BinOp::Eq };
                 let cond = self.test_value(expr, op, Operand::Copy(len), count, alloc)?;
                 self.test_switch(cond, 0, fail, span)?;
-                for &(pat, src) in self.pattern_fields(pat, source, alloc)?.0.iter() {
+                for &(pat, src) in self.pattern_fields(pat, source, alloc)?.iter() {
                     self.test_pattern(pat, src, fail, expr, choice, alloc)?;
                 }
             }
@@ -1891,17 +1891,17 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
         pat: PatId,
         source: PlaceId,
         alloc: Alloc<'a>,
-    ) -> Result<Guarded<'a, Vec<(PatId, PlaceId)>>, BuildError>
+    ) -> Result<Vec<(PatId, PlaceId)>, BuildError>
 {
         let ty = self.place_row(source)?.ty;
-        let mut out = guard(Vec::new(), alloc);
+        let mut out = Vec::new();
         match self.pat(pat)? {
             Pat::Ref { inner, .. } => {
                 let Some(pointee) = self.pattern_pointee(ty)? else {
                     return Err(malformed("a reference pattern of non-reference type"));
                 };
                 let ty = self.air_type(pointee, alloc)?;
-                out.0.push((inner, self.project(source, Proj::Deref, ty, alloc)?));
+                out.push((inner, self.project(source, Proj::Deref, ty, alloc)?));
             }
             Pat::Tuple { elems, rest } | Pat::TupleStruct { elems, rest, .. } => {
                 let node = self.node(ty)?;
@@ -1938,7 +1938,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                     // i < elems.len, so the shifted index is strictly below count.
                     let index = if rest.map_or(false, |rest| i >= rest) { skipped + i } else { i };
                     let ty = self.field_type(ty, variant, index, alloc)?;
-                    out.0.push((child, self.project(src, Proj::Field(index), ty, alloc)?));
+                    out.push((child, self.project(src, Proj::Field(index), ty, alloc)?));
                 }
             }
             Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
@@ -1986,7 +1986,7 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                         .ok_or(malformed("a named pattern field"))?;
                     let index = ix(index)?;
                     let ty = self.field_type(ty, variant, index, alloc)?;
-                    out.0.push((field.pat, self.project(src, Proj::Field(index), ty, alloc)?));
+                    out.push((field.pat, self.project(src, Proj::Field(index), ty, alloc)?));
                 }
             }
             Pat::Slice { elems, rest } => {
@@ -2010,13 +2010,13 @@ impl<'a, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, '_, '_, '_
                         if self.pat(child)? != Pat::Wild {
                             let ty = self.pattern_type(child, alloc)?.air_ty();
                             let proj = Proj::Subslice { from: j, to: elems.len - j - 1, from_end: true };
-                            out.0.push((child, self.project(source, proj, ty, alloc)?));
+                            out.push((child, self.project(source, proj, ty, alloc)?));
                         }
                         continue;
                     }
                     let from_end = rest.map_or(false, |rest| j > rest);
                     let offset = if from_end { elems.len - j } else { j };
-                    out.0.push((
+                    out.push((
                         child,
                         self.project(
                             source,

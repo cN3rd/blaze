@@ -58,7 +58,7 @@ pub(crate) use witness::build_witness_trampoline;
 
 // A sub-union conversion needs a destination for every possible source tag.
 // Resolve the whole mapping before emitting even a single switch arm.
-fn union_remap<'a>(src: &[PTy], dst: &[PTy], alloc: Alloc<'a>) -> Result<Guarded<'a, CapVec<u32>>, BuildError> {
+fn union_remap<'a>(src: &[PTy], dst: &[PTy], alloc: Alloc<'a>) -> Result<CapVec<u32>, BuildError> {
     let mut index = crate::instance::PtyMap::new_in(alloc);
     for (i, &ty) in dst.iter().enumerate() {
         let tag = u32::try_from(i).map_err(|_| BuildError::Malformed { what: "a union variant index past u32" })?;
@@ -67,10 +67,10 @@ fn union_remap<'a>(src: &[PTy], dst: &[PTy], alloc: Alloc<'a>) -> Result<Guarded
             index.set(ty, tag);
         }
     }
-    let mut tags = { guard(CapVec::with_capacity(src.len()), alloc) };
+    let mut tags = { CapVec::with_capacity(src.len()) };
     for &ty in src {
         let tag = index.get(ty).ok_or(BuildError::Malformed { what: "a remapped union missing a source member" })?;
-        tags.0.push(tag);
+        tags.push(tag);
     }
     Ok(tags)
 }
@@ -1203,7 +1203,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         ty: PTy,
         lay: LayoutId,
         variant: u32,
-    ) -> Result<Guarded<'g, CapVec<(i32, PTy)>>, BuildError> {
+    ) -> Result<CapVec<(i32, PTy)>, BuildError> {
         let mut field_tys = scratch_vec(CapVec::<PTy>::new(), self.subst.scratch);
         let mut union_member: Option<PTy> = None;
         let mut closure_env: Option<(i32, LayoutId)> = None;
@@ -1260,7 +1260,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
             let adt =
                 self.adts.adt(key).ok_or(self.malformed("an ADT missing in drop glue"))?;
             if adt.kind == AdtKind::Union {
-                return Ok(guard(CapVec::new(), self.subst.scratch));
+                return Ok(CapVec::new());
             }
             let v_idx = usize::try_from(variant)
                 .map_err(|_| self.malformed("a variant past its ADT"))?;
@@ -1301,7 +1301,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
             };
             (0, vlay)
         };
-        let mut out = guard(CapVec::new(), self.subst.scratch);
+        let mut out = CapVec::new();
         for (i, &ft) in field_tys.iter().chain(union_member.iter()).enumerate() {
             if !self.needs_drop_of(ft)? {
                 continue;
@@ -1314,7 +1314,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
                 .and_then(|o| base_off.checked_add(o))
                 .ok_or(self.malformed("a field offset past i32"))?;
             self.check_field_alignment(lay, off, ft)?;
-            {  out.0.push((off, ft)); }
+            {  out.push((off, ft)); }
         }
         Ok(out)
     }
@@ -1362,8 +1362,8 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         match self.layouts.get(lay).variants {
             Variants::Single { index } => {
                 let fields = self.collect_variant_drop_fields(ty, lay, index)?;
-                let mut steps = shim_scratch::<DropStep>(fields.0.len(), self.subst.scratch);
-                for &(off, ft) in fields.0.iter() {
+                let mut steps = shim_scratch::<DropStep>(fields.len(), self.subst.scratch);
+                for &(off, ft) in fields.iter() {
                     {  steps.push(DropStep::DropSized { ty: ft, p, off }); }
                 }
                 self.emit_drop_sequence(&steps, unwinding)
@@ -1377,7 +1377,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
                 let mut arms = scratch_vec(CapVec::<(u128, blaze_lir::Block, u32, Guarded<'g, CapVec<(i32, PTy)>>)>::new(), self.subst.scratch);
                 for v in 0..count {
                     let fields = self.collect_variant_drop_fields(ty, lay, v)?;
-                    if fields.0.is_empty() {
+                    if fields.is_empty() {
                         continue;
                     }
                     let d = self.discriminant_bits(lay, v, dmask)?;
@@ -1710,7 +1710,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
                 "a coroutine's `drop_in_place` glue is built by `build_coroutine` (`BuiltCoroutine::drop`), not `build_drop_glue`",
             ));
         } else if let PNode::Dynamic(_) | PNode::Slice(_) | PNode::Str = node {
-            let &[data, meta] = vals.0.as_slice() else {
+            let &[data, meta] = vals.as_slice() else {
                 return Err(self.malformed("unsized drop glue without wide pointer parameters"));
             };
             let pad = if let PNode::Dynamic(_) = node {
@@ -1729,7 +1729,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
 
         let lay = self.layout(g)?;
         if self.layouts.get(lay).tail != Tail::Sized {
-            let &[data, meta] = vals.0.as_slice() else {
+            let &[data, meta] = vals.as_slice() else {
                 return Err(
                     self.malformed("`drop_in_place::<Dst>` without wide pointer parameters")
                 );
@@ -1741,7 +1741,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
             self.b.ret(&[]);
             return Ok(());
         }
-        let &[p] = vals.0.as_slice() else {
+        let &[p] = vals.as_slice() else {
             return Err(self.malformed("`drop_in_place::<T>` without its thin pointer parameter"));
         };
 
@@ -1909,7 +1909,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         let ret_lay = self.layout(output)?;
         let ret_pass = self.pass_of(output)?;
         let vals = self.begin_signature(&sig_passes, ret_pass);
-        let mut next = vals.0.iter().copied();
+        let mut next = vals.iter().copied();
         let sret = if matches!(ret_pass, Pass::Ref | Pass::Memory { .. }) {
             Some(next.next().ok_or(self.malformed("a closure shim missing its sret pointer"))?)
         } else {
@@ -2132,7 +2132,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         let ret_lay = self.layout(output)?;
         let shim_ret_pass = self.pass_of(output)?;
         let vals = self.begin_signature(&shim_passes, shim_ret_pass);
-        let mut next = vals.0.iter().copied();
+        let mut next = vals.iter().copied();
         let sret = if matches!(shim_ret_pass, Pass::Ref | Pass::Memory { .. }) {
             Some(next.next().ok_or(self.malformed("a fn shim missing its sret pointer"))?)
         } else {
@@ -2238,7 +2238,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         let ret_lay = self.layout(output)?;
         let ret_pass = self.pass_of(output)?;
         let vals = self.begin_signature(&in_passes, ret_pass);
-        let mut next = vals.0.iter().copied();
+        let mut next = vals.iter().copied();
         let sret = if matches!(ret_pass, Pass::Ref | Pass::Memory { .. }) {
             Some(next.next().ok_or(self.malformed("a ctor fn missing its sret pointer"))?)
         } else {
@@ -2349,7 +2349,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         abi::check_c_hfa_args(&in_passes)
             .map_err(|why| BuildError::CAbi { item: Some(callee), why })?;
         let vals = self.begin_signature(&in_passes, ret_pass);
-        let mut next = vals.0.iter().copied();
+        let mut next = vals.iter().copied();
         let sret = if matches!(ret_pass, Pass::Ref | Pass::Memory { .. }) {
             Some(next.next().ok_or(self.malformed("a reify shim missing its sret pointer"))?)
         } else {
@@ -2562,7 +2562,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         abi::check_c_hfa_args(&shim_passes)
             .map_err(|why| BuildError::CAbi { item: Some(target.item), why })?;
         let vals = self.begin_signature(&shim_passes, ret_pass);
-        let mut next = vals.0.iter().copied();
+        let mut next = vals.iter().copied();
         let sret = if matches!(ret_pass, Pass::Ref | Pass::Memory { .. }) {
             Some(next.next().ok_or(self.malformed("a vtable shim missing its sret pointer"))?)
         } else {
@@ -2824,7 +2824,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         let ret_pass = self.pass_of(me)?;
         let ptr_pass = Pass::Scalar { ty: Ty::PTR, ext: Ext::None, agg: false };
         let vals = self.begin_signature(&[ptr_pass], ret_pass);
-        let mut next = vals.0.iter().copied();
+        let mut next = vals.iter().copied();
         let sret = if matches!(ret_pass, Pass::Ref | Pass::Memory { .. }) {
             Some(next.next().ok_or(self.malformed("a builtin `clone` missing its sret pointer"))?)
         } else {
@@ -3037,7 +3037,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         let src_lay = self.layout(src)?;
         let src_pass = self.pass_of(src)?;
         let vals = self.begin_signature(&[src_pass], ret_pass);
-        let mut next = vals.0.iter().copied();
+        let mut next = vals.iter().copied();
         let sret = if matches!(ret_pass, Pass::Ref | Pass::Memory { .. }) {
             Some(next.next().ok_or(self.malformed("a builtin `from` missing its sret pointer"))?)
         } else {
@@ -3171,7 +3171,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
                 let idx = usize::try_from(index)
                     .map_err(|_| self.malformed("a source union variant past usize"))?;
                 let &sm = src_members.get(idx).ok_or(self.malformed("a source union variant past its members"))?;
-                let &tag = tags.0.get(idx).ok_or(self.malformed("a source union variant past its remap"))?;
+                let &tag = tags.get(idx).ok_or(self.malformed("a source union variant past its remap"))?;
                 copy_member(self, index, tag, sm)?;
             }
             Variants::Multiple { tag, .. } => {
@@ -3193,7 +3193,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
                 let join = self.b.create_block(BlockKind::Normal);
                 let none = self.b.create_block(BlockKind::Cold);
                 let mut arms = shim_scratch::<(u128, blaze_lir::Block, u32, u32, PTy)>(src_members.len(), self.subst.scratch);
-                for (i_idx, (&sm, &j)) in src_members.iter().zip(tags.0.iter()).enumerate() {
+                for (i_idx, (&sm, &j)) in src_members.iter().zip(tags.iter()).enumerate() {
                     let i = u32::try_from(i_idx)
                         .map_err(|_| self.malformed("a union variant index past u32"))?;
                     let d = self.discriminant_bits(src_lay, i, dmask)?;
@@ -3361,7 +3361,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         let p_in = self.pass_of(g_in)?;
         let p_out = self.pass_of(g_out)?;
         let registers = self.begin_signature(&[p_in], p_out);
-        let mut params = registers.0.iter().copied();
+        let mut params = registers.iter().copied();
         let sret = if matches!(p_out, Pass::Ref | Pass::Memory { .. }) {
             Some(
                 params
@@ -3413,15 +3413,15 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         ground(types, ty, self.subst.args, self.subst.ground, self.subst.scratch, self.adts.facts())
     }
 
-    fn begin_signature(&mut self, inputs: &[Pass], output: Pass) -> Guarded<'g, CapVec<Value>> {
+    fn begin_signature(&mut self, inputs: &[Pass], output: Pass) -> CapVec<Value> {
         let (params, rets) = abi::sig_scratch(inputs, &[], output, self.subst.scratch);
         let signature = self.b.sig(Conv::C, Variadic::No, &params.0, &rets.0);
         self.b.set_signature(signature);
         let entry = self.b.create_block(BlockKind::Normal);
         self.b.begin(entry);
         { 
-            let mut values = guard(CapVec::with_capacity(params.0.len()), self.subst.scratch);
-            values.0.extend(params.0.iter().map(|param| self.b.param(param.ty)));
+            let mut values = CapVec::with_capacity(params.0.len());
+            values.extend(params.0.iter().map(|param| self.b.param(param.ty)));
             values
         }
     }

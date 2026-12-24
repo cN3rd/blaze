@@ -312,7 +312,7 @@ mod tests {
         let wire = b"\0\0\0\x03abc\0\0\0\0\0\0\0\x02de";
         let expected: [&[u8]; 3] = [b"abc", b"", b"de"];
         let alloc = blaze_own::testing::heap().alloc();
-        let mut body = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(alloc));
+        let mut body = LinearGuard::new(Vec::new(), |bytes| drop(bytes));
         let mut pipe = Pipe { fd: FD, pending: 0..0, chunk: [0; CHUNK] };
         for width in 1..=wire.len() {
             let mut seen = 0;

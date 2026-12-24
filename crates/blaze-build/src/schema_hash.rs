@@ -295,15 +295,15 @@ fn hash_type_schema_inner<F: SchemaFacts>(
     alloc: Alloc<'_>,
 ) -> Result<[u8; 32], SchemaHashError> {
     let mut h = Hasher::new(SCHEMA_DOMAIN);
-    let mut work = guard(Vec::new(), alloc);
-    let mut active_adts = guard(Vec::new(), alloc);
-    let mut path_buf = guard(String::new(), alloc);
-    let mut record_buf = guard(Vec::new(), alloc);
+    let mut work = Vec::new();
+    let mut active_adts = Vec::new();
+    let mut path_buf = String::new();
+    let mut record_buf = Vec::new();
     let mut steps: usize = 0;
 
-    try_push(&mut work.0, Work::VisitTy(root))?;
+    try_push(&mut work, Work::VisitTy(root))?;
 
-    while let Some(item) = work.0.pop() {
+    while let Some(item) = work.pop() {
         if !matches!(item, Work::EndAdt) {
             steps = steps.saturating_add(1);
             if steps > MAX_TY_WALK {
@@ -313,16 +313,16 @@ fn hash_type_schema_inner<F: SchemaFacts>(
 
         // Each active ADT owns exactly one uncharged EndAdt marker.
         // Reserve the budget of queued siblings before expanding this node.
-        let committed = steps + work.0.len().saturating_sub(active_adts.0.len());
+        let committed = steps + work.len().saturating_sub(active_adts.len());
         match item {
             Work::EndAdt => {
-                let _ = active_adts.0.pop();
+                let _ = active_adts.pop();
                 h.update(&[TAG_END_ADT]);
             }
             Work::VisitRecordField { name, ty } => {
                 h.update(&[TAG_RECORD_FIELD]);
                 h.update(&name.0.to_le_bytes());
-                try_push(&mut work.0, Work::VisitTy(ty))?;
+                try_push(&mut work, Work::VisitTy(ty))?;
             }
             Work::VisitVariant { adt, args, variant } => {
                 let arg_slice = tys.list(args).map_err(|cause| SchemaHashError::TypeList {
@@ -347,9 +347,9 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                 let field_count = usize::try_from(vinfo.field_count)
                     .map_err(|_| SchemaHashError::WalkLimitExceeded { limit: MAX_TY_WALK })?;
                 check_budget(field_count, committed)?;
-                work.0.try_reserve(field_count).map_err(blaze_own::AllocFailure::from).map_err(SchemaHashError::Alloc)?;
+                work.try_reserve(field_count).map_err(blaze_own::AllocFailure::from).map_err(SchemaHashError::Alloc)?;
                 for field in (0..vinfo.field_count).rev() {
-                    try_push(&mut work.0, Work::VisitField { adt, args, variant, field })?;
+                    try_push(&mut work, Work::VisitField { adt, args, variant, field })?;
                 }
             }
             Work::VisitField { adt, args, variant, field } => {
@@ -369,7 +369,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         h.update(&offset.to_le_bytes());
                     }
                 }
-                try_push(&mut work.0, Work::VisitTy(finfo.ty))?;
+                try_push(&mut work, Work::VisitTy(finfo.ty))?;
             }
             Work::VisitTy(ty) => {
                 let node = tys.get(ty).copied().ok_or(SchemaHashError::FactsFailed {
@@ -405,9 +405,9 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         h.update(&[TAG_TUPLE]);
                         h.update(&u64_len(elems.len())?.to_le_bytes());
                         check_budget(elems.len(), committed)?;
-                        work.0.try_reserve(elems.len()).map_err(blaze_own::AllocFailure::from).map_err(SchemaHashError::Alloc)?;
+                        work.try_reserve(elems.len()).map_err(blaze_own::AllocFailure::from).map_err(SchemaHashError::Alloc)?;
                         for &elem in elems.iter().rev() {
-                            try_push(&mut work.0, Work::VisitTy(elem))?;
+                            try_push(&mut work, Work::VisitTy(elem))?;
                         }
                     }
                     PNode::Record(schema, list) => {
@@ -425,18 +425,18 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                                 });
                             }
                             check_budget(field_tys.len(), committed)?;
-                            record_buf.0.clear();
-                            record_buf.0
+                            record_buf.clear();
+                            record_buf
                                 .try_reserve(field_tys.len()).map_err(blaze_own::AllocFailure::from)
                                 .map_err(SchemaHashError::Alloc)?;
                             for (&name, &fty) in names.iter().zip(field_tys.iter()) {
-                                try_push(&mut record_buf.0, (name, fty))?;
+                                try_push(&mut record_buf, (name, fty))?;
                             }
-                            record_buf.0.sort_unstable_by_key(|&(name, _)| name);
-                            work.0.try_reserve(record_buf.0.len()).map_err(blaze_own::AllocFailure::from)
+                            record_buf.sort_unstable_by_key(|&(name, _)| name);
+                            work.try_reserve(record_buf.len()).map_err(blaze_own::AllocFailure::from)
                                 .map_err(SchemaHashError::Alloc)?;
-                            for &(name, fty) in record_buf.0.iter().rev() {
-                                try_push(&mut work.0, Work::VisitRecordField { name, ty: fty })?;
+                            for &(name, fty) in record_buf.iter().rev() {
+                                try_push(&mut work, Work::VisitRecordField { name, ty: fty })?;
                             }
                         }
                     }
@@ -448,20 +448,20 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         h.update(&[TAG_STRUCTURAL_UNION]);
                         h.update(&u64_len(members.len())?.to_le_bytes());
                         check_budget(members.len(), committed)?;
-                        work.0.try_reserve(members.len()).map_err(blaze_own::AllocFailure::from).map_err(SchemaHashError::Alloc)?;
+                        work.try_reserve(members.len()).map_err(blaze_own::AllocFailure::from).map_err(SchemaHashError::Alloc)?;
                         for &member in members.iter().rev() {
-                            try_push(&mut work.0, Work::VisitTy(member))?;
+                            try_push(&mut work, Work::VisitTy(member))?;
                         }
                     }
                     PNode::Array(elem, len) => {
                         let n = facts.eval_const_len(len, tys)?;
                         h.update(&[TAG_ARRAY]);
                         h.update(&n.to_le_bytes());
-                        try_push(&mut work.0, Work::VisitTy(elem))?;
+                        try_push(&mut work, Work::VisitTy(elem))?;
                     }
                     PNode::Slice(elem) => {
                         h.update(&[TAG_SLICE]);
-                        try_push(&mut work.0, Work::VisitTy(elem))?;
+                        try_push(&mut work, Work::VisitTy(elem))?;
                     }
                     PNode::Pat(base, ranges) => {
                         let items = tys.list(ranges).map_err(|cause| SchemaHashError::TypeList {
@@ -529,15 +529,15 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                                 }
                             }
                         }
-                        try_push(&mut work.0, Work::VisitTy(base))?;
+                        try_push(&mut work, Work::VisitTy(base))?;
                     }
                     PNode::ConstValue { ty: cty, bits } => {
                         h.update(&[TAG_CONST_VALUE]);
                         h.update(&bits.to_le_bytes());
-                        try_push(&mut work.0, Work::VisitTy(cty))?;
+                        try_push(&mut work, Work::VisitTy(cty))?;
                     }
                     PNode::Adt(adt, args_list) => {
-                        if active_adts.0.iter().any(|&active| active == ty) {
+                        if active_adts.iter().any(|&active| active == ty) {
                             return Err(SchemaHashError::CycleDetected { adt });
                         }
                         let arg_slice =
@@ -547,18 +547,18 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                             })?;
                         let info = facts.adt_info(adt, arg_slice)?;
 
-                        path_buf.0.clear();
+                        path_buf.clear();
                         let mut path_result = Ok(());
                         facts.item_path(adt, &mut |piece| {
                             if path_result.is_ok() {
-                                path_result = Ok::<_, blaze_own::AllocFailure>(path_buf.0.push_str(piece));
+                                path_result = Ok::<_, blaze_own::AllocFailure>(path_buf.push_str(piece));
                             }
                         })?;
                         path_result.map_err(SchemaHashError::Alloc)?;
 
                         h.update(&[TAG_ADT, adt_kind_tag(info.kind)]);
                         hash_repr(&mut h, info.repr);
-                        h.part(path_buf.0.as_bytes());
+                        h.part(path_buf.as_bytes());
                         h.update(&u64_len(arg_slice.len())?.to_le_bytes());
                         h.update(&u64::from(info.variant_count).to_le_bytes());
 
@@ -570,18 +570,18 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         )?;
                         check_budget(pending, committed)?;
 
-                        try_push(&mut active_adts.0, ty)?;
-                        work.0.try_reserve(pending.saturating_add(1)).map_err(blaze_own::AllocFailure::from)
+                        try_push(&mut active_adts, ty)?;
+                        work.try_reserve(pending.saturating_add(1)).map_err(blaze_own::AllocFailure::from)
                             .map_err(SchemaHashError::Alloc)?;
-                        try_push(&mut work.0, Work::EndAdt)?;
+                        try_push(&mut work, Work::EndAdt)?;
                         for variant in (0..info.variant_count).rev() {
                             try_push(
-                                &mut work.0,
+                                &mut work,
                                 Work::VisitVariant { adt, args: args_list, variant },
                             )?;
                         }
                         for &arg in arg_slice.iter().rev() {
-                            try_push(&mut work.0, Work::VisitTy(arg))?;
+                            try_push(&mut work, Work::VisitTy(arg))?;
                         }
                     }
                     // Non-persistable or non-ground types: refused explicitly by name (Rule 3).
@@ -816,31 +816,31 @@ mod tests {
         }
     }
 
-    fn append<T>(items: &mut Guarded<'_, Vec<T>>, #[blaze::consumes] value: T) {
+    fn append<T>(items: &mut Vec<T>, #[blaze::consumes] value: T) {
         { 
-            items.0.push(value);
+            items.push(value);
         }
     }
 
-    struct MockVariant<'a> {
+    struct MockVariant {
         name: &'static str,
         ctor: CtorKind,
         discriminant: Option<i128>,
-        fields: Guarded<'a, Vec<FieldSchemaInfo>>,
+        fields: Vec<FieldSchemaInfo>,
     }
 
-    struct MockAdt<'a> {
+    struct MockAdt {
         key: ItemKey,
         path_pieces: &'static [&'static str],
         kind: AdtKind,
         repr: ReprAttrs,
         /// Optional override for `variant_count` (used to test adversarial counts).
         variant_count_override: Option<u32>,
-        variants: Guarded<'a, Vec<MockVariant<'a>>>,
+        variants: Vec<MockVariant>,
     }
 
     struct MockFacts<'a> {
-        adts: Guarded<'a, Vec<MockAdt<'a>>>,
+        adts: Vec<MockAdt>,
         reads: RefCell<Guarded<'a, Vec<ItemKey>>>,
         record_override: Option<(RecordSchema, [Name; 2])>,
     }
@@ -848,8 +848,8 @@ mod tests {
     impl<'a> MockFacts<'a> {
         fn new(alloc: Alloc<'a>) -> Self {
             Self {
-                adts: guard(Vec::new(), alloc),
-                reads: RefCell::new(guard(Vec::new(), alloc)),
+                adts: Vec::new(),
+                reads: RefCell::new(Vec::new()),
                 record_override: None,
             }
         }
@@ -862,11 +862,11 @@ mod tests {
             fields: &[(&'static str, Option<u64>, PTy)],
             alloc: Alloc<'a>,
         ) {
-            let mut fvec = guard(Vec::new(), alloc);
+            let mut fvec = Vec::new();
             for &(name, offset, ty) in fields {
                 append(&mut fvec, FieldSchemaInfo { name: Name::of(name), offset, ty });
             }
-            let mut vvec = guard(Vec::new(), alloc);
+            let mut vvec = Vec::new();
             append(&mut vvec, MockVariant {
                 name: "",
                 ctor: CtorKind::Braces,
@@ -888,7 +888,7 @@ mod tests {
             key: ItemKey,
             path_pieces: &'static [&'static str],
             repr: ReprAttrs,
-            variants: Guarded<'a, Vec<MockVariant<'a>>>,
+            variants: Vec<MockVariant>,
         ) {
             append(&mut self.adts, MockAdt {
                 key,
@@ -900,8 +900,8 @@ mod tests {
             });
         }
 
-        fn find(&self, key: ItemKey) -> Result<&MockAdt<'a>, SchemaHashError> {
-            self.adts.0
+        fn find(&self, key: ItemKey) -> Result<&MockAdt, SchemaHashError> {
+            self.adts
                 .iter()
                 .find(|a| a.key == key)
                 .ok_or(SchemaHashError::FactsFailed { what: "unknown mock ADT" })
@@ -914,7 +914,7 @@ mod tests {
             append(&mut *self.reads.borrow_mut(), adt);
             let variant_count = match entry.variant_count_override {
                 Some(n) => n,
-                None => u32::try_from(entry.variants.0.len())
+                None => u32::try_from(entry.variants.len())
                     .map_err(|_| SchemaHashError::FactsFailed { what: "variant count overflow" })?,
             };
             Ok(AdtSchemaInfo { kind: entry.kind, repr: entry.repr, variant_count })
@@ -942,10 +942,10 @@ mod tests {
             let idx = usize::try_from(variant)
                 .map_err(|_| SchemaHashError::FactsFailed { what: "variant index overflow" })?;
             let v = entry
-                .variants.0
+                .variants
                 .get(idx)
                 .ok_or(SchemaHashError::FactsFailed { what: "variant out of range" })?;
-            let field_count = u32::try_from(v.fields.0.len())
+            let field_count = u32::try_from(v.fields.len())
                 .map_err(|_| SchemaHashError::FactsFailed { what: "field count overflow" })?;
             Ok(VariantSchemaInfo {
                 name: Name::of(v.name),
@@ -968,11 +968,11 @@ mod tests {
             let f_idx = usize::try_from(field)
                 .map_err(|_| SchemaHashError::FactsFailed { what: "field index overflow" })?;
             let v = entry
-                .variants.0
+                .variants
                 .get(v_idx)
                 .ok_or(SchemaHashError::FactsFailed { what: "variant out of range" })?;
             let mut info = *v
-                .fields.0
+                .fields
                 .get(f_idx)
                 .ok_or(SchemaHashError::FactsFailed { what: "field out of range" })?;
             // Support generic Option<T> mock by substituting arg 0 when present.
@@ -1179,18 +1179,18 @@ mod tests {
                          v1_discr: Option<i128>|
          -> [u8; 32] {
             let mut f = MockFacts::new(alloc);
-            let mut variants = guard(Vec::new(), alloc);
+            let mut variants = Vec::new();
             append(&mut variants, MockVariant {
                 name: v0_name,
                 ctor: v0_ctor,
                 discriminant: v0_discr,
-                fields: guard(Vec::new(), alloc),
+                fields: Vec::new(),
             });
             append(&mut variants, MockVariant {
                 name: "Beta",
                 ctor: CtorKind::Unit,
                 discriminant: v1_discr,
-                fields: guard(Vec::new(), alloc),
+                fields: Vec::new(),
             });
             f.push_enum(ENUM_E, &["m::E"], ReprAttrs::RUST, variants);
             ok(hash_type_schema(&f, g.view(), e_ty, alloc))
@@ -1367,14 +1367,14 @@ mod tests {
         let outer_ty = ok(g.intern(PNode::Adt(STRUCT_OUTER, List::EMPTY)));
 
         let mut facts = MockFacts::new(alloc);
-        let mut opt_variants = guard(Vec::new(), alloc);
+        let mut opt_variants = Vec::new();
         append(&mut opt_variants, MockVariant {
             name: "None",
             ctor: CtorKind::Unit,
             discriminant: Some(0),
-            fields: guard(Vec::new(), alloc),
+            fields: Vec::new(),
         });
-        let mut some_fields = guard(Vec::new(), alloc);
+        let mut some_fields = Vec::new();
         append(&mut some_fields, FieldSchemaInfo { name: Name::of("0"), offset: Some(4), ty: u32_t });
         append(&mut opt_variants, MockVariant {
             name: "Some",
@@ -1504,7 +1504,7 @@ mod tests {
             kind: AdtKind::Enum,
             repr: ReprAttrs::RUST,
             variant_count_override: Some(u32::MAX),
-            variants: guard(Vec::new(), alloc),
+            variants: Vec::new(),
         });
         assert_eq!(
             hash_type_schema(&adv_facts, g.view(), huge_ty, alloc),

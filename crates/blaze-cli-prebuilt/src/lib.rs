@@ -1293,7 +1293,7 @@ pub fn collect_configured_peers<'a>(
     cli_peers: &[&str],
     env_peers: Option<&str>,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, ConfiguredSwarmPeer>, StreamDriverError> {
+) -> Result<Scratch<ConfiguredSwarmPeer>, StreamDriverError> {
     let mut out = Scratch::new(alloc);
     let mut next_id = 1u32;
 
@@ -2900,7 +2900,7 @@ pub fn emit_stream_bundle_to_dir(
         // Also emit single-flight `BZBT01` framed boot stream for 0-RTT HTTP/3.
         let boot_wire = LinearGuard::new(
             { encode_boot_stream(&bundle, &[], alloc) }.map_err(StreamDriverError::Stream)?,
-            |v| v.drop_with(alloc),
+            |v| drop(v),
         );
         out_dir
             .publish(cx, &boot_path, Content::bytes(boot_wire.as_slice()), Durable::No)

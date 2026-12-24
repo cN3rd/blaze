@@ -3254,7 +3254,7 @@ use super::{check_release_gates, compare_binaries, path_result, read_artifact};
         let limit = field32(code_limit)?;
         let signature_size = u32::try_from(sign::len(IDENTIFIER, u64::from(limit)))
             .map_err(|e| format!("Mach-O signature exceeds 32 bits: {e}"))?;
-        let mut bytes = LinearGuard::new(cap::Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
+        let mut bytes = LinearGuard::new(cap::Vec::<u8>::new(), move |bytes| drop(bytes));
         ({ bytes.try_resize(code_limit, 0) }).map_err(|e| format!("allocating Mach-O fixture: {e:?}"))?;
         word(&mut bytes, 0, 0xfeed_facf)?;
         word(&mut bytes, 4, 0x0100_000c)?; // CPU_TYPE_ARM64

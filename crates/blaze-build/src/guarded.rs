@@ -22,7 +22,7 @@ pub(crate) fn scratch<'a, T>(
     #[blaze::consumes] value: Vec<T>,
     alloc: Alloc<'a>,
 ) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + 'a> {
-    LinearGuard::new(value, move |v| v.drop_with(alloc))
+    LinearGuard::new(value, move |v| drop(v))
 }
 
 pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: Alloc<'_>) {
@@ -40,9 +40,9 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
     blaze_own::text::format_into(&mut Writer(out, alloc), args);
 }
 
-pub(crate) fn format_scratch<'a>(alloc: Alloc<'a>, args: fmt::Arguments<'_>) -> Guarded<'a, String> {
-    let mut buffer = guard(String::new(), alloc);
-    format_into(&mut buffer.0, args, alloc);
+pub(crate) fn format_scratch<'a>(alloc: Alloc<'a>, args: fmt::Arguments<'_>) -> String {
+    let mut buffer = String::new();
+    format_into(&mut buffer, args, alloc);
     buffer
 }
 

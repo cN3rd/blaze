@@ -217,18 +217,18 @@ pub(super) fn live_unresolved_drop<A: Allocator + Copy + core::alloc::AllocatorC
     // The early diagnostic pass has no layout proof. Keep all unwind edges.
     let Projection { builder, places, obligations, mut ambiguous, .. } =
         projection.run(&[], coroutine.map(|(_, entry)| entry), |_| Ok(NeedsDrop::MaybePoly))?;
-    let (flow, inits) = move_facts(view, builder, &obligations.0, alloc)?;
+    let (flow, inits) = move_facts(view, builder, &obligations, alloc)?;
     // Projection is complete. Reuse its per-place bit column for membership.
-    let candidates = ambiguous.0.as_mut_slice();
+    let candidates = ambiguous.as_mut_slice();
     candidates.fill(false);
     for place in missing {
         *candidates.get_mut(place.index()).ok_or(BuildError::AirDrop {
             statement: 0, what: "missing allocator candidate outside AIR places",
         })? = true;
     }
-    for row in obligations.0.iter() {
+    for row in obligations.iter() {
         if row.kind == ObligationKind::DropGlue && candidates.get(row.place.index()) == Some(&true) {
-            let path = *places.0.get(row.place.index()).ok_or(BuildError::AirDrop {
+            let path = *places.get(row.place.index()).ok_or(BuildError::AirDrop {
                 statement: row.statement, what: "missing allocator candidate move path",
             })?;
             let error = |what| BuildError::AirDrop { statement: row.statement, what };
@@ -323,10 +323,10 @@ pub(crate) fn analyze_with_coroutine<A: Allocator + Copy + core::alloc::Allocato
                 NeedsDrop::No
             })
         })?;
-    let places = places.0.as_slice();
-    let changed = changed.0.as_slice();
-    let uncertain = uncertain.0.as_slice();
-    let obligations = obligations.0.as_mut_slice();
+    let places = places.as_slice();
+    let changed = changed.as_slice();
+    let uncertain = uncertain.as_slice();
+    let obligations = obligations.as_mut_slice();
     let error = |what| BuildError::AirDrop { statement: 0, what };
     let (flow, inits) = move_facts(view, builder, obligations, alloc)?;
     let mut children = scratch(Vec::new(), cx);
@@ -900,23 +900,23 @@ struct ObligationRow {
     kind: ObligationKind,
 }
 
-struct Projection<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> {
+struct Projection<'a, A: Allocator + Copy + core::alloc::AllocatorClone> {
     view: LoweringView<'a>,
     entry: FlowBlock,
     builder: FlowBuilder<A>,
-    places: Guarded<'s, Vec<FlowPlace>>,
-    uncertain: Guarded<'s, Vec<Option<&'static str>>>,
-    ambiguous: Guarded<'s, Vec<bool>>,
-    changed: Guarded<'s, Vec<bool>>,
-    obligations: Guarded<'s, Vec<ObligationRow>>,
+    places: Vec<FlowPlace>,
+    uncertain: Vec<Option<&'static str>>,
+    ambiguous: Vec<bool>,
+    changed: Vec<bool>,
+    obligations: Vec<ObligationRow>,
     scratch: FlowPlace,
     env_local: Option<FlowPlace>,
     coroutine_state: Option<Local>,
-    operands: Guarded<'s, Vec<FlowOperand>>,
-    targets: Guarded<'s, Vec<FlowBlock>>,
+    operands: Vec<FlowOperand>,
+    targets: Vec<FlowBlock>,
 }
 
-impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, 's, A> {
+impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, A> {
     fn new(view: LoweringView<'a>, coroutine_state: Option<Local>, alloc: A, cx: Alloc<'s>) -> Result<Self, BuildError> {
         // Points double statement IDs. Each source row adds at most five rows.
         let error = |what| BuildError::AirDrop { statement: 0, what };
@@ -953,8 +953,8 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
         for _ in view.blocks {
             builder.block();
         }
-        let mut places = guard(Vec::<FlowPlace>::new(), cx);
-        let mut ambiguous = guard(Vec::<bool>::new(), cx);
+        let mut places = Vec::<FlowPlace>::new();
+        let mut ambiguous = Vec::<bool>::new();
         for (place_idx, row) in view.places.iter().enumerate() {
             let pid = PlaceId(u32::try_from(place_idx).map_err(|_| error("place index exceeds u32"))?);
             let is_env = is_coroutine_env_deref(view, pid, coroutine_state).map_err(error)?;
@@ -963,7 +963,7 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
             } else {
                 match (row.parent, row.projection) {
                     (Some(parent), Some(proj)) => {
-                        let at = *places.0.get(parent.index()).ok_or_else(|| error("missing parent path"))?;
+                        let at = *places.get(parent.index()).ok_or_else(|| error("missing parent path"))?;
                         let ty = view.places.get(parent.index()).ok_or_else(|| error("missing parent place"))?.ty;
                         let aliases = match proj {
                             Proj::Index(_) | Proj::Fields(_) | Proj::Subslice { .. } => true,
@@ -992,7 +992,7 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
                             }
                             Proj::Downcast(variant) => builder.project(at, FlowProj::Downcast(variant)),
                         };
-                        let parent_aliases = *ambiguous.0.get(parent.index()).ok_or_else(|| error("missing parent alias state"))?;
+                        let parent_aliases = *ambiguous.get(parent.index()).ok_or_else(|| error("missing parent alias state"))?;
                         (projected, aliases || parent_aliases)
                     }
                     (None, None) => (builder.local(row.local.0), false),
@@ -1004,13 +1004,13 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
                     }
                 }
             };
-            {  places.0.push(place); }
-            {  ambiguous.0.push(aliases); }
+            {  places.push(place); }
+            {  ambiguous.push(aliases); }
         }
-        let mut uncertain = guard(Vec::new(), cx);
-        {  uncertain.0.resize(view.locals.len(), None); }
-        let mut changed = guard(Vec::new(), cx);
-        {  changed.0.resize(view.places.len(), false); }
+        let mut uncertain = Vec::new();
+        {  uncertain.resize(view.locals.len(), None); }
+        let mut changed = Vec::new();
+        {  changed.resize(view.places.len(), false); }
         Ok(Self {
             view,
             entry: FlowBlock(0),
@@ -1019,23 +1019,23 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
             uncertain,
             ambiguous,
             changed,
-            obligations: guard(Vec::new(), cx),
+            obligations: Vec::new(),
             scratch,
             env_local,
             coroutine_state,
-            operands: guard(Vec::new(), cx),
-            targets: guard(Vec::new(), cx),
+            operands: Vec::new(),
+            targets: Vec::new(),
         })
     }
 
     fn place(&self, place: PlaceId) -> Result<FlowPlace, &'static str> {
-        self.places.0.get(place.index()).copied().ok_or("missing projected move path")
+        self.places.get(place.index()).copied().ok_or("missing projected move path")
     }
 
     fn mark_uncertain(&mut self, place: PlaceId, what: &'static str) -> Result<(), &'static str> {
         if !indirect(self.view, place, self.coroutine_state)? {
             let local = self.view.places.get(place.index()).ok_or("missing uncertain place")?.local;
-            *self.uncertain.0.get_mut(local.index()).ok_or("missing uncertain local")? = Some(what);
+            *self.uncertain.get_mut(local.index()).ok_or("missing uncertain local")? = Some(what);
         }
         Ok(())
     }
@@ -1052,8 +1052,8 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
         if indirect(self.view, place, self.coroutine_state)? {
             return Ok(self.scratch);
         }
-        *self.changed.0.get_mut(place.index()).ok_or("missing changed place")? = true;
-        if *self.ambiguous.0.get(place.index()).ok_or("missing alias state")? {
+        *self.changed.get_mut(place.index()).ok_or("missing changed place")? = true;
+        if *self.ambiguous.get(place.index()).ok_or("missing alias state")? {
             self.mark_uncertain(place, what)?;
         }
         self.place(place)
@@ -1073,7 +1073,7 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
 
     fn push_operand(&mut self, operand: Operand) -> Result<(), &'static str> {
         let operand = self.operand(operand)?;
-        {  self.operands.0.push(operand); }
+        {  self.operands.push(operand); }
         Ok(())
     }
 
@@ -1141,7 +1141,7 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
 
     fn call(&mut self, dest: Option<PlaceId>, next: Option<Block>, unwind: Unwind, span: FlowSpan) -> Result<(), &'static str> {
         if let (Some(next), Unwind::Cleanup(cleanup)) = (next, unwind) {
-            self.builder.call(&self.operands.0, self.scratch, span);
+            self.builder.call(&self.operands, self.scratch, span);
             if let Some(dest) = dest {
                 let normal = self.builder.block();
                 self.builder.switch(self.scratch, &[normal, self.target(cleanup)], span);
@@ -1156,7 +1156,7 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
                 (Some(place), Some(_)) => self.write(place)?,
                 (None, _) | (Some(_), None) => self.scratch,
             };
-            self.builder.call(&self.operands.0, output, span);
+            self.builder.call(&self.operands, output, span);
         }
         self.finish_edge(next, unwind, span);
         Ok(())
@@ -1213,7 +1213,7 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
         linear_locals: &[Local],
         needs: NeedsDrop,
     ) -> Result<(), &'static str> {
-        self.operands.0.clear();
+        self.operands.clear();
         match kind {
             StmtKind::Assign { dest, value: Value::Use(operand) } => {
                 let operand = self.operand(operand)?;
@@ -1223,7 +1223,7 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
             StmtKind::Assign { dest, value } => {
                 self.value(value)?;
                 let dest = self.write(dest)?;
-                self.builder.aggregate(dest, &self.operands.0, span);
+                self.builder.aggregate(dest, &self.operands, span);
             }
             StmtKind::BorrowPlace { dest, place, kind, .. } => {
                 let dest = self.write(dest)?;
@@ -1286,7 +1286,7 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
                     return Ok(());
                 }
                 { 
-                    self.obligations.0.push(ObligationRow { statement, flow, place, kind: obligation });
+                    self.obligations.push(ObligationRow { statement, flow, place, kind: obligation });
                 }
                 self.finish_edge(Some(next), unwind, span);
             }
@@ -1311,7 +1311,7 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
             StmtKind::MakeClosure { dest, captures, .. } => {
                 self.gather(captures)?;
                 let dest = self.write(dest)?;
-                self.builder.aggregate(dest, &self.operands.0, span);
+                self.builder.aggregate(dest, &self.operands, span);
             }
             StmtKind::Suspend { kind, resume, drop } => {
                 let drop = self.target(drop);
@@ -1331,14 +1331,14 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
             StmtKind::SwitchInt { on, cases, otherwise } => {
                 let operand = self.operand(on)?;
                 self.builder.assign(self.scratch, operand, span);
-                self.targets.0.clear();
+                self.targets.clear();
                 let otherwise = self.target(otherwise);
-                {  self.targets.0.push(otherwise); }
+                {  self.targets.push(otherwise); }
                 for case in self.view.cases.get(cases.range()).ok_or("invalid switch case range")? {
                     let target = self.target(case.target);
-                    {  self.targets.0.push(target); }
+                    {  self.targets.push(target); }
                 }
-                self.builder.switch(self.scratch, &self.targets.0, span);
+                self.builder.switch(self.scratch, &self.targets, span);
             }
             StmtKind::Goto(next) => {
                 self.builder.goto(self.target(next), span);
@@ -1351,7 +1351,7 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
                     self.builder.switch(self.scratch, &[self.target(next), fail], span);
                     self.builder.start(fail);
                     self.gather(msg)?;
-                    self.builder.aggregate(self.scratch, &self.operands.0, span);
+                    self.builder.aggregate(self.scratch, &self.operands, span);
                     self.builder.goto(self.target(cleanup), span);
                 } else {
                     self.builder.goto(self.target(next), span);
@@ -1387,7 +1387,7 @@ impl<'a, 's, A: Allocator + Copy + core::alloc::AllocatorClone> Projection<'a, '
             }
             StmtKind::InlineAsm { operands, outputs, next, unwind, .. } => {
                 self.gather(operands)?;
-                self.builder.call(&self.operands.0, self.scratch, span);
+                self.builder.call(&self.operands, self.scratch, span);
                 if let Some(next) = next {
                     if let Unwind::Cleanup(cleanup) = unwind {
                         let normal = self.builder.block();

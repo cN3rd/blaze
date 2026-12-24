@@ -308,7 +308,7 @@ struct CrateEntry {
     len: u64,
 }
 
-type CrateIndex<'a> = Scratch<'a, ([u8; 32], CrateEntry)>;
+type CrateIndex<'a> = Scratch<([u8; 32], CrateEntry)>;
 type CrateTable<'a> = &'a [([u8; 32], CrateEntry)];
 
 fn lookup_crate<'a>(table: CrateTable<'a>, digest: &[u8; 32]) -> Option<&'a CrateEntry> {
@@ -332,7 +332,7 @@ struct SegzEntry {
     kind: SegzKind,
 }
 
-type SegzIndex<'a> = Scratch<'a, (ContentId, SegzEntry)>;
+type SegzIndex<'a> = Scratch<(ContentId, SegzEntry)>;
 type SegzTable<'a> = &'a [(ContentId, SegzEntry)];
 
 fn lookup_segz<'a>(table: SegzTable<'a>, digest: &ContentId) -> Option<&'a SegzEntry> {
@@ -521,7 +521,7 @@ fn scan_segz_dir<'a>(
     frame: &'a Frame,
 ) -> Result<SegzIndex<'a>, PeerError> {
     let mut index = { let alloc = frame.arena().alloc(); SegzIndex::new(alloc) };
-    let mut worklist: Scratch<'a, (Option<Path>, u8)> = { let alloc = frame.arena().alloc();
+    let mut worklist: Scratch<(Option<Path>, u8)> = { let alloc = frame.arena().alloc();
         let mut worklist = Scratch::new(alloc);
         worklist.push((None, 0));
         worklist
@@ -1544,7 +1544,7 @@ fn serve_loop_with_cache(
         .unwrap_or(0)
         .min(PEER_WORKERS_MOST);
     let mut conn_tx: Option<blaze_core::chan::Sender<Conn>> = None;
-    let mut worker_tasks: Scratch<'_, bstd::task::Task<'_, ()>> = { let alloc = cx.frame().arena().alloc();
+    let mut worker_tasks: Scratch<bstd::task::Task<'_, ()>> = { let alloc = cx.frame().arena().alloc();
         Scratch::with_capacity(PEER_WORKERS_MOST, alloc)
     };
     if max_workers > 0 {

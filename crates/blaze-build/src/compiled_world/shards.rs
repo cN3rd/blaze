@@ -366,7 +366,7 @@ pub struct ItemShardBuf<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for ItemShardBuf<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.bytes, CapVec::new()).drop_with(Erased::new(self.alloc).handle());
+        drop(replace_linear(&mut self.bytes, CapVec::new()));
     }
 }
 
@@ -522,7 +522,7 @@ enum ShardEdit<'a> {
 
 impl<A: Allocator + Copy> Drop for ShardSet<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.shards, CapVec::new()).drop_with(self.manifest.alloc.handle());
+        drop(replace_linear(&mut self.shards, CapVec::new()));
     }
 }
 
@@ -752,7 +752,7 @@ pub struct ShardManifest<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for ShardManifest<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.indices, CapVec::new()).drop_with(self.alloc.handle());
+        drop(replace_linear(&mut self.indices, CapVec::new()));
     }
 }
 
@@ -765,7 +765,7 @@ struct ShardIndex<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for ShardIndex<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.entries, CapVec::new()).drop_with(Erased::new(self.alloc).handle());
+        drop(replace_linear(&mut self.entries, CapVec::new()));
     }
 }
 
@@ -951,7 +951,7 @@ pub struct ToolchainShard {
 
 impl Drop for ToolchainShard {
     fn drop(&mut self) {
-        replace_linear(&mut self.rows, CapVec::new()).drop_with(Erased::new(alloc::alloc::Global).handle());
+        drop(replace_linear(&mut self.rows, CapVec::new()));
     }
 }
 

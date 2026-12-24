@@ -860,7 +860,7 @@ impl<'a> DropWith<Alloc<'a>> for GrantEntries {
     #[blaze::consumes]
     fn drop_with(mut self, alloc: Alloc<'a>) {
         while let Some(value) = self.values.pop() {
-            value.drop_with(alloc);
+            drop(value);
         }
         self.values.drop_with(alloc);
     }
@@ -905,7 +905,7 @@ impl<'a> GrantList<'a> {
         let alloc = self.0.1;
         {
             if let Err(refused) = self.0.0.values.try_insert(owned, alloc) {
-                refused.value.drop_with(alloc);
+                drop(refused.value);
                 return Err(GrantSpecError::Alloc);
             }
         }

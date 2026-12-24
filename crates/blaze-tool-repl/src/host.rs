@@ -457,7 +457,7 @@ pub fn collect_store_usage_via_blaze(
     let top_s = format_scratch(alloc, format_args!("{}", query.top.max(1)));
     let by_s = query.by.as_str();
 
-    let json_args = ["store", "--json", "-d", depth_s.0.as_str(), "--top", top_s.0.as_str(), "--by", by_s];
+    let json_args = ["store", "--json", "-d", depth_s.as_str(), "--top", top_s.as_str(), "--by", by_s];
     let json_out = run_sibling_blaze_capture(host, env, &json_args, None, shared)
         .map_err(|msg| CompactString::from(msg.as_str()))?;
     if json_out.exit_code != 0 {
@@ -470,7 +470,7 @@ pub fn collect_store_usage_via_blaze(
     }
 
     let tty_out = if format == OutputFormat::Tty {
-        let tty_args = ["store", "-d", depth_s.0.as_str(), "--top", top_s.0.as_str(), "--by", by_s];
+        let tty_args = ["store", "-d", depth_s.as_str(), "--top", top_s.as_str(), "--by", by_s];
         let out = run_sibling_blaze_capture(host, env, &tty_args, None, shared)
             .map_err(|msg| CompactString::from(msg.as_str()))?;
         if out.exit_code != 0 || out.stdout.as_str().trim().is_empty() {

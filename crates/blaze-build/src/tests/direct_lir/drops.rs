@@ -35,7 +35,7 @@ fn conditional_partial_move_flags_the_moved_field() {
     let pair = body.bind("pair");
     let cond = body.bind("cond");
     { 
-        body.params.0.extend_from_slice(&[pair, cond]);
+        body.params.extend_from_slice(&[pair, cond]);
     }
     let pair = body.local(pair);
     let first = body.tfield(pair, 0);

@@ -966,8 +966,8 @@ mod tests {
         let file = area.put(b"object").required("store object");
         let path = &root.join(blaze_hex::Hex(&file.sha256).to_string());
         let alloc = blaze_own::testing::heap().alloc();
-        let mut bytes = super::guard(super::CapVec::new(), alloc);
-        area.read(file, &mut bytes.0).required("read object");
+        let mut bytes = super::CapVec::new();
+        area.read(file, &mut bytes).required("read object");
         assert_eq!(bytes.0.as_slice(), b"object");
         fs::write(path, b"broken").required("corrupt object");
         assert!(!area.has(file));
@@ -1098,7 +1098,7 @@ mod tests {
                 push_linux_sysroot_flags(sdk_host, &mut out, alloc);
                 out
             };
-            out.iter().map(|s| s.0.as_str().to_owned()).collect::<std::vec::Vec<_>>()
+            out.iter().map(|s| s.as_str().to_owned()).collect::<std::vec::Vec<_>>()
         };
         assert_eq!(flags("/usr"), ["--sysroot=/"]);
         assert_eq!(flags("/tmp/fake/usr"), ["--sysroot=/tmp/fake"]);

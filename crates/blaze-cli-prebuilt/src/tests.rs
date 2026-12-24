@@ -1241,7 +1241,7 @@ fn stream_exec_driver_bzbt01_single_flight_incremental_launch_and_tamper_refusal
         let att_json = br#"{"predicateType":"https://slsa.dev/provenance/v1"}"#;
         let boot_wire = LinearGuard::new(
             must_ok({ let alloc = erased.handle(); encode_boot_stream(&bundle, att_json, alloc) }, "encode bzbt01"),
-            |v| v.drop_with(erased.handle()),
+            |v| drop(v),
         );
 
         // 1. Feed 37 bytes at a time -> launches main() well BEFORE full stream EOF!

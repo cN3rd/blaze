@@ -2106,7 +2106,7 @@ mod tests {
             pack: pack_digest,
         };
         let manifest = must_ok(blaze_toolchain::record::write(&[entry], &[], alloc), "write manifest");
-        let manifest = LinearGuard::new(manifest, move |bytes| bytes.drop_with(alloc));
+        let manifest = LinearGuard::new(manifest, move |bytes| drop(bytes));
         let id = ToolchainView::id_of_bytes(&manifest);
         let id_hex = id.hex().as_str().to_owned();
 

@@ -852,7 +852,7 @@ fn pinned_sysroot_is_accepted_and_threads_target_sysroot_and_darwin_min_into_cla
         flags
     };
     bstd::test::assert_eq!(darwin_flags.len(), 4);
-    let darwin_strs: [&str; 4] = core::array::from_fn(|i| darwin_flags[i].0.as_str());
+    let darwin_strs: [&str; 4] = core::array::from_fn(|i| darwin_flags[i].as_str());
     bstd::test::assert_eq!(
         darwin_strs,
         [
@@ -870,7 +870,7 @@ fn pinned_sysroot_is_accepted_and_threads_target_sysroot_and_darwin_min_into_cla
         flags
     };
     bstd::test::assert_eq!(linux_flags.len(), 5);
-    let linux_strs: [&str; 5] = core::array::from_fn(|i| linux_flags[i].0.as_str());
+    let linux_strs: [&str; 5] = core::array::from_fn(|i| linux_flags[i].as_str());
     bstd::test::assert_eq!(
         linux_strs,
         [

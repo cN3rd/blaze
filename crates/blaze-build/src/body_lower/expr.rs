@@ -139,11 +139,11 @@ pub(super) struct ExprScratch {
 
 impl DropWith<Alloc<'_>> for ExprScratch {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.operands.drop_with(alloc);
-        self.activations.drop_with(alloc);
-        self.fields.drop_with(alloc);
-        self.spreads.drop_with(alloc);
-        self.ground.drop_with(alloc);
+        drop(self.operands);
+        drop(self.activations);
+        drop(self.fields);
+        drop(self.spreads);
+        drop(self.ground);
     }
 }
 

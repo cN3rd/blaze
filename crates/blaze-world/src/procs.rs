@@ -337,7 +337,7 @@ struct SeenGuard<'a>(BitCol, Alloc<'a>);
 
 impl Drop for SeenGuard<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.0, BitCol::new()).drop_with(self.1);
+        drop(blaze_own::replace_linear(&mut self.0, BitCol::new()));
     }
 }
 

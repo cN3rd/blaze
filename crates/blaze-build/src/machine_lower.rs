@@ -169,7 +169,7 @@ pub(crate) fn prepare<A: Allocator + Copy>(
             let mut order = CapVec::with_capacity(body.statements.len() + 2);
             order.extend(initializers);
             order.extend(0..start);
-            blaze_own::replace_linear(&mut air.stmt_order, Some(order)).drop_with(alloc);
+            drop(blaze_own::replace_linear(&mut air.stmt_order, Some(order)));
         }
         let shift = |pos: u32| pos.checked_add(count).ok_or(BuildError::Malformed {
             what: "a .do machine statement position exceeds the AIR column index range",

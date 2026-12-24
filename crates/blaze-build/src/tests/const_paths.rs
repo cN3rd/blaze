@@ -25,8 +25,8 @@ fn a_const_parameter_is_the_instances_argument() {
     w.generic_func(1, "main", 1, &[], U32);
     let u32_ = w.ty(U32);
     { 
-        w.const_params.0.push((0, u32_));
-        w.param_names.0.push((Name::of("N"), 0));
+        w.const_params.push((0, u32_));
+        w.param_names.push((Name::of("N"), 0));
     }
     let mut b = BodyBuf::new();
     let n = b.path("N");
@@ -61,7 +61,7 @@ fn a_constants_fn_pointer_is_a_reference_of_the_function() {
     let text = blaze_lir::print(built.func.view());
     assert!(text.contains("data_addr"), "`F` is read from its data row:\n{text}");
 
-    w.const_fns.0.clear();
+    w.const_fns.clear();
     let refused = build(&w, &b, root).err().unwrap_or_default();
     assert!(refused.contains("holds a fn pointer to instance"), "{refused}");
 }

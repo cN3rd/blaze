@@ -60,7 +60,7 @@ fn replay_verified_lir<const FIXUPS: bool, A: Allocator + Clone, S: LirSink<A>>(
             return Err(SinkBridgeError::SinkSlot { expected, actual });
         }
     }
-    let mut fixups = LinearGuard::new(Vec::new(), |fixups: Vec<u32>| fixups.drop_with(alloc));
+    let mut fixups = LinearGuard::new(Vec::new(), |fixups: Vec<u32>| drop(fixups));
     // Verification bounds instructions and extra words by u32, and every
     // block contains an instruction. This also bounds relative fixup offsets.
     let blocks = u32::try_from(view.blocks()).map_err(|_| {
@@ -198,20 +198,20 @@ pub fn select_stage_b_cold_direct_isel<'a>(
 }
 
 /// Metadata retained by the ladder alongside the selected machine code.
-pub struct AirDirectPlan<'a> {
+pub struct AirDirectPlan {
     blocks: u32,
-    slots: Guarded<'a, CompactVec<SlotRec>>,
-    normal_calls: Guarded<'a, CompactVec<u32>>,
+    slots: CompactVec<SlotRec>,
+    normal_calls: CompactVec<u32>,
     insts: u32,
 }
 
-impl AirDirectPlan<'_> {
+impl AirDirectPlan {
     pub fn blocks(&self) -> u32 { self.blocks }
     pub fn insts(&self) -> u32 { self.insts }
-    pub fn slots(&self) -> &[SlotRec] { self.slots.0.as_slice() }
+    pub fn slots(&self) -> &[SlotRec] { self.slots.as_slice() }
 
     /// Direct calls from normal blocks, by function directory place.
-    pub fn normal_calls(&self) -> &[u32] { self.normal_calls.0.as_slice() }
+    pub fn normal_calls(&self) -> &[u32] { self.normal_calls.as_slice() }
 }
 
 /// Non-coroutine LIR from either ordinary lowering or a rejected direct stream.
@@ -235,7 +235,7 @@ impl<A: Allocator> PlainLir<A> {
 }
 
 pub enum ColdSelection<'a, O = DirectIselOut<'a>> {
-    Direct(AirDirectPlan<'a>, O),
+    Direct(AirDirectPlan, O),
     Materialized(PlainLir<Alloc<'a>>),
 }
 
@@ -257,11 +257,11 @@ struct Journal {
 
 impl DropWith<Alloc<'_>> for Journal {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.cold_blocks.drop_with(alloc);
-        self.edges.drop_with(alloc);
-        self.tys.drop_with(alloc);
-        self.words.drop_with(alloc);
-        self.events.drop_with(alloc);
+        drop(self.cold_blocks);
+        drop(self.edges);
+        drop(self.tys);
+        drop(self.words);
+        drop(self.events);
     }
 }
 
@@ -320,7 +320,7 @@ impl Journal {
 /// layout separately on begin. Keep branch operands symbolic until encoding.
 struct ColdAirSink<'a> {
     journal: Guarded<'a, Journal>,
-    normal_calls: Guarded<'a, CompactVec<u32>>,
+    normal_calls: CompactVec<u32>,
     verifier: blaze_lir::StreamVerifier<Alloc<'a>>,
     direct: DirectFastIselSink<'a>,
     os: blaze_tier::Os,
@@ -340,7 +340,7 @@ impl<'a> ColdAirSink<'a> {
                 edges: Vec::new(),
                 cold_blocks: CompactVec::new(),
             }, alloc),
-            normal_calls: guard(CompactVec::new(), alloc),
+            normal_calls: CompactVec::new(),
             verifier: blaze_lir::StreamVerifier::new(alloc),
             direct: DirectFastIselSink::new(names, opts, alloc),
             os: opts.machine.os,
@@ -449,7 +449,7 @@ impl<'a> LirSink<Alloc<'a>> for ColdAirSink<'a> {
                     self.error = Some(BuildError::Operand { op, rule: "invalid direct callee" });
                     return;
                 };
-                self.normal_calls.0.push(callee.place);
+                self.normal_calls.push(callee.place);
             }
             <DirectFastIselSink<'a> as LirSink<Alloc<'a>>>::push_op_with_tables(
                 &mut self.direct, val, op, flags, ty, data, extra, fixups, attrs, loc, tables,
@@ -488,7 +488,7 @@ impl<'a> LirSink<Alloc<'a>> for ColdAirSink<'a> {
             }
             AirDirectPlan {
                 blocks,
-                slots: guard(<[_]>::to_vec(&tables.slots), alloc),
+                slots: <[_]>::to_vec(&tables.slots),
                 normal_calls: self.normal_calls,
                 insts,
             }
@@ -588,10 +588,10 @@ fn has_cycle(places: &[u32], edges: &[(Block, Block)], alloc: Alloc<'_>) -> bool
     // Kahn's algorithm over the sparse successor lists. Layout-backward edges
     // occur in some acyclic AIR, so a backward edge alone cannot reject it.
     let Ok(heads) = blaze_own::cap::try_from_elem(NONE, places.len()) else { return true; };
-    let mut heads = LinearGuard::new(heads, |v: Vec<u32>| v.drop_with(alloc));
+    let mut heads = LinearGuard::new(heads, |v: Vec<u32>| drop(v));
     let Ok(preds) = blaze_own::cap::try_from_elem(0u32, places.len()) else { return true; };
-    let mut preds = LinearGuard::new(preds, |v: Vec<u32>| v.drop_with(alloc));
-    let mut next = LinearGuard::new(Vec::new(), |v: Vec<u32>| v.drop_with(alloc));
+    let mut preds = LinearGuard::new(preds, |v: Vec<u32>| drop(v));
+    let mut next = LinearGuard::new(Vec::new(), |v: Vec<u32>| drop(v));
     if next.try_reserve(edges.len()).is_err() {
         return true;
     }
@@ -604,7 +604,7 @@ fn has_cycle(places: &[u32], edges: &[(Block, Block)], alloc: Alloc<'_>) -> bool
         next.push(core::mem::replace(head, id));
         *pred = count;
     }
-    let mut ready = LinearGuard::new(Vec::new(), |v: Vec<usize>| v.drop_with(alloc));
+    let mut ready = LinearGuard::new(Vec::new(), |v: Vec<usize>| drop(v));
     for (i, &n) in preds.iter().enumerate() {
         if n == 0 && ({ ready.push(i); false }) {
             return true;

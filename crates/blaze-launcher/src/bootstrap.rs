@@ -670,7 +670,7 @@ pub(crate) fn run_from_cli(alloc: SharedAlloc<'static>) -> ! {
 // Return before exiting so every path runs the argument and unpacker destructors.
 fn bootstrap_status(alloc: SharedAlloc<'static>) -> i32 {
     let local = alloc.local();
-    let mut owned_args = LinearGuard::new(CapVec::new(), |args| args.drop_with(local));
+    let mut owned_args = LinearGuard::new(CapVec::new(), |args| drop(args));
     for raw in std::env::args_os().skip(2) {
         match raw.into_string() {
             Ok(text) => {

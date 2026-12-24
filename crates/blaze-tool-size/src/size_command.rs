@@ -67,8 +67,8 @@ struct Row {
 impl<'a> DropWith<Alloc<'a>> for Row {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.section.drop_with(alloc);
+        drop(self.name);
+        drop(self.section);
     }
 }
 
@@ -132,10 +132,10 @@ impl Delta<'_> {
     }
 }
 
-struct SizeDiff<'r, 'a> {
+struct SizeDiff<'r> {
     total: Delta<'static>,
-    sections: Scratch<'a, Delta<'r>>,
-    symbols: Scratch<'a, Delta<'r>>,
+    sections: Scratch<Delta<'r>>,
+    symbols: Scratch<Delta<'r>>,
 }
 
 fn bytes_as_f64(bytes: u64) -> f64 {
@@ -145,7 +145,7 @@ fn bytes_as_f64(bytes: u64) -> f64 {
     f64::from(high) * 4_294_967_296.0 + f64::from(low)
 }
 
-impl SizeDiff<'_, '_> {
+impl SizeDiff<'_> {
     fn percent(&self) -> Option<f64> {
         let before = self.total.before?;
         let after = self.total.after.unwrap_or(0);
@@ -161,8 +161,8 @@ fn diff_rows<'r, 'a>(
     after: &'r [Row],
     include_unchanged: bool,
     alloc: Alloc<'a>,
-) -> Option<Scratch<'a, Delta<'r>>> {
-    fn by_key<'r, 'a>(rows: &'r [Row], alloc: Alloc<'a>) -> Scratch<'a, ((&'r str, &'r str), u64)> {
+) -> Option<Scratch<Delta<'r>>> {
+    fn by_key<'r, 'a>(rows: &'r [Row], alloc: Alloc<'a>) -> Scratch<((&'r str, &'r str), u64)> {
         let mut out = Scratch::with_capacity(rows.len(), alloc);
         out.extend(rows.iter().map(|row| (row.key(), row.bytes)));
         out.sort_unstable_by_key(|row| row.0);
@@ -194,7 +194,7 @@ fn diff_rows<'r, 'a>(
     Some(deltas)
 }
 
-fn diff<'r, 'a>(before: &'r SizeReport, after: &'r SizeReport, alloc: Alloc<'a>) -> Option<SizeDiff<'r, 'a>> {
+fn diff<'r, 'a>(before: &'r SizeReport, after: &'r SizeReport, alloc: Alloc<'a>) -> Option<SizeDiff<'r>> {
     Some(SizeDiff {
         total: Delta { section: "", name: "Total", before: Some(before.total), after: Some(after.total) },
         sections: diff_rows(&before.sections, &after.sections, true, alloc)?,
@@ -390,7 +390,7 @@ fn diff_rows_json<'a>(rows: &[Delta<'_>], alloc: Alloc<'a>) -> Value<Alloc<'a>> 
     Value::List(list)
 }
 
-fn render_diff_json<'a>(diff: &SizeDiff<'_, '_>, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, CliError> {
+fn render_diff_json<'a>(diff: &SizeDiff<'_>, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, CliError> {
     encode_json(&object([
         ("total", delta_json(&diff.total, alloc)),
         ("delta_percent", diff.percent().map_or(Value::Null, Value::Float)),
@@ -433,7 +433,7 @@ fn render_size_human<'a>(report: &SizeReport, caps: Caps, alloc: Alloc<'a>) -> R
     Ok(out)
 }
 
-fn delta_column(row: &Delta<'_>, theme: &Theme, out: &mut Guarded<'_, String>) {
+fn delta_column(row: &Delta<'_>, theme: &Theme, out: &mut String) {
     let delta = row.bytes();
     let token = match delta.cmp(&0) {
         Ordering::Less => Token::Success,
@@ -442,10 +442,10 @@ fn delta_column(row: &Delta<'_>, theme: &Theme, out: &mut Guarded<'_, String>) {
     };
     let alloc = out.1;
     let field = format_scratch(alloc, format_args!("{delta:>+22}"));
-    out.0.push_str(&theme.paint(token, field.as_str()));
+    out.push_str(&theme.paint(token, field.as_str()));
 }
 
-fn render_diff_human<'a>(diff: &SizeDiff<'_, '_>, caps: Caps, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, core::fmt::Error> {
+fn render_diff_human<'a>(diff: &SizeDiff<'_>, caps: Caps, alloc: Alloc<'a>) -> Result<String, core::fmt::Error> {
     let theme = Theme {
         depth: match caps.colour {
             Colour::None => Depth::None,
@@ -461,7 +461,7 @@ fn render_diff_human<'a>(diff: &SizeDiff<'_, '_>, caps: Caps, alloc: Alloc<'a>) 
     if let Some(percent) = diff.percent() {
         write!(out, "  ({percent:+.2}%)")?;
     }
-    { out.0.push('\n'); }
+    { out.push('\n'); }
     for (title, rows) in [("Sections", diff.sections.as_slice()), ("Changed symbols", diff.symbols.as_slice())] {
         writeln!(out, "\n{title}\n{:>22}  {:<9}  Name", "Delta (B)", "Status")?;
         for row in rows {
@@ -625,7 +625,7 @@ mod tests {
         report
     }
 
-    fn delta_oracle(diff: &SizeDiff<'_, '_>) -> bool {
+    fn delta_oracle(diff: &SizeDiff<'_>) -> bool {
         let expected = [
             ("gone", -19, "removed"),
             ("growing", 16, "grew"),

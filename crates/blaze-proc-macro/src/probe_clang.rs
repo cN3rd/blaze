@@ -1923,7 +1923,7 @@ use crate::TestValue as _;
                         panic!("unknown source sha {sha_hex}");
                     };
                     let rel = {
-                        super::placeholder_filename(s, alloc).0.as_str().to_owned()
+                        super::placeholder_filename(s, alloc).as_str().to_owned()
                     };
                     let sha = blaze_sha256::digest(bytes);
                     spawned_args.push(format!("{out_dir}/{rel}"));

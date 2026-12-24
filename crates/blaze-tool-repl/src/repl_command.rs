@@ -116,7 +116,7 @@ pub fn load_workspace_catalog(
     let ws_edition = parse_workspace_edition(root_toml.0.as_str());
     let member_dirs = LinearGuard::new(
         discover_workspace_member_dirs(cx, root, root_toml.0.as_str(), alloc)?,
-        |dirs| dirs.drop_with_alloc_elems(alloc),
+        |dirs| drop(dirs),
     );
     let mut records = LinearGuard::new(CompactVec::<CrateRecord>::new(), |v| v.drop_with_alloc_elems(alloc));
 
@@ -388,7 +388,7 @@ impl CliPipelineHost<'_> {
         alloc: Alloc<'_>,
     ) -> ActionExecution {
         // Keep machine output clean and preserve arguments after the passthrough marker.
-        let mut final_argv: Scratch<'_, &str> = Scratch::new(alloc);
+        let mut final_argv: Scratch<&str> = Scratch::new(alloc);
         let insert_at = argv_owned.iter().position(|w| w.as_ref() == "--").unwrap_or(argv_owned.len());
         final_argv.extend(argv_owned.iter().take(insert_at).map(|w| w.as_ref()));
         final_argv.push("--color");
@@ -455,7 +455,7 @@ fn changed_paths_preserve_git_framing() {
         match changed_paths("?? z\nfile\0 M  x \0", " x \0", alloc) {
             Ok(paths) => {
                 let framed = paths.iter().map(|s| s.as_str()).eq([" x ", "z\nfile"]);
-                paths.drop_with_alloc_elems(alloc);
+                drop(paths);
                 assert!(framed);
             }
             Err(err) => panic!("{}", guard(err, alloc).0.as_str()),
@@ -467,10 +467,10 @@ fn changed_paths_preserve_git_framing() {
         for (status, diff) in [(" M truncated", ""), ("", repeated.as_str())] {
             match changed_paths(status, diff, alloc) {
                 Ok(paths) => {
-                    paths.drop_with_alloc_elems(alloc);
+                    drop(paths);
                     panic!("accepted invalid git path records");
                 }
-                Err(err) => err.drop_with(alloc),
+                Err(err) => drop(err),
             }
         }
     }
@@ -697,7 +697,7 @@ pub fn eval_pipeline_in_process(
     match res {
         Ok(outcome) => {
             let blaze_repl::PipelineOutcome { ok, rendered, bound_name, actions_dispatched: _ } = outcome;
-            bound_name.drop_with(alloc);
+            drop(bound_name);
             let value = if rendered.is_empty() {
                 drop(rendered);
                 None
@@ -801,7 +801,7 @@ fn load_snapshot_into_driver(
     cx: &Cx,
     home_dir: &Dir<ReadWrite>,
     snap_rel: &str,
-    driver: &mut ReplDriver<'_, 'static>,
+    driver: &mut ReplDriver<'_>,
     alloc: Alloc<'static>,
 ) -> Result<(), CliError> {
     let path = Path::new(snap_rel)?;
@@ -834,7 +834,7 @@ fn save_snapshot_from_driver(
     cx: &Cx,
     owner: &FileLock,
     snap_rel: &str,
-    driver: &ReplDriver<'_, 'static>,
+    driver: &ReplDriver<'_>,
     alloc: Alloc<'_>,
 ) -> Result<(), CliError> {
     let catalog = driver.workspace_catalog().ok_or(CliError::Text { what: "missing REPL snapshot catalog" })?;
@@ -1328,11 +1328,11 @@ fn eval_in_named_session(
     { let alloc = raw_alloc;
         let snap_rel = LinearGuard::new(
             session_snapshot_rel(ws_hex, session_name).map_err(CliError::Usage)?,
-            |s| s.drop_with(raw_alloc),
+            |s| drop(s),
         );
         let sock_rel = LinearGuard::new(
             session_socket_rel(ws_hex, session_name).map_err(CliError::Usage)?,
-            |s| s.drop_with(raw_alloc),
+            |s| drop(s),
         );
 
         // 1. Fast warm path: try connecting to an already-running private 0600 Unix socket daemon.
@@ -1471,11 +1471,11 @@ fn serve_session_worker(
     { let alloc = raw_alloc;
         let snap_rel = LinearGuard::new(
             session_snapshot_rel(&ws_hex, session_name).map_err(CliError::Usage)?,
-            |s| s.drop_with(raw_alloc),
+            |s| drop(s),
         );
         let sock_rel = LinearGuard::new(
             session_socket_rel(&ws_hex, session_name).map_err(CliError::Usage)?,
-            |s| s.drop_with(raw_alloc),
+            |s| drop(s),
         );
 
         if !socket_fits_home(home_text, sock_rel.as_str()) {
@@ -1682,14 +1682,14 @@ fn serve_session_worker(
 }
 
 // Keep lexical state across physical lines so a long cell is scanned only once.
-struct CellBalance<'a> {
-    closers: Scratch<'a, char>,
+struct CellBalance {
+    closers: Scratch<char>,
     comments: usize,
     quoted: bool,
     raw_hashes: Option<usize>,
 }
 
-impl<'a> CellBalance<'a> {
+impl<'a> CellBalance {
     const MAX_DEPTH: usize = 256;
 
     fn new(alloc: Alloc<'a>) -> Self {
@@ -1839,7 +1839,7 @@ fn run_interactive_repl(
             Some(n) => Some(session_snapshot_rel(ws_hex, n).map_err(CliError::Usage)?),
             None => None,
         };
-        let snap_rel = LinearGuard::new(snap_rel_val, |opt| opt.drop_with(raw_alloc));
+        let snap_rel = LinearGuard::new(snap_rel_val, |opt| drop(opt));
 
         let mut repl = LinearGuard::new(
             ReplDriver::new(session_rel, raw_alloc),
@@ -2094,7 +2094,7 @@ fn close_session(
     { let alloc = raw_alloc;
         let sock_rel = LinearGuard::new(
             session_socket_rel(ws_hex, name).map_err(CliError::Usage)?,
-            |s| s.drop_with(raw_alloc),
+            |s| drop(s),
         );
         let req = SessionRequest::Close;
         let close_res = send_session_rpc(cx, home_dir, clock, sock_rel.as_str(), &req, RPC_TIMEOUT, alloc);
@@ -2158,7 +2158,7 @@ fn reset_named_session(
     { let alloc = raw_alloc;
         let sock_rel = LinearGuard::new(
             session_socket_rel(ws_hex, name).map_err(CliError::Usage)?,
-            |s| s.drop_with(raw_alloc),
+            |s| drop(s),
         );
         let req = SessionRequest::Reset;
         let reset_res = send_session_rpc(cx, home_dir, clock, sock_rel.as_str(), &req, RPC_TIMEOUT, alloc);
@@ -2187,7 +2187,7 @@ fn reset_named_session(
             Err(SessionRpcError::ConnectFailed(connect_error)) => {
                 let snap_rel = LinearGuard::new(
                     session_snapshot_rel(ws_hex, name).map_err(CliError::Usage)?,
-                    |s| s.drop_with(raw_alloc),
+                    |s| drop(s),
                 );
                 let sp = Path::new(snap_rel.as_str())?;
                 let owner = lock_session(cx, clock, home_dir, sock_rel.as_str(), connect_error)?;

@@ -326,7 +326,7 @@ pub fn verify_self_ref_struct<'a>(
     let mut ready = seen.difference(owner_fields);
     let order = { <Vec::<FieldIdx> as blaze_own::cap::TryAlloc>::try_reserved(n) }
         .map_err(|cause| SelfRefError::DropOrderAllocation { count: n, cause: blaze_own::AllocFailure::from(cause) })?;
-    let mut drop_order = LinearGuard::new(order, move |order: Vec<FieldIdx>| order.drop_with(alloc));
+    let mut drop_order = LinearGuard::new(order, move |order: Vec<FieldIdx>| drop(order));
 
     while let Some(field) = ready.first_set() {
         let bit = FieldSet::singleton(field);
@@ -360,7 +360,7 @@ pub fn verify_self_ref_struct<'a>(
         unrelated_fields,
         drop_order: LinearGuard::dismiss(drop_order),
     };
-    Ok(LinearGuard::new(plan, move |plan: VerifiedSelfRefPlan| plan.drop_order.drop_with(alloc)))
+    Ok(LinearGuard::new(plan, move |plan: VerifiedSelfRefPlan| drop(plan.drop_order)))
 }
 
 /// Checks whether `access` on a verified `'self`-referential struct preserves owner immutability

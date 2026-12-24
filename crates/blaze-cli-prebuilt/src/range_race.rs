@@ -204,7 +204,7 @@ mod live {
         loop {
             let actions = LinearGuard::new(
                 race.drain_actions(),
-                |actions: CapVec<RaceAction>| actions.drop_with(alloc),
+                |actions: CapVec<RaceAction>| drop(actions),
             );
             for action in actions.as_slice() {
                 if let RaceAction::DispatchFetch {
@@ -344,7 +344,7 @@ mod live {
                 pending.cancel(req_id);
             }
         }
-        actions.drop_with(alloc);
+        drop(actions);
     }
 
     fn race_error(error: RaceError) -> StreamDriverError {

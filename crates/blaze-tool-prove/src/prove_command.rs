@@ -182,7 +182,7 @@ const MAX_INITIAL_ITEMS: usize = 1024;
 fn copy_axioms<'a>(
     axioms: &[CapString],
     alloc: Alloc<'a>,
-) -> Scratch<'a, Guarded<'a, CapString>> {
+) -> Scratch<Guarded<'a, CapString>> {
     {
         let mut copied = Scratch::with_capacity(axioms.len().min(MAX_INITIAL_ITEMS), alloc);
         for axiom in axioms {
@@ -198,8 +198,8 @@ fn copy_text<'a>(text: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
 }
 
 /// Parsed CLI options for `blaze prove`.
-struct ProveCliArgs<'a, 'f> {
-    paths: Scratch<'f, &'a str>,
+struct ProveCliArgs<'a> {
+    paths: Scratch<&'a str>,
     budget: ProveBudget,
     validate_lir: bool,
     validate_worlds: bool,
@@ -308,7 +308,7 @@ pub struct ObligationReport<'a> {
     pub kind: ObligationKind,
     pub status: ProveStatus,
     pub hint: Option<ProofHint>,
-    pub axioms: Scratch<'a, Guarded<'a, CapString>>,
+    pub axioms: Scratch<Guarded<'a, CapString>>,
     pub round_trip_verified: bool,
     pub fuel_used: u32,
     pub proof_steps: u32,
@@ -383,8 +383,8 @@ impl SummaryCounts {
 fn parse_prove_args<'a, 'f>(
     args: &'a Args,
     frame: &'f Frame,
-) -> Result<ProveCliArgs<'a, 'f>, CliError> {
-    let mut argv: Scratch<'f, &'a str> = { let alloc = Alloc::of(frame);
+) -> Result<ProveCliArgs<'a>, CliError> {
+    let mut argv: Scratch<&'a str> = { let alloc = Alloc::of(frame);
         Scratch::with_capacity(args.len().min(MAX_INITIAL_ITEMS), alloc)
     };
     {  argv.extend(args.each()) };
@@ -429,7 +429,7 @@ fn parse_prove_args<'a, 'f>(
 
     // This tool has no child command. Paths after the option terminator are targets too.
     let positionals = parsed.positionals();
-    let mut paths: Scratch<'f, &'a str> =
+    let mut paths: Scratch<&'a str> =
         { let alloc = Alloc::of(frame); Scratch::with_capacity(positionals.len().min(MAX_INITIAL_ITEMS), alloc) };
     {  paths.extend(positionals.iter().copied()) };
 
@@ -556,7 +556,7 @@ fn report_from_verdict<'a>(
 pub(crate) fn report_refused<'a>(
     item: &str,
     kind: ObligationKind,
-    reason: Guarded<'a, CapString>,
+    reason: CapString,
     alloc: Alloc<'a>,
 ) -> ObligationReport<'a> {
     ObligationReport {
@@ -675,12 +675,12 @@ impl LoweredBv {
 struct CicToBvLowerer<'r, 's, 'a> {
     func: &'r CicFn<'s>,
     b: BvBuilder<'a>,
-    param_vals: Scratch<'a, LoweredBv>,
+    param_vals: Scratch<LoweredBv>,
     result_val: Option<LoweredBv>,
-    safety_goals: Scratch<'a, PredId>,
+    safety_goals: Scratch<PredId>,
     check_overflow: bool,
     remaining_visits: u32,
-    branch_conds: Scratch<'a, (Option<PredId>, PredId)>,
+    branch_conds: Scratch<(Option<PredId>, PredId)>,
     alloc: Alloc<'a>,
 }
 
@@ -1245,7 +1245,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
     fn bind_params(
         &mut self,
         secrets: Option<&[bool]>,
-    ) -> Result<Scratch<'a, LoweredBv>, CicTy> {
+    ) -> Result<Scratch<LoweredBv>, CicTy> {
         let alloc = self.alloc;
         let count = if secrets.is_some() { self.func.params.len() } else { 0 };
         let mut second = { Scratch::with_capacity(count.min(MAX_INITIAL_ITEMS), alloc) };
@@ -1255,8 +1255,8 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
                 let n1 = format_scratch(alloc, format_args!("{}_1", param.name));
                 let n2 = format_scratch(alloc, format_args!("{}_2", param.name));
                 (
-                    add_bv_param(&mut self.b, n1.0.as_str(), param.ty)?,
-                    add_bv_param(&mut self.b, n2.0.as_str(), param.ty)?,
+                    add_bv_param(&mut self.b, n1.as_str(), param.ty)?,
+                    add_bv_param(&mut self.b, n2.as_str(), param.ty)?,
                 )
             } else {
                 let shared = add_bv_param(&mut self.b, param.name, param.ty)?;
@@ -1288,7 +1288,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
         (body.cic_ty() == self.func.ret_ty).then_some(body)
     }
 
-    fn lower_ct_run(&mut self, run: u8) -> Result<(), Guarded<'a, CapString>> {
+    fn lower_ct_run(&mut self, run: u8) -> Result<(), CapString> {
         if self.lower_requires().is_none() {
             return Err(format_scratch(self.alloc, format_args!(
                 "constant-time check could not lower precondition (run {run})",
@@ -1304,7 +1304,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
 
     fn constant_time_goal(
         mut self,
-        second: Scratch<'a, LoweredBv>,
+        second: Scratch<LoweredBv>,
     ) -> Result<BvBuilder<'a>, Guarded<'a, CapString>> {
         self.lower_ct_run(1)?;
         // Keep the first run's assumptions in the same builder, reset per-run state.
@@ -1710,13 +1710,13 @@ struct CstNode<'s> {
 }
 
 /// Arena-allocated concrete syntax tree with O(1) child/sibling traversal.
-struct CstTree<'s, 'a> {
+struct CstTree<'s> {
     source: &'s str,
-    nodes: Scratch<'a, CstNode<'s>>,
+    nodes: Scratch<CstNode<'s>>,
     parse_errors: usize,
 }
 
-impl<'s, 'a> CstTree<'s, 'a> {
+impl<'s, 'a> CstTree<'s> {
     /// Parses `source` with Blaze's `parser` crate into a flat arena CST (skipping trivia).
     fn parse(source: &'s str, alloc: Alloc<'a>) -> Self {
         Self::parse_with_entry(source, TopEntryPoint::SourceFile, alloc)
@@ -1731,8 +1731,8 @@ impl<'s, 'a> CstTree<'s, 'a> {
         let input = lexed.to_input(Edition::CURRENT);
         let output = entry.parse(&input);
 
-        let mut nodes: Scratch<'a, CstNode<'s>> = { Scratch::new(alloc) };
-        let mut stack: Scratch<'a, u32> = { Scratch::new(alloc) };
+        let mut nodes: Scratch<CstNode<'s>> = { Scratch::new(alloc) };
+        let mut stack: Scratch<u32> = { Scratch::new(alloc) };
         let mut parse_errors = lexed.errors().count();
         let mut offset = 0usize;
 
@@ -1834,7 +1834,7 @@ impl<'s, 'a> CstTree<'s, 'a> {
     }
 
     /// Iterates direct non-doc-comment child node IDs of `parent`.
-    fn children(&self, parent: u32) -> ChildIter<'_, 's, 'a> {
+    fn children(&self, parent: u32) -> ChildIter<'_, 's> {
         let next = self.get(parent).map_or(NO_NODE, |n| n.first_child);
         ChildIter { tree: self, next }
     }
@@ -1896,12 +1896,12 @@ impl<'s, 'a> CstTree<'s, 'a> {
     }
 }
 
-struct ChildIter<'t, 's, 'a> {
-    tree: &'t CstTree<'s, 'a>,
+struct ChildIter<'t, 's> {
+    tree: &'t CstTree<'s>,
     next: u32,
 }
 
-impl Iterator for ChildIter<'_, '_, '_> {
+impl Iterator for ChildIter<'_, '_> {
     type Item = u32;
 
     fn next(&mut self) -> Option<u32> {
@@ -1940,13 +1940,13 @@ fn attach_child(nodes: &mut [CstNode<'_>], parent: u32, child: u32) {
     }
 }
 
-fn compact_text<'a>(tree: &CstTree<'_, '_>, node: u32, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
+fn compact_text<'a>(tree: &CstTree<'_>, node: u32, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
     let mut text = guard(CapString::new(), alloc);
     tree.collect_text(node, &mut text, 0);
     text
 }
 
-fn attribute_tokens(tree: &CstTree<'_, '_>, attr: u32, expected: &str, alloc: Alloc<'_>) -> Option<u32> {
+fn attribute_tokens(tree: &CstTree<'_>, attr: u32, expected: &str, alloc: Alloc<'_>) -> Option<u32> {
     let meta = tree.first_child_of_kind(attr, SyntaxKind::TOKEN_TREE_META)?;
     let path = tree.first_child_of_kind(meta, SyntaxKind::PATH)?;
     if compact_text(tree, path, alloc).0.as_str() != expected {
@@ -1971,7 +1971,7 @@ fn unquote_rust_str(lit: &str) -> Option<&str> {
 ///
 /// Rejects inner `#![blaze::trust(..)]`, missing `unsafe`, missing `reason`, and empty `reason`.
 fn extract_blaze_trust_reason<'a>(
-    tree: &CstTree<'_, '_>,
+    tree: &CstTree<'_>,
     attr: u32,
     alloc: Alloc<'a>,
 ) -> Option<Guarded<'a, CapString>> {
@@ -1980,7 +1980,7 @@ fn extract_blaze_trust_reason<'a>(
         return None;
     }
     let tt = attribute_tokens(tree, attr, "blaze::trust", alloc)?;
-    let mut toks: Scratch<'_, (SyntaxKind, &str)> = { Scratch::new(alloc) };
+    let mut toks: Scratch<(SyntaxKind, &str)> = { Scratch::new(alloc) };
     for ch in tree.children(tt) {
         let Some(nd) = tree.get(ch) else { continue };
         if matches!(nd.kind, SyntaxKind::L_PAREN | SyntaxKind::R_PAREN) {
@@ -2032,7 +2032,7 @@ fn extract_blaze_trust_reason<'a>(
 
 /// A block's own attributes take precedence over its enclosing statement's.
 fn unsafe_attributes<'s, 'a>(
-    tree: &CstTree<'s, '_>,
+    tree: &CstTree<'s>,
     node: u32,
     parent: Option<u32>,
     alloc: Alloc<'a>,
@@ -2068,7 +2068,7 @@ fn denies_implicit_overflow(s: &str) -> bool {
 
 /// If `attr` is `#[blaze::proof(<pred>)]`, returns the exact source slice `<pred>`.
 fn extract_blaze_proof_pred<'s>(
-    tree: &CstTree<'s, '_>,
+    tree: &CstTree<'s>,
     attr: u32,
     alloc: Alloc<'_>,
 ) -> Option<&'s str> {
@@ -2216,7 +2216,7 @@ fn binary_operator(kind: SyntaxKind) -> Option<CicBinOp> {
 
 /// Parses a Rust primitive (or pattern/refinement-wrapped primitive) type node into `CicTy`.
 fn lower_type<'a>(
-    tree: &CstTree<'_, '_>,
+    tree: &CstTree<'_>,
     mut ty_node: u32,
     alloc: Alloc<'a>,
 ) -> Result<CicTy, Guarded<'a, CapString>> {
@@ -2342,11 +2342,11 @@ enum SelfBinding {
 
 /// Stateful expression lowerer from `CstTree` into `CicFn`.
 struct ExprLowerer<'t, 's, 'a> {
-    tree: &'t CstTree<'s, 'a>,
+    tree: &'t CstTree<'s>,
     cic_fn: CicFn<'s>,
-    params: Scratch<'a, (&'s str, u32, CicTy)>,
+    params: Scratch<(&'s str, u32, CicTy)>,
     locals: Guarded<'a, BTreeMap<&'s str, (CicExprId, CicTy)>>,
-    shadowed: Scratch<'a, (&'s str, Option<(CicExprId, CicTy)>)>,
+    shadowed: Scratch<(&'s str, Option<(CicExprId, CicTy)>)>,
     ret_name: Option<&'s str>,
     ret_ty: CicTy,
     self_binding: Option<SelfBinding>,
@@ -2361,7 +2361,7 @@ impl<'t, 's, 'a> ExprLowerer<'t, 's, 'a> {
         allow_result: bool,
         prefer_signed: bool,
         depth: u32,
-    ) -> Result<(CicExprId, CicTy), Guarded<'a, CapString>> {
+    ) -> Result<(CicExprId, CicTy), CapString> {
         if depth >= MAX_EXPR_DEPTH {
             return Err(copy_text("expression nesting exceeds maximum depth (128)", self.alloc));
         }
@@ -2475,7 +2475,7 @@ impl<'t, 's, 'a> ExprLowerer<'t, 's, 'a> {
         &mut self,
         node_id: u32,
         allow_result: bool,
-    ) -> Result<(CicExprId, CicTy), Guarded<'a, CapString>> {
+    ) -> Result<(CicExprId, CicTy), CapString> {
         let mut full = guard(CapString::new(), self.alloc);
         self.tree.collect_text(node_id, &mut full, 0);
         let name = full.0.as_str();
@@ -2661,7 +2661,7 @@ impl<'t, 's, 'a> ExprLowerer<'t, 's, 'a> {
         prefer_signed: bool,
         depth: u32,
         function_body: bool,
-    ) -> Result<(CicExprId, CicTy), Guarded<'a, CapString>> {
+    ) -> Result<(CicExprId, CicTy), CapString> {
         for c in self.tree.children(node_id) {
             let Some(n) = self.tree.get(c) else { continue };
             if matches!(
@@ -2975,7 +2975,7 @@ impl<'t, 's, 'a> ExprLowerer<'t, 's, 'a> {
         target: CicExprId,
         prefer_signed: bool,
         depth: u32,
-    ) -> Result<CicExprId, Guarded<'a, CapString>> {
+    ) -> Result<CicExprId, CapString> {
         if depth >= MAX_EXPR_DEPTH {
             return Err(copy_text("pattern type nesting exceeds maximum depth", self.alloc));
         }
@@ -3126,7 +3126,7 @@ struct ParamInfo {
 /// When `skip_body` is `true`, inserts a dummy literal body (`0`) so `#[blaze::synthesize]`
 /// specs with `todo!()` bodies lower cleanly.
 fn lower_fn_node_with_options<'s, 'a>(
-    tree: &CstTree<'s, 'a>,
+    tree: &CstTree<'s>,
     fn_node: u32,
     fn_name: &str,
     is_theorem: bool,
@@ -3175,8 +3175,8 @@ fn lower_fn_node_with_options<'s, 'a>(
     // 2. Parameters.
     let mut cic_fn = CicFn::new_in(fn_name, ret_ty, cic_alloc);
     cic_fn.set_theorem(is_theorem);
-    let mut params: Scratch<'a, (&'s str, u32, CicTy)> = { Scratch::new(alloc) };
-    let mut param_infos: Scratch<'a, ParamInfo> = { Scratch::new(alloc) };
+    let mut params: Scratch<(&'s str, u32, CicTy)> = { Scratch::new(alloc) };
+    let mut param_infos: Scratch<ParamInfo> = { Scratch::new(alloc) };
     let mut any_signed = matches!(ret_ty, CicTy::Int(_));
     let mut any_unsigned = matches!(ret_ty, CicTy::Uint(_));
 
@@ -3367,7 +3367,7 @@ fn lower_fn_node_with_options<'s, 'a>(
 
 /// Returns `true` if `node` (inside a function body, excluding nested `FN` items) contains any
 /// potentially overflowing arithmetic, including unary negation and shifts.
-fn body_has_arith_ops(tree: &CstTree<'_, '_>, node: u32, depth: u32) -> bool {
+fn body_has_arith_ops(tree: &CstTree<'_>, node: u32, depth: u32) -> bool {
     if depth >= MAX_EXPR_DEPTH {
         return true;
     }
@@ -3398,7 +3398,7 @@ fn body_has_arith_ops(tree: &CstTree<'_, '_>, node: u32, depth: u32) -> bool {
 }
 
 /// Returns the trimmed source slice covered by `node_id`.
-fn node_source<'s>(tree: &CstTree<'s, '_>, node_id: u32) -> &'s str {
+fn node_source<'s>(tree: &CstTree<'s>, node_id: u32) -> &'s str {
     let Some(nd) = tree.get(node_id) else { return "" };
     let Ok(start) = usize::try_from(nd.start) else { return "" };
     let Ok(end) = usize::try_from(nd.end) else { return "" };
@@ -3432,18 +3432,18 @@ fn is_vacuous_proof_pred(pred_src: &str) -> bool {
 /// hashes the callee's body (Rule 21), so editing a callee body preserves caller `ProofKey`s.
 struct UnsafeCalleeEntry<'s, 'a> {
     name: &'s str,
-    param_names: Scratch<'a, &'s str>,
-    requires_srcs: Scratch<'a, Guarded<'a, CapString>>,
+    param_names: Scratch<&'s str>,
+    requires_srcs: Scratch<Guarded<'a, CapString>>,
     spec_digest: SpecDigest,
 }
 
 /// Collects every `unsafe fn` declaration in `tree` together with its parameter names,
 /// `requires(...)` / inline parameter refinement predicates, and body-independent [`SpecDigest`].
 fn collect_unsafe_callees<'s, 'a>(
-    tree: &CstTree<'s, 'a>,
+    tree: &CstTree<'s>,
     alloc: Alloc<'a>,
-) -> Scratch<'a, UnsafeCalleeEntry<'s, 'a>> {
-    let mut out: Scratch<'a, UnsafeCalleeEntry<'s, 'a>> = { Scratch::new(alloc) };
+) -> Scratch<UnsafeCalleeEntry<'s, 'a>> {
+    let mut out: Scratch<UnsafeCalleeEntry<'s, 'a>> = { Scratch::new(alloc) };
     for (idx, node) in tree.nodes.as_slice().iter().enumerate() {
         if node.kind != SyntaxKind::FN {
             continue;
@@ -3461,8 +3461,8 @@ fn collect_unsafe_callees<'s, 'a>(
             continue;
         };
 
-        let mut param_names: Scratch<'a, &'s str> = { Scratch::new(alloc) };
-        let mut requires_srcs: Scratch<'a, Guarded<'a, CapString>> = { Scratch::new(alloc) };
+        let mut param_names: Scratch<&'s str> = { Scratch::new(alloc) };
+        let mut requires_srcs: Scratch<Guarded<'a, CapString>> = { Scratch::new(alloc) };
         let mut spec_buf = copy_text("unsafe_fn:", alloc);
         {  spec_buf.0.push_str(name) };
 
@@ -3545,12 +3545,12 @@ struct LocalBinding<'s> {
 }
 
 /// Concrete unsafe operation extracted from inside an `unsafe { ... }` block.
-enum ExtractedUnsafeOp<'s, 'a> {
+enum ExtractedUnsafeOp<'s> {
     Unsupported(&'static str),
     /// Call to a local `unsafe fn` with `requires(...)` safety preconditions.
     CalleeRequires {
         callee_idx: usize,
-        args: Scratch<'a, &'s str>,
+        args: Scratch<&'s str>,
         span_offset: u32,
     },
     /// Raw pointer dereference (`*p`).
@@ -3601,18 +3601,18 @@ enum ExtractedUnsafeOp<'s, 'a> {
 /// Discovered `unsafe { ... }` block inside a function body together with any attached
 /// `#[blaze::proof(<pred>)]` predicate, `#[blaze::trust(unsafe, reason = "..")]` marker,
 /// dominating path guards, local bindings, and extracted unsafe operations.
-struct DiscoveredUnsafe<'s, 'a> {
+struct DiscoveredUnsafe<'s> {
     span_offset: u32,
     proof_pred: Option<&'s str>,
     has_trust: bool,
-    path_guards: Scratch<'a, PathGuard<'s>>,
-    locals: Scratch<'a, LocalBinding<'s>>,
-    ops: Scratch<'a, ExtractedUnsafeOp<'s, 'a>>,
+    path_guards: Scratch<PathGuard<'s>>,
+    locals: Scratch<LocalBinding<'s>>,
+    ops: Scratch<ExtractedUnsafeOp<'s>>,
 }
 
 /// A direct `return`, `break` or `continue` allows an enclosing `if cond { ... }` to contribute
 /// `!cond` to subsequent statements in the same block.
-fn block_unconditionally_diverges(tree: &CstTree<'_, '_>, block_node: u32) -> bool {
+fn block_unconditionally_diverges(tree: &CstTree<'_>, block_node: u32) -> bool {
     let Some(stmt_list) = tree.first_child_of_kind(block_node, SyntaxKind::STMT_LIST) else {
         return false;
     };
@@ -3636,11 +3636,11 @@ fn block_unconditionally_diverges(tree: &CstTree<'_, '_>, block_node: u32) -> bo
 
 /// Collects direct expression arguments from an `ARG_LIST` node.
 fn collect_arg_slices<'s, 'a>(
-    tree: &CstTree<'s, 'a>,
+    tree: &CstTree<'s>,
     call_or_method: u32,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, &'s str>, &'static str> {
-    let mut args: Scratch<'a, &'s str> = { Scratch::new(alloc) };
+) -> Result<Scratch<&'s str>, &'static str> {
+    let mut args: Scratch<&'s str> = { Scratch::new(alloc) };
     let Some(arg_list) = tree.first_child_of_kind(call_or_method, SyntaxKind::ARG_LIST) else {
         return Err("missing unsafe call argument list");
     };
@@ -3670,7 +3670,7 @@ fn last_path_segment(path: &str) -> &str {
 
 /// The slice access already accounts for dereferencing the returned reference.
 fn is_safe_ref_returning_expr(
-    tree: &CstTree<'_, '_>,
+    tree: &CstTree<'_>,
     mut expr_node: u32,
 ) -> bool {
     while tree.get(expr_node).is_some_and(|nd| nd.kind == SyntaxKind::PAREN_EXPR) {
@@ -3688,13 +3688,13 @@ fn is_safe_ref_returning_expr(
 
 /// Extracts concrete unsafe operations inside an `unsafe { ... }` block (item-relative offsets).
 fn extract_unsafe_ops_rec<'s, 'a>(
-    tree: &CstTree<'s, 'a>,
+    tree: &CstTree<'s>,
     node: u32,
     fn_start: u32,
     callees: &[UnsafeCalleeEntry<'s, 'a>],
     depth: u32,
     alloc: Alloc<'a>,
-    out: &mut Scratch<'a, ExtractedUnsafeOp<'s, 'a>>,
+    out: &mut Scratch<ExtractedUnsafeOp<'s>>,
 ) -> Result<(), &'static str> {
     if depth >= MAX_EXPR_DEPTH {
         return Err("unsafe operation extraction exceeded the expression depth limit");
@@ -3925,16 +3925,16 @@ fn extract_unsafe_ops_rec<'s, 'a>(
 }
 
 fn collect_unsafe_blocks_rec<'s, 'a>(
-    tree: &CstTree<'s, 'a>,
+    tree: &CstTree<'s>,
     node: u32,
     parent: Option<u32>,
     fn_start: u32,
     callees: &[UnsafeCalleeEntry<'s, 'a>],
-    guards: &mut Scratch<'a, PathGuard<'s>>,
-    locals: &mut Scratch<'a, LocalBinding<'s>>,
+    guards: &mut Scratch<PathGuard<'s>>,
+    locals: &mut Scratch<LocalBinding<'s>>,
     depth: u32,
     alloc: Alloc<'a>,
-    out: &mut Scratch<'a, DiscoveredUnsafe<'s, 'a>>,
+    out: &mut Scratch<DiscoveredUnsafe<'s>>,
 ) -> Result<(), &'static str> {
     let n = tree.get(node).ok_or("missing syntax node during unsafe block discovery")?;
     if n.kind == SyntaxKind::FN {
@@ -4011,7 +4011,7 @@ fn collect_unsafe_blocks_rec<'s, 'a>(
         let mut snapped_locals = { Scratch::new(alloc) };
         snapped_guards.extend_from_slice(guards.as_slice());
         snapped_locals.extend_from_slice(locals.as_slice());
-        let mut ops: Scratch<'a, ExtractedUnsafeOp<'s, 'a>> = { Scratch::new(alloc) };
+        let mut ops: Scratch<ExtractedUnsafeOp<'s>> = { Scratch::new(alloc) };
         if !has_trust {
             extract_unsafe_ops_rec(tree, node, fn_start, callees, depth + 1, alloc, &mut ops)?;
         }
@@ -4172,14 +4172,14 @@ fn classify_param_type_str(raw: &str) -> (EntryParamKind, Option<IntSort>) {
 /// Allocates symbolic variables in `ir` for every parameter of `fn_node` and synthesizes
 /// automatic `ValidEntryArgs` entry assumptions.
 fn build_fn_verify_params<'id, 's, 'a>(
-    tree: &CstTree<'s, 'a>,
+    tree: &CstTree<'s>,
     fn_node: u32,
     ir: &mut VerifyIr<'id>,
     branded: &BrandedAlloc<'id, Alloc<'_>>,
     alloc: Alloc<'a>,
-) -> Option<(Scratch<'a, FnParamModel<'s>>, VerifyPredId)> {
-    let mut models: Scratch<'a, FnParamModel<'s>> = { Scratch::new(alloc) };
-    let mut facts: Scratch<'a, EntryParamFacts> = { Scratch::new(alloc) };
+) -> Option<(Scratch<FnParamModel<'s>>, VerifyPredId)> {
+    let mut models: Scratch<FnParamModel<'s>> = { Scratch::new(alloc) };
+    let mut facts: Scratch<EntryParamFacts> = { Scratch::new(alloc) };
     let bool_sort = IntSort::Bool;
 
     if let Some(param_list) = tree.first_child_of_kind(fn_node, SyntaxKind::PARAM_LIST) {
@@ -4387,7 +4387,7 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
 
     fn lower_expr_node(
         &mut self,
-        tree: &CstTree<'r, '_>,
+        tree: &CstTree<'r>,
         node: u32,
         subst: Option<&[(&str, usize, &'s str)]>,
         depth: u32,
@@ -4457,7 +4457,7 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
 
     fn lower_pred_node(
         &mut self,
-        tree: &CstTree<'r, '_>,
+        tree: &CstTree<'r>,
         node: u32,
         subst: Option<&[(&str, usize, &'s str)]>,
         depth: u32,
@@ -4613,11 +4613,11 @@ enum PointerAccess<'s> {
     Sub(&'s str),
 }
 
-struct PendingObligation<'a> {
+struct PendingObligation {
     kind: UnsafeObligationKind,
     span_offset: u32,
     goal: Option<VerifyPredId>,
-    label: Guarded<'a, CapString>,
+    label: CapString,
     callee_spec: Option<SpecDigest>,
 }
 
@@ -4634,7 +4634,7 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
         kind: PointerFlagKind,
         description: &str,
         span_offset: u32,
-    ) -> PendingObligation<'a> {
+    ) -> PendingObligation {
         let facts = self.resolve_ptr_param(ptr, 0).and_then(|param| param.entry_facts);
         let (kind, flag) = match kind {
             PointerFlagKind::NonNull => (UnsafeObligationKind::PtrNonNull, facts.and_then(|p| p.non_null)),
@@ -4661,7 +4661,7 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
         access: PointerAccess<'r>,
         description: &str,
         span_offset: u32,
-    ) -> PendingObligation<'a> {
+    ) -> PendingObligation {
         let facts = self.resolve_ptr_param(ptr, 0).and_then(|param| param.entry_facts);
         let built = facts.and_then(|base| {
             Some(match access {
@@ -4692,7 +4692,7 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
             Some(Ok(Some(access))) => Some(access.predicate()),
             Some(Ok(None)) | None => None,
             Some(Err(err)) => {
-                { let alloc = label.1; format_into(&mut label.0, format_args!(" ({err:?})"), alloc) };
+                { let alloc = label.1; format_into(&mut label, format_args!(" ({err:?})"), alloc) };
                 None
             }
         };
@@ -4710,12 +4710,12 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
 /// `ValidEntryArgs` synthesis, unbounded deductive solver, `ProofKernel`, and modular `ProofDb`
 /// (keyed strictly by caller body + caller spec + callee specs, never callee bodies).
 fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
-    tree: &CstTree<'s, 'a>,
+    tree: &CstTree<'s>,
     fn_node: u32,
     caller_body: BodyDigest,
     budget: ProveBudget,
     item_name: &str,
-    blk: &DiscoveredUnsafe<'s, 'a>,
+    blk: &DiscoveredUnsafe<'s>,
     stable_names: &BTreeMap<&'s str, bool>,
     callees: &[UnsafeCalleeEntry<'s, 'a>],
     alloc: Alloc<'a>,
@@ -4844,7 +4844,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
     // 2. Keep insertion order stable: the obligation index participates in the proof key.
     use PointerFlagKind::{Aligned, NoMutableAlias, NonNull, ValidBitPattern};
     use UnsafeObligationKind::CustomInvariant;
-    let mut pending: Scratch<'a, PendingObligation<'a>> = { Scratch::new(alloc) };
+    let mut pending: Scratch<PendingObligation> = { Scratch::new(alloc) };
     let mut push = |obligation| {
         pending.push(obligation);
     };
@@ -4866,7 +4866,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
                 return report_refused(item_name, ObligationKind::UnsafeProof, copy_text(reason, alloc), alloc);
             }
             ExtractedUnsafeOp::CalleeRequires { callee_idx, args, span_offset } => {
-                let Some(callee) = callees.get(*callee_idx) else {
+                let Some(callee) = callees.get(callee_idx) else {
                     return report_refused(
                         item_name,
                         ObligationKind::UnsafeProof,
@@ -4874,7 +4874,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
                         alloc,
                     );
                 };
-                if callees.get(*callee_idx + 1).is_some_and(|next| next.name == callee.name) {
+                if callees.get(callee_idx + 1).is_some_and(|next| next.name == callee.name) {
                     return report_refused(
                         item_name,
                         ObligationKind::UnsafeProof,
@@ -4884,7 +4884,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
                 }
                 let contract = |goal, label| PendingObligation {
                     kind: CustomInvariant,
-                    span_offset: *span_offset,
+                    span_offset: span_offset,
                     goal,
                     label,
                     callee_spec: Some(callee.spec_digest),
@@ -4921,29 +4921,29 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
             }
             ExtractedUnsafeOp::SliceUnchecked { recv_expr, idx_expr, is_mut, span_offset } => {
                 push(lower.pointer_bounds(
-                    recv_expr, PointerAccess::Indexed(idx_expr), "slice index", *span_offset,
+                    recv_expr, PointerAccess::Indexed(idx_expr), "slice index", span_offset,
                 ));
-                if *is_mut {
-                    push(lower.pointer_flag(recv_expr, NoMutableAlias, "no mutable alias", *span_offset));
+                if is_mut {
+                    push(lower.pointer_flag(recv_expr, NoMutableAlias, "no mutable alias", span_offset));
                 }
             }
             ExtractedUnsafeOp::SliceFromRawParts { ptr_expr, len_expr, is_mut, span_offset } => {
-                push(lower.pointer_flag(ptr_expr, NonNull, "from_raw_parts non-null", *span_offset));
-                push(lower.pointer_flag(ptr_expr, Aligned, "from_raw_parts aligned", *span_offset));
+                push(lower.pointer_flag(ptr_expr, NonNull, "from_raw_parts non-null", span_offset));
+                push(lower.pointer_flag(ptr_expr, Aligned, "from_raw_parts aligned", span_offset));
                 push(lower.pointer_bounds(
-                    ptr_expr, PointerAccess::Extent(len_expr), "from_raw_parts", *span_offset,
+                    ptr_expr, PointerAccess::Extent(len_expr), "from_raw_parts", span_offset,
                 ));
-                if *is_mut {
+                if is_mut {
                     push(lower.pointer_flag(
-                        ptr_expr, NoMutableAlias, "from_raw_parts_mut no mutable alias", *span_offset,
+                        ptr_expr, NoMutableAlias, "from_raw_parts_mut no mutable alias", span_offset,
                     ));
                 }
             }
             ExtractedUnsafeOp::RawDeref { ptr_expr, span_offset } => {
-                push(lower.pointer_flag(ptr_expr, NonNull, "raw deref non-null", *span_offset));
-                push(lower.pointer_flag(ptr_expr, Aligned, "raw deref aligned", *span_offset));
-                push(lower.pointer_bounds(ptr_expr, PointerAccess::Element, "raw deref", *span_offset));
-                push(lower.pointer_flag(ptr_expr, ValidBitPattern, "raw deref valid bit pattern", *span_offset));
+                push(lower.pointer_flag(ptr_expr, NonNull, "raw deref non-null", span_offset));
+                push(lower.pointer_flag(ptr_expr, Aligned, "raw deref aligned", span_offset));
+                push(lower.pointer_bounds(ptr_expr, PointerAccess::Element, "raw deref", span_offset));
+                push(lower.pointer_flag(ptr_expr, ValidBitPattern, "raw deref valid bit pattern", span_offset));
             }
             ExtractedUnsafeOp::PtrOp {
                 op_name,
@@ -4957,13 +4957,13 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
                 needs_no_mut_alias,
                 span_offset,
             } => {
-                if *needs_non_null {
-                    push(lower.pointer_flag(ptr_expr, NonNull, op_name, *span_offset));
+                if needs_non_null {
+                    push(lower.pointer_flag(ptr_expr, NonNull, op_name, span_offset));
                 }
-                if *needs_aligned {
-                    push(lower.pointer_flag(ptr_expr, Aligned, op_name, *span_offset));
+                if needs_aligned {
+                    push(lower.pointer_flag(ptr_expr, Aligned, op_name, span_offset));
                 }
-                if *needs_in_bounds {
+                if needs_in_bounds {
                     let access = match offset_expr {
                         None => PointerAccess::Element,
                         Some(off) => match *op_name {
@@ -4979,18 +4979,18 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
                             ),
                         },
                     };
-                    push(lower.pointer_bounds(ptr_expr, access, op_name, *span_offset));
+                    push(lower.pointer_bounds(ptr_expr, access, op_name, span_offset));
                 }
-                if *needs_valid_bits {
-                    push(lower.pointer_flag(ptr_expr, ValidBitPattern, op_name, *span_offset));
+                if needs_valid_bits {
+                    push(lower.pointer_flag(ptr_expr, ValidBitPattern, op_name, span_offset));
                 }
-                if *needs_no_mut_alias {
+                if needs_no_mut_alias {
                     let target = if op_name.starts_with("copy_from") {
                         ptr_expr
                     } else {
                         dst_expr.unwrap_or(ptr_expr)
                     };
-                    push(lower.pointer_flag(target, NoMutableAlias, op_name, *span_offset));
+                    push(lower.pointer_flag(target, NoMutableAlias, op_name, span_offset));
                 }
                 if let Some(dst) = dst_expr {
                     // Two aliases of one mutable argument inherit the same entry
@@ -5008,20 +5008,20 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
                         }
                     }
                     for kind in [NonNull, Aligned] {
-                        push(lower.pointer_flag(dst, kind, op_name, *span_offset));
+                        push(lower.pointer_flag(dst, kind, op_name, span_offset));
                     }
                     let access = match offset_expr {
                         Some(count) => PointerAccess::Extent(count),
                         None => PointerAccess::Element,
                     };
-                    push(lower.pointer_bounds(dst, access, op_name, *span_offset));
+                    push(lower.pointer_bounds(dst, access, op_name, span_offset));
                 }
             }
             ExtractedUnsafeOp::Transmute { span_offset } => {
                 // `transmute` needs explicit proof or trust.
                 push(PendingObligation {
                     kind: UnsafeObligationKind::ValidBitPattern,
-                    span_offset: *span_offset,
+                    span_offset: span_offset,
                     goal: lower.ir.pred_false().ok(),
                     label: copy_text("transmute requires proved bit-pattern validity or #[blaze::trust(unsafe, reason = \"..\")]", alloc),
                     callee_spec: None,
@@ -5040,7 +5040,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
                 };
                 push(PendingObligation {
                     kind: CustomInvariant,
-                    span_offset: *span_offset,
+                    span_offset: span_offset,
                     goal,
                     label,
                     callee_spec: None,
@@ -5159,21 +5159,21 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
 /// Lowers `requires ∧ param_wheres → <pred>` for a `#[blaze::proof(<pred>)] unsafe { ... }`
 /// obligation into a theorem `CicFn`.
 fn lower_unsafe_proof_obligation<'s, 'a>(
-    tree: &CstTree<'s, 'a>,
+    tree: &CstTree<'s>,
     fn_node: u32,
     fn_name: &str,
     pred_src: &'s str,
     stable_names: &BTreeMap<&'s str, bool>,
     alloc: Alloc<'a>,
     cic_alloc: Alloc<'s>,
-) -> Result<CicFn<'s>, Guarded<'a, CapString>> {
+) -> Result<CicFn<'s>, CapString> {
     let (_, base_res) =
         lower_fn_node_with_options(tree, fn_node, fn_name, false, true, alloc, cic_alloc);
     let base_fn = base_res?;
 
     let mut thm = CicFn::new_in(fn_name, CicTy::Bool, cic_alloc);
     thm.set_theorem(true);
-    let mut params: Scratch<'a, (&'s str, u32, CicTy)> = { Scratch::new(alloc) };
+    let mut params: Scratch<(&'s str, u32, CicTy)> = { Scratch::new(alloc) };
     let mut any_signed = false;
     let mut any_unsigned = false;
     for param in base_fn.params.as_slice() {
@@ -5249,7 +5249,7 @@ fn lower_unsafe_proof_obligation<'s, 'a>(
 ///   `ObligationKind::UnsafeProof` `Refused` diagnostic; ordinary Rust files without
 ///   `#![feature(blaze_verify)]` are left unchanged (Rule 4 `superset-of-rust`).
 fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
-    tree: &CstTree<'s, 'a>,
+    tree: &CstTree<'s>,
     fn_node: u32,
     fn_name: &'s str,
     qual: &str,
@@ -5264,12 +5264,12 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
     branded: &BrandedAlloc<'id, Alloc<'a>>,
     proof_db: &mut ProofDb<'id>,
     telemetry: &mut UnsafeProveTelemetry,
-    reports: &mut Scratch<'a, ObligationReport<'a>>,
+    reports: &mut Scratch<ObligationReport<'a>>,
 ) {
     let fn_start = tree.get(fn_node).map_or(0, |n| n.start);
-    let mut guards: Scratch<'a, PathGuard<'s>> = { Scratch::new(alloc) };
-    let mut locals: Scratch<'a, LocalBinding<'s>> = { Scratch::new(alloc) };
-    let mut blocks: Scratch<'a, DiscoveredUnsafe<'s, 'a>> = { Scratch::new(alloc) };
+    let mut guards: Scratch<PathGuard<'s>> = { Scratch::new(alloc) };
+    let mut locals: Scratch<LocalBinding<'s>> = { Scratch::new(alloc) };
+    let mut blocks: Scratch<DiscoveredUnsafe<'s>> = { Scratch::new(alloc) };
     if let Err(reason) = collect_unsafe_blocks_rec(
         tree,
         body_node,
@@ -5563,7 +5563,7 @@ pub(crate) fn prove_source_text<'a, 's>(
     source: &'s str,
     opts: ProveSettings,
     alloc: Alloc<'a>,
-    reports: &mut Scratch<'a, ObligationReport<'a>>,
+    reports: &mut Scratch<ObligationReport<'a>>,
 ) where
     'a: 's,
 {
@@ -5595,7 +5595,7 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
     branded: &BrandedAlloc<'id, Alloc<'a>>,
     proof_db: &mut ProofDb<'id>,
     telemetry: &mut UnsafeProveTelemetry,
-    reports: &mut Scratch<'a, ObligationReport<'a>>,
+    reports: &mut Scratch<ObligationReport<'a>>,
 ) where
     'a: 's,
 {
@@ -5727,7 +5727,7 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
 
         // Inspect parameters for inline refinements (`where` / `PATTERN_TYPE`) and `#[blaze::secret]`.
         let mut has_param_refinement = false;
-        let mut secret_mask: Scratch<'a, bool> = { Scratch::new(alloc) };
+        let mut secret_mask: Scratch<bool> = { Scratch::new(alloc) };
         let mut has_secret_param = false;
         if let Some(param_list) = tree.first_child_of_kind(fn_id, SyntaxKind::PARAM_LIST) {
             for c in tree.children(param_list) {
@@ -5981,7 +5981,7 @@ fn record_lir_pair<'a>(
     budget: ProveBudget,
     fixtures: (LirFixture<'a>, LirFixture<'a>),
     alloc: Alloc<'a>,
-    reports: &mut Scratch<'a, ObligationReport<'a>>,
+    reports: &mut Scratch<ObligationReport<'a>>,
 ) {
     let kind = if control { ObligationKind::LirControl } else { ObligationKind::LirPass };
     let (source, target) = match fixtures {
@@ -6075,7 +6075,7 @@ pub(crate) fn run_lir_validation_suite<'a>(
     opts: CertValidateOpts,
     budget: ProveBudget,
     alloc: Alloc<'a>,
-    reports: &mut Scratch<'a, ObligationReport<'a>>,
+    reports: &mut Scratch<ObligationReport<'a>>,
 ) {
     const I1: LirTy = LirTy::I1;
     const I32: LirTy = LirTy::I32;
@@ -6269,7 +6269,7 @@ fn report_verified_lrat<'a>(
 fn world_violation<'a>(
     item: &str,
     ce: &BvCounterexample,
-    reason: Guarded<'a, CapString>,
+    reason: CapString,
     alloc: Alloc<'a>,
 ) -> ObligationReport<'a> {
     ObligationReport {
@@ -6402,7 +6402,7 @@ pub(crate) fn run_world_validation_suite<'a>(
     opts: ProveOpts,
     budget: ProveBudget,
     alloc: Alloc<'a>,
-    reports: &mut Scratch<'a, ObligationReport<'a>>,
+    reports: &mut Scratch<ObligationReport<'a>>,
 ) {
     let retry = build_bounded_retry_world(alloc);
     let verdict = prove_world_machine(&retry, opts, alloc);
@@ -6508,7 +6508,7 @@ fn report_from_synth_verdict<'a>(
 pub(crate) fn run_synthesis_suite<'a>(
     settings: ProveSettings,
     alloc: Alloc<'a>,
-    reports: &mut Scratch<'a, ObligationReport<'a>>,
+    reports: &mut Scratch<ObligationReport<'a>>,
 ) {
     let opts = settings.cegis();
     for (name, verdict) in [
@@ -6528,7 +6528,7 @@ pub(crate) fn run_synthesis_suite<'a>(
 /// controls (`--verify-language`), appending all 9 structured reports into `reports`.
 pub fn run_language_safety_suite<'a>(
     alloc: Alloc<'a>,
-    reports: &mut Scratch<'a, ObligationReport<'a>>,
+    reports: &mut Scratch<ObligationReport<'a>>,
 ) {
     {
         let suite = { verify_language_safety_suite(alloc) };
@@ -6557,7 +6557,7 @@ fn push_suite_report<'a>(
     pcc_wire: Option<&str>,
     counterexample: Option<&str>,
     alloc: Alloc<'a>,
-    reports: &mut Scratch<'a, ObligationReport<'a>>,
+    reports: &mut Scratch<ObligationReport<'a>>,
 ) {
     let control = matches!(kind, ObligationKind::LanguageControl | ObligationKind::FlowControl
         | ObligationKind::BackendControl | ObligationKind::MemoryControl | ObligationKind::CertifiedOptControl);
@@ -6607,7 +6607,7 @@ pub fn run_all_verification_suites<'a>(
     prove_opts: ProveOpts,
     cert_opts: CertValidateOpts,
     alloc: Alloc<'a>,
-    reports: &mut Scratch<'a, ObligationReport<'a>>,
+    reports: &mut Scratch<ObligationReport<'a>>,
 ) {
     run_suites_with_conflict_limit(
         prove_opts, cert_opts, DEFAULT_BUDGET.conflict_fuel, alloc, reports,
@@ -6619,7 +6619,7 @@ fn run_suites_with_conflict_limit<'a>(
     cert_opts: CertValidateOpts,
     conflict_fuel: u64,
     alloc: Alloc<'a>,
-    reports: &mut Scratch<'a, ObligationReport<'a>>,
+    reports: &mut Scratch<ObligationReport<'a>>,
 ) {
     run_language_safety_suite(alloc, reports);
 
@@ -6707,7 +6707,7 @@ pub fn verify_pcc_file_text<'a>(
     label: &str,
     wire: &str,
     alloc: Alloc<'a>,
-    reports: &mut Scratch<'a, ObligationReport<'a>>,
+    reports: &mut Scratch<ObligationReport<'a>>,
 ) {
     let policy = EffectManifest::pure_total();
     let report = match verify_any_pcc_wire(wire, &policy, alloc) {
@@ -6861,7 +6861,7 @@ fn compute_root_entries_hex<'f>(
     excluded_dirs: &[&str],
     frame: &'f Frame,
 ) -> Guarded<'f, CapString> {
-    let mut items: Scratch<'_, (bool, &str)> = { let alloc = Alloc::of(frame);
+    let mut items: Scratch<(bool, &str)> = { let alloc = Alloc::of(frame);
         Scratch::with_capacity(entries.len().min(4096), alloc)
     };
     for (name, kind) in entries.iter() {
@@ -6899,8 +6899,8 @@ struct StampEntry<'f> {
 /// Accumulates manifest, directory, and `.rs` file stamps during a clean verification walk.
 struct ReceiptCollector<'f> {
     root_entries_hex: Option<Guarded<'f, CapString>>,
-    excluded_dirs: Scratch<'f, Guarded<'f, CapString>>,
-    entries: Scratch<'f, StampEntry<'f>>,
+    excluded_dirs: Scratch<Guarded<'f, CapString>>,
+    entries: Scratch<StampEntry<'f>>,
     complete: bool,
 }
 
@@ -7060,9 +7060,9 @@ impl TcbEntryKind {
 /// One deterministic row in the `blaze prove --tcb-audit` report.
 pub struct TcbAuditEntry<'a> {
     pub file: Guarded<'a, CapString>,
-    pub item: Guarded<'a, CapString>,
+    pub item: CapString,
     pub kind: TcbEntryKind,
-    pub reason: Guarded<'a, CapString>,
+    pub reason: CapString,
     pub blake3_hex: Guarded<'a, CapString>,
     pub byte_offset: u32,
 }
@@ -7245,21 +7245,21 @@ fn tcb_entry_digest<'a>(
 struct TcbAudit<'r, 'a> {
     file: &'r str,
     alloc: Alloc<'a>,
-    out: &'r mut Scratch<'a, TcbAuditEntry<'a>>,
+    out: &'r mut Scratch<TcbAuditEntry<'a>>,
 }
 
 impl<'a> TcbAudit<'_, 'a> {
     fn record(
         &mut self,
-        item: Guarded<'a, CapString>,
+        item: CapString,
         kind: TcbEntryKind,
-        reason: Guarded<'a, CapString>,
+        reason: CapString,
         span_text: &str,
         byte_offset: u32,
     ) {
         let alloc = self.alloc;
         let blake3_hex = tcb_entry_digest(
-            self.file, item.0.as_str(), kind, reason.0.as_str(), span_text, alloc,
+            self.file, item.as_str(), kind, reason.as_str(), span_text, alloc,
         );
         self.out.push(TcbAuditEntry {
             file: copy_text(self.file, alloc),
@@ -7273,10 +7273,10 @@ impl<'a> TcbAudit<'_, 'a> {
 
     fn unsafe_site(
         &mut self,
-        tree: &CstTree<'_, 'a>,
+        tree: &CstTree<'_>,
         node: u32,
         parent: Option<u32>,
-        item: Guarded<'a, CapString>,
+        item: CapString,
         covered: bool,
     ) {
         let Some(site) = tree.get(node) else { return };
@@ -7300,7 +7300,7 @@ impl<'a> TcbAudit<'_, 'a> {
 
 /// Walks a function body collecting `#[blaze::trust]` and unproven `unsafe { ... }` TCB entries.
 fn collect_tcb_unsafe_blocks_rec<'a>(
-    tree: &CstTree<'_, 'a>,
+    tree: &CstTree<'_>,
     node: u32,
     parent: Option<u32>,
     audit: &mut TcbAudit<'_, 'a>,
@@ -7346,7 +7346,7 @@ pub(crate) fn collect_tcb_audit_entries<'a>(
     display_path: &str,
     source: &str,
     alloc: Alloc<'a>,
-    out: &mut Scratch<'a, TcbAuditEntry<'a>>,
+    out: &mut Scratch<TcbAuditEntry<'a>>,
 ) {
     if !source_may_have_tcb_entries(source) {
         return;
@@ -7503,7 +7503,7 @@ pub(crate) fn sort_tcb_audit_entries(entries: &mut [TcbAuditEntry<'_>]) {
             .as_str()
             .cmp(b.file.0.as_str())
             .then_with(|| a.byte_offset.cmp(&b.byte_offset))
-            .then_with(|| a.item.0.as_str().cmp(b.item.0.as_str()))
+            .then_with(|| a.item.as_str().cmp(b.item.as_str()))
             .then_with(|| a.kind.cmp(&b.kind))
     });
 }
@@ -7561,11 +7561,11 @@ pub(crate) fn render_tcb_audit_tab<'f>(
     for entry in entries {
         push_tab_cell(&mut out, entry.file.0.as_str());
         {  out.0.push('\t') };
-        push_tab_cell(&mut out, entry.item.0.as_str());
+        push_tab_cell(&mut out, entry.item.as_str());
         {  out.0.push('\t') };
         push_tab_cell(&mut out, entry.kind.as_str());
         {  out.0.push('\t') };
-        push_tab_cell(&mut out, entry.reason.0.as_str());
+        push_tab_cell(&mut out, entry.reason.as_str());
         {  out.0.push('\t') };
         push_tab_cell(&mut out, entry.blake3_hex.0.as_str());
         {  out.0.push('\n') };
@@ -7627,11 +7627,11 @@ pub(crate) fn render_tcb_audit_json<'f>(
         {  out.0.push_str("{\"file\":") };
         write_json_escaped(&mut out, entry.file.0.as_str());
         {  out.0.push_str(",\"item\":") };
-        write_json_escaped(&mut out, entry.item.0.as_str());
+        write_json_escaped(&mut out, entry.item.as_str());
         {  out.0.push_str(",\"kind\":") };
         write_json_escaped(&mut out, entry.kind.as_str());
         {  out.0.push_str(",\"reason\":") };
-        write_json_escaped(&mut out, entry.reason.0.as_str());
+        write_json_escaped(&mut out, entry.reason.as_str());
         {  out.0.push_str(",\"blake3\":") };
         write_json_escaped(&mut out, entry.blake3_hex.0.as_str());
         {  out.0.push('}') };
@@ -7695,8 +7695,8 @@ struct VerifyScan<'r, 'f> {
     frame: &'f Frame,
     alloc: Alloc<'static>,
     stats: &'r mut VerifyScanStats,
-    reports: &'r mut Scratch<'static, ObligationReport<'static>>,
-    tcb_audit: Option<&'r mut Scratch<'static, TcbAuditEntry<'static>>>,
+    reports: &'r mut Scratch<ObligationReport<'static>>,
+    tcb_audit: Option<&'r mut Scratch<TcbAuditEntry<'static>>>,
 }
 
 impl<'r, 'f> VerifyScan<'r, 'f> {
@@ -7711,7 +7711,7 @@ impl<'r, 'f> VerifyScan<'r, 'f> {
                 let msg = format_scratch(Alloc::of(self.frame), format_args!(
                     "error: `{display}` ({len} bytes) exceeds `blaze prove` single-file limit ({MAX_SOURCE_FILE_BYTES} bytes)\n"
                 ));
-                self.err.write_all(self.cx, msg.0.as_bytes())?;
+                self.err.write_all(self.cx, msg.as_bytes())?;
                 Err(CliError::Text {
                     what: "source file exceeds `blaze prove` single-file size limit",
                 })
@@ -7805,8 +7805,8 @@ impl<'r, 'f> VerifyScan<'r, 'f> {
             }
         }
 
-        let mut rs_files: Scratch<'f, (Path, Look)> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
-        let mut visited_dirs: Scratch<'f, (Path, Look)> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+        let mut rs_files: Scratch<(Path, Look)> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+        let mut visited_dirs: Scratch<(Path, Look)> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
         let mut incomplete = false;
         dir.walk(self.cx, start_rel, WALK_LIMITS, frame, |entries, enter| {
             for (i, (name, kind)) in entries.iter().enumerate() {
@@ -7856,7 +7856,7 @@ impl<'r, 'f> VerifyScan<'r, 'f> {
             } else {
                 Some(format_scratch(Alloc::of(frame), format_args!("{prefix}/{}", path.as_str())))
             };
-            let display = prefixed.as_ref().map_or(path.as_str(), |name| name.0.as_str());
+            let display = prefixed.as_ref().map_or(path.as_str(), |name| name.as_str());
             self.source_file(dir, path, display, Some(*look), receipt.as_deref_mut())?;
         }
         Ok(())
@@ -7951,7 +7951,7 @@ fn probe_literal_members<'f>(
     requested: &[&str],
     pending: &mut [(&str, bool)],
     members: &[&'f str],
-    targets: &mut Scratch<'f, &'f str>,
+    targets: &mut Scratch<&'f str>,
     frame: &'f Frame,
 ) -> Result<(), CliError> {
     struct Candidate<'a> {
@@ -8113,9 +8113,9 @@ enum ResolvedVerifyScope<'f> {
     Workspace {
         root: Dir<ReadWrite>,
         manifest_rel: &'f str,
-        target_dirs: Scratch<'f, &'f str>,
-        excluded_dirs: Scratch<'f, &'f str>,
-        glob_parent_dirs: Scratch<'f, &'f str>,
+        target_dirs: Scratch<&'f str>,
+        excluded_dirs: Scratch<&'f str>,
+        glob_parent_dirs: Scratch<&'f str>,
         has_root_glob: bool,
     },
 }
@@ -8181,8 +8181,8 @@ fn resolve_check_verify_scope<'a, 'f>(
         }
     };
 
-    let mut literal_members: Scratch<'f, &'f str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
-    let mut glob_parent_dirs: Scratch<'f, &'f str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+    let mut literal_members: Scratch<&'f str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+    let mut glob_parent_dirs: Scratch<&'f str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
     let mut has_root_glob = false;
     let mut has_globs = false;
     let mut has_exclude = false;
@@ -8244,8 +8244,8 @@ fn resolve_check_verify_scope<'a, 'f>(
         return Err(CliError::Text { what: "malformed verification workspace member list" });
     }
 
-    let mut target_dirs: Scratch<'f, &'f str> = { let alloc = Alloc::of(frame); Scratch::with_capacity(requested.len().min(4096), alloc) };
-    let mut excluded_dirs: Scratch<'f, &'f str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+    let mut target_dirs: Scratch<&'f str> = { let alloc = Alloc::of(frame); Scratch::with_capacity(requested.len().min(4096), alloc) };
+    let mut excluded_dirs: Scratch<&'f str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
     if !requested.is_empty() {
         let mut selected_root = false;
         let mut pending = { let alloc = Alloc::of(frame); Scratch::with_capacity(requested.len().min(4096), alloc) };
@@ -8356,7 +8356,7 @@ fn compute_raw_verify_scope_hex<'a>(
     frame: &Frame,
     alloc: Alloc<'a>,
 ) -> Guarded<'a, CapString> {
-    let mut sorted: Scratch<'_, &str> = { let alloc = Alloc::of(frame); Scratch::with_capacity(packages.len().min(4096), alloc) };
+    let mut sorted: Scratch<&str> = { let alloc = Alloc::of(frame); Scratch::with_capacity(packages.len().min(4096), alloc) };
     for &p in packages {
         {  sorted.push(p) };
     }
@@ -8483,7 +8483,7 @@ fn try_incremental_verify_from_receipt<'f>(
     frame: &'f Frame,
     alloc: Alloc<'static>,
     stats: &mut VerifyScanStats,
-    reports: &mut Scratch<'static, ObligationReport<'static>>,
+    reports: &mut Scratch<ObligationReport<'static>>,
 ) -> Result<IncrementalVerifyOutcome, CliError> {
     let Ok(answer_path) = Path::new(crate::clean::CheckoutEntry::Answer.path()) else {
         return Ok(IncrementalVerifyOutcome::FallbackFullWalk { saw_receipt: false });
@@ -8523,8 +8523,8 @@ fn try_incremental_verify_from_receipt<'f>(
     }
 
     let mut expected_root_entries: Option<&str> = None;
-    let mut excluded_dirs: Scratch<'_, &str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
-    let mut entries: Scratch<'_, ParsedReceiptEntry> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+    let mut excluded_dirs: Scratch<&str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+    let mut entries: Scratch<ParsedReceiptEntry> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
 
     for line in lines {
         if line.is_empty() {
@@ -8625,10 +8625,10 @@ fn try_incremental_verify_from_receipt<'f>(
         kept.record_excluded(ex, frame);
     }
 
-    let mut dirty_files: Scratch<'_, (usize, Look)> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
-    let mut moved_dirs: Scratch<'_, usize> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
-    let mut live_dir_indices: Scratch<'_, usize> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
-    let mut live_file_indices: Scratch<'_, usize> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+    let mut dirty_files: Scratch<(usize, Look)> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+    let mut moved_dirs: Scratch<usize> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+    let mut live_dir_indices: Scratch<usize> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+    let mut live_file_indices: Scratch<usize> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
     let mut any_change = false;
 
     for (idx, (entry, look)) in entries.iter().zip(looks.iter()).enumerate() {
@@ -8734,7 +8734,7 @@ fn try_incremental_verify_from_receipt<'f>(
 
     // Pre-fetch directory listings for any moved directories before verifying files so a
     // concurrent vanishing directory can cleanly abort to full walk without partial reports.
-    let mut moved_listings: Scratch<'_, Entries> =
+    let mut moved_listings: Scratch<Entries> =
         { let alloc = Alloc::of(frame); Scratch::with_capacity(moved_dirs.len().min(4096), alloc) };
     for &dir_idx in moved_dirs.as_slice() {
         let Some(dir_entry) = entries.get(dir_idx) else {
@@ -8773,7 +8773,7 @@ fn try_incremental_verify_from_receipt<'f>(
     //    to discover newly added `.rs` files or newly added subdirectories.
     let mut new_collector = ReceiptCollector::new(frame);
     if !moved_listings.is_empty() || root_changed_entries.is_some() {
-        let mut known_dirs: Scratch<'_, &str> =
+        let mut known_dirs: Scratch<&str> =
             { let alloc = Alloc::of(frame); Scratch::with_capacity(live_dir_indices.len().min(4096), alloc) };
         for &idx in live_dir_indices.as_slice() {
             if let Some(entry) = entries.get(idx) {
@@ -8782,7 +8782,7 @@ fn try_incremental_verify_from_receipt<'f>(
         }
         known_dirs.sort_unstable();
 
-        let mut known_files: Scratch<'_, &str> =
+        let mut known_files: Scratch<&str> =
             { let alloc = Alloc::of(frame); Scratch::with_capacity(live_file_indices.len().min(4096), alloc) };
         for &idx in live_file_indices.as_slice() {
             if let Some(entry) = entries.get(idx) {
@@ -9497,8 +9497,8 @@ pub(crate) fn run(
     let prove_opts = ProveSettings { budget: cli.budget, round_trip: cli.round_trip };
     let cert_opts = prove_opts.cert();
 
-    let mut reports: Scratch<'static, ObligationReport<'static>> = { Scratch::new(alloc) };
-    let mut tcb_entries: Scratch<'static, TcbAuditEntry<'static>> = { Scratch::new(alloc) };
+    let mut reports: Scratch<ObligationReport<'static>> = { Scratch::new(alloc) };
+    let mut tcb_entries: Scratch<TcbAuditEntry<'static>> = { Scratch::new(alloc) };
 
     // 1. Source files: run if paths were explicitly passed, `--tcb-audit` is enabled, OR no built-in suite flag was set.
     let scan_sources = cli.tcb_audit
@@ -9762,7 +9762,7 @@ pub(crate) fn run_verify_after_check_with_stats(
     };
 
     let mut scan_stats = VerifyScanStats::default();
-    let mut reports: Scratch<'static, ObligationReport<'static>> = { Scratch::new(alloc) };
+    let mut reports: Scratch<ObligationReport<'static>> = { Scratch::new(alloc) };
     let scope_hex = compute_raw_verify_scope_hex(dir, manifest_path, packages, frame, alloc);
 
     // Zero-TOML-parse warm no-op & incremental edit fast path: when invoked at checkout root
@@ -9996,7 +9996,7 @@ mod tests {
         }
     }
 
-    fn prove_fixture(path: &str, src: &str) -> Scratch<'static, ObligationReport<'static>> {
+    fn prove_fixture(path: &str, src: &str) -> Scratch<ObligationReport<'static>> {
         prove_fixture_with(path, src, test_opts())
     }
 
@@ -10004,7 +10004,7 @@ mod tests {
         path: &str,
         src: &str,
         opts: ProveSettings,
-    ) -> Scratch<'static, ObligationReport<'static>> {
+    ) -> Scratch<ObligationReport<'static>> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut reports = { Scratch::new(alloc) };
         prove_source_text(path, src, opts, alloc, &mut reports);

@@ -138,7 +138,7 @@ pub enum MonoRegionKind {
 }
 
 /// One planned monomorphic outlined region for a generic function.
-pub struct MonoRegion<'a> {
+pub struct MonoRegion {
     /// Region ordinal within `body.owner` (`0, 1, ...`).
     pub index: u32,
     /// Deterministic, content-addressed, item-relative synthetic `ItemKey` (zero host paths,
@@ -147,7 +147,7 @@ pub struct MonoRegion<'a> {
     /// Syntactic region boundary in `body`.
     pub kind: MonoRegionKind,
     /// Concrete live-in bindings in deterministic declaration order.
-    live_ins: Guarded<'a, CapVec<LiveIn>>,
+    live_ins: CapVec<LiveIn>,
     /// Concrete return type: if `ret_from_sig` is true, this is `sig.output` in `sig.types`;
     /// otherwise it is a `PTy` in `checked.types`.
     pub ret_ty: PTy,
@@ -160,9 +160,9 @@ pub struct MonoRegion<'a> {
     pub is_cold_suffix: bool,
 }
 
-impl MonoRegion<'_> {
+impl MonoRegion {
     pub fn live_ins(&self) -> &[LiveIn] {
-        &self.live_ins.0
+        &self.live_ins
     }
 }
 
@@ -175,18 +175,18 @@ pub struct MonoOutlineStats {
 }
 
 /// Planned monomorphic regions for one generic function body.
-pub struct MonoOutlinePlan<'a> {
-    regions: Guarded<'a, CapVec<MonoRegion<'a>>>,
+pub struct MonoOutlinePlan {
+    regions: CapVec<MonoRegion>,
     pub stats: MonoOutlineStats,
 }
 
-impl<'a> MonoOutlinePlan<'a> {
+impl<'a> MonoOutlinePlan {
     pub fn empty_in(alloc: Alloc<'a>) -> Self {
-        Self { regions: guard(CapVec::new(), alloc), stats: MonoOutlineStats::default() }
+        Self { regions: CapVec::new(), stats: MonoOutlineStats::default() }
     }
 
-    pub fn regions(&self) -> &[MonoRegion<'a>] {
-        &self.regions.0
+    pub fn regions(&self) -> &[MonoRegion] {
+        &self.regions
     }
 
     /// Finds the region index whose `BlockSuffix` covers `block`, if any.
@@ -355,7 +355,7 @@ pub fn plan_mono_outlines<'a>(
     sig: &FnSig<'_>,
     opts: &OutlineOpts<'_>,
     alloc: Alloc<'a>,
-) -> Result<MonoOutlinePlan<'a>, BuildError> {
+) -> Result<MonoOutlinePlan, BuildError> {
     let body = &exec.body();
     let checked = exec.checked();
     if opts.generic_param_count == 0
@@ -592,7 +592,7 @@ pub fn plan_mono_outlines<'a>(
                         body,
                         checked,
                         sig,
-                        &live_ins.0,
+                        &live_ins,
                         sig.output,
                         true,
                         alloc,
@@ -604,7 +604,7 @@ pub fn plan_mono_outlines<'a>(
                     }
                     plan.stats.outlined_regions += 1;
                     plan.stats.total_exprs_outlined += suffix_exprs;
-                    {  plan.regions.0.push(MonoRegion {
+                    {  plan.regions.push(MonoRegion {
                         index: region_index,
                         key,
                         kind: MonoRegionKind::BlockSuffix { block: body.root, split_stmt: split },
@@ -659,7 +659,7 @@ pub fn plan_mono_outlines<'a>(
         }
 
         // Collect outer `Copy` concrete live-ins (never borrowed outside, never mutated).
-        let mut live_ins = guard(CapVec::new(), arena);
+        let mut live_ins = CapVec::new();
         let mut ok = true;
         for (p, &used) in sub_used.iter().enumerate() {
             if used == 0 || sub_declared.get(p) == Some(&1) {
@@ -676,7 +676,7 @@ pub fn plan_mono_outlines<'a>(
             let (Ok(id), Some(&ty)) = (u32::try_from(p), checked.local_ty.get(p)) else {
                 return Ok(MonoOutlinePlan::empty_in(alloc));
             };
-            {  live_ins.0.push(LiveIn { pat: PatId(id), ty, is_copy: true }); }
+            {  live_ins.push(LiveIn { pat: PatId(id), ty, is_copy: true }); }
             if !matches!(u32::try_from(live_ins.0.len()), Ok(len) if len <= opts.max_live_ins) {
                 ok = false;
                 break;
@@ -694,7 +694,7 @@ pub fn plan_mono_outlines<'a>(
             body,
             checked,
             sig,
-            &live_ins.0,
+            &live_ins,
             ety,
             false,
             alloc,
@@ -707,7 +707,7 @@ pub fn plan_mono_outlines<'a>(
         plan.stats.outlined_regions += 1;
         plan.stats.cold_regions += 1;
         plan.stats.total_exprs_outlined = plan.stats.total_exprs_outlined.saturating_add(expr_count);
-        {  plan.regions.0.push(MonoRegion {
+        {  plan.regions.push(MonoRegion {
             index: region_index,
             key,
             kind: MonoRegionKind::ColdExpr { expr: e },
@@ -1514,7 +1514,7 @@ fn collect_root_suffix_live_ins<'a>(
     pat_mutated: &[u8],
     max_live_ins: u32,
     alloc: Alloc<'a>,
-) -> Option<Guarded<'a, CapVec<LiveIn>>> {
+) -> Option<CapVec<LiveIn>> {
     // Track declaration order of all outer bindings (params first, then prefix `let` statements).
     let arena = alloc;
     let mut decl_order = scratch_vec(CapVec::<PatId>::new(), arena);
@@ -1536,7 +1536,7 @@ fn collect_root_suffix_live_ins<'a>(
     }
 
     // Collect live-ins in declaration order.
-    let mut live_ins = guard(CapVec::new(), arena);
+    let mut live_ins = CapVec::new();
     let mut in_live = {  scratch_vec(CapVec::from_iter(core::iter::repeat_n(0u8, body.pats.len())), arena) };
     let mut earliest_non_copy_prefix_stmt: Option<usize> = None;
 
@@ -1573,7 +1573,7 @@ fn collect_root_suffix_live_ins<'a>(
                 }
             }
         }
-        {  live_ins.0.push(LiveIn { pat: p, ty: *checked.local_ty.get(ix)?, is_copy }); }
+        {  live_ins.push(LiveIn { pat: p, ty: *checked.local_ty.get(ix)?, is_copy }); }
         *in_live.get_mut(ix)? = 1;
         if !matches!(u32::try_from(live_ins.0.len()), Ok(len) if len <= max_live_ins) {
             return None;

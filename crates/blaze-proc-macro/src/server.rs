@@ -1954,11 +1954,11 @@ mod tests {
         let (server, alloc) = start_server(src, ProcKind::Derive);
 
         // Collect (LitKind, body) for every literal imported into the proc-macro server stream.
-        let mut lits = super::guard(super::CapVec::new(), alloc);
+        let mut lits = super::CapVec::new();
         for tok in &server.input {
             if let Tok::Literal { kind, sym, suffix, .. } = *tok {
                 assert!(suffix.is_none());
-                lits.0.push((kind, server.sym_text(sym)));
+                lits.push((kind, server.sym_text(sym)));
             }
         }
         assert_eq!(

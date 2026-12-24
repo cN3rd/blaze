@@ -411,7 +411,7 @@ impl<A: Allocator + Copy> KahnLptScheduler<A> {
     // Zero is a free scratch sentinel because every staged priority strictly grows.
     fn raise_priorities(&mut self, deps: &[NodeId], weight_ns: u64) -> Result<(), SchedulerError> {
         let erased = Erased::new(self.alloc);
-        let mut queue = crate::guarded::guard(Heap4::new(), erased.handle());
+        let mut queue = Heap4::new();
         let mut parents = deps;
         let mut tail = weight_ns;
         loop {
@@ -431,14 +431,14 @@ impl<A: Allocator + Copy> KahnLptScheduler<A> {
                 if candidate > node.priority && candidate > path.staged {
                     if path.staged == 0 {
                         { let alloc = erased.handle();
-                            queue.0.push(Reverse((path.rank, id)), alloc);
+                            queue.push(Reverse((path.rank, id)), alloc);
                             self.work.push(id);
                         }
                     }
                     path.staged = candidate;
                 }
             }
-            let Some(Reverse((_, id))) = queue.0.pop() else { break };
+            let Some(Reverse((_, id))) = queue.pop() else { break };
             let i = u32_to_usize(id.0);
             tail = self.paths.get(i).ok_or(SchedulerError::UnknownNode(id))?.staged;
             parents = if self.nodes.get(i).ok_or(SchedulerError::UnknownNode(id))?.remaining == 0 {

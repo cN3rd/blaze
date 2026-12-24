@@ -191,16 +191,16 @@ fn defer_runs_in_lifo_order_on_break_from_labeled_block() {
     let d3 = defer_push_digit(&mut b, log, 3);
     let write_4 = push_digit_stmt(&mut b, log, 4);
     let brk = b.e(Expr::Break { value: None, target: labeled });
-    let Ok(start) = u32::try_from(b.stmt_lists.0.len()) else { panic!("fixture fits u32") };
+    let Ok(start) = u32::try_from(b.stmt_lists.len()) else { panic!("fixture fits u32") };
     for s in [d2, d3, write_4, Stmt::Expr { expr: brk, semi: true }] {
-        let Ok(index) = u32::try_from(b.stmts.0.len()) else { panic!("fixture fits u32") };
+        let Ok(index) = u32::try_from(b.stmts.len()) else { panic!("fixture fits u32") };
         let id = blaze_typeck::StmtId(index);
         { 
-            b.stmts.0.push(s);
-            b.stmt_lists.0.push(id);
+            b.stmts.push(s);
+            b.stmt_lists.push(id);
         }
     }
-    let Ok(end) = u32::try_from(b.stmt_lists.0.len()) else { panic!("fixture fits u32") };
+    let Ok(end) = u32::try_from(b.stmt_lists.len()) else { panic!("fixture fits u32") };
     let stmts = blaze_typeck::List { start, len: end - start };
     b.set(labeled, Expr::Block { stmts, tail: None, scope: blaze_typeck::ScopeId(0) });
 
@@ -273,8 +273,8 @@ fn defer_runs_in_lifo_order_on_early_return() {
     let out_p = hb.bind("out");
     let early_p = hb.bind("early");
     { 
-        hb.params.0.push(out_p);
-        hb.params.0.push(early_p);
+        hb.params.push(out_p);
+        hb.params.push(early_p);
     }
     let hd1 = defer_push_deref_digit(&mut hb, out_p, 1);
     let hd2 = defer_push_deref_digit(&mut hb, out_p, 2);

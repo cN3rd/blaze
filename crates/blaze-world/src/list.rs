@@ -412,7 +412,7 @@ struct DependentsGuard<'a>(Vec<Vec<u32>>, Alloc<'a>);
 impl Drop for DependentsGuard<'_> {
     fn drop(&mut self) {
         // The vector guards both the remaining edges and its backing allocation.
-        blaze_own::replace_linear(&mut self.0, Vec::new()).drop_with_alloc_elems(self.1);
+        drop(blaze_own::replace_linear(&mut self.0, Vec::new()));
     }
 }
 

@@ -216,13 +216,13 @@ impl<'a> Shape<'a> {
         }
         let Shape { words, prefix, tys, .. } = &mut shape;
         // The traversal stack determines order. Keep lookup and fallible growth together.
-        let mut seen = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
-        let mut stack = crate::guarded::guard(CapVec::new(), alloc);
-        let mut copied = crate::guarded::guard(CapVec::new(), alloc);
-        let mut parent_with_self = crate::guarded::guard(CapVec::new(), alloc);
-        seen.0.insert(principal, TraitArgs::Principal);
-        stack.0.push((principal, 0, true, TraitArgs::Principal));
-        while let Some(frame) = stack.0.last_mut() {
+        let mut seen = blaze_own::cap::BTreeMap::new();
+        let mut stack = CapVec::new();
+        let mut copied = CapVec::new();
+        let mut parent_with_self = CapVec::new();
+        seen.insert(principal, TraitArgs::Principal);
+        stack.push((principal, 0, true, TraitArgs::Principal));
+        while let Some(frame) = stack.last_mut() {
             let (t, next, first, at) = *frame;
             let o = facts(t).ok_or(VtableError::NoTrait(t))?;
             if let Some(&s) = o.supers.get(next) {
@@ -233,29 +233,29 @@ impl<'a> Shape<'a> {
                 let composed = if written.is_empty() {
                     List::EMPTY
                 } else {
-                    copied.0.clear();
+                    copied.clear();
                     match at {
                         TraitArgs::Principal => {
                             for &a in written {
                                 let c = tys.copy_from(o.tys, a, None).map_err(type_error)?;
-                                copied.0.push(c);
+                                copied.push(c);
                             }
                         }
                         TraitArgs::At(parent_list) => {
-                            parent_with_self.0.clear();
+                            parent_with_self.clear();
                             let self_ty = tys.intern(PNode::Param(0)).map_err(type_error)?;
-                            parent_with_self.0.push(self_ty);
+                            parent_with_self.push(self_ty);
                             let own = tys.view().list(parent_list).map_err(type_error)?;
-                            parent_with_self.0.try_extend_from_slice(own).map_err(VtableError::Allocation)?;
+                            parent_with_self.try_extend_from_slice(own).map_err(VtableError::Allocation)?;
                             for &a in written {
-                                let c = tys.copy_from(o.tys, a, Some(&parent_with_self.0)).map_err(type_error)?;
-                                copied.0.push(c);
+                                let c = tys.copy_from(o.tys, a, Some(&parent_with_self)).map_err(type_error)?;
+                                copied.push(c);
                             }
                         }
                     }
-                    tys.intern_list(&copied.0).map_err(type_error)?
+                    tys.intern_list(&copied).map_err(type_error)?
                 };
-                match seen.0.get(&s.trait_).copied() {
+                match seen.get(&s.trait_).copied() {
                     Some(before) => {
                         // The principal as its own supertrait is a cycle the checker refuses
                         // (E0391); it is met here only as already laid out.
@@ -268,13 +268,13 @@ impl<'a> Shape<'a> {
                         }
                     }
                     None => {
-                        seen.0.insert(s.trait_, TraitArgs::At(composed));
-                        stack.0.push((s.trait_, 0, first && is_first, TraitArgs::At(composed)));
+                        seen.insert(s.trait_, TraitArgs::At(composed));
+                        stack.push((s.trait_, 0, first && is_first, TraitArgs::At(composed)));
                     }
                 }
                 continue;
             }
-            stack.0.pop();
+            stack.pop();
             words.extend(o.methods.iter().filter_map(|m| match m.dispatch {
                 MethodDispatch::None => None,
                 MethodDispatch::Direct => Some(Word::Method { trait_: t, item: m.item, args: at, by_value: false }),
@@ -352,10 +352,10 @@ fn allocation(cause: AllocFailure) -> BuildError {
 }
 
 fn principal_types<'a>(concrete: PTy, args: &[PTy], scratch: Alloc<'a>)
-    -> Result<crate::guarded::Guarded<'a, CapVec<PTy>>, BuildError>
+    -> Result<CapVec<PTy>, BuildError>
 {
-    let mut types = crate::guarded::guard(CapVec::new(), scratch);
-    types.0.extend(core::iter::once(concrete).chain(args.iter().copied()));
+    let mut types = CapVec::new();
+    types.extend(core::iter::once(concrete).chain(args.iter().copied()));
     Ok(types)
 }
 
@@ -366,7 +366,7 @@ fn table_key(concrete: PTy, principal: ItemKey, args: &[PTy], shape: ContentId, 
         code.update(&mask.to_le_bytes());
     }
     let all = principal_types(concrete, args, scratch)?;
-    let list = ground.intern_list(&all.0).map_err(BuildError::Erasure)?;
+    let list = ground.intern_list(&all).map_err(BuildError::Erasure)?;
     Ok(VtableKey(instance_key(code.finish(), list, ground.view(), scratch)?.0))
 }
 
@@ -494,9 +494,9 @@ impl<A: Allocator + Copy> Vtable<A> {
         }
         bytes.resize(len, 0u8);
         let with_args = principal_types(concrete, args, scratch)?;
-        let principal_args = ground.intern_list(&with_args.0).map_err(BuildError::Erasure)?;
+        let principal_args = ground.intern_list(&with_args).map_err(BuildError::Erasure)?;
         let shape_view = shape.tys.view();
-        let mut picked = crate::guarded::guard(CapVec::new(), scratch);
+        let mut picked = CapVec::new();
         for (i, w) in shape.words.iter().enumerate() {
             let word_idx = u32::try_from(i).map_err(|_| BuildError::Malformed { what: "a vtable past 2^32 words" })?;
             if let Some((mask, _)) = witness {
@@ -513,13 +513,13 @@ impl<A: Allocator + Copy> Vtable<A> {
                 }
                 Word::Method { item, args: TraitArgs::At(list), by_value, .. } => {
                     let at = shape_view.list(list).map_err(BuildError::Erasure)?;
-                    picked.0.clear();
-                    picked.0.push(concrete);
+                    picked.clear();
+                    picked.push(concrete);
                     for &a in at {
-                        let g = crate::instance::ground(shape_view, a, &with_args.0, ground, scratch, facts)?;
-                        picked.0.push(g);
+                        let g = crate::instance::ground(shape_view, a, &with_args, ground, scratch, facts)?;
+                        picked.push(g);
                     }
-                    let args: List = ground.intern_list(&picked.0).map_err(BuildError::Erasure)?;
+                    let args: List = ground.intern_list(&picked).map_err(BuildError::Erasure)?;
                     let inst = Instance { item, args };
                     if by_value { VtableTarget::ByValueShim(inst) } else { VtableTarget::Fn(inst) }
                 }
@@ -529,12 +529,12 @@ impl<A: Allocator + Copy> Vtable<A> {
                 }
                 Word::Super { trait_, args: TraitArgs::At(list) } => {
                     let at = shape_view.list(list).map_err(BuildError::Erasure)?;
-                    picked.0.clear();
+                    picked.clear();
                     for &a in at {
-                        let g = crate::instance::ground(shape_view, a, &with_args.0, ground, scratch, facts)?;
-                        picked.0.push(g);
+                        let g = crate::instance::ground(shape_view, a, &with_args, ground, scratch, facts)?;
+                        picked.push(g);
                     }
-                    let args: List = ground.intern_list(&picked.0).map_err(BuildError::Erasure)?;
+                    let args: List = ground.intern_list(&picked).map_err(BuildError::Erasure)?;
                     VtableTarget::Super(VtableRef { concrete, principal: trait_, args, slot_mask: None })
                 }
             };

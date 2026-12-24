@@ -68,7 +68,7 @@ fn report_error(why: &str) {
 
     let alloc = SharedAlloc::global().local();
     let caps = if std::io::stderr().is_terminal() {
-        let mut vars = LinearGuard::new(blaze_own::cap::Vec::new(), |vars| vars.drop_with(alloc));
+        let mut vars = LinearGuard::new(blaze_own::cap::Vec::new(), |vars| drop(vars));
         vars.extend(std::env::vars_os());
         let var = |key: &str| vars.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.to_str());
         let width = blaze_sys::tty::get_winsize(STDERR).ok().map(|size| size.cols);
@@ -80,7 +80,7 @@ fn report_error(why: &str) {
     } else {
         Caps::LINES
     };
-    let mut out = LinearGuard::new(String::new(), |text| text.drop_with(alloc));
+    let mut out = LinearGuard::new(String::new(), |text| drop(text));
     frame::message(&mut out, blaze_report::Severity::Error, why, &[], caps, alloc);
     say(&[out.as_bytes()]);
 }
@@ -519,8 +519,8 @@ fn exec_jit_built(blaze: &Path, exe: &Path, raw_manifest: &str) -> ! {
 
     use blaze_own::{DropWith, LinearGuard, SharedAlloc, cap::Vec as CapVec};
     let alloc = SharedAlloc::global().local();
-    let mut args = LinearGuard::new(CapVec::new(), |args| args.drop_with(alloc));
-    let mut argv = LinearGuard::new(CapVec::new(), |argv| argv.drop_with(alloc));
+    let mut args = LinearGuard::new(CapVec::new(), |args| drop(args));
+    let mut argv = LinearGuard::new(CapVec::new(), |argv| drop(argv));
     args.push(blaze_c.clone());
     args.push(to_cstr("subcommand", b"jit-exec".to_vec()));
     args.push(to_cstr("executable flag", b"--exe".to_vec()));

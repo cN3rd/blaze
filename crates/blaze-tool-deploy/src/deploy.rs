@@ -380,7 +380,7 @@ impl<'a> ServerUrl<'a> {
         self.is_ip_host
     }
 
-    pub(crate) fn path_url_in<'b>(&self, path_and_query: &str, alloc: Alloc<'b>) -> Guarded<'b, CapString> {
+    pub(crate) fn path_url_in<'b>(&self, path_and_query: &str, alloc: Alloc<'b>) -> CapString {
         format_scratch(alloc, format_args!("{}{}", self.base.as_str(), path_and_query))
     }
 }
@@ -414,7 +414,7 @@ impl<'a> DeployToken<'a> {
     }
 
     /// Formats the `Authorization` header value (`Bearer <token>`) in `alloc`.
-    pub(crate) fn bearer_header_value_in<'b>(&self, alloc: Alloc<'b>) -> Guarded<'b, CapString> {
+    pub(crate) fn bearer_header_value_in<'b>(&self, alloc: Alloc<'b>) -> CapString {
         format_scratch(alloc, format_args!("Bearer {}", self.inner.as_str()))
     }
 }
@@ -644,12 +644,12 @@ pub(crate) struct SnapshotFile<'a> {
     pub(crate) path: Guarded<'a, CapString>,
     pub(crate) digest: FileDigest,
     pub(crate) size: u64,
-    pub(crate) bytes: Scratch<'a, u8>,
+    pub(crate) bytes: Scratch<u8>,
 }
 
 /// Deterministic, sorted, content-addressed source snapshot of a Rust/Blaze project.
 pub(crate) struct DeploySnapshot<'a> {
-    pub(crate) files: Scratch<'a, SnapshotFile<'a>>,
+    pub(crate) files: Scratch<SnapshotFile<'a>>,
     pub(crate) total_bytes: u64,
     pub(crate) manifest_digest: ManifestDigest,
 }
@@ -662,7 +662,7 @@ impl<'a> DeploySnapshot<'a> {
     /// - Refuses duplicate paths and enforces file-count / byte caps.
     /// - Computes the aggregate domain-separated BLAKE3 [`ManifestDigest`].
     pub(crate) fn from_entries_in(
-        mut raw_entries: Scratch<'a, (Guarded<'a, CapString>, Scratch<'a, u8>)>,
+        mut raw_entries: Scratch<(Guarded<'a, CapString>, Scratch<u8>)>,
         alloc: Alloc<'a>,
     ) -> Result<Self, DeployError<'a>> {
         if raw_entries.len() > MAX_DEPLOY_FILES {
@@ -813,8 +813,8 @@ pub(crate) fn parse_port_opt<'a>(raw: Option<&str>, alloc: Alloc<'a>) -> Result<
 // ===========================================================================
 
 /// One deduplicated blob scheduled for upload after `/_deploy/negotiate`.
-pub(crate) struct UploadPlan<'a, 's, 'data> {
-    pub(crate) unique_blobs: Scratch<'a, &'s SnapshotFile<'data>>,
+pub(crate) struct UploadPlan<'s, 'data> {
+    pub(crate) unique_blobs: Scratch<&'s SnapshotFile<'data>>,
     pub(crate) synced_files: usize,
     pub(crate) synced_bytes: u64,
 }
@@ -827,7 +827,7 @@ pub(crate) fn plan_upload_delta<'a, 's, 'data>(
     snapshot: &'s DeploySnapshot<'data>,
     missing: &[FileDigest],
     alloc: Alloc<'a>,
-) -> Result<UploadPlan<'a, 's, 'data>, DeployError<'a>> {
+) -> Result<UploadPlan<'a, 's>, DeployError<'a>> {
     // One ordered index tracks both requested digests and which ones we found.
     let mut requested = guard(blaze_own::cap::BTreeMap::new(), alloc);
     for &digest in missing {
@@ -861,7 +861,7 @@ pub(crate) fn plan_upload_delta<'a, 's, 'data>(
     Ok(UploadPlan { unique_blobs, synced_files, synced_bytes })
 }
 
-fn copy_bytes<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Scratch<'a, u8> {
+fn copy_bytes<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Scratch<u8> {
     let mut copy = Scratch::new(alloc);
     copy.extend_from_slice(bytes);
     copy
@@ -880,7 +880,7 @@ pub(crate) fn encode_negotiate_request_in<'a>(
     app: &AppName,
     snapshot: &DeploySnapshot<'_>,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, u8>, DeployError<'a>> {
+) -> Result<Scratch<u8>, DeployError<'a>> {
     let mut out = OwnString::new_in(alloc);
     let mut w = JsonWriter::new_in(&mut out, alloc);
     let map_err = |err: bstd::json::StreamError| DeployError::Protocol {
@@ -917,7 +917,7 @@ pub(crate) fn encode_upload_request_in<'a>(
     app: &AppName,
     blobs: &[&SnapshotFile<'_>],
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, u8>, DeployError<'a>> {
+) -> Result<Scratch<u8>, DeployError<'a>> {
     let mut out = OwnString::new_in(alloc);
     let mut w = JsonWriter::new_in(&mut out, alloc);
     let map_err = |err: bstd::json::StreamError| DeployError::Protocol {
@@ -956,7 +956,7 @@ pub(crate) fn encode_build_request_in<'a>(
     domain: &DeployDomain,
     snapshot: &DeploySnapshot<'_>,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, u8>, DeployError<'a>> {
+) -> Result<Scratch<u8>, DeployError<'a>> {
     let mut out = OwnString::new_in(alloc);
     let mut w = JsonWriter::new_in(&mut out, alloc);
     let map_err = |err: bstd::json::StreamError| DeployError::Protocol {
@@ -1026,7 +1026,7 @@ fn read_response_in<'a>(
 }
 
 /// Extracts `"error"` (and optional `"detail"`) from a JSON error body, or falls back to trimmed UTF-8 text.
-fn extract_error_reason<'a>(body: &[u8], alloc: Alloc<'a>) -> Guarded<'a, CapString> {
+fn extract_error_reason<'a>(body: &[u8], alloc: Alloc<'a>) -> CapString {
     if body.len() > MAX_REASON_BYTES {
         return diagnostic(alloc, "server error body exceeds 16 KiB");
     }
@@ -1113,7 +1113,7 @@ fn check_success<'a>(map: &bstd::data::Map<Alloc<'_>>, endpoint: DeployEndpoint,
 pub(crate) fn decode_negotiate_response_in<'a>(
     body: &[u8],
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, FileDigest>, DeployError<'a>> {
+) -> Result<Scratch<FileDigest>, DeployError<'a>> {
     let val = read_response_in(body, alloc).map_err(|err| DeployError::Protocol {
         endpoint: DeployEndpoint::Negotiate,
         detail: format_scratch(alloc, format_args!("invalid JSON in negotiate response: {err}")),
@@ -1294,7 +1294,7 @@ pub(crate) struct DeployOutcome<'a> {
 pub(crate) enum DeployStep<'a> {
     /// Driver must POST `body` (`application/json`) to `endpoint` and feed the HTTP `(status, body)`
     /// back into [`DeployProtocol::on_response`].
-    Post { endpoint: DeployEndpoint, body: Scratch<'a, u8> },
+    Post { endpoint: DeployEndpoint, body: Scratch<u8> },
     /// Protocol completed cleanly.
     Done(DeployOutcome<'a>),
 }
@@ -1423,7 +1423,7 @@ impl<'a, 's, 'data> DeployProtocol<'a, 's, 'data> {
 // ===========================================================================
 
 /// Formats a byte count cleanly (`0 B`, `512 B`, `3.1 KiB`, `2.4 MiB`, `1.2 GiB`).
-pub(crate) fn format_bytes_human_in<'a>(bytes: u64, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
+pub(crate) fn format_bytes_human_in<'a>(bytes: u64, alloc: Alloc<'a>) -> CapString {
     const KIB: u64 = 1024;
     const MIB: u64 = 1024 * 1024;
     const GIB: u64 = 1024 * 1024 * 1024;
@@ -1442,7 +1442,7 @@ pub(crate) fn format_bytes_human_in<'a>(bytes: u64, alloc: Alloc<'a>) -> Guarded
 }
 
 /// Formats the concise live deploy summary line.
-pub(crate) fn format_deploy_summary_in<'a>(outcome: &DeployOutcome<'_>, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
+pub(crate) fn format_deploy_summary_in<'a>(outcome: &DeployOutcome<'_>, alloc: Alloc<'a>) -> CapString {
     let human = format_bytes_human_in(outcome.synced_bytes, alloc);
     format_scratch(alloc, format_args!(
         "synced {}/{} files ({}) -> {} [gen #{}, {} migrated]{}{}{}{}",
@@ -1466,7 +1466,7 @@ pub(crate) fn format_dry_run_in<'a>(
     server: &ServerUrl<'_>,
     snapshot: &DeploySnapshot<'_>,
     alloc: Alloc<'a>,
-) -> Guarded<'a, CapString> {
+) -> CapString {
     let human = format_bytes_human_in(snapshot.total_bytes, alloc);
     format_scratch(alloc, format_args!(
         "dry-run: https://{}.{} | {} files ({}, {} B) | manifest {} | server {}",
@@ -1495,7 +1495,7 @@ pub(crate) fn format_v1_deploy_path_in<'a>(
     port: u16,
     supervisor: bool,
     alloc: Alloc<'a>,
-) -> Guarded<'a, CapString> {
+) -> CapString {
     let sup = if supervisor { "true" } else { "false" };
     format_scratch(
         alloc,
@@ -1507,7 +1507,7 @@ pub(crate) fn format_v1_deploy_path_in<'a>(
 pub(crate) fn format_v1_rollback_path_in<'a>(
     app: &AppName,
     alloc: Alloc<'a>,
-) -> Guarded<'a, CapString> {
+) -> CapString {
     format_scratch(alloc, format_args!("/v1/rollback?service={}", app.as_str()))
 }
 
@@ -1580,7 +1580,7 @@ pub(crate) fn format_binary_dry_run_in<'a>(
     supervisor: bool,
     server: &ServerUrl<'_>,
     alloc: Alloc<'a>,
-) -> Guarded<'a, CapString> {
+) -> CapString {
     let human = format_bytes_human_in(size_bytes, alloc);
     format_scratch(
         alloc,
@@ -1602,7 +1602,7 @@ pub(crate) fn format_binary_deploy_summary_in<'a>(
     resp: &BinaryDeployResponse<'_>,
     size_bytes: u64,
     alloc: Alloc<'a>,
-) -> Guarded<'a, CapString> {
+) -> CapString {
     let human = format_bytes_human_in(size_bytes, alloc);
     let state = if resp.reloaded { "reloaded" } else { "live" };
     format_scratch(
@@ -1679,7 +1679,7 @@ pub(crate) fn decode_rollback_response_in<'a>(
 pub(crate) fn format_rollback_summary_in<'a>(
     resp: &RollbackResponse<'_>,
     alloc: Alloc<'a>,
-) -> Guarded<'a, CapString> {
+) -> CapString {
     format_scratch(
         alloc,
         format_args!(
@@ -1713,7 +1713,7 @@ pub(crate) struct RuntimeStatusStats {
 /// Decoded `GET /v1/services` response.
 #[derive(PartialEq, Eq)]
 pub(crate) struct ServicesStatusResponse<'a> {
-    pub(crate) services: Scratch<'a, ServiceStatusEntry<'a>>,
+    pub(crate) services: Scratch<ServiceStatusEntry<'a>>,
     pub(crate) stats: Option<RuntimeStatusStats>,
 }
 
@@ -1790,7 +1790,7 @@ pub(crate) fn format_services_status_in<'a>(
     resp: &ServicesStatusResponse<'_>,
     filter: Option<&AppName>,
     alloc: Alloc<'a>,
-) -> Scratch<'a, Guarded<'a, CapString>> {
+) -> Scratch<Guarded<'a, CapString>> {
     let mut lines = { Scratch::with_capacity(resp.services.len().min(256) + 2, alloc) };
     let mut matched = 0usize;
     for svc in resp.services.iter() {
@@ -1869,7 +1869,7 @@ fn read_file_bounded<'a>(
     dir: &Dir<ReadWrite>,
     rel: &Path,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, u8>, DeployError<'a>> {
+) -> Result<Scratch<u8>, DeployError<'a>> {
     let before = dir.look(cx, rel).map_err(DeployError::Fs)?;
     if before.look.kind != EntryKind::File {
         return Err(DeployError::WalkLimit {
@@ -2015,7 +2015,7 @@ fn read_project_snapshot<'a>(
 /// AArch64 binary.
 enum DeployTarget<'a, 'p> {
     Source { snapshot: DeploySnapshot<'a>, fallback_name: &'p str },
-    Binary { bytes: Scratch<'a, u8>, digest: FileDigest, fallback_name: &'p str },
+    Binary { bytes: Scratch<u8>, digest: FileDigest, fallback_name: &'p str },
 }
 
 /// Explicit source or `.ixa64` files deploy in isolation. Their logical paths and digests are
@@ -2103,9 +2103,9 @@ enum DeployHttpMethod {
 }
 
 /// HTTP reply from a single deploy endpoint exchange.
-struct HttpReply<'a> {
+struct HttpReply {
     status: u16,
-    body: Scratch<'a, u8>,
+    body: Scratch<u8>,
 }
 
 /// Transport abstraction chosen ONCE up front from [`ServerUrl`] (rule 3: no fallback).
@@ -2200,7 +2200,7 @@ impl<'a, 'data> DeployTransport<'a, 'data> {
         endpoint: DeployEndpoint,
         body: &[u8],
         alloc: Alloc<'b>,
-    ) -> Result<HttpReply<'b>, DeployError<'b>> {
+    ) -> Result<HttpReply, DeployError<'b>> {
         self.send(
             endpoint,
             DeployHttpMethod::Post,
@@ -2219,14 +2219,14 @@ impl<'a, 'data> DeployTransport<'a, 'data> {
         content_type: Option<&str>,
         body: &[u8],
         alloc: Alloc<'b>,
-    ) -> Result<HttpReply<'b>, DeployError<'b>> {
+    ) -> Result<HttpReply, DeployError<'b>> {
         if let Some(by) = bstd::procs::CancelToken::active().reason() {
             return Err(DeployError::Interrupted(by));
         }
         match self {
             DeployTransport::BstdHttp { cx, http, server, token } => {
                 let url_str = server.path_url_in(path_and_query, alloc);
-                let url = Url::parse(url_str.0.as_str()).map_err(|err| DeployError::InvalidServerUrl {
+                let url = Url::parse(url_str.as_str()).map_err(|err| DeployError::InvalidServerUrl {
                     why: err.why.says(),
                 })?;
                 let accept = HttpHeader::new("accept", "application/json").map_err(|err| {
@@ -2246,7 +2246,7 @@ impl<'a, 'data> DeployTransport<'a, 'data> {
                 };
                 let bearer_val = token.map(|t| t.bearer_header_value_in(alloc));
                 let auth_header = match bearer_val.as_ref() {
-                    Some(val) => Some(HttpHeader::new("authorization", val.0.as_str()).map_err(|err| {
+                    Some(val) => Some(HttpHeader::new("authorization", val.as_str()).map_err(|err| {
                         DeployError::Protocol {
                             endpoint,
                             detail: format_scratch(alloc, format_args!("invalid authorization header: {err}")),
@@ -2332,7 +2332,7 @@ impl<'a, 'data> DeployTransport<'a, 'data> {
                     let bearer = t.bearer_header_value_in(alloc);
                     req_headers.push((
                         OwnString::from_str_in("authorization", *shared),
-                        OwnString::from_str_in(bearer.0.as_str(), *shared),
+                        OwnString::from_str_in(bearer.as_str(), *shared),
                     ));
                 }
                 let req_method = match method {
@@ -2341,7 +2341,7 @@ impl<'a, 'data> DeployTransport<'a, 'data> {
                 };
                 let request = Request {
                     method: req_method,
-                    url: OwnString::from_str_in(url_str.0.as_str(), *shared),
+                    url: OwnString::from_str_in(url_str.as_str(), *shared),
                     range: None,
                     headers: req_headers,
                     body: OwnVec::from_slice_in(body, *shared),
@@ -2593,7 +2593,7 @@ pub(crate) fn command(
                 .send(
                     DeployEndpoint::V1Rollback,
                     DeployHttpMethod::Post,
-                    req_path.0.as_str(),
+                    req_path.as_str(),
                     None,
                     &[],
                     alloc,
@@ -2640,7 +2640,7 @@ pub(crate) fn command(
                     .send(
                         DeployEndpoint::V1Deploy,
                         DeployHttpMethod::Post,
-                        req_path.0.as_str(),
+                        req_path.as_str(),
                         Some("application/octet-stream"),
                         bytes.as_slice(),
                         alloc,

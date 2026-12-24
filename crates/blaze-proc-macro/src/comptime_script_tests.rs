@@ -2083,8 +2083,8 @@ fn traced_grant_backing_includes_step_a_deterministic_env() {
         backing
             .env_pairs
             .iter()
-            .find(|(k, _)| k.0.as_str() == name)
-            .map(|(_, v)| v.0.as_str())
+            .find(|(k, _)| k.as_str() == name)
+            .map(|(_, v)| v.as_str())
     };
     assert!(
         backing

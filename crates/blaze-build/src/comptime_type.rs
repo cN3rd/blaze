@@ -65,9 +65,9 @@ struct Entry {
 impl DropWith<Alloc<'_>> for Entry {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.variants.drop_with(alloc);
-        self.fields.drop_with(alloc);
-        self.discriminants.drop_with(alloc);
+        drop(self.variants);
+        drop(self.fields);
+        drop(self.discriminants);
     }
 }
 
@@ -148,7 +148,7 @@ impl DropWith<Alloc<'_>> for ComptimeTypes<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         self.nominal.drop_with(alloc);
-        self.index.drop_with(alloc);
+        drop(self.index);
         self.entries.drop_with_alloc_elems(alloc);
     }
 }

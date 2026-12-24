@@ -125,7 +125,7 @@ fn an_index_out_of_range_drops_the_live_values_when_it_unwinds() {
     let mut b = BodyBuf::new();
     let i = b.bind("i");
     { 
-        b.params.0.push(i);
+        b.params.push(i);
     }
     let g = b.bind("g");
     let g1 = g_lit(&mut b, 1);

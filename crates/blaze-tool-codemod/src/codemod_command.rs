@@ -411,7 +411,7 @@ fn collect_rs_files(
     skip_tests: bool,
     skip_root: bool,
     frame: &Frame,
-    out: &mut Scratch<'_, Path>
+    out: &mut Scratch<Path>
 ) -> Result<(), CliError> {
     use crate::checkout::{WalkFailure, walk_confined};
 

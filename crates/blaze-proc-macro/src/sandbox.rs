@@ -1511,9 +1511,9 @@ mod dir_fd_tests {
     };
     const WRITE_ONLY: Open = Open { dirflags: 1, oflags: 1, rights_base: 1 << 6, rights_inheriting: 0, fdflags: 0 };
 
-    type Entry = (Scratch<'static, u8>, Filetype);
+    type Entry = (Scratch<u8>, Filetype);
 
-    fn read_all(sandbox: &mut Sandbox, fd: u32) -> Scratch<'static, u8> {
+    fn read_all(sandbox: &mut Sandbox, fd: u32) -> Scratch<u8> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut out = { Scratch::new(alloc) };
         let mut buf = [0u8; 64];
@@ -1528,7 +1528,7 @@ mod dir_fd_tests {
         }
     }
 
-    fn collect_dir_entries(sandbox: &mut Sandbox, fd: u32) -> Scratch<'static, Entry> {
+    fn collect_dir_entries(sandbox: &mut Sandbox, fd: u32) -> Scratch<Entry> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut out = { Scratch::new(alloc) };
         let mut cookie = 0u64;

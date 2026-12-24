@@ -371,7 +371,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
         let (callee_params, callee_rets) =
             abi::sig_scratch(&callee_passes, &[], output_adapt.body_pass(output_pass), self.subst.scratch);
         let registers = self.begin_signature(&own_passes, output_pass);
-        let mut values = registers.0.iter().copied();
+        let mut values = registers.iter().copied();
         let mut attrs = self.adts.fn_attrs(owner);
         if self.adts.nounwind(owner) == Some(true) {
             attrs.0 |= FnAttrs::NOUNWIND;

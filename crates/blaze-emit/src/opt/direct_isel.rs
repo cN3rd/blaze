@@ -4633,7 +4633,7 @@ mod tests {
         let check = crate::opt::tests::check_a64_conversion;
 
         // Derive pairs from LIR widths independently of the selector's admission predicates.
-        let mut types = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut types = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         for scalar in [Ty::I1, Ty::I8, Ty::I16, Ty::I32, Ty::I64, Ty::I128, Ty::F32, Ty::F64] {
             types.push(scalar);
             for lanes in [1, 2, 4, 8, 16] {

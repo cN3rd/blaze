@@ -21,7 +21,7 @@ pub(crate) fn scan_and_reap_live_slots<'f>(
     directory: &LiveDirectory<'_>,
     frame: &Frame,
     alloc: Alloc<'f>,
-) -> Result<(Scratch<'f, LiveSlot>, usize), CliError> {
+) -> Result<(Scratch<LiveSlot>, usize), CliError> {
     // Fs::open_dir also returns a handle before the first publisher creates the directory.
     let dir = directory.dir();
     let name = dir.name().name().ok_or(CliError::Text { what: "blaze top: missing live directory name" })?;

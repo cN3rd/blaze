@@ -145,7 +145,7 @@ pub struct Toolchain<'w, B> {
 
 impl<B> Drop for Toolchain<'_, B> {
     fn drop(&mut self) {
-        replace_linear(&mut self.packs, Vec::new()).drop_with(self.pack_alloc);
+        drop(replace_linear(&mut self.packs, Vec::new()));
     }
 }
 

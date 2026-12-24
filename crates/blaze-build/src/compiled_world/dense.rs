@@ -95,7 +95,7 @@ impl DropWith<Alloc<'_>> for Storage<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         match self {
-            Storage::Hot { slots, .. } => slots.drop_with(alloc),
+            Storage::Hot { slots, .. } => drop(slots),
             Storage::Vacant | Storage::Mounted { .. } => {}
         }
     }

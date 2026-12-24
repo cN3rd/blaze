@@ -819,7 +819,7 @@ impl blaze_scope::task::Par for Threads {
         edition: blaze_surface::Edition,
         defaults: blaze_zir::Extensions,
         alloc: Alloc<'a>,
-        out: &mut blaze_scope::GuardedVec<'a, blaze_zir::file_items::Outline<'a>>,
+        out: &mut blaze_scope::GuardedVec<'a, blaze_zir::file_items::Outline>,
     ) -> Result<(), blaze_scope::resolve::NamesError<'a>> {
         if self.0 <= 1 || files.len() <= 1 {
             return blaze_scope::task::Par::outline_files(&blaze_scope::task::Serial, krate, files, edition, defaults, alloc, out);

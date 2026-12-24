@@ -218,7 +218,7 @@ pub(crate) mod sweep {
         root: &Dir<ReadWrite>,
         dir: &str,
         frame: &'f Frame,
-    ) -> Result<Option<Scratch<'f, Entry<'f>>>, CliError> {
+    ) -> Result<Option<Scratch<Entry<'f>>>, CliError> {
         let listed = if dir.is_empty() {
             root.own_entries(cx)?
         } else {

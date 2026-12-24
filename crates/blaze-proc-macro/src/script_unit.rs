@@ -2586,11 +2586,11 @@ use crate::TestValue as _;
         );
     }
 
-    fn new_lock_scratch<'a>(alloc: blaze_own::Alloc<'a>) -> crate::guarded::Scratch<'a, LockId> {
+    fn new_lock_scratch<'a>(alloc: blaze_own::Alloc<'a>) -> crate::guarded::Scratch<LockId> {
         crate::guarded::Scratch::new(alloc)
     }
 
-    fn push_lock_id(out: &mut crate::guarded::Scratch<'_, LockId>, id: LockId) {
+    fn push_lock_id(out: &mut crate::guarded::Scratch<LockId>, id: LockId) {
         out.push(id);
     }
 

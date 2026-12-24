@@ -41,7 +41,7 @@ fn a_wide_pointer_reborrows_and_reads_back_whole() {
     w.bounds_fn();
     w.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
     { 
-        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
+        w.intrinsics.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     let mut b = BodyBuf::new();
     let Ok(u8_ty) = b.types.intern(U8) else { panic!("a type interns") };
@@ -142,12 +142,12 @@ fn a_struct_with_a_slice_tail_is_read_through_its_wide_pointer() {
     w.bounds_fn();
     w.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
     { 
-        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
+        w.intrinsics.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     let u8_w = w.ty(U8);
     w.strukt(40, "Packet", &[("tag", u16_), ("body", PNode::Slice(u8_w))]);
     { 
-        w.reprs.0.push((PACKET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
+        w.reprs.push((PACKET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let ref_slice_w = w.ref_(Mutbl::Not, PNode::Slice(u8_w));
     w.func(7, "sum4", &[ref_slice_w], USIZE);
@@ -156,7 +156,7 @@ fn a_struct_with_a_slice_tail_is_read_through_its_wide_pointer() {
     let mut c = BodyBuf::new();
     let s = c.bind("s");
     { 
-        c.params.0.push(s);
+        c.params.push(s);
     }
     let Ok(usize_c) = c.types.intern(USIZE) else { panic!("a type interns") };
     let mut sum = None;
@@ -260,20 +260,20 @@ fn a_nested_unsized_tail_struct_field_projection_is_read_without_by_value_refusa
     w.func(1, "main", &[], USIZE);
     w.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
     { 
-        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
+        w.intrinsics.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     w.strukt(41, "HeaderWithLength", &[("length", USIZE)]);
     { 
-        w.reprs.0.push((HEADER, ReprAttrs { c: true, ..ReprAttrs::RUST }));
+        w.reprs.push((HEADER, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let u8_w = w.ty(U8);
     w.strukt(42, "HeaderSlice", &[("header", PNode::Adt(HEADER, List::EMPTY)), ("slice", PNode::Slice(u8_w))]);
     { 
-        w.reprs.0.push((SLICE_HDR, ReprAttrs { c: true, ..ReprAttrs::RUST }));
+        w.reprs.push((SLICE_HDR, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     w.strukt(43, "Protected", &[("inner", PNode::Adt(SLICE_HDR, List::EMPTY))]);
     { 
-        w.reprs.0.push((PROTECTED, ReprAttrs { transparent: true, ..ReprAttrs::RUST }));
+        w.reprs.push((PROTECTED, ReprAttrs { transparent: true, ..ReprAttrs::RUST }));
     }
     let ref_prot_w = w.ref_(Mutbl::Not, PNode::Adt(PROTECTED, List::EMPTY));
     w.func(8, "length", &[ref_prot_w], USIZE);
@@ -282,7 +282,7 @@ fn a_nested_unsized_tail_struct_field_projection_is_read_without_by_value_refusa
     let mut lf = BodyBuf::new();
     let p_pat = lf.bind("p");
     { 
-        lf.params.0.push(p_pat);
+        lf.params.push(p_pat);
     }
     let p_e = lf.local(p_pat);
     let inner = lf.field(p_e, "inner");
@@ -343,7 +343,7 @@ fn a_static_method_call_borrows_the_static_place_without_stack_copy() {
     w.method(counter_adt, "read", counter_imp, counter_read);
     w.func(53, "COUNTER", &[], counter_node);
     { 
-        w.statics.0.push((
+        w.statics.push((
             counter_static,
             StaticItem { thread_local: false, mutable: false, extern_weak: false },
         ));
@@ -393,11 +393,11 @@ fn extern_weak_static_evaluates_to_symbol_address_without_deref() {
     w.func(60, "WEAK_PTR", &[], u8_ptr);
     w.func(62, "NORMAL_PTR", &[], u8_ptr);
     { 
-        w.statics.0.push((
+        w.statics.push((
             weak_ptr_static,
             StaticItem { thread_local: false, mutable: false, extern_weak: true },
         ));
-        w.statics.0.push((
+        w.statics.push((
             normal_ptr_static,
             StaticItem { thread_local: false, mutable: false, extern_weak: false },
         ));
@@ -432,7 +432,7 @@ fn extern_weak_static_evaluates_to_symbol_address_without_deref() {
     w_opt.func(1, "main", &[], opt_fn);
     w_opt.func(61, "WEAK_FN", &[], opt_fn);
     { 
-        w_opt.statics.0.push((
+        w_opt.statics.push((
             weak_fn_static,
             StaticItem { thread_local: false, mutable: false, extern_weak: true },
         ));

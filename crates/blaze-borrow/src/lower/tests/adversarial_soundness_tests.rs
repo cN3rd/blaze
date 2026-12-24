@@ -39,7 +39,7 @@ fn fixture_copy<T: Clone>(values: &[T]) -> LinearGuard<cap::Vec<T>, fn(cap::Vec<
         {  blaze_own::cap::try_to_vec(values) },
         "fixture column",
     );
-    LinearGuard::new(copy, |rows: cap::Vec<T>| rows.drop_with(blaze_own::testing::heap().alloc()))
+    LinearGuard::new(copy, |rows: cap::Vec<T>| drop(rows))
 }
 
 #[derive(Default)]
@@ -936,8 +936,8 @@ fn check_scalar_residual(case: ScalarArms<'_>, exhausted: bool) -> Result<(), cr
             }
         };
         let heap = blaze_own::testing::heap().alloc();
-        let mut arms = LinearGuard::new(cap::Vec::new(), move |rows: cap::Vec<_>| rows.drop_with(heap));
-        let mut ranges = LinearGuard::new(cap::Vec::new(), move |rows: cap::Vec<_>| rows.drop_with(heap));
+        let mut arms = LinearGuard::new(cap::Vec::new(), move |rows: cap::Vec<_>| drop(rows));
+        let mut ranges = LinearGuard::new(cap::Vec::new(), move |rows: cap::Vec<_>| drop(rows));
         {
             let mut push_literal = |b: &mut Bb, point| {
                 let pat = b.bind_typed_sub("n", ty, Some(point));

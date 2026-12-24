@@ -61,8 +61,8 @@ impl From<VerifyError> for BvLowerError {
     }
 }
 
-struct Application<'a> {
-    args: Scratch<'a, BvId>,
+struct Application {
+    args: Scratch<BvId>,
     result: BvId,
 }
 
@@ -74,7 +74,7 @@ struct Lower<'r, 'id, 'a> {
     vars: Guarded<'a, BTreeMap<VarId, BvId>>,
     terms: Guarded<'a, BTreeMap<ExprId, BvId>>,
     preds: Guarded<'a, BTreeMap<PredId, BvPredId>>,
-    calls: Guarded<'a, BTreeMap<FuncSymId, Scratch<'a, Application<'a>>>>,
+    calls: Guarded<'a, BTreeMap<FuncSymId, Scratch<Application>>>,
 }
 
 impl<'a> Lower<'_, '_, 'a> {
@@ -221,7 +221,7 @@ impl<'a> Lower<'_, '_, 'a> {
     // Each call sees only earlier applications of the same symbol. Precharge
     // the full argument comparison and axiom before doing either. On refusal
     // the caller discards the builder, never solving with a partial axiom set.
-    fn application(&mut self, func: FuncSymId, args: Scratch<'a, BvId>, arity: u32, alloc: Alloc<'a>)
+    fn application(&mut self, func: FuncSymId, args: Scratch<BvId>, arity: u32, alloc: Alloc<'a>)
         -> Result<BvId, BvLowerError> {
         let mut calls = match self.calls.0.remove(&func) {
             Some(calls) => calls,

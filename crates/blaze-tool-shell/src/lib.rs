@@ -1364,7 +1364,7 @@ fn collect_member_dirs<'a>(
     root: &Dir<ReadWrite>,
     workspace: bstd::toml::Item<'_, '_, '_>,
     alloc: Alloc<'a>,
-) -> Scratch<'a, Guarded<'a, Text>> {
+) -> Scratch<Guarded<'a, Text>> {
     let mut dirs = { Scratch::new(alloc) };
     let Some(members) = workspace.get("members").filter(|v| v.is_array()) else { return dirs };
     fn normalize<'d>(item: bstd::toml::Item<'d, '_, '_>) -> Option<&'d str> {
@@ -1567,7 +1567,7 @@ fn resolve_workspace_bins<'a>(
         if name.starts_with(query) && workspace_target(name) && has_main(cx, &root, src.as_str()) {
             push_grouped(out, name, "default binary", "bins", alloc);
         }
-        { src.0.push_str("/bin"); }
+        { src.push_str("/bin"); }
         let Some(entries) = workspace_entries(cx, &root, src.as_str()) else { return };
         for i in 0..entries.len().min(MAX_DIRECTORY_ENTRIES) {
             if out.len() >= limit {

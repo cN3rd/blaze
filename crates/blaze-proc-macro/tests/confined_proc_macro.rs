@@ -586,7 +586,7 @@ fn make_module_record(base: &Path, key: &str, dylib_src: &Path, safety_marker: O
 fn make_package(escape_path: &Path) -> Arc<Package> {
     let alloc = blaze_own::testing::heap().alloc();
     let req_hex = {
-        let mut framed = LinearGuard::new(cap::Vec::new(), |bytes| bytes.drop_with(alloc));
+        let mut framed = LinearGuard::new(cap::Vec::new(), |bytes| drop(bytes));
         write_call(
             &ComptimeCall::Look { path: b"/package/hello.txt", want: ComptimeWant::Read },
             &mut framed,
@@ -673,10 +673,10 @@ blaze_sim::kind_test! {
             call_path: CallPath::Written,
         };
 
-        let has_read = |reads: &blaze_expand::Reads<'_>, expected_subject: &str| {
+        let has_read = |reads: &blaze_expand::Reads, expected_subject: &str| {
             reads.list().iter().any(|r| r.kind == ReadKind::ProcMacro && reads.subject(r) == expected_subject)
         };
-        let reads_of = |reads: &blaze_expand::Reads<'_>| -> Vec<(ReadKind, String, blaze_expand::ReadAnswer)> {
+        let reads_of = |reads: &blaze_expand::Reads| -> Vec<(ReadKind, String, blaze_expand::ReadAnswer)> {
             reads.list().iter().map(|r| (r.kind, reads.subject(r).to_owned(), r.answer)).collect()
         };
 

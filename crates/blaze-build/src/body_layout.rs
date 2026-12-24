@@ -552,7 +552,7 @@ pub struct PreparedAirStageB<'a> {
     refs: Vec<Instance, Alloc<'a>>,
     vtables: Vec<crate::vtable::VtableRef, Alloc<'a>>,
     opts: DirectIselOpts<'a>,
-    plan: AirDirectPlan<'a>,
+    plan: AirDirectPlan,
     selected: DirectIselOut<'a>,
 }
 
@@ -565,7 +565,7 @@ impl PreparedAirStageB<'_> {
         &self.vtables
     }
 
-    pub fn plan(&self) -> &AirDirectPlan<'_> {
+    pub fn plan(&self) -> &AirDirectPlan {
         &self.plan
     }
 
@@ -820,9 +820,9 @@ struct DirectHints<'b, A: Allocator> {
     drop_answers: PtyMap<bool, A>,
 }
 
-enum ArrayLiteralTys<'b, 'g> {
+enum ArrayLiteralTys<'b> {
     Direct(&'b [u64]),
-    Collected(Guarded<'g, CapVec<u64>>),
+    Collected(CapVec<u64>),
 }
 
 pub(super) fn mark_array_ty(bits: &mut CapVec<u64>, ty: AirTy) {
@@ -853,17 +853,17 @@ struct LayoutScratch {
 
 impl DropWith<Alloc<'_>> for LayoutScratch {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.split_flags.drop_with(alloc);
-        self.rest_cursors.drop_with(alloc);
-        self.local_slots.drop_with(alloc);
-        self.ref_tracks_caller.drop_with(alloc);
-        self.field_types.drop_with(alloc);
-        self.fields.drop_with(alloc);
-        self.variants.drop_with(alloc);
-        self.tags.drop_with(alloc);
-        self.discriminants.drop_with(alloc);
-        self.unsize_copies.drop_with(alloc);
-        self.box_drop_calls.drop_with(alloc);
+        drop(self.split_flags);
+        drop(self.rest_cursors);
+        drop(self.local_slots);
+        drop(self.ref_tracks_caller);
+        drop(self.field_types);
+        drop(self.fields);
+        drop(self.variants);
+        drop(self.tags);
+        drop(self.discriminants);
+        drop(self.unsize_copies);
+        drop(self.box_drop_calls);
     }
 }
 
@@ -877,7 +877,7 @@ struct LowerCx<'b, 'g, 't, A: Allocator + Copy> {
     witness_params: u32,
     ground_types: &'b [PTy],
     ground_to_air: PtyMap<AirTy, A>,
-    array_literal_tys: ArrayLiteralTys<'b, 'g>,
+    array_literal_tys: ArrayLiteralTys<'b>,
     air_refs: &'b [ItemKey],
     callees: &'b [CalleeTarget],
     layout_cx: LayoutCx<'g, 't>,
@@ -972,14 +972,14 @@ impl<'b, 'g, 't, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'b, 
                     let index = u32::try_from(idx).map_err(|_| BuildError::Malformed { what: "an AIR type index past u32" })?;
                     ground_to_air.set(ty, AirTy(index));
                 }
-                let mut array_literal_tys = guard(CapVec::new(), scratch);
+                let mut array_literal_tys = CapVec::new();
                 let view = air.body.view();
                 for index in 0..view.stmt_len() {
                     if let StmtKind::Assign {
                         value: Value::Aggregate { kind: AggregateKind::Array, ty, .. },
                         ..
                     } = view.statement_at(index).kind {
-                        {  mark_array_ty(&mut array_literal_tys.0, ty); }
+                        {  mark_array_ty(&mut array_literal_tys, ty); }
                     }
                 }
                 (
@@ -1685,7 +1685,7 @@ impl<'b, 'g, 't, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'b, 
     fn is_array_literal(&self, ty: AirTy) -> bool {
         let words = match &self.array_literal_tys {
             ArrayLiteralTys::Direct(words) => *words,
-            ArrayLiteralTys::Collected(bits) => bits.0.as_slice(),
+            ArrayLiteralTys::Collected(bits) => bits.as_slice(),
         };
         words.get(ty.index() / 64)
             .map_or(false, |bits| bits & (1u64 << (ty.0 % 64)) != 0)
@@ -1738,8 +1738,8 @@ impl<'b, 'g, 't, A: Allocator + Copy + core::alloc::AllocatorClone> LowerCx<'b, 
         let args: &[PTy] = if args.is_empty() {
             &[]
         } else {
-            copied = {  guard(<[_]>::to_vec(args), cx.scratch) };
-            copied.0.as_slice()
+            copied = {  <[_]>::to_vec(args) };
+            copied.as_slice()
         };
         let index = u32::try_from(index).map_err(|_| Refusal::TooLarge)?;
         ground(types, field, args, cx.ground, cx.scratch, facts).map_err(|error| match named {

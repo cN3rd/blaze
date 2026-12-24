@@ -30,7 +30,7 @@ fn setting(product_version: &str, build_version: &str, darwin_release: &str) -> 
     ));
     let text = UserlandText {
         plist,
-        darwin_release: { guard(CapString::from(darwin_release), alloc) },
+        darwin_release: { CapString::from(darwin_release) },
     };
     pinned_setting("aarch64-apple-darwin", &text, alloc).unwrap_or_else(|e| panic!("{e}"))
 }

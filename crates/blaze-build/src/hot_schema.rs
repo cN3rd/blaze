@@ -166,9 +166,9 @@ impl HotTypeSchema<'_> {
 
 impl Drop for HotTypeSchema<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.type_path, String::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.type_path, String::new()));
         while let Some(field) = self.fields.pop() {
-            field.name.drop_with(self.alloc);
+            drop(field.name);
         }
         {  self.fields.clear(); self.fields.shrink_to_fit(); }
     }
@@ -331,15 +331,15 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
         });
     }
 
-    let mut type_path = guard(String::new(), alloc);
+    let mut type_path = String::new();
     let mut path_status = Ok(());
     facts.item_path(adt, &mut |piece| {
         if path_status.is_ok() {
-            path_status = Ok::<_, blaze_own::AllocFailure>(type_path.0.push_str(piece));
+            path_status = Ok::<_, blaze_own::AllocFailure>(type_path.push_str(piece));
         }
     })?;
     path_status.map_err(HotSchemaError::Alloc)?;
-    let type_path_hash = hash_type_path(type_path.0.as_str());
+    let type_path_hash = hash_type_path(type_path.as_str());
 
     // Canonical structural digest via `schema_hash::hash_type_schema` (identical to
     // `bstd::reflect::type_schema_hash::<T>()` and `type_schema_hash_u128::<T>()`!).
@@ -356,7 +356,7 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
     };
     let mut schema = HotTypeSchema {
         alloc,
-        type_path: LinearGuard::dismiss(type_path).0,
+        type_path: type_path,
         type_path_hash,
         schema_hash,
         schema_digest,
@@ -377,15 +377,15 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
         let offset = u32::try_from(offset_u64)
             .map_err(|_| HotSchemaError::InvalidOffset { field: f_idx })?;
 
-        let mut fname = guard(String::new(), alloc);
+        let mut fname = String::new();
         let mut name_status = Ok(());
         facts.field_name_str(adt, f_idx, &mut |piece| {
             if name_status.is_ok() {
-                name_status = Ok::<_, blaze_own::AllocFailure>(fname.0.push_str(piece));
+                name_status = Ok::<_, blaze_own::AllocFailure>(fname.push_str(piece));
             }
         })?;
         name_status.map_err(HotSchemaError::Alloc)?;
-        let field_id = state_field_id(fname.0.as_str());
+        let field_id = state_field_id(fname.as_str());
         let field_type_digest = hash_type_schema(facts, tys, finfo.ty, alloc)?;
         let field_type_hash = digest_to_u128(field_type_digest);
         let (fsize, falign) = facts.type_layout(finfo.ty, tys)?;
@@ -401,12 +401,12 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
         }
         let flags = facts.field_flags(adt, arg_slice, f_idx, finfo.ty, tys)?;
 
-        state_hasher.part(fname.0.as_str().as_bytes());
+        state_hasher.part(fname.as_str().as_bytes());
         state_hasher.part(&u64::from(field_id).to_le_bytes());
         state_hasher.part(&field_type_digest);
 
         schema.fields.push(HotFieldSchema {
-            name: LinearGuard::dismiss(fname).0,
+            name: fname,
             field_id,
             field_type_hash,
             field_type_digest,
@@ -495,14 +495,14 @@ impl Drop for HotSchemaDiff<'_, '_> {
 fn field_index<'a, 's>(
     schema: &'s HotTypeSchema<'_>,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, CapVec<(&'s str, usize)>>, HotSchemaError> {
-    let mut names = guard(CapVec::new(), alloc);
-    names.0.try_reserve(schema.fields.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSchemaError::Alloc)?;
+) -> Result<CapVec<(&'s str, usize)>, HotSchemaError> {
+    let mut names = CapVec::new();
+    names.try_reserve(schema.fields.len()).map_err(blaze_own::AllocFailure::from).map_err(HotSchemaError::Alloc)?;
     for (index, field) in schema.fields.as_slice().iter().enumerate() {
-        names.0.push((field.name(), index));
+        names.push((field.name(), index));
     }
-    names.0.as_mut_slice().sort_unstable_by_key(|entry| entry.0);
-    if names.0.as_slice().windows(2).any(|pair| matches!(pair, [a, b] if a.0 == b.0)) {
+    names.as_mut_slice().sort_unstable_by_key(|entry| entry.0);
+    if names.as_slice().windows(2).any(|pair| matches!(pair, [a, b] if a.0 == b.0)) {
         return Err(HotSchemaError::LayoutFailed { what: "duplicate field name" });
     }
     Ok(names)
@@ -528,7 +528,7 @@ pub fn diff_hot_schemas<'a, 's>(
     // At most one delta for each new field and one per removed field.
     let capacity = old.fields.len() + new.fields.len();
     let mut deltas = {
-        guard(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(HotSchemaError::Alloc)?, alloc)
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(HotSchemaError::Alloc)?
     };
 
     let mut manual_reason: Option<&'static str> = None;
@@ -544,8 +544,8 @@ pub fn diff_hot_schemas<'a, 's>(
     let new_names = field_index(new, alloc)?;
     for (index, nf) in new.fields.as_slice().iter().enumerate() {
 
-        if let Ok(pos) = old_names.0.as_slice().binary_search_by(|entry| entry.0.cmp(nf.name.as_str())) {
-            let &(_, old_index) = old_names.0.as_slice().get(pos)
+        if let Ok(pos) = old_names.as_slice().binary_search_by(|entry| entry.0.cmp(nf.name.as_str())) {
+            let &(_, old_index) = old_names.as_slice().get(pos)
                 .ok_or(HotSchemaError::LayoutFailed { what: "invalid name index" })?;
             let of = old.fields.as_slice().get(old_index)
                 .ok_or(HotSchemaError::LayoutFailed { what: "invalid field index" })?;
@@ -581,14 +581,14 @@ pub fn diff_hot_schemas<'a, 's>(
             } else {
                 HotFieldDeltaKind::Unchanged
             };
-            deltas.0.push(HotFieldDelta { name: nf.name(), field_id: nf.field_id, kind });
+            deltas.push(HotFieldDelta { name: nf.name(), field_id: nf.field_id, kind });
         } else {
             any_change = true;
             if !nf.has_default {
                 manual_reason.get_or_insert("added field has no default");
             }
             {
-                deltas.0.push(HotFieldDelta {
+                deltas.push(HotFieldDelta {
                     name: nf.name(),
                     field_id: nf.field_id,
                     kind: HotFieldDeltaKind::Added {
@@ -601,9 +601,9 @@ pub fn diff_hot_schemas<'a, 's>(
     }
 
     for of in old.fields.as_slice() {
-        if new_names.0.as_slice().binary_search_by(|entry| entry.0.cmp(of.name.as_str())).is_err() {
+        if new_names.as_slice().binary_search_by(|entry| entry.0.cmp(of.name.as_str())).is_err() {
             any_change = true;
-            deltas.0.push(HotFieldDelta {
+            deltas.push(HotFieldDelta {
                 name: of.name(),
                 field_id: of.field_id,
                 kind: HotFieldDeltaKind::Removed {
@@ -631,7 +631,7 @@ pub fn diff_hot_schemas<'a, 's>(
         new_align: new.align,
         verdict,
         alloc,
-        deltas: LinearGuard::dismiss(deltas).0,
+        deltas: deltas,
     })
 }
 

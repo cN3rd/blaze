@@ -419,6 +419,6 @@ pub fn prove_verification_body<'src, 'id>(
     let module = VerificationModule { specs: &specs, bodies: core::slice::from_ref(body) };
     let reports = prove_verification_module(&module, db, budget, alloc)?;
     let report = reports.as_slice().first().copied();
-    reports.drop_with(*alloc.alloc());
+    drop(reports);
     report.ok_or_else(|| VerificationError::InvalidCall(TextHead::of(body.name)))
 }

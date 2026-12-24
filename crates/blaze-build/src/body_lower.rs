@@ -104,7 +104,7 @@ pub(crate) struct LowerFacts {
 
 impl DropWith<Alloc<'_>> for LowerFacts {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.root_places.drop_with(alloc);
+        drop(self.root_places);
     }
 }
 
@@ -142,11 +142,11 @@ impl<A: Allocator> DropWith<Alloc<'_>> for DirectAirLowering<A> {
         // As for LoweredAir, keep the allocator and owned columns visible to bootstrap.
         let _ = core::any::type_name::<A>();
         self.builder.drop_with(alloc);
-        self.stmt_order.drop_with(alloc);
+        drop(self.stmt_order);
         self.facts.drop_with(alloc);
         core::mem::drop(self.air_types);
         core::mem::drop(self.drop_answers);
-        self.array_tys.drop_with(alloc);
+        drop(self.array_tys);
         core::mem::drop(self.ground_types);
         core::mem::drop(self.refs);
         core::mem::drop(self.callees);
@@ -163,7 +163,7 @@ impl<A: Allocator> DirectAirLowering<A> {
         crate::lowering_counts::materialize();
         let mut builder = guard(self.builder, alloc);
         self.facts.drop_with(alloc);
-        self.array_tys.drop_with(alloc);
+        drop(self.array_tys);
         if let Some(order) = self.stmt_order {
             let mut order = scratch(order, alloc);
             if order.len() != builder.0.statements.len() {
@@ -859,43 +859,43 @@ struct LowerScratch {
 
 impl DropWith<Alloc<'_>> for LowerScratch {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.blocks.drop_with(alloc);
-        self.stmt_next.drop_with(alloc);
-        self.type_children.drop_with(alloc);
-        self.pending_types.drop_with(alloc);
-        self.proj_places.drop_with(alloc);
-        self.field_expanded_words.drop_with(alloc);
-        self.bindings.drop_with(alloc);
-        self.capture_fields.drop_with(alloc);
-        self.captures.drop_with(alloc);
-        self.alloc_scopes.drop_with(alloc);
-        self.scoped_regions.drop_with(alloc);
-        self.provider_regions.drop_with(alloc);
-        self.provider_writes.drop_with(alloc);
-        self.origin_regions.drop_with(alloc);
-        self.referents.drop_with(alloc);
-        self.place_epochs.drop_with(alloc);
-        self.emitted_drops.drop_with(alloc);
-        self.origin_edges.drop_with(alloc);
-        self.reference_edges.drop_with(alloc);
-        self.checked_calls.drop_with(alloc);
-        self.checked_captures.drop_with(alloc);
-        self.checked_returns.drop_with(alloc);
-        self.loop_writes.drop_with(alloc);
-        self.indirect_ref_writes.drop_with(alloc);
-        self.emitted_drop_locals.drop_with(alloc);
-        self.reference_fields.drop_with(alloc);
-        self.local_decl_regions.drop_with(alloc);
-        self.live.drop_with(alloc);
-        self.drop_fields.drop_with(alloc);
-        self.scheduled.drop_with(alloc);
-        self.unresolved.drop_with(alloc);
-        self.active_extended.drop_with(alloc);
-        self.defers.drop_with(alloc);
-        self.targets.drop_with(alloc);
-        self.local_identities.drop_with(alloc);
-        self.local_exprs.drop_with(alloc);
-        self.upvar_identities.drop_with(alloc);
+        drop(self.blocks);
+        drop(self.stmt_next);
+        drop(self.type_children);
+        drop(self.pending_types);
+        drop(self.proj_places);
+        drop(self.field_expanded_words);
+        drop(self.bindings);
+        drop(self.capture_fields);
+        drop(self.captures);
+        drop(self.alloc_scopes);
+        drop(self.scoped_regions);
+        drop(self.provider_regions);
+        drop(self.provider_writes);
+        drop(self.origin_regions);
+        drop(self.referents);
+        drop(self.place_epochs);
+        drop(self.emitted_drops);
+        drop(self.origin_edges);
+        drop(self.reference_edges);
+        drop(self.checked_calls);
+        drop(self.checked_captures);
+        drop(self.checked_returns);
+        drop(self.loop_writes);
+        drop(self.indirect_ref_writes);
+        drop(self.emitted_drop_locals);
+        drop(self.reference_fields);
+        drop(self.local_decl_regions);
+        drop(self.live);
+        drop(self.drop_fields);
+        drop(self.scheduled);
+        drop(self.unresolved);
+        drop(self.active_extended);
+        drop(self.defers);
+        drop(self.targets);
+        drop(self.local_identities);
+        drop(self.local_exprs);
+        drop(self.upvar_identities);
     }
 }
 
@@ -911,7 +911,7 @@ struct Lower<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> {
     first_suspend_block: u32,
     first_do_block: u32,
     drop_answers: PtyMap<bool, A>,
-    array_tys: Guarded<'a, CapVec<u64>>,
+    array_tys: CapVec<u64>,
     work: Guarded<'a, LowerScratch>,
     expr_scratch: Guarded<'a, expr::ExprScratch>,
     ground_types: Vec<PTy, A>,
@@ -929,7 +929,7 @@ struct Lower<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> {
     control_depth: u32,
     next_loop_id: u32,
     allocator: AllocLookup,
-    outline_plan: MonoOutlinePlan<'a>,
+    outline_plan: MonoOutlinePlan,
     resume: Option<Block>,
     ret: Option<PlaceId>,
     ready: Option<(PlaceId, AirTy, u32)>,
@@ -1018,7 +1018,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
                 root_places: CapVec::new(),
             }, arena),
             drop_answers: PtyMap::new_in(backing),
-            array_tys: guard(CapVec::new(), arena),
+            array_tys: CapVec::new(),
             work: guard(LowerScratch {
                 blocks: CapVec::new(),
                 stmt_next: CapVec::new(),
@@ -1318,7 +1318,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             builder,
             stmt_order: stmt_order.map(LinearGuard::dismiss),
             facts: LinearGuard::dismiss(self.facts).0,
-            array_tys: LinearGuard::dismiss(self.array_tys).0,
+            array_tys: self.array_tys,
             drop_answers: self.drop_answers,
             air_types: self.air_types,
             owner: self.body.owner,
@@ -1386,7 +1386,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             StmtKind::Assign { value, .. } => {
                 if let Value::Aggregate { kind: AggregateKind::Array, ty, .. } = value {
                     { 
-                        mark_array_ty(&mut self.array_tys.0, ty);
+                        mark_array_ty(&mut self.array_tys, ty);
                     }
                 }
             }
