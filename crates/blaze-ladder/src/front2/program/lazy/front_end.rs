@@ -88,7 +88,7 @@ fn binding_reads<'n, S: NamesSource<'n>>(
     Ok(())
 }
 
-type InlineArgs<'n> = Covariant<'n, CapVec<tc::PNode>>;
+type InlineArgs<'n> = CapVec<tc::PNode>;
 type ArgsToRow<'n> = Map<InlineArgs<'n>, usize, Alloc<'n>>;
 
 struct InlineForRows<'n> {

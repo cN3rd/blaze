@@ -50,7 +50,7 @@ use blaze_own::{ABTreeMap, Alloc, Erased, format_into};
 use blaze_scope::resolve::Names;
 use blaze_surface::ItemDetail;
 
-type Text = Covariant<'static, String>;
+type Text = String;
 
 /// Examples kept per form.
 const EXAMPLES: usize = 3;

@@ -167,7 +167,7 @@ fn probe_container_member<'n, C: MemberCatalog<'n>>(
 }
 
 // Collect before reading members so the source never has to reenter its item iterator.
-type Containers<'n> = Covariant<'n, CapVec<(LibKey, ItemKind)>>;
+type Containers<'n> = CapVec<(LibKey, ItemKind)>;
 
 fn lang_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, alloc: Alloc<'n>) -> Containers<'n> {
     let mut containers = Covariant::new(CapVec::new(), alloc);

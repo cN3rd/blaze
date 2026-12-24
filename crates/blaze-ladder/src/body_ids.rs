@@ -1685,7 +1685,7 @@ pub const DEFAULT_RECURSION_LIMIT: u32 = 128;
 pub const WALK_MOST_NAME: usize = crate::symbols::NAME_MOST_BYTES + 24 + 4 * blaze_own::blaze_int::idx(crate::symbols::NAME_MOST_NODES);
 
 /// Reusable output for a make. Grow it with the allocator returned by `entry.get().1`.
-pub type EntryBuffer<'a> = Covariant<'a, CapVec<u8>>;
+pub type EntryBuffer<'a> = CapVec<u8>;
 
 /// The buffers one step of the walk ([`Walk::one`]) fills, made once by the caller and reused
 /// by every step, so a step allocates nothing once they have grown.

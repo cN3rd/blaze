@@ -72,7 +72,7 @@ fn invalid_manifest(path: &str, text: &str, error: &blaze_toml::Error) -> CliErr
     )))
 }
 
-type Text = Covariant<'static, String>;
+type Text = String;
 
 fn workspace_patterns(
     workspace: Option<Item<'_, '_, '_>>,
@@ -307,7 +307,7 @@ fn glob_match(mut pattern: &str, mut text: &str) -> bool {
     pattern.bytes().all(|b| b == b'*')
 }
 
-type PackageSet = Covariant<'static, Vec<bool>>;
+type PackageSet = Vec<bool>;
 
 #[derive(Clone, Copy)]
 enum SetOp {

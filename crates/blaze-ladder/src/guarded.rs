@@ -246,45 +246,10 @@ impl<T> Extend<T> for ExtendScratch<'_, '_, T> {
 pub struct RecordAlloc<'a>(pub Alloc<'a>);
 
 impl<'a> blaze_format::WriterIn for RecordAlloc<'a> {
-    type Buffer = Covariant<'a, Vec<u8>>;
+    type Buffer = Vec<u8>;
 
     fn buffer(self, capacity: usize) -> Self::Buffer {
-        { 
-            Covariant::new(Vec::with_capacity(capacity), self.0)
-        }
-    }
-}
-
-impl<'a> blaze_format::WriteBuffer for Covariant<'a, Vec<u8>> {
-
-    fn len(&self) -> usize {
-        Vec::len(self)
-    }
-
-    fn clear(&mut self) {
-        Vec::clear(self);
-    }
-
-    fn reserve(&mut self, additional: usize) {
-        { 
-            Vec::reserve(self, additional);
-        }
-    }
-
-    fn extend_from_slice(&mut self, bytes: &[u8]) {
-        { 
-            Vec::extend_from_slice(self, bytes);
-        }
-    }
-
-    fn resize(&mut self, len: usize, fill: u8) {
-        { 
-            Vec::resize(self, len, fill);
-        }
-    }
-
-    fn as_mut_slice(&mut self) -> &mut [u8] {
-        Vec::as_mut_slice(self)
+        Vec::with_capacity(capacity)
     }
 }
 

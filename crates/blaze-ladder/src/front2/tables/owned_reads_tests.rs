@@ -99,7 +99,7 @@ impl<S: crate::front2::source::NamesSource<'static>> ConstValues<'static> for Co
     }
 }
 
-type Reads = Covariant<'static, Vec<TableRead>>;
+type Reads = Vec<TableRead>;
 
 /// What one run froze: each cell's own names reads and evaluation reads (sorted, each once), by
 /// want; the source's lowerings, own wants and re-entries; every constant asked.
