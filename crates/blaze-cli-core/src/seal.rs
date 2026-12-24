@@ -93,7 +93,7 @@ fn check(len: u32, body: &[u8]) -> [u8; 16] {
 }
 
 /// The sealed bytes of `last` and `leaves`.
-pub fn seal<'f>(last: &[u8], leaves: &[u8], frame: &'f Frame) -> Result<GuardedVec<'f, u8>, SealError> {
+pub fn seal<'f>(last: &[u8], leaves: &[u8], frame: &'f Frame) -> Result<GuardedVec<u8>, SealError> {
     let too_big = |_| SealError::BodyTooLarge;
     let last_len = u32::try_from(last.len()).map_err(too_big)?;
     let body_len = last.len().checked_add(leaves.len()).and_then(|n| n.checked_add(4)).ok_or(SealError::BodyTooLarge)?;

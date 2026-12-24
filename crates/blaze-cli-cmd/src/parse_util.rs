@@ -67,7 +67,7 @@ pub fn extract_manifest_path(args: &Args) -> Result<Option<&str>, &'static str> 
 /// Extracts explicit `-p` / `--package` values from `args` before any `--` passthrough
 /// separator so `units::lay` and `Graph::new` prune unreachable workspace proc-macros and
 /// external crate fetches. Returns empty when `--workspace` / `--all` is present.
-pub fn extract_packages<'a, 'f>(args: &'a Args, frame: &'f Frame) -> guarded::Scratch<'f, &'a str> {
+pub fn extract_packages<'a, 'f>(args: &'a Args, frame: &'f Frame) -> guarded::Scratch<&'a str> {
     { let alloc = frame.arena().alloc();
         let mut out = guarded::Scratch::new(alloc);
         let mut iter = args.each().skip(2).take_while(|a| *a != "--");

@@ -139,9 +139,9 @@ pub struct HomeCodeStore<'m, D: Driver> {
     /// toolchain-class write goes to `toolchain` instead (store/roots.rs `keep_toolchain`); a
     /// hit of either class is the program's too (a get does not know its class, and naming a
     /// toolchain record from the program root as well only keeps it longer).
-    reached: RefCell<GuardedVec<'static, CasKey>>,
+    reached: RefCell<GuardedVec<CasKey>>,
     /// The toolchain-class keys this run wrote: entries and pointers with their targets.
-    toolchain: GuardedVec<'static, CasKey>,
+    toolchain: GuardedVec<CasKey>,
     /// Generation of `lent` when this handle was opened: if no mid-walk commit or external flip
     /// moved past it, `ensure_persisted` takes an O(1) fast path.
     opened_gen: u64,
@@ -160,7 +160,7 @@ pub struct HomeCodeStore<'m, D: Driver> {
     /// into `lent_entries` (borrowing the newly committed segment mmap) on every mid-command
     /// commit so concurrent background GC cannot leave a `lent_pointers` target missing before
     /// `ensure_persisted` runs.
-    pending_puts: GuardedVec<'static, CasKey>,
+    pending_puts: GuardedVec<CasKey>,
     /// Test-only switch for the DST planted-bug control (`SkipLentEntries`).
     #[cfg(test)]
     use_lent_entries: bool,
@@ -186,7 +186,7 @@ pub const STALE_MANIFEST: StoreError = StoreError::Failed {
 /// A full index is always sorted and distinct. On overflow, count only distinct new keys
 /// and leave the existing set intact if the whole batch cannot fit.
 fn extend_root_keys(
-    held: &mut GuardedVec<'_, CasKey>,
+    held: &mut GuardedVec<CasKey>,
     keys: &[CasKey],
     key: CodeKey,
     what: &'static str,

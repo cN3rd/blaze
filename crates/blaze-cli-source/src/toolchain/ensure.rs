@@ -1284,7 +1284,7 @@ mod tests {
             pack: pack_digest,
         }];
         let manifest_buf = must_ok(record::write(&crates, &[], alloc), "manifest record");
-        let manifest_buf = LinearGuard::new(manifest_buf, move |v| v.drop_with(alloc));
+        let manifest_buf = LinearGuard::new(manifest_buf, move |v| drop(v));
         let manifest = manifest_buf.as_slice().to_vec();
         let id = ToolchainView::id_of_bytes(&manifest);
 

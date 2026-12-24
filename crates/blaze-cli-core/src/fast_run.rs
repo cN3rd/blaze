@@ -376,11 +376,11 @@ type Instance = (blaze_typeck::ItemKey, blaze_own::Vec<u8, Shared>);
 
 /// The root has index zero. Each discovered callee gets the next function index.
 /// RefId stays local to each caller. Only the external place is relocated.
-pub struct StageBProgram<'a> {
-    functions: Scratch<'a, blaze_lir::Func<Shared>>,
+pub struct StageBProgram {
+    functions: Scratch<blaze_lir::Func<Shared>>,
 }
 
-impl<'a> StageBProgram<'a> {
+impl<'a> StageBProgram {
     /// Preserve lowering errors while widening local failures into the caller's error type.
     pub fn collect<E: From<FastRunError>>(
         root: blaze_ladder::run::special::RootRow<'_>,
@@ -392,7 +392,7 @@ impl<'a> StageBProgram<'a> {
     ) -> Result<Option<Self>, E> {
         facts.stage_b_air_complete = false;
         // Borrow the root name directly. Only discovered declarations need owned storage.
-        let mut work: Scratch<'_, Instance> = { Scratch::new(alloc) };
+        let mut work: Scratch<Instance> = { Scratch::new(alloc) };
         let mut indices: ByHash<[u8; 32], usize, _> = ByHash::new_in(alloc);
         indices.insert(root.symbol.0, 0);
         let mut program = Self { functions: { Scratch::new(alloc) } };
@@ -500,7 +500,7 @@ impl<'a> StageBProgram<'a> {
     }
 }
 
-impl CalleeProvider for StageBProgram<'_> {
+impl CalleeProvider for StageBProgram {
     fn lookup_callee_from(&self, caller: View<'_>, id: RefId) -> Option<View<'_>> {
         let reference = caller.refs.get(id.index())?;
         if RefKind::from_word(reference.kind) != Some(RefKind::Func) {
@@ -612,7 +612,7 @@ impl FastRunGate {
         entry: &StageBEntry<'_, C>,
         alloc: Alloc<'_>,
     ) -> Result<FastRunExecution, FastRunError> {
-        let mut mem = LinearGuard::new(EvalMem::new(), |m: EvalMem| m.drop_with(alloc));
+        let mut mem = LinearGuard::new(EvalMem::new(), |m: EvalMem| drop(m));
         let config = InterpConfig {
             max_steps: self.policy.max_steps,
             max_call_depth: self.policy.max_call_depth,
@@ -1235,7 +1235,7 @@ mod tests {
         }.unwrap_or_else(|err| panic!("baseline Mach-O export with BLZSLT01 slots: {err:?}"));
         let Some(baseline_slots) = maybe_slots else { panic!("expected a baseline SlotTable") };
         let encoded_slots = { baseline_slots.encode(alloc) }.unwrap_or_else(|err| panic!("encode BLZSLT01: {err:?}"));
-        let encoded_slots = blaze_ladder::Covariant::new(encoded_slots, alloc);
+        let encoded_slots = encoded_slots;
         let decoded_slots = SlotTable::decode(encoded_slots.as_slice(), alloc).unwrap_or_else(|err| panic!("decode BLZSLT01: {err:?}"));
 
         // Patch 1 dirty function (`helper_sym` v1 -> v2) while passing unchanged `main_sym` too.

@@ -924,7 +924,7 @@ pub fn self_upgrade_build_argv<'a>(
     pgo_profile: Option<&'a str>,
     output: &'a str,
     alloc: Alloc<'a>,
-) -> blaze_tool_rt::guarded::Scratch<'a, &'a str> {
+) -> blaze_tool_rt::guarded::Scratch<&'a str> {
     {
         let mut words = blaze_tool_rt::guarded::Scratch::with_capacity(14, alloc);
         words.push("blaze");

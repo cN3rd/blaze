@@ -1184,7 +1184,7 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
     let triples =
         cut_triples(&asked, Some(SideTriple::macros()), &recorded, alloc).map_err(|e| CutError::new(format!("{e}")))?;
 
-    let triples = LinearGuard::new(triples, move |v| v.drop_with(alloc));
+    let triples = LinearGuard::new(triples, move |v| drop(v));
     for triple in triples.as_slice().iter().copied() {
         let (desc, atoms) = target_desc(&answers, triple, alloc)?;
         target_cfgs.push(atoms);
@@ -1407,7 +1407,7 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
         .collect();
 
     let manifest_buf = record::write(&crates, &targets, alloc).map_err(|e| CutError::new(format!("{e}")))?;
-    let manifest_buf = LinearGuard::new(manifest_buf, move |v| v.drop_with(alloc));
+    let manifest_buf = LinearGuard::new(manifest_buf, move |v| drop(v));
     let manifest_bytes = manifest_buf.as_slice().to_vec();
     let id = ToolchainView::id_of_bytes(&manifest_bytes);
     let _view = ToolchainView::open(&manifest_bytes, id)

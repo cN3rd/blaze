@@ -353,7 +353,7 @@ fn blzpgo_portable_lattice_round_trips_merges_idempotently_and_projects_into_bpg
         let Ok(ci_bytes_raw) = ({ encode_blzpgo(&ci_pgo, alloc) }) else {
             panic!("encode ci blzpgo");
         };
-        let ci_bytes = blaze_ladder::Covariant::new(ci_bytes_raw, alloc);
+        let ci_bytes = ci_bytes_raw;
 
         // Build local JIT observation lattice.
         let Ok(local_raw) = build_local_portable_pgo(
@@ -548,7 +548,7 @@ fn stale_profile_resolution_in_pgo_store_preserves_edited_function_weights() {
         let Ok(bytes_raw) = ({ encode_blzpgo(&pgo, alloc) }) else {
             panic!("encode");
         };
-        let blzpgo_bytes = blaze_ladder::Covariant::new(bytes_raw, alloc);
+        let blzpgo_bytes = bytes_raw;
 
         // Stale `.blzpgo` projection:
         // - body_foo_edited has unique CFG shape `shape_foo` -> StaleShapeExact (75% = 750).

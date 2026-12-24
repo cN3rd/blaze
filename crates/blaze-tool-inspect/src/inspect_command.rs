@@ -212,7 +212,7 @@ fn load_workspace_context<'f>(
     edition: edition::PackageEdition,
     frame: &'f Frame,
     alloc: Alloc<'f>,
-) -> Result<Scratch<'f, ContextFile<'f>>, CliError> {
+) -> Result<Scratch<ContextFile<'f>>, CliError> {
     let mut loaded = Scratch::new(alloc);
     let mut seen = guard(Set::<&str>::new(), alloc);
     // Deduplication and the view share each immutable path in the request frame.

@@ -52,7 +52,7 @@ impl bstd::error::Why for TestIgnore {
 }
 
 /// The DST oracle's words `what: e`, `e` ended once said ([`TestIgnore::OracleWords`]).
-fn told<#[blaze::linear] E: core::fmt::Display>(alloc: blaze_own::Alloc<'static>, what: &str, #[blaze::consumes] e: E) -> Guarded<'static, String> {
+fn told<#[blaze::linear] E: core::fmt::Display>(alloc: blaze_own::Alloc<'static>, what: &str, #[blaze::consumes] e: E) -> String {
     let words = format_scratch(alloc, format_args!("{what}: {e}"));
     bstd::error::ignored(e, TestIgnore::OracleWords);
     words
@@ -122,7 +122,7 @@ fn builder() -> Builder {
 }
 
 /// The text of model fn `n`.
-fn text(n: u32) -> Guarded<'static, String> {
+fn text(n: u32) -> String {
     format_scratch(blaze_own::testing::heap().alloc(), format_args!("fn f{n}() -> u32 {{ {n} }}"))
 }
 
@@ -137,11 +137,11 @@ fn reads(n: u32, v: u8) -> ReadsDigest {
 
 /// Model instance `n`'s own parts of its key.
 fn parts(n: u32) -> KeyParts {
-    KeyParts { symbol: fn_symbol_of_name(&n.to_le_bytes()), body: body_digest(text(n).0.as_str(), Some(reads(n, 0))), ground: ContentId::of("code store test ground", &n.to_le_bytes()) }
+    KeyParts { symbol: fn_symbol_of_name(&n.to_le_bytes()), body: body_digest(text(n).as_str(), Some(reads(n, 0))), ground: ContentId::of("code store test ground", &n.to_le_bytes()) }
 }
 
 /// Instance `n`'s one entry (rule 21): 1 to 300 bytes.
-fn entry(n: u32) -> Scratch<'static, u8> {
+fn entry(n: u32) -> Scratch<u8> {
     { let alloc = blaze_own::testing::heap().alloc();
         let mut out = Scratch::new(alloc);
         out.extend((0..1 + (bstd::int::idx(n) * 41) % 300).map(|i| bstd::int::idx(n).wrapping_mul(151).wrapping_add(i).to_le_bytes()[0]));
@@ -241,7 +241,7 @@ fn every_covered_input_moved_alone_is_a_miss() -> TestResult<()> {
     let with_builder = |b: Builder| code_key(&base_parts, &b);
     let moved = [
         ("the body's text", with_parts(KeyParts { body: body_digest("fn f1() -> u32 { 2 }", Some(reads(1, 0))), ..base_parts })),
-        ("a callee's signature (the check's read list)", with_parts(KeyParts { body: body_digest(text(1).0.as_str(), Some(reads(1, 1))), ..base_parts })),
+        ("a callee's signature (the check's read list)", with_parts(KeyParts { body: body_digest(text(1).as_str(), Some(reads(1, 1))), ..base_parts })),
         ("the ground facts", with_parts(KeyParts { ground: ContentId::of("code store test ground", b"moved"), ..base_parts })),
         ("the symbol", with_parts(KeyParts { symbol: fn_symbol_of_name(b"other ground arguments"), ..base_parts })),
         ("overflow checks", with_builder(Builder { settings: Settings { overflow_checks: OverflowChecks::Off, ..base.settings }, ..base })),
@@ -391,16 +391,16 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
         x
     }
 
-    let run_protocol_schedule = |seed: u64, plant: ProtocolPlant| -> Result<(), Guarded<'static, String>> {
+    let run_protocol_schedule = |seed: u64, plant: ProtocolPlant| -> Result<(), String> {
         let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
         let sim = std::rc::Rc::new(core::cell::RefCell::new(Sim::new(seed, Faults::default())));
         let mut next_nonce = 10u64;
         let mut boot_id = 1u64;
 
-        let open_reached = |sim: &std::rc::Rc<core::cell::RefCell<Sim>>, nonce: u64, boot: u64, durable: bool| -> Result<Lent<SharedSim, StoreAlloc>, Guarded<'static, String>> {
+        let open_reached = |sim: &std::rc::Rc<core::cell::RefCell<Sim>>, nonce: u64, boot: u64, durable: bool| -> Result<Lent<SharedSim, StoreAlloc>, String> {
             open(SharedSim(std::rc::Rc::clone(sim)), boot, nonce, durable).map_err(|e| told(alloc, "open failed", e))
         };
-        let big_entry = |id: u32| -> Scratch<'static, u8> {
+        let big_entry = |id: u32| -> Scratch<u8> {
             {
                 let mut out = Scratch::with_capacity(4096, alloc);
                 out.extend((0..4096).map(|i| bstd::int::idx(id).wrapping_mul(67).wrapping_add(i).wrapping_mul(13).to_le_bytes()[0]));
@@ -486,7 +486,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
             if force_gc || (!force_commit && !force_second_commit && choice < 3) {
                 next_nonce += 1;
                 let lent_gc = open_reached(&sim, next_nonce, boot_id, durable)?;
-                let _ = lent_gc.compact_foreground(32).map_err(|e| told(alloc, format_scratch(alloc, format_args!("concurrent gc step {step}")).0.as_str(), e))?;
+                let _ = lent_gc.compact_foreground(32).map_err(|e| told(alloc, format_scratch(alloc, format_args!("concurrent gc step {step}")).as_str(), e))?;
                 gc_runs += 1;
             } else if force_commit || force_second_commit || choice < 6 {
                 let id = next_new_id;
@@ -496,7 +496,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
                 codes.put(class, content_key(id), &bytes).map_err(|e| format_scratch(alloc, format_args!("put new {id}: {e}")))?;
                 codes.point(class, ptr_key(id), content_key(id)).map_err(|e| format_scratch(alloc, format_args!("point new {id}: {e}")))?;
                 stepped.push((id, true));
-                lent_build.commit().map_err(|e| told(alloc, format_scratch(alloc, format_args!("mid-walk commit step {step}")).0.as_str(), e))?;
+                lent_build.commit().map_err(|e| told(alloc, format_scratch(alloc, format_args!("mid-walk commit step {step}")).as_str(), e))?;
                 mid_commits += 1;
                 if lent_build.leases_len() == 0 {
                     return Err(format_scratch(alloc, format_args!("seed {seed} step {step}: mid-walk commit acquired 0 leases (unprotected against concurrent GC)")));

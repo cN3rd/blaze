@@ -709,7 +709,7 @@ fn build_record_bytes<'f, M: Machine, P: Planted<SdkPlant>>(
     (wall_before, pre, before): (u64, Result<(), (Read, Unseen)>, &[u8]),
     answer: &str,
     frame: &'f Frame,
-) -> Result<guarded::Scratch<'f, u8>, Kept> {
+) -> Result<guarded::Scratch<u8>, Kept> {
     if let Err((read, Unseen { errno })) = pre {
         return Err(Kept::Unseen { read, errno });
     }

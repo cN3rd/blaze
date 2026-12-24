@@ -116,23 +116,23 @@ pub struct Head<'r> {
 /// A listing's rows, a part's or a join's: heads, heads no task holds (and why), and the calls
 /// whose walk tops under an entry.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Rows<'r, 'a> {
-    pub heads: Covariant<'a, CapVec<Head<'r>>>,
-    pub unlisted: Covariant<'a, CapVec<(Name, &'r str)>>,
-    pub calls: Scratch<'a, (Name, blaze_id::ItemKey)>,
+pub struct Rows<'r> {
+    pub heads: CapVec<Head<'r>>,
+    pub unlisted: CapVec<(Name, &'r str)>,
+    pub calls: Scratch<(Name, blaze_id::ItemKey)>,
 }
 
-impl<'r, 'a> Rows<'r, 'a> {
-    pub fn new(alloc: Alloc<'a>) -> Rows<'r, 'a> {
+impl<'r, 'a> Rows<'r> {
+    pub fn new(alloc: Alloc<'a>) -> Rows<'r> {
         Rows {
-            heads: Covariant::new(CapVec::new(), alloc),
-            unlisted: Covariant::new(CapVec::new(), alloc),
+            heads: CapVec::new(),
+            unlisted: CapVec::new(),
             calls: Scratch::new(alloc),
         }
     }
 
     /// Every row of `other` after these.
-    pub fn append(&mut self, other: &Rows<'r, '_>) {
+    pub fn append(&mut self, other: &Rows<'r>) {
         self.heads.extend_from_slice(&other.heads);
         self.unlisted.extend_from_slice(&other.unlisted);
         self.calls.extend_from_slice(&other.calls);
@@ -143,9 +143,9 @@ impl<'r, 'a> Rows<'r, 'a> {
 /// rest by head name and by (entry, call)), `by_sig` the least head of each head name, and the
 /// digest of every row.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Joined<'r, 'a> {
-    pub rows: Rows<'r, 'a>,
-    pub by_sig: Scratch<'a, u32>,
+pub struct Joined<'r> {
+    pub rows: Rows<'r>,
+    pub by_sig: Scratch<u32>,
     pub digest: ContentId,
 }
 
@@ -157,7 +157,7 @@ fn head_order<'h>(one: &Head<'h>) -> (Name, Cell, Name, [u8; WANT_BYTES], Cell, 
 }
 
 /// Keep the least (entry, file, cell) for each signature.
-fn signature_index<'a>(heads: &[Head<'_>], alloc: Alloc<'a>) -> Scratch<'a, u32> {
+fn signature_index<'a>(heads: &[Head<'_>], alloc: Alloc<'a>) -> Scratch<u32> {
     let mut by_sig = {
         let mut indices = Scratch::with_capacity(heads.len(), alloc);
         indices.extend((0..heads.len()).map(|at| u32::try_from(at).unwrap_or(u32::MAX)));
@@ -173,7 +173,7 @@ fn signature_index<'a>(heads: &[Head<'_>], alloc: Alloc<'a>) -> Scratch<'a, u32>
 
 /// `rows` joined: sorted, deduped, indexed by head name and digested (the one join, of a
 /// crate made now and checked again at a join's open).
-pub fn join<'r, 'a>(mut rows: Rows<'r, 'a>, alloc: Alloc<'a>) -> Joined<'r, 'a> {
+pub fn join<'r, 'a>(mut rows: Rows<'r>, alloc: Alloc<'a>) -> Joined<'r> {
     rows.heads.sort_unstable_by(|a, b| head_order(a).cmp(&head_order(b)));
     dedup_sorted_by_key(&mut rows.heads, |one: &Head<'_>| (one.entry, one.cell, one.sig));
     let by_sig = signature_index(&rows.heads, alloc);
@@ -186,7 +186,7 @@ pub fn join<'r, 'a>(mut rows: Rows<'r, 'a>, alloc: Alloc<'a>) -> Joined<'r, 'a> 
 }
 
 /// The digest of every row, in order.
-pub fn rows_digest(rows: &Rows<'_, '_>) -> ContentId {
+pub fn rows_digest(rows: &Rows<'_>) -> ContentId {
     let mut h = Hasher::new(LISTING_DOMAIN);
     h.part(&u64::try_from(rows.heads.len()).unwrap_or(u64::MAX).to_le_bytes());
     for one in rows.heads.iter() {
@@ -447,7 +447,7 @@ fn put_count(into: &mut Vec<u8, impl core::alloc::Allocator>, n: usize) {
     into.extend_from_slice(&u32::try_from(n).unwrap_or(u32::MAX).to_le_bytes());
 }
 
-fn put_rows(rows: &Rows<'_, '_>, into: &mut Vec<u8, impl core::alloc::Allocator>) {
+fn put_rows(rows: &Rows<'_>, into: &mut Vec<u8, impl core::alloc::Allocator>) {
     put_count(into, rows.heads.len());
     for one in rows.heads.iter() {
         put_name(into, one.entry);
@@ -488,14 +488,14 @@ fn put_rows(rows: &Rows<'_, '_>, into: &mut Vec<u8, impl core::alloc::Allocator>
 }
 
 /// A file's part as bytes, after what `into` holds.
-pub fn encode_part(rows: &Rows<'_, '_>, into: &mut Vec<u8, impl core::alloc::Allocator>) {
+pub fn encode_part(rows: &Rows<'_>, into: &mut Vec<u8, impl core::alloc::Allocator>) {
     into.extend_from_slice(&PART_MAGIC);
     into.extend_from_slice(&VERSION.to_le_bytes());
     put_rows(rows, into);
 }
 
 /// A crate's join as bytes, after what `into` holds.
-pub fn encode_join(joined: &Joined<'_, '_>, into: &mut Vec<u8, impl core::alloc::Allocator>) {
+pub fn encode_join(joined: &Joined<'_>, into: &mut Vec<u8, impl core::alloc::Allocator>) {
     into.extend_from_slice(&JOIN_MAGIC);
     into.extend_from_slice(&VERSION.to_le_bytes());
     put_rows(&joined.rows, into);
@@ -651,14 +651,14 @@ impl<'r> Cursor<'r> {
         Ok(Head { entry, cell, sig, file, want, item, body_holds_items, name, member, entry_name, by })
     }
 
-    fn rows<'a>(&mut self, alloc: Alloc<'a>) -> Result<Rows<'r, 'a>, ListingRefused> {
+    fn rows<'a>(&mut self, alloc: Alloc<'a>) -> Result<Rows<'r>, ListingRefused> {
         let n = self.count(HEAD_LEAST, "heads")?;
-        let mut heads = Covariant::new(CapVec::with_capacity(n), alloc);
+        let mut heads = CapVec::with_capacity(n);
         for _ in 0..n {
             heads.push(self.head()?);
         }
         let n = self.count(UNLISTED_LEAST, "unlisted heads")?;
-        let mut unlisted = Covariant::new(CapVec::with_capacity(n), alloc);
+        let mut unlisted = CapVec::with_capacity(n);
         for _ in 0..n {
             let sig = self.name("unlisted head's name")?;
             unlisted.push((sig, self.text("unlisted head's reason")?));
@@ -692,7 +692,7 @@ impl<'r> Cursor<'r> {
 }
 
 /// A file's part in `bytes`, its texts read in place and its lists in `alloc`.
-pub fn open_part<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<Rows<'r, 'a>, ListingRefused> {
+pub fn open_part<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<Rows<'r>, ListingRefused> {
     let mut c = Cursor { bytes, at: 0 };
     c.header(&PART_MAGIC, "a file's part")?;
     let rows = { c.rows(alloc) }?;
@@ -714,7 +714,7 @@ pub enum Check {
 
 /// A crate's join in `bytes`, its texts read in place and its lists in `alloc`: its sort
 /// orders, its index and (under [`Check::Full`]) its digest checked here, once.
-pub fn open_join<'r, 'a>(bytes: &'r [u8], check: Check, alloc: Alloc<'a>) -> Result<Joined<'r, 'a>, ListingRefused> {
+pub fn open_join<'r, 'a>(bytes: &'r [u8], check: Check, alloc: Alloc<'a>) -> Result<Joined<'r>, ListingRefused> {
     let mut c = Cursor { bytes, at: 0 };
     c.header(&JOIN_MAGIC, "a crate's join")?;
     let rows = { c.rows(alloc) }?;
@@ -776,7 +776,7 @@ mod tests {
     /// Rows with every part: a head of each want, with and without a member and each kind of
     /// macro tag; heads under one (entry, cell, name) twice (the dedup keeps the least); two
     /// unlisted heads under one name; a call twice.
-    fn rows<'a>(alloc: Alloc<'a>) -> Rows<'static, 'a> {
+    fn rows<'a>(alloc: Alloc<'a>) -> Rows<'static> {
         {
             let mut out = Rows::new(alloc);
             for (at, want) in wants().into_iter().enumerate() {
@@ -812,13 +812,13 @@ mod tests {
         }
     }
 
-    fn part_bytes<'a>(rows: &Rows<'_, '_>, alloc: blaze_own::SharedAlloc<'a>) -> blaze_engine::SVec<'a, u8> {
+    fn part_bytes<'a>(rows: &Rows<'_>, alloc: blaze_own::SharedAlloc<'a>) -> blaze_engine::SVec<'a, u8> {
         let mut out = Vec::new_in(alloc);
         encode_part(rows, &mut out);
         out
     }
 
-    fn join_bytes<'a>(joined: &Joined<'_, '_>, alloc: blaze_own::SharedAlloc<'a>) -> blaze_engine::SVec<'a, u8> {
+    fn join_bytes<'a>(joined: &Joined<'_>, alloc: blaze_own::SharedAlloc<'a>) -> blaze_engine::SVec<'a, u8> {
         let mut out = Vec::new_in(alloc);
         encode_join(joined, &mut out);
         out

@@ -28,12 +28,12 @@ use blaze_world::{Packages, Place, WorldError};
 
 /// The places answered while the names world was made: each `(package, place)`, sorted by
 /// package (a package placed twice answers the same place: `StoreSources` keeps each view).
-pub struct Placed<'a> {
-    by_package: GuardedVec<'a, (LockId, Place<'static>)>,
+pub struct Placed {
+    by_package: GuardedVec<(LockId, Place<'static>)>,
 }
 
-impl Placed<'static> {
-    pub fn into_places(self) -> GuardedVec<'static, (LockId, Place<'static>)> {
+impl Placed {
+    pub fn into_places(self) -> GuardedVec<(LockId, Place<'static>)> {
         self.by_package
     }
 }
@@ -44,7 +44,7 @@ pub fn placed_of(placed: &[(LockId, Place<'static>)], package: LockId) -> Option
     placed.get(at).filter(|(id, _)| *id == package).map(|(_, place)| *place)
 }
 
-impl<'a> Placed<'a> {
+impl<'a> Placed {
     /// Where the package `package` is, as the world was told; `None`: the world never placed
     /// it (no unit of it was listed), which the runner refuses by the crate's name.
     pub fn of(&self, package: LockId) -> Option<Place<'static>> {
@@ -53,25 +53,25 @@ impl<'a> Placed<'a> {
 }
 
 /// The world's `Packages` while it is made: every answer of `inner` passed on and kept.
-pub struct Placing<'p, 'a, P> {
+pub struct Placing<'p, P> {
     inner: &'p mut P,
-    seen: GuardedVec<'a, (LockId, Place<'static>)>,
+    seen: GuardedVec<(LockId, Place<'static>)>,
 }
 
-impl<'p, 'a, P: Packages<'static>> Placing<'p, 'a, P> {
-    pub fn new(inner: &'p mut P, alloc: Alloc<'a>) -> Placing<'p, 'a, P> {
+impl<'p, 'a, P: Packages<'static>> Placing<'p, P> {
+    pub fn new(inner: &'p mut P, alloc: Alloc<'a>) -> Placing<'p, P> {
         Placing { inner, seen: GuardedVec::new_in(alloc) }
     }
 
     /// The places kept, sorted by package (stable: the first answer of a package first).
-    pub fn finish(self) -> Placed<'a> {
+    pub fn finish(self) -> Placed {
         let mut by_package = self.seen;
         by_package.sort_by_key(|(id, _)| *id);
         Placed { by_package }
     }
 }
 
-impl<'f, P: Packages<'static>> Packages<'f> for Placing<'_, '_, P> {
+impl<'f, P: Packages<'static>> Packages<'f> for Placing<'_, P> {
     fn place(&mut self, package: LockId) -> Result<Place<'f>, WorldError<'f>> {
         let place = match self.inner.place(package) {
             Ok(place) => place,

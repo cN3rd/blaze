@@ -103,9 +103,9 @@ pub enum RpcDispatchKind {
     WhyTarget,
 }
 
-pub struct RpcDispatch<'r, 'a> {
+pub struct RpcDispatch<'r> {
     pub kind: RpcDispatchKind,
-    pub argv: guarded::Scratch<'a, &'r str>,
+    pub argv: guarded::Scratch<&'r str>,
     pub artifact: Option<&'r str>,
     pub stats: bool,
     pub plain: bool,
@@ -118,13 +118,13 @@ pub struct RpcPlanError {
     pub message: &'static str,
 }
 
-fn rpc_push_safety<'r, 'a>(argv: &mut guarded::Scratch<'a, &'r str>, safety: &'r blaze_api::ASafetyPolicy<'a>) {
+fn rpc_push_safety<'r, 'a>(argv: &mut guarded::Scratch<&'r str>, safety: &'r blaze_api::ASafetyPolicy<'a>) {
     if safety.allow_all_unsafe {
         argv.push("--allow-unsafe");
     }
 }
 
-fn rpc_push_debug<'r, 'a>(argv: &mut guarded::Scratch<'a, &'r str>, debug: blaze_api::DebugOpts) {
+fn rpc_push_debug<'r, 'a>(argv: &mut guarded::Scratch<&'r str>, debug: blaze_api::DebugOpts) {
     if debug.stats {
         argv.push("--stats");
     }
@@ -136,7 +136,7 @@ fn rpc_push_debug<'r, 'a>(argv: &mut guarded::Scratch<'a, &'r str>, debug: blaze
 
 /// Sans-IO planner translating a canonical [`blaze_api::Request`] into an internal command
 /// dispatch plan and canonical argv.
-pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Alloc<'a>) -> Result<RpcDispatch<'r, 'a>, RpcPlanError> {
+pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Alloc<'a>) -> Result<RpcDispatch<'r>, RpcPlanError> {
     use blaze_api::{CompileMode, Request, Target, WhyQuery};
 
     {

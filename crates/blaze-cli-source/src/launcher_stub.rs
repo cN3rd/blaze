@@ -1402,7 +1402,7 @@ mod tests {
 
         // Hex round-trip as passed from blaze-launcher to `blaze jit-exec`.
         let hex = blaze_tool_rt::guarded::format_scratch(alloc, format_args!("{}", Hex(encoded.as_bytes())));
-        let decoded_hex = JitBuildManifest::decode_hex(hex.0.as_str(), &frame)
+        let decoded_hex = JitBuildManifest::decode_hex(hex.as_str(), &frame)
             .map_err(|err| err.to_string())?;
         assert_eq!(decoded_hex, original);
 

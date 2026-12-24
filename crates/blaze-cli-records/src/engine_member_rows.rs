@@ -180,29 +180,29 @@ pub struct Block<'r> {
 /// A member's listing row, opened ([`open`]) or about to be encoded ([`encode`]). `'r`: its
 /// texts (the row's bytes, read in place); `'a`: its lists.
 #[derive(Debug, PartialEq)]
-pub struct MemberRow<'r, 'a> {
+pub struct MemberRow<'r> {
     /// Bodies a macro wrote that no entry covers.
     pub uncovered: u32,
     /// The first of them by label, at most [`MOST_UNCOVERED_NAMED`].
-    pub named: Covariant<'a, Vec<&'r str>>,
+    pub named: Vec<&'r str>,
     /// Written bodies placed at a file entry, in `written_by`'s order.
-    pub written: Covariant<'a, Vec<Written<'r>>>,
+    pub written: Vec<Written<'r>>,
     /// Bodies of blocks' modules, sorted by (owner, key); or why they could not be told apart.
-    pub blocks: Result<Covariant<'a, Vec<Block<'r>>>, InBlocksError>,
+    pub blocks: Result<Vec<Block<'r>>, InBlocksError>,
     /// Pre-indexed `(block_or_expansion_key, item_key)` aliases for free fn/const/static items in
     /// block modules, sorted and deduplicated, so incremental body edits never scan all items and
     /// macro expansions in the crate.
-    pub block_locals: Covariant<'a, Vec<(ItemKey, ItemKey)>>,
+    pub block_locals: Vec<(ItemKey, ItemKey)>,
 }
 
 /// Pre-indexed view of [`MemberRow::written`] sorted once per member by `(file, entry, orig)` so
 /// per-file slicing, per-entry lookup, and ancestor `taken_above` checks run in `O(log W)` while
 /// preserving exact `written_by` order within each `(file, entry)` (rule 25).
-pub struct WrittenIndex<'r, 'a> {
-    sorted: Scratch<'a, (u32, u32, usize, Written<'r>)>,
+pub struct WrittenIndex<'r> {
+    sorted: Scratch<(u32, u32, usize, Written<'r>)>,
 }
 
-impl<'r, 'a> WrittenIndex<'r, 'a> {
+impl<'r, 'a> WrittenIndex<'r> {
     /// Builds the sorted index over `written` in `O(W log W)`.
     pub fn build(written: &[Written<'r>], alloc: Alloc<'a>) -> Self {
         let mut sorted = {
@@ -244,10 +244,10 @@ impl<'s, 'r> WrittenFileSlice<'s, 'r> {
     }
 }
 
-impl<'r> MemberRow<'r, '_> {
+impl<'r> MemberRow<'r> {
     /// Builds a [`WrittenIndex`] over this row's written bodies once per member (`O(W log W)`),
     /// avoiding repeated `O(F * W)` per-file scans and `O(W)` per-entry linear searches.
-    pub fn written_index<'a>(&self, alloc: Alloc<'a>) -> WrittenIndex<'r, 'a> {
+    pub fn written_index<'a>(&self, alloc: Alloc<'a>) -> WrittenIndex<'r> {
         WrittenIndex::build(&self.written, alloc)
     }
 
@@ -275,7 +275,7 @@ fn kept_text<'a>(frame: &'a bstd::mem::Frame, args: fmt::Arguments<'_>) -> &'a s
 /// The row of the member whose own crate's records are `records` (crate 0) and whose expansion
 /// texts are `texts` (`None`: its crate has none), from its WHOLE listing: what the Bodies phase
 /// took from that listing each command (module doc, THE ROW), derived exactly as it was there.
-pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, frame: &'n bstd::mem::Frame, alloc: Alloc<'n>) -> MemberRow<'n, 'n> {
+pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, frame: &'n bstd::mem::Frame, alloc: Alloc<'n>) -> MemberRow<'n> {
     // Only walk the crate's full listing when expansion texts exist: `written_by` and `in_blocks`
     // are both empty when `texts` is `None`.
     let (written, blocks) = match texts {
@@ -288,7 +288,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
     // The bodies a macro wrote that no entry covers: neither at a file entry nor in a block's
     // module (counted only when the blocks were told apart, as before).
     let mut uncovered = 0u32;
-    let mut named = Covariant::new(Vec::new(), alloc);
+    let mut named = Vec::new();
     if let Ok(blocks) = blocks.as_ref() {
         if written.iter().any(|w| w.top.is_err()) {
             let mut block_keys = {
@@ -309,7 +309,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
         }
     }
     let placed = {
-        let mut placed = Covariant::new(Vec::with_capacity(written.len()), alloc);
+        let mut placed = Vec::with_capacity(written.len());
         for w in written.iter() {
             let Ok(top) = w.top else { continue };
             placed.push(Written {
@@ -322,11 +322,11 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
         placed
     };
     let blocks = blocks.map(|blocks| {
-        let mut out = Covariant::new(Vec::with_capacity(blocks.len()), alloc);
+        let mut out = Vec::with_capacity(blocks.len());
         out.extend(blocks.iter().map(|b| Block { owner: b.owner, key: b.key, name: body_name(records, b.listed.body) }));
         out
     });
-    let mut block_locals = Covariant::new(Vec::new(), alloc);
+    let mut block_locals = Vec::new();
     if let Some(items) = records.items_record(0) {
         // First collect all expansion-placed fn/const/static items. Only build `stop_blocks` and
         // run `walk_up` when at least one exists and `texts` is present, and read impl/trait
@@ -378,7 +378,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
 }
 
 /// `row`'s bytes appended to `into` (module doc, THE FORM).
-pub fn encode(row: &MemberRow<'_, '_>, into: &mut impl FnMut(&[u8])) {
+pub fn encode(row: &MemberRow<'_>, into: &mut impl FnMut(&[u8])) {
     fn text(into: &mut impl FnMut(&[u8]), text: &str) {
         into(&count(text.len()));
         into(text.as_bytes());
@@ -522,7 +522,7 @@ impl<'r> Cursor<'r> {
 
 /// The row in `bytes`, its texts read in place and its lists in `alloc`: every length and tag
 /// checked here once, nothing after the end (module doc, THE FORM).
-pub fn open<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<MemberRow<'r, 'a>, RowRefused> {
+pub fn open<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<MemberRow<'r>, RowRefused> {
     let mut c = Cursor { bytes, at: 0 };
     if c.take(MAGIC.len(), "magic").map_err(|_| RowRefused::Magic)? != &MAGIC[..] {
         return Err(RowRefused::Magic);
@@ -536,13 +536,13 @@ pub fn open<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<MemberRow<'r, '
     if n > MOST_UNCOVERED_NAMED || u32::try_from(n).map_or(true, |n| n > uncovered) {
         return Err(RowRefused::Named { named: u32::try_from(n).unwrap_or(u32::MAX), uncovered });
     }
-    let mut named = { Covariant::new(Vec::with_capacity(n), alloc) };
+    let mut named = { Vec::with_capacity(n) };
     for _ in 0..n {
         named.push(c.text("named body")?);
     }
     // file 4, entry 4, tag 1, two texts' lengths 8.
     let n = c.count(17, "written bodies")?;
-    let mut written = { Covariant::new(Vec::with_capacity(n), alloc) };
+    let mut written = { Vec::with_capacity(n) };
     for _ in 0..n {
         let file = c.read_u32("written body's file")?;
         let entry = c.read_u32("written body's entry")?;
@@ -561,7 +561,7 @@ pub fn open<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<MemberRow<'r, '
         0 => {
             // owner 32, key 32, a text's length 4.
             let n = c.count(68, "bodies of blocks")?;
-            let mut blocks = { Covariant::new(Vec::with_capacity(n), alloc) };
+            let mut blocks = { Vec::with_capacity(n) };
             for _ in 0..n {
                 let at = c.at;
                 let owner = c.key("block body's owner")?;
@@ -582,7 +582,7 @@ pub fn open<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<MemberRow<'r, '
         found => return Err(RowRefused::Tag { at, what: "blocks", found }),
     };
     let n = c.count(64, "block locals")?;
-    let mut block_locals = { Covariant::new(Vec::with_capacity(n), alloc) };
+    let mut block_locals = { Vec::with_capacity(n) };
     for _ in 0..n {
         let at = c.at;
         let exp = c.key("block local's expansion")?;
@@ -613,22 +613,22 @@ use super::{
 
     /// A row with every part: uncovered bodies named, written bodies with and without a key, and
     /// bodies of blocks.
-    fn full<'a>(alloc: Alloc<'a>) -> MemberRow<'static, 'a> {
-        let mut named = Covariant::new(Vec::new(), alloc);
+    fn full<'a>(alloc: Alloc<'a>) -> MemberRow<'static> {
+        let mut named = Vec::new();
         named.push("{the expansion of `m!`}::a");
         named.push("{the expansion of `m!`}::b");
-        let mut written = Covariant::new(Vec::new(), alloc);
+        let mut written = Vec::new();
         written.push(Written { top: (0, ItemIndex(3)), key: Some(key(1)), by: "m", label: "{the expansion of `m!`}::f" });
         written.push(Written { top: (1, ItemIndex(0)), key: None, by: "crate::n", label: "{the expansion of `crate::n!`}::clone" });
-        let mut blocks = Covariant::new(Vec::new(), alloc);
+        let mut blocks = Vec::new();
         blocks.push(Block { owner: key(1), key: key(2), name: "serialize" });
         blocks.push(Block { owner: key(4), key: key(3), name: "_" });
-        let mut block_locals = Covariant::new(Vec::new(), alloc);
+        let mut block_locals = Vec::new();
         block_locals.push((key(5), key(6)));
         MemberRow { uncovered: 3, named, written, blocks: Ok(blocks), block_locals }
     }
 
-    fn bytes_of<'a>(row: &MemberRow<'_, '_>, alloc: Alloc<'a>) -> Scratch<'a, u8> {
+    fn bytes_of<'a>(row: &MemberRow<'_>, alloc: Alloc<'a>) -> Scratch<u8> {
         let mut out = { Scratch::new(alloc) };
         encode(row, &mut |chunk| { out.extend_from_slice(chunk) });
         out
@@ -650,10 +650,10 @@ use super::{
         for why in InBlocksError::ALL {
             let refused = MemberRow {
                 uncovered: 0,
-                named: Covariant::new(Vec::new(), g),
-                written: Covariant::new(Vec::new(), g),
+                named: Vec::new(),
+                written: Vec::new(),
                 blocks: Err(why),
-                block_locals: Covariant::new(Vec::new(), g),
+                block_locals: Vec::new(),
             };
             let bytes = bytes_of(&refused, g);
             assert_eq!(open(&bytes, g).unwrap_or_else(|e| panic!("a refused row failed to open: {e}")).blocks, Err(why), "the cause is kept");
@@ -790,7 +790,7 @@ use super::{
     fn written_index_matches_brute_force_and_preserves_order() {
         let heap = blaze_own::testing::heap();
         let g = heap.alloc();
-        let mut written = Covariant::new(Vec::new(), g);
+        let mut written = Vec::new();
         // Intentionally unsorted by file and entry, with multiple bodies sharing `(2, 5)`.
         { 
             written.push(Written { top: (2, ItemIndex(5)), key: Some(key(10)), by: "first_m", label: "lbl_first" });
@@ -802,14 +802,14 @@ use super::{
         }
         let row = MemberRow {
             uncovered: 0,
-            named: Covariant::new(Vec::new(), g),
+            named: Vec::new(),
             written,
-            blocks: Ok(Covariant::new(Vec::new(), g)),
-            block_locals: Covariant::new(Vec::new(), g),
+            blocks: Ok(Vec::new()),
+            block_locals: Vec::new(),
         };
         let idx = row.written_index(g);
         for file in 0..4u32 {
-            let brute_file: Scratch<'_, Written<'_>> = { let alloc = g;
+            let brute_file: Scratch<Written<'_>> = { let alloc = g;
                 let mut v = Scratch::new(alloc);
                 v.extend(row.written_in(file).copied());
                 v
@@ -822,12 +822,12 @@ use super::{
                 let indexed_by = indexed_entries.first().map(|e| e.3.by);
                 assert_eq!(indexed_by, brute_by, "first `by` mismatch at ({file}, {entry})");
 
-                let brute_all: Scratch<'_, Written<'_>> = { let alloc = g;
+                let brute_all: Scratch<Written<'_>> = { let alloc = g;
                     let mut v = Scratch::new(alloc);
                     v.extend(brute_file.iter().filter(|w| w.top == top).copied());
                     v
                 };
-                let indexed_all: Scratch<'_, Written<'_>> = { let alloc = g;
+                let indexed_all: Scratch<Written<'_>> = { let alloc = g;
                     let mut v = Scratch::new(alloc);
                     v.extend(indexed_entries.iter().map(|e| e.3));
                     v

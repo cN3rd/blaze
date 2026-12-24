@@ -166,7 +166,7 @@ impl WalkFailureCollector {
             signature: &'a str,
             is_panic: bool,
             count: usize,
-            items: Scratch<'static, (&'a str, ItemKey, [u8; 32])>,
+            items: Scratch<(&'a str, ItemKey, [u8; 32])>,
         }
         let alloc = self.alloc.local();
         let mut groups = { Scratch::new(alloc) };

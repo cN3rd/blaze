@@ -223,7 +223,7 @@ mod tests {
         let erased = blaze_own::Erased::new(frame);
         let alloc = erased.handle();
         let manifest = must_ok(record::write(&[], &[], alloc), "a record");
-        let manifest = LinearGuard::new(manifest, move |v| v.drop_with(alloc));
+        let manifest = LinearGuard::new(manifest, move |v| drop(v));
         let manifest = manifest.as_slice();
         let id = ToolchainView::id_of_bytes(manifest);
         // The simulation keeps the home beneath its one root (`Fs::home`).

@@ -172,7 +172,7 @@ fn body_text_at<'n>(records: &'n Records<'n>, body: BodyRef<'n>) -> Option<At> {
 /// went on to the writer's file entry and listed the block's bodies a second time, as written
 /// bodies (`{the expansion of `std::main!`}::MANIFEST` beside `{a block of `main`}::MANIFEST`,
 /// 2026-11-21).
-fn block_stops<'n>(records: &'n Records<'n>, krate: CrateItemKey, listed: &[Listed<'n>], alloc: Alloc<'n>) -> Scratch<'n, (ItemKey, ItemKey)> {
+fn block_stops<'n>(records: &'n Records<'n>, krate: CrateItemKey, listed: &[Listed<'n>], alloc: Alloc<'n>) -> Scratch<(ItemKey, ItemKey)> {
     let mut blocks = Scratch::with_capacity(listed.len(), alloc);
     for l in listed.iter() {
         if let Some(key) = body_key(records, l.body) {
@@ -317,7 +317,7 @@ pub fn written_path<'n>(
 /// a listed body's block ([`block_stops`]) is that block's and [`in_blocks`]'s alone: not here.
 /// With no crate key there is no stop list: [`in_blocks`] is then refused (`NoCrateKey`), and
 /// every entry with it (engine_bodies.rs `groups`), so no body is checked twice.
-pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, listed: &[Listed<'n>], alloc: Alloc<'n>) -> Scratch<'n, WrittenBy<'n>> {
+pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, listed: &[Listed<'n>], alloc: Alloc<'n>) -> Scratch<WrittenBy<'n>> {
     let crate_key = NamesSource::crate_key(records, 0);
     let blocks = match crate_key {
         Some(krate) => { block_stops(records, krate, listed, alloc) },
@@ -344,7 +344,7 @@ pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, list
         }
     }
     calls.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.body.cmp(&b.1.body)));
-    let mut out: Scratch<'n, WrittenBy<'n>> = { Scratch::with_capacity(calls.len(), alloc) };
+    let mut out: Scratch<WrittenBy<'n>> = { Scratch::with_capacity(calls.len(), alloc) };
     let mut last: Option<(ItemKey, &'n str, Result<Up, &'static str>)> = None;
     for (call, l) in calls.iter().copied() {
         let (by, up) = match last {
@@ -476,7 +476,7 @@ impl InBlocksError {
 /// container's: `body_text_at`) through the calls that wrote it stops at a listed body's
 /// [`block_key`] ([`block_stops`], [`walk_up`]). A body whose walk ends in a file, or
 /// cannot be walked, is no block's and is not here ([`written_by`] says where it is).
-pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, listed: &[Listed<'n>], alloc: Alloc<'n>) -> Result<Scratch<'n, InBlock<'n>>, InBlocksError> {
+pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, listed: &[Listed<'n>], alloc: Alloc<'n>) -> Result<Scratch<InBlock<'n>>, InBlocksError> {
     let krate = NamesSource::crate_key(records, 0).ok_or(InBlocksError::NoCrateKey)?;
     let blocks = { block_stops(records, krate, listed, alloc) };
     let stop = |at: ItemKey| blocks.binary_search_by(|b| b.0.cmp(&at)).is_ok();
@@ -526,7 +526,7 @@ pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, liste
         }
     }
     links.truncate(kept);
-    let mut out: Scratch<'n, InBlock<'n>> = { Scratch::with_capacity(links.len(), alloc) };
+    let mut out: Scratch<InBlock<'n>> = { Scratch::with_capacity(links.len(), alloc) };
     for &(key, within, listed, skip_self, _, is_free_inside) in links.iter() {
         // Up through the bodies of blocks, at most one step a body of a block (rule 18).
         let mut owner = within;
@@ -640,7 +640,7 @@ pub fn each_covered<'n, 'a, T>(
     root: Root<'n>,
     alloc: Alloc<'a>,
     check: impl FnMut(&mut ProjectWorld<'n, &'n Records<'n>>, BodyRef<'n>) -> T,
-) -> blaze_ladder::Covariant<'a, blaze_own::cap::Vec<Reached<'n, T>>> {
+) -> blaze_own::cap::Vec<Reached<'n, T>> {
     world.each_from(&[root.listed()], alloc, check)
 }
 
