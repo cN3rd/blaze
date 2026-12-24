@@ -284,7 +284,7 @@ impl Instances {
 
     pub(super) fn key_failure(&mut self, clash: KeyClash) {
         if !self.key_failures.iter().any(|old| old.key == clash.key) {
-            self.key_failures.push_in(clash);
+            self.key_failures.push(clash);
         }
     }
 

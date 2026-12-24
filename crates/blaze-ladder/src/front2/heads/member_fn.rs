@@ -145,7 +145,7 @@ impl<'n> Store<'n> {
         let alloc = self.tys.alloc();
         let ms = { members(names, impl_, alloc) }
             .map_err(super::HeadError::lowering_why)?;
-        for m in ms.0.iter() {
+        for m in ms.iter() {
             if !matches!(m.detail, ItemDetail::Fn { .. }) || m.name != name {
                 continue;
             }
@@ -172,7 +172,7 @@ impl<'n> Store<'n> {
                 if let Some(trait_lib) = trait_lib {
                     let trait_ms = { members(names, trait_lib, alloc) }
                         .map_err(super::HeadError::lowering_why)?;
-                    for tm in trait_ms.0.iter() {
+                    for tm in trait_ms.iter() {
                         if !matches!(tm.detail, ItemDetail::Fn { .. }) || tm.name != name {
                             continue;
                         }
@@ -181,8 +181,8 @@ impl<'n> Store<'n> {
                             synthesize_delegated_method(tm.text, tm.name, delegate_expr, edition, alloc)
                         }?;
                         let synth_text = match lowered.as_ref() {
-                            Some(frame) if frame.scope == impl_ && frame.text == synth_buf.0.as_str() => frame.text,
-                            Some(_) | None => self.locals.keep_text(synth_buf.0.as_str()),
+                            Some(frame) if frame.scope == impl_ && frame.text == synth_buf.as_str() => frame.text,
+                            Some(_) | None => self.locals.keep_text(synth_buf.as_str()),
                         };
                         let synth_member = Member {
                             lib: impl_,

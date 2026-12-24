@@ -2035,7 +2035,7 @@ impl Buckets {
         if home.all == Home::Scoped {
             let mut out = Vec::new();
             match self.witnesses.resolve(trait_, shape) {
-                WitnessResolution::Resolved(key) => out.push_in(key),
+                WitnessResolution::Resolved(key) => out.push(key),
                 // The gap reports both keys. Never ask the solver to break a tie.
                 WitnessResolution::Ambiguous(..) | WitnessResolution::Missing => {}
             }
@@ -2463,7 +2463,7 @@ impl BucketIndex {
                             }
                         }
                     }
-                    b.unread_why.push_in((key, why));
+                    b.unread_why.push((key, why));
                 }
             }
         }
@@ -2475,11 +2475,11 @@ impl BucketIndex {
         if home.all == Home::Scoped {
             return out;
         }
-        out.extend_from_slice_in(self.by_shape.0.get(&(trait_, shape)).map_or(&[], |v| v.as_slice()));
-        out.extend_from_slice_in(self.any.0.get(&trait_).map_or(&[], |v| v.as_slice()));
-        out.extend_from_slice_in(self.unread_by_shape.0.get(&shape).map_or(&[], |v| v.as_slice()));
-        out.extend_from_slice_in(&self.unread_any);
-        out.extend_from_slice_in(&self.unread_blind);
+        out.extend_from_slice(self.by_shape.get(&(trait_, shape)).map_or(&[], |v| v.as_slice()));
+        out.extend_from_slice(self.any.get(&trait_).map_or(&[], |v| v.as_slice()));
+        out.extend_from_slice(self.unread_by_shape.get(&shape).map_or(&[], |v| v.as_slice()));
+        out.extend_from_slice(&self.unread_any);
+        out.extend_from_slice(&self.unread_blind);
         self.keep_home(&mut out, home);
         out.sort_unstable();
         out.dedup();
@@ -2570,7 +2570,7 @@ impl BucketIndex {
         if home.all == Home::Scoped {
             return out;
         }
-        let filed: &[_] = self.negative.0.get(&trait_).map_or(&[], |v| v.as_slice());
+        let filed: &[_] = self.negative.get(&trait_).map_or(&[], |v| v.as_slice());
         out.extend(filed.iter().filter(|(_, at)| fits(*at, shape)).map(|(k, _)| *k));
         self.keep_home(&mut out, home);
         out.sort_unstable();
@@ -2580,12 +2580,12 @@ impl BucketIndex {
     /// The candidates for an inherent fn of `shape`, each once.
     pub fn inherent_candidates(&self, shape: Shape, home: Homes) -> OwnedVec<'static, LibKey> {
         let mut out = Vec::new();
-        out.extend_from_slice_in(self.inherent_by_shape.0.get(&shape).map_or(&[], |v| v.as_slice()));
+        out.extend_from_slice(self.inherent_by_shape.get(&shape).map_or(&[], |v| v.as_slice()));
         out.extend(self.inherent_any.iter().copied());
         // A trait impl (its trait written in its header's text, though unread, refused or
         // lost by the lowering: `written_trait`) is never an inherent candidate; `unread_blind`
         // holds only impls whose header text does not read as an impl at all.
-        out.extend_from_slice_in(&self.unread_blind);
+        out.extend_from_slice(&self.unread_blind);
         self.keep_home(&mut out, home);
         out.sort_unstable();
         out.dedup();
@@ -2607,7 +2607,7 @@ impl BucketIndex {
     /// Records an unread candidate whose header failed.
     pub fn fail(&mut self, k: LibKey, why: Box<str>) {
         if let Err(at) = self.failed.binary_search_by_key(&k, |f| f.0) {
-            self.failed.insert_shift_in(at, (k, why));
+            self.failed.insert(at, (k, why));
         }
     }
 
@@ -2652,7 +2652,7 @@ impl Buckets {
             // impl decides an auto trait's structural rule and never meets a positive goal).
             let mut candidates = self.trait_candidates(trait_, shape, home);
             let ix = self.index();
-            candidates.extend_from_slice_in(&ix.negative_of(trait_, shape, home));
+            candidates.extend_from_slice(&ix.negative_of(trait_, shape, home));
             candidates.retain_mut(|k| sight.sees(ix.krate(*k)));
             candidates.sort_unstable();
             candidates.dedup();
@@ -2719,8 +2719,8 @@ impl Buckets {
         let mut got = Vec::with_capacity(rows.len());
         let mut fps = Vec::with_capacity(rows.len());
         for &(key, h) in rows.iter() {
-            got.push_in(key);
-            fps.push_in(blaze_typeck::infer::fingerprint_portable_impl(view, h.self_ty, h.trait_args.list()));
+            got.push(key);
+            fps.push(blaze_typeck::infer::fingerprint_portable_impl(view, h.self_ty, h.trait_args.list()));
         }
         let answer = TraitAnswer { items: got, fingerprints: fps, failed: first_failed };
         self.answers.insert(asked, answer).map_err(Unfilled::Rows)?;
@@ -2825,11 +2825,11 @@ impl Buckets {
                 // used, and one refused then is the gap of that fn alone (`Gap::FnHead`, from
                 // `fn_sig`). So the answer is the impls' text's, whatever was made before it.
                 let self_param = *h.fn_self.as_slice().get(at).ok_or(Unfilled::Fn(f))?;
-                got.push_in(AssocItem { container: ck, item: f, kind: AssocKind::Fn { self_param } });
+                got.push(AssocItem { container: ck, item: f, kind: AssocKind::Fn { self_param } });
             }
             for &(n, c) in h.consts.iter() {
                 if n == name {
-                    got.push_in(AssocItem { container: ck, item: c, kind: AssocKind::Const });
+                    got.push(AssocItem { container: ck, item: c, kind: AssocKind::Const });
                 }
             }
         }

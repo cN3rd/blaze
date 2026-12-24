@@ -724,13 +724,13 @@ fn reads_as_slice<'r, 'a, T>(v: &'r Vec<T>) -> &'r [T] {
 /// A worker lends only heap-owned scratch. A standalone recorder uses its own
 /// allocator. The closure cannot store a frame reference in the worker.
 enum Scratch<'a> {
-    Owned(Covariant<'a, Box<BodyReadScratch<'a>>>),
-    Worker(&'a mut BodyReadScratch<'static>),
+    Owned(Covariant<'a, Box<BodyReadScratch>>),
+    Worker(&'a mut BodyReadScratch),
 }
 
 impl Scratch<'_> {
     #[inline]
-    fn with_mut<T>(&mut self, f: impl FnOnce(&mut BodyReadScratch<'_>) -> T) -> T {
+    fn with_mut<T>(&mut self, f: impl FnOnce(&mut BodyReadScratch) -> T) -> T {
         match self {
             Self::Owned(s) => f(s),
             Self::Worker(s) => f(s),
@@ -848,7 +848,7 @@ impl<'a> Recorder<'a> {
     pub fn with_scratch(
         opts: RecorderOpts<'a>,
         shared: &'a SharedBindingKeys,
-        scratch: &'a mut BodyReadScratch<'static>,
+        scratch: &'a mut BodyReadScratch,
     ) -> Recorder<'a> {
         scratch.reset();
         Self::from_scratch(opts, BindingCache::Shared(shared), Scratch::Worker(scratch))
@@ -1373,7 +1373,7 @@ impl Recorder<'_> {
         self.place_offered(read, place, !matches!(read, TableRead::Impls { .. }))
     }
 
-    fn memoize(&self, scratch: &mut BodyReadScratch<'_>, read: TableRead) {
+    fn memoize(&self, scratch: &mut BodyReadScratch, read: TableRead) {
         self.allocating.set(Some("the raw read placement memo"));
         if scratch.mapped.len() >= MEMO_LIMIT {
             scratch.mapped.clear();
@@ -1476,7 +1476,7 @@ impl Recorder<'_> {
     /// including mixtures of preplaced, coarse and ordinary observations.
     fn insert(
         &self,
-        scratch: &mut BodyReadScratch<'_>,
+        scratch: &mut BodyReadScratch,
         reads: &mut Vec<TableRead>,
         read: TableRead,
         cell: Option<PlacedCell>,

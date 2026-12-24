@@ -88,7 +88,7 @@ impl<'n> Texts<'n> {
         let erased = Erased::new(frame);
         let alloc = erased.handle();
         let mut rows = Vec::new();
-        rows.resize_in(user.len(), None);
+        rows.resize(user.len(), None);
         let mut rest = Vec::new();
         for (krate, c) in names.crates().iter().enumerate() {
             for (i, f) in c.files.iter().enumerate() {
@@ -96,25 +96,25 @@ impl<'n> Texts<'n> {
                 let slot = if krate == 0 { user.iter().zip(rows.iter_mut()).find(|(u, _)| plain(u.path) == plain(f.shown)) } else { None };
                 match slot {
                     Some((_, s)) => *s = Some(row),
-                    None => rest.push_in(row),
+                    None => rest.push(row),
                 }
             }
             // Expansions in key order: the table is a function of the names, not of map order.
             // The keys are a map's, so unique: the unstable sort gives the one order.
             let mut calls = Vec::new();
-            calls.extend_in(c.expansions.iter().filter_map(|(k, e)| e.made.map(|m| (*k, m))));
+            calls.extend(c.expansions.iter().filter_map(|(k, e)| e.made.map(|m| (*k, m))));
             calls.sort_unstable_by_key(|(k, _)| *k);
             for &(call, made) in calls.iter() {
-                rest.push_in(Row { krate, at: At::Expansion(call), shown: c.name, text: made.text, outline: &made.outline });
+                rest.push(Row { krate, at: At::Expansion(call), shown: c.name, text: made.text, outline: &made.outline });
             }
         }
         let len = rows.len().checked_add(rest.len()).ok_or(TextsError::TooManyRows)?;
         let count = u32::try_from(len).map_err(|_| TextsError::TooManyRows)?;
         let mut out = Vec::with_capacity(len);
         for (file, r) in user.iter().zip(rows.iter().copied()) {
-            out.push_in(r.ok_or_else(|| TextsError::NotRead { path: file.path.into() })?);
+            out.push(r.ok_or_else(|| TextsError::NotRead { path: file.path.into() })?);
         }
-        out.extend_from_slice_in(&rest);
+        out.extend_from_slice(&rest);
         let rows: &'n [Row<'n>] = frame.alloc_slice_copy(&out);
         // Each `(crate, At)` is one text of the library, so the keys are unique.
         let by_at = frame.alloc_slice_from_iter((0..count).zip(rows).map(|(i, r)| (at_key(r.krate, r.at), i)));
@@ -135,7 +135,7 @@ impl<'n> Texts<'n> {
     /// The rows as the refusal printer's files, in `alloc`.
     pub fn files<'a>(&self, alloc: Alloc<'a>) -> OwnedVec<'a, SourceFile<'n>> {
         let mut out = Vec::with_capacity(self.rows.len());
-        out.extend_in(self.rows.iter().map(|r| SourceFile { path: r.shown, text: r.text }));
+        out.extend(self.rows.iter().map(|r| SourceFile { path: r.shown, text: r.text }));
         out
     }
 }

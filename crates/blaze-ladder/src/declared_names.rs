@@ -56,8 +56,8 @@ pub struct DeclaredNames {
     sorted: bool,
 }
 
-impl<'a> DeclaredNames<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> DeclaredNames<'a> {
+impl<'a> DeclaredNames {
+    pub fn new_in(alloc: Alloc<'a>) -> DeclaredNames {
         DeclaredNames { rows: Covariant::new(Vec::new(), alloc), text: Covariant::new(Vec::new(), alloc), sorted: true }
     }
 
@@ -119,7 +119,7 @@ impl<'a> DeclaredNames<'a> {
     }
 }
 
-impl Declares for DeclaredNames<'_> {
+impl Declares for DeclaredNames {
     /// The row of `target`'s symbol whose kind is of its space; `None` (refused by the declare,
     /// by name) when the table was not finished or has none.
     fn declared(&self, target: Target) -> Option<Declare<'_>> {

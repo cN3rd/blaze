@@ -1936,7 +1936,7 @@ pub fn entry_start(files: &[SourceFile<'_>], root: &str, new: NewFront<'_>, pani
 /// parent asks it over the names RECORDS with nothing solved (D124), [`entry_start`] over the
 /// solved names. `frame` and `tables` hold the head store `main`'s head is lowered in (for a
 /// Rust start); `alloc` holds the roots.
-pub fn entry_start_of<'n, 'a, S: crate::front2::source::NamesSource<'n>>(names: S, frame: &'n blaze_mem::Frame, tables: Alloc<'static>, alloc: Alloc<'a>) -> Result<special::Roots<'a>, RunError> {
+pub fn entry_start_of<'n, 'a, S: crate::front2::source::NamesSource<'n>>(names: S, frame: &'n blaze_mem::Frame, tables: Alloc<'static>, alloc: Alloc<'a>) -> Result<special::Roots, RunError> {
     special::roots(names, frame, tables, alloc).map_err(RunError::Roots)
 }
 

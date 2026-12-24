@@ -325,12 +325,12 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     }
 
     /// The facts of every ADT given.
-    pub fn solve(mut self) -> AdtFactsTable<'a> {
+    pub fn solve(mut self) -> AdtFactsTable {
         self.solve_asserted()
     }
 
     /// Retain the laid fields for a diagnostic if a covariance assertion fails.
-    pub(super) fn solve_asserted(&mut self) -> AdtFactsTable<'a> {
+    pub(super) fn solve_asserted(&mut self) -> AdtFactsTable {
         let alloc = self.alloc;
         self.solve_inner(alloc)
     }
@@ -338,7 +338,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     /// Replay only the failing ADT against the settled variances. The first
     /// prefix that rules out covariance ends at a witnessing field, even if
     /// later fields meet contravariance down to invariance.
-    pub(super) fn offending_field(&self, table: &AdtFactsTable<'a>, key: u128, slot: usize) -> Option<usize> {
+    pub(super) fn offending_field(&self, table: &AdtFactsTable, key: u128, slot: usize) -> Option<usize> {
         let at = self.rows.binary_search_by_key(&key, |row| row.key).ok()?;
         let row = self.rows.as_slice().get(at)?;
         let fields = self.fields.as_slice().get(row.fields.0..row.fields.1)?;
@@ -358,7 +358,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         None
     }
 
-    fn solve_inner(&mut self, alloc: Alloc<'a>) -> AdtFactsTable<'a> {
+    fn solve_inner(&mut self, alloc: Alloc<'a>) -> AdtFactsTable {
         self.rows.sort_unstable_by_key(|r| r.key);
         let mut previous = None;
         self.rows.retain_mut(|row| previous.replace(row.key) != Some(row.key));
@@ -399,7 +399,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         table
     }
 
-    fn solve_groups(&self, table: &mut AdtFactsTable<'a>, alloc: Alloc<'a>) -> Option<()> {
+    fn solve_groups(&self, table: &mut AdtFactsTable, alloc: Alloc<'a>) -> Option<()> {
         let n = self.rows.len().min(MOST_ADTS);
         // Each ADT's edges: the given ADTs its fields name, sorted, no repeats.
         let mut edge_at = Vec::with_capacity(n);
@@ -446,7 +446,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     }
 
     /// The group's key: its members' inputs, and every outside ADT a member names.
-    fn group_key(&self, members: &[u32], edge_at: &[(u32, u32)], edges: &[u32], table: &AdtFactsTable<'a>) -> Option<u64> {
+    fn group_key(&self, members: &[u32], edge_at: &[(u32, u32)], edges: &[u32], table: &AdtFactsTable) -> Option<u64> {
         let mut key = StableHasher::new(GROUP_DOMAIN);
         key.u32(ADT_FACTS_VERSION);
         for &m in members.iter() {
@@ -470,7 +470,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     /// The variances of a group: the fixed point from all-bivariant down (Jacobi rounds: each
     /// round reads the last round's answers). A member whose constraints cannot be taken is
     /// refused and the rounds start again without it: at most one restart per member.
-    fn solve_variances(&self, members: &[u32], table: &mut AdtFactsTable<'a>, ctx: &mut Vec<Solving>, next: &mut Vec<Solving>) -> Option<()> {
+    fn solve_variances(&self, members: &[u32], table: &mut AdtFactsTable, ctx: &mut Vec<Solving>, next: &mut Vec<Solving>) -> Option<()> {
         for &m in members.iter() {
             let row = self.rows.as_slice().get(usize::try_from(m).ok()?)?;
             let lo = u32::try_from(table.variances.len()).ok()?;
@@ -595,7 +595,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     /// The outlives requirements of a group (declared and inferred): the fixed point from the
     /// empty set up (Jacobi rounds; the sets only grow), a member that cannot be read refused
     /// and the rounds started again without it.
-    fn solve_outlives(&self, members: &[u32], table: &mut AdtFactsTable<'a>, alloc: Alloc<'a>) -> Option<()> {
+    fn solve_outlives(&self, members: &[u32], table: &mut AdtFactsTable, alloc: Alloc<'a>) -> Option<()> {
         let capacity = members.len().min(MOST_ADTS);
         let mut old = Vec::with_capacity(capacity);
         let mut new = Vec::with_capacity(capacity);
@@ -700,10 +700,10 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
 /// outside ADT's as its group settled them.
 struct Look<'t> {
     rows: &'t [InRow],
-    table: &'t AdtFactsTable<'a>,
+    table: &'t AdtFactsTable,
 }
 
-impl VarianceOf for Look<'_, '_> {
+impl VarianceOf for Look<'_> {
     fn variance(&self, adt: u128, index: u32) -> Result<Solving, VarianceRefusal> {
         let unsolved = VarianceRefusal::Unsolved { adt, index };
         let at = self.rows.binary_search_by_key(&adt, |r| r.key).map_err(|_| unsolved)?;
@@ -724,12 +724,12 @@ impl VarianceOf for Look<'_, '_> {
 /// (`old`, by its place in `members`), an outside ADT's as its group settled them.
 struct OLook<'t> {
     rows: &'t [InRow],
-    table: &'t AdtFactsTable<'a>,
+    table: &'t AdtFactsTable,
     members: &'t [u32],
-    old: &'t [OutlivesBuf<'a>],
+    old: &'t [OutlivesBuf],
 }
 
-impl Required for OLook<'_, '_> {
+impl Required for OLook<'_> {
     fn required(&self, adt: u128) -> Result<Requirements<'_>, OutlivesRefusal> {
         let unsolved = OutlivesRefusal::Unsolved { adt };
         let at = self.rows.binary_search_by_key(&adt, |r| r.key).map_err(|_| unsolved)?;
@@ -778,7 +778,7 @@ pub struct AdtFactsTable {
     regions: Vec<(Region, Region)>,
 }
 
-impl<'a> AdtFactsTable<'a> {
+impl<'a> AdtFactsTable {
     fn row(&self, adt: u128) -> Option<&FactsRow> {
         let at = self.rows.binary_search_by_key(&adt, |r| r.key).ok()?;
         self.rows.as_slice().get(at)
@@ -836,7 +836,7 @@ impl<'a> AdtFactsTable<'a> {
     /// over `col` in the fn's numbering: every reference's and every ADT's requirements
     /// anywhere in it, `'static` included, into `out`. An ADT it names whose requirements are
     /// not known refuses the whole answer, by name.
-    pub fn implied(&self, laid: &[LaidNode], col: &[Region], out: &mut OutlivesBuf<'_>) -> Result<(), OutlivesRefusal> {
+    pub fn implied(&self, laid: &[LaidNode], col: &[Region], out: &mut OutlivesBuf) -> Result<(), OutlivesRefusal> {
         requirements_of(laid, col, Mode::Fn, self, out)
     }
 
@@ -875,7 +875,7 @@ impl<'a> AdtFactsTable<'a> {
     }
 }
 
-impl Required for AdtFactsTable<'_> {
+impl Required for AdtFactsTable {
     fn required(&self, adt: u128) -> Result<Requirements<'_>, OutlivesRefusal> {
         self.outlives(adt).ok_or(OutlivesRefusal::Unsolved { adt })
     }
@@ -999,7 +999,7 @@ impl<'a> ImpliedInput<'a> {
     }
 
     /// The bounds the pieces imply, by `table`'s requirements, into `out` (cleared first).
-    pub fn solve(&self, table: &AdtFactsTable<'_>, out: &mut OutlivesBuf<'_>) -> Result<(), ImpliedRefusal> {
+    pub fn solve(&self, table: &AdtFactsTable, out: &mut OutlivesBuf) -> Result<(), ImpliedRefusal> {
         out.clear();
         if let Some(why) = self.refused {
             return Err(why);
@@ -1023,7 +1023,7 @@ struct Groups {
 
 const UNSEEN: u32 = u32::MAX;
 
-fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], alloc: Alloc<'a>) -> Option<Groups<'a>> {
+fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], alloc: Alloc<'a>) -> Option<Groups> {
     let n = edge_at.len();
     let mut index = Covariant::new(Vec::from_iter(core::iter::repeat_n(UNSEEN, n)), alloc);
     let mut low = Covariant::new(Vec::from_iter(core::iter::repeat_n(0u32, n)), alloc);
@@ -1122,7 +1122,7 @@ fn lay_hashed<F: Arity + ?Sized>(
 fn hash_failed_type(h: &mut StableHasher, tys: tc::PTys<'_>, root: tc::PTy, alloc: Alloc<'_>) {
     let mut stack = Vec::new();
     let mut seen = blaze_hash::HashMap::new_in(alloc);
-    stack.push_in(root);
+    stack.push(root);
     while let Some(ty) = stack.pop() {
         if let Some(&ordinal) = seen.get(&ty.0) {
             h.tag(0);

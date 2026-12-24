@@ -934,8 +934,8 @@ pub fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<Vec<LibK
         let output = intern(&mut store.tys, a.ty).map_err(FileFail::Type)?;
         let mut head = FnHead::inline_const(a.module, text, a.module, output, alloc);
         if let Some(sp) = &a.shadowed_params {
-            head.params.extend_from_slice_in(sp.params.as_slice());
-            head.consts.extend_from_slice_in(sp.consts.as_slice());
+            head.params.extend_from_slice(sp.params.as_slice());
+            head.consts.extend_from_slice(sp.consts.as_slice());
         }
         if let Some(ty) = a.self_ty {
             head.self_ = SelfTy::Ty(ty, None);

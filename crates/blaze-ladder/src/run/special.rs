@@ -252,7 +252,7 @@ pub struct Roots {
     /// The symbol the launcher is told: the shim's for a Rust program with std, else the root
     /// instance's (row 0's).
     pub entry: Symbol,
-    rows: DeclaredList<'a>,
+    rows: DeclaredList,
     symbols: CapVec<Symbol>,
     /// Whether the entry is the shim, rows 0 and 1 its callees (`lang_start::<T>`, `main`).
     shim: bool,
@@ -261,7 +261,7 @@ pub struct Roots {
     personality: Option<Symbol>,
 }
 
-impl<'a> Roots<'a> {
+impl<'a> Roots {
     /// The launcher's line for the entry.
     pub fn line(&self) -> EntryLine {
         EntryLine { form: self.form, symbol: self.entry }
@@ -312,7 +312,7 @@ impl<'a> Roots<'a> {
 ///
 /// The start alone: no personality row ([`Roots::head`] names none). `blaze run`'s parent
 /// takes [`run_roots`].
-pub fn roots<'n, 'a, S: NamesSource<'n>>(names: S, frame: &'n blaze_mem::Frame, tables: Alloc<'static>, alloc: Alloc<'a>) -> Result<Roots<'a>, RootsError> {
+pub fn roots<'n, 'a, S: NamesSource<'n>>(names: S, frame: &'n blaze_mem::Frame, tables: Alloc<'static>, alloc: Alloc<'a>) -> Result<Roots, RootsError> {
     roots_with(names, None, &[], frame, tables, alloc)
 }
 
@@ -334,7 +334,7 @@ pub fn run_roots<'n, 'a, S: NamesSource<'n>>(
     frame: &'n blaze_mem::Frame,
     tables: Alloc<'static>,
     alloc: Alloc<'a>,
-) -> Result<Roots<'a>, RootsError> {
+) -> Result<Roots, RootsError> {
     roots_with(names, Some((lang_crates, panic)), exports, frame, tables, alloc)
 }
 
@@ -362,7 +362,7 @@ fn roots_with<'n, 'a, S: NamesSource<'n>>(
     frame: &'n blaze_mem::Frame,
     tables: Alloc<'static>,
     alloc: Alloc<'a>,
-) -> Result<Roots<'a>, RootsError> {
+) -> Result<Roots, RootsError> {
     // The entry rule reads the names through its lists (`start_of` takes `Alloc<'n>`): the
     // tables' allocator, which outlives them; `alloc` is the roots' own, of no tie to `'n`.
     let start = start_of(names, tables).map_err(RootsError::Start)?;
@@ -399,7 +399,7 @@ fn roots_with<'n, 'a, S: NamesSource<'n>>(
 
 /// The root rows as [`roots`] fills them.
 struct RootTable<'a> {
-    rows: DeclaredList<'a>,
+    rows: DeclaredList,
     symbols: CapVec<Symbol>,
     /// The instance name being encoded, reused.
     name: CapVec<u8>,
@@ -503,7 +503,7 @@ impl Special<'_> {
 /// Which special record `symbol` is, if any: the getter, the ender, or (a Rust start's) the
 /// shim of `roots`. `None`: an instance's symbol, which the walk's table answers, or none the
 /// run makes (the parent refuses it by name).
-pub fn special_of<'r>(symbol: &Symbol, roots: &'r Roots<'_>) -> Option<Special<'r>> {
+pub fn special_of<'r>(symbol: &Symbol, roots: &'r Roots) -> Option<Special<'r>> {
     if *symbol == tls_getter_symbol() {
         return Some(Special::Getter);
     }

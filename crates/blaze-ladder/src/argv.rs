@@ -44,7 +44,7 @@ pub struct Argv<'a> {
     /// `1 + rest.len()`, checked to fit (invariant 4).
     argc: i32,
     alloc: Alloc<'a>,
-    buffers: RefCell<Buffers<'a>>,
+    buffers: RefCell<Buffers>,
 }
 
 struct Buffers {
@@ -72,7 +72,7 @@ pub struct CArgsGuard<'a> {
 enum CStorage<'a> {
     // Mapping the borrow to the pointer vector keeps the entire RefCell locked.
     Reused(RefMut<'a, Vec<*const u8>>),
-    Independent(Buffers<'a>),
+    Independent(Buffers),
 }
 
 impl Deref for CArgsGuard<'_> {
@@ -188,7 +188,7 @@ impl<'a> Argv<'a> {
         CArgsGuard { args, _storage: storage }
     }
 
-    fn refill(&self, buffers: &mut Buffers<'_>) {
+    fn refill(&self, buffers: &mut Buffers) {
         let Buffers { text, pointers } = buffers;
         { 
             text.clear();

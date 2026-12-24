@@ -70,7 +70,7 @@ pub struct ScopedBy<'d, 'n, S> {
 pub struct BodyBlocks<'a> {
     krate: blaze_id::CrateItemKey,
     nested: blaze_zir::nested::Nested,
-    hand: super::scope_table::OwnedHandBlocks<'a>,
+    hand: super::scope_table::OwnedHandBlocks,
     read: core::cell::RefCell<ReadExpansions<'a>>,
     alloc: Alloc<'a>,
 }
@@ -108,7 +108,7 @@ pub fn body_blocks<'a>(krate: blaze_id::CrateItemKey, body: ItemKey, text: &str,
 pub fn body_blocks_from<'a>(
     krate: blaze_id::CrateItemKey,
     nested: blaze_zir::nested::Nested,
-    hand: super::scope_table::OwnedHandBlocks<'a>,
+    hand: super::scope_table::OwnedHandBlocks,
     alloc: Alloc<'a>,
 ) -> BodyBlocks<'a> {
     let read = ReadExpansions { made: Vec::new(), at: Vec::new() };
@@ -138,7 +138,7 @@ pub trait BlockModules {
 impl BlockModules for BodyBlocks<'_> {
     fn body_key(&self) -> Option<ItemKey> {
         match &self.hand {
-            super::scope_table::OwnedHandBlocks::Library { body, .. } => Some(*body),
+            super::scope_table::OwnedHandBlocks::Library { body, .. } => Some(body),
             super::scope_table::OwnedHandBlocks::Mapped { .. } => None,
         }
     }
@@ -173,7 +173,7 @@ impl BlockModules for BodyBlocks<'_> {
         // Each step goes to an earlier expansion (a call is read before the expansion it
         // makes), so the walk takes at most one step per expansion.
         for _ in 0..=expansions.len() {
-            let one = read.made.0.get(u32_idx(e)).and_then(|m| m.as_ref()).ok_or("an expansion of the chain was not read")?;
+            let one = read.made.get(u32_idx(e)).and_then(|m| m.as_ref()).ok_or("an expansion of the chain was not read")?;
             let nested = &one.blocks.nested;
             let pos = at.checked_add(blaze_scope::expanded_blocks::WRAP_OPEN).ok_or("an expansion position exceeds u32")?;
             // The innermost block holding the call: the last in text order of those holding it.
@@ -214,7 +214,7 @@ impl<'a> BodyBlocks<'a> {
         let place = |j: u32| -> Option<(u32, u32)> { Some((*expansions.starts.get(u32_idx(j))?, u32::try_from(expansions.text(j)?.len()).ok()?)) };
         // An entry read from another lowering's expansions: read all again.
         let mut stale = false;
-        for (j, p) in read.at.0.iter().enumerate() {
+        for (j, p) in read.at.iter().enumerate() {
             let j = u32::try_from(j).map_err(|_| "an expansion index exceeds u32")?;
             if p.is_some() && *p != place(j) {
                 stale = true;
@@ -222,25 +222,25 @@ impl<'a> BodyBlocks<'a> {
             }
         }
         if stale {
-            read.made.0.clear();
-            read.at.0.clear();
+            read.made.clear();
+            read.at.clear();
         }
         let wanted = u32_idx(e).checked_add(1).ok_or("an expansion index exceeds the address space")?;
-        let additional = wanted.saturating_sub(read.made.0.len());
+        let additional = wanted.saturating_sub(read.made.len());
         if additional != 0 {
             { 
-                read.made.0.reserve(additional);
+                read.made.reserve(additional);
                 for _ in 0..additional {
-                    read.made.0.push(None);
+                    read.made.push(None);
                 }
-                read.at.0.resize(wanted, None);
+                read.at.resize(wanted, None);
             }
         }
         // The chain from `e` out to the body's text, innermost first.
         let mut chain = Vec::new();
         let mut j = e;
         for _ in 0..=expansions.len() {
-            if read.made.0.get(u32_idx(j)).is_some_and(|m| m.is_some()) {
+            if read.made.get(u32_idx(j)).is_some_and(|m| m.is_some()) {
                 break;
             }
             { 
@@ -252,9 +252,9 @@ impl<'a> BodyBlocks<'a> {
             }
         }
         for &j in chain.iter().rev() {
-            let one = super::scope_table::expanded(self.krate, &self.nested, Some(self.hand.as_ref()), &expansions, j, read.made.0.as_slice(), self.alloc).map_err(|r| r.form())?;
-            let made = read.made.0.as_mut_slice().get_mut(u32_idx(j)).ok_or("missing expansion block slot")?;
-            let at = read.at.0.as_mut_slice().get_mut(u32_idx(j)).ok_or("missing expansion position slot")?;
+            let one = super::scope_table::expanded(self.krate, &self.nested, Some(self.hand.as_ref()), &expansions, j, read.made.as_slice(), self.alloc).map_err(|r| r.form())?;
+            let made = read.made.as_mut_slice().get_mut(u32_idx(j)).ok_or("missing expansion block slot")?;
+            let at = read.at.as_mut_slice().get_mut(u32_idx(j)).ok_or("missing expansion position slot")?;
             *made = Some(one);
             *at = place(j);
         }

@@ -898,30 +898,30 @@ fn life_ref<T>(l: &Option<Result<T, LifeRefusal>>) -> Option<Result<&T, LifeRefu
 pub fn heads_in<'a>(store: &Store<'_>, alloc: Alloc<'a>) -> OwnedVec<'a, HeadAt> {
     let mut out = Vec::new();
     for &k in store.fns.keys() {
-        out.push_in(HeadAt::Fn(k));
+        out.push(HeadAt::Fn(k));
     }
     for &k in store.maps.generics.keys() {
         if store.adts.contains_key(&checker_of(k)) {
-            out.push_in(HeadAt::Adt(k));
+            out.push(HeadAt::Adt(k));
         }
     }
     for &k in store.ctors.keys() {
-        out.push_in(HeadAt::Ctor(k));
+        out.push(HeadAt::Ctor(k));
     }
     for &k in store.maps.traits.keys() {
-        out.push_in(HeadAt::Trait(k));
+        out.push(HeadAt::Trait(k));
     }
     for &k in store.impls.keys() {
-        out.push_in(HeadAt::Impl(k));
+        out.push(HeadAt::Impl(k));
     }
     for &k in store.maps.aliases.keys() {
-        out.push_in(HeadAt::Alias(k));
+        out.push(HeadAt::Alias(k));
     }
     for &k in store.maps.trait_aliases.keys() {
-        out.push_in(HeadAt::TraitAlias(k));
+        out.push(HeadAt::TraitAlias(k));
     }
     for &k in store.opaques.keys() {
-        out.push_in(HeadAt::Opaque(k));
+        out.push(HeadAt::Opaque(k));
     }
     out.sort_unstable();
     out
@@ -1187,10 +1187,10 @@ impl<'b> EncodeScratch<'b> {
         self.terms.clear();
         self.body.clear();
         self.seen.0.clear();
-        self.stack.0.clear();
-        self.kids.0.clear();
-        self.zero_ranges.0.clear();
-        self.erased_skip_ranges.0.clear();
+        self.stack.clear();
+        self.kids.clear();
+        self.zero_ranges.clear();
+        self.erased_skip_ranges.clear();
     }
 }
 
@@ -1270,7 +1270,7 @@ pub fn encode_with_digests_into<'b>(
     rh.update(&header_end);
     rh.update(&count_le);
     rh.update(&scratch.terms);
-    hash_body_with_edits(&mut rh, &scratch.body, scratch.zero_ranges.0.as_slice(), &[]);
+    hash_body_with_edits(&mut rh, &scratch.body, scratch.zero_ranges.as_slice(), &[]);
     let regions = rh.finish();
 
     let meaning = if !meta.trait_had_laid_assoc {
@@ -1281,7 +1281,7 @@ pub fn encode_with_digests_into<'b>(
             mh.update(terms_slice);
         }
         if let Some(body_slice) = scratch.body.get(..meta.erased_body_len) {
-            hash_body_with_edits(&mut mh, body_slice, scratch.zero_ranges.0.as_slice(), scratch.erased_skip_ranges.0.as_slice());
+            hash_body_with_edits(&mut mh, body_slice, scratch.zero_ranges.as_slice(), scratch.erased_skip_ranges.as_slice());
         }
         mh.finish()
     } else {
@@ -1370,10 +1370,10 @@ fn encode_into_scratch<'b>(
         alloc,
         seen: &mut scratch.seen.0,
         count: 0,
-        stack: &mut scratch.stack.0,
-        kids: &mut scratch.kids.0,
-        zero_ranges: &mut scratch.zero_ranges.0,
-        erased_skip_ranges: &mut scratch.erased_skip_ranges.0,
+        stack: &mut scratch.stack,
+        kids: &mut scratch.kids,
+        zero_ranges: &mut scratch.zero_ranges,
+        erased_skip_ranges: &mut scratch.erased_skip_ranges,
     };
     let mut trait_had_laid_assoc = false;
     let kind = match head {
@@ -3097,7 +3097,7 @@ pub fn decode_with_origins_boxed_inline_verified<'n>(
 /// again needs only the table in which its terms were interned.
 pub struct DecodedHead<'n> {
     head: blaze_own::Box<Head<'n>, Mem>,
-    origins: Guarded<'static, CapVec<(ItemKey, OpaqueOrigin)>>,
+    origins: CapVec<(ItemKey, OpaqueOrigin)>,
 }
 
 impl<'n> DecodedHead<'n> {
@@ -3121,7 +3121,7 @@ pub fn decode_retaining<'n>(bytes: &[u8], text: Option<&'n str>, tys: &PortableT
 
 /// Stack-inline `PTy` buffer used by [`In`] so decoding typical head records (<= 64 terms,
 /// <= 16 list items) avoids both `blaze_mem::frame::task` setup and heap scratch allocations.
-enum SmallPTys<'s, const N: usize> {
+enum SmallPTys<const N: usize> {
     Inline { len: usize, buf: [PTy; N] },
     Heap(CapVec<PTy>),
 }
@@ -3135,28 +3135,28 @@ impl<'s, const N: usize> SmallPTys<'s, N> {
     fn len(&self) -> usize {
         match self {
             Self::Inline { len, .. } => *len,
-            Self::Heap(v) => v.0.len(),
+            Self::Heap(v) => v.len(),
         }
     }
 
     fn get(&self, at: usize) -> Option<&PTy> {
         match self {
             Self::Inline { len, buf } => buf.get(..*len).and_then(|s| s.get(at)),
-            Self::Heap(v) => v.0.get(at),
+            Self::Heap(v) => v.get(at),
         }
     }
 
     fn as_slice(&self) -> &[PTy] {
         match self {
             Self::Inline { len, buf } => buf.get(..*len).unwrap_or(&[]),
-            Self::Heap(v) => v.0.as_slice(),
+            Self::Heap(v) => v.as_slice(),
         }
     }
 
     fn clear(&mut self) {
         match self {
             Self::Inline { len, .. } => *len = 0,
-            Self::Heap(v) => v.0.clear(),
+            Self::Heap(v) => v.clear(),
         }
     }
 
@@ -3174,7 +3174,7 @@ impl<'s, const N: usize> SmallPTys<'s, N> {
                     }
                 }
             }
-            Self::Heap(v) => {  v.0.reserve(additional) },
+            Self::Heap(v) => {  v.reserve(additional) },
         }
     }
 
@@ -3193,7 +3193,7 @@ impl<'s, const N: usize> SmallPTys<'s, N> {
                     *self = Self::Heap(v);
                 }
             }
-            Self::Heap(v) => {  v.0.push(value) },
+            Self::Heap(v) => {  v.push(value) },
         }
     }
 }
@@ -3433,8 +3433,8 @@ impl<'r> In<'r, '_, '_, '_> {
 
     #[inline(never)]
     fn dedup_origins(&mut self) -> Option<()> {
-        self.origins.0.sort_unstable_by_key(|&(key, _)| key);
-        for pair in self.origins.0.windows(2) {
+        self.origins.sort_unstable_by_key(|&(key, _)| key);
+        for pair in self.origins.windows(2) {
             let [(key, first), (next, second)] = pair else {
                 return self.fail(E::Shape { what: "incomplete opaque origin pair" });
             };
@@ -3443,7 +3443,7 @@ impl<'r> In<'r, '_, '_, '_> {
                 return self.fail(error);
             }
         }
-        dedup_sorted(&mut self.origins.0);
+        dedup_sorted(&mut self.origins);
         Some(())
     }
 
@@ -3513,7 +3513,7 @@ impl<'r> In<'r, '_, '_, '_> {
         let n = self.count("a refused alias's why")?;
         let text = self.take(n, "a refused alias's why")?;
         let mut why = Vec::with_capacity(text.len());
-        why.extend_from_slice_in(text);
+        why.extend_from_slice(text);
         Some(self.box_head(Head::AliasRefused { key, why }))
     }
 
@@ -3523,7 +3523,7 @@ impl<'r> In<'r, '_, '_, '_> {
         let n = self.count("a refused fn's why")?;
         let text = self.take(n, "a refused fn's why")?;
         let mut why = Vec::with_capacity(text.len());
-        why.extend_from_slice_in(text);
+        why.extend_from_slice(text);
         Some(self.box_head(Head::FnRefused { key, why }))
     }
 
@@ -3660,7 +3660,7 @@ impl<'r> In<'r, '_, '_, '_> {
         let mut v = Vec::with_capacity(n.min(INITIAL_ROWS));
         for _ in 0..n {
             let x = one(self)?;
-            v.push_in(x);
+            v.push(x);
         }
         Some(v)
     }
@@ -3819,7 +3819,7 @@ impl<'r> In<'r, '_, '_, '_> {
                 let origin = OpaqueOrigin { want, owner, index };
                 self.accept(origin.check(k))?;
                 { 
-                    self.origins.0.push((k, origin));
+                    self.origins.push((k, origin));
                 }
                 PNode::Opaque(k, self.list("an opaque type's arguments")?)
             }
@@ -4242,11 +4242,11 @@ impl<'r> In<'r, '_, '_, '_> {
         let inputs = self.own("a fn's inputs", |r| r.ty("a fn's input"))?;
         let mut input_names = Vec::with_capacity(inputs.len());
         for _ in &inputs {
-            input_names.push_in(self.opt("a fn's input name", |r| r.name("an input name"))?);
+            input_names.push(self.opt("a fn's input name", |r| r.name("an input name"))?);
         }
         let mut positional_opt_out = Vec::with_capacity(inputs.len());
         for _ in &inputs {
-            positional_opt_out.push_in(self.flag("a fn's positional opt-out")?);
+            positional_opt_out.push(self.flag("a fn's positional opt-out")?);
         }
         let mut param_defaults = Vec::new();
         let mut default_scalars = Vec::new();
@@ -4262,8 +4262,8 @@ impl<'r> In<'r, '_, '_, '_> {
                     3 => (true, None),
                     byte => return self.fail_byte("a parameter default", byte),
                 };
-                param_defaults.push_in(present);
-                default_scalars.push_in(scalar);
+                param_defaults.push(present);
+                default_scalars.push(scalar);
             }
         }
         let mut param_callables = Vec::new();
@@ -4272,7 +4272,7 @@ impl<'r> In<'r, '_, '_, '_> {
                 return self.fail(E::Shape { what: "an empty callable column" });
             }
             for _ in &inputs {
-                param_callables.push_in(self.opt("a callable contract", Self::callable)?);
+                param_callables.push(self.opt("a callable contract", Self::callable)?);
             }
         }
         let unsafe_hazards = match self.u8("a fn's unsafe hazards")? {
@@ -4436,7 +4436,7 @@ impl<'r> In<'r, '_, '_, '_> {
             if marked && kind != tc::AdtKind::Enum {
                 return r.fail(E::Shape { what: "a non-enum has a non-exhaustive variant" });
             }
-            variant_non_exhaustive.push_in(marked);
+            variant_non_exhaustive.push(marked);
             let start = r.u32("a variant's first field")?;
             let len = r.u32("a variant's field count")?;
             Some(tc::Variant { key, name, ctor, is_cold, fields: List { start, len } })
@@ -4696,7 +4696,7 @@ impl<'r> In<'r, '_, '_, '_> {
             if !matches!(regions, AssocRegions::None) && !extra.as_ref().is_some_and(|x| x.assoc.iter().any(|a| a.name == name)) {
                 return self.fail(E::Shape { what: "an associated type's regions with no row in the trait's members part" });
             }
-            assoc_side.push_in(AssocSide { name, generics, where_, consts, bounds, regions });
+            assoc_side.push(AssocSide { name, generics, where_, consts, bounds, regions });
         }
         let life = self.container_life()?;
         Some(self.box_head(Head::Trait { key, head, extra, supers, super_lifetimes, const_params, preds, assoc_side, life, regions: None }))
@@ -5667,7 +5667,7 @@ impl RegionFacts for RegionReader<'_, '_> {
         let outlives = r.regions().outlives.as_slice();
         let mut v = Vec::with_capacity(r.regions().clauses.len());
         for c in r.regions().clauses.iter() {
-            v.push_in(ClauseView::of_in(c, outlives));
+            v.push(ClauseView::of_in(c, outlives));
         }
         self.views.insert(item, v).map_err(|error| RegionsUnread { item, why: UnreadWhy::Refused { what: match error {
             super::rows::RowsError::Full { .. } => "region clause view table full",

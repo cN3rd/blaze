@@ -113,7 +113,7 @@ pub fn make_lir_stub_entry<'a, 'd>(
     tls: &[ItemKey],
     direct_calls: &mut [[u8; 32]],
     vtables: &mut [VtableDatum<'_>],
-    reads: &ReadList<'_>,
+    reads: &ReadList,
     alloc: Alloc<'a>,
 ) -> Result<EntryBuffer<'a>, CodeRecordError> {
     declared.sort_unstable_by(|a, b| (a.tabled, a.name).cmp(&(b.tabled, b.name)));
@@ -1066,8 +1066,8 @@ pub struct DeclaredList {
     thread_locals: CapVec<ItemKey>,
 }
 
-impl<'a> DeclaredList<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> DeclaredList<'a> {
+impl<'a> DeclaredList {
+    pub fn new_in(alloc: Alloc<'a>) -> DeclaredList {
         DeclaredList {
             rows: Covariant::new(CapVec::new(), alloc),
             text: Covariant::new(CapVec::new(), alloc),
@@ -1144,7 +1144,7 @@ pub trait Form {
         Ok(None)
     }
     /// Appends each instance `entry` declares to `out`, in the entry's order.
-    fn declared(&self, entry: &[u8], out: &mut DeclaredList<'_>) -> Result<(), EntryError>;
+    fn declared(&self, entry: &[u8], out: &mut DeclaredList) -> Result<(), EntryError>;
     /// The rows of `entry`'s read list (code_reads.rs): a found entry with any is taken only
     /// when [`Make::verify`] says it holds. A form whose entries hold no read list (the walk's
     /// model forms) has none to say: 0.
@@ -1169,7 +1169,7 @@ impl Form for EntryForm {
         Ok(None)
     }
 
-    fn declared(&self, entry: &[u8], out: &mut DeclaredList<'_>) -> Result<(), EntryError> {
+    fn declared(&self, entry: &[u8], out: &mut DeclaredList) -> Result<(), EntryError> {
         if entry.starts_with(&STATIC_ENTRY_MAGIC) {
             let view = StaticEntryView::read(entry)?;
             view.each_declared(
@@ -1212,7 +1212,7 @@ impl Form for EntryForm {
 }
 
 impl EntryView<'_> {
-    pub fn append_declared(&self, out: &mut DeclaredList<'_>) -> Result<(), EntryError> {
+    pub fn append_declared(&self, out: &mut DeclaredList) -> Result<(), EntryError> {
         self.each_declared(
             |d| {
                 out.push(d.tabled, d.name);
@@ -1696,7 +1696,7 @@ pub struct Scratch<'a> {
     made: EntryBuffer<'a>,
     facts: CapVec<Read>,
     items: CapVec<ItemKey>,
-    declared: DeclaredList<'a>,
+    declared: DeclaredList,
 }
 
 impl<'a> Scratch<'a> {
@@ -2673,7 +2673,7 @@ impl<'a> Walk<'a> {
         store: &mut dyn CodeStore,
         form: &dyn Form,
         most: usize,
-        declared: &mut DeclaredList<'a>,
+        declared: &mut DeclaredList,
     ) -> Result<Stepped, WalkError<E>> {
         let row = self.begun(&pending)?;
         let Pending { order, keyed, mut class, .. } = pending;
@@ -2723,7 +2723,7 @@ impl<'a> Walk<'a> {
 
     /// Row `row` done as `stepped`: the rows `declared` names reached, in the entry's order; on
     /// a refusal the row's edges so far are dropped and its `How` is left as it was.
-    fn reach_declared<E>(&mut self, row: usize, stepped: Stepped, most: usize, declared: &DeclaredList<'_>) -> Result<(), WalkError<E>> {
+    fn reach_declared<E>(&mut self, row: usize, stepped: Stepped, most: usize, declared: &DeclaredList) -> Result<(), WalkError<E>> {
         let start = self.edges.len();
         let by = u32::try_from(row).map_err(|_| WalkError::Cap { most })?;
         let instances = (0..declared.len()).map(|i| {
@@ -2765,7 +2765,7 @@ impl<'a> Walk<'a> {
 
 /// Returns `true` iff every declared callee (and its name's items), static, and thread-local in
 /// `declared` belongs to a toolchain crate under `ids`.
-fn declared_all_toolchain(declared: &DeclaredList<'_>, ids: &dyn BodyIds) -> bool {
+fn declared_all_toolchain(declared: &DeclaredList, ids: &dyn BodyIds) -> bool {
     for i in 0..declared.len() {
         let (callee, callee_name) = declared.row(i);
         if !is_synthetic_item_key(callee) && ids.class(callee) != CodeClass::Toolchain {

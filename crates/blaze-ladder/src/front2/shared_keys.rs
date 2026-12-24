@@ -226,9 +226,9 @@ pub struct ByPlace {
     rows: Vec<(u128, u128)>,
 }
 
-impl<'a> ByPlace<'a> {
+impl<'a> ByPlace {
     /// The places of crate `krate` of `names`.
-    pub fn of_names(names: &Names<'_>, krate: usize, alloc: Alloc<'a>) -> Option<ByPlace<'a>> {
+    pub fn of_names(names: &Names<'_>, krate: usize, alloc: Alloc<'a>) -> Option<ByPlace> {
         let owner = names.try_krate(krate)?;
         let key = owner.key;
         let own_crate = u128::from_be_bytes(key.0.fingerprint().0.to_le_bytes());
@@ -251,7 +251,7 @@ impl<'a> ByPlace<'a> {
     }
 }
 
-impl Relative for ByPlace<'_> {
+impl Relative for ByPlace {
     fn relative(&self, key: u128) -> u128 {
         if key == self.own_crate {
             return SELF_CRATE;
@@ -294,7 +294,7 @@ pub struct SharedReads {
 }
 
 /// `facts` (a body's read list, reads.rs) with each key made relative, beside `cfg`.
-pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Vec<CfgRead>, facts: &[Read], alloc: Alloc<'a>) -> SharedReads<'a> {
+pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Vec<CfgRead>, facts: &[Read], alloc: Alloc<'a>) -> SharedReads {
     let mut out: Vec<Read> = { Covariant::new(Vec::with_capacity(facts.len()), alloc) };
     for r in facts {
         out.push(Read { fact: Fact { kind: r.fact.kind, key: base.relative.relative(r.fact.key), detail: r.fact.detail }, answer: r.answer });
@@ -319,7 +319,7 @@ pub enum Look<'v, V> {
 /// The first read of `filed` that `today` does not answer alike, as a [`Look`]; `None` when all do.
 /// For a fact that `today`'s check did not happen to ask (e.g. a post-typeck pass skipped after an
 /// error), `replay` may answer whether `filed`'s fact still holds in today's world.
-fn moved<'v, V>(filed: &SharedReads<'_>, today: &SharedReads<'_>, replay: &mut impl FnMut(&Read) -> bool) -> Option<Look<'v, V>> {
+fn moved<'v, V>(filed: &SharedReads, today: &SharedReads, replay: &mut impl FnMut(&Read) -> bool) -> Option<Look<'v, V>> {
     if filed.cfg != today.cfg {
         let at = filed.cfg.iter().zip(today.cfg.iter()).position(|(a, b)| a != b).unwrap_or(filed.cfg.len().min(today.cfg.len()));
         let atom = filed.cfg.as_slice().get(at).or(today.cfg.as_slice().get(at)).map_or(0, |c| c.atom);
@@ -341,16 +341,16 @@ fn moved<'v, V>(filed: &SharedReads<'_>, today: &SharedReads<'_>, replay: &mut i
 /// their reads: a body checked under two cfg outcomes). The in-memory form of the store's rows
 /// for this proof; the store files the same rows by the same keys.
 pub struct SharedRecords<V> {
-    rows: Vec<(ContentId, SharedReads<'a>, V)>,
+    rows: Vec<(ContentId, SharedReads, V)>,
 }
 
-impl<'a, V> SharedRecords<'a, V> {
-    pub fn new_in(alloc: Alloc<'a>) -> SharedRecords<'a, V> {
+impl<'a, V> SharedRecords<V> {
+    pub fn new_in(alloc: Alloc<'a>) -> SharedRecords<V> {
         SharedRecords { rows: Covariant::new(Vec::new(), alloc) }
     }
 
     /// Files a record; its place keeps the rows sorted by key.
-    pub fn file(&mut self, key: ContentId, reads: SharedReads<'a>, value: V) {
+    pub fn file(&mut self, key: ContentId, reads: SharedReads, value: V) {
         let at = self.rows.partition_point(|(k, _, _)| k.0 <= key.0);
         { 
             self.rows.insert(at, (key, reads, value));
@@ -360,14 +360,14 @@ impl<'a, V> SharedRecords<'a, V> {
     /// The record under `key` whose reads `today` answers alike (module docs: until a replay
     /// answers filed facts in today's world, `today` is the read list of today's own check, so
     /// this proves WHICH records may be shared, not yet the saving).
-    pub fn look(&self, key: ContentId, today: &SharedReads<'_>) -> Look<'_, V> {
+    pub fn look(&self, key: ContentId, today: &SharedReads) -> Look<'_, V> {
         self.look_with(key, today, |_| false)
     }
 
     /// [`Self::look`], falling back to `replay` for any filed fact not present in `today.facts`
     /// (for example when `today`'s check had a type error and skipped a post-typeck pass that
     /// `filed`'s clean check ran).
-    pub fn look_with(&self, key: ContentId, today: &SharedReads<'_>, mut replay: impl FnMut(&Read) -> bool) -> Look<'_, V> {
+    pub fn look_with(&self, key: ContentId, today: &SharedReads, mut replay: impl FnMut(&Read) -> bool) -> Look<'_, V> {
         let start = self.rows.partition_point(|(k, _, _)| k.0 < key.0);
         let mut first: Option<Look<'_, V>> = None;
         for (k, reads, value) in self.rows.iter().skip(start) {

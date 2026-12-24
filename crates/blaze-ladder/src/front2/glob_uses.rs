@@ -441,13 +441,13 @@ where
 /// the body is no item or member of the library (a local item's own body).
 pub struct PatternBlocks {
     nested: Nested,
-    modules: Option<super::scope_table::OwnedHandBlocks<'a>>,
+    modules: Option<super::scope_table::OwnedHandBlocks>,
 }
 
-impl<'a> PatternBlocks<'a> {
+impl<'a> PatternBlocks {
     /// Of the body `owner` whose text is `text`, the item `item` (a member's: its container)
     /// of crate `krate`.
-    pub fn of<'n, S: NamesSource<'n>>(names: S, locals: &super::locals::Locals<'n>, keys: &super::keys::Keys, krate: usize, item: LibKey, owner: ItemKey, text: &str, alloc: Alloc<'a>) -> PatternBlocks<'a> {
+    pub fn of<'n, S: NamesSource<'n>>(names: S, locals: &super::locals::Locals<'n>, keys: &super::keys::Keys, krate: usize, item: LibKey, owner: ItemKey, text: &str, alloc: Alloc<'a>) -> PatternBlocks {
         let nested = { blaze_zir::nested::scan(text, alloc) };
         // The library's block modules, the one answer `Locals::keep` and `body::lower_at` take too.
         let modules = names.crate_key(krate).and_then(|crate_key| locals.body_block_modules(names, keys, crate_key, item, owner, text, &nested, alloc).0);
@@ -466,7 +466,7 @@ pub fn by_uses<'n, 'a, S: NamesSource<'n>>(
     paths: &Paths<S>,
     module: LibKey,
     item: LibKey,
-    blocks: &PatternBlocks<'_>,
+    blocks: &PatternBlocks,
     view: &blaze_zir::body::ZirBodyView<'_>,
     name: &'a str,
     block_uses: &[BlockUse<'a>],
@@ -476,7 +476,7 @@ pub fn by_uses<'n, 'a, S: NamesSource<'n>>(
 ) -> Result<Option<Target>, LocalGap> {
     // The body's scope table (super::scope_table), built at the first `use` whose path starts
     // with an item of a block.
-    let mut table: Option<super::scope_table::ScopeTable<'a>> = None;
+    let mut table: Option<super::scope_table::ScopeTable> = None;
     let mut uses = Covariant::new(Vec::new(), alloc);
     // (the name a named import binds, its path, whether from the root): what a later `use`
     // path may start with.

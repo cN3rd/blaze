@@ -922,7 +922,7 @@ pub fn prepare_built_lir_in_place<A: Allocator>(
             // Verified extra is contiguous. Remove [intrinsic, argc], leaving
             // binary and ternary operands in place. Unary ops store their value in data.
             let start = usize::try_from(original).map_err(|_| invalid_extra)?;
-            extra.extend_from_slice_in(view.extra.get(copied..start).ok_or(invalid_extra)?);
+            extra.extend_from_slice(view.extra.get(copied..start).ok_or(invalid_extra)?);
             copied = start.checked_add(2).ok_or(invalid_extra)?;
             removed = removed.checked_add(2).ok_or(invalid_extra)?;
             if matches!(op.info().layout, Layout::Data(_)) {
@@ -933,7 +933,7 @@ pub fn prepare_built_lir_in_place<A: Allocator>(
             *ops.get_mut(at).ok_or(invalid_extra)? = op.to_byte();
         }
     }
-    extra.extend_from_slice_in(view.extra.get(copied..).ok_or(invalid_extra)?);
+    extra.extend_from_slice(view.extra.get(copied..).ok_or(invalid_extra)?);
     verify_in(blaze_lir::View { ops: &ops, data: &data, extra: &extra, ..view }, scratch)?;
     built.func.ops.as_mut_slice().copy_from_slice(&ops);
     built.func.data.as_mut_slice().copy_from_slice(&data);

@@ -1406,7 +1406,7 @@ pub(crate) struct EffectFinding {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<EffectFinding<'static>>() <= 80);
+const _: () = assert!(core::mem::size_of::<EffectFinding>() <= 80);
 
 /// Verdict of [`check_body_effects_with_solver`] for one checked body.
 #[derive(Debug)]
@@ -1417,7 +1417,7 @@ pub(crate) enum EffectCheckOutcome {
     /// An effect attribute on the owner function or one of its type parameters is malformed.
     Malformed(MarkError),
     /// One or more effect violations with formatted witness chains.
-    Violations(CapVec<EffectFinding<'a>>),
+    Violations(CapVec<EffectFinding>),
     /// A dependency is not materialized yet; build it and retry.
     Need(EffectNeed),
     /// Terminal driver, scanner, or solver error.
@@ -1435,7 +1435,7 @@ pub(crate) fn check_body_effects_with_solver<'a, 'b, P, B>(
     provider: &'b P,
     bodies: &mut B,
     alloc: Alloc<'a>,
-) -> EffectCheckOutcome<'a>
+) -> EffectCheckOutcome
 where
     P: EffectProvider,
     B: EffectBodies,
@@ -1640,7 +1640,7 @@ fn format_declared_finding<'a, P: EffectProvider>(
     solver: &Solver<EffectInst>,
     provider: &P,
     alloc: Alloc<'a>,
-) -> EffectFinding<'a> {
+) -> EffectFinding {
     let steps = violation.witness.zip(violation.word.first())
         .map(|(first, word_ix)| Covariant::new(chain(root, first, word_ix, |i| solver.summary(i), alloc), alloc));
     let span = violation.witness.map_or(Span::default(), |w| w.at);
@@ -1683,7 +1683,7 @@ fn format_arg_finding<'a, P: EffectProvider>(
     solver: &Solver<EffectInst>,
     provider: &P,
     alloc: Alloc<'a>,
-) -> EffectFinding<'a> {
+) -> EffectFinding {
     let steps = match (violation.arg.value, violation.witness.zip(violation.extra.first())) {
         (Target::Body(callee_inst) | Target::Allocator(callee_inst), Some((first, word_ix))) => {
             Some(Covariant::new(chain(callee_inst, first, word_ix, |i| solver.summary(i), alloc), alloc))

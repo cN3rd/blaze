@@ -83,12 +83,12 @@ pub struct CallBoundsBuf {
 
 /// Every callee's, sorted by checker key, and the rows read for them.
 pub struct CallBoundsTable {
-    rows: Vec<(u128, CallBoundsBuf<'a>)>,
+    rows: Vec<(u128, CallBoundsBuf)>,
     reads: Vec<Read>,
 }
 
-impl<'a> CallBoundsTable<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> CallBoundsTable<'a> {
+impl<'a> CallBoundsTable {
+    pub fn new_in(alloc: Alloc<'a>) -> CallBoundsTable {
         CallBoundsTable {
             rows: Covariant::new(Vec::new(), alloc),
             reads: Covariant::new(Vec::new(), alloc),
@@ -168,7 +168,7 @@ fn make<'a>(
     future: Option<blaze_id::ItemKey>,
     extra_outlives: &[(u32, Region)],
     alloc: Alloc<'a>,
-) -> Result<CallBoundsBuf<'a>, CallBoundsRefusal> {
+) -> Result<CallBoundsBuf, CallBoundsRefusal> {
     let future = future.map(super::keys::checker_of);
     let declared = regions.outlives(item).map_err(|u| CallBoundsRefusal::Regions(u.why))?;
     // Every row the region facts give names a `T: 'r` clause of the list with its region.
@@ -223,7 +223,7 @@ fn region(h: &mut StableHasher, r: Region) {
 }
 
 /// The row of what the borrow check took about the callee `item`'s type-outlives bounds.
-pub fn call_bounds_read(item: u128, made: Result<&CallBoundsBuf<'_>, CallBoundsRefusal>) -> Read {
+pub fn call_bounds_read(item: u128, made: Result<&CallBoundsBuf, CallBoundsRefusal>) -> Read {
     let mut h = StableHasher::new(DOMAIN);
     match made {
         Ok(b) => {

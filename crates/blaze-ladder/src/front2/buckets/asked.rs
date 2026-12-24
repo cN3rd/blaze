@@ -444,11 +444,11 @@ impl BucketIndex {
         let mut out: OwnedVec<'static, BucketRead> = Vec::new();
         self.with_trait_reads(trait_, shape, |own, shared| {
             let extra = shared.map_or(0, |(u, t)| u.len() + t.len());
-            out.reserve_in(own.len() + extra);
-            out.extend_from_slice_in(own);
+            out.reserve(own.len() + extra);
+            out.extend_from_slice(own);
             if let Some((unread, trait_filter)) = shared {
-                out.extend_from_slice_in(unread);
-                out.extend_from_slice_in(trait_filter);
+                out.extend_from_slice(unread);
+                out.extend_from_slice(trait_filter);
                 out.sort_unstable();
                 out.dedup();
             }

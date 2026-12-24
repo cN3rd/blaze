@@ -1688,7 +1688,7 @@ fn container_members<'n, 'a, N: NamesSource<'n>>(
                 },
                 &mut |m| {
                     let Some(name) = m.name else { return };
-                    out.push_in(MemberText { key: target_fn, kind: MemberKind::Fn, name, text: m.text });
+                    out.push(MemberText { key: target_fn, kind: MemberKind::Fn, name, text: m.text });
                 },
             );
         }
@@ -1711,7 +1711,7 @@ fn container_members<'n, 'a, N: NamesSource<'n>>(
                 },
                 &mut |m| {
                     let (Some(kind), Some(name)) = (member_kind(m.kind), m.name) else { return };
-                    out.push_in(MemberText { key: key_of(kind, name), kind, name, text: m.text });
+                    out.push(MemberText { key: key_of(kind, name), kind, name, text: m.text });
                 },
             );
         }

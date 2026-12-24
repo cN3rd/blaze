@@ -253,7 +253,7 @@ pub(super) fn lay_and_build<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
     pull_plain: bool,
     kept: Alloc<'static>,
     alloc: Alloc<'a>,
-) -> Result<Lay<'a>, RunError> {
+) -> Result<Lay, RunError> {
     build_states(program, consts, langs, bodies, query_cache, ground, layouts, stash, asking, BuildScope::All(roots), pull_plain, kept, alloc)
 }
 
@@ -276,7 +276,7 @@ pub(super) fn lay_and_build_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clo
     pull_plain: bool,
     kept: Alloc<'static>,
     alloc: Alloc<'a>,
-) -> Result<Lay<'a>, RunError> {
+) -> Result<Lay, RunError> {
     build_states(program, consts, langs, bodies, query_cache, ground, layouts, stash, asking, BuildScope::One(of), pull_plain, kept, alloc)
 }
 
@@ -295,7 +295,7 @@ fn build_states<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
     pull_plain: bool,
     kept: Alloc<'static>,
     alloc: Alloc<'a>,
-) -> Result<Lay<'a>, RunError> {
+) -> Result<Lay, RunError> {
     let row = program.function(asking).ok_or_else(|| missing_row(asking))?;
     let (roots, include_uses) = match &scope {
         BuildScope::All(roots) => (*roots, true),
@@ -383,7 +383,7 @@ pub(super) fn relay<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
     asking: usize,
     roots: &[CoroutineOf],
     alloc: Alloc<'a>,
-) -> Result<Relaid<'a>, RunError> {
+) -> Result<Relaid, RunError> {
     let recorded = match order_and_lay(program, &[], langs, bodies, query_cache, ground, layouts, asking, roots, false, alloc)? {
         Ordered::Laid { all, .. } => all,
         Ordered::Unchecked(owner) => return Ok(Relaid::Unchecked(owner)),
@@ -436,7 +436,7 @@ pub(super) fn lay_only<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
     asking: usize,
     roots: &[CoroutineOf],
     alloc: Alloc<'a>,
-) -> Result<LaidOnly<'a>, RunError> {
+) -> Result<LaidOnly, RunError> {
     match order_and_lay(program, consts, langs, bodies, query_cache, ground, layouts, asking, roots, false, alloc)? {
         Ordered::Laid { all, .. } => Ok(LaidOnly::Done(all)),
         Ordered::Unchecked(owner) => Ok(LaidOnly::Unchecked(owner)),
@@ -624,7 +624,7 @@ fn build_laid<'a, P: FrontEnd>(
     pull_plain: bool,
     kept: Alloc<'static>,
     alloc: Alloc<'a>,
-) -> Result<Lay<'a>, RunError> {
+) -> Result<Lay, RunError> {
     // Ensure every coroutine owner's constants (promoted borrows, const blocks, generic consts,
     // and plain constants when `pull_plain`) are in `bodies.const_at` before `build_laid` walks
     // its body: a callee coroutine laid and built ahead of its own owner fn has not been pulled

@@ -16,6 +16,7 @@
 #![register_tool(blaze)]
 #![feature(box_into_inner)]
 #![feature(btreemap_alloc)]
+#![feature(str_as_str)]
 
 pub use blaze_build::compiled_world;
 

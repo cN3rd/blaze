@@ -653,7 +653,7 @@ fn other<'n>(names: &'n Names<'n>, row: &LeftOut, block: &mut WhyBlock<'_>, allo
         Some(LeftAt::Lib(k)) => Some(k),
         Some(LeftAt::Item(k) | LeftAt::In { item: k, .. }) => {
             let token = crate::guarded::format_scratch(alloc, format_args!("{k:?}"));
-            keys_by_shown(names, &[token.0.as_str()], alloc).first().map(|(_, k)| *k)
+            keys_by_shown(names, &[token.as_str()], alloc).first().map(|(_, k)| *k)
         }
         None => None,
     };

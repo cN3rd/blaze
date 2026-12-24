@@ -940,7 +940,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
     adt_uncond_copy: bool,
     need: &mut Vec<bool>,
     strict_need: &mut Vec<bool>,
-    lt_need: &mut Covariant<'a, Vec<bool>>,
+    lt_need: &mut Vec<bool>,
     reads: &mut Vec<Read>,
     unread: &mut Option<FactUnread>,
     alloc: Alloc<'a>,
@@ -1690,12 +1690,12 @@ pub(super) struct InstDropEval<'a, 'f> {
     active: Vec<tc::PTy>,
     active_goals: Vec<(tc::ItemKey, tc::PTy)>,
     adt_cache: Vec<(tc::ItemKey, InstAdtInfo)>,
-    adt_facts: Option<&'f crate::front2::adt_facts::AdtFactsTable<'a>>,
+    adt_facts: Option<&'f crate::front2::adt_facts::AdtFactsTable>,
     strict_outlives: bool,
     owner_loaded: Option<tc::ItemKey>,
     owner_clauses_incomplete: bool,
     owner_traits: Vec<(tc::ItemKey, Vec<tc::PTy>, Option<Vec<Region>>)>,
-    owner_projs: Vec<(tc::ItemKey, tc::Name, Vec<tc::PTy>, tc::PTy, Option<Covariant<'a, Vec<Region>>>)>,
+    owner_projs: Vec<(tc::ItemKey, tc::Name, Vec<tc::PTy>, tc::PTy, Option<Vec<Region>>)>,
     read_adts: Vec<(u128, u64)>,
     /// Per-impl Rule 21 read digests: `(is_full, digest)` where `false` covers header-match
     /// inputs (`generics`, `polarity`, `self_ty`, `trait_args`) for rejected candidates and `true`
@@ -1759,7 +1759,7 @@ const LAST_FIELD_SIZED_ADT: &str = "an ADT proved `Sized` by its last field";
 pub(super) static NO_DEFAULT_SCANS: core::cell::Cell<usize> = core::cell::Cell::new(0);
 
 impl<'a, 'f> InstDropEval<'a, 'f> {
-    pub(super) fn new_in(adt_facts: Option<&'f crate::front2::adt_facts::AdtFactsTable<'a>>, alloc: Alloc<'a>) -> InstDropEval<'a, 'f> {
+    pub(super) fn new_in(adt_facts: Option<&'f crate::front2::adt_facts::AdtFactsTable>, alloc: Alloc<'a>) -> InstDropEval<'a, 'f> {
         InstDropEval {
             tys: tc::PortableTys::new_in(alloc),
             memo: Covariant::new(Vec::new(), alloc),
@@ -1817,7 +1817,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         owner: tc::ItemKey,
         body_tys: tc::PTys<'_>,
         ty: tc::PTy,
-    ) -> Option<InstCopyOwned<'a>> {
+    ) -> Option<InstCopyOwned> {
         let copy = langs.copy?;
         self.strict_outlives = true;
         self.ensure_owner_clauses(r, owner);
@@ -3208,7 +3208,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         req_regs: ReqRegs<'_>,
         norm_depth: u32,
         budget: &mut u32,
-    ) -> ImplMatch<'a> {
+    ) -> ImplMatch {
         if norm_depth > MOST_INST_NORM_DEPTH || *budget == 0 {
             return ImplMatch::Unknown;
         }
@@ -3265,7 +3265,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             Vec<tc::PTy>,
             usize,
             Vec<blaze_typeck::borrow_air::CopyOutlives>,
-            Covariant<'a, Vec<Option<Option<u32>>>>,
+            Vec<Option<Option<u32>>>,
         )> = None;
         let mut saw_unknown = false;
         let mut saw_outlives_unproven = false;
@@ -4039,7 +4039,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         subst: &[tc::PTy],
         norm_depth: u32,
         budget: &mut u32,
-    ) -> Truth<'a> {
+    ) -> Truth {
         // Ensure `adt_info` records the Rule 21 read digest (including `adt_facts.required(adt)`)
         // and recursively map every impl lifetime slot and type parameter's concrete `(base, npos)`
         // in the outer ADT before borrowing `r.store`.
@@ -5439,7 +5439,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         req_regs: Option<&[Region]>,
         norm_depth: u32,
         budget: &mut u32,
-    ) -> Truth<'a> {
+    ) -> Truth {
         if norm_depth > MOST_INST_NORM_DEPTH || *budget == 0 {
             return Truth::Unknown;
         }

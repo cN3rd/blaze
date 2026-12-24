@@ -57,12 +57,12 @@ pub enum BlockInterior {
 /// The exact interiors of one body's async blocks, by the block's expression id, in expression
 /// order.
 pub struct Exacts {
-    blocks: Vec<(tc::ExprId, BlockInterior<'a>)>,
+    blocks: Vec<(tc::ExprId, BlockInterior)>,
 }
 
-impl<'a> Exacts<'a> {
+impl<'a> Exacts {
     /// Block `block`'s interior; `None` when `block` is no async block of the body.
-    pub fn of(&self, block: tc::ExprId) -> Option<&BlockInterior<'a>> {
+    pub fn of(&self, block: tc::ExprId) -> Option<&BlockInterior> {
         let index = self.blocks.binary_search_by_key(&block.0, |(id, _)| id.0).ok()?;
         Some(&self.blocks.as_slice().get(index)?.1)
     }
@@ -75,7 +75,7 @@ pub fn exact_interiors<'n, 'a, S: NamesSource<'n>>(
     body: &Body<'_>,
     exec: &tc::CheckedExecBody<'_>,
     alloc: Alloc<'a>,
-) -> Result<Option<Exacts<'a>>, tc::CheckError> {
+) -> Result<Option<Exacts>, tc::CheckError> {
     let mut coroutines = blaze_build::coroutines_in(exec).peekable();
     if coroutines.peek().is_none() {
         return Ok(None);

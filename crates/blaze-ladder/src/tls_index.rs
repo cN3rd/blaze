@@ -157,7 +157,7 @@ impl TlsVars {
             let offset = n * row_bytes + init;
             let offset = u32::try_from(offset).map_err(|_| data_error(DataError::TooLarge))?;
             rows.relocs.push(DataReloc { offset, target: DataTarget::Static(template_key(key)) });
-            templates.push_in((template_key(key), template));
+            templates.push((template_key(key), template));
         }
         let mut desc = DataRecord { allocs: Default::default() };
         desc.allocs.push(head);

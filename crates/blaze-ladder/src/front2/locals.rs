@@ -1094,7 +1094,7 @@ impl<'n> Locals<'n> {
         text: &str,
         nested: &blaze_zir::nested::Nested,
         alloc: Alloc<'a>,
-    ) -> (Option<super::scope_table::OwnedHandBlocks<'a>>, Option<LibKey>) {
+    ) -> (Option<super::scope_table::OwnedHandBlocks>, Option<LibKey>) {
         if nested.end != blaze_zir::nested::NestedEnd::Whole {
             return (None, None);
         }

@@ -85,7 +85,7 @@ impl CoroutineTable {
             let facts = blaze_build::coroutine_facts(&exec, ordinal, generics, &mut self.tys, alloc);
             let key = (function.key, ordinal);
             let at = self.rows.partition_point(|r| (r.0, r.1) < key);
-            self.rows.insert_shift_in(at, (function.key, ordinal, facts));
+            self.rows.insert(at, (function.key, ordinal, facts));
             added += 1;
         }
         added
@@ -312,9 +312,9 @@ impl States {
             return;
         }
         let start = s.args.len();
-        s.args.extend_from_slice_in(args);
+        s.args.extend_from_slice(args);
         let end = s.args.len();
-        s.made.push_in((owner, ordinal, start, end, shape));
+        s.made.push((owner, ordinal, start, end, shape));
     }
 
     /// Forgets the state recorded for that instance: the lay that recorded it stopped before
@@ -531,7 +531,7 @@ fn opaque_at_impl<P: FrontEnd>(
     let is = program.sig(j).ok_or(BuildError::OpaqueOwnerUnchecked { opaque, owner: callee })?;
     let value = blaze_build::instance::rpitit_place(ts.types, ts.output, is.types, is.output, opaque, scratch).map_err(refused)?;
     let mut at: OwnedVec<'_, PTy> = Vec::new();
-    at.extend_from_slice_in(ground.view().list(callee_args).map_err(|_| BuildError::Malformed { what: "a selected impl fn's arguments past the ground table" })?);
+    at.extend_from_slice(ground.view().list(callee_args).map_err(|_| BuildError::Malformed { what: "a selected impl fn's arguments past the ground table" })?);
     blaze_build::ground(is.types, value, &at, ground, scratch, facts)
 }
 
@@ -600,14 +600,14 @@ pub(crate) fn key_args(instance: Instance, ground: &mut PortableTys<'_>, scratch
     let malformed = |_| BuildError::Malformed { what: "a coroutine instance's arguments past the ground table" };
     let full = |_| BuildError::Malformed { what: "the ground table is full" };
     let mut own: OwnedVec<'_, PTy> = Vec::new();
-    own.extend_from_slice_in(ground.view().list(instance.args).map_err(malformed)?);
+    own.extend_from_slice(ground.view().list(instance.args).map_err(malformed)?);
     let of = own
         .first()
         .and_then(|&t| blaze_build::coroutine_of(ground.view(), t))
         .ok_or(BuildError::Malformed { what: "a coroutine function's instance whose argument is not a coroutine" })?;
     let mut all: OwnedVec<'_, PTy> = Vec::new();
-    all.extend_from_slice_in(ground.view().list(of.owner_args).map_err(malformed)?);
-    all.push_in(ground.intern(PNode::FnDef(instance.item, List::EMPTY)).map_err(full)?);
-    all.extend_from_slice_in(&own);
+    all.extend_from_slice(ground.view().list(of.owner_args).map_err(malformed)?);
+    all.push(ground.intern(PNode::FnDef(instance.item, List::EMPTY)).map_err(full)?);
+    all.extend_from_slice(&own);
     ground.intern_list(&all).map_err(full)
 }

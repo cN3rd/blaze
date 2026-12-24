@@ -480,7 +480,7 @@ pub struct ScopeTable {
     pub hand_blocks: Vec<Option<u32>>,
 }
 
-impl ScopeTable<'_> {
+impl ScopeTable {
     /// Where the names of scope `s` are read; `None` for a scope the body does not have.
     pub fn at(&self, s: u32) -> Option<ScopeAt> {
         self.scopes.as_slice().get(u32_idx(s)).copied()
@@ -557,7 +557,7 @@ pub enum OwnedHandBlocks {
     },
 }
 
-impl<'a> OwnedHandBlocks<'a> {
+impl<'a> OwnedHandBlocks {
     /// Import the names library's block keys once, before any scope lookups.
     pub(super) fn library(krate: CrateItemKey, body: LibKey, nested: &Nested, alloc: Alloc<'a>) -> Self {
         // Only nested items and statement calls can introduce a block module.
@@ -687,7 +687,7 @@ pub fn build<'a>(
     hand: Option<HandBlocks<'_>>,
     planted: Planted,
     alloc: Alloc<'a>,
-) -> Result<ScopeTable<'a>, ScopeRefused> {
+) -> Result<ScopeTable, ScopeRefused> {
     let scopes = view.scopes.len();
     let expansions = view.expansion_keys.len();
     // The expansions a scope stands in, and every expansion whose text holds such a call:

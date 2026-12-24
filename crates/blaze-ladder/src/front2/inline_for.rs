@@ -459,7 +459,7 @@ enum AggShape {
 /// One enum variant's declaration name, optional `#[blaze::tag("...")]` wire string, constructor
 /// shape, and field names (empty for unit, `"0"`, `"1"`, ... for tuple, declared identifier names
 /// for braced).
-struct EnumVariantSpec<'a> {
+struct EnumVariantSpec {
     name: String,
     tag: Option<String>,
     ctor: tc::CtorKind,
@@ -475,7 +475,7 @@ struct AdtSpelling {
 
 impl AdtSpelling {
     fn get(&self, name: tc::Name) -> Option<&str> {
-        self.names.0.get(&name).map(|s| s.as_str())
+        self.names.get(&name).map(|s| s.as_str())
     }
 }
 
@@ -604,7 +604,7 @@ fn write_rust_ident(out: &mut String, ident: &str) {
     out.push_str(bare);
 }
 
-impl EnumPrefix<'_> {
+impl EnumPrefix {
     fn write_variant(&self, out: &mut String, variant: &str, alloc: Alloc<'_>) {
         match self {
             EnumPrefix::Anchored(ty) => {
@@ -974,7 +974,7 @@ fn spell_enum_prefix<'n, 'a, S: NamesSource<'n>>(
     inner_ty: PTy,
     adt_key: ItemKey,
     alloc: Alloc<'a>,
-) -> Result<Option<EnumPrefix<'a>>, HeadError> {
+) -> Result<Option<EnumPrefix>, HeadError> {
     {
         // 1. Inside a monomorphized generic body, prefer the in-scope type parameter name (or `Self`)
         //    so private, block-local, and cross-crate enums resolve cleanly via `<E>::Variant`
@@ -1043,7 +1043,7 @@ fn concrete_enum_prefix<'n, 'a, S: NamesSource<'n>>(
     body: &Body<'n>,
     adt_key: ItemKey,
     alloc: Alloc<'a>,
-) -> Option<EnumPrefix<'a>> {
+) -> Option<EnumPrefix> {
     {
         // 2. Concrete enum: use bare name if block-local, else `crate::...::Enum` (same crate)
         //    or `::krate::...::Enum` (external crate).
@@ -1089,7 +1089,7 @@ enum IterKind<'a> {
     /// Depends on a generic type parameter (`T`, `&T`, `&mut T`): defer to monomorphic specialization.
     Generic,
     /// Concrete record, tuple, or single-variant struct (optionally behind `&` or `&mut`).
-    Concrete { shape: AggShape, ref_mutbl: Option<Mutbl>, fields: Vec<FieldSpec<'a>> },
+    Concrete { shape: AggShape, ref_mutbl: Option<Mutbl>, fields: Vec<FieldSpec> },
     /// Concrete enum (optionally behind `&` or `&mut`), unrolled as an exhaustive `match`.
     Enum { adt: ItemKey, inner_ty: PTy, variants: Vec<EnumVariantSpec<'a>> },
     /// Not a record, tuple, struct, or enum.
@@ -1574,7 +1574,7 @@ fn extract_fields_step<'n, 'a, S: NamesSource<'n>>(
                     return FieldStep::Done(IterKind::NotIterable("record field names and types differ in length"));
                 }
                 let mut args = MetaArgsView { layouts: prepared, ..MetaArgsView::default() };
-                let mut fields: Vec<FieldSpec<'a>> = Covariant::new(Vec::with_capacity(names.len()), alloc);
+                let mut fields: Vec<FieldSpec> = Covariant::new(Vec::with_capacity(names.len()), alloc);
                 for (idx, &nm) in names.iter().enumerate() {
                     let text = match r.store.maps.record_field_name(nm) {
                         Some(t) => t,
@@ -1606,7 +1606,7 @@ fn extract_fields_step<'n, 'a, S: NamesSource<'n>>(
                 };
                 let count = elem_tys.len();
                 let mut args = MetaArgsView { layouts: prepared, ..MetaArgsView::default() };
-                let mut fields: Vec<FieldSpec<'a>> = Covariant::new(Vec::with_capacity(count), alloc);
+                let mut fields: Vec<FieldSpec> = Covariant::new(Vec::with_capacity(count), alloc);
                 for idx in 0..count {
                     let mut name = Covariant::new(String::new(), alloc);
                     format_into(&mut name, format_args!("{idx}"), alloc);
@@ -1641,7 +1641,7 @@ fn extract_fields_step<'n, 'a, S: NamesSource<'n>>(
                             let Ok(arg) = layouts.ground.copy_from(tys, arg_ty, None) else {
                                 return FieldStep::Done(IterKind::NotIterable("invalid field layout argument"));
                             };
-                            layouts.args.push_in(arg);
+                            layouts.args.push(arg);
                         }
                         if need.type_tag {
                             adt_arg_tags.push(pty_type_tag(r, tys, arg_ty, &[]));
@@ -1728,7 +1728,7 @@ fn extract_adt_fields<'n, 'a, S: NamesSource<'n>>(
                 fields: Covariant::new(Vec::new(), alloc),
             },
             tc::CtorKind::Tuple => {
-                let mut fields: Vec<FieldSpec<'a>> =
+                let mut fields: Vec<FieldSpec> =
                     Covariant::new(Vec::with_capacity(adt_fields.len()), alloc);
                 for (idx, f) in adt_fields.iter().enumerate() {
                     let mut name = Covariant::new(String::new(), alloc);
@@ -1749,7 +1749,7 @@ fn extract_adt_fields<'n, 'a, S: NamesSource<'n>>(
                     Err(AdtReadError::Head(error)) => return IterKind::Head(error),
                     Err(AdtReadError::Render(why)) => return IterKind::NotIterable(why),
                 };
-                let mut fields: Vec<FieldSpec<'a>> =
+                let mut fields: Vec<FieldSpec> =
                     Covariant::new(Vec::with_capacity(adt_fields.len()), alloc);
                 for f in adt_fields {
                     let Some(text) = head_spell.get(f.name) else {
@@ -1793,9 +1793,9 @@ fn extract_fields<'n, 'a, S: NamesSource<'n>>(
 /// Checks that two concrete `zip_fields` iterables share the same aggregate shape and field list.
 fn zip_fields_match(
     lhs_shape: AggShape,
-    lhs_fields: &[FieldSpec<'_>],
+    lhs_fields: &[FieldSpec],
     rhs_shape: AggShape,
-    rhs_fields: &[FieldSpec<'_>],
+    rhs_fields: &[FieldSpec],
 ) -> bool {
     if lhs_shape != rhs_shape || lhs_fields.len() != rhs_fields.len() {
         return false;
@@ -1843,7 +1843,7 @@ fn render_unrolled<'a>(
     view: &blaze_zir::body::ZirBodyView<'_>,
     site: InlineForSite,
     ref_mutbl: Option<Mutbl>,
-    fields: &[FieldSpec<'a>],
+    fields: &[FieldSpec],
     round: usize,
     site_idx: usize,
     alloc: Alloc<'a>,
@@ -2131,7 +2131,7 @@ fn parse_enum_value_pat<'v, 'a>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     pat: tc::PatId,
     alloc: Alloc<'a>,
-) -> Result<EnumValuePat<'v, 'a>, EnumRenderError> {
+) -> Result<EnumValuePat<'v>, EnumRenderError> {
     match view.pat(pat).map_err(|_| EnumRenderError::ReadEnumPat)? {
         blaze_zir::body::Pat::Wild => Ok(EnumValuePat::Wild),
         blaze_zir::body::Pat::Tuple { elems, rest: None } => {
@@ -2169,7 +2169,7 @@ fn parse_variants_pat<'v, 'a>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     pat: tc::PatId,
     alloc: Alloc<'a>,
-) -> Result<VariantsPat<'v, 'a>, EnumRenderError> {
+) -> Result<VariantsPat<'v>, EnumRenderError> {
     match view.pat(pat).map_err(|_| EnumRenderError::ReadEnumPat)? {
         blaze_zir::body::Pat::Wild => Ok(VariantsPat::Wild),
         blaze_zir::body::Pat::Tuple { elems, rest: None } => {
@@ -2321,7 +2321,7 @@ fn write_enum_payload_expr(
 fn render_enum_unrolled<'a>(
     view: &blaze_zir::body::ZirBodyView<'_>,
     site: InlineForSite,
-    prefix: &EnumPrefix<'_>,
+    prefix: &EnumPrefix,
     variants: &[EnumVariantSpec<'a>],
     round: usize,
     site_idx: usize,
@@ -2585,7 +2585,7 @@ fn parse_fields_meta_pat<'v, 'a>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     pat: tc::PatId,
     alloc: Alloc<'a>,
-) -> Result<FieldsMetaPat<'v, 'a>, FieldsMetaError> {
+) -> Result<FieldsMetaPat<'v>, FieldsMetaError> {
     {
         let pattern_text = || {
             let range = view.pat_range(pat).map_err(FieldsMetaError::PatternRange)?;
@@ -2799,7 +2799,7 @@ fn push_u64_decimal(out: &mut String, mut n: u64) {
 /// `x.[f]` (including `&x.[f]`, `&mut x.[f]`, `x.[f] = ...`, `x.0.[f]`) to direct field access
 /// `x.<field>`.
 struct FieldsMetaSite<'v> {
-    pat: FieldsMetaPat<'v, 'a>,
+    pat: FieldsMetaPat<'v>,
     need: NeedMeta,
     body_src: &'v str,
     reflected_spans: Vec<(usize, usize)>,
@@ -2809,7 +2809,7 @@ fn fields_meta_site<'v, 'a>(
     view: &blaze_zir::body::ZirBodyView<'v>,
     site: InlineForSite,
     alloc: Alloc<'a>,
-) -> Result<FieldsMetaSite<'v, 'a>, FieldsMetaError> {
+) -> Result<FieldsMetaSite<'v>, FieldsMetaError> {
     let pat = parse_fields_meta_pat(view, site.pat, alloc)?;
     let body_br = view.expr_range(site.body)
         .map_err(FieldsMetaError::BodyRange)?;
@@ -2842,9 +2842,9 @@ fn fields_meta_site<'v, 'a>(
 
 fn render_fields_unrolled<'a>(
     view: &blaze_zir::body::ZirBodyView<'_>,
-    meta: &FieldsMetaSite<'_, 'a>,
+    meta: &FieldsMetaSite<'_>,
     ty_arg: blaze_zir::body::TypeId,
-    fields: &[FieldSpec<'a>],
+    fields: &[FieldSpec],
     alloc: Alloc<'a>,
 ) -> Result<String, &'static str> {
     {
@@ -2946,7 +2946,7 @@ fn render_zip_unrolled<'a>(
     rhs: tc::ExprId,
     lhs_mutbl: Option<Mutbl>,
     rhs_mutbl: Option<Mutbl>,
-    fields: &[FieldSpec<'a>],
+    fields: &[FieldSpec],
     round: usize,
     site_idx: usize,
     alloc: Alloc<'a>,
@@ -3127,7 +3127,7 @@ pub fn expand_concrete_body<'n, S: NamesSource<'n>>(
             }
             // Only expand outermost (non-nested) `inline for` sites on this round.
             retain_outermost_sites(&mut top_sites, alloc);
-            let mut rewrites: Vec<Rewrite<'static>> =
+            let mut rewrites: Vec<Rewrite> =
                 Covariant::new(Vec::with_capacity(top_sites.len()), alloc);
             let mut any_generic = false;
             let probe_tys = probe.types.view();
@@ -3681,8 +3681,8 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
         };
         let probe_tys = probe.types.view();
         let store_tys = r.store.tys.view();
-        let mut synth_fields: Vec<SynthField<'_>> = Covariant::new(Vec::new(), alloc);
-        let mut rewrites: Vec<Rewrite<'static>> = Covariant::new(Vec::new(), alloc);
+        let mut synth_fields: Vec<SynthField> = Covariant::new(Vec::new(), alloc);
+        let mut rewrites: Vec<Rewrite> = Covariant::new(Vec::new(), alloc);
         let view = body.lowered.view();
 
         for &(site, start, end) in top_sites.iter() {
@@ -3833,21 +3833,21 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
                 self_: orig_head.self_,
                 self_assoc: Vec::with_capacity(orig_head.self_assoc.len()),
             };
-            head.allow_const_fn_unstable.extend_from_slice_in(&orig_head.allow_const_fn_unstable);
-            head.effect_type_params.extend_from_slice_in(&orig_head.effect_type_params);
-            head.legacy_const_generics.extend_from_slice_in(&orig_head.legacy_const_generics);
-            head.inputs.extend_from_slice_in(&orig_head.inputs);
-            head.return_regions.extend_from_slice_in(&orig_head.return_regions);
-            head.param_regions.extend_from_slice_in(&orig_head.param_regions);
-            head.params.extend_from_slice_in(&orig_head.params);
-            head.consts.extend_from_slice_in(&orig_head.consts);
-            head.bounds.extend_from_slice_in(&orig_head.bounds);
-            head.self_assoc.extend_from_slice_in(&orig_head.self_assoc);
+            head.allow_const_fn_unstable.extend_from_slice(&orig_head.allow_const_fn_unstable);
+            head.effect_type_params.extend_from_slice(&orig_head.effect_type_params);
+            head.legacy_const_generics.extend_from_slice(&orig_head.legacy_const_generics);
+            head.inputs.extend_from_slice(&orig_head.inputs);
+            head.return_regions.extend_from_slice(&orig_head.return_regions);
+            head.param_regions.extend_from_slice(&orig_head.param_regions);
+            head.params.extend_from_slice(&orig_head.params);
+            head.consts.extend_from_slice(&orig_head.consts);
+            head.bounds.extend_from_slice(&orig_head.bounds);
+            head.self_assoc.extend_from_slice(&orig_head.self_assoc);
             let mut name_buf = Covariant::new(String::new(), alloc);
             for (idx, sf) in synth_fields.iter().enumerate() {
                 name_buf.clear();
                 format_into(&mut name_buf, format_args!("__BlazeForField{idx}"), alloc);
-                head.params.push_in((tc::Name::of(name_buf.as_str()), sf.param_idx));
+                head.params.push((tc::Name::of(name_buf.as_str()), sf.param_idx));
             }
             (lib, head)
         };
@@ -4020,7 +4020,7 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
             .map_err(|error| CheckFail::Check { owner, error })?;
         let probe_tys = probe.types.view();
         let view = body.lowered.view();
-        let mut rewrites: Vec<Rewrite<'static>> = Covariant::new(Vec::new(), alloc);
+        let mut rewrites: Vec<Rewrite> = Covariant::new(Vec::new(), alloc);
 
         for &(site, start, end) in top_sites.iter() {
             let site_at = body.typeck.expr_ranges.get(site.expr.ix()).copied().unwrap_or_default();
@@ -4487,7 +4487,7 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
             owner: orig_key,
             error,
         })?;
-        head.inputs.push_in(sub);
+        head.inputs.push(sub);
     }
     head.output = r
         .store
@@ -4801,7 +4801,7 @@ pub fn specialize_generic_inline_fors<'n>(
                     }
                     census.recipes.extend(sub_census.recipes);
                     census.edges.extend(sub_census.edges);
-                    out.push_in(SpecializedBody {
+                    out.push(SpecializedBody {
                         orig: callee,
                         args: args_copy,
                         spec_key,

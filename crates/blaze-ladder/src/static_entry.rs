@@ -124,13 +124,13 @@ enum DeclaredName<'d> {
     Target(CapVec<u8>),
 }
 
-impl PartialEq for DeclaredName<'_, '_> {
+impl PartialEq for DeclaredName<'_> {
     fn eq(&self, other: &Self) -> bool {
         self.as_slice() == other.as_slice()
     }
 }
 
-impl DeclaredName<'_, '_> {
+impl DeclaredName<'_> {
     fn as_slice(&self) -> &[u8] {
         match self {
             Self::Borrowed(name) => name,
@@ -159,7 +159,7 @@ pub fn make_static_entry_with_targets<'a, 's, F, V, S>(
     alloc: Alloc<'a>,
 ) -> Result<EntryBuffer<'a>, StaticRecordError>
 where
-    F: FnMut(InstanceKey) -> Result<Option<StaticFnTarget<'a, 's>>, SymbolError>,
+    F: FnMut(InstanceKey) -> Result<Option<StaticFnTarget<'a>>, SymbolError>,
     V: FnMut(VtableKey) -> Result<Option<Symbol>, SymbolError>,
     S: FnMut(ItemKey) -> Option<(&'s str, bool)>,
 {
@@ -198,7 +198,7 @@ pub fn make_template_entry_with_targets<'a, 's, F, V, S>(
     alloc: Alloc<'a>,
 ) -> Result<EntryBuffer<'a>, StaticRecordError>
 where
-    F: FnMut(InstanceKey) -> Result<Option<StaticFnTarget<'a, 's>>, SymbolError>,
+    F: FnMut(InstanceKey) -> Result<Option<StaticFnTarget<'a>>, SymbolError>,
     V: FnMut(VtableKey) -> Result<Option<Symbol>, SymbolError>,
     S: FnMut(ItemKey) -> Option<(&'s str, bool)>,
 {
@@ -226,7 +226,7 @@ fn datum_entry<'a, 's, F, V, S>(
     alloc: Alloc<'a>,
 ) -> Result<EntryBuffer<'a>, StaticRecordError>
 where
-    F: FnMut(InstanceKey) -> Result<Option<StaticFnTarget<'a, 's>>, SymbolError>,
+    F: FnMut(InstanceKey) -> Result<Option<StaticFnTarget<'a>>, SymbolError>,
     V: FnMut(VtableKey) -> Result<Option<Symbol>, SymbolError>,
     S: FnMut(ItemKey) -> Option<(&'s str, bool)>,
 {

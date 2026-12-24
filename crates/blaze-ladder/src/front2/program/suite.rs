@@ -143,7 +143,7 @@ impl<'n> Front2Program<'n> {
         tests: &TestsRecord<'r>,
         left_out: Option<&mut Vec<(Box<str>, super::LeftOut), Global>>,
         alloc: Alloc<'static>,
-    ) -> Result<Suite<'n, 'r, 'a>, SuiteError> {
+    ) -> Result<Suite<'n, 'r>, SuiteError> {
         // The roots: every `#[test]` row, in the record's (path) order; a bench is not entered.
         let mut roots = Covariant::new(CapVec::new(), alloc);
         let mut listed = Covariant::new(CapVec::new(), alloc);
@@ -202,7 +202,7 @@ impl<'n> Front2Program<'n> {
     }
 }
 
-impl<'n, 'r, 'a> Suite<'n, 'r, 'a> {
+impl<'n, 'r, 'a> Suite<'n, 'r> {
     /// The roots of row `row`'s entry: the test fn, and the `report` fn for a report shim.
     fn roots_of(&self, row: usize) -> Option<(ItemKey, Option<ItemKey>)> {
         let r = self.rows.as_slice().get(row)?;
@@ -214,7 +214,7 @@ impl<'n, 'r, 'a> Suite<'n, 'r, 'a> {
 
     /// Row `row`'s static reach (module docs): `None` past the last row. A work list over the
     /// walk's sorted steps, a bit per key; no recursion; the same suite gives the same bytes.
-    pub fn reach_of<'b>(&self, row: usize, alloc: Alloc<'b>) -> Option<Reach<'b>> {
+    pub fn reach_of<'b>(&self, row: usize, alloc: Alloc<'b>) -> Option<Reach> {
         let (test, report) = self.roots_of(row)?;
         let edges = &self.program.edges;
         let index = |k: ItemKey| self.nodes.binary_search(&k).ok();

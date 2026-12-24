@@ -63,7 +63,7 @@ pub fn links_unit(root: bool, proc_macro: bool) -> bool {
 
 /// The crates a program of the roots links: the roots, sorted and each once, and by crate
 /// index whether it is linked.
-pub struct Linked<'a> {
+pub struct Linked {
     roots: OwnedVec<'a, usize>,
     linked: OwnedVec<'a, bool>,
 }
@@ -124,31 +124,31 @@ impl<'a> Linked<'a> {
             if krate >= crates {
                 return Ok(Err(RootsError::NoSuchCrate { krate, crates }));
             }
-            sorted.push_in(krate);
+            sorted.push(krate);
         }
         sorted.sort_unstable();
         sorted.dedup();
         let mut linked: OwnedVec<'a, bool> = Vec::with_capacity(crates);
-        linked.resize_in(crates, false);
+        linked.resize(crates, false);
         let mut work: OwnedVec<'a, usize> = Vec::with_capacity(sorted.len());
         for &krate in sorted.iter() {
             let Some(slot) = linked.get_mut(krate) else {
                 return Ok(Err(RootsError::NoSuchCrate { krate, crates }));
             };
             *slot = true;
-            work.push_in(krate);
+            work.push(krate);
         }
         while let Some(at) = work.pop() {
             // What `at` names, gathered first: `proc_macro` is asked of each outside the reader.
             let mut named: OwnedVec<'a, usize> = Vec::new();
-            links(at, &mut |i| named.push_in(i))?;
+            links(at, &mut |i| named.push(i))?;
             for i in named.into_items() {
                 let Some(slot) = linked.get_mut(i) else {
                     return Ok(Err(RootsError::NoSuchCrate { krate: i, crates }));
                 };
                 if !*slot && links_unit(false, proc_macro(i)?) {
                     *slot = true;
-                    work.push_in(i);
+                    work.push(i);
                 }
             }
         }
@@ -160,7 +160,7 @@ impl<'a> Linked<'a> {
     pub fn of_keys(names: &Names<'_>, roots: &[LibKey], alloc: Alloc<'a>) -> Result<Linked<'a>, RootsError> {
         let mut krates: OwnedVec<'a, usize> = Vec::with_capacity(roots.len());
         for &root in roots {
-            krates.push_in(names.crate_of(root).ok_or(RootsError::NoCrateOf { root })?);
+            krates.push(names.crate_of(root).ok_or(RootsError::NoCrateOf { root })?);
         }
         Linked::of(names, &krates, alloc)
     }

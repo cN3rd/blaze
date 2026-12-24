@@ -70,7 +70,7 @@ pub struct OutlivesBuf {
     pub regions: Vec<(Region, Region)>,
 }
 
-impl<'a> OutlivesBuf<'a> {
+impl<'a> OutlivesBuf {
     pub fn new_in(alloc: Alloc<'a>) -> Self {
         OutlivesBuf { params: Covariant::new(Vec::new(), alloc), regions: Covariant::new(Vec::new(), alloc) }
     }
@@ -104,7 +104,7 @@ impl<'a> OutlivesBuf<'a> {
 
 /// Every requirement of one type laid out as `laid` over `col` (a field's type, a signature's,
 /// an impl header's): each reference's and each ADT's, anywhere in it, into `out`.
-pub fn requirements_of(laid: &[LaidNode], col: &[Region], mode: Mode, req: &dyn Required, out: &mut OutlivesBuf<'_>) -> Result<(), OutlivesRefusal> {
+pub fn requirements_of(laid: &[LaidNode], col: &[Region], mode: Mode, req: &dyn Required, out: &mut OutlivesBuf) -> Result<(), OutlivesRefusal> {
     use blaze_typeck::PNode as N;
     for (i, n) in laid.iter().enumerate() {
         match n.node {
@@ -127,14 +127,14 @@ pub fn requirements_of(laid: &[LaidNode], col: &[Region], mode: Mode, req: &dyn 
 
 /// A declared `subject: region` (a where-clause or a parameter's bound) of an ADT, its subject
 /// laid as `laid` over `col`: its components outlive `region` ('static kept: it is declared).
-pub fn declared(laid: &[LaidNode], col: &[Region], region: Region, out: &mut OutlivesBuf<'_>) {
+pub fn declared(laid: &[LaidNode], col: &[Region], region: Region, out: &mut OutlivesBuf) {
     if !laid.is_empty() {
         outlives(laid, col, 0, region, Mode::Fn, out);
     }
 }
 
 /// ADT `adt`'s requirements at node `at`, instantiated with its slots and arguments there.
-fn apply(laid: &[LaidNode], col: &[Region], at: usize, adt: u128, mode: Mode, req: &dyn Required, out: &mut OutlivesBuf<'_>) -> Result<(), OutlivesRefusal> {
+fn apply(laid: &[LaidNode], col: &[Region], at: usize, adt: u128, mode: Mode, req: &dyn Required, out: &mut OutlivesBuf) -> Result<(), OutlivesRefusal> {
     let Some(n) = laid.get(at) else { return Ok(()) };
     // A 0-parameter ADT takes no lifetime or type arguments, so it can induce no outlives
     // requirement on any caller parameter.
@@ -179,7 +179,7 @@ const fn target_taken(target: Region, mode: Mode) -> bool {
 }
 
 /// The subtree at `at` outlives `target`: each of its components does.
-fn outlives(laid: &[LaidNode], col: &[Region], at: usize, target: Region, mode: Mode, out: &mut OutlivesBuf<'_>) {
+fn outlives(laid: &[LaidNode], col: &[Region], at: usize, target: Region, mode: Mode, out: &mut OutlivesBuf) {
     use blaze_typeck::PNode as N;
     if !target_taken(target, mode) {
         return;

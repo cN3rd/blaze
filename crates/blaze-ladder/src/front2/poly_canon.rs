@@ -741,7 +741,7 @@ pub struct CanonicalArgs {
     canonicalized_count: usize,
 }
 
-impl core::fmt::Debug for CanonicalArgs<'_> {
+impl core::fmt::Debug for CanonicalArgs {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("CanonicalArgs")
             .field("args", &self.args.as_slice())
@@ -750,15 +750,15 @@ impl core::fmt::Debug for CanonicalArgs<'_> {
     }
 }
 
-impl PartialEq for CanonicalArgs<'_> {
+impl PartialEq for CanonicalArgs {
     fn eq(&self, other: &Self) -> bool {
         self.as_slice() == other.as_slice() && self.canonicalized_count == other.canonicalized_count
     }
 }
 
-impl Eq for CanonicalArgs<'_> {}
+impl Eq for CanonicalArgs {}
 
-impl<'a> CanonicalArgs<'a> {
+impl<'a> CanonicalArgs {
     /// The canonicalized generic arguments, in parameter order.
     #[inline]
     pub fn as_slice(&self) -> &[CanonTy] {
@@ -805,7 +805,7 @@ pub fn canonicalize_args<'a>(
     usage: &[ParamUse],
     args: &[ArgInfo],
     alloc: Alloc<'a>,
-) -> Result<CanonicalArgs<'a>, PolyError> {
+) -> Result<CanonicalArgs, PolyError> {
     map_canonical_args(usage, args, alloc, |u, arg| canonical_arg(u, arg, NoPlant))
 }
 
@@ -837,7 +837,7 @@ fn map_canonical_args<'a, T: Copy>(
     args: &[T],
     alloc: Alloc<'a>,
     map: impl Fn(ParamUse, T) -> CanonTy,
-) -> Result<CanonicalArgs<'a>, PolyError> {
+) -> Result<CanonicalArgs, PolyError> {
     check_arg_count(usage, args.len())?;
     {
         let mut out = Covariant::new(CapVec::with_capacity(args.len()), alloc);
@@ -866,7 +866,7 @@ pub fn canonicalize_canon<'a>(
     usage: &[ParamUse],
     canon: &[CanonTy],
     alloc: Alloc<'a>,
-) -> Result<CanonicalArgs<'a>, PolyError> {
+) -> Result<CanonicalArgs, PolyError> {
     map_canonical_args(usage, canon, alloc, |u, ct| match u.level() {
         CanonLevel::Unused => CanonTy::Unused,
         CanonLevel::OpaquePtr | CanonLevel::WitnessRef | CanonLevel::WitnessByVal => {
@@ -1058,7 +1058,7 @@ pub struct AdtGraphSummary {
     uses: CapVec<AdtParamUse>,
 }
 
-impl<'a> AdtGraphSummary<'a> {
+impl<'a> AdtGraphSummary {
     /// Looks up `(param_uses, may_have_drop)` for `adt` in `O(log N)`.
     pub fn get(&self, adt: ItemKey) -> Option<(&[AdtParamUse], bool)> {
         AdtGraphView { keys: self.keys.as_slice(), uses: self.uses.as_slice() }.get(adt)
@@ -1103,7 +1103,7 @@ pub fn analyze_adt_graph<'a>(
     adts: &[AdtDefInput<'_>],
     external_facts: &dyn AnalysisFacts,
     alloc: Alloc<'a>,
-) -> Result<AdtGraphSummary<'a>, PolyError> {
+) -> Result<AdtGraphSummary, PolyError> {
     {
         let mut keys = Covariant::new(CapVec::with_capacity(adts.len()), alloc);
         let mut total_params: u32 = 0;
@@ -1203,7 +1203,7 @@ enum UsageTarget<'s> {
         out: &'s mut [ParamUse],
         layout: ParamUse,
         concrete: ParamUse,
-        source: UsageSource<'s, 'a>,
+        source: UsageSource<'s>,
     },
 }
 
@@ -1228,7 +1228,7 @@ fn walk_usage(
     root_ctx: WalkCtx,
     tys: PTys<'_>,
     facts: &dyn AnalysisFacts,
-    mut target: UsageTarget<'_, '_>,
+    mut target: UsageTarget<'_>,
     stack: &mut CapVec<(PTy, WalkCtx, bool)>
 ) -> Result<(), PolyError> {
     let fields = matches!(target, UsageTarget::Fields { .. });
@@ -1632,7 +1632,7 @@ pub struct FnAnalysis {
     pub edge_args: CapVec<PTy>,
 }
 
-impl<'a> FnAnalysis<'a> {
+impl<'a> FnAnalysis {
     /// Generic arguments passed on `edge`, empty for an invalid range.
     #[inline]
     pub fn edge_arg_slice(&self, edge: &CallEdge) -> &[PTy] {
@@ -1706,7 +1706,7 @@ pub struct PropagatedUsage {
     pub iterations: u32,
 }
 
-impl<'a> PropagatedUsage<'a> {
+impl<'a> PropagatedUsage {
     /// Final [`ParamUse`] slice for function `fn_idx` (same index as the input analyses).
     /// Returns an empty slice for an unknown function index.
     #[inline]
@@ -1737,11 +1737,11 @@ impl<'a> PropagatedUsage<'a> {
 ///   `S<T>` (since `needs_drop(S<T>) == true`), so `T` in `F` is promoted to `Concrete`!
 /// - Handles mutual recursion (`A -> B -> A`) cleanly and terminates within [`MAX_FIXED_POINT_ITERS`].
 pub fn propagate_call_graph<'a, 't>(
-    analyses: &[FnAnalysis<'_>],
+    analyses: &[FnAnalysis],
     tys_of: &dyn Fn(usize) -> PTys<'t>,
     facts: &dyn AnalysisFacts,
     alloc: Alloc<'a>,
-) -> Result<PropagatedUsage<'a>, PolyError> {
+) -> Result<PropagatedUsage, PolyError> {
     let mut total_params: u32 = 0;
     for a in analyses {
         let len = u32::try_from(a.local_use.len()).map_err(|_| PolyError::TableFull)?;
@@ -2123,7 +2123,7 @@ pub fn canonicalize_instance_to_ground<'a>(
 
 /// Ground the arguments in one pass. Only the symbol path needs an interned
 /// list when the concrete arguments already equal their representatives.
-struct GroundArgs<'s> {
+struct GroundArgs {
     canon: CapVec<CanonTy>,
     reps: CapVec<PTy>,
     is_canonicalized: bool,
@@ -2138,7 +2138,7 @@ fn ground_args<'a, 's>(
     scratch: Alloc<'s>,
     alloc: Alloc<'a>,
     plant: impl Planted<PolyGuardPlant>,
-) -> Result<GroundArgs<'a, 's>, PolyError> {
+) -> Result<GroundArgs<'a>, PolyError> {
     check_arg_count(usage, args.len())?;
     let mut canon = Covariant::new({ CapVec::with_capacity(args.len()) }, alloc);
     { 
@@ -2215,7 +2215,7 @@ pub fn canonicalize_instance_key<'a>(
     ground: &mut PortableTys<'_>,
     scratch: Alloc<'_>,
     alloc: Alloc<'a>,
-) -> Result<CanonicalInstance<'a>, PolyError> {
+) -> Result<CanonicalInstance, PolyError> {
     canonicalize_instance_key_planted(item, usage, args, ground, scratch, alloc, NoPlant)
 }
 
@@ -2227,7 +2227,7 @@ fn canonicalize_instance_key_planted<'a>(
     scratch: Alloc<'_>,
     alloc: Alloc<'a>,
     plant: impl Planted<PolyGuardPlant>,
-) -> Result<CanonicalInstance<'a>, PolyError> {
+) -> Result<CanonicalInstance, PolyError> {
     let GroundArgs { canon: out_canon, reps, is_canonicalized, lir_signature_invariant, rep_changed } =
         ground_args(usage, args, ground, scratch, alloc, plant)?;
     let rep_list = ground.intern_list(reps.as_slice()).map_err(|_| PolyError::TableFull)?;
@@ -2309,7 +2309,7 @@ pub enum PolyDedupDecision {
         item: ItemKey,
         shape_key: PolyShapeKey,
         opt_tier: OptTier,
-        canonical: CanonicalInstance<'a>,
+        canonical: CanonicalInstance,
     },
     OptOut { reason: PolyOptOutReason },
 }
@@ -2358,7 +2358,7 @@ pub fn evaluate_poly_dedup<'a>(
     ground: &mut PortableTys<'_>,
     scratch: Alloc<'a>,
     opt_tier: OptTier,
-) -> Result<PolyDedupDecision<'a>, PolyError> {
+) -> Result<PolyDedupDecision, PolyError> {
     evaluate_poly_dedup_planted(item, args, usage, ground, scratch, opt_tier, NoPlant)
 }
 
@@ -2371,7 +2371,7 @@ pub fn evaluate_poly_dedup_planted<'a>(
     scratch: Alloc<'a>,
     opt_tier: OptTier,
     plant: impl Planted<PolyGuardPlant>,
-) -> Result<PolyDedupDecision<'a>, PolyError> {
+) -> Result<PolyDedupDecision, PolyError> {
     check_arg_count(usage, args.len())?;
     let opt_out = |reason| Ok(PolyDedupDecision::OptOut { reason });
     if !opt_tier.allows_layout_dedup() {
@@ -2980,9 +2980,9 @@ pub enum WitnessFreePlan {
     SliceThinElem,
 }
 
-impl<'a> WitnessFreePlan<'a> {
+impl<'a> WitnessFreePlan {
     /// Copies this plan into allocator `alloc`.
-    pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> WitnessFreePlan<'b> {
+    pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> WitnessFreePlan {
         match self {
             WitnessFreePlan::Usage { usage, adt_deps, can_canon, shared_witness_eligible } => {
                 WitnessFreePlan::Usage {
@@ -3017,7 +3017,7 @@ pub fn analyze_witness_free_plan<'a>(
     facts: &dyn AnalysisFacts,
     scratch: Alloc<'_>,
     alloc: Alloc<'a>,
-) -> Result<WitnessFreePlan<'a>, PolyError> {
+) -> Result<WitnessFreePlan, PolyError> {
     let param_count_u32 = sig.parent_count.saturating_add(sig.own_count);
     if param_count_u32 == 0 {
         return Ok(WitnessFreePlan::Usage {
@@ -3034,7 +3034,7 @@ pub fn analyze_witness_free_plan<'a>(
     let parent_count = u32_idx(sig.parent_count);
     let own_count = u32_idx(sig.own_count);
 
-    let concrete_plan = |flag: ParamUse| -> WitnessFreePlan<'a> {
+    let concrete_plan = |flag: ParamUse| -> WitnessFreePlan {
         let mut u = Covariant::new({ CapVec::with_capacity(param_count) }, alloc);
         u.resize(param_count, flag);
         WitnessFreePlan::Usage {
@@ -3458,7 +3458,7 @@ fn match_special_witness_free_plan<'a>(
     header_after_params: &[(&str, parser::SyntaxKind)],
     body: &[(&str, parser::SyntaxKind)],
     alloc: Alloc<'a>,
-) -> Result<Option<WitnessFreePlan<'a>>, PolyError> {
+) -> Result<Option<WitnessFreePlan>, PolyError> {
     let parent_count = u32_idx(sig.parent_count);
     let own_count = u32_idx(sig.own_count);
     let param_count = parent_count + own_count;
@@ -3466,7 +3466,7 @@ fn match_special_witness_free_plan<'a>(
     let inner = strip_unsafe_and_semi(body);
     let match_simple_call = |tokens| match_verified_std_call(facts, tokens);
 
-    let mk_usage = |flags: &[ParamUse], shared_ok: bool| -> WitnessFreePlan<'a> {
+    let mk_usage = |flags: &[ParamUse], shared_ok: bool| -> WitnessFreePlan {
         let u = Covariant::new({ <[_]>::to_vec(flags) }, alloc);
         let can_canon = u.iter().any(|p| p.level() != CanonLevel::Concrete);
         WitnessFreePlan::Usage {
@@ -4345,7 +4345,7 @@ struct WitnessWalk<'f, 's> {
     adt_deps: CapVec<ItemKey>,
 }
 
-impl<'f, 's, 'a> WitnessWalk<'f, 's, 'a> {
+impl<'f, 's, 'a> WitnessWalk<'f, 's> {
     fn new(facts: Option<&'f dyn AnalysisFacts>, phantom_data: Option<ItemKey>, scratch: Alloc<'s>, alloc: Alloc<'a>) -> Self {
         Self {
             facts,
@@ -5731,7 +5731,7 @@ pub fn analyze_checked_body<'a>(
     has_inline_for: bool,
     facts: &dyn AnalysisFacts,
     alloc: Alloc<'a>,
-) -> Result<FnAnalysis<'a>, PolyError> {
+) -> Result<FnAnalysis, PolyError> {
     let param_count = sig.parent_count.saturating_add(sig.own_count);
     if param_count > MAX_GENERIC_PARAMS {
         return Err(PolyError::TooManyParams { count: param_count });
@@ -5835,7 +5835,7 @@ struct CheckedWalkCx<'r, 'f, 's> {
     record_edges: bool,
 }
 
-impl<'e> CheckedWalkCx<'_, '_, '_, 'e> {
+impl<'e> CheckedWalkCx<'_, '_, '_> {
     fn pack_edges(&mut self, alloc: Alloc<'_>) -> Result<(), PolyError> {
         let mut seen = Covariant::new(blaze_hash::cap::Set::new(), alloc);
         let mut unique = 0;
@@ -6371,7 +6371,7 @@ pub struct WitnessPlan {
     pub traits: CapVec<ItemKey>,
 }
 
-impl WitnessPlan<'_> {
+impl WitnessPlan {
     /// Returns the ground trait arguments after `Self` (in `checked.types`) for `bound`.
     /// A spec outside this plan's argument storage yields an empty slice.
     #[inline]
@@ -6473,7 +6473,7 @@ fn witness_enum_is_single_payload(
 /// Layout operations must observe the concrete layout. The internal representation of a
 /// multi-payload enum is suitable only for operations that transfer or drop the value itself.
 fn witness_layout_arguments(
-    cx: &mut CheckedWalkCx<'_, '_, '_, '_>,
+    cx: &mut CheckedWalkCx<'_, '_, '_>,
     args: List,
     allow_multi: bool,
     strip_ptr: bool
@@ -6667,7 +6667,7 @@ pub fn analyze_witness_plan<'a>(
     has_inline_for: bool,
     facts: &dyn AnalysisFacts,
     alloc: Alloc<'a>,
-) -> Result<Option<WitnessPlan<'a>>, PolyError> {
+) -> Result<Option<WitnessPlan>, PolyError> {
     let _ = item;
     let param_count = sig.parent_count.saturating_add(sig.own_count);
     if param_count == 0 || param_count > MAX_GENERIC_PARAMS {
@@ -6788,7 +6788,7 @@ pub fn analyze_witness_plan<'a>(
         // verified direct witness trait call). Prevents witness-erased parameters (`WitnessByVal`)
         // from crossing concrete call ABI boundaries (e.g. `Option::map<U, F>` calling concrete
         // `FnOnce::call_once::<F, (T,)>` whose return type is `U` via associated type projection).
-        let walk_call_boundary = |cx: &mut CheckedWalkCx<'_, '_, '_, '_>,
+        let walk_call_boundary = |cx: &mut CheckedWalkCx<'_, '_, '_>,
                                   call_expr: blaze_typeck::ExprId,
                                   overloaded_call: bool,
                                   skip_receiver: bool|
@@ -6796,7 +6796,7 @@ pub fn analyze_witness_plan<'a>(
             {
                 let adj_exprs = checked.adjusts.column::<0>();
                 let adj_tys = checked.adjusts.column::<2>();
-                let mark_expr_concrete = |cx: &mut CheckedWalkCx<'_, '_, '_, '_>, e: blaze_typeck::ExprId| -> Result<(), PolyError> {
+                let mark_expr_concrete = |cx: &mut CheckedWalkCx<'_, '_, '_>, e: blaze_typeck::ExprId| -> Result<(), PolyError> {
                     if let Some(&ty) = checked.expr_ty.get(e.ix()) {
                         cx.walk_ty(ty, WalkCtx::Concrete, ParamUse::BY_VALUE, ParamUse::UNANALYZED_CALLEE)?;
                     }
@@ -6847,7 +6847,7 @@ pub fn analyze_witness_plan<'a>(
         // rows in encounter order, including traits consulted for discarded bounds.
         let mut seen_traits = Covariant::new(blaze_hash::cap::Set::new(), alloc);
         let mut bound_index = Covariant::new(blaze_hash::cap::Map::<(u32, ItemKey, &[PTy]), usize>::new(), alloc);
-        let mut visit_witness_callee = |cx: &mut CheckedWalkCx<'_, '_, '_, '_>,
+        let mut visit_witness_callee = |cx: &mut CheckedWalkCx<'_, '_, '_>,
                                         call_expr: blaze_typeck::ExprId,
                                         overloaded_call: bool,
                                         callee_item: ItemKey,

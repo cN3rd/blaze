@@ -184,18 +184,18 @@ pub fn trait_rows<'s>(store: &'s Store<'_>, trait_: ItemKey, head: &TraitHead, a
                 .intern_shared(PNode::Alias { trait_, name, args })
                 .map_err(|_| Need::Refused(fk, "the projection a trait fn's `impl Trait` reveals could not be put in the heads' type table"))?;
             let default = if fh.has_body { Some(twin(store, view, fk, o, args)?) } else { None };
-            rows.push_in(Synthetic { name, opaque: o, fn_name: m.name, trait_fn: fk, own: fh.own, alias, default });
+            rows.push(Synthetic { name, opaque: o, fn_name: m.name, trait_fn: fk, own: fh.own, alias, default });
         }
     }
     let mut all: OwnedVec<'static, AssocTyDef> = Vec::new();
     if !rows.is_empty() {
-        all.extend_from_slice_in(assoc);
+        all.extend_from_slice(assoc);
     }
     for s in rows.iter() {
         // A required fn's has no default: every impl's fn gives the value (an impl without the
         // fn is E0046, the checker's; its projection is the error type). A provided fn's
         // default is its body's opaque, taken by every impl that does not write the fn.
-        all.push_in(AssocTyDef { name: s.name, item: s.opaque, default: s.default });
+        all.push(AssocTyDef { name: s.name, item: s.opaque, default: s.default });
     }
     let filed = store
         .rpitit_traits
@@ -225,7 +225,7 @@ fn twin(store: &Store<'_>, view: PTys<'_>, fk: ItemKey, o: ItemKey, args: List) 
         let tys = view.list(l).map_err(|_| Need::Refused(fk, TABLE))?;
         let mut new: OwnedVec<'static, PTy> = Vec::with_capacity(tys.len());
         for &t in tys {
-            new.push_in(swap(t)?);
+            new.push(swap(t)?);
         }
         if new.as_slice() == tys {
             return Ok(l);
@@ -233,7 +233,7 @@ fn twin(store: &Store<'_>, view: PTys<'_>, fk: ItemKey, o: ItemKey, args: List) 
         store.tys.intern_list_shared(&new).map_err(|_| Need::Refused(fk, TABLE))
     };
     for &c in p.clauses.iter() {
-        clauses.push_in(match c {
+        clauses.push(match c {
             PClause::Trait { trait_, args } => PClause::Trait { trait_, args: swap_list(args)? },
             PClause::Projection { trait_, args, name, term } => PClause::Projection { trait_, args: swap_list(args)?, name, term: swap(term)? },
             PClause::Const { cond, args } => PClause::Const { cond, args: swap_list(args)? },
@@ -258,7 +258,7 @@ fn swap_self(store: &Store<'_>, view: PTys<'_>, t: PTy, o: ItemKey, args: List, 
         }
     }
     let mut work: OwnedVec<'static, PTy> = Vec::new();
-    work.push_in(t);
+    work.push(t);
     let mut seen = 0usize;
     while let Some(x) = work.pop() {
         seen += 1;
@@ -288,7 +288,7 @@ pub fn impl_assoc<'s>(store: &'s Store<'_>, impl_: ItemKey, head: &ImplHead, row
     let alloc = store.tys.alloc();
     let view = store.tys.view();
     let mut all: OwnedVec<'static, (Name, PTy)> = Vec::new();
-    all.extend_from_slice_in(&head.assoc);
+    all.extend_from_slice(&head.assoc);
     for s in rows.rows.iter() {
         let Some(&(_, f)) = head.fns.iter().find(|&&(n, _)| n == s.fn_name) else { continue };
         let Some(fh) = store.fns.get(&f) else {
@@ -301,7 +301,7 @@ pub fn impl_assoc<'s>(store: &'s Store<'_>, impl_: ItemKey, head: &ImplHead, row
         let Some(tf) = store.fns.get(&s.trait_fn) else { return Err(Need::Fn(s.trait_fn)) };
         let value = blaze_build::instance::rpitit_place(view, tf.output, view, fh.output, s.opaque, store.work_alloc())
             .map_err(|why| Need::Refused(f, why))?;
-        all.push_in((s.name, value));
+        all.push((s.name, value));
     }
     store
         .rpitit_impls

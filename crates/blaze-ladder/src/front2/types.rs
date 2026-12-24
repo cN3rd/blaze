@@ -178,13 +178,13 @@ pub(super) fn with_defaults<'a>(tys: &mut PortableTys<'a>, kids: &[PTy], g: u32,
         return Err(program(format!("`{shown}` is written with {} type arguments; it takes {g}", kids.len()), r));
     }
     let mut args = Vec::with_capacity(arity.min(kids.len().max(defaults.len())));
-    args.extend_from_slice_in(kids);
+    args.extend_from_slice(kids);
     for i in kids.len()..arity {
         let Some(d) = defaults.get(i).copied().flatten() else {
             return Err(program(format!("`{shown}` is written with {} type arguments; it takes {g}, and parameter {i} has no default", kids.len()), r));
         };
         let d = subst(tys, d, &args)?;
-        args.push_in(d);
+        args.push(d);
     }
     Ok(args)
 }
@@ -494,7 +494,7 @@ impl<'n, H: Heads + ?Sized, S: NamesSource<'n>> super::heads_regions::SuperSlots
         }
         let Some((regs, len)) = found else { return false };
         let Some(slice) = regs.get(..len) else { return false };
-        out.extend_from_slice_in(slice);
+        out.extend_from_slice(slice);
         true
     }
 }
@@ -2757,7 +2757,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         };
         if given.len() == want {
             let mut out = Vec::with_capacity(want);
-            out.extend_from_slice_in(given);
+            out.extend_from_slice(given);
             return Ok(out);
         }
         if given.len() > want {
@@ -2832,7 +2832,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 full.push(filled);
             }
             let mut out = Vec::with_capacity(want);
-            out.extend_from_slice_in(full.as_slice().get(1..).unwrap_or(&[]));
+            out.extend_from_slice(full.as_slice().get(1..).unwrap_or(&[]));
             Ok(out)
         });
         match lowered {
@@ -6790,7 +6790,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 Ok(m) => m,
                 Err(_) => return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DynRegion, r))),
             };
-            let lowered = super::heads::with_lowered(self.resolver.names, alias_key, alias_text.text, |av| -> Result<Result<AliasDynStep<'s>, RegionRefusal>, Why> {
+            let lowered = super::heads::with_lowered(self.resolver.names, alias_key, alias_text.text, |av| -> Result<Result<AliasDynStep, RegionRefusal>, Why> {
             let mut lt_names = Covariant::new(CapVec::<Name>::new(), alloc);
             let mut ps = Covariant::new(CapVec::<(Name, u32)>::new(), alloc);
             let mut param_defaults = Covariant::new(CapVec::<Option<AliasDefault>>::new(), alloc);

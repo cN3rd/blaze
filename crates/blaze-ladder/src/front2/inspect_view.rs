@@ -403,7 +403,7 @@ pub fn inspect_file_view<A: Allocator + Copy>(
             }
             Err(err) => {
                 let raw = format_scratch(scratch, format_args!("{err}"));
-                let reason = shorten_reason(raw.0.as_str(), alloc);
+                let reason = shorten_reason(raw.as_str(), alloc);
                 SemanticStatus::Unavailable { reason }
             }
         }
@@ -805,8 +805,8 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
     is_local: bool,
     max_inline_doc_chars: usize,
     out_outline: &mut Vec<OutlineEntry<A>>,
-    out_defs: &mut Vec<DefRecord<'src, 'mem>>,
-    out_imports: &mut Vec<UseBinding<'src, 'mem>>,
+    out_defs: &mut Vec<DefRecord<'src>>,
+    out_imports: &mut Vec<UseBinding<'src>>,
     out_use_ranges: &mut Vec<(usize, usize)>,
     alloc: A,
     scratch: Alloc<'mem>,
@@ -995,8 +995,8 @@ fn resolve_slice_docs<A: Allocator + Copy>(
     line_index: &LineIndex<A>,
     view_range: LineRange,
     use_ranges: &[(usize, usize)],
-    imports: &[UseBinding<'_, '_>],
-    defs: &[DefRecord<'_, '_>],
+    imports: &[UseBinding<'_>],
+    defs: &[DefRecord<'_>],
     out_inline: &mut SharedVec<InlineDoc, A>,
     out_symbols: &mut SharedVec<SymbolDoc<A>, A>,
     alloc: A,
@@ -1290,7 +1290,7 @@ fn qualified_index(by_qualified: &Map<&str, usize>, parent: &str, name: &str, al
     by_qualified.get(pair.as_str()).copied()
 }
 
-fn should_prefer_def(cand: &DefRecord<'_, '_>, existing: &DefRecord<'_, '_>) -> bool {
+fn should_prefer_def(cand: &DefRecord<'_>, existing: &DefRecord<'_>) -> bool {
     if cand.is_local != existing.is_local {
         return cand.is_local;
     }
@@ -1509,7 +1509,7 @@ struct UseTreeEntry<'src> {
 /// Iteratively expands a Rust `use` tree (`foo::{a, b::{c as d, self}}`) into `(path, alias)`.
 fn expand_use_tree<'src, 'mem>(
     tree: &'src str,
-    out: &mut Vec<UseBinding<'src, 'mem>>,
+    out: &mut Vec<UseBinding<'src>>,
     scratch: Alloc<'mem>,
 ) {
     let mut stack = Vec::new();

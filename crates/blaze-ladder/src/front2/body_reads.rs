@@ -292,7 +292,7 @@ pub fn check_body_asked<'n, S: NamesSource<'n>>(
     body: &Body<'_>,
     scope: &BodyScope<'_>,
     count: Option<(&mut tc::Tally, &dyn tc::Clock)>,
-    asked: Option<&mut super::reads::Asked<'_>>,
+    asked: Option<&mut super::reads::Asked>,
 ) -> Result<tc::Checked<'static>, CheckFail> {
     check_body_keyed(r, body, scope, count, asked, None).map(|(done, _)| done)
 }
@@ -459,7 +459,7 @@ pub(crate) fn check_body_keyed<'n, S: NamesSource<'n>>(
     body: &Body<'_>,
     scope: &BodyScope<'_>,
     count: Option<(&mut tc::Tally, &dyn tc::Clock)>,
-    asked: Option<&mut super::reads::Asked<'_>>,
+    asked: Option<&mut super::reads::Asked>,
     root_keys: Option<&mut std::vec::Vec<u64, Global>>,
 ) -> Result<(tc::Checked<'static>, super::check::CallReport), CheckFail> {
     r.store.provisional_used.borrow_mut().clear();
@@ -553,7 +553,7 @@ pub fn check_body_filed<'n, S: NamesSource<'n>>(
     body: &Body<'_>,
     scope: &BodyScope<'_>,
     count: Option<(&mut tc::Tally, &dyn tc::Clock)>,
-    asked: Option<&mut super::reads::Asked<'_>>,
+    asked: Option<&mut super::reads::Asked>,
 ) -> Result<(tc::Checked<'static>, Filed), CheckFail> {
     check_body_filed_as(r, body, scope, count, asked, super::stalled_goals::Stalls::Gap)
 }
@@ -565,7 +565,7 @@ pub fn check_body_filed_as<'n, S: NamesSource<'n>>(
     body: &Body<'_>,
     scope: &BodyScope<'_>,
     count: Option<(&mut tc::Tally, &dyn tc::Clock)>,
-    asked: Option<&mut super::reads::Asked<'_>>,
+    asked: Option<&mut super::reads::Asked>,
     stalls: super::stalled_goals::Stalls,
 ) -> Result<(tc::Checked<'static>, Filed), CheckFail> {
     check_body_filed_with_report(r, body, scope, count, asked, stalls)
@@ -577,7 +577,7 @@ pub(super) fn check_body_filed_with_report<'n, S: NamesSource<'n>>(
     body: &Body<'_>,
     scope: &BodyScope<'_>,
     count: Option<(&mut tc::Tally, &dyn tc::Clock)>,
-    asked: Option<&mut super::reads::Asked<'_>>,
+    asked: Option<&mut super::reads::Asked>,
     stalls: super::stalled_goals::Stalls,
 ) -> Result<(tc::Checked<'static>, Filed, super::check::CallReport), CheckFail> {
     let (mut done, report) = super::check::check_rounds_as(r, body, scope, count, asked, stalls, None)?;

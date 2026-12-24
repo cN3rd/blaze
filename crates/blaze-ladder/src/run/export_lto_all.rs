@@ -1192,7 +1192,7 @@ struct PgoLog {
     hot_call_edges: CapVec<(Symbol, Symbol)>,
 }
 
-impl<'a> PgoLog<'a> {
+impl<'a> PgoLog {
     fn with_capacity_in(cap: usize, alloc: Alloc<'a>) -> Self {
         Self {
             body_heats: Covariant::new(CapVec::with_capacity(cap), alloc),
@@ -4895,7 +4895,7 @@ struct CachedHitSink<'w, 'wa, 'a, 'm> {
     adj: &'m [u32],
     optimized_bodies: &'m mut usize,
     total_inlined: &'m mut usize,
-    pgo: &'m mut PgoLog<'a>,
+    pgo: &'m mut PgoLog,
     extra: &'m mut ExtraWalkSink<'w, 'wa, 'a>,
     out_rows: &'m mut Vec<LtoRowResult, SharedAlloc<'static>>,
     deferred_cached_nodes: &'m mut SharedVec<usize>,
@@ -5095,7 +5095,7 @@ fn prepare_missed_lir_sources<'a, B, R, C>(
     times: &mut ExportLtoTimes,
     shared: SharedAlloc<'static>,
     alloc: Alloc<'a>,
-) -> Result<PreparedMissedLir<'a>, ExportLtoError>
+) -> Result<PreparedMissedLir, ExportLtoError>
 where
     B: ExportLirBuilder,
     R: LtoRunner,
@@ -5379,7 +5379,7 @@ fn finish_deferred_emit_phase<'w, 'wa, 'a, B, R, C>(
     optimized_bodies: &mut usize,
     total_inlined: &mut usize,
     skipped_dead_emit: &mut usize,
-    pgo_log: &mut PgoLog<'a>,
+    pgo_log: &mut PgoLog,
     extra_walk: &mut ExtraWalkSink<'w, 'wa, 'a>,
     out_rows: &mut Vec<LtoRowResult, SharedAlloc<'static>>,
     rep_emit_records: &mut CapMap<usize, RepEmitRecord>,
@@ -5633,7 +5633,7 @@ fn probe_all_sccs_cache_hits<'w, 'wa, 'a, R, C>(
     total_inlined: &mut usize,
     cached_sccs: &mut usize,
     rebuilt_sccs: &mut usize,
-    pgo_log: &mut PgoLog<'a>,
+    pgo_log: &mut PgoLog,
     extra_walk: &mut ExtraWalkSink<'w, 'wa, 'a>,
     out_rows: &mut Vec<LtoRowResult, SharedAlloc<'static>>,
     times: &mut ExportLtoTimes,
@@ -5965,7 +5965,7 @@ fn compute_scc_depths<'a>(
 
 /// Result of Unlock #1 Phase 1 pre-emit `BLZLIR03` / `BuiltLir` content-hash dedup across missed
 /// non-PGO singleton SCCs.
-struct PreEmitDedupPlan<'a> {
+struct PreEmitDedupPlan {
     shapes: ShapeStats,
     /// `rep_of[u] = Some(rep)` iff singleton missed node `u` folds onto deterministic lowest-symbol
     /// representative `rep` (`rep != u`, `rep_of[rep] == None`).
@@ -6400,7 +6400,7 @@ fn materialize_dedup_duplicates<'a, C: ExportLtoCache>(
     optimized_bodies: &mut usize,
     skipped_dead_emit: &mut usize,
     total_inlined: &mut usize,
-    pgo_log: &mut PgoLog<'a>,
+    pgo_log: &mut PgoLog,
     out_rows: &mut Vec<LtoRowResult, SharedAlloc<'static>>,
     times: &mut ExportLtoTimes,
     progress: Option<&dyn LtoProgressSink>,
@@ -6423,7 +6423,7 @@ fn materialize_dedup_duplicates<'a, C: ExportLtoCache>(
     };
 
     for u in 0..num_nodes {
-        let Some(rep) = dedup_plan.rep_of.0.get(u).copied().flatten() else {
+        let Some(rep) = dedup_plan.rep_of.get(u).copied().flatten() else {
             continue;
         };
         let Some(&dup_row) = eligible_rows.get(u) else { continue };
@@ -6431,7 +6431,7 @@ fn materialize_dedup_duplicates<'a, C: ExportLtoCache>(
         let dup_flags = nodes.flags().get(u).copied().unwrap_or(NodeFlags::EMPTY);
         let dup_is_ws = dup_flags.has(NodeFlags::WORKSPACE);
         let dup_is_tc = dup_flags.has(NodeFlags::TOOLCHAIN);
-        let diff_sym = dedup_plan.aliases_diff_sym.0.get(u).copied().unwrap_or(true);
+        let diff_sym = dedup_plan.aliases_diff_sym.get(u).copied().unwrap_or(true);
         let rep_flags = nodes.flags().get(rep).copied().unwrap_or(NodeFlags::EMPTY);
 
         times.pre_emit_lir_dedup_folded = times.pre_emit_lir_dedup_folded.saturating_add(1);
@@ -6807,7 +6807,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
 
         let b_idx = scc_origins.len();
         scc_by_sym.insert(sym.0, b_idx);
-        mod_bodies.push_in(ModuleBody { id: BodyId(sym.0), func: built.func });
+        mod_bodies.push(ModuleBody { id: BodyId(sym.0), func: built.func });
         scc_origins.push_in(BatchOrigin {
             node_idx: u,
             row,
@@ -7004,7 +7004,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
                 .zip(scc_profiles.0.iter()).zip(scc_origins.iter()).enumerate()
             {
                 if profile != EmitProfile::Fast {
-                    hot_mod_bodies.push_in(mb);
+                    hot_mod_bodies.push(mb);
                     { 
                         hot_rows.push(origin.row);
                     }
@@ -7077,7 +7077,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
         emitted_by_bidx.push_in(None);
     }
     let t_emit = now_ns();
-    for &b_idx in emit_order.0.iter() {
+    for &b_idx in emit_order.iter() {
         let res = emit_single_body_item(
             b_idx,
             scc_origins.as_slice(),
@@ -7097,7 +7097,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
             adj_offsets,
             adj,
             max_adj_hops,
-            scc_abi_decisions.0.as_slice(),
+            scc_abi_decisions.as_slice(),
             walk_sym_index_ref,
             walk_func_decls_slice,
             bound_routines,
@@ -7171,7 +7171,7 @@ fn absorb_emitted<'w, 'wa, 'a>(
     nodes: &mut NodeTable,
     optimized_bodies: &mut usize,
     total_inlined: &mut usize,
-    pgo_log: &mut PgoLog<'a>,
+    pgo_log: &mut PgoLog,
     extra_walk: &mut ExtraWalkSink<'w, 'wa, 'a>,
     out_rows: &mut Vec<LtoRowResult, SharedAlloc<'static>>,
     rep_emit_records: &mut CapMap<usize, RepEmitRecord>,
@@ -7311,7 +7311,7 @@ fn absorb_dag_scc_outputs<'w, 'wa, 'a, C: ExportLtoCache>(
     optimized_bodies: &mut usize,
     skipped_dead_emit: &mut usize,
     total_inlined: &mut usize,
-    pgo_log: &mut PgoLog<'a>,
+    pgo_log: &mut PgoLog,
     extra_walk: &mut ExtraWalkSink<'w, 'wa, 'a>,
     out_rows: &mut Vec<LtoRowResult, SharedAlloc<'static>>,
     rep_emit_records: &mut CapMap<usize, RepEmitRecord>,
@@ -7743,7 +7743,7 @@ enum LtoSchedule<'a> {
     Full(SccCallers<'a>),
 }
 
-struct SccCallers<'a> {
+struct SccCallers {
     offsets: CapVec<usize>,
     callers: CapVec<u32>,
 }
@@ -8064,7 +8064,7 @@ pub fn optimize_export_all_par_with_calls<'a, 'b, B, R, C>(
     alloc: Alloc<'a>,
     runner: &R,
     cache: &C,
-) -> Result<ExportAllLtoOut<'a>, ExportLtoError>
+) -> Result<ExportAllLtoOut, ExportLtoError>
 where
     B: ExportLirBuilder,
     R: LtoRunner,
@@ -8195,7 +8195,7 @@ where
     } else {
         tarjan_sccs(num_nodes, adj_offsets.as_slice(), adj.as_slice(), alloc)
     };
-    let sccs = &scc_owner.0;
+    let sccs = &scc_owner;
     let num_sccs = sccs.len();
     {
         let node_sccs = nodes.sccs_mut();
@@ -8309,7 +8309,7 @@ where
     // Stage A: Global upfront `BLZOLT01` SCC cache probe across all `num_sccs` (zero wavefront barriers!).
     let scc_cached = probe_all_sccs_cache_hits(
         sccs,
-        node_lto_keys.0.as_slice(),
+        node_lto_keys.as_slice(),
         eligible_rows,
         &mut *nodes,
         &node_by_sym,
@@ -8345,7 +8345,7 @@ where
         // Stage B1a: Collect all missed nodes upfront.
         let mut missed_nodes = CapVec::<usize>::new();
         for scc_idx in 0..num_sccs {
-            if !scc_cached.0.get(scc_idx).copied().unwrap_or(false) {
+            if !scc_cached.get(scc_idx).copied().unwrap_or(false) {
                 for &node_u32 in sccs.component(scc_idx) {
                     missed_nodes.push(u32_idx(node_u32));
                 }
@@ -8355,7 +8355,7 @@ where
         let inputs = SccInputs {
             eligible_rows, sync_reader, effective_hot_threshold, walk_sym_index_ref,
             walk_func_decls_slice, tls_getter, tls_desc, progress, shared,
-            node_lto_keys: node_lto_keys.0.as_slice(),
+            node_lto_keys: node_lto_keys.as_slice(),
             node_by_sym: &node_by_sym,
             scc_offsets: sccs.offsets.as_slice(),
             adj_offsets: adj_offsets.as_slice(),
@@ -8475,7 +8475,7 @@ where
                     CapVec::<(usize, usize)>::with_capacity(missed_nodes.len())
                 };
                 for (pos, &u) in missed_nodes.iter().enumerate() {
-                    if plan.rep_of.0.get(u).ok_or(ExportLtoError::DecodeRecord {
+                    if plan.rep_of.get(u).ok_or(ExportLtoError::DecodeRecord {
                         symbol: nodes.symbols().get(u).map_or([0; 32], |s| s.0),
                         what: "missing ThinLTO representative slot",
                     })?.is_some() {
@@ -8492,7 +8492,7 @@ where
                 let t_par = cache.now_ns();
                 let par_results = {
                     let batch = SccBatch::prepare(
-                        &inputs, &nodes, lir_builder, plan.has_live_dup.0.as_slice(),
+                        &inputs, &nodes, lir_builder, plan.has_live_dup.as_slice(),
                         lir_sources.as_slice(), None, &thin_lir_slab,
                     )?;
                     let lpt_slice = lpt_missed.as_slice();
@@ -8565,8 +8565,8 @@ where
                 // content-hash dedup across missed non-PGO singleton SCCs (Pass 1 + mold-ICF Pass 2).
                 let scc_depths = compute_scc_depths(
                     num_sccs,
-                    reverse.offsets.0.as_slice(),
-                    reverse.callers.0.as_slice(),
+                    reverse.offsets.as_slice(),
+                    reverse.callers.as_slice(),
                     alloc,
                 );
                 let plan = pre_emit_dedup_missed_singletons(
@@ -8577,7 +8577,7 @@ where
                     num_sccs,
                     eligible_rows,
                     sccs,
-                    Some(scc_depths.0.as_slice()),
+                    Some(scc_depths.as_slice()),
                     &mut *nodes,
                     adj_offsets.as_slice(),
                     adj.as_slice(),
@@ -8601,16 +8601,16 @@ where
                         reverse
                     } else {
                         let mut rev_pairs = {
-                            CapVec::<(u32, u32)>::with_capacity(reverse.callers.0.len())
+                            CapVec::<(u32, u32)>::with_capacity(reverse.callers.len())
                         };
                         for cs in 0..num_sccs {
-                            let eff_cs = plan.scc_rep.0.get(cs).copied().flatten().unwrap_or(cs);
-                            let start = reverse.offsets.0.get(cs).copied().unwrap_or(0);
-                            let end = reverse.offsets.0.get(cs.saturating_add(1)).copied().unwrap_or(start);
-                            for &caller_u32 in reverse.callers.0.get(start..end).unwrap_or(&[]) {
+                            let eff_cs = plan.scc_rep.get(cs).copied().flatten().unwrap_or(cs);
+                            let start = reverse.offsets.get(cs).copied().unwrap_or(0);
+                            let end = reverse.offsets.get(cs.saturating_add(1)).copied().unwrap_or(start);
+                            for &caller_u32 in reverse.callers.get(start..end).unwrap_or(&[]) {
                                 let caller = u32_idx(caller_u32);
                                 // Folded duplicates are removed from the active DAG (never run).
-                                if plan.scc_rep.0.get(caller).copied().flatten().is_some() {
+                                if plan.scc_rep.get(caller).copied().flatten().is_some() {
                                     continue;
                                 }
                                 if eff_cs != caller {
@@ -8630,14 +8630,14 @@ where
                         }
                         SccCallers::from_edges(deg.as_slice(), rev_pairs.as_slice(), alloc)
                     };
-                let eff_callers_offsets = effective.offsets.0.as_slice();
-                let eff_callers = effective.callers.0.as_slice();
+                let eff_callers_offsets = effective.offsets.as_slice();
+                let eff_callers = effective.callers.as_slice();
 
                 // Stage B1b: Build the compact induced active SCC DAG (non-deduped missed SCCs + any
                 // cached SCC lying on a path between two active missed SCCs as a 0-cost relay).
                 let is_active_miss = |scc_idx: usize| -> bool {
-                    !scc_cached.0.get(scc_idx).copied().unwrap_or(false)
-                        && plan.scc_rep.0.get(scc_idx).copied().flatten().is_none()
+                    !scc_cached.get(scc_idx).copied().unwrap_or(false)
+                        && plan.scc_rep.get(scc_idx).copied().flatten().is_none()
                 };
                 let mut has_missed_descendant = {
                     CapVec::<bool>::from_iter(core::iter::repeat_n(false, num_sccs))
@@ -8685,7 +8685,7 @@ where
                 let mut cached_callee_seeds = CapVec::<Symbol>::new();
                 for scc_idx in 0..num_sccs {
                     let active_miss = is_active_miss(scc_idx);
-                    let is_cached = scc_cached.0.get(scc_idx).copied().unwrap_or(false);
+                    let is_cached = scc_cached.get(scc_idx).copied().unwrap_or(false);
                     let is_relay = is_cached
                         && has_missed_descendant.get(scc_idx).copied().unwrap_or(false)
                         && has_missed_ancestor.get(scc_idx).copied().unwrap_or(false);
@@ -8703,7 +8703,7 @@ where
                                 let callee_idx = u32_idx(callee_u32);
                                 let callee_scc = u32_idx(nodes.sccs().get(callee_idx).copied().unwrap_or(0));
                                 if callee_scc != scc_idx
-                                    && scc_cached.0.get(callee_scc).copied().unwrap_or(false)
+                                    && scc_cached.get(callee_scc).copied().unwrap_or(false)
                                     && nodes.flags().get(callee_idx).is_some_and(|f| f.has(NodeFlags::HAS_INLINE_BODY))
                                 {
                                     if let Some(&csym) = nodes.symbols().get(callee_idx) {
@@ -8738,7 +8738,7 @@ where
                         adj_offsets.as_slice(),
                         adj.as_slice(),
                         nodes.flags(),
-                        node_lto_keys.0.as_slice(),
+                        node_lto_keys.as_slice(),
                         &mut frontier.0,
                         &mut frontier_bytes,
                         cache,
@@ -8773,7 +8773,7 @@ where
                     CapVec::<u64>::with_capacity(active_count)
                 };
                 for &scc_idx in active_to_scc.iter() {
-                    dag_priorities.push(scc_priorities.0.get(scc_idx).copied().unwrap_or(1));
+                    dag_priorities.push(scc_priorities.get(scc_idx).copied().unwrap_or(1));
                     let off = u32::try_from(dag_dependents.len()).map_err(|_| ExportLtoError::BadRef {
                         symbol: [0u8; 32],
                         what: "LTO Kahn DAG dependents CSR offset",
@@ -8806,18 +8806,18 @@ where
                 let t_dag = cache.now_ns();
                 let dag_results = {
                     let batch = SccBatch::prepare(
-                        &inputs, &nodes, lir_builder, plan.has_live_dup.0.as_slice(),
+                        &inputs, &nodes, lir_builder, plan.has_live_dup.as_slice(),
                         prepared_lir.sources.as_slice(), opts.in_memory_lir, &prepared_lir.fallback_slab,
                     )?;
                     let active_to_scc_slice = active_to_scc.as_slice();
                     let scc_to_active_slice = scc_to_active.as_slice();
-                    let scc_cached_slice = scc_cached.0.as_slice();
+                    let scc_cached_slice = scc_cached.as_slice();
                     let dag_deps_slice = dag_deps_count.as_slice();
                     let scc_nodes_slice = sccs.nodes.as_slice();
                     let node_clobbers_slice = nodes.clobbers();
                     let node_escape_masks_slice = nodes.escape_masks();
-                    let dedup_rep_slice = plan.rep_of.0.as_slice();
-                    let dedup_diff_sym_slice = plan.aliases_diff_sym.0.as_slice();
+                    let dedup_rep_slice = plan.rep_of.as_slice();
+                    let dedup_diff_sym_slice = plan.aliases_diff_sym.as_slice();
                     let cached_frontier_ref = &frontier.0;
 
                     runner
@@ -8883,7 +8883,7 @@ where
             &mut extra_walk,
             &mut out_rows,
             &mut rep_emit_records.0,
-            dedup_plan.as_ref().map_or(&[], |plan| plan.rep_has_dups.0.as_slice()),
+            dedup_plan.as_ref().map_or(&[], |plan| plan.rep_has_dups.as_slice()),
             &mut times,
             cache,
             shared,
@@ -8911,7 +8911,7 @@ where
     // skipped representatives, mark duplicate `adj` callees live first) BEFORE Phase D!
     if let Some(plan) = dedup_plan.as_ref().filter(|plan| plan.folded_count > 0) {
         for u in 0..num_nodes {
-            let Some(rep) = plan.rep_of.0.get(u).copied().flatten() else {
+            let Some(rep) = plan.rep_of.get(u).copied().flatten() else {
                 continue;
             };
             let rep_flags = nodes.flags().get(rep).copied().unwrap_or(NodeFlags::EMPTY);
@@ -8925,7 +8925,7 @@ where
                     if let Some(slot) = nflags.get_mut(c) {
                         slot.set(NodeFlags::LIVE_AFTER_INLINE);
                     }
-                    if let Some(c_rep) = plan.rep_of.0.get(c).copied().flatten() {
+                    if let Some(c_rep) = plan.rep_of.get(c).copied().flatten() {
                         if let Some(slot) = nflags.get_mut(c_rep) {
                             slot.set(NodeFlags::LIVE_AFTER_INLINE);
                         }
@@ -8934,7 +8934,7 @@ where
             }
         }
         for u in 0..num_nodes {
-            let Some(rep) = plan.rep_of.0.get(u).copied().flatten() else {
+            let Some(rep) = plan.rep_of.get(u).copied().flatten() else {
                 continue;
             };
             let u_flags = nodes.flags().get(u).copied().unwrap_or(NodeFlags::EMPTY);
@@ -8955,16 +8955,16 @@ where
     if !is_thin && (!deferred_meta.0.is_empty() || !deferred_cached_nodes.is_empty()) {
         let rep_needs_slice: &[bool] = dedup_plan
             .as_ref()
-            .map_or(&[], |p| p.rep_has_dups.0.as_slice());
+            .map_or(&[], |p| p.rep_has_dups.as_slice());
         let dedup_rep_slice: &[Option<usize>] = dedup_plan
             .as_ref()
-            .map_or(&[], |p| p.rep_of.0.as_slice());
+            .map_or(&[], |p| p.rep_of.as_slice());
         finish_deferred_emit_phase(
             num_nodes,
             eligible_rows,
             &mut *nodes,
             &node_by_sym,
-            node_lto_keys.0.as_slice(),
+            node_lto_keys.as_slice(),
             adj_offsets.as_slice(),
             adj.as_slice(),
             &mut frontier.0,
@@ -8999,7 +8999,7 @@ where
             num_nodes,
             eligible_rows,
             &mut *nodes,
-            node_lto_keys.0.as_slice(),
+            node_lto_keys.as_slice(),
             plan,
             &rep_emit_records.0,
             &mut optimized_bodies,
@@ -9086,7 +9086,7 @@ pub fn optimize_export_all_par_cached<'a, 'r, 'b, B, R, C>(
     alloc: Alloc<'a>,
     runner: &R,
     cache: &C,
-) -> Result<ExportAllLtoOut<'a>, ExportLtoError>
+) -> Result<ExportAllLtoOut, ExportLtoError>
 where
     B: ExportLirBuilder,
     R: LtoRunner,

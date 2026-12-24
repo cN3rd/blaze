@@ -1179,7 +1179,7 @@ pub struct BodyOut<'a> {
     /// What the verdict says, as `check` prints it from today's path (front2 said.rs, the one
     /// home of a refusal's words and cause): each type diagnostic, typed lint finding and
     /// borrow finding with its item-relative range, then the reason a body was not checked.
-    pub said: CapVec<Said<'a>>,
+    pub said: CapVec<Said>,
     /// The shared goals the body's check took (blaze-solve share.rs `GoalHit`: the goal's key
     /// and its read digest), in the order taken: the one read each hit is. TODAY each hit's
     /// own reads are in `reads` too (share.rs, "A HIT IS ONE READ"); the engine names a goal
@@ -1212,7 +1212,7 @@ pub struct BodyChecked<'a, 'w> {
     pub bytes: CapVec<u8>,
     pub reads: CapVec<TableRead>,
     pub held: CapVec<(TableRead, u128)>,
-    pub said: CapVec<Said<'w>>,
+    pub said: CapVec<Said>,
     pub goal_hits: CapVec<blaze_solve::share::GoalHit>,
     pub read_tally: super::recorder::ReadTally,
     /// What the check's working lists took in `work` ([`WorkBytes`]).
@@ -1264,7 +1264,7 @@ impl<'a, 'w> BodyChecked<'a, 'w> {
 pub struct Said {
     /// Path below the task's root, e.g. `mid::inner`. The root's own lines have no prefix.
     pub within: Option<CapString>,
-    pub what: SaidWhat<'a>,
+    pub what: SaidWhat,
     pub start: u32,
     pub end: u32,
     /// The finding's words; for a body not checked, the words after `body `<name>`: `.
@@ -1323,7 +1323,7 @@ pub struct BodyReads<'w> {
     pub failed: bool,
     pub findings: u32,
     pub reads: CapVec<TableRead>,
-    pub said: CapVec<Said<'w>>,
+    pub said: CapVec<Said>,
     pub read_tally: super::recorder::ReadTally,
     pub work: WorkBytes,
     /// The defining texts of the constants the body's evaluator read (project.rs
@@ -1416,7 +1416,7 @@ fn record_body_observed<'n, 'w>(
     recorder: &mut Recorder<'w>,
     keyer: Option<&dyn ReadKeyer>,
     coverage: Coverage,
-    report: ReadReport<'_, 'w>,
+    report: ReadReport<'_>,
     stretch_store: Option<&mut StretchStore<'n>>,
 ) -> Result<BodyReads<'w>, TaskError> {
     // D161 step 3's oracle over EVERY body any test checks (`--features asks-oracle`): the body
@@ -2041,7 +2041,7 @@ fn record_body_as<'n, 'w>(
     recorder: &mut Recorder<'w>,
     keyer: Option<&dyn ReadKeyer>,
     coverage: Coverage,
-    report: ReadReport<'_, 'w>,
+    report: ReadReport<'_>,
     asks: super::super::asks::AsksMet,
     stretch_store: Option<&mut StretchStore<'n>>,
 ) -> Result<BodyReads<'w>, TaskError> {
@@ -2165,7 +2165,7 @@ struct CollectedBody<'w> {
     typed: Option<crate::front2::project::CheckedBytes<'w>>,
     typed_stalled: bool,
     held: CapVec<(TableRead, u128)>,
-    said: CapVec<Said<'w>>,
+    said: CapVec<Said>,
     asked: blaze_ask::Counts,
     verdict_capacity: usize,
     held_bytes: u64,
@@ -2184,8 +2184,8 @@ fn collect_body_reads<'v, 'n, 'w>(
     observed: &'v ObservedReads<'_, 'w, '_, 'n, '_>,
     view: Tables<'v, 'n>,
     mut guard: BodyWorldGuard<'v, 'n, 'w, '_>,
-    mut reached: CapVec<Reached<'n, (BodyVerdict<'w>, BorrowVerdict<'w>)>>,
-    report: ReadReport<'_, 'w>,
+    mut reached: CapVec<Reached<'n, (BodyVerdict<'w>, BorrowVerdict)>>,
+    report: ReadReport<'_>,
 ) -> Result<CollectedBody<'w>, TaskError> {
     let recorder = observed.recorder;
     let Some(world) = guard.world.as_mut() else {
@@ -2291,7 +2291,7 @@ fn collect_body_reads<'v, 'n, 'w>(
     let verdict_capacity = bytes.capacity();
     let bytes = Covariant::new(replace_linear(&mut owned_bytes, CapString::new()).into_bytes(), alloc);
     let held_bytes = byte_size(held_keys.capacity(), core::mem::size_of::<u128>()) + byte_size(held.capacity(), core::mem::size_of::<(TableRead, u128)>());
-    let said_bytes = byte_size(said.capacity(), core::mem::size_of::<Said<'_>>())
+    let said_bytes = byte_size(said.capacity(), core::mem::size_of::<Said>())
         + said.iter().map(|s| byte_size(s.words.capacity(), 1) + s.within.as_ref().map_or(0, |w| byte_size(w.capacity(), 1)) + if let SaidWhat::NotChecked { cause } = &s.what { byte_size(cause.capacity(), 1) } else { 0 }).sum::<u64>();
     drop(held_keys);
     drop(reading);
@@ -2371,9 +2371,9 @@ fn local_path<'n, 'a, T>(
 
 /// Append one verdict's lines in print order without an intermediate list.
 fn append_said<'n, 'a>(
-    said: &mut CapVec<Said<'a>>,
+    said: &mut CapVec<Said>,
     verdict: &BodyVerdict<'_>,
-    borrows: &BorrowVerdict<'_>,
+    borrows: &BorrowVerdict,
     names: &'n Records<'n>,
     keys: &Keys,
     mut local_path: impl FnMut() -> Result<Option<CapString>, TaskError>,
@@ -2458,13 +2458,13 @@ pub enum Facts {
 }
 
 /// A body's verdict and borrow verdict as canonical bytes: what a body result's `out` digests.
-pub fn verdict_bytes<'a>(verdict: &BodyVerdict<'_>, borrows: &BorrowVerdict<'_>, facts: Facts, alloc: Alloc<'a>) -> Result<CapVec<u8>, TaskError> {
+pub fn verdict_bytes<'a>(verdict: &BodyVerdict<'_>, borrows: &BorrowVerdict, facts: Facts, alloc: Alloc<'a>) -> Result<CapVec<u8>, TaskError> {
     let mut text = Covariant::new(CapString::new(), alloc);
     write_verdict(&mut text, verdict, borrows, facts)?;
     Ok(Covariant::new(replace_linear(&mut text, CapString::new()).into_bytes(), alloc))
 }
 
-fn write_verdict(text: &mut CapString, verdict: &BodyVerdict<'_>, borrows: &BorrowVerdict<'_>, facts: Facts) -> Result<(), TaskError> {
+fn write_verdict(text: &mut CapString, verdict: &BodyVerdict<'_>, borrows: &BorrowVerdict, facts: Facts) -> Result<(), TaskError> {
     write!(text, "diagnostics {:?}\nfindings {:?}\ngaps {:?}\nrefused {:?}\nborrows {:?}\n", verdict.diagnostics, verdict.findings, verdict.gaps, verdict.refused, borrows).map_err(|_| TaskError::Write)?;
     if facts == Facts::Digest {
         write!(text, "reads {:?}\n", verdict.reads).map_err(|_| TaskError::Write)?;

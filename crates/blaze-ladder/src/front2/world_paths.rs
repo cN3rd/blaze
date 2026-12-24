@@ -17,7 +17,7 @@ use crate::resolve::{Kind, Ns, ResolveError};
 
 /// Stack-backed buffer for path segments (<= 8 segments hit zero heap allocations; longer
 /// paths spill into the scratch `Alloc`).
-pub(super) enum SmallPathBuf<'a, 'b> {
+pub(super) enum SmallPathBuf<'a> {
     Inline { buf: [&'a str; 8], len: usize },
     Spill(OwnedVec<'b, &'a str>),
 }
@@ -41,8 +41,8 @@ impl<'a, 'b> SmallPathBuf<'a, 'b> {
                     *len += 1;
                 } else {
                     let mut v = Vec::with_capacity(16);
-                    v.extend_from_slice_in(buf.get(..*len).unwrap_or(&[]));
-                    v.push_in(value);
+                    v.extend_from_slice(buf.get(..*len).unwrap_or(&[]));
+                    v.push(value);
                     *self = Self::Spill(v);
                 }
             }
@@ -438,13 +438,13 @@ pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: P
     // Unused const parameters contribute no nodes. Keep large indices sparse.
     let dense = usize::try_from(generics.min(MOST_ALIAS_NODES)).ok()?;
     let mut used = Vec::with_capacity(dense);
-    used.resize_in(dense, false);
+    used.resize(dense, false);
     let mut sparse = Vec::new();
     let mut work: OwnedVec<'a, PTy> = Vec::new();
     let mut steps = 0u32;
     for &arg in args {
         work.clear();
-        work.push_in(arg);
+        work.push(arg);
         while let Some(t) = work.pop() {
             steps += 1;
             if steps > MOST_ALIAS_NODES {
@@ -463,11 +463,11 @@ pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: P
                 }
                 Some(i)
             } else if let PNode::Array(elem, len) = node {
-                work.push_in(elem);
+                work.push(elem);
                 if let PNode::ConstParam(i) = *view.get(len)? {
                     Some(i)
                 } else {
-                    work.push_in(len);
+                    work.push(len);
                     None
                 }
             } else {
@@ -483,7 +483,7 @@ pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: P
                 } else if i >= generics || sparse.contains(&i) {
                     return None;
                 } else {
-                    sparse.push_in(i);
+                    sparse.push(i);
                 }
             }
         }
@@ -494,7 +494,7 @@ pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: P
 
 /// Result of expanding a block-local `use` binding (following chained local `use` rows and
 /// block-module items).
-pub(super) struct ExpandedLocalUse<'a, 'b, 'l> {
+pub(super) struct ExpandedLocalUse<'a, 'l> {
     pub abs: bool,
     pub segments: SmallPathBuf<'a, 'b>,
     pub module: blaze_id::ItemKey,
@@ -555,9 +555,9 @@ pub(super) fn expand_local_use<'n, 'a, 'b, 'l: 'a, S: super::source::NamesSource
                 break;
             }
             if visited.is_empty() {
-                visited.push_in(first_id);
+                visited.push(first_id);
             }
-            visited.push_in(next_id);
+            visited.push(next_id);
             let mut next = SmallPathBuf::with_capacity(item.path.len() + prefix.len(), alloc);
             for &seg in item.path.iter() {
                 next.push(seg, alloc);
@@ -868,7 +868,7 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
         let own_in: &[PTy] = if own.is_empty() || consts.is_empty() {
             own
         } else {
-            stamped.reserve_in(own.len());
+            stamped.reserve(own.len());
             for (idx, &a) in own.iter().enumerate() {
                 let mut a = a;
                 if let Some(&(_, want_ty)) = consts.iter().find(|&&(ci, _)| usize::try_from(ci).ok() == Some(idx)) {
@@ -878,14 +878,14 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
                         }
                     }
                 }
-                stamped.push_in(a);
+                stamped.push(a);
             }
             &stamped
         };
         let mut args = if own_in.is_empty() {
             let hole = super::types::intern(tys, PNode::Infer)?;
             let mut holes = Vec::with_capacity(generics_len);
-            holes.resize_in(generics_len, hole);
+            holes.resize(generics_len, hole);
             holes
         } else {
             super::types::with_defaults(tys, own_in, generics, super::types::Heads::alias_defaults(self.builder.heads, target.key), shown, r)?

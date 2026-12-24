@@ -269,7 +269,7 @@ pub enum Decision {
     /// Every stalled goal holds on its exact interior: nothing to file.
     Proved,
     /// The goals that fail there: an E0277 each, as the check files a diagnostic.
-    Findings(CapVec<BodyDiagnostic<'a>>),
+    Findings(CapVec<BodyDiagnostic>),
     /// The decision asked questions the world cannot answer yet (as a check's gaps).
     Gaps(Vec<Gap, Global>),
     /// Not decided: `INTERIOR_GAP` for a future whose body was not lowered, or why.
@@ -278,7 +278,7 @@ pub enum Decision {
     Reads(ReadsError),
 }
 
-impl<'a> Decision<'a> {
+impl<'a> Decision {
     /// Files the decision into the body's type verdict (after `file_borrow_reads`, which made
     /// the digest over the decision's rows). A verdict that is not an answer has no digest.
     pub fn file(self, verdict: &mut BodyVerdict<'a>) {
@@ -321,7 +321,7 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
     reads: &mut impl Extend<Read>,
     scratch: Alloc<'_>,
     alloc: Alloc<'a>,
-) -> Decision<'a> {
+) -> Decision {
     let done = exec.checked();
     let written = exec.body();
     let Some(row) = done.stalled.first() else {
@@ -362,7 +362,7 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
     // decision's own `OpaqueHiddenUnknown` gaps (opaque_auto.rs `after_auto_gap`), each round
     // adding one opaque or ending, so the rounds are bounded by the opaques it can name.
     let mut leaks = r.store.hidden.new_leaks();
-    leaks.extend_from_slice_in(r.store.hidden.leaking());
+    leaks.extend_from_slice(r.store.hidden.leaking());
     for _ in 0..MOST_ROUNDS {
         r.store.hidden.set_leaking(&leaks);
         let mut failed_fields = CapVec::new();

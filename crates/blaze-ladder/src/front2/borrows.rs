@@ -500,8 +500,8 @@ pub struct BorrowVerdict {
     pub within: Option<(u32, u32)>,
 }
 
-impl<'a> BorrowVerdict<'a> {
-    fn new_in(alloc: Alloc<'a>) -> BorrowVerdict<'a> {
+impl<'a> BorrowVerdict {
+    fn new_in(alloc: Alloc<'a>) -> BorrowVerdict {
         BorrowVerdict { findings: Covariant::new(Vec::new(), alloc), refused: None, within: None }
     }
 
@@ -637,10 +637,10 @@ pub struct BorrowFacts<'a> {
     /// Each head's declared type-outlives bounds and their read rows (front2 call_generics.rs):
     /// a call of a head that writes lifetimes, with lifetime-carrying generic arguments, is
     /// related through them (blaze-borrow generic_call.rs, pieces BR3 and BR4).
-    calls: super::call_generics::CallBoundsTable<'a>,
+    calls: super::call_generics::CallBoundsTable,
     /// Each head's trait bounds with lifetime arguments and their read rows (borrows_ties.rs):
     /// a callee's trait lifetimes are the caller's at a call.
-    ties: ties::TiesTable<'a>,
+    ties: ties::TiesTable,
     /// The generic shape of each callee head whose signature was read (blaze-borrow
     /// `read_shape`): a call whose type arguments carry origins is related through it.
     shapes: Vec<(u128, blaze_typeck::borrow_air::ShapeBuf<Alloc<'a>>)>,
@@ -693,7 +693,7 @@ pub struct BorrowFacts<'a> {
     reads: Vec<Read>,
     /// The bounds the owner's signature types and its impl's header types imply (RFC 1214;
     /// [`owner_implied`]), in the owner's numbering: `T: 'r` and `'long: 'short`.
-    implied: super::adt_outlives::OutlivesBuf<'a>,
+    implied: super::adt_outlives::OutlivesBuf,
     /// Whether `implied` was computed: `None` under `FactsPlant::NoVariances` (no ADT facts),
     /// `Some(Err(why))` where it was refused (then nothing is implied beyond what is declared).
     implied_state: Option<Result<(), super::adt_facts::ImpliedRefusal>>,
@@ -1677,7 +1677,7 @@ struct GatherWork {
     selected: Vec<(u128, Option<tc::Name>)>,
 }
 
-impl<'a> GatherWork<'a> {
+impl<'a> GatherWork {
     fn new_in(alloc: Alloc<'a>) -> Self {
         Self {
             items: Covariant::new(Vec::new(), alloc),
@@ -2070,7 +2070,7 @@ fn gather_callees_and_seeds<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
     g: &mut BorrowFacts<'a>,
-    work: &mut GatherWork<'a>,
+    work: &mut GatherWork,
     alloc: Alloc<'a>,
 ) {
     let GatherCtx { owner, c, .. } = ctx;
@@ -2689,7 +2689,7 @@ fn gather_selected_impls_and_traits<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
     g: &mut BorrowFacts<'a>,
-    work: &mut GatherWork<'a>,
+    work: &mut GatherWork,
     alloc: Alloc<'a>,
 ) {
     let GatherCtx { owner, c, .. } = ctx;
@@ -2840,7 +2840,7 @@ fn gather_transitive_trait_heads<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     owner: tc::ItemKey,
     g: &mut BorrowFacts<'a>,
-    work: &mut GatherWork<'a>,
+    work: &mut GatherWork,
     alloc: Alloc<'a>,
 ) {
     let traits: &mut Vec<u128> = &mut work.traits;
@@ -3082,7 +3082,7 @@ fn copy_subject(node: tc::PNode) -> Option<(tc::ItemKey, Option<tc::Name>)> {
 fn gather_rpitit_metadata<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     g: &mut BorrowFacts<'a>,
-    work: &mut GatherWork<'a>,
+    work: &mut GatherWork,
     alloc: Alloc<'a>,
 ) {
     let items: &mut Vec<u128> = &mut work.items;
@@ -3221,7 +3221,7 @@ fn impl_roots(regions: &dyn RegionFacts, key: tc::ItemKey, mut visit: impl FnMut
 // Region records shared by ADT discovery and lifetime counts. The latter
 // additionally needs raw heads and the owner's enclosing impl.
 fn region_roots<'n, S: NamesSource<'n>>(
-    r: &Records<'_, 'n, S>, work: &GatherWork<'_>, assoc: &[(u128, tc::Name, tc::ItemKey)],
+    r: &Records<'_, 'n, S>, work: &GatherWork, assoc: &[(u128, tc::Name, tc::ItemKey)],
     regions: &dyn RegionFacts, mut visit: impl FnMut(tc::PTy),
 ) {
     let mut last = None;
@@ -3274,7 +3274,7 @@ fn collect_body_adts<'n, 'a, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>,
     c: &tc::Checked<'_>,
     g: &BorrowFacts<'a>,
-    work: &GatherWork<'a>,
+    work: &GatherWork,
     alloc: Alloc<'a>,
 ) -> Vec<u128> {
     let mut adts = Covariant::new(Vec::<u128>::new(), alloc);
@@ -3302,7 +3302,7 @@ fn gather_adt_rows<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
     adts: &[u128],
-    adt_facts: Option<&super::adt_facts::AdtFactsTable<'a>>,
+    adt_facts: Option<&super::adt_facts::AdtFactsTable>,
     g: &mut BorrowFacts<'a>,
     alloc: Alloc<'a>,
 ) {
@@ -3369,7 +3369,7 @@ fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
     k: u128,
-    adt_facts: Option<&super::adt_facts::AdtFactsTable<'a>>,
+    adt_facts: Option<&super::adt_facts::AdtFactsTable>,
     alias_guard: &mut Option<fields::FieldAliasGuard<'a>>,
     variant_lens: &mut Vec<u32>,
     g: &mut BorrowFacts<'a>,
@@ -3568,7 +3568,7 @@ fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
 fn gather_inst_drop_and_copy<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
-    adt_facts: Option<&super::adt_facts::AdtFactsTable<'a>>,
+    adt_facts: Option<&super::adt_facts::AdtFactsTable>,
     owner_copy_adts: &[u128],
     g: &mut BorrowFacts<'a>,
     alloc: Alloc<'a>,
@@ -3650,7 +3650,7 @@ fn gather_head_reads_and_shapes<'n, 'a, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
     param_outlives: &[(u32, tc::regions::Region)],
-    work: &GatherWork<'a>,
+    work: &GatherWork,
     regions: &dyn RegionFacts,
     g: &mut BorrowFacts<'a>,
     alloc: Alloc<'a>,
@@ -3769,7 +3769,7 @@ fn gather_head_reads_and_shapes<'n, 'a, S: NamesSource<'n>>(
 fn gather_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>,
     ctx: GatherCtx<'_, '_>,
-    work: &GatherWork<'a>,
+    work: &GatherWork,
     roots: &[u128],
     regions: &dyn RegionFacts,
     g: &mut BorrowFacts<'a>,
@@ -3906,7 +3906,7 @@ impl<'a> TypeWalk<'a> {
 fn walk_store_trait_and_alias_counts<'n, 'a, S: NamesSource<'n>>(
     r: &Records<'_, 'n, S>,
     owner: tc::ItemKey,
-    work: &GatherWork<'a>,
+    work: &GatherWork,
     roots: &[u128],
     regions: &dyn RegionFacts,
     g: &mut BorrowFacts<'a>,
@@ -4223,7 +4223,7 @@ const MOST_RPITIT_STEPS: u32 = 256;
 /// `None`: its facts were refused (its head unmade, a field's column unread, an ADT it names
 /// refused): the ADT gets no row, and the lowering records each relation through it as
 /// `Unified::VarianceUnknown` (blaze-borrow variance.rs), never a silent `In`.
-fn adt_variances_in(table: &super::adt_facts::AdtFactsTable<'_>, key: u128, list: &mut Vec<blaze_typeck::borrow_air::Variance>) -> Option<(u32, u32)> {
+fn adt_variances_in(table: &super::adt_facts::AdtFactsTable, key: u128, list: &mut Vec<blaze_typeck::borrow_air::Variance>) -> Option<(u32, u32)> {
     let given = table.variances(key)?;
     let lo = u32::try_from(list.len()).ok()?;
     let hi = lo.checked_add(u32::try_from(given.len()).ok()?)?;
@@ -4278,7 +4278,7 @@ fn owner_implied_input<'n, 'a, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner
 /// fields' region columns (head_record.rs `RegionReader::field`, the one home of a field's
 /// regions) and solved group by group. An ADT whose head cannot be made is a typed refusal,
 /// and so is every ADT whose answer needs it.
-fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &[u128], alloc: Alloc<'a>) -> super::adt_facts::AdtFactsTable<'a> {
+fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &[u128], alloc: Alloc<'a>) -> super::adt_facts::AdtFactsTable {
     use super::adt_facts::{AdtFactsInput, AdtFactsRefusal, MOST_ADTS};
     use super::adt_variance::{AdtLang, MOST_LAID_NODES, children};
     let cell = r.index.lang("unsafe_cell").map(checker_of);
@@ -4558,7 +4558,7 @@ pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
     done: &tc::Checked<'_>,
     reads: &mut impl Extend<Read>,
     alloc: Alloc<'a>,
-) -> Decision<'a> {
+) -> Decision {
     if body.typeck.fn_mode != tc::FnMode::Exec || done.stalled.is_empty() || !done.diags.is_empty() {
         return Decision::Nothing;
     }
@@ -4602,7 +4602,7 @@ pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
     result.unwrap_or_else(|error| scratch_refusal(body.owner, error))
 }
 
-fn scratch_refusal(owner: tc::ItemKey, error: blaze_mem::MemError) -> Decision<'static> {
+fn scratch_refusal(owner: tc::ItemKey, error: blaze_mem::MemError) -> Decision {
     Decision::Refused(super::project::Refused::Check(super::check::CheckFail::Frame { owner, error }))
 }
 
@@ -4658,12 +4658,12 @@ impl CallArguments<'static> {
         let alloc = report.get().1;
         let mut specs = Covariant::new(Vec::new(), alloc);
         super::check::visit_labels(body, |_, _, spec, _| {
-            specs.push_in(spec);
+            specs.push(spec);
             Ok(())
         })?;
         for binding in report.bindings.iter() {
             for slot in binding.plan.source_order.iter().filter(|slot| !slot.labeled) {
-                specs.push_in(tc::CallArgSpec { expr: slot.expr, label: None, span_start: None });
+                specs.push(tc::CallArgSpec { expr: slot.expr, label: None, span_start: None });
             }
         }
         specs.sort_unstable_by_key(|spec| spec.expr);
@@ -4726,7 +4726,7 @@ pub(super) fn call_arguments<'a>(
     let mut labels = Vec::new();
     super::check::visit_labels(body, |call, input, spec, _| {
         if let Some(id) = project(call) {
-            labels.push_in((id, input, spec));
+            labels.push((id, input, spec));
         }
         Ok(())
     })?;
@@ -4815,7 +4815,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     inspection: Inspection<'_, '_>,
     plant: FactsPlant,
     alloc: Alloc<'a>,
-) -> BorrowVerdict<'a> {
+) -> BorrowVerdict {
     let (mut show, observe) = match inspection {
         Inspection::None => (None, None),
         Inspection::Flow(out) => (Some(out), None),
@@ -5027,8 +5027,8 @@ fn file_flow<'a>(
     view: &tc::BodyView<'_>,
     externals: Option<&[(blaze_flow::Origin, blaze_typeck::borrow_air::External)]>,
     forbid_env_escape: &[blaze_flow::Origin],
-    requirements: &mut Requirements<'_>,
-    verdict: &mut BorrowVerdict<'a>,
+    requirements: &mut Requirements,
+    verdict: &mut BorrowVerdict,
     alloc: Alloc<'a>,
 ) -> bool {
     let record = match blaze_flow::check_named(view.owner, flow, alloc) {
@@ -5190,20 +5190,20 @@ fn show_facts(facts: ReadBy<'_, '_>, out: &mut (dyn core::fmt::Write + '_)) -> c
 impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// As [`ProjectWorld::check_borrows`], writing each flow the borrow check ran over to `show`
     /// ([`show_flow`]'s form) before its check: a test's view of why a finding was made.
-    pub fn check_borrows_shown<'a>(&mut self, body: BodyRef<'n>, show: &mut (dyn core::fmt::Write + '_), alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict<'a>) {
+    pub fn check_borrows_shown<'a>(&mut self, body: BodyRef<'n>, show: &mut (dyn core::fmt::Write + '_), alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict) {
         self.check_borrows_in(body, Inspection::Flow(show), FactsPlant::None, alloc)
     }
 
     /// As [`ProjectWorld::check_borrows`] with one fact provider turned off ([`FactsPlant`]):
     /// a test's control only.
     #[doc(hidden)]
-    pub fn check_borrows_planted<'a>(&mut self, body: BodyRef<'n>, plant: FactsPlant, alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict<'a>) {
+    pub fn check_borrows_planted<'a>(&mut self, body: BodyRef<'n>, plant: FactsPlant, alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict) {
         self.check_borrows_in(body, Inspection::None, plant, alloc)
     }
 
     /// Checks one body's types ([`ProjectWorld::check`]: its verdict unchanged) and then, when
     /// they were checked clean, its moves and borrows (as [`ProjectWorld::check_borrows_in`]).
-    pub fn check_borrows<'a>(&mut self, body: BodyRef<'n>, alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict<'a>) {
+    pub fn check_borrows<'a>(&mut self, body: BodyRef<'n>, alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict) {
         self.check_borrows_in(body, Inspection::None, FactsPlant::None, alloc)
     }
 
@@ -5216,7 +5216,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// a required typing side effect cannot be restored. `Some` can contain errors/refusals.
     /// The returned type verdict holds fresh borrow facts, with `reads: None`: canonical
     /// records omit type reads and lint findings, which the caller must retain separately.
-    pub fn check_borrows_from_checked<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, alloc: Alloc<'a>) -> Option<(BodyVerdict<'a>, BorrowVerdict<'a>)> {
+    pub fn check_borrows_from_checked<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, alloc: Alloc<'a>) -> Option<(BodyVerdict<'a>, BorrowVerdict)> {
         self.replay_borrows(body, checked, Inspection::None, alloc)
     }
 
@@ -5228,7 +5228,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     pub fn check_borrows_inspecting_calls<'a>(
         &mut self, body: BodyRef<'n>, checked: Option<&tc::Checked<'_>>,
         visit: &mut CallObserver<'_>, alloc: Alloc<'a>,
-    ) -> Option<(BodyVerdict<'a>, BorrowVerdict<'a>)> {
+    ) -> Option<(BodyVerdict<'a>, BorrowVerdict)> {
         let inspection = Inspection::Calls(visit);
         match checked {
             Some(done) => self.replay_borrows(body, done, inspection, alloc),
@@ -5236,7 +5236,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         }
     }
 
-    fn replay_borrows<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, inspection: Inspection<'_, '_>, alloc: Alloc<'a>) -> Option<(BodyVerdict<'a>, BorrowVerdict<'a>)> {
+    fn replay_borrows<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, inspection: Inspection<'_, '_>, alloc: Alloc<'a>) -> Option<(BodyVerdict<'a>, BorrowVerdict)> {
         let mut outcome = None;
         let mut reads = Covariant::new(Vec::new(), alloc);
         let verdict = self.check_from_checked_then(body, checked, alloc, |r, lowered, done| {
@@ -5249,7 +5249,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// they were checked clean, its moves and borrows over the same lowered body and `Checked`
     /// record (nothing lowered or checked twice). A body whose types were not checked clean is
     /// [`BorrowRefused::Untyped`]: not checked, never clean.
-    fn check_borrows_in<'a>(&mut self, body: BodyRef<'n>, inspection: Inspection<'_, '_>, plant: FactsPlant, alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict<'a>) {
+    fn check_borrows_in<'a>(&mut self, body: BodyRef<'n>, inspection: Inspection<'_, '_>, plant: FactsPlant, alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict) {
         let mut outcome = None;
         let mut reads = Covariant::new(Vec::new(), alloc);
         let mut typed = None;
@@ -5281,7 +5281,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>, body: &Body<'n>, done: &tc::Checked<'_>, reads: &mut Vec<Read>,
     inspection: Inspection<'_, '_>, plant: FactsPlant, alloc: Alloc<'a>,
-) -> (BorrowVerdict<'a>, Decision<'a>) {
+) -> (BorrowVerdict, Decision) {
     // Both the fresh and cached check callbacks supply the projected pair
     // for executable owners. Verification owners have no runtime flow.
     if body.typeck.fn_mode != tc::FnMode::Exec {
@@ -5322,7 +5322,7 @@ fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
 
 /// File the fresh borrow and stalled-goal facts on both the full and reused type verdicts.
 /// A reused verdict keeps `reads: None`: these facts cannot certify omitted type reads.
-fn finish_borrows<'a>(mut verdict: BodyVerdict<'a>, outcome: Option<(BorrowVerdict<'a>, Decision<'a>)>, reads: &[Read], alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict<'a>) {
+fn finish_borrows<'a>(mut verdict: BodyVerdict<'a>, outcome: Option<(BorrowVerdict, Decision)>, reads: &[Read], alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict) {
     file_borrow_reads(&mut verdict, reads, alloc);
     let borrows = match outcome {
         Some((borrows, decision)) => {

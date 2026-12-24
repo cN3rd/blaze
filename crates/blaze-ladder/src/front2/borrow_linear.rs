@@ -100,7 +100,7 @@ pub(super) struct Summaries {
     consumes_params: u64,
 }
 
-impl<'a> Summaries<'a> {
+impl<'a> Summaries {
     fn new(alloc: Alloc<'a>, consumes: bool, linear_params: u64, consumes_params: u64) -> Self {
         Self {
             nodes: Covariant::new(Vec::new(), alloc),
@@ -146,7 +146,7 @@ impl<'a> Summaries<'a> {
 /// View of [`Summaries`] paired with the head store's type table so [`LinearFacts`] can match
 /// multi-impl and structural composite `DropWith<C>` patterns cleanly.
 struct LinearView<'a, 's> {
-    s: &'a Summaries<'a>,
+    s: &'a Summaries,
     using_params: &'a [tc::UsingParam],
     store_tys: tc::PTys<'s>,
     resolution: RefCell<Option<blaze_mem::Frame>>,
@@ -628,7 +628,7 @@ fn adts_in(
 }
 
 /// What `t` (a field's type, in the store's table) holds, under the summaries so far.
-fn ty_holds(s: &Summaries<'_>, tys: tc::PTys<'_>, t: tc::PTy, depth: u32, item: tc::ItemKey) -> Result<Holds, FactUnread> {
+fn ty_holds(s: &Summaries, tys: tc::PTys<'_>, t: tc::PTy, depth: u32, item: tc::ItemKey) -> Result<Holds, FactUnread> {
     let bound = FactUnread::Bound { item, what: "a linearity field's parameter count or nesting depth", most: 64 };
     if depth > 64 {
         return Err(bound);
@@ -692,7 +692,7 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
     langs: BorrowLangs,
     reads: &mut Vec<Read>,
     alloc: Alloc<'a>,
-) -> Result<Option<Summaries<'a>>, FactUnread> {
+) -> Result<Option<Summaries>, FactUnread> {
     let owner_head = r.store.fns.get(&body.owner).ok_or(FactUnread::Malformed {
         item: body.owner,
         what: "missing function head for linear capability parameters",
@@ -885,7 +885,7 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
 /// summarised, and the walk's state. Grown by [`Gather::reach`] then [`Gather::make`], solved
 /// by [`Gather::solve`]; its summaries answer the check ([`LinearFacts`]).
 struct Gather {
-    s: Summaries<'a>,
+    s: Summaries,
     /// Every ADT reached, in order; `keys[i]` is `s.nodes[i]` once made.
     keys: Vec<tc::ItemKey>,
     stack: Vec<tc::PTy>,
@@ -902,7 +902,7 @@ struct Gather {
     owner: tc::ItemKey,
 }
 
-impl<'a> Gather<'a> {
+impl<'a> Gather {
     /// The ADTs in owned positions of `t` (a type of `tys`) reached.
     fn reach(&mut self, tys: tc::PTys<'_>, t: tc::PTy) -> Result<(), FactUnread> {
         let owner = self.owner;
@@ -1112,7 +1112,7 @@ fn held_word(fixed: u8) -> &'static str {
 /// first marked or holding ADT its type names (`via v0.f2 L (blaze_std::fs::txn::Txn)`), or
 /// `args <bits>` for a field that holds a type parameter. An ADT with no answer (head not made)
 /// is `unread <path>`.
-fn show_marked<'n, 'a, S: NamesSource<'n>>(w: &mut (dyn core::fmt::Write + '_), r: &Records<'_, 'n, S>, s: &Summaries<'_>, alloc: Alloc<'a>) -> core::fmt::Result {
+fn show_marked<'n, 'a, S: NamesSource<'n>>(w: &mut (dyn core::fmt::Write + '_), r: &Records<'_, 'n, S>, s: &Summaries, alloc: Alloc<'a>) -> core::fmt::Result {
     writeln!(w, "linear marks of the types the body reaches ({} ADTs):", s.nodes.len())?;
     let tys = r.store.tys.view();
     let mut stack = Vec::new();
@@ -1172,7 +1172,7 @@ fn show_marked<'n, 'a, S: NamesSource<'n>>(w: &mut (dyn core::fmt::Write + '_), 
 
 /// One `BorrowAdt` read per reached ADT, detail [`LINEAR_DETAIL`]: its summary's digest, or no
 /// answer for an ADT whose head was not made.
-fn file_reads(s: &Summaries<'_>, reads: &mut Vec<Read>) -> Result<(), FactUnread> {
+fn file_reads(s: &Summaries, reads: &mut Vec<Read>) -> Result<(), FactUnread> {
     for n in s.nodes.iter() {
         let fact = Fact { kind: FactKind::BorrowAdt, key: n.key.0, detail: LINEAR_DETAIL };
         let Some((vs, vn)) = n.variants else {
@@ -1435,9 +1435,9 @@ pub(super) fn check_body<'n, 'a, S: NamesSource<'n>>(
     view: &tc::BodyView<'_>,
     done: &tc::Checked<'_>,
     lowering: super::ReadBy<'_, '_>,
-    s: Summaries<'a>,
+    s: Summaries,
     resolution: &mut Option<blaze_mem::Frame>,
-    verdict: &mut BorrowVerdict<'a>,
+    verdict: &mut BorrowVerdict,
     show: Option<&mut (dyn core::fmt::Write + '_)>,
     alloc: Alloc<'a>,
 ) {

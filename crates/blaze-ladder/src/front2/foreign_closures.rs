@@ -47,7 +47,7 @@ pub enum RowRefusal {
 }
 
 /// Each closure of each body checked clean in this command, by owner and ordinal.
-pub struct ClosureRows<'a> {
+pub struct ClosureRows {
     /// `(owner, first row, row count)`, sorted by owner.
     owners: OwnedVec<'a, (ItemKey, usize, u32)>,
     rows: OwnedVec<'a, Row>,
@@ -208,7 +208,7 @@ fn places_env(
         let Ok(p) = into.intern(node) else {
             return Err(blaze_build::BuildError::Malformed { what: "a closure's facts table is full" });
         };
-        params.push_in(p);
+        params.push(p);
     }
     blaze_build::copy_written(from, upvars, &params, body, into, scratch)
 }

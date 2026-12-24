@@ -185,14 +185,14 @@ pub struct EffectWitness {
 #[derive(Debug)]
 pub struct BodyVerdict<'a> {
     /// The program's errors, sorted by range.
-    pub diagnostics: Vec<BodyDiagnostic<'a>>,
-    pub effect_witnesses: Vec<EffectWitness<'a>>,
+    pub diagnostics: Vec<BodyDiagnostic>,
+    pub effect_witnesses: Vec<EffectWitness>,
     /// Registered typed lints, sorted by range. The CLI resolves each name with
     /// `blaze_lint::Rule::from_name`. These do not affect [`BodyVerdict::is_clean`].
-    pub findings: Vec<BodyLintFinding<'a>>,
+    pub findings: Vec<BodyLintFinding>,
     /// What a check that finished could not decide, sorted by range: each is "not checked" to
     /// whoever prints the verdict ([`BodyUndecided`]).
-    pub undecided: Vec<BodyUndecided<'a>>,
+    pub undecided: Vec<BodyUndecided>,
     /// The questions the world could not answer yet, each typed (the body is then not checked).
     pub gaps: Vec<Gap>,
     /// The one refusal that stopped the body, if any.
@@ -204,7 +204,7 @@ pub struct BodyVerdict<'a> {
     /// The body's read list as facts (front2 reads.rs): what its check asked of the world, each
     /// with the digest of the answer it got, sorted by fact. Every body has one, whatever its
     /// verdict; `reach` says how far the check got. `Err`: a read that names no fact, by name.
-    pub facts: Result<BodyReads<'a>, ReadsError>,
+    pub facts: Result<BodyReads, ReadsError>,
     /// The body's checked record (blaze-typeck checked_record.rs, D163 R1): the columns a run
     /// reads in place of checking it again, encoded once where the check left them (borrows.rs
     /// `check_borrows_in`). `None` for a verification owner or a check that did not finish or whose columns are not
@@ -728,7 +728,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// came apart before.
     pub fn check<'a>(&mut self, body: BodyRef<'n>, alloc: Alloc<'a>) -> BodyVerdict<'a> {
         let mut reads = Vec::new();
-        let mut decision: Option<super::stalled_goals::Decision<'a>> = None;
+        let mut decision: Option<super::stalled_goals::Decision> = None;
         let mut verdict = self.check_then(body, super::stalled_goals::Stalls::Decide, alloc, |r, lowered, done| {
             decision = Some(super::borrows::witness_and_decide(r, lowered, done, &mut ExtendScratch(&mut reads, alloc), alloc));
         });
@@ -879,7 +879,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         // the crates the body sees (its check world's, `Reveal::InBody`: buckets.rs `Seen`).
         let seen = super::buckets::Seen::of_checked_body(r.names, lowered.module).map_err(ReadsError::Unseen);
         let buckets = r.buckets.as_ref();
-        let whole = |list: &blaze_typeck::ReadList<'_>| -> Result<BodyReads<'a>, ReadsError> {
+        let whole = |list: &blaze_typeck::ReadList<'_>| -> Result<BodyReads, ReadsError> {
             let buckets = match buckets {
                 Some(b) => Some((b, seen?)),
                 None => None,
@@ -1125,7 +1125,7 @@ fn check_diagnostics<'a, 'n, S: NamesSource<'n>>(
 }
 
 /// A typed lint's finding with its words, each item named by its path (rule 19).
-fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_typeck::TypedFinding, alloc: Alloc<'a>) -> BodyLintFinding<'a> {
+fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_typeck::TypedFinding, alloc: Alloc<'a>) -> BodyLintFinding {
     let at = f.at();
     let mut text = Covariant::new(String::new(), alloc);
     let show_item = |text: &mut String, k: blaze_typeck::ItemKey| {
@@ -2685,7 +2685,7 @@ fn project_effect_operands<'a>(
         use blaze_typeck::typed_body::{BorrowKind, PlaceId};
         let place_of = |id: PlaceId| view.places.get(id.index()).ok_or_else(bad);
         let mut copies = Vec::new();
-        sources.reserve_in(view.locals.len());
+        sources.reserve(view.locals.len());
         for local in view.locals {
             // An unbounded parameter already contains an arbitrary value.
             let seed = if let LocalKind::Param(slot) = local.kind {
@@ -2696,7 +2696,7 @@ fn project_effect_operands<'a>(
             } else {
                 Origin::Unset
             };
-            sources.push_in(seed);
+            sources.push(seed);
         }
         let states = sources.as_mut_slice();
         for &dest in view.asm_outputs.iter().flatten() {
@@ -2731,7 +2731,7 @@ fn project_effect_operands<'a>(
                 if let Value::Use(Operand::Copy(id) | Operand::Move(id)) = value {
                     let from = place_of(id)?;
                     if from.parent.is_none() && pointer(from.ty) {
-                        copies.push_in((from.local.index(), to.local.index()));
+                        copies.push((from.local.index(), to.local.index()));
                     } else {
                         *target = Origin::Unknown;
                     }
@@ -2821,7 +2821,7 @@ fn project_effect_operands<'a>(
         }
         let ty = {  b.tys.push(view.tys.get(place.ty).ok_or_else(bad)?) };
         if ty.index() != air.ground_types.len() { return Err(bad()); }
-        callbacks.push_in((ty, callback));
+        callbacks.push((ty, callback));
         let ground = *air.ground_types.get(place.ty.index()).ok_or_else(bad)?;
         air.ground_types.push(ground);
         place.ty = ty;
@@ -3439,7 +3439,7 @@ fn resolve_effect_call<'n, 'a, S: NamesSource<'n>>(
 
 fn with_effect_scratch<'r, 'n, 'a, S: NamesSource<'n>, R>(
     r: &mut Records<'r, 'n, S>,
-    diagnostics: &mut Vec<BodyDiagnostic<'a>>,
+    diagnostics: &mut Vec<BodyDiagnostic>,
     alloc: Alloc<'a>,
     f: impl FnOnce(&mut Records<'r, 'n, S>, Alloc<'_>) -> R,
 ) -> Option<R> {
@@ -3456,7 +3456,7 @@ fn with_effect_scratch<'r, 'n, 'a, S: NamesSource<'n>, R>(
 }
 
 fn effect_scratch_error<'a>(
-    diagnostics: &mut Vec<BodyDiagnostic<'a>>,
+    diagnostics: &mut Vec<BodyDiagnostic>,
     error: blaze_mem::MemError,
     alloc: Alloc<'a>,
 ) {
@@ -3523,8 +3523,8 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
     prepared: &Prepares<'n>,
     body: &Body<'n>,
     done: &blaze_typeck::Checked<'_>,
-    diagnostics: &mut Vec<BodyDiagnostic<'a>>,
-    witnesses: &mut Vec<EffectWitness<'a>>,
+    diagnostics: &mut Vec<BodyDiagnostic>,
+    witnesses: &mut Vec<EffectWitness>,
     alloc: Alloc<'a>,
 ) {
     let Some(owner_head) = r.store.fns.get(&body.owner) else {

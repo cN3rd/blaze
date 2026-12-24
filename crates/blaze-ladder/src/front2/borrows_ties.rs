@@ -63,8 +63,8 @@ pub(super) struct TiesTable {
     traits: Vec<u128>,
 }
 
-impl<'a> TiesTable<'a> {
-    pub(super) fn new_in(alloc: Alloc<'a>) -> TiesTable<'a> {
+impl<'a> TiesTable {
+    pub(super) fn new_in(alloc: Alloc<'a>) -> TiesTable {
         TiesTable {
             index: Covariant::new(Vec::new(), alloc),
             ties: Covariant::new(Vec::new(), alloc),

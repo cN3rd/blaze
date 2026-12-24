@@ -347,7 +347,7 @@ pub fn file_impl_rows_chunk<'n, A: core::alloc::Allocator + Copy, S: NamesSource
     let scratch = blaze_own::Erased::new(alloc);
     let owner = scratch.handle();
     let mut by_key = Vec::with_capacity(rows.len());
-    by_key.extend_in(rows.iter().map(|row| (row.key, row_digest(row), row.flags.intersect(surface::ImplFlags::HEADER))));
+    by_key.extend(rows.iter().map(|row| (row.key, row_digest(row), row.flags.intersect(surface::ImplFlags::HEADER))));
     by_key.sort_unstable_by_key(|it| it.0);
     let mut chunk = ImplChunk {
         key_digests: SharedVec::with_capacity_in(rows.len(), alloc),
@@ -1691,7 +1691,7 @@ fn framed_with_rows<A: core::alloc::Allocator>(
     let encoded = blaze_mem::frame::task(blaze_mem::Tag::Infer, |frame| {
         let scratch = blaze_own::Erased::new(frame);
         let mut order = Vec::with_capacity(records.buckets.len());
-        order.extend_in(records.buckets.iter());
+        order.extend(records.buckets.iter());
         order.sort_unstable_by_key(|bucket| bucket.id);
 
         let mut rows = <[_]>::to_vec(row_index);
@@ -1724,8 +1724,8 @@ fn framed_with_rows<A: core::alloc::Allocator>(
         let mut lens = Vec::with_capacity(bucket_count);
         for &bucket in order.iter() {
             let blen = bucket.bytes.len();
-            offsets.push_in(field(cursor)?);
-            lens.push_in(field(blen)?);
+            offsets.push(field(cursor)?);
+            lens.push(field(blen)?);
             cursor = section_end(cursor, blen, 1)?;
         }
         let total_len = cursor;
@@ -2104,7 +2104,7 @@ struct AnyFilterCache<'a> {
     unread_positions: CapVec<usize>,
     by_trait_mark: Map<u64, CapVec<usize>>,
     by_bucket_mark: Map<u64, CapVec<usize>>,
-    traits: Covariant<'a, Map<LibKey, CachedTraitAny<'a>>>,
+    traits: Covariant<'a, Map<LibKey, CachedTraitAny>>,
 }
 
 struct CachedTraitAny {
@@ -2129,7 +2129,7 @@ pub struct TableSet<'a> {
     probe_derivations: Cell<usize>,
     any_cache: RefCell<Option<AnyFilterCache<'a>>>,
     shared_any: Option<&'a SharedAnyFilter>,
-    shared_traits: RefCell<Covariant<'a, Map<LibKey, CachedTraitAny<'a>>>>,
+    shared_traits: RefCell<Covariant<'a, Map<LibKey, CachedTraitAny>>>,
     alloc: Alloc<'a>,
 }
 
@@ -2365,7 +2365,7 @@ impl<'a> TableSet<'a> {
         for &(_, krate_bytes) in cache.krate_ids.iter() {
             {  out_reads.push(TableRead::Impls { krate: krate_bytes, bucket: cell }); }
         }
-        if let Some(positions) = cache.by_bucket_mark.0.get(&hash.mark()) {
+        if let Some(positions) = cache.by_bucket_mark.get(&hash.mark()) {
             for &pos in positions.iter() {
                 if let Some(&pair) = cache.linked.as_slice().get(pos) {
                     {  out_holders.push(pair); }
@@ -2453,7 +2453,7 @@ impl<'a> TableSet<'a> {
                 for &(krate_id, _) in cache.krate_ids.iter() {
                     reads.push(BucketRead { krate: krate_id, bucket: name.fact, answer: 0 });
                 }
-                let marked: &[usize] = cache.by_trait_mark.0.get(&mark).map_or(&[], |v| v.as_slice());
+                let marked: &[usize] = cache.by_trait_mark.get(&mark).map_or(&[], |v| v.as_slice());
                 let unread: &[usize] = cache.unread_positions.as_slice();
                 let capacity = unread.len().saturating_add(marked.len()).min(cache.linked.len());
                 let mut crates = { Covariant::new(CapVec::with_capacity(capacity), alloc) };

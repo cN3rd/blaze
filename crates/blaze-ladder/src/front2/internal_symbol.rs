@@ -386,7 +386,7 @@ fn candidate<'n, S: NamesSource<'n>>(names: S, krate: usize, key: LibKey, name: 
 /// The items section covers crate metadata, file digests and the complete set of item rows,
 /// including the absence of a competing definition in an otherwise unrelated crate.
 pub(crate) fn record_search<'n>(
-    tables: super::tables::view::Tables<'_, 'n>, store: &Store<'n>, facts: &super::reads::BodyReads<'_>,
+    tables: super::tables::view::Tables<'_, 'n>, store: &Store<'n>, facts: &super::reads::BodyReads,
 ) {
     use super::reads::FactKind;
     let searches = facts.rows.iter().filter(|r| r.fact.kind == FactKind::Head).any(|r| {

@@ -329,7 +329,7 @@ struct LogBuf {
 /// `'static` for a log kept across builds (the record walk's, the maker's, a coroutine's
 /// stashed parts), a verify's scratch for the log [`verify_today`] asks through.
 pub struct ReadLog<'a> {
-    buf: RefCell<LogBuf<'a>>,
+    buf: RefCell<LogBuf>,
     /// The first question whose answer could not be digested: the build's read list is then
     /// refused ([`ReadLog::seal`]), never made short.
     stopped: Cell<Option<ReadsError>>,
@@ -488,7 +488,7 @@ impl<'a> ReadLog<'a> {
     /// `ground` and named by `encode_instance_into`), sorted by its bytes, each once. A question
     /// asked twice with two answers is refused, as is a log that stopped.
     /// `'s` is the list's allocator's, apart from the log's own `'a`.
-    pub fn seal<'s>(&self, ground: &mut PortableTys<'_>, scratch: Alloc<'s>) -> Result<ReadList<'s>, ReadsError> {
+    pub fn seal<'s>(&self, ground: &mut PortableTys<'_>, scratch: Alloc<'s>) -> Result<ReadList, ReadsError> {
         if let Some(error) = self.stopped.get() {
             return Err(error);
         }
@@ -539,10 +539,10 @@ pub struct ReadList {
     rows: CapVec<(u32, u32, ContentId)>,
 }
 
-impl<'a> ReadList<'a> {
+impl<'a> ReadList {
     /// No row: an entry made from no text (the thread-local getter and ender, a builtins
     /// shim) reads nothing beyond its key.
-    pub fn empty(alloc: Alloc<'a>) -> ReadList<'a> {
+    pub fn empty(alloc: Alloc<'a>) -> ReadList {
         ReadList {
             bytes: Covariant::new(CapVec::new(), alloc),
             rows: Covariant::new(CapVec::new(), alloc),
@@ -1593,31 +1593,31 @@ pub trait Beyond {
 
 struct AnswerQuestion(CapVec<u8>);
 
-impl core::borrow::Borrow<[u8]> for AnswerQuestion<'_> {
+impl core::borrow::Borrow<[u8]> for AnswerQuestion {
     fn borrow(&self) -> &[u8] {
         self.0.as_slice()
     }
 }
 
-impl Hash for AnswerQuestion<'_> {
+impl Hash for AnswerQuestion {
     fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
         self.0.as_slice().hash(state);
     }
 }
 
-impl PartialEq for AnswerQuestion<'_> {
+impl PartialEq for AnswerQuestion {
     fn eq(&self, other: &Self) -> bool {
         self.0.as_slice() == other.0.as_slice()
     }
 }
 
-impl Eq for AnswerQuestion<'_> {}
+impl Eq for AnswerQuestion {}
 
 /// The answers one run found holding, keyed by their question bytes. A question many entries
 /// ask (one ADT every instance over it lays out) is asked of the front end once a run. Only
 /// an answer equal to a stored row's is kept: a run's facts do not move under it.
 pub struct Answers<'a> {
-    rows: Covariant<'a, blaze_hash::cap::Map<AnswerQuestion<'a>, ContentId>>,
+    rows: Covariant<'a, blaze_hash::cap::Map<AnswerQuestion, ContentId>>,
 }
 
 impl<'a> Answers<'a> {

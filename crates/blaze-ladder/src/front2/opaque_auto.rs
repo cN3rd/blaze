@@ -125,7 +125,7 @@ pub struct HiddenTable<'a> {
     /// Every filed type, copied out of its defining record's table (only what the rows reach).
     tys: PortableTys<'a>,
     /// By the defining fn's checker key.
-    rows: Covariant<'a, Map<ItemKey, Row<'a>>>,
+    rows: Covariant<'a, Map<ItemKey, Row>>,
     /// Reverse index from each filed opaque's key to the defining fn's checker key in `rows`
     /// (needed for TAIT opaques whose owner in `Store::opaques` is the type alias, not the
     /// `#[define_opaque(..)]` defining fn).
@@ -304,7 +304,7 @@ impl<'a> HiddenTable<'a> {
     /// (exact_interior.rs: what the state stores), else the check's superset (a block whose
     /// flow was refused: exact_interior.rs's module doc).
     fn file_row(
-        &mut self, body: &tc::BodyView<'_>, head: &super::heads::FnHead<'_>, done: &Checked<'_>, exacts: Option<&Exacts<'_>>,
+        &mut self, body: &tc::BodyView<'_>, head: &super::heads::FnHead<'_>, done: &Checked<'_>, exacts: Option<&Exacts>,
         alloc: Alloc<'a>,
     ) -> Result<(), HiddenFail> {
         #[derive(Clone, Copy)]
@@ -606,7 +606,7 @@ pub(crate) fn after_auto_gap<'n, S: NamesSource<'n>>(
         define(r, opaque).map_err(|f| f.at(r, owner))?;
     }
     if let Err(at) = leaks.binary_search(&opaque) {
-        leaks.insert_shift_in(at, opaque);
+        leaks.insert(at, opaque);
     }
     Ok(true)
 }

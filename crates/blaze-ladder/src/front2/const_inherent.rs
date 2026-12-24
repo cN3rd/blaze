@@ -178,7 +178,7 @@ impl Table {
         if self.entries.len() == MOST_LEAVES {
             return false;
         }
-        self.entries.push_in(entry);
+        self.entries.push(entry);
         true
     }
 
@@ -797,7 +797,7 @@ fn file<'n, S: NamesSource<'n>>(
             // Kept typed, in the allocator of the store's type table (the store's own).
             let alloc = r.store.work_alloc();
             let mut t = r.store.maps.inherents.borrow_mut();
-            t.refusals.get_or_insert_with(|| Vec::new()).push_in((need, e));
+            t.refusals.get_or_insert_with(|| Vec::new()).push((need, e));
             State::Refused
         }
     };

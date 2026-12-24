@@ -83,7 +83,7 @@ impl<'f, 'a> NestedFacts<'f, 'a> {
     }
 
     /// With the requirements of every closure checked so far.
-    pub fn with_requirements(facts: ReadBy<'f, 'a>, requirements: &'f Requirements<'_>) -> NestedFacts<'f, 'a> {
+    pub fn with_requirements(facts: ReadBy<'f, 'a>, requirements: &'f Requirements) -> NestedFacts<'f, 'a> {
         NestedFacts { facts, closures: &requirements.closures, needs: &requirements.needs }
     }
 }
@@ -101,8 +101,8 @@ pub struct Requirements {
     needs: Vec<Requirement>,
 }
 
-impl<'a> Requirements<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Requirements<'a> {
+impl<'a> Requirements {
+    pub fn new_in(alloc: Alloc<'a>) -> Requirements {
         Requirements {
             closures: Covariant::new(Vec::new(), alloc),
             needs: Covariant::new(Vec::new(), alloc),

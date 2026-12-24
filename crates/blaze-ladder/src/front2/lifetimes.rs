@@ -644,7 +644,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
             for &row in v.rows(bounds)? {
                 if let lf::Bound::Lifetime(b) = lf::Bound::decode(row)? {
                     let b = self.written(v, b)?.ok_or(LifeRefusal::UnknownLifetime { at })?;
-                    out.push_in((a, b));
+                    out.push((a, b));
                 }
             }
         }
@@ -1413,7 +1413,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
     fn reserve(&mut self, ty: PTy, regions: &mut List<Region>) -> Result<(u32, u32), LifeRefusal> {
         let base = u32::try_from(regions.len()).map_err(|_| LifeRefusal::Bound)?;
         let n = self.count(ty)?;
-        regions.resize_in(usize::try_from(base.checked_add(n).ok_or(LifeRefusal::Bound)?).map_err(|_| LifeRefusal::Bound)?, HOLE);
+        regions.resize(usize::try_from(base.checked_add(n).ok_or(LifeRefusal::Bound)?).map_err(|_| LifeRefusal::Bound)?, HOLE);
         Ok((base, n))
     }
 }
@@ -2267,7 +2267,7 @@ fn read_fn<'n, S: NamesSource<'n>>(
         let mut own = Covariant::new(CapVec::<Region>::new(), alloc);
         own.extend_from_slice(&c.self_regions);
         r.self_regions = Some(own);
-        bounds.extend_from_slice_in(&c.bounds);
+        bounds.extend_from_slice(&c.bounds);
     }
     r.declare(v)?;
     r.declare_params(v)?;
@@ -2318,7 +2318,7 @@ fn read_fn<'n, S: NamesSource<'n>>(
                 }
             }
         }
-        ends.push_in(u32::try_from(regions.len()).map_err(|_| LifeRefusal::Bound)?);
+        ends.push(u32::try_from(regions.len()).map_err(|_| LifeRefusal::Bound)?);
     }
     // The Reference, "Lifetime elision": the receiver's reference first, else the one lifetime
     // the parameters use.
@@ -2366,7 +2366,7 @@ fn read_container<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyV
     }
     // The declared names only: an elided lifetime of the header has none.
     let mut names: List<(u64, u32)> = Vec::new();
-    names.extend_from_slice_in(&r.scope);
+    names.extend_from_slice(&r.scope);
     Ok(ContainerLife { lifetimes, elided: r.named - lifetimes, self_regions, bounds, names })
 }
 
@@ -2485,7 +2485,7 @@ fn variances<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'
     }
     let mut out: List<LifeVariance> = Vec::new();
     for &(co, contra, inv) in seen.iter() {
-        out.push_in(match (plain, co, contra, inv) {
+        out.push(match (plain, co, contra, inv) {
             (true, true, false, false) => LifeVariance { variance: Variance::Co, computed: true },
             (true, false, true, false) => LifeVariance { variance: Variance::Contra, computed: true },
             // Used at two variances, or at an invariant one: invariant.
@@ -2541,7 +2541,7 @@ fn read_adt<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'_
     for (&syn, &ty) in written.iter().zip(field_tys.iter()) {
         let (base, _) = r.reserve(ty, &mut fields)?;
         r.line_up(v, Pair { syn: Syn::Ty(syn), ty, base, ctx: Ctx::Other }, Elide::Field, &mut fields)?;
-        field_ends.push_in(u32::try_from(fields.len()).map_err(|_| LifeRefusal::Bound)?);
+        field_ends.push(u32::try_from(fields.len()).map_err(|_| LifeRefusal::Bound)?);
     }
     filled(&fields)?;
     let variances = variances(r, v, &written, lifetimes)?;

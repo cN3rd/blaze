@@ -130,7 +130,7 @@ pub(in crate::front2::program) fn export_binding<'n, S: NamesSource<'n>>(
 ) -> Result<Option<ItemKey>, Front2Refusal> {
     use crate::front2::export_shim::{self, ExportRefused};
     let alloc = store.tys.alloc();
-    let refused = |why: ExportRefused<'_>| Front2Refusal::Unchecked {
+    let refused = |why: ExportRefused| Front2Refusal::Unchecked {
         function: crate::front2::item_shown::ItemShown::of(names, keys, item).boxed(),
         class: why.class().into(),
         first: export_shim::format_refused(&why, alloc).as_str().into(),

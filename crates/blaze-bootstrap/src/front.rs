@@ -717,7 +717,7 @@ struct BlockText<M = Buffer<'n, Option<ScopeItemKey>>> {
     head: Option<ScopeItemKey>,
 }
 
-impl<M: core::ops::Deref<Target = [Option<ScopeItemKey>]>> BlockText<'_, M> {
+impl<M: core::ops::Deref<Target = [Option<ScopeItemKey>]>> BlockText<M> {
     fn call_key(&self, krate: CrateItemKey, start: u32) -> Option<ScopeItemKey> {
         let calls = &self.nested.calls;
         let (owner, ordinal) = if let Some(i) = calls.iter()
@@ -757,8 +757,8 @@ struct BodyScopes<'s, 'n> {
     scope: Scoped<'n, 'n>,
     held: Option<crate::scope::OwnerScope<'n, 'n>>,
     krate: &'n blaze_scope::resolve::CrateNames<'n>,
-    hand: Option<BlockText<'n, &'s [Option<ScopeItemKey>]>>,
-    expanded: core::cell::RefCell<Buffer<'n, BlockText<'n>>>,
+    hand: Option<BlockText<&'s [Option<ScopeItemKey>]>>,
+    expanded: core::cell::RefCell<Buffer<'n, BlockText>>,
 }
 
 impl<'n> BodyScopes<'_, 'n> {
@@ -801,7 +801,7 @@ impl<'n> BodyScopes<'_, 'n> {
     /// block keys once, using the names pass's wrapping and ordinal convention.
     fn append(
         &self,
-        expanded: &mut Buffer<'n, BlockText<'n>>,
+        expanded: &mut Buffer<'n, BlockText>,
         source: &str,
         at: CallAt,
     ) -> Result<(), &'static str> {

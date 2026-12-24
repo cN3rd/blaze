@@ -266,9 +266,9 @@ pub struct BodyReads {
     pub reach: Reach,
 }
 
-impl<'a> BodyReads<'a> {
+impl<'a> BodyReads {
     /// The list of a body whose check did not run.
-    pub fn not_checked(alloc: Alloc<'a>) -> BodyReads<'a> {
+    pub fn not_checked(alloc: Alloc<'a>) -> BodyReads {
         BodyReads { rows: Covariant::new(Vec::new(), alloc), reach: Reach::NotChecked }
     }
 
@@ -319,8 +319,8 @@ pub struct Asked {
     pub questions: Vec<Question>,
 }
 
-impl<'a> Asked<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Asked<'a> {
+impl<'a> Asked {
+    pub fn new_in(alloc: Alloc<'a>) -> Asked {
         Asked { finished: None, questions: Covariant::new(Vec::new(), alloc) }
     }
 }

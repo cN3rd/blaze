@@ -367,7 +367,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             return Ok(cached);
         }
         let alloc = self.store.tys.alloc();
-        let refused = |why: ExportRefused<'_>| Front2Refusal::Unchecked {
+        let refused = |why: ExportRefused| Front2Refusal::Unchecked {
             function: crate::front2::item_shown::ItemShown::of(names, &self.front.keys, item).boxed(),
             class: why.class().into(),
             first: export_shim::format_refused(&why, alloc).as_str().into(),
@@ -980,7 +980,7 @@ impl<'n, S: PositionSource<'n>> FrontEnd for LazyProgram<'n, S> {
                     h.trait_args,
                     clauses,
                 )?;
-                out.push_in(pat);
+                out.push(pat);
             }
         }
         Ok(out)

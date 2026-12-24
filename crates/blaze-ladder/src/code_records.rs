@@ -382,7 +382,7 @@ pub(crate) fn hash_builder_with_producer(
 /// and `isize` as 8 bytes), so a derived `Hash` writes the same bytes on every machine.
 pub(crate) struct Fixed<'v>(pub(crate) &'v mut CapVec<u8>);
 
-impl core::hash::Hasher for Fixed<'_, '_> {
+impl core::hash::Hasher for Fixed<'_> {
     /// Never asked by a derived `Hash`; the bytes written are the value.
     fn finish(&self) -> u64 {
         blaze_own::Int::widen_to::<u64>(self.0.len())
@@ -683,7 +683,7 @@ pub fn make_entry_reading<'a, 'd>(
     names: &InstanceNames<'_>,
     routines: crate::front2::builtins_shim::Routines<'d>,
     declared: &mut CapVec<Declared<'d>>,
-    reads: &ReadList<'_>,
+    reads: &ReadList,
     isa: Isa,
     alloc: Alloc<'a>,
 ) -> Result<EncodedRecord<'a>, CodeRecordError> {
@@ -1016,7 +1016,7 @@ pub fn make_entry_with_vtables<'a, 'd>(
     vtables: &mut [VtableDatum<'_>],
     routines: crate::front2::builtins_shim::Routines<'d>,
     declared: &mut CapVec<Declared<'d>>,
-    reads: &ReadList<'_>,
+    reads: &ReadList,
     traps: &[TrapSource],
     isa: Isa,
     alloc: Alloc<'a>,
@@ -1035,7 +1035,7 @@ pub fn make_entry_with_vtables_tracked<'a, 'd>(
     vtables: &mut [VtableDatum<'_>],
     routines: crate::front2::builtins_shim::Routines<'d>,
     declared: &mut CapVec<Declared<'d>>,
-    reads: &ReadList<'_>,
+    reads: &ReadList,
     traps: &[TrapSource],
     isa: Isa,
     alloc: Alloc<'a>,
@@ -1050,7 +1050,7 @@ pub(crate) fn make_body_entry_with_vtables<'a, 'd>(
     vtables: &mut [VtableDatum<'_>],
     routines: crate::front2::builtins_shim::Routines<'d>,
     declared: &mut CapVec<Declared<'d>>,
-    reads: &ReadList<'_>,
+    reads: &ReadList,
     traps: &[TrapSource],
     isa: Isa,
     alloc: Alloc<'a>,
@@ -1116,7 +1116,7 @@ pub(crate) fn make_body_entry_with_vtables<'a, 'd>(
         out.extend_from_slice(d.name);
     }
     let own = local_statics(names.statics, names.c_statics, alloc);
-    put_statics(&own.0, |bytes| out.extend_from_slice(bytes), alloc)
+    put_statics(&own, |bytes| out.extend_from_slice(bytes), alloc)
         .map_err(|what| CodeRecordError::Seal(FormError::TooLarge { what }))?;
     // Form 5: the thread-locals, in the same keys form (each one's template is sent before the
     // record, as a static is).
@@ -1766,7 +1766,7 @@ pub fn entry_under(store: &dyn CodeStore, key: CodeKey) -> Result<Option<(CodeKe
 }
 
 /// The in-memory [`CodeStore`]: entries and pointers sorted by key in the caller's allocator.
-pub struct MemoryStore<'a> {
+pub struct MemoryStore {
     rows: CapVec<(CodeKey, CapVec<u8>)>,
     pointers: CapVec<(CodeKey, CodeKey)>,
     /// Writes made (equal rewrites are not counted).
@@ -1876,7 +1876,7 @@ pub struct SeenInstance<'s> {
     pub func: Verified<'s>,
     pub names: &'s InstanceNames<'s>,
     pub routines: blaze_tier::RoutinePlaces,
-    pub declares: crate::declared_names::DeclaredNames<'static>,
+    pub declares: crate::declared_names::DeclaredNames,
 }
 
 /// Every target one instance's code can name, declared (D106, blaze-tier record/declared.rs):
@@ -1894,7 +1894,7 @@ pub fn instance_declares(
     ground: blaze_typeck::PTys<'_>,
     routines: &crate::front2::builtins_shim::Routines<'_>,
     alloc: Alloc<'static>,
-) -> Result<crate::declared_names::DeclaredNames<'static>, CodeRecordError> {
+) -> Result<crate::declared_names::DeclaredNames, CodeRecordError> {
     let large = |_| CodeRecordError::Seal(FormError::TooLarge { what: "an instance's declared names" });
     let mut d = crate::declared_names::DeclaredNames::new_in(alloc);
     for row in reached {
@@ -1907,7 +1907,7 @@ pub fn instance_declares(
         }
     }
     let own = local_statics(names.statics, names.c_statics, alloc);
-    for &s in own.0.iter() {
+    for &s in own.iter() {
         d.static_item(s).map_err(large)?;
     }
     let mut trees = CapVec::new();

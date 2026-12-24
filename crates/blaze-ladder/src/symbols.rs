@@ -337,8 +337,8 @@ fn room(slots: &mut CapVec<u32>, rows: usize, hash_of: impl Fn(usize) -> Option<
     Ok(())
 }
 
-impl<'s> Forest<'s> {
-    fn new_in(scratch: Alloc<'s>) -> Forest<'s> {
+impl<'s> Forest {
+    fn new_in(scratch: Alloc<'s>) -> Forest {
         Forest {
             spans: Covariant::new(CapVec::new(), scratch),
             by_bytes: Covariant::new(CapVec::new(), scratch),

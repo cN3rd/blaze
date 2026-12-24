@@ -270,12 +270,12 @@ impl<'n> Index<'n> {
         match &self.data {
             IndexData::Owned(index) => {
                 for (&name, &key) in index.langs.iter() {
-                    langs.push_in((name, key));
+                    langs.push((name, key));
                 }
             }
             IndexData::Borrowed(index) => {
                 for (name, &key) in index.langs.iter() {
-                    langs.push_in((name.0.as_str(), key));
+                    langs.push((name.0.as_str(), key));
                 }
             }
         }
@@ -332,7 +332,7 @@ impl<'n> Index<'n> {
                 let mut expansions = crate::guarded::Vec::with_capacity(c.expansions.len());
                 for (&call, expansion) in c.expansions.iter() {
                     if let Some(made) = expansion.made {
-                        expansions.push_in((call, made.id, made.origins.ok()?));
+                        expansions.push((call, made.id, made.origins.ok()?));
                     }
                 }
                 expansions.sort_unstable_by_key(|row| row.0);

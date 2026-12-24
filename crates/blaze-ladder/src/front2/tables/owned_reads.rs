@@ -114,7 +114,7 @@ pub struct OwnedRecorder<'a> {
     owning: Owning,
     /// Each owner's slot, by its want's bytes.
     by_owner: RefCell<Covariant<'a, Map<[u8; WANT_BYTES], u32>>>,
-    slots: RefCell<Vec<Slot<'a>>>,
+    slots: RefCell<Vec<Slot>>,
     /// Every (slot, read) kept, for the repeat's O(1) answer.
     seen: RefCell<Covariant<'a, Set<(u32, TableRead)>>>,
     /// The owners entered, innermost last, by slot.

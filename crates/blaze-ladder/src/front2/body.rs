@@ -300,7 +300,7 @@ struct ModuleValues<'n, 's, S> {
     /// The body's checker key: a member is found by it (locals.rs `library_item_or_member`).
     owner: ItemKey,
     text: &'n str,
-    blocks: Option<super::glob_uses::PatternBlocks<'static>>,
+    blocks: Option<super::glob_uses::PatternBlocks>,
 }
 
 impl<'n, S: NamesSource<'n>> ModuleValues<'n, '_, S> {
@@ -743,7 +743,7 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
                         TypeMiss::of(names, self.text, *e, *r, tys.alloc())
                     };
                     if let Some(miss) = miss {
-                        self.misses.push_in(miss);
+                        self.misses.push(miss);
                         return tys.intern(blaze_typeck::PNode::Error).map_err(Refused::from);
                     }
                 }
@@ -2173,7 +2173,7 @@ fn complete_member<'n, S: NamesSource<'n>>(names: S, keys: &mut Keys, store: &mu
     }
     if let Some(own) = super::own_trait::of_member(names, keys, store, container).map_err(|e| BodyError::NoHead(e.0))? {
         if let Err(at) = body.traits.binary_search(&own) {
-            body.traits.insert_shift_in(at, own);
+            body.traits.insert(at, own);
             body.blocks.add(own, store.work_alloc());
         }
     }
@@ -2584,7 +2584,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
                 } else {
                     for pb in &cr.param_bounds {
                         let regs = <[_]>::to_vec(&pb.regions);
-                        given_param_bounds.push_in(ContainerParamBound { param: pb.param, trait_: pb.trait_, regions: regs });
+                        given_param_bounds.push(ContainerParamBound { param: pb.param, trait_: pb.trait_, regions: regs });
                     }
                 }
             } else if let Some(filed) = store.regions.made(c) {
@@ -2793,7 +2793,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
     let mut traits = Vec::with_capacity(in_scope.len());
     for &k in in_scope.iter() {
         let _ = keys.item(k);
-        traits.push_in(checker_of(k));
+        traits.push(checker_of(k));
     }
     traits.sort_unstable();
     traits.dedup();

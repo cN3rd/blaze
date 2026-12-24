@@ -403,8 +403,8 @@ use super::CompileSession;
             ) -> (Items<'a>, Items<'a>) {
                 { let alloc = scratch;
                     let own = crate::code_records::local_statics(names.statics, names.c_statics, scratch);
-                    let mut statics = guard(CapMap::with_capacity(own.0.len(), alloc), alloc);
-                    for &item in own.0.iter() {
+                    let mut statics = guard(CapMap::with_capacity(own.len(), alloc), alloc);
+                    for &item in own.iter() {
                         statics.0.entry(static_symbol(item), alloc).or_insert(item);
                     }
                     let mut tls = guard(CapMap::with_capacity(names.tls.len(), alloc), alloc);
@@ -520,8 +520,8 @@ use core::alloc::Allocator;
         }
 
         impl ByteSink for OwnedVec<'_, u8> {
-            fn push(&mut self, byte: u8) { self.push_in(byte); }
-            fn extend_from_slice(&mut self, bytes: &[u8]) { self.extend_from_slice_in(bytes); }
+            fn push(&mut self, byte: u8) { self.push(byte); }
+            fn extend_from_slice(&mut self, bytes: &[u8]) { self.extend_from_slice(bytes); }
         }
 
         impl<A: Allocator + Copy> ByteSink for SharedVec<u8, A> {
@@ -885,7 +885,7 @@ enum BuildSink<'e, 'a, A: core::alloc::Allocator = Alloc<'a>> {
         lir_capture: Option<EntryLirCapture<'e>>,
         wave: Option<&'e mut WaveCapture>,
     },
-    Lir { alloc: A, out: &'e mut Option<BuiltLir<A>>, declared: Option<&'e mut crate::body_ids::DeclaredList<'a>> },
+    Lir { alloc: A, out: &'e mut Option<BuiltLir<A>>, declared: Option<&'e mut crate::body_ids::DeclaredList> },
 }
 
 /// How many bodies were checked for a walk's makes: the claim "a run that finds every record
@@ -1665,7 +1665,7 @@ pub(super) struct QueryCache {
     refs: RefIndex,
     track_caller: Covariant<'static, CapMap<ItemKey, bool>>,
     poly_body_text: Covariant<'static, CapMap<ItemKey, Option<ContentId>>>,
-    poly_walk_plan: Covariant<'static, CapMap<ItemKey, crate::front2::poly_canon::WitnessFreePlan<'static>>>,
+    poly_walk_plan: Covariant<'static, CapMap<ItemKey, crate::front2::poly_canon::WitnessFreePlan>>,
     adt_param_use: Covariant<'static, CapMap<ItemKey, CachedAdtParamUse>>,
 }
 
@@ -3501,7 +3501,7 @@ fn object_missing(e: &RunError) -> Option<ItemKey> {
 /// a closure's parent arguments included), each once, whose row the make takes from its head.
 /// Each distinct node is visited once (ground types are interned: one id per type), so the
 /// walk is linear in the arguments' distinct nodes; bounded (rule 18).
-fn held_owners<'a, P: FrontEnd>(program: &P, ground: blaze_typeck::PTys<'_>, args: blaze_typeck::List, tabled: ItemKey, alloc: Alloc<'a>) -> Result<Held<'a>, RunError> {
+fn held_owners<'a, P: FrontEnd>(program: &P, ground: blaze_typeck::PTys<'_>, args: blaze_typeck::List, tabled: ItemKey, alloc: Alloc<'a>) -> Result<Held, RunError> {
     let malformed = |_| RunError::OneBody { key: tabled, why: "an instance's ground arguments refer past their table (make_one.rs `held_owners`)" };
     let slice = ground.list(args).map_err(malformed)?;
     held_owners_slice(program, ground, slice, Some(tabled), tabled, alloc)
@@ -3516,7 +3516,7 @@ fn held_owners_slice<'a, P: FrontEnd>(
     skip: Option<ItemKey>,
     tabled: ItemKey,
     alloc: Alloc<'a>,
-) -> Result<Held<'a>, RunError> {
+) -> Result<Held, RunError> {
     /// The most distinct type nodes one instance's arguments are walked through (rule 18).
     let malformed = |_| RunError::OneBody { key: tabled, why: "an instance's ground arguments refer past their table (make_one.rs `held_owners`)" };
     let mut owners = Covariant::new(CapVec::new(), alloc);
@@ -5839,7 +5839,7 @@ fn resolve_and_emit_phase<'a, 'f, P: FrontEnd, A: core::alloc::Allocator + Copy>
                 (index, key)
             });
             if let Some(prefix) = post_slot.and_then(|(index, key)| {
-                let (stored, prefix) = work.post_lir.0.get(&index)?;
+                let (stored, prefix) = work.post_lir.get(&index)?;
                 (*stored == key).then_some(prefix)
             }) {
                 let start = entry.len();
@@ -5864,7 +5864,7 @@ fn resolve_and_emit_phase<'a, 'f, P: FrontEnd, A: core::alloc::Allocator + Copy>
             let made = if let Some(mut direct_calls) = stub_calls {
                 let own_statics = crate::code_records::local_statics(built.statics, &c_statics, fn_alloc);
                 stub = crate::body_ids::make_lir_stub_entry(
-                    &mut declared, &own_statics.0, built.thread_locals, &mut direct_calls,
+                    &mut declared, &own_statics, built.thread_locals, &mut direct_calls,
                     &mut carried, &read_list, fn_alloc,
                 ).map_err(|error| RunError::CodeRecord { function: name(), error })?;
                 stub.as_slice()
@@ -6307,7 +6307,7 @@ struct FrontPolyFacts<'p, 'a, P> {
     phantom_data: Option<ItemKey>,
     manually_drop: Option<ItemKey>,
     own_box: Option<ItemKey>,
-    adt_graph: &'a crate::front2::poly_canon::AdtGraphSummary<'a>,
+    adt_graph: &'a crate::front2::poly_canon::AdtGraphSummary,
 }
 
 fn intrinsic_which<P: FrontEnd>(program: &P, item: ItemKey) -> Option<blaze_build::intrinsics::Which> {
@@ -6569,7 +6569,7 @@ fn analyze_loaded_adts<'a, P: FrontEnd>(
     facts: &LangFacts,
     scratch: Alloc<'a>,
     name: &dyn Fn() -> Named,
-) -> Result<crate::front2::poly_canon::AdtGraphSummary<'a>, RunError> {
+) -> Result<crate::front2::poly_canon::AdtGraphSummary, RunError> {
     { 
         let mut heads = Covariant::new(CapVec::with_capacity(flags.len()), scratch);
         for &(key, has_drop_impl) in flags {
@@ -6751,7 +6751,7 @@ fn cached_witness_free_poly_plan<'f, P: FrontEnd>(
     callee_row: usize,
     alloc: Alloc<'f>,
     name: &dyn Fn() -> Named,
-) -> Result<crate::front2::poly_canon::WitnessFreePlan<'f>, RunError> {
+) -> Result<crate::front2::poly_canon::WitnessFreePlan, RunError> {
     if let Some(plan) = cache.borrow().poly_walk_plan.get().0.get(&callee_key) {
         return Ok(plan.clone_in(alloc));
     }
@@ -7367,7 +7367,7 @@ fn finish_poly_summary<P: FrontEnd>(
 
     // 4. Analyze each checked body in the BFS closure and run fixed-point propagation.
     let mut analyses = { 
-        Covariant::new(CapVec::<FnAnalysis<'_>>::with_capacity(analyzed_rows.len()), fn_alloc)
+        Covariant::new(CapVec::<FnAnalysis>::with_capacity(analyzed_rows.len()), fn_alloc)
     };
     let mut kept_bodies = { 
         Covariant::new(CapVec::with_capacity(analyzed_rows.len()), fn_alloc)
@@ -7982,7 +7982,7 @@ enum PolyReusePlan {
     /// re-lowering MIR -> LIR -> machine code, merging this instance's own `extra_reads`.
     Hit {
         entry: PolyCodeHit,
-        extra_reads: crate::code_records::reads::ReadList<'f>,
+        extra_reads: crate::code_records::reads::ReadList,
     },
     /// First build for this canonical layout-erased key: build `rep_instance` once, cache its
     /// entry under `cache_key`, and merge `extra_reads` into its trailing read list.
@@ -7991,7 +7991,7 @@ enum PolyReusePlan {
         shape: blaze_build::shape_mono::CanonicalShapeId,
         shared_keys: Option<(SharedPolyCodeKey, CodeKey)>,
         rep_instance: Instance,
-        extra_reads: crate::code_records::reads::ReadList<'f>,
+        extra_reads: crate::code_records::reads::ReadList,
     },
     /// `BuildSink::Lir` build for a canonicalizable instance: lower `rep_instance` directly so
     /// the emitted LIR declares the exact same canonical callee symbols as `BuildSink::Entry`.
@@ -8030,7 +8030,7 @@ fn prepare_poly_instance_reuse<'f, P: FrontEnd, T: Typing<P>>(
     instance: Instance,
     (poly_sink, opt_tier): (PolySink, OptTier),
     fn_alloc: Alloc<'f>,
-) -> Result<PolyReusePlan<'f>, RunError> {
+) -> Result<PolyReusePlan, RunError> {
     if !opt_tier.allows_layout_dedup() {
         return Ok(PolyReusePlan::Direct { count_unique: true });
     }
@@ -8252,7 +8252,7 @@ fn prepare_poly_instance_reuse<'f, P: FrontEnd, T: Typing<P>>(
 
 /// Computes the exact trailing byte length of an encoded `ReadList` trailer (`count: u32` +
 /// each `(q_len: u32, q_bytes, answer: [u8; 32])`).
-fn read_list_tail_bytes(reads: &crate::code_records::reads::ReadList<'_>) -> Option<usize> {
+fn read_list_tail_bytes(reads: &crate::code_records::reads::ReadList) -> Option<usize> {
     let mut total: usize = 4;
     for (q, _) in reads.rows() {
         total = total.checked_add(4)?.checked_add(q.len())?.checked_add(32)?;
@@ -8330,7 +8330,7 @@ fn decode_read_rows_in<'a>(
 #[inline(never)]
 fn write_merged_read_trailer<'a>(
     canon_reads: impl ExactSizeIterator<Item = (&'a [u8], ContentId)>,
-    extra_reads: &'a crate::code_records::reads::ReadList<'_>,
+    extra_reads: &'a crate::code_records::reads::ReadList,
     out: &mut EntryBuffer<'_>,
     alloc: Alloc<'_>,
 ) -> Result<(), CodeRecordError> {
@@ -8486,7 +8486,7 @@ fn checked_quotient(
             {
                 return Ok(None);
             }
-            classes.push_in(CanonTy::Concrete(rep));
+            classes.push(CanonTy::Concrete(rep));
         }
         let key = PolyShapeKey::from_canon(&classes, types, alloc)?;
         return Ok(Some((list, key)));
@@ -9446,7 +9446,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
     pub fn of_roots(
         names: NamesRecords<'n>,
         entry: Option<ItemKey>,
-        roots: &crate::run::special::Roots<'_>,
+        roots: &crate::run::special::Roots,
         typing: T,
         builder: &Builder,
         watch: Option<MakeWatch<'n>>,
@@ -9459,7 +9459,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
     pub fn of_roots_with_world(
         names: NamesRecords<'n>,
         entry: Option<ItemKey>,
-        roots: &crate::run::special::Roots<'_>,
+        roots: &crate::run::special::Roots,
         typing: T,
         builder: &Builder,
         watch: Option<MakeWatch<'n>>,
@@ -9983,7 +9983,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         grant: &G,
         tabled: ItemKey,
         name: &[u8],
-        declared: Option<&mut crate::body_ids::DeclaredList<'r>>,
+        declared: Option<&mut crate::body_ids::DeclaredList>,
         alloc: A,
     ) -> Result<BuiltLir<A>, RunError> {
         self.build_lir_with_scratch(grant, tabled, name, declared, alloc, None)
@@ -9996,7 +9996,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         _grant: &G,
         tabled: ItemKey,
         name: &[u8],
-        declared: Option<&mut crate::body_ids::DeclaredList<'r>>,
+        declared: Option<&mut crate::body_ids::DeclaredList>,
         alloc: A,
         scratch: Option<Alloc<'_>>,
     ) -> Result<BuiltLir<A>, RunError> {
@@ -10014,7 +10014,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         &mut self,
         tabled: ItemKey,
         name: &[u8],
-        declared: Option<&mut crate::body_ids::DeclaredList<'r>>,
+        declared: Option<&mut crate::body_ids::DeclaredList>,
         alloc: A,
         scratch: Option<Alloc<'_>>,
     ) -> Result<BuiltLir<A>, RunError> {

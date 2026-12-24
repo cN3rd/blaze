@@ -563,7 +563,7 @@ fn merge_replayed_reads<'n, S: NamesSource<'n>>(
         return Ok(());
     }
     let mut replayed = Vec::new();
-    facts.for_each_replayed_read(|q, h| replayed.push_in((q, h)));
+    facts.for_each_replayed_read(|q, h| replayed.push((q, h)));
     merge_read_rows(&mut done.reads, replayed, alloc, |q, first_bucket_read| {
         let seen = if first_bucket_read {
             Some(Seen::of_checked_body(r.names, scope.module)
@@ -917,7 +917,7 @@ fn run_one_round<'r, 'n, S: NamesSource<'n>>(
                     }
                 }
                 r.store.goal_hits.clear();
-                r.store.goal_hits.extend_from_slice_in(round_cx.goal_hits());
+                r.store.goal_hits.extend_from_slice(round_cx.goal_hits());
                 round_cx.restore_to(&mut r.store.stretch_facts);
                 return Ok(RoundStep::Done(done, report));
             }
@@ -939,7 +939,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
     body: &Body<'_>,
     scope: &BodyScope<'_>,
     mut count: Option<(&mut tc::Tally, &dyn tc::Clock)>,
-    mut asked: Option<&mut super::reads::Asked<'_>>,
+    mut asked: Option<&mut super::reads::Asked>,
     stalls: super::stalled_goals::Stalls,
     mut root_keys: Option<&mut Vec<u64, Global>>,
 ) -> Result<(tc::Checked<'static>, CallReport), CheckFail> {
@@ -949,7 +949,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
     let alloc = r.store.work_alloc();
     let mut specs = Vec::new();
     visit_labels(body, |_, _, spec, _| {
-        specs.push_in(spec);
+        specs.push(spec);
         Ok(())
     })?;
     let target = super::optional_target_layout(r.names, scope.module)
@@ -1141,7 +1141,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
         fills.retain(|fill| match *fill {
             Fill::InferredOutput(target) => {
                 if !inferred_targets.contains(&target) {
-                    inferred_targets.push_in(target);
+                    inferred_targets.push(target);
                 }
                 false
             }
@@ -1236,7 +1236,7 @@ fn handle_check_error<'n, S: NamesSource<'n>>(
     owner: ItemKey,
     error: tc::CheckError,
     leaks: &mut OwnedVec<'static, ItemKey>,
-    asked: Option<&mut super::reads::Asked<'_>>,
+    asked: Option<&mut super::reads::Asked>,
     alloc: blaze_own::Alloc<'static>,
 ) -> Result<(), CheckFail> {
     match super::opaque_auto::after_auto_gap(r, owner, &error, leaks) {
@@ -1268,7 +1268,7 @@ fn collect_done_diags<'n, S: NamesSource<'n>>(
     view: &BodyView<'_>,
     owner: ItemKey,
     done: tc::Checked<'static>,
-    asked: Option<&mut super::reads::Asked<'_>>,
+    asked: Option<&mut super::reads::Asked>,
     alloc: blaze_own::Alloc<'static>,
 ) -> CheckFail {
     let mut diags = Vec::with_capacity_in(body.type_misses.len() + done.diags.len(), Global);
@@ -1283,7 +1283,7 @@ fn collect_done_diags<'n, S: NamesSource<'n>>(
             }
         }
         if let Some(trait_) = future_goal_trait(tys, d) {
-            future_goals.push_in((d.at, trait_));
+            future_goals.push((d.at, trait_));
         }
         diags.push((d.code, d.at, diag_about(r, scope.spell, tys, view, d, &done.why)));
     }
@@ -1314,11 +1314,11 @@ impl RoundHoles {
         let mut new = 0usize;
         for &q in missing {
             if let Err(at) = self.seen.binary_search_by(|(s, _)| s.cmp(&q)) {
-                self.seen.insert_shift_in(at, (q, round));
+                self.seen.insert(at, (q, round));
                 new += 1;
             }
         }
-        self.per_round.push_in((missing.len(), new));
+        self.per_round.push((missing.len(), new));
         new
     }
 
@@ -1625,7 +1625,7 @@ fn names_no_param(tys: tc::PTys<'_>, t: tc::PTy, alloc: blaze_own::Alloc<'_>) ->
     let mut todo = Vec::new();
     let mut kids = Vec::new();
     let mut steps = 0usize;
-    todo.push_in((t, None));
+    todo.push((t, None));
     while let Some((ty, start)) = todo.pop() {
         if let Some(before) = start {
             sizes.insert(ty, steps - before);
@@ -1644,10 +1644,10 @@ fn names_no_param(tys: tc::PTys<'_>, t: tc::PTy, alloc: blaze_own::Alloc<'_>) ->
                 return false;
             }
             sizes.insert(ty, 0usize);
-            todo.push_in((ty, Some(steps)));
+            todo.push((ty, Some(steps)));
             steps += 1;
             for &child in kids.iter() {
-                todo.push_in((child, None));
+                todo.push((child, None));
             }
         }
     }
@@ -2840,7 +2840,7 @@ pub fn callee_target<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,scope: &
             if builtin {
                 let args_slice = ground.view().list(args).map_err(|error| CheckFail::Check { owner, error })?;
                 let mut asked: OwnedVec<'static, tc::PTy> = Vec::with_capacity(args_slice.len());
-                asked.extend_from_slice_in(args_slice);
+                asked.extend_from_slice(args_slice);
                 let given = tc::holds(&world, trait_, &asked, ground, alloc).and_then(|given| match (given, copy) {
                     (true, Some(copy)) => match asked.as_slice().get(..1) {
                         Some(receiver) => tc::holds(&world, copy, receiver, ground, alloc).map(|_| true),
@@ -2945,7 +2945,7 @@ fn resolve_instance_in<'n, 'a, S: NamesSource<'n>>(
     let uncopied = |node: tc::PTy| CheckFail::Check { owner: item, error: tc::CheckError::Malformed(tc::Malformed::InstanceImportInfer { node }) };
     for &t in args {
         let copied = super::inline_for::copy_ty_into(r.store.tys.view(), t, &mut ground, None, scratch).ok_or_else(|| uncopied(t))?;
-        g_args.push_in(copied);
+        g_args.push(copied);
     }
     let args_list = ground.intern_list(&g_args).map_err(|error| CheckFail::Check { owner: item, error })?;
     let spell = Spelling::fixed();
@@ -3000,7 +3000,7 @@ fn resolve_instance_in<'n, 'a, S: NamesSource<'n>>(
                 let mut resolved_args = Vec::with_capacity(raw_list.len());
                 for &t in raw_list {
                     let copied = super::inline_for::copy_ty_into(ground.view(), t, &mut r.store.tys, None, scratch).ok_or_else(|| uncopied(t))?;
-                    resolved_args.push_in(copied);
+                    resolved_args.push(copied);
                 }
                 return Ok(Some((res.item, resolved_args)));
             }
@@ -3054,7 +3054,7 @@ pub fn reach_capture_copy<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, sc
     for (p, by) in blaze_build::layout::captures(c, e) {
         if matches!(by, tc::CaptureKind::ByValue) {
             if let Some(&t) = c.local_ty.get(p.ix()) {
-                held.push_in(t);
+                held.push(t);
             }
         }
     }
@@ -3132,7 +3132,7 @@ impl Extend<tc::PTy> for TypeWork<'_> {
             };
             if fresh {
                 if let Err(full) = self.pending.push(ty) {
-                    self.spill.push_in(full.value);
+                    self.spill.push(full.value);
                 }
             }
         }
@@ -3417,13 +3417,13 @@ fn eval_len_inner<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey)
         let got = consts.head_bits(r, prepared, item, None, HeadEval::Standalone);
         r.store.truncate_active_consts(active_before);
         match got {
-            Ok(Some(bits)) => more.push_in((o, bits, consts.body_prim_ty(item))),
-            Ok(None) => failed.push_in((o, Box::from("its value is not an integer of at most 16 bytes"))),
+            Ok(Some(bits)) => more.push((o, bits, consts.body_prim_ty(item))),
+            Ok(None) => failed.push((o, Box::from("its value is not an integer of at most 16 bytes"))),
             Err(e) if e.infra_head_error().is_some() => {
                 infra_err = Some(e);
                 break;
             }
-            Err(e) => failed.push_in((o, format!("{e}").into_boxed_str())),
+            Err(e) => failed.push((o, format!("{e}").into_boxed_str())),
         }
     }
     r.consts = Some((consts, prepared));
@@ -3492,7 +3492,7 @@ pub fn answer_impls<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,trait_: I
     }
     let slice = b.impls_of(trait_, shape)?;
     let mut out = Vec::with_capacity(slice.len());
-    out.extend_from_slice_in(slice);
+    out.extend_from_slice(slice);
     Some(out)
 }
 
@@ -3590,7 +3590,7 @@ fn resolve_inferred_outputs<'n, S: NamesSource<'n>>(
     let mut stack: OwnedVec<'static, ItemKey> = Vec::new();
     for &t in targets.iter().rev() {
         if !stack.contains(&t) {
-            stack.push_in(t);
+            stack.push(t);
         }
     }
     let result = (|| -> Result<(), InferredErr> {
@@ -3602,9 +3602,9 @@ fn resolve_inferred_outputs<'n, S: NamesSource<'n>>(
             }
             r.store.inferring_output_stack.clear();
             if let Some(bc) = base_caller {
-                r.store.inferring_output_stack.push_in(bc);
+                r.store.inferring_output_stack.push(bc);
             }
-            r.store.inferring_output_stack.extend_from_slice_in(&stack);
+            r.store.inferring_output_stack.extend_from_slice(&stack);
             r.store.inferred_output_wanted = None;
             r.store.inferred_output_cycle = None;
             let Some(prepared) = r.prepared() else {
@@ -3653,7 +3653,7 @@ fn resolve_inferred_outputs<'n, S: NamesSource<'n>>(
                         if base_caller == Some(next) || stack.contains(&next) {
                             return Err(InferredErr::Gap(Gap::InferredOutputCycle { owner: cur, callee: next }));
                         }
-                        stack.push_in(next);
+                        stack.push(next);
                         continue;
                     }
                     return Err(InferredErr::Fail(fail));
@@ -3793,7 +3793,7 @@ pub(super) fn trait_question<'n, S: NamesSource<'n>, H: ImplHeads<'n>>(names: S,
     // A negative impl is a candidate of its trait's questions (`Buckets::answer`): it
     // decides an auto trait's structural rule, and the solver matches it to no positive
     // goal; its refused header is the question's gap, never a wrong `yes`.
-    candidates.extend_from_slice_in(&b.negative_of(trait_, shape, home));
+    candidates.extend_from_slice(&b.negative_of(trait_, shape, home));
     candidates.retain_mut(|k| sight.sees(b.krate(*k)));
     candidates.sort_unstable();
     candidates.dedup();

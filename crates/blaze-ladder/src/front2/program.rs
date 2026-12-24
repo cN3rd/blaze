@@ -723,11 +723,11 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
             let lib = r.keys.library_in(r.names, k).ok_or_else(|| String::from("no library key"))?;
             if let Err(e) = ensure_want(r, super::heads::Want::Head(lib)) {
                 let s = format_scratch(r.store.work_alloc(), format_args!("its head: {e}"));
-                return Err(s.0.as_str().into());
+                return Err(s.as_str().into());
             }
             if let Err(e) = ensure_want(r, super::heads::Want::Members(lib)) {
                 let s = format_scratch(r.store.work_alloc(), format_args!("its members: {e}"));
-                return Err(s.0.as_str().into());
+                return Err(s.as_str().into());
             }
             let head = r.store.maps.traits.get(&lib).ok_or_else(|| String::from("made, but no head filed under its key"))?;
             let supers_written = r.store.maps.supers.get(&lib).ok_or_else(|| String::from("made, but no supertraits filed under its key"))?;
@@ -751,7 +751,7 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
                     copied.clear();
                     for &a in written.iter().skip(1) {
                         let c = tys.copy_from(view, a, None).map_err(|e| err_super(sk, format_args!("argument: {e:?}")))?;
-                        copied.push_in(c);
+                        copied.push(c);
                     }
                     if tys.view().nodes().any(|n| matches!(n, tc::PNode::Infer | tc::PNode::Error | tc::PNode::Future(..))) {
                         return Err(err_super(sk, format_args!("non-portable argument type")));
@@ -767,7 +767,7 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
                     asked.push(sk);
                     waiting = true;
                 }
-                supers.push_in(blaze_build::vtable::ObjectSuper { trait_: sk, args: span });
+                supers.push(blaze_build::vtable::ObjectSuper { trait_: sk, args: span });
             }
             if waiting {
                 return Ok(None);
@@ -782,7 +782,7 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
                     tc::dyn_compat::MemberShape::Const | tc::dyn_compat::MemberShape::Type { .. } => continue,
                 };
                 let item = head.fns.iter().find(|(n, _)| *n == m.name).map(|(_, f)| *f).ok_or_else(|| String::from("a method with no fn filed under its name"))?;
-                methods.push_in(blaze_build::vtable::ObjectMethod { item, dispatch });
+                methods.push(blaze_build::vtable::ObjectMethod { item, dispatch });
             }
             // Version 5 hashes supertrait arguments with the canonical DAG stream of
             // code entry read answer 3. This raw hasher does not inherit its domain.
@@ -925,12 +925,12 @@ impl<'a, 'n> MakeState<'a, 'n> {
                     StartOf::LangStart(lang_start) => super::start::Entry2::Rust(super::start::rust_start(names, lang_start, rust_main, store, keys)?),
                     StartOf::Direct => super::start::Entry2::Direct(rust_main),
                 };
-                self.roots.push_in(entry.root());
+                self.roots.push(entry.root());
                 self.start2 = Some(entry);
                 false
             }
             Starts::Tests(list) | Starts::Within { roots: list, .. } => {
-                self.roots.extend_from_slice_in(list);
+                self.roots.extend_from_slice(list);
                 true
             }
         };
@@ -958,8 +958,8 @@ impl<'a, 'n> MakeState<'a, 'n> {
             let lowered = lowered.and_then(|()| lower_made(records, self.prepared, LowerTarget::Free(lib)));
             match (lowered, self.left_out.as_deref_mut()) {
                 (Ok(m), _) => {
-                    mains.push_in(m);
-                    kept.push_in(lib);
+                    mains.push(m);
+                    kept.push(lib);
                 }
                 // A survey limited by `Within` (its roots are every fn of some crates, no suite's
                 // rows): a root that does not lower is filed and left out, as a reached fn is.
@@ -999,7 +999,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
                     .map_err(|error| CheckFail::Check { owner: m.owner, error })?;
                 Ok(Some(c))
             });
-            checked.push_in(match done {
+            checked.push(match done {
                 Ok(c) => c,
                 Err(e) => match self.left_out.as_deref_mut() {
                     Some(out) => {
@@ -1028,7 +1028,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
             for (m, &lib) in self.mains.iter().zip(self.roots.iter()) {
                 let shape = super::test_entry::entry_shape(records, lib, m.owner);
                 if let Ok(EntryShape::Report { report, .. }) = shape {
-                    self.also.push_in(report);
+                    self.also.push(report);
                     has_report = true;
                 }
                 self.shapes.push(shape);
@@ -1053,7 +1053,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
                 class: "key clash".into(),
                 first: format!("{clash}").into_boxed_str(),
             })?;
-            self.also.push_in(k);
+            self.also.push(k);
         }
         // The program's compiler_builtins soft-float routines (builtins_shim.rs): an `f128`
         // operation is a call of one, made by the emitter's legalize, so no body names them;
@@ -1067,7 +1067,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
                 class: "key clash".into(),
                 first: format!("{clash}").into_boxed_str(),
             })?;
-            self.also.push_in(k);
+            self.also.push(k);
         }
         Ok(())
     }
@@ -1080,11 +1080,11 @@ impl<'a, 'n> MakeState<'a, 'n> {
     ) -> Result<super::reach::Census<'n>, Front2Refusal> {
         let mut spells = Vec::with_capacity(self.mains.len());
         for m in self.mains.iter() {
-            spells.push_in(Spelling::of_body(m).map_err(Front2Refusal::Spell)?);
+            spells.push(Spelling::of_body(m).map_err(Front2Refusal::Spell)?);
         }
         let mut scopes = Vec::with_capacity(self.mains.len());
         for (m, s) in self.mains.iter().zip(spells.iter()) {
-            scopes.push_in(m.scope(s));
+            scopes.push(m.scope(s));
         }
         let mut walk_from = Vec::with_capacity_in(self.mains.len(), Global);
         for ((m, c), scope) in self.mains.iter().zip(self.checked.iter_mut()).zip(scopes.iter()) {
@@ -1149,13 +1149,13 @@ impl<'a, 'n> MakeState<'a, 'n> {
                         first: core::mem::take(detail),
                     });
                 }
-                Reached::NoBody => self.bodiless.push_in((*k, super::row_path::row_path_of(records, *k))),
+                Reached::NoBody => self.bodiless.push((*k, super::row_path::row_path_of(records, *k))),
                 // A ctor is the language's: tabled as one, the build makes its value.
-                Reached::Ctor => self.ctors.push_in((*k, super::row_path::row_path_of(records, *k))),
+                Reached::Ctor => self.ctors.push((*k, super::row_path::row_path_of(records, *k))),
                 // A call on a parameter or `dyn` is resolved by the back half at the instance,
                 // to an impl fn the walk tabled (reach.rs `Instances`); the trait's fn itself is
                 // tabled as declared: the build reads its ABI at the call before resolving it.
-                Reached::AtInstance | Reached::AtObject => self.declared.push_in((*k, super::row_path::row_path_of(records, *k))),
+                Reached::AtInstance | Reached::AtObject => self.declared.push((*k, super::row_path::row_path_of(records, *k))),
                 Reached::Checked => {}
             }
         }
@@ -1173,7 +1173,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
             for &item in c.callees.column::<1>() {
                 let of_trait = matches!(records.keys.origin(item), Some(super::keys::Origin::Member { container, kind: MemberKind::Fn, .. }) if !records.store.impls.contains_key(container));
                 if of_trait && ({ let alloc = self.alloc; met.insert(item, alloc) }) {
-                    self.declared.push_in((item, super::row_path::row_path_of(records, item)));
+                    self.declared.push((item, super::row_path::row_path_of(records, item)));
                 }
             }
         }
@@ -1182,7 +1182,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         if let Some(report_fn) = self.termination_report_fn {
             let inserted = { let alloc = self.alloc; met.insert(report_fn, alloc) };
             if inserted {
-                self.declared.push_in((report_fn, super::row_path::row_path_of(records, report_fn)));
+                self.declared.push((report_fn, super::row_path::row_path_of(records, report_fn)));
             }
         }
         Ok(())
@@ -1305,15 +1305,15 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // order they are lowered again below; `None`: a root that did not check.
         let mut main_paths = Vec::with_capacity(self.mains.len());
         for (m, c) in self.mains.iter().zip(checked.iter()) {
-            main_paths.push_in(c.as_ref().map(|_| super::row_path::row_path_of(records, m.owner)));
+            main_paths.push(c.as_ref().map(|_| super::row_path::row_path_of(records, m.owner)));
         }
         let mut body_paths = Vec::with_capacity(census_bodies.len());
         for (b, _) in census_bodies.iter() {
-            body_paths.push_in(super::row_path::row_path_of(records, b.owner));
+            body_paths.push(super::row_path::row_path_of(records, b.owner));
         }
         let mut spec_paths = Vec::with_capacity(inline_specs.len());
         for s in inline_specs.iter() {
-            spec_paths.push_in(super::row_path::row_path_of(records, s.orig));
+            spec_paths.push(super::row_path::row_path_of(records, s.orig));
         }
         // One table for the back half, which reads every body and record from one: the
         // records' table, then each body lowered again into it in the order tabled. (A checked
@@ -1330,21 +1330,21 @@ impl<'a, 'n> MakeState<'a, 'n> {
         for ((m, c), path) in self.mains.iter().zip(checked.into_items()).zip(main_paths.into_items()) {
             let (Some(c), Some(path)) = (c, path) else { continue };
             match tabled::lowered_row(records.names, self.prepared, records.keys, records.store, m, &mut tys, path) {
-                Ok((body, path)) => main.push_in((body, c, path)),
+                Ok((body, path)) => main.push((body, c, path)),
                 Err((shown, refusal)) => tabled::left_out_or_stop(m.owner, shown, refusal, &mut self.left, self.left_out.as_deref_mut())?,
             }
         }
         let mut bodies = Vec::with_capacity(census_bodies.len());
         for ((b, c), path) in census_bodies.into_iter().zip(body_paths.into_items()) {
             match tabled::lowered_row(records.names, self.prepared, records.keys, records.store, &b, &mut tys, path) {
-                Ok((body, path)) => bodies.push_in((body, c, path)),
+                Ok((body, path)) => bodies.push((body, c, path)),
                 Err((shown, refusal)) => tabled::left_out_or_stop(b.owner, shown, refusal, &mut self.left, self.left_out.as_deref_mut())?,
             }
         }
         let mut spec_lowered = Vec::with_capacity(inline_specs.len());
         for (s, path) in inline_specs.into_items().zip(spec_paths.into_items()) {
             match tabled::lowered_row(records.names, self.prepared, records.keys, records.store, &s.body, &mut tys, path) {
-                Ok((body, path)) => spec_lowered.push_in((s.orig, s.args, body, s.checked, path)),
+                Ok((body, path)) => spec_lowered.push((s.orig, s.args, body, s.checked, path)),
                 Err((shown, refusal)) => tabled::left_out_or_stop(s.spec_key, shown, refusal, &mut self.left, self.left_out.as_deref_mut())?,
             }
         }
@@ -1384,7 +1384,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
             match tabled::table_one(names, &front.keys, store, front.index.scope(), key, body, path, of_trait) {
                 tabled::Verdict::Tabled(row) => {
                     if let Some((orig, args)) = spec {
-                        inline_for_specs.push_in(super::inline_for::SpecRow { orig, args, row: fns.len() });
+                        inline_for_specs.push(super::inline_for::SpecRow { orig, args, row: fns.len() });
                     }
                     by_key.insert(key, fns.len());
                     fns.push(row);
@@ -1774,7 +1774,7 @@ fn exported_entry<'n, S: super::source::NamesSource<'n>>(names: S, alloc: Alloc<
     let mut fns: OwnedVec<'n, LibKey> = Vec::new();
     let listed = names.each_item(0, &mut |key, _module| {
         if names.kind_of_item(key) == Some(blaze_surface::ItemKind::Function) {
-            fns.push_in(key);
+            fns.push(key);
         }
     });
     if !listed {
@@ -2547,7 +2547,7 @@ impl FrontEnd for Front2Program<'_> {
                     h.trait_args,
                     clauses,
                 )?;
-                out.push_in(pat);
+                out.push(pat);
             }
         }
         Ok(out)

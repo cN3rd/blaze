@@ -34,7 +34,7 @@ use crate::seam::FrontEnd as _;
 ///   falls below `steal_low_water` while `queued > 0`, it steals from the **front** (oldest
 ///   unrelated `tabled` cluster) of the deepest non-empty queue, breaking ties deterministically by
 ///   lowest worker index (Rule 25).
-pub struct AffinityScheduler<'a, J> {
+pub struct AffinityScheduler<J> {
     active_workers: usize,
     per_worker_cap: usize,
     steal_low_water: usize,

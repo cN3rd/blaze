@@ -1902,7 +1902,7 @@ impl<'n, S: NamesSource<'n>> BodyWorld<'_, 'n, S> {
         {
             let mut pending = self.store.where_const_pending.borrow_mut();
             if !pending.iter().any(|p| p.cond == cond && p.digest == digest) {
-                pending.push_in(super::heads::PendingConstHolds { cond, digest, tys: req_tys, args: copied });
+                pending.push(super::heads::PendingConstHolds { cond, digest, tys: req_tys, args: copied });
             }
         }
         self.fill(Fill::ConstHolds(cond, digest))

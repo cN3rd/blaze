@@ -226,7 +226,7 @@ fn unground_node(ground: &PortableTys<'_>, t: PTy) -> Option<tc::PNode> {
     let mut work = crate::guarded::Vec::new();
     // blaze-build each_child requires a stored-allocator output.
     let mut children: blaze_own::Vec<PTy, Alloc<'_>> = blaze_own::Vec::new_in(ground.alloc());
-    work.push_in(t);
+    work.push(t);
     while let Some(at) = work.pop() {
         let Ok(node) = view.node(at) else { return Some(tc::PNode::Error) };
         if matches!(node, tc::PNode::Alias { .. } | tc::PNode::Opaque(..) | tc::PNode::Param(_) | tc::PNode::ConstParam(_) | tc::PNode::Infer | tc::PNode::Error) {
@@ -236,7 +236,7 @@ fn unground_node(ground: &PortableTys<'_>, t: PTy) -> Option<tc::PNode> {
         if blaze_build::instance::each_child(view, node, &mut children).is_err() {
             return Some(tc::PNode::Error);
         }
-        work.extend_from_slice_in(&children);
+        work.extend_from_slice(&children);
     }
     None
 }

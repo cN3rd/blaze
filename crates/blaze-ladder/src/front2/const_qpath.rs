@@ -446,7 +446,7 @@ impl Table {
     /// Keeps `ask` for [`eval_asked`]; one asked twice is kept once.
     pub fn ask(&mut self, ask: QAsk) {
         if !self.asked.as_slice().iter().any(|a| a.need == ask.need) {
-            self.asked.push_in(ask);
+            self.asked.push(ask);
         }
     }
 
@@ -773,7 +773,7 @@ pub fn eval_asked<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey)
         match out {
             Ok((bits, ty)) => {
                 r.store.maps.file_bits(need, bits);
-                r.store.maps.qpaths.borrow_mut().tys.push_in((need, ty));
+                r.store.maps.qpaths.borrow_mut().tys.push((need, ty));
             }
             Err(e) if e.infra_head_error().is_some() => {
                 return Some(Err(e));
@@ -880,7 +880,7 @@ pub fn first<'n, S: NamesSource<'n>>(consts: &mut Consts<'n>, r: &mut Records<'_
     match out {
         Ok((bits, ty)) => {
             r.store.maps.file_bits(c, bits);
-            r.store.maps.qpaths.borrow_mut().tys.push_in((c, ty));
+            r.store.maps.qpaths.borrow_mut().tys.push((c, ty));
         }
         Err(e) => {
             use core::fmt::Write as _;
