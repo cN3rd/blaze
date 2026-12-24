@@ -1556,12 +1556,12 @@ impl Publication for CommandFront<'_, '_, '_> {
     fn for_verified_publication(
         &mut self, symbol: [u8; 32], record: VerifiedRecordBytes<'_>, no_personality: bool, values: &mut CapVec<u8>,
     ) -> Result<bool, ParentError> {
-        let alloc = values.1;
+        let alloc = self.alloc;
         verified_publication(symbol, record, no_personality, values, || self.names(), alloc)
     }
 
     fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut CapVec<u8>) -> Result<bool, ParentError> {
-        let alloc = values.1;
+        let alloc = self.alloc;
         record_publication(symbol, record, no_personality, values, || self.names(), alloc)
     }
 }
@@ -2911,7 +2911,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     }
                     body_ids::Stepped::Unkeyed(unkeyed) => Stepped::Made(Made::Unkeyed(unkeyed)),
                 };
-                {  self.ahead.push(ahead_of_step(row, stepped, &started.scratch, self.alloc)) };
+                {  self.ahead.push(ahead_of_step(row, stepped, &started.scratch)) };
                 SpeculativeBegin::CachedReady
             }
             Ok((body_ids::Begun::Make(pending), verify)) => {
@@ -3860,11 +3860,11 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                         }
                         body_ids::Stepped::Made(key) => {
                             front.record_made(&mut heavy_ref.maker, &heavy_ref.ids, CodeSymbol(sym.0), tabled, started.walk.name(row), started.scratch.made(), key, &builder);
-                            {  ahead.push(ahead_of_step(row, Stepped::Made(Made::Put(key)), &started.scratch, *lazy_alloc)) };
+                            {  ahead.push(ahead_of_step(row, Stepped::Made(Made::Put(key)), &started.scratch)) };
                             continue;
                         }
                         body_ids::Stepped::Unkeyed(u) => {
-                            {  ahead.push(ahead_of_step(row, Stepped::Made(Made::Unkeyed(u)), &started.scratch, *lazy_alloc)) };
+                            {  ahead.push(ahead_of_step(row, Stepped::Made(Made::Unkeyed(u)), &started.scratch)) };
                             continue;
                         }
                     },
@@ -3959,12 +3959,12 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                                 sunder
                             }
                             body_ids::Stepped::Made(key) => {
-                                {  ahead.push(ahead_of_step(srow, Stepped::Made(Made::Put(key)), &started.scratch, *lazy_alloc)) };
+                                {  ahead.push(ahead_of_step(srow, Stepped::Made(Made::Put(key)), &started.scratch)) };
                                 statics_ok = false;
                                 break;
                             }
                             body_ids::Stepped::Unkeyed(u) => {
-                                {  ahead.push(ahead_of_step(srow, Stepped::Made(Made::Unkeyed(u)), &started.scratch, *lazy_alloc)) };
+                                {  ahead.push(ahead_of_step(srow, Stepped::Made(Made::Unkeyed(u)), &started.scratch)) };
                                 statics_ok = false;
                                 break;
                             }
@@ -4499,7 +4499,7 @@ fn begin_row_pooled<'a, F: Front>(
             };
             say_how(&span, front, stepped);
             if keep_ahead {
-                { let alloc = ahead.1; ahead.push(ahead_of_step(row, stepped, &started.scratch, alloc)) };
+                { ahead.push(ahead_of_step(row, stepped, &started.scratch)) };
             }
             Ok(None)
         }
@@ -4633,7 +4633,7 @@ fn say_how<F: Front>(span: &Cx, front: &F, stepped: Stepped) {
 
 /// The row `row` as [`step`] answered it, kept to be served at its own first call ([`Ahead`]):
 /// a made entry copied out of the scratch (the next step's).
-fn ahead_of_step<'a>(row: usize, stepped: Stepped, scratch: &Scratch, alloc: Alloc<'a>) -> Ahead {
+fn ahead_of_step(row: usize, stepped: Stepped, scratch: &Scratch) -> Ahead {
     match stepped {
         Stepped::Found(key) => Ahead::Found { row: WalkRow(row), key },
         Stepped::Made(made) => {
@@ -4711,7 +4711,7 @@ fn ready<'a, F: Front>(
             How::Waiting => {
                 let cleared = clear(front, started, at)?;
                 match step(cx, front, started, store, builder, Codes::Pooled, Some((in_flight, last_asked, next_flight_seq)), top_compile, cleared)? {
-                    Took::Stepped(stepped) => { let alloc = ahead.1; ahead.push(ahead_of_step(at, stepped, &started.scratch, alloc)) },
+                    Took::Stepped(stepped) => { ahead.push(ahead_of_step(at, stepped, &started.scratch)) },
                     Took::Begun => return Ok(false),
                 }
             }
@@ -4945,7 +4945,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
                 let pooled = (codes == Codes::Pooled).then_some((&mut *in_flight, &mut *last_asked, &mut *next_flight_seq));
                 match step(cx, front, started, &mut **store, &builder, codes, pooled, top_compile, cleared)? {
                     Took::Stepped(stepped) => {
-                        let kept = ahead_of_step(at, stepped, &started.scratch, *alloc);
+                        let kept = ahead_of_step(at, stepped, &started.scratch);
                         {  ahead.push(kept) };
                     }
                     // Its code comes later ([`Lazy::made`] keeps it ahead); the walk goes on then.
@@ -5211,7 +5211,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
                                         }
                                         body_ids::Stepped::Unkeyed(unkeyed) => Stepped::Made(Made::Unkeyed(unkeyed)),
                                     };
-                                    let kept = ahead_of_step(r, stepped, &started.scratch, *alloc);
+                                    let kept = ahead_of_step(r, stepped, &started.scratch);
                                     {  ahead.push(kept) };
                                 }
                                 Ok(body_ids::Begun::Make(pending)) => {
@@ -5435,12 +5435,12 @@ fn place_groups<'b, F: Front, D: Folder, A: Allocator>(
             }
         }
         if let (None, Baseline::Inline { key, bytes }) = (&opt_override, prepared) {
-            folder.note_preloaded(code.record, Some(key));
-            let record = folder.file_keyed(Some(key), bytes)?;
+            folder.note_preloaded(code.record, Some(*key));
+            let record = folder.file_keyed(Some(*key), bytes)?;
             if record != code.record {
                 return Err(ParentError::Store {
                     symbol: code.symbol.0,
-                    why: StoreError::Failed { key: key, what: "filed record differs from admitted baseline" },
+                    why: StoreError::Failed { key: *key, what: "filed record differs from admitted baseline" },
                 });
             }
         }

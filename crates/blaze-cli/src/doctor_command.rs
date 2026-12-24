@@ -668,7 +668,7 @@ fn collect_doctor_snapshot(
     Ok(snapshot)
 }
 
-fn render_doctor_human<'a>(report: &DoctorReport, caps: Caps, alloc: Alloc<'a>) -> Result<blaze_ladder::blaze_own::cap::String, CliError> {
+fn render_doctor_human<'a>(report: &DoctorReport, caps: Caps, alloc: Alloc<'a>) -> Result<blaze_own::cap::String, CliError> {
     let mut output = blaze_own::cap::String::new();
     let theme = Theme {
         depth: match caps.colour {

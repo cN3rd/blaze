@@ -3630,7 +3630,7 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
         selected_deps: Option<&mut CapVec<([u8; 32], [u8; 32])>>,
         roots: &mut CapVec<(CasKey, CasKey)>,
     ) -> Result<Option<VerifiedRecordBytes<'l>>, ParentError> {
-        let alloc = roots.1;
+        let alloc = Alloc::global();
         match load_opt_cas_for_machine_with_deps(
             self.lent, symbol, key.0.0, self.isa, self.machine.features, self.producer(),
             baseline, selected_deps, roots, alloc,
@@ -6137,7 +6137,7 @@ fn persist_tier_up<'r, 'a, 'm, 't, 'id, F: Front, D: Driver>(
             return false;
         }
     };
-    let alloc = opt_cas_keys.1;
+    let alloc = Alloc::global();
     let first_binding = opt_cas_keys.len();
     table.save_opt(sym, || {
         save_opt_cas_with_inlined(
@@ -9997,7 +9997,7 @@ use core::num::NonZeroUsize;
             lower_dispatches: usize,
         }
         impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD>
-            for WarmPool<'a>
+            for WarmPool<'t>
         {
             fn runtime_lowering(&self) -> TierUpLoweringPolicy {
                 self.lowering

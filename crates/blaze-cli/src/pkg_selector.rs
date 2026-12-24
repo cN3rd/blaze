@@ -79,7 +79,7 @@ fn workspace_patterns(
     key: &str,
     alloc: Alloc<'static>,
 ) -> Result<Scratch<Text>, CliError> {
-    let mut patterns = alloc;
+    let mut patterns = Scratch::new(alloc);
     if let Some(list) = workspace.and_then(|table| table.get(key)) {
         let invalid = || CliError::UsageText(crate::format_usage_text(&format_args!(
             "package selector: workspace.{key} must be an array of strings"
@@ -101,7 +101,7 @@ fn workspace_paths(
     workspace: Option<Item<'_, '_, '_>>,
     alloc: Alloc<'static>,
 ) -> WorkspacePaths {
-    let mut paths = alloc;
+    let mut paths = Scratch::new(alloc);
     if let Some(deps) = workspace.and_then(|table| table.get("dependencies")) {
         for dep in deps.children() {
             if let Some(path) = dep.get("path").and_then(|item| item.as_str()) {
@@ -520,7 +520,7 @@ fn expand_member_patterns(
     for raw in raw_members.iter() {
         let pattern = member_pattern(raw.as_str(), alloc)?;
         let explicit = !pattern.parts.iter().any(Pattern::has_metachars);
-        for dir in pattern.expand(cx, root, tree, alloc)?.into_items() {
+        for dir in pattern.expand(cx, root, tree, alloc)? {
             if explicit || !is_excluded(dir.as_str()) {
                 add_member_dir(&mut member_dirs, indices, dir, explicit, alloc)?;
             }
@@ -797,7 +797,7 @@ impl MemberPattern<'_> {
         dirs.push(String::new());
         for part in self.parts.iter() {
             let mut next = Vec::new();
-            for dir in dirs.into_items() {
+            for dir in dirs {
                 if !part.has_metachars() {
                     next.push(join_dir(dir, part.as_str()));
                     continue;

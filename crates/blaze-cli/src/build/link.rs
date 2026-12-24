@@ -417,7 +417,7 @@ impl ExportRunner for CliExportRunner<'_> {
 pub(super) struct LinkedExport<'a> {
     // The caller can publish the sidecar on a worker while this guard stays alive.
     pub(super) output: LockedOutput<'a>,
-    pub(super) next_slot_table_bytes: Option<blaze_ladder::blaze_own::cap::Vec<u8>>,
+    pub(super) next_slot_table_bytes: Option<blaze_own::cap::Vec<u8>>,
     pub(super) exported: Exported,
     pub(super) link_times: ExportLinkTimes,
     pub(super) delta_report: DeltaLinkReport,
@@ -947,7 +947,7 @@ fn encode_slots(
     slots: &SlotTable<'_>,
     frame: &Frame,
     heap: &'static blaze_own::Heap,
-) -> Result<blaze_ladder::blaze_own::cap::Vec<u8>, CliError> {
+) -> Result<blaze_own::cap::Vec<u8>, CliError> {
     let alloc = heap.alloc();
     ({ slots.encode(alloc) }).map(|bytes| bytes).map_err(|why| {
         box_err(
@@ -1274,12 +1274,12 @@ pub(super) fn read_existing_output_file<'f>(
 }
 
 /// A successful attempt carries an executable that is already at its final path.
-pub(super) enum IncrementalPatchAttempt<'a> {
+pub(super) enum IncrementalPatchAttempt {
     Patched {
         link_times: ExportLinkTimes,
         relocated_fns: usize,
         exported: Exported,
-        encoded_slots: Option<blaze_ladder::blaze_own::cap::Vec<u8>>,
+        encoded_slots: Option<blaze_own::cap::Vec<u8>>,
         patched_fns: usize,
         total_fns: usize,
         touched_pages: usize,
@@ -1342,7 +1342,7 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
     err_frame: &Frame,
     heap: &'static blaze_own::Heap,
     runner: &R,
-) -> Result<IncrementalPatchAttempt<'static>, CliError> {
+) -> Result<IncrementalPatchAttempt, CliError> {
     let _delta_span = cx.span("export: incremental patch link");
     let alloc = heap.alloc();
     let shared = heap.shared();

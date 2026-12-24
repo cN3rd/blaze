@@ -1691,7 +1691,7 @@ fn export_program_core<'f>(
     let slot_pair = linked
         .next_slot_table_bytes
         .as_deref()
-        .map(|bytes| (linked.output.slot_path(), bytes.as_slice()));
+        .map(|bytes| (linked.output.slot_path(), bytes));
     let io_ns = if let Some(slot_pair) = slot_pair.filter(|_| need_final_checkpoint && cx.workers() > 1) {
         let phases_ref: &Phases = &*phases;
         let shared = heap.shared();
@@ -1959,7 +1959,7 @@ fn print_summary(
         }
         format_into(&mut summary_line, format_args!(", {wall_ms} ms)"), alloc);
     }
-    out.line(cx, format_args!("{}", summary_line.0.as_str()))?;
+    out.line(cx, format_args!("{}", summary_line.as_str()))?;
     if stats {
         let mut report = String::new_in(erased.handle());
         let format_error = |fmt::Error| CliError::Text { what: "could not format build statistics" };

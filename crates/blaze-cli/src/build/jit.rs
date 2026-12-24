@@ -281,7 +281,7 @@ impl crate::engine_check::EarlyJit {
             );
             // A ground entry never participates in generic poly-code reuse.
             let order = blaze_ladder::body_ids::Order { tabled: item, kind: RowKind::Instance, checked_body_digest: None };
-            let mut bytes = EntryBuffer::new(blaze_own::cap::Vec::new(), heap.alloc());
+            let mut bytes = EntryBuffer::new();
             match maker.make_order(order, &proof, name, &mut bytes) {
                 Ok(()) => {
                     let mut owned = Vec::with_capacity_in(bytes.len(), heap.shared());
@@ -1044,7 +1044,7 @@ fn run_bounded_pgo_prewarm<'f, 'm, 'i>(
     let mut pending_body_ir_puts = Vec::new_in(heap.shared());
 
     let walk_began = phases.now();
-    let mut serial_made_buf = EntryBuffer::new(blaze_own::cap::Vec::new(), heap.alloc());
+    let mut serial_made_buf = EntryBuffer::new();
     let mut row = 0usize;
     let mut steps = 0usize;
     let mut compiled = 0usize;
@@ -1263,9 +1263,7 @@ fn launcher_miss_reports_manifest_changes() {
     assert_eq!(launcher_miss(Some(b"version=2\ncert=abc"), expected), Some("build_jit_manifest_changed"));
 }
 
-// The prefetch worker transfers the buffer with the allocator that owns it.
-type LauncherBuffer = (blaze_own::cap::Vec<u8>, SharedAlloc<'static>);
-type SharedLauncher = blaze_own::LinearGuard<LauncherBuffer, fn(LauncherBuffer)>;
+type SharedLauncher = crate::guarded::Scratch<u8>;
 
 /// Keep the hashed snapshot alive through patching, signing and output verification.
 struct PrefetchedJitLauncher {
@@ -1396,10 +1394,7 @@ fn prepare_jit_launcher_geometry(
             ))?;
         fresh
     };
-    let bytes = bytes.into_inner();
-    let launcher: SharedLauncher = blaze_own::LinearGuard::new((bytes, shared), |(bytes, owner)| {
-        blaze_own::DropWith::drop_with(bytes, owner.local());
-    });
+    let launcher: SharedLauncher = bytes;
     Ok(PrefetchedJitLauncher {
         blaze_exe: String::from_str_in(&blaze_exe, shared),
         launcher_path: String::from_str_in(launcher_path.as_str(), shared),
@@ -1947,8 +1942,8 @@ pub(super) fn build_jit_program<'f>(
                 let manifest_text = &encoded.0;
 
                 #[cfg(target_os = "macos")]
-                let owner = launcher.1.local();
-                let launcher_bytes = &mut launcher.0;
+                let owner = heap.alloc();
+                let launcher_bytes = &mut launcher;
                 let slot_offset = usize::try_from(geom.slot_off).map_err(|why| box_err(ExportCliError::JitLauncher {
                     shown: owned_fmt(format_args!("launcher slot offset {}: {why}", geom.slot_off), frame, heap.alloc()),
                 }, heap))?;

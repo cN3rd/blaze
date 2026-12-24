@@ -679,7 +679,7 @@ pub(crate) fn scan_exit_image<'f, 'r, 'a, 'm: 'f, 's, F: Front, D: Driver>(
     roots: &mut CapVec<(CasKey, CasKey)>,
     overrides: &mut ByHash<[u8; 32], OptOverride<'f>, Alloc<'s>>,
 ) -> Result<bool, ParentError> {
-    let alloc = roots.1;
+    let alloc = Alloc::global();
     let mut rows = ByHash::new_in(alloc);
     let mut probes = { Scratch::new(alloc) };
     for group in needs.first().groups() {
@@ -702,7 +702,7 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
     scan: ImageOptScan<'_, 'f, '_>,
 ) -> Result<bool, ParentError> {
     let ImageOptScan { frame, scratch, roots, overrides } = scan;
-    let alloc = roots.1;
+    let alloc = Alloc::global();
     let mut complete = true;
     let mut pending = { Scratch::new(alloc) };
     pending.extend(probes);

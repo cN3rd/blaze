@@ -1579,7 +1579,7 @@ impl<'s, 'n> MultiSuitePool<'s, 'n> {
                 .borrow_mut()
                 .ask(self.now_time(), child, engine_key, Affinity(suite.0), job)
                 .map_err(MultiSuiteError::Relay)?;
-            pending = engine_key;
+            *pending = engine_key;
         }
         // Even a join or an immediate cache hit consumes a relay demand.
         self.asks_above_reserve.set(self.asks_above_reserve.get().saturating_sub(1));
@@ -1614,7 +1614,7 @@ impl<'s, 'n> MultiSuitePool<'s, 'n> {
             .map_err(MultiSuiteError::Relay)?;
         if answered.is_some() {
             if let Some(SuiteSlot::Live(pending)) = self.children.borrow_mut().get_mut(child.0) {
-                pending = None;
+                *pending = None;
             }
         }
         Ok(answered)

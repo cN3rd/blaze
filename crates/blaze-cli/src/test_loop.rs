@@ -1151,8 +1151,8 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         for NotBuilt { test, path, why, .. } in self.not_built.iter() {
             // In the text form the driver prints this typed cause itself, which may contain
             // several lines. In JSON the report escapes it into one event.
-            {  refused.push(NotRun { test: test, path, why: if json { why.0.as_str() } else { "" } }); }
-            {  order.push((*path, test, Some(true), why.0.as_str())); }
+            {  refused.push(NotRun { test: *test, path, why: if json { why.0.as_str() } else { "" } }); }
+            {  order.push((*path, *test, Some(true), why.0.as_str())); }
         }
         let mut has_not_kept = false;
         for entry in self.entries.iter() {

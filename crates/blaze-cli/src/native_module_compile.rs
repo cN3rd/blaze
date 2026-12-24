@@ -7504,7 +7504,7 @@ impl crate::code_pool::BatchWalkHost<SelfCompileGrant, ()> for NativeSelfWalkHos
 
     fn run_serial_row(&mut self, row: usize) -> Result<(), SelfCompileError> {
         let Some((pending, _)) = self.begin(row)? else { return Ok(()) };
-        let mut entry = blaze_ladder::body_ids::EntryBuffer::new(blaze_own::cap::Vec::new(), self.heap.alloc());
+        let mut entry = blaze_ladder::body_ids::EntryBuffer::new();
         let result = self.maker.make_order(pending.order(), &SelfCompileGrant, self.walk.name(row), &mut entry)
             .map(|()| OwnVec::from_slice_in(entry.as_slice(), self.shared))
             .map_err(|why| SelfCompileError::Failed(std::format!("native compile row {row}: {why}")));

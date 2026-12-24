@@ -1055,7 +1055,7 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
 ) -> Result<Scratch<(&'f str, String)>, CliError> {
     // A path is shared by the worklist, visited set and sorted output.
     let mut visited = guard(blaze_hash::cap::Set::new(), alloc);
-    let mut results = { alloc };
+    let mut results = Scratch::new(alloc);
     let mut queue = { Scratch::new(alloc) };
     queue.push((join_rel("", lib_root, "", frame)?, true, false));
 
@@ -1437,9 +1437,9 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
                 continue;
             }
             match test_args.format {
-                Format::Text => out.line(cx, format_args!("{}: doctest", name.0.as_str())).map_err(CliError::Out)?,
+                Format::Text => out.line(cx, format_args!("{}: doctest", name.as_str())).map_err(CliError::Out)?,
                 Format::Json => out
-                    .line(cx, format_args!("{{\"event\":\"listed\",\"path\":\"{}\",\"kind\":\"doctest\"}}", name.0.as_str()))
+                    .line(cx, format_args!("{{\"event\":\"listed\",\"path\":\"{}\",\"kind\":\"doctest\"}}", name.as_str()))
                     .map_err(CliError::Out)?,
             }
         }

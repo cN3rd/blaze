@@ -142,9 +142,9 @@ use super::{
     // allocation handle only on the thread constructing or releasing the buffer.
     type HeapOwner<T> = LinearGuard<(T, &'static Heap), fn((T, &'static Heap))>;
 
-    fn heap_owner<T: DropWith<Alloc<'static>>>(#[blaze::consumes] value: T, heap: &'static Heap) -> HeapOwner<T> {
-        fn release<T: DropWith<Alloc<'static>>>(#[blaze::consumes] (value, heap): (T, &'static Heap)) {
-            value.drop_with(heap.alloc());
+    fn heap_owner<T>(#[blaze::consumes] value: T, heap: &'static Heap) -> HeapOwner<T> {
+        fn release<T>(#[blaze::consumes] (value, _heap): (T, &'static Heap)) {
+            drop(value);
         }
         let cleanup: fn((T, &'static Heap)) = release::<T>;
         LinearGuard::new((value, heap), cleanup)

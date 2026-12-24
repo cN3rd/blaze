@@ -833,7 +833,7 @@ fn reachable_for_selected_packages<'a, 'f>(
                 }
                 match &dep.source {
                     blaze_manifest::layout::Source::Member(m_idx) => {
-                        push_checkout(false, m_idx, &mut reach_members, &mut reach_paths, &mut stack);
+                        push_checkout(false, *m_idx, &mut reach_members, &mut reach_paths, &mut stack);
                     }
                     blaze_manifest::layout::Source::Path(dir) => {
                         if let Some(p_idx) = units.path_packages.iter().position(|p| p.dir.as_str() == dir.as_str()) {

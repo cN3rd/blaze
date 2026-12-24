@@ -1708,7 +1708,7 @@ fn join_allow_above<'f>(dir: &[u8], literal: &str, frame: &'f Frame) -> Result<G
         return Err("an absolute include path");
     }
     let mut up: usize = 0;
-    let mut segs = GuardedVec::new_in(rel.alloc());
+    let mut segs = GuardedVec::new_in(frame.arena().alloc());
     for part in dir.split(|b| *b == b'/').chain(rel.split(|b| *b == b'/')) {
         match part {
             b"" | b"." => {}
@@ -1723,7 +1723,7 @@ fn join_allow_above<'f>(dir: &[u8], literal: &str, frame: &'f Frame) -> Result<G
     if segs.is_empty() || up > usize::from(u8::MAX) {
         return Err("include path names no file");
     }
-    let mut out = GuardedVec::new_in(rel.alloc());
+    let mut out = GuardedVec::new_in(frame.arena().alloc());
     for _ in 0..up {
         if !out.is_empty() {
             out.push(b'/');

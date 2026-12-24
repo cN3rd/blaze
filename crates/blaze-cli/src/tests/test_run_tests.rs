@@ -428,7 +428,7 @@ impl Zygotes for SimZygote<'_> {
             Item::Ready => Heard::Ready,
             Item::Ended(finished) => Heard::Ended(ChildEnd::of(finished)),
             Item::Closed => Heard::Closed,
-            Item::Exited(status) => Heard::Exited(status),
+            Item::Exited(status) => Heard::Exited(*status),
         })
     }
 
@@ -754,9 +754,9 @@ fn runner_drains_ready_completions_before_declaring_zygote_silent() {
         fn heard(&self, at: usize) -> Option<Heard<'_>> {
             Some(match self.batch.get(at)? {
                 WaveItem::Ready => Heard::Ready,
-                WaveItem::Ended(end) => Heard::Ended(end),
+                WaveItem::Ended(end) => Heard::Ended(*end),
                 WaveItem::Closed => Heard::Closed,
-                WaveItem::Exited(status) => Heard::Exited(status),
+                WaveItem::Exited(status) => Heard::Exited(*status),
             })
         }
         fn clear(&mut self) {

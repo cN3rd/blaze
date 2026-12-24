@@ -185,7 +185,7 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
         let symbol = state.walk.symbol(row);
         let kind = state.walk.kind(row);
         let (entry, proof) = match outcome {
-            RowOutcome::Keyed(key) => match read_entry(&state.codes, key, symbol, frame, heap) {
+            RowOutcome::Keyed(key) => match read_entry(&state.codes, *key, symbol, frame, heap) {
                 Ok((under, bytes)) => (bytes, state.codes.pinned_record(under, bytes)),
                 Err(why) => {
                     walk_error = Some(why);

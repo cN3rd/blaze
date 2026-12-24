@@ -690,7 +690,7 @@ impl<'a, 'p, Z: Zygotes, P: RowSfiProbe> HybridJitZygotes<'a, 'p, Z, P> {
     }
 
     fn flush_completed_into_batch(&mut self) {
-        for done in self.pool.drain_completed().into_items() {
+        for done in self.pool.drain_completed() {
             let micros = done.elapsed.0 / 1_000;
             let (how, text) = done.outcome.into_report(self.alloc);
             self.local_batch.push(LocalEnded { row: done.row, test: done.test, micros, how, text });

@@ -1253,7 +1253,7 @@ fn lint_text_in(
         crate::lints::lint_units_sparse::<crate::lints::Splitting, _>(cx, entries.as_slice(), &chain_of, text, path, subject, asked.as_slice(), rules, marks, alloc, Global, counts, &mut did)
             .map_err(|err| refused(err.as_str()))?;
         // 3. Each linted unit's findings, its item named for the profile and the tests.
-        for one in did.into_items() {
+        for one in did {
             let sparse = one?;
             let entry = sparse.unit.checked_sub(1).and_then(|at| entries.get(at).map(|item| (at, item)));
             relinted.push(entry.map(|(_, item)| blaze_own::String::from_str_in(crate::item_name::shown_name(item, text), Global)));

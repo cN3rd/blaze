@@ -1079,11 +1079,11 @@ fn drive_pending<'a, 'r, 'm, 'z, Z: Zygotes, D: blaze_core::Driver>(
         let mut done = None;
         for effect in effects.iter() {
             match effect {
-                Effect::Open { suite } => return Err(DriveError::NoSuite { suite: suite }),
+                Effect::Open { suite } => return Err(DriveError::NoSuite { suite: *suite }),
                 Effect::Moved { .. } => return Err(DriveError::NoHead { effect: "the moved asks" }),
                 Effect::Look { suite, test, row } => {
-                    let found = look_test_pass(machine, cache, suite, test, row, print, alloc)?;
-                    machine.step(Event::Looked { test: test, found }, runner.zygotes().now(), &mut out)?;
+                    let found = look_test_pass(machine, cache, *suite, *test, *row, print, alloc)?;
+                    machine.step(Event::Looked { test: *test, found }, runner.zygotes().now(), &mut out)?;
                 }
                 Effect::Run { test, row, .. } => {
                     if runner.terminated()? {
@@ -1091,23 +1091,23 @@ fn drive_pending<'a, 'r, 'm, 'z, Z: Zygotes, D: blaze_core::Driver>(
                         let stopped = runner.abort()?;
                         return Err(DriveError::Interrupted { by, stopped });
                     }
-                    match refuse.refusal(row).map_err(DriveError::One)? {
+                    match refuse.refusal(*row).map_err(DriveError::One)? {
                         Some(why) => {
                             let mut line = { Scratch::new(alloc) };
                             writeln!(crate::test_loop::Text(&mut line, alloc), "blaze test: {why}").map_err(|_| DriveError::Print)?;
-                            machine.row_detail(row, line);
+                            machine.row_detail(*row, line);
                             let now = runner.zygotes().now();
-                            machine.step(Event::CannotRun { test: test, why: CannotRun::EntryRefused }, now, &mut out)?;
+                            machine.step(Event::CannotRun { test: *test, why: CannotRun::EntryRefused }, now, &mut out)?;
                             if let Some(t) = tui.as_deref_mut() {
                                 t.sync_finished(now, machine);
                             }
                         }
                         None => {
-                            on_run(row, cache)?;
+                            on_run(*row, cache)?;
                             runner.effect(effect)?;
                             if let Some(t) = tui.as_deref_mut() {
-                                let path = machine.path_of_row(row).unwrap_or("");
-                                t.on_start(runner.zygotes().now(), row, path);
+                                let path = machine.path_of_row(*row).unwrap_or("");
+                                t.on_start(runner.zygotes().now(), *row, path);
                             }
                         }
                     }
@@ -1117,13 +1117,13 @@ fn drive_pending<'a, 'r, 'm, 'z, Z: Zygotes, D: blaze_core::Driver>(
                     if let Some(output) = output {
                         cache.put_pass_output(output.as_slice())?;
                     }
-                    cache.file(suite, test, address, slot, bytes.as_slice())?;
+                    cache.file(*suite, *test, *address, *slot, bytes.as_slice())?;
                 }
-                Effect::Flaky { suite, finding } => cache.flaky(suite, finding.flaky.test)?,
-                Effect::WriteHead { suite, bytes } => cache.head(suite, bytes.as_slice())?,
-                Effect::WritePostings { suite, bytes } => cache.postings(suite, bytes.as_slice())?,
+                Effect::Flaky { suite, finding } => cache.flaky(*suite, finding.flaky.test)?,
+                Effect::WriteHead { suite, bytes } => cache.head(*suite, bytes.as_slice())?,
+                Effect::WritePostings { suite, bytes } => cache.postings(*suite, bytes.as_slice())?,
                 Effect::Print { text } => print(text.as_slice())?,
-                Effect::Done { status } => done = Some(status),
+                Effect::Done { status } => done = Some(*status),
             }
         }
         effects.clear();
@@ -1560,7 +1560,7 @@ impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
         if let Some(item) = heard {
             if let Item::Ended { test, .. } = item {
                 let test = test;
-                item = Item::NotServed { row, test, why };
+                *item = Item::NotServed { row, test: *test, why };
                 return Ok(());
             }
         }
@@ -1855,14 +1855,14 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
         Some(match self.batch.get(at)? {
             Item::Ready => Heard::Ready,
             Item::Ended { row, test, micros, how, keep, keep_detail, text, entered, reads, output } => Heard::Ended(ChildEnd {
-                row: row,
-                test: test,
-                micros: micros,
-                how: how,
+                row: *row,
+                test: *test,
+                micros: *micros,
+                how: *how,
                 keep: match keep {
                     Ok(()) if entered.is_empty() => Err(NotKept::Untraced),
                     Ok(()) => Ok(()),
-                    Err(why) => Err(why),
+                    Err(why) => Err(*why),
                 },
                 not_kept_detail: keep_detail.as_ref().map(|detail| detail.as_str()),
                 text: text.as_str(),
@@ -1870,10 +1870,10 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
                 reads: reads.as_slice(),
                 output: output.captured(),
             }),
-            Item::CannotBuild { row, test, why } => Heard::NotRun { row: row, test: test, why: NotRunCause::Code(why) },
-            Item::NotServed { row, test, why } => Heard::NotRun { row: row, test: test, why: NotRunCause::Bin(why) },
+            Item::CannotBuild { row, test, why } => Heard::NotRun { row: *row, test: *test, why: NotRunCause::Code(why) },
+            Item::NotServed { row, test, why } => Heard::NotRun { row: *row, test: *test, why: NotRunCause::Bin(why) },
             Item::Closed => Heard::Closed,
-            Item::Exited(status) => Heard::Exited(status),
+            Item::Exited(status) => Heard::Exited(*status),
         })
     }
 
@@ -2387,7 +2387,7 @@ mod pool_tests {
                     Effect::Print { text: bytes } => {
                         {  text.push_str(core::str::from_utf8(bytes.as_slice()).expect("utf8 output")); }
                     }
-                    Effect::Done { status } => done = Some(status),
+                    Effect::Done { status } => done = Some(*status),
                     Effect::Open { .. } | Effect::Moved { .. } | Effect::Look { .. }
                     | Effect::File { .. } | Effect::Flaky { .. } | Effect::WriteHead { .. }
                     | Effect::WritePostings { .. } => {}
@@ -5420,7 +5420,7 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
     dirty_bump.resize(specs.len(), false);
     for effect in pending_runs.iter() {
         if let Effect::Run { row, .. } = effect {
-            let Ok(row_idx) = usize::try_from(row) else { continue };
+            let Ok(row_idx) = usize::try_from(*row) else { continue };
             let Some(loc) = locations.get(row_idx) else { continue };
             let Ok(suite_idx) = usize::try_from(loc.suite.0) else { continue };
             if let Some(flag) = dirty_bump.get_mut(suite_idx) {
@@ -6658,7 +6658,7 @@ mod should_panic_tests {
                             {  text.push_str(valid); }
                         }
                     }
-                    Effect::Done { status } => done = Some(status),
+                    Effect::Done { status } => done = Some(*status),
                     Effect::Open { .. } | Effect::Moved { .. } | Effect::Look { .. }
                     | Effect::File { .. } | Effect::Flaky { .. } | Effect::WriteHead { .. }
                     | Effect::WritePostings { .. } => {}

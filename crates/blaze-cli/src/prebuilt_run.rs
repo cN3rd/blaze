@@ -352,7 +352,7 @@ fn consume_bundle_segment<D: Driver>(
             .ok_or_else(|| ProfileCliError::Transport(StreamDriverError::InvalidStoreBundle))?;
         let pages = executable.as_deref_mut()
             .ok_or_else(|| ProfileCliError::Transport(StreamDriverError::InvalidStoreBundle))?;
-        let mut bytes = { let alloc = pages.alloc(); Scratch::new(alloc) };
+        let mut bytes = Scratch::new(blaze_own::Alloc::global());
         ({  bytes.try_extend_from_slice(payload) })
             .map_err(|_| ProfileCliError::Transport(StreamDriverError::AllocFailure))?;
         pages.try_push((index, bytes))

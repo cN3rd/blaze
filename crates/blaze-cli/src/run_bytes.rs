@@ -143,7 +143,7 @@ impl<'e> DecodedEntry<'e> {
     }
 
     pub(crate) fn statics_named(
-        self, front: &impl Front, out: &mut blaze_ladder::blaze_own::cap::Vec<Symbol>,
+        self, front: &impl Front, out: &mut blaze_own::cap::Vec<Symbol>,
     ) -> Result<(), EntryError> {
         let Some(view) = self.view else { return front.statics_named(self.bytes, out) };
         view.each_static_named(|target| {  out.push(Symbol(target.0)) })

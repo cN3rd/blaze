@@ -169,6 +169,6 @@ macro_rules! named {
     assert!(reset_bytes < kept_bytes, "the crate frame and the scratch together hold less than every call's work kept: ratio {ratio}");
     // The profile's row names the scratch.
     let named = format_scratch(out, format_args!("call scratch peak {} over {} calls", reset.scratch_peak, reset.scratch_calls));
-    assert!(reset.row.0.as_str().contains(named.0.as_str()), "the row names the call scratch: {}", reset.row.0.as_str());
+    assert!(reset.row.as_str().contains(named.as_str()), "the row names the call scratch: {}", reset.row.as_str());
     Ok(())
 }

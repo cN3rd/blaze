@@ -1649,7 +1649,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
     /// The failures the pumps since the last call met that are one test's, each once, drained.
     pub(crate) fn not_served(&mut self) -> impl Iterator<Item = BinServeError> + '_ {
         let empty = Vec::new();
-        core::mem::replace(&mut self.not_served, empty).into_items()
+        core::mem::replace(&mut self.not_served, empty).into_iter()
     }
 
     #[cfg(target_os = "linux")]

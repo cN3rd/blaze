@@ -2252,7 +2252,7 @@ pub(super) fn walk_remaining_parallel<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
         verified,
         edge_recorder,
         scratch,
-        made_buf: body_ids::EntryBuffer::new(blaze_own::cap::Vec::new(), heap.alloc()),
+        made_buf: body_ids::EntryBuffer::new(),
         outcomes,
         par_outcomes: { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) },
         window: WalkWindow::new(start_row, heap.alloc()),
@@ -2499,7 +2499,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
     mut early: Option<crate::engine_check::EmittedEntry>,
 ) -> Result<u64, CliError> {
     let ids: &crate::run_ids::RunIds<'_> = &**inputs.ids;
-    let mut serial_made_buf = body_ids::EntryBuffer::new(blaze_own::cap::Vec::new(), inputs.heap.alloc());
+    let mut serial_made_buf = body_ids::EntryBuffer::new();
     let mut row_profiles = RowProfiles::new_in(inputs.heap.alloc());
     let mut row_depths = GuardedVec::new_in(inputs.heap.alloc());
     if inputs.hot_filter.is_some() {
@@ -3049,7 +3049,7 @@ fn promote_pareto_rows<D: blaze_core::Driver>(
         let outcome = state.outcomes.get(row).ok_or_else(|| error(format_args!("missing walk outcome")))?;
         let (baseline, proof) = match outcome {
             RowOutcome::Keyed(key) => {
-                let (under, bytes) = entry_under(&state.codes, key)
+                let (under, bytes) = entry_under(&state.codes, *key)
                     .map_err(|why| error(format_args!("baseline lookup: {why}")))?
                     .ok_or_else(|| error(format_args!("missing baseline entry {key}")))?;
                 (bytes, state.codes.pinned_record(under, bytes))

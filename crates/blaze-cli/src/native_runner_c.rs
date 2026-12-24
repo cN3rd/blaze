@@ -861,9 +861,9 @@ pub(crate) fn built_for<'s, 'm: 's>(
     // Each read-only: granted read, never written (native_c.rs `Laid`).
     for dep in deps.iter() {
         let (host, name) = match &dep.source {
-            DepSource::Out { script } => (lay_dep_out(c, script, dep.digest, scratch)?, "a `links` dependency's OUT_DIR"),
+            DepSource::Out { script } => (lay_dep_out(c, *script, dep.digest, scratch)?, "a `links` dependency's OUT_DIR"),
             DepSource::FetchedTree { r: producer, files } => {
-                let (host, digest) = lay_package(&cx, c, list, producer, files, scratch)?;
+                let (host, digest) = lay_package(&cx, c, list, *producer, *files, scratch)?;
                 if digest != dep.digest {
                     return Err(CTaskWhy::Lay { words: kept(scratch, format_args!("{}: its package laid under another digest than it was keyed by", dep.guest)) });
                 }
@@ -1527,10 +1527,10 @@ fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s
     }
     let real_pkg_str = real_pkg.to_str().ok_or_else(|| lay(format_args!("{pkg_dir}: its real path is not UTF-8")))?;
 
-    let mut worklist = alloc;
+    let mut worklist = Scratch::new(alloc);
     worklist.push((String::new(), 0usize));
     let mut dirs_queued: usize = 1;
-    let mut files = alloc;
+    let mut files = Scratch::new(alloc);
     let mut host_dir_buf = String::new();
 
     while let Some((rel_dir, depth)) = worklist.pop() {

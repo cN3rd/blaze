@@ -468,7 +468,7 @@ fn clean_all_removes_only_the_tables_folders() {
             files.push((guard(str::to_owned(path), alloc), text));
         }
         for row in LAYOUT.iter().filter(|row| row.place == super::Place::Home && row.scope != Scope::Store) {
-            files.push((format_scratch(alloc, format_args!("h/{}/f", row.path)), "x"));
+            files.push((guard(format_scratch(alloc, format_args!("h/{}/f", row.path)), alloc), "x"));
         }
         for path in planted {
             files.push((guard(str::to_owned(path), alloc), "mine"));
@@ -478,7 +478,7 @@ fn clean_all_removes_only_the_tables_folders() {
     let pairs = {
         let mut pairs = Scratch::with_capacity(files.len(), alloc);
         for (path, text) in files.iter() {
-            pairs.push((path.0.as_str(), *text));
+            pairs.push((path.as_str(), *text));
         }
         pairs
     };

@@ -3809,7 +3809,7 @@ fn load_suite_state<'a, 'm, D: Driver>(
     checkout: CheckoutHash,
     suite: ContentId,
     alloc: Alloc<'a>,
-) -> Result<Option<LoadedState<'a>>, LentError> {
+) -> Result<Option<LoadedState<'m>>, LentError> {
     let ptr_key = suite_head_ptr_key(checkout, suite);
     let Some((state_key, bytes)) = suite_state_bytes(lent, &ptr_key)? else { return Ok(None) };
     let Some(decoded) = decode_suite_state(bytes, alloc) else { return Ok(None) };

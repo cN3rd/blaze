@@ -1636,7 +1636,7 @@ pub(super) struct ExportLtoPhaseOut {
     pub(super) lto_times: ExportLtoTimes,
     pub(super) lto_bodies: usize,
     pub(super) lto_inlined: usize,
-    pub(super) lto_hot_symbols: blaze_ladder::blaze_own::cap::Vec<CodeSymbol>,
+    pub(super) lto_hot_symbols: blaze_own::cap::Vec<CodeSymbol>,
     pub(super) lto_profile_digest: [u8; 32],
     pub(super) lto_touched_keys: GuardedVec<blaze_cas::Key>,
     pub(super) lto_touched_toolchain_any: bool,

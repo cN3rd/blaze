@@ -330,7 +330,8 @@ impl fmt::Debug for ErrorText {
 }
 
 pub(super) fn owned_str(text: &str, alloc: Alloc<'static>) -> ErrorText {
-    ErrorText(guard(str::to_owned(text), alloc))
+    let _ = alloc;
+    ErrorText(str::to_owned(text))
 }
 
 pub(crate) fn owned_fmt(args: fmt::Arguments<'_>, _frame: &Frame, alloc: Alloc<'static>) -> ErrorText {

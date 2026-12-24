@@ -992,7 +992,7 @@ fn materialize_tarball(
         }
     };
     let stage_dir = checkouts_dir.subdir(&stage_leaf_path);
-    let abs_stage = blaze_own::text::format(frame, core::format_args!("{}/{}", home.trim_end_matches('/'), stage_rel.0.as_str()));
+    let abs_stage = blaze_own::text::format(frame, core::format_args!("{}/{}", home.trim_end_matches('/'), stage_rel.as_str()));
 
     let unpack_res = unpack_tarball_into_stage(
         cx,
@@ -1016,7 +1016,7 @@ fn materialize_tarball(
         Content::bytes(sentinel_body.as_bytes()),
         Unsynced::No,
     ) {
-        let full = format_covariant(alloc, format_args!("{}/{COMPLETE_SENTINEL}", stage_rel.0.as_str()));
+        let full = format_covariant(alloc, format_args!("{}/{COMPLETE_SENTINEL}", stage_rel.as_str()));
         return discard(Err(RemoteCheckoutError::Fs { path: full, error }));
     }
 
@@ -1662,7 +1662,7 @@ mod tests {
     fn checkout_rel_dir_formats_under_remote_checkouts() {
         let alloc = blaze_own::testing::heap().alloc();
         let rel = checkout_rel_dir(SHA_40, alloc);
-        assert_eq!(rel.0.as_str(), std::format!("{}/{SHA_40}", blaze_paths::home::REMOTE_CHECKOUTS));
+        assert_eq!(rel.as_str(), std::format!("{}/{SHA_40}", blaze_paths::home::REMOTE_CHECKOUTS));
     }
 
     #[test]
@@ -1670,7 +1670,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let rel = stage_rel_dir(SHA_40, 4242, 7, alloc);
         assert_eq!(
-            rel.0.as_str(),
+            rel.as_str(),
             std::format!("{}/.stage-{SHA_40}-4242-7", blaze_paths::home::REMOTE_CHECKOUTS)
         );
     }

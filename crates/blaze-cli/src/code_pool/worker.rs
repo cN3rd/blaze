@@ -1396,7 +1396,7 @@ fn run_walk_worker_epoch<'w, S: WorkerSource>(
         maker.enable_wave_calls(shared);
     }
 
-    let mut scratch = EntryBuffer::new(blaze_own::cap::Vec::new(), heap.alloc());
+    let mut scratch = EntryBuffer::new();
     let mut makes = 0usize;
 
     enum ExecOk {
@@ -2418,7 +2418,7 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
     };
     let mut makers: SuiteMakersCache<SuiteWorkerMaker<'w>> =
         SuiteMakersCache::new(tables, SUITE_WORKER_MOST_MAKERS);
-    let mut scratch = EntryBuffer::new(blaze_own::cap::Vec::new(), tables);
+    let mut scratch = EntryBuffer::new();
     let mut makes = 0usize;
     let mut reset_needed = false;
     let mut reset_at = SUITE_FRAME_RESET_AT;
