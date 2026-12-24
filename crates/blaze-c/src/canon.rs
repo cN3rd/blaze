@@ -648,7 +648,8 @@ pub fn encode<'b>(model: &DeclsBuilder<'_>, plant: impl Planted<CanonPlant>, all
     unexpressed_order.sort_unstable();
     crate::dedup(&mut unexpressed_order, |(key, _)| key);
 
-    let mut c = Canon {
+    // `Canon` owns a capability map (`type_ids`): its teardown frees it on every exit.
+    let mut c = crate::scoped(Canon {
         model,
         plant,
         type_ids: Map::with_capacity(model.types.len(), alloc),
@@ -663,7 +664,7 @@ pub fn encode<'b>(model: &DeclsBuilder<'_>, plant: impl Planted<CanonPlant>, all
         rec_walked: 0,
         types: Vec::new(),
         type_lists: Vec::new(),
-    };
+    }, alloc);
     c.enum_map.resize(model.enums.len(), NONE);
     for (new, old) in enum_order.iter().enumerate() {
         assign(&mut c.enum_map, *old, count(new, "enums")?, "enums")?;
@@ -673,7 +674,7 @@ pub fn encode<'b>(model: &DeclsBuilder<'_>, plant: impl Planted<CanonPlant>, all
         assign(&mut c.typedef_map, *old, count(new, "typedefs")?, "typedefs")?;
     }
     c.rec_map.resize(model.records.len(), NONE);
-    let canon = &mut c;
+    let canon = &mut *c;
     for (new, old) in canon.rec_order.iter().enumerate() {
         assign(&mut canon.rec_map, *old, count(new, "records")?, "records")?;
     }
