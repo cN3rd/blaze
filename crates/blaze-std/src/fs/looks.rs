@@ -410,7 +410,7 @@ impl<P: Rights> Dir<P> {
         const _: () = assert!(STAMP_MOST < idx(u32::MAX));
         let alloc = Alloc::of(frame);
         let no_room = |error| FactsError::OutOfMemory(scratch_oom(error, COLUMNS));
-        let mut order = LinearGuard::new(CapVec::<u32>::new(), move |v| v.drop_with(alloc));
+        let mut order = LinearGuard::new(CapVec::<u32>::new(), move |v| drop(v));
         order.try_reserve(n).map_err(blaze_own::AllocFailure::from).map_err(no_room)?;
         for row in 0..n {
             order.push(row.trunc_u32());
@@ -418,7 +418,7 @@ impl<P: Rights> Dir<P> {
         order.sort_unstable_by(|a, b| {
             folder_of(&paths[idx(*a)]).cmp(folder_of(&paths[idx(*b)])).then(a.cmp(b))
         });
-        let mut groups = LinearGuard::new(CapVec::<Group>::new(), move |v| v.drop_with(alloc));
+        let mut groups = LinearGuard::new(CapVec::<Group>::new(), move |v| drop(v));
         let mut from = 0;
         while from < n {
             let folder = folder_of(&paths[idx(order[from])]);
@@ -436,7 +436,7 @@ impl<P: Rights> Dir<P> {
         // The one stamp batch: each stamped path, and each listed folder's own name (whether it
         // is there decides what a failed listing means). `batch[k]` is the row of name `k`.
         let mut names = Names::default();
-        let mut batch = LinearGuard::new(CapVec::<u32>::new(), move |v| v.drop_with(alloc));
+        let mut batch = LinearGuard::new(CapVec::<u32>::new(), move |v| drop(v));
         let mut joined = Bytes::new_in(frame, JOINED);
         for group in groups.iter_mut() {
             let rows = &order[idx(group.from)..idx(group.to)];
@@ -471,7 +471,7 @@ impl<P: Rights> Dir<P> {
         cx.stopped_by(self.io.now()).map_err(|stopped| stop(FsOp::Stat, stopped))?;
         let asked = batch.len();
         facts.stamped = asked.trunc_u32();
-        let mut frame_stamps = LinearGuard::new(CapVec::<Stamped>::new(), move |v| v.drop_with(alloc));
+        let mut frame_stamps = LinearGuard::new(CapVec::<Stamped>::new(), move |v| drop(v));
         let linux_done = if asked > 0 {
             frame_stamps.try_reserve(asked).map_err(blaze_own::AllocFailure::from).map_err(no_room)?;
             match self.io.linux_stamp_each(cx, &names, |_, stamp| { frame_stamps.push(stamp) }) {

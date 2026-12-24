@@ -68,10 +68,10 @@ pub use questions::{Questions, StandError};
 
 /// What a certificate is today (the module doc's rule).
 #[derive(Debug)]
-pub enum Today<'d, 'a> {
+pub enum Today<'d> {
     /// Every question stands and the derivation checks: the solver, run today, returns the same
     /// response; nothing is inferred.
-    Valid(Checked<'d, 'a>),
+    Valid(Checked<'d>),
     /// A question the choice rested on answers otherwise (an impl that could match was added,
     /// say): the certificate is void and the goal is solved again.
     Moved(Question),
@@ -90,12 +90,12 @@ pub enum TodayError {
 /// The questions first (one digest compare each, no term walked), then the one linear check.
 pub fn today<'d, 'a, T: Tys, F: Facts>(
     checker: &mut Checker<'a>,
-    questions: &Questions<'_>,
+    questions: &Questions,
     view: View<'d>,
     tys: &mut T,
     facts: &F,
     env: &[Clause],
-) -> Result<Today<'d, 'a>, TodayError> {
+) -> Result<Today<'d>, TodayError> {
     if let Some(q) = questions.moved(facts).map_err(TodayError::Stand)? {
         return Ok(Today::Moved(q));
     }

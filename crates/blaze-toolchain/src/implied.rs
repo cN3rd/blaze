@@ -755,7 +755,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
                 path.drop_with(alloc);
             }
         }
-        paths.drop_with(alloc);
+        drop(paths);
     };
     let mut owned_paths = LinearGuard::new(BTreeSet::new(), release_index);
     let mut stem_paths = LinearGuard::new(BTreeSet::new(), release_index);
@@ -763,7 +763,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
     files.push(Found { path: root, owned: true, live: Holds::Yes });
     let mut unique_files = 1;
     let mut facts = RootFacts { sysroot: ImplicitSysroot::Std, extern_core: false, extern_alloc: false, extern_std: false };
-    let mut dir = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
+    let mut dir = LinearGuard::new(Vec::new(), move |v: Vec<u8>| drop(v));
     let mut next = 0;
     while let Some(entry) = files.get(next) {
         let at = next;
@@ -892,7 +892,7 @@ fn scan_file<'t>(
     alloc: Alloc<'_>,
 ) -> Result<(), ImpliedRefused<'t>> {
     let mut lx = Lexer { text, at: start, end: text.len() };
-    let mut braces = LinearGuard::new(Vec::new(), move |v: Vec<Brace<'t>>| v.drop_with(alloc));
+    let mut braces = LinearGuard::new(Vec::new(), move |v: Vec<Brace<'t>>| drop(v));
     // The file's own module: `No` under a `#![cfg]` that does not hold.
     let mut file_live = loaded;
     // The outer attributes read since the last item or statement ended: whether their `cfg`s
@@ -913,8 +913,8 @@ fn scan_file<'t>(
     // `(` and `[` open inside the innermost brace.
     let mut group = 0usize;
     let mut inline = 0usize;
-    let mut candidate = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
-    let mut path_buf = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
+    let mut candidate = LinearGuard::new(Vec::new(), move |v: Vec<u8>| drop(v));
+    let mut path_buf = LinearGuard::new(Vec::new(), move |v: Vec<u8>| drop(v));
     while let Some((tok, at)) = lx.next()? {
         // Count only on refusal. Counting on every module would rescan each prefix.
         let line = || line_of(text, at);
@@ -1253,8 +1253,8 @@ pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>
     #[derive(Clone, Copy)]
     enum State { New, Visiting, Done }
     {
-        let mut states = LinearGuard::new(blaze_own::cap::try_from_elem(State::New, deps.len())?, move |v: Vec<State>| v.drop_with(alloc));
-        let mut stack = LinearGuard::new(Vec::new(), move |v: Vec<(usize, usize)>| v.drop_with(alloc));
+        let mut states = LinearGuard::new(blaze_own::cap::try_from_elem(State::New, deps.len())?, move |v: Vec<State>| drop(v));
+        let mut stack = LinearGuard::new(Vec::new(), move |v: Vec<(usize, usize)>| drop(v));
         for root in 0..deps.len() {
             let Some(state) = states.get_mut(root) else { return Ok(Some(root)) };
             if matches!(*state, State::Done) {
@@ -1394,7 +1394,7 @@ use super::*;
             }
             source.push_str("]");
             assert_eq!(root_facts(source.as_str(), MAC), Err(ImpliedRefused::TooDeep { line: 1 }));
-            source.drop_with(alloc);
+            drop(source);
         }
     }
 

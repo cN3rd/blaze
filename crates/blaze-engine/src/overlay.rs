@@ -301,8 +301,8 @@ pub struct Taken<'a> {
 impl Drop for Taken<'_> {
     fn drop(&mut self) {
         let cap = self.alloc.local();
-        replace_linear(&mut self.reads, CapVec::new()).drop_with(cap);
-        replace_linear(&mut self.defines, CapVec::new()).drop_with(cap);
+        drop(replace_linear(&mut self.reads, CapVec::new()));
+        drop(replace_linear(&mut self.defines, CapVec::new()));
     }
 }
 
@@ -318,7 +318,7 @@ pub(crate) struct TakenFile<'a> {
 
 impl Drop for TakenFile<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.names, CapVec::new()).drop_with(self.alloc.local());
+        drop(replace_linear(&mut self.names, CapVec::new()));
     }
 }
 

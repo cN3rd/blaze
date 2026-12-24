@@ -455,9 +455,9 @@ impl DeltaRow {
 impl<'a> DropWith<Alloc<'a>> for DeltaRow {
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { defines, reads, by_cell, .. } = self;
-        defines.drop_with(alloc);
-        reads.drop_with(alloc);
-        by_cell.drop_with(alloc);
+        drop(defines);
+        drop(reads);
+        drop(by_cell);
     }
 }
 
@@ -742,11 +742,11 @@ impl DeltaRecord {
 impl<'a> DropWith<Alloc<'a>> for DeltaRecord {
     fn drop_with(self, alloc: Alloc<'a>) {
         let DeltaRecordFields { retired_row_ids, updated_rows, cell_updates, reader_edits, owed_cell_edits, .. } = self.0;
-        retired_row_ids.drop_with(alloc);
+        drop(retired_row_ids);
         updated_rows.drop_with_each(alloc);
-        cell_updates.drop_with(alloc);
-        reader_edits.drop_with(alloc);
-        owed_cell_edits.drop_with(alloc);
+        drop(cell_updates);
+        drop(reader_edits);
+        drop(owed_cell_edits);
     }
 }
 
@@ -816,11 +816,11 @@ impl DeltaEdit {
 impl<'a> DropWith<Alloc<'a>> for DeltaEdit {
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { retired_row_ids, updated_rows, cell_updates, reader_edits, owed_cell_edits, .. } = self;
-        retired_row_ids.drop_with(alloc);
+        drop(retired_row_ids);
         updated_rows.drop_with_each(alloc);
-        cell_updates.drop_with(alloc);
-        reader_edits.drop_with(alloc);
-        owed_cell_edits.drop_with(alloc);
+        drop(cell_updates);
+        drop(reader_edits);
+        drop(owed_cell_edits);
     }
 }
 
@@ -840,11 +840,11 @@ pub struct FoldedDelta {
 impl<'a> DropWith<Alloc<'a>> for FoldedDelta {
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { retired_row_ids, updated_rows, cell_updates, reader_edits, owed_cell_edits, .. } = self;
-        retired_row_ids.drop_with(alloc);
+        drop(retired_row_ids);
         updated_rows.drop_with_each(alloc);
-        cell_updates.drop_with(alloc);
-        reader_edits.drop_with(alloc);
-        owed_cell_edits.drop_with(alloc);
+        drop(cell_updates);
+        drop(reader_edits);
+        drop(owed_cell_edits);
     }
 }
 
@@ -878,7 +878,7 @@ impl DeltaCommitOutcome {
 impl<'a> DropWith<Alloc<'a>> for DeltaCommitOutcome {
     fn drop_with(self, alloc: Alloc<'a>) {
         match self {
-            DeltaCommitOutcome::Delta { encoded, .. } => encoded.drop_with(alloc),
+            DeltaCommitOutcome::Delta { encoded, .. } => drop(encoded),
             DeltaCommitOutcome::RequiresFullRollup { folded, .. } => folded.drop_with(alloc),
         }
     }
@@ -1281,10 +1281,10 @@ impl<'b> DeltaOverlayIndex<'b> {
 impl<'a> DropWith<Alloc<'a>> for DeltaOverlayIndex<'_> {
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { rows, cells, readers, owed_cells } = self;
-        rows.drop_with(alloc);
-        cells.drop_with(alloc);
-        readers.drop_with(alloc);
-        owed_cells.drop_with(alloc);
+        drop(rows);
+        drop(cells);
+        drop(readers);
+        drop(owed_cells);
     }
 }
 
@@ -1493,7 +1493,7 @@ impl<'b, L: LastAnswer<Task = Name, Cell = CellId>> DeltaAnswerView<'b, L> {
 impl<'a, L: LastAnswer<Task = Name, Cell = CellId>> DropWith<Alloc<'a>> for DeltaAnswerView<'_, L> {
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { index, by_file, .. } = self;
-        by_file.drop_with(alloc);
+        drop(by_file);
         index.drop_with(alloc);
     }
 }
@@ -1984,7 +1984,7 @@ fn sort_delta_rows_by_name(rows: &mut CapVec<DeltaRow>, alloc: Alloc<'_>) -> Res
             leftover.drop_with(alloc);
         }
     }
-    staging.drop_with(alloc);
+    drop(staging);
     Ok(())
 }
 

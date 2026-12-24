@@ -17,7 +17,7 @@ use crate::{
 pub struct RenderedItems<'r, 's> {
     pub text: &'r str,
     /// Omitted when the rendering requires the source lexer (for example, restored comments).
-    pub columns: Option<&'r file_items::TokenColumns<'r>>,
+    pub columns: Option<&'r file_items::TokenColumns>,
     /// Each rendered span's start, end and first original stream-token index, in order.
     pub places: &'r [(u32, u32, u32)],
     pub scratch: &'r mut OutlineScratch<'s>,

@@ -553,7 +553,7 @@ fn send(cx: &Cx, line: &Line, request: &Request<'_>, url: &Url) -> Result<Conn, 
         // the user agent, then the request's.
         let alloc = Alloc::of(frame);
         let headers = { cap::Vec::with_capacity(1 + request.headers.len()) };
-        let mut headers = LinearGuard::new(headers, move |v| v.drop_with(alloc));
+        let mut headers = LinearGuard::new(headers, move |v| drop(v));
         headers.push(("user-agent", wire.user_agent));
         headers.extend(request.headers.iter().map(|it| (it.name(), it.value())));
         let body = crate::int::Cast::<usize, u64>::widen(request.body.len());

@@ -125,7 +125,7 @@ impl ReadRecorder {
 impl<'a> DropWith<Alloc<'a>> for ReadRecorder {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.keys.drop_with(alloc);
+        drop(self.keys);
     }
 }
 
@@ -198,7 +198,7 @@ impl<'a, V> DropWith<Alloc<'a>> for ArenaQueryStore<V> {
     #[blaze::consumes]
     fn drop_with(mut self, alloc: Alloc<'a>) {
         for entry in self.entries.values_mut() {
-            replace_linear(&mut entry.reads, Vec::new()).drop_with(alloc);
+            drop(replace_linear(&mut entry.reads, Vec::new()));
         }
         self.entries.drop_with(alloc);
     }
@@ -474,7 +474,7 @@ impl<'a, K, V> DropWith<Alloc<'a>> for NodeKind<K, V> {
     fn drop_with(self, alloc: Alloc<'a>) {
         match self {
             Self::Input => {}
-            Self::Derived { deps, .. } => deps.drop_with(alloc),
+            Self::Derived { deps, .. } => drop(deps),
         }
     }
 }
@@ -674,13 +674,13 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         let mut args = Vec::new();
         for dep in deps {
             let Some(value) = self.node(dep).and_then(|n| n.value.as_ref()) else {
-                args.drop_with(alloc);
+                drop(args);
                 return Err(MemoError::MissingNode);
             };
             args.push(value);
         }
         let next = compute(args.as_slice());
-        args.drop_with(alloc);
+        drop(args);
         Ok(next)
     }
 
@@ -744,7 +744,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     active.state = EvalState::Idle;
                 }
             }
-            stack.drop_with(alloc);
+            drop(stack);
             result?;
         }
         self.nodes.as_slice().get(root).and_then(|n| n.value.as_ref()).ok_or(MemoError::MissingNode)
@@ -1181,7 +1181,7 @@ mod tests {
             assert!(graph.nodes.as_slice().iter().all(|node| node.state == EvalState::Idle));
             assert_eq!(graph.eval(&0, handle), Ok(&0));
 
-            pressure.drop_with(handle);
+            drop(pressure);
             assert_eq!(graph.eval(&2, handle), Ok(&0));
             assert_eq!(graph.recomputations(&0), Some(1));
             graph.drop_with(handle);
@@ -1210,7 +1210,7 @@ mod tests {
             let mut pressure = crate::cap::Vec::<u8>::new();
             assert_eq!(pressure.try_reserve_exact(scratch.remaining()), Ok(()));
             assert!(matches!(graph.eval(&"B", handle), Err(MemoError::Alloc(_))));
-            pressure.drop_with(handle);
+            drop(pressure);
             assert_eq!(graph.eval(&"B", handle), Ok(&400));
             graph.drop_with(handle);
         }

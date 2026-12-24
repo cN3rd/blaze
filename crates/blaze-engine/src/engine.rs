@@ -625,8 +625,8 @@ impl<'a> DropWith<Alloc<'a>> for IndexVec {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         match self {
-            Self::U32(v) => v.drop_with(alloc),
-            Self::Usize(v) => v.drop_with(alloc),
+            Self::U32(v) => drop(v),
+            Self::Usize(v) => drop(v),
         }
     }
 }
@@ -695,8 +695,8 @@ pub struct Readers<'a> {
 impl Drop for Readers<'_> {
     fn drop(&mut self) {
         let alloc = self.alloc.local();
-        replace_linear(&mut self.keys, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.items, CapVec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.keys, CapVec::new()));
+        drop(replace_linear(&mut self.items, CapVec::new()));
         replace_linear(&mut self.ends, IndexVec::U32(CapVec::new())).drop_with(alloc);
         replace_linear(&mut self.slots, IndexVec::U32(CapVec::new())).drop_with(alloc);
     }
@@ -1757,13 +1757,13 @@ struct RequestScratch<'a> {
 impl Drop for RequestScratch<'_> {
     fn drop(&mut self) {
         let alloc = self.body_members.allocator().local();
-        replace_linear(&mut self.edits, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.names, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.found, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.tasks, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.opened, CapVec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.edits, CapVec::new()));
+        drop(replace_linear(&mut self.names, CapVec::new()));
+        drop(replace_linear(&mut self.found, CapVec::new()));
+        drop(replace_linear(&mut self.tasks, CapVec::new()));
+        drop(replace_linear(&mut self.opened, CapVec::new()));
         for members in self.body_members.values_mut() {
-            replace_linear(members, CapVec::new()).drop_with(alloc);
+            drop(replace_linear(members, CapVec::new()));
         }
     }
 }
@@ -1922,7 +1922,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             |mut map: Map<NameKey, CapVec<Name>, DigestState, SharedAlloc<'a>>| {
                 let local = alloc.local();
                 for names in map.values_mut() {
-                    replace_linear(names, CapVec::new()).drop_with(local);
+                    drop(replace_linear(names, CapVec::new()));
                 }
             },
         );
@@ -1943,7 +1943,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             let mut retire_stack = guarded_column(0, alloc.local());
             let mut file_entries = LinearGuard::new(
                 {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(edit.files.len()).map_err(blaze_own::AllocFailure::from)? },
-                |v: CapVec<(Name, Option<crate::overlay::StandingKeys<'a>>, SVec<'a, Name>, &[Planned])>| v.drop_with(alloc.local()),
+                |v: CapVec<(Name, Option<crate::overlay::StandingKeys<'a>>, SVec<'a, Name>, &[Planned])>| drop(v),
             );
             for (file, plan) in edit.files.iter() {
                 let owed: &[Name] = owed_before.get(&NameKey(*file)).map_or(&[], |names| names.as_slice());
@@ -3126,8 +3126,8 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         }
         let index_before = self.index.cost().allocations;
         let cap = self.alloc.local();
-        let mut done = LinearGuard::new(CapVec::new(), |v: CapVec<Done<'a>>| v.drop_with(cap));
-        let mut made = LinearGuard::new(CapVec::new(), |v: CapVec<Made<'a>>| v.drop_with(cap));
+        let mut done = LinearGuard::new(CapVec::new(), |v: CapVec<Done<'a>>| drop(v));
+        let mut made = LinearGuard::new(CapVec::new(), |v: CapVec<Made<'a>>| drop(v));
         let mut owed = guarded_column(0, self.alloc.local());
         let mut cell_masks = guarded_column(0, self.alloc.local());
         for buffer in buffers.iter_mut() {

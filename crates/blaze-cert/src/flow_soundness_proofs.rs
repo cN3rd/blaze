@@ -71,10 +71,10 @@ pub enum FlowSoundnessKind {
 /// Outcome of verifying one `blaze-flow` soundness theorem or planted soundness-regression control.
 #[derive(Debug)]
 pub struct FlowSoundnessReport<'a> {
-    pub name: Guarded<'a, String>,
+    pub name: String,
     pub kind: FlowSoundnessKind,
     pub passed: bool,
-    pub summary: Guarded<'a, String>,
+    pub summary: String,
     pub verified: Option<VerifiedArtifact<'a>>,
     pub pcc_wire: Option<Guarded<'a, String>>,
     pub counterexample: Option<Guarded<'a, String>>,
@@ -1080,7 +1080,7 @@ pub fn verify_planted_moves_prefix_only_uaf<'a>(alloc: Alloc<'a>) -> FlowSoundne
                     if lv >= 1 && cv < lv && ov < mv && mv <= lv && cv == ov && cv == iv =>
                 {
                     FlowSoundnessReport {
-                        name: guard(String::from(NAME), alloc),
+                        name: String::from(NAME),
                         kind: FlowSoundnessKind::PlantedSoundnessRegressionControl,
                         passed: true,
                         summary: format_scratch(
@@ -1177,7 +1177,7 @@ pub fn verify_planted_constant_disjoint_off_by_one<'a>(alloc: Alloc<'a>) -> Flow
                         && off.checked_add(1) == Some(to) =>
                 {
                     FlowSoundnessReport {
-                        name: guard(String::from(NAME), alloc),
+                        name: String::from(NAME),
                         kind: FlowSoundnessKind::PlantedSoundnessRegressionControl,
                         passed: true,
                         summary: format_scratch(
@@ -1254,7 +1254,7 @@ pub fn verify_planted_two_phase_write_while_reserved<'a>(alloc: Alloc<'a>) -> Fl
                     if sh >= 1 =>
                 {
                     FlowSoundnessReport {
-                        name: guard(String::from(name), alloc),
+                        name: String::from(name),
                         kind: FlowSoundnessKind::PlantedSoundnessRegressionControl,
                         passed: true,
                         summary: format_scratch(
@@ -1304,16 +1304,16 @@ pub fn verify_planted_two_phase_write_while_reserved<'a>(alloc: Alloc<'a>) -> Fl
 /// Execute all 4 formal machine-checked `blaze-flow` soundness theorems (each sealed into a
 /// fresh-verified LRAT + `BLAZE-PCC-V1` [`VerifiedArtifact`]) plus all 3 causal planted
 /// soundness-regression controls (each refuted with a concrete counterexample).
-pub fn verify_flow_soundness_suite<'a>(alloc: Alloc<'a>) -> Guarded<'a, Vec<FlowSoundnessReport<'a>>>
+pub fn verify_flow_soundness_suite<'a>(alloc: Alloc<'a>) -> Vec<FlowSoundnessReport<'a>>
 {
-    let mut reports = guard(Vec::with_capacity(7), alloc);
-    reports.get_mut().push(prove_constant_disjoint_soundness(alloc));
-    reports.get_mut().push(prove_move_overlap_soundness(alloc));
-    reports.get_mut().push(prove_nested_index_eval_order_soundness(alloc));
-    reports.get_mut().push(prove_two_phase_borrow_soundness(alloc));
-    reports.get_mut().push(verify_planted_moves_prefix_only_uaf(alloc));
-    reports.get_mut().push(verify_planted_constant_disjoint_off_by_one(alloc));
-    reports.get_mut().push(verify_planted_two_phase_write_while_reserved(alloc));
+    let mut reports = Vec::with_capacity(7);
+    reports.push(prove_constant_disjoint_soundness(alloc));
+    reports.push(prove_move_overlap_soundness(alloc));
+    reports.push(prove_nested_index_eval_order_soundness(alloc));
+    reports.push(prove_two_phase_borrow_soundness(alloc));
+    reports.push(verify_planted_moves_prefix_only_uaf(alloc));
+    reports.push(verify_planted_constant_disjoint_off_by_one(alloc));
+    reports.push(verify_planted_two_phase_write_while_reserved(alloc));
     reports
 }
 

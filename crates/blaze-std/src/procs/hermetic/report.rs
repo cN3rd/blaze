@@ -49,7 +49,7 @@ pub(super) fn read<'a, P: Planted<HermeticPlant>>(
     let ReportSpec::Program { file, parser } = spec.report() else {
         return Err(Fault::Machine { state: machine.state(), event: "a report asked of a spec without one" });
     };
-    let mut text = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
+    let mut text = LinearGuard::new(Vec::new(), move |v: Vec<u8>| drop(v));
     ({ files.read_output(file, MOST_REPORT, &mut text, alloc) })?;
     // normalize_into requires blaze-roots' allocator-bearing destination.
     let mut rel = blaze_own::Vec::new_in(alloc);

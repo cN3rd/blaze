@@ -83,7 +83,7 @@ impl<'a, K: Ord> FileEdits<'a, K> {
     fn set(&mut self, key: K, record: impl FnOnce() -> Option<CapVec<u8>>) {
         let alloc = self.entries.allocator().local();
         let slot = self.entries.entry(key).or_default();
-        blaze_own::brand::replace_linear(slot, record()).drop_with(alloc);
+        drop(blaze_own::brand::replace_linear(slot, record()));
     }
 }
 
@@ -91,7 +91,7 @@ impl<K: Ord> Drop for FileEdits<'_, K> {
     fn drop(&mut self) {
         let alloc = self.entries.allocator().local();
         for slot in self.entries.values_mut() {
-            blaze_own::take_option(slot).drop_with(alloc);
+            drop(blaze_own::take_option(slot));
         }
     }
 }
@@ -1568,7 +1568,7 @@ struct ReaderColumns<T: Copy> {
 impl<T: Copy> ReaderColumns<T> {
     fn guarded(alloc: Alloc<'_>) -> LinearGuard<Self, impl FnOnce(Self)> {
         let value = Self { values: CapVec::new(), blooms: CapVec::new() };
-        LinearGuard::new(value, move |v: Self| (v.values, v.blooms).drop_with(alloc))
+        LinearGuard::new(value, move |v: Self| drop((v.values, v.blooms)))
     }
 
     fn append(&mut self, id: CellId, values: &[T], blooms: &[ModBloom]) -> Option<MergedReaderSpan> {
@@ -1618,11 +1618,11 @@ impl CompactReaderScratch {
             out_blooms: CapVec::new(),
         };
         LinearGuard::new(value, move |v: Self| {
-            v.edit_ids.drop_with(alloc);
-            v.bloom_overrides.drop_with(alloc);
-            v.fallback_old_ids.drop_with(alloc);
-            v.out_ids.drop_with(alloc);
-            v.out_blooms.drop_with(alloc);
+            drop(v.edit_ids);
+            drop(v.bloom_overrides);
+            drop(v.fallback_old_ids);
+            drop(v.out_ids);
+            drop(v.out_blooms);
         })
     }
 }

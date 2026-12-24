@@ -159,7 +159,7 @@ pub fn read_in<A: Allocator + Copy>(
     let start_pos = if input.starts_with('\u{FEFF}') { 3usize } else { 0usize };
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
-    let mut stack = LinearGuard::new(cap::Vec::<Frame<A>>::new(), move |v| v.drop_with(scratch));
+    let mut stack = LinearGuard::new(cap::Vec::<Frame<A>>::new(), move |v| drop(v));
     let mut parser = Parser {
         cur: Cursor {
             input,
@@ -1760,7 +1760,7 @@ fn write_into_planted<A: Allocator + Copy, W: fmt::Write>(
     plant_skip_keyword_quote: bool,
     alloc: Alloc<'_>,
 ) -> Result<(), YamlWriteError> {
-    let mut stack = LinearGuard::new(cap::Vec::<WriteTask<'_, A>>::new(), move |v| v.drop_with(alloc));
+    let mut stack = LinearGuard::new(cap::Vec::<WriteTask<'_, A>>::new(), move |v| drop(v));
 
     match value {
         Value::List(items) if !items.is_empty() => {

@@ -227,14 +227,14 @@ pub enum NestedEnd {
 /// A body's blocks in the order their `{` is written, and the items and statement calls in
 /// them in text order.
 #[derive(Debug)]
-pub struct Nested<'a> {
-    pub blocks: crate::Guarded<'a, Vec<Block>>,
-    pub items: crate::Guarded<'a, Vec<NestedItem>>,
-    pub calls: crate::Guarded<'a, Vec<NestedCall>>,
+pub struct Nested {
+    pub blocks: Vec<Block>,
+    pub items: Vec<NestedItem>,
+    pub calls: Vec<NestedCall>,
     /// Direct macro calls outside every `{ ... }` block (e.g., `type A = [u8; make_len!()];`,
     /// `struct T([u8; make_len!()]);`, `const C: usize = make_len!();`, or signature/header
     /// calls). Not inside attributes (`#[...]` / `#![...]`).
-    pub head_calls: crate::Guarded<'a, Vec<NestedCall>>,
+    pub head_calls: Vec<NestedCall>,
     pub end: NestedEnd,
     /// D189, point 1: whether the body's TEXT alone shows something seen outside it (an item
     /// with [`NestedItem::surface`]); a body with it is a surface body whatever its calls are.
@@ -244,7 +244,7 @@ pub struct Nested<'a> {
     pub surface_by_text: bool,
 }
 
-impl Nested<'_> {
+impl Nested {
     /// Whether any block holds an `impl`.
     pub fn has_impl(&self) -> bool {
         self.items.iter().any(|i| i.kind == NestedKind::Impl)
@@ -2042,16 +2042,16 @@ pub fn may_declare_through<'t>(text: &'t str, callee: &mut dyn FnMut(&[&'t str])
 }
 
 /// The blocks of `text` (one item's whole text) and the item statements in them.
-pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> Nested<'a> {
+pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> Nested {
     scan_at(text, 0, alloc)
 }
 
 /// [`scan`] of a text `depth` item bodies deep: then each `fn`, `const` and `static` found is
 /// scanned in turn for [`NestedItem::body_writes`] (its own text is a body-like text too).
-fn scan_at<'a>(text: &str, depth: u16, alloc: Alloc<'a>) -> Nested<'a> {
-    struct Frame<'t, 'a> {
+fn scan_at<'a>(text: &str, depth: u16, alloc: Alloc<'a>) -> Nested {
+    struct Frame<'t> {
         text: &'t str,
-        out: Nested<'a>,
+        out: Nested,
         next: usize,
         depth: u16,
         writes_kind: bool,
@@ -2072,7 +2072,7 @@ fn scan_at<'a>(text: &str, depth: u16, alloc: Alloc<'a>) -> Nested<'a> {
         return root;
     }
     // Keep only suspended parents on the stack. The root has no parent to pop.
-    let mut stack = vector::<Frame<'_, 'a>>(alloc);
+    let mut stack = vector::<Frame<'_>>(alloc);
     let mut current = Frame {
         text,
         out: root,
@@ -2083,10 +2083,10 @@ fn scan_at<'a>(text: &str, depth: u16, alloc: Alloc<'a>) -> Nested<'a> {
         own_surface: false,
     };
     loop {
-        let mut descend: Option<(&str, Nested<'a>, u16)> = None;
+        let mut descend: Option<(&str, Nested, u16)> = None;
         {
             let top = &mut current;
-            while let Some(item) = top.out.items.value_mut().get_mut(top.next) {
+            while let Some(item) = top.out.items.get_mut(top.next) {
                 let Some(own) = item.range.get(top.text) else {
                     // Never: the scan's ranges are of `text`. Taken to be seen outside, never inside.
                     item.surface = true;
@@ -2157,7 +2157,7 @@ fn scan_at<'a>(text: &str, depth: u16, alloc: Alloc<'a>) -> Nested<'a> {
         let mut done = current;
         done.out.surface_by_text = done.out.items.iter().any(|i| i.surface);
         if let Some(mut parent) = stack.pop() {
-            if let Some(item) = parent.out.items.value_mut().get_mut(parent.next) {
+            if let Some(item) = parent.out.items.get_mut(parent.next) {
                 if parent.writes_kind {
                     item.body_writes = done.out.writes();
                 }
@@ -2449,14 +2449,14 @@ fn not_struct_head(word: &str) -> bool {
     )
 }
 
-struct ScanScratch<'a> {
-    stack: Guarded<'a, Vec<Open>>,
-    heads: Guarded<'a, Vec<GroupHead>>,
-    blocks_state: Guarded<'a, Vec<BlockState>>,
+struct ScanScratch {
+    stack: Vec<Open>,
+    heads: Vec<GroupHead>,
+    blocks_state: Vec<BlockState>,
 }
 
 /// One text's scan, its items' own bodies not read ([`NestedItem::body_writes`] all `false`).
-fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> Nested<'a> {
+fn scan_one<'a>(text: &str, scratch: &mut ScanScratch, alloc: Alloc<'a>) -> Nested {
     let mut out = Nested {
         blocks: vector::<Block>(alloc).freeze(),
         items: vector::<NestedItem>(alloc).freeze(),
@@ -2597,7 +2597,7 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
                 }
                 let done = *s;
                 skip = None;
-                out.items.value_mut().push(NestedItem {
+                out.items.push(NestedItem {
                     block: done.block,
                     kind: done.kind,
                     range: Range { start: done.start, end },
@@ -2641,7 +2641,7 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
                 if kind == TokenKind::Semi && s.depth == 0 {
                     let done = *s;
                     skip = None;
-                    out.items.value_mut().push(NestedItem {
+                    out.items.push(NestedItem {
                         block: done.block,
                         kind: done.kind,
                         range: Range { start: done.start, end: offset(at) },
@@ -2669,10 +2669,10 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
                 if in_call == 0 {
                     if let Some((is_head, call)) = open_call.take() {
                         if is_head {
-                            if let Some(c) = out.head_calls.value_mut().get_mut(call) {
+                            if let Some(c) = out.head_calls.get_mut(call) {
                                 c.range.end = offset(at);
                             }
-                        } else if let Some(c) = out.calls.value_mut().get_mut(call) {
+                        } else if let Some(c) = out.calls.get_mut(call) {
                             c.range.end = offset(at);
                         }
                     }
@@ -2728,7 +2728,7 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
         let was_struct_head = core::mem::take(&mut after_struct_head);
         let was_can_start_closure = core::mem::take(&mut can_start_closure);
         let block = match stack.last() {
-            Some(Open::Brace(b)) => Some(*b),
+            Some(Open::Brace(b)) => Some(b),
             Some(Open::Other { .. } | Open::Call) | None => None,
         };
         if let Some(st) = block.and_then(|b| block_state_mut(blocks_state, b)) {
@@ -2779,7 +2779,7 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
                                     .and_then(|s| s.attrs)
                                     .unwrap_or(none)
                             };
-                            out.calls.value_mut().push(NestedCall {
+                            out.calls.push(NestedCall {
                                 block,
                                 path: head.path,
                                 range: Range { start: head.start, end: head.path.end },
@@ -2790,7 +2790,7 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
                         } else {
                             open_call = Some((true, out.head_calls.len()));
                             let none = Range { start: head.path.start, end: head.path.start };
-                            out.head_calls.value_mut().push(NestedCall {
+                            out.head_calls.push(NestedCall {
                                 block: 0,
                                 path: head.path,
                                 range: Range { start: head.start, end: head.path.end },
@@ -2920,7 +2920,7 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
                         angle_depth: 0,
                         seen_fat_arrow: false,
                     });
-                    out.blocks.value_mut().push(Block {
+                    out.blocks.push(Block {
                         parent,
                         attrs,
                         elem_attrs,
@@ -2989,7 +2989,7 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
                         out.end = NestedEnd::Unbalanced;
                         return out;
                     };
-                    let Some(closed_block) = out.blocks.value_mut().get_mut(index) else {
+                    let Some(closed_block) = out.blocks.get_mut(index) else {
                         out.end = NestedEnd::Unbalanced;
                         return out;
                     };
@@ -3019,7 +3019,7 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
                     }
                     fresh = match stack.last() {
                         Some(Open::Brace(parent)) => {
-                            let Some(st) = block_state(blocks_state, *parent) else {
+                            let Some(st) = block_state(blocks_state, parent) else {
                                 out.end = NestedEnd::Unbalanced;
                                 return out;
                             };

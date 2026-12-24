@@ -288,9 +288,9 @@ impl<'a> AnswerView<'a> {
         fn release(#[blaze::consumes] tables: ViewTables<'_>) {
             let ViewTables { alloc, segments, dicts, rows, cells, runs, plans, findings } = tables;
             let alloc = alloc.local();
-            (segments, dicts).drop_with(alloc);
-            (rows, cells).drop_with(alloc);
-            (runs, (plans, findings)).drop_with(alloc);
+            drop((segments, dicts));
+            drop((rows, cells));
+            drop((runs, (plans, findings)));
         }
         let tables = ViewTables {
             alloc,

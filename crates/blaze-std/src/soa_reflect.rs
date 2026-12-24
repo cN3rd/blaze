@@ -181,21 +181,21 @@ impl SoaColumnPlan {
 impl<'a> DropWith<Alloc<'a>> for SoaColumnPlan {
     #[inline]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.columns.drop_with(alloc);
+        drop(self.columns);
     }
 }
 
 impl<'a> DropWith<Bump<'a>> for SoaColumnPlan {
     #[inline]
     fn drop_with(self, bump: Bump<'a>) {
-        self.columns.drop_with(bump);
+        drop(self.columns);
     }
 }
 
 impl<'a> DropWith<Arena<'a>> for SoaColumnPlan {
     #[inline]
     fn drop_with(self, arena: Arena<'a>) {
-        self.columns.drop_with(arena);
+        drop(self.columns);
     }
 }
 

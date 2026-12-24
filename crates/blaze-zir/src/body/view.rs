@@ -185,36 +185,36 @@ impl DropWith<Alloc<'_>> for ColumnBuffers {
             mark_starts,
             mark_bytes,
         } = self;
-        exprs.drop_with(alloc);
-        expr_ranges.drop_with(alloc);
-        pats.drop_with(alloc);
-        pat_ranges.drop_with(alloc);
-        stmts.drop_with(alloc);
-        types.drop_with(alloc);
-        type_ranges.drop_with(alloc);
-        type_scopes.drop_with(alloc);
-        paths.drop_with(alloc);
-        path_ranges.drop_with(alloc);
-        rows.drop_with(alloc);
-        row_ranges.drop_with(alloc);
-        ids.drop_with(alloc);
-        call_arg_labels.drop_with(alloc);
-        names.drop_with(alloc);
-        name_ranges.drop_with(alloc);
-        synthetic_names.drop_with(alloc);
-        synthetic_text.drop_with(alloc);
-        scopes.drop_with(alloc);
-        consts.drop_with(alloc);
-        unhandled.drop_with(alloc);
-        diags.drop_with(alloc);
-        value_reads.drop_with(alloc);
-        cfg.drop_with(alloc);
-        expanded.drop_with(alloc);
-        expansion_calls.drop_with(alloc);
-        expansion_keys.drop_with(alloc);
-        expansion_starts.drop_with(alloc);
-        mark_starts.drop_with(alloc);
-        mark_bytes.drop_with(alloc);
+        drop(exprs);
+        drop(expr_ranges);
+        drop(pats);
+        drop(pat_ranges);
+        drop(stmts);
+        drop(types);
+        drop(type_ranges);
+        drop(type_scopes);
+        drop(paths);
+        drop(path_ranges);
+        drop(rows);
+        drop(row_ranges);
+        drop(ids);
+        drop(call_arg_labels);
+        drop(names);
+        drop(name_ranges);
+        drop(synthetic_names);
+        drop(synthetic_text);
+        drop(scopes);
+        drop(consts);
+        drop(unhandled);
+        drop(diags);
+        drop(value_reads);
+        drop(cfg);
+        drop(expanded);
+        drop(expansion_calls);
+        drop(expansion_keys);
+        drop(expansion_starts);
+        drop(mark_starts);
+        drop(mark_bytes);
     }
 }
 
@@ -712,7 +712,7 @@ impl<'b> ZirBodyView<'b> {
         &self,
         r: BodyRange,
         alloc: Alloc<'x>,
-    ) -> Result<Guarded<'x, cap::Vec<(u32, crate::body::mark_site::TextMark)>>, TextAt> {
+    ) -> Result<cap::Vec<(u32, crate::body::mark_site::TextMark)>, TextAt> {
         use blaze_expand::origin_column::MARK;
         if r.lens != self.lens {
             return Err(TextAt::OtherView(r));
@@ -725,7 +725,7 @@ impl<'b> ZirBodyView<'b> {
             return Err(bad);
         }
         let count = past.checked_sub(first).ok_or(bad)?;
-        let mut out = guard(cap::Vec::with_capacity(count.min(1024)), alloc);
+        let mut out = cap::Vec::with_capacity(count.min(1024));
         for i in first..past {
             let bytes = self.mark_bytes.chunks_exact(MARK).nth(i).ok_or(bad)?;
             let mark = crate::body::mark_site::TextMark::from_bytes(bytes).ok_or(bad)?;
@@ -741,7 +741,7 @@ impl<'b> ZirBodyView<'b> {
     pub fn expanded_marks<'x>(
         &self,
         alloc: Alloc<'x>,
-    ) -> Result<Option<(&'b str, Guarded<'x, cap::Vec<(u32, crate::body::mark_site::TextMark)>>)>, TextAt> {
+    ) -> Result<Option<(&'b str, cap::Vec<(u32, crate::body::mark_site::TextMark)>)>, TextAt> {
         use blaze_expand::origin_column::{MARK, TextMark};
         if self.mark_starts.is_empty() {
             return Ok(None);
@@ -753,7 +753,7 @@ impl<'b> ZirBodyView<'b> {
         if first == self.mark_starts.len() { return Ok(None); }
         if self.mark_starts.len() > self.mark_bytes.len() / MARK { return Err(bad); }
         let count = self.mark_starts.len() - first;
-        let mut out = guard(cap::Vec::<(u32, TextMark)>::with_capacity(count.min(1024)), alloc);
+        let mut out = cap::Vec::<(u32, TextMark)>::with_capacity(count.min(1024));
         for (i, &start) in self.mark_starts.iter().enumerate().skip(first) {
             let rel = start.checked_sub(item_len).ok_or(bad)?;
             if rel >= self.lens.expanded_len { return Err(bad); }

@@ -55,7 +55,7 @@ pub struct GuardedString<'a>(String, Alloc<'a>);
 impl Drop for GuardedString<'_> {
     #[inline]
     fn drop(&mut self) {
-        replace_linear(&mut self.0, String::new()).drop_with(self.1);
+        drop(replace_linear(&mut self.0, String::new()));
     }
 }
 

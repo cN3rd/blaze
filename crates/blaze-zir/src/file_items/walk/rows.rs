@@ -177,20 +177,20 @@ pub enum LitToken {
     CStr,
 }
 
-pub struct TokenColumns<'a> {
-    words: Guarded<'a, Vec<u32>>,
-    ranges: Guarded<'a, Vec<RangeU32>>,
+pub struct TokenColumns {
+    words: Vec<u32>,
+    ranges: Vec<RangeU32>,
 }
 
-impl<'a> TokenColumns<'a> {
+impl<'a> TokenColumns {
     /// No token: nothing is allocated until the first.
-    pub fn new(alloc: Alloc<'a>) -> TokenColumns<'a> {
+    pub fn new(alloc: Alloc<'a>) -> TokenColumns {
         TokenColumns { words: vector(alloc), ranges: vector(alloc) }
     }
 
     /// Bound the initial hint to 768 KiB across both columns. Grow beyond it
     /// only as tokens arrive, even if a producer supplied an inflated count.
-    pub fn with_capacity_in(cap: usize, alloc: Alloc<'a>) -> TokenColumns<'a> {
+    pub fn with_capacity_in(cap: usize, alloc: Alloc<'a>) -> TokenColumns {
         {
             let mut columns = Self::new(alloc);
             let cap = cap.min(65_536);
@@ -392,10 +392,10 @@ impl<'a> TokenColumns<'a> {
 /// are the lexer's ([`Columns::fill`]), where each starts and ends in the text. Tokens handed
 /// over ([`Columns::mark`]) bring their ranges themselves. One set per worker, cleared
 /// for each text.
-pub(super) struct Columns<'a> {
+pub(super) struct Columns {
     /// The words, then the parser's pad of `EOF` words.
-    words: Guarded<'a, Vec<u32>>,
-    ranges: Guarded<'a, Vec<RangeU32>>,
+    words: Vec<u32>,
+    ranges: Vec<RangeU32>,
 }
 
 /// One token into the words: its word, its own joint mark in it; `joins`, the
@@ -411,8 +411,8 @@ fn put(words: &mut Vec<u32>, word: u32, joins: bool) {
     words.push(word);
 }
 
-impl<'a> Columns<'a> {
-    pub(super) fn new(alloc: Alloc<'a>) -> Columns<'a> {
+impl<'a> Columns {
+    pub(super) fn new(alloc: Alloc<'a>) -> Columns {
         Columns {
             words: vector(alloc),
             ranges: vector(alloc),
@@ -448,7 +448,7 @@ impl<'a> Columns<'a> {
     /// over: each word marked joint by where the token stands in the text
     /// (`parser::Joiner`, a gap wherever a token does not start where the one before it ends).
     /// The ranges stay the caller's.
-    fn mark(&mut self, text: &str, tokens: &TokenColumns<'_>) -> Result<(), TokensRefused> {
+    fn mark(&mut self, text: &str, tokens: &TokenColumns) -> Result<(), TokensRefused> {
         self.clear();
         let words = &mut self.words;
         let Ok(len) = u32::try_from(text.len()) else {
@@ -484,7 +484,7 @@ impl<'a> Columns<'a> {
 }
 
 pub(crate) fn copy_rendered_tokens(
-    file: &mut ZirFile, text: &str, tokens: &TokenColumns<'_>, scratch: &mut OutlineScratch<'_>
+    file: &mut ZirFile, text: &str, tokens: &TokenColumns, scratch: &mut OutlineScratch<'_>
 ) -> Result<(), TokensRefused> {
     let columns = &mut scratch.working.columns;
     columns.mark(text, tokens)?;
@@ -500,19 +500,19 @@ pub(crate) fn copy_rendered_tokens(
 }
 
 /// The sink's working vectors, one set per worker, cleared for each text.
-pub(super) struct Stacks<'a> {
-    frames: Guarded<'a, Vec<Frame>>,
-    nodes: Guarded<'a, Vec<Node>>,
+pub(super) struct Stacks {
+    frames: Vec<Frame>,
+    nodes: Vec<Node>,
     /// The tokens that set a flag, in order, not yet given to an entry.
-    flagged: Guarded<'a, Vec<(u32, ItemFlags)>>,
-    tokens: Guarded<'a, Vec<Tok>>,
-    order: Guarded<'a, Vec<u32>>,
+    flagged: Vec<(u32, ItemFlags)>,
+    tokens: Vec<Tok>,
+    order: Vec<u32>,
     /// The words of a body parsed for what it holds, with their pad.
-    body: Guarded<'a, Vec<u32>>,
+    body: Vec<u32>,
 }
 
-impl<'a> Stacks<'a> {
-    pub(super) fn new(alloc: Alloc<'a>) -> Stacks<'a> {
+impl<'a> Stacks {
+    pub(super) fn new(alloc: Alloc<'a>) -> Stacks {
         Stacks {
             frames: vector(alloc),
             nodes: vector(alloc),
@@ -606,7 +606,7 @@ pub(crate) fn outline_source_part<C: Compress, F: Feed>(
 /// text had their lexer's findings reported where that text was read.
 pub(crate) fn outline_tokens<C: Compress, F: Feed>(
     text: &str,
-    tokens: &TokenColumns<'_>,
+    tokens: &TokenColumns,
     edition: Edition,
     scratch: &mut OutlineScratch<'_>,
 ) -> Result<(), TokensRefused> {
@@ -626,7 +626,7 @@ fn narrow(at: usize) -> u32 {
 
 fn finish<C: Compress, F: Feed>(
     text: &str, edition: Edition, input: Lexed<'_>, lexed: Option<&LexedStr<'_>>,
-    out: &mut Outline<'_>, scratch: &mut digest::Scratch<'_>,
+    out: &mut Outline, scratch: &mut digest::Scratch<'_>,
 ) {
     if let Some(lexed) = lexed {
         for (token, message) in lexed.errors() {
@@ -649,7 +649,7 @@ pub(crate) fn project<'s, 'a, C: Compress, F: Feed>(
     bodies: Bodies,
     lexed: Option<&LexedStr<'_>>,
     scratch: &'s mut OutlineScratch<'a>,
-) -> (Output, &'s Outline<'a>) {
+) -> (Output, &'s Outline) {
     scratch.empty();
     let input = Lexed { words: &file.raw_tokens, ranges: &file.token_ranges };
     let source = file.strings.get(..wide(file.source_len)).map(core::str::from_utf8);
@@ -683,10 +683,10 @@ pub(crate) fn project<'s, 'a, C: Compress, F: Feed>(
 fn sink_rows<'a, R>(
     text: &str,
     input: Lexed<'_>,
-    stacks: &mut Stacks<'a>,
-    out: &mut Outline<'a>,
+    stacks: &mut Stacks,
+    out: &mut Outline,
     fragments: bool,
-    drive: impl for<'t, 'o> FnOnce(Tokens<'t>, Rows<'t, 'o, 'a>) -> (R, Rows<'t, 'o, 'a>),
+    drive: impl for<'t, 'o> FnOnce(Tokens<'t>, Rows<'t, 'o>) -> (R, Rows<'t, 'o>),
 ) -> R {
     let Lexed { words, ranges } = input;
     let padded = words.get(ranges.len()..);
@@ -873,7 +873,7 @@ struct Facts {
     holds_items: bool,
 }
 
-struct Rows<'t, 'o, 'a> {
+struct Rows<'t, 'o> {
     failed: bool,
     text: &'t str,
     /// The token columns ([`Columns`]): the words with their pad, the same as `raw`, and
@@ -885,11 +885,11 @@ struct Rows<'t, 'o, 'a> {
     fragments: bool,
     scan: Scan,
     scanned: u32,
-    s: &'o mut Stacks<'a>,
-    out: &'o mut Outline<'a>,
+    s: &'o mut Stacks,
+    out: &'o mut Outline,
 }
 
-impl Rows<'_, '_, '_> {
+impl Rows<'_, '_> {
     /// The kind of token `at`, when there is one.
     #[inline]
     fn kind(&self, at: usize) -> Option<SyntaxKind> {
@@ -1234,7 +1234,7 @@ impl Rows<'_, '_, '_> {
     }
 }
 
-impl Sink for Rows<'_, '_, '_> {
+impl Sink for Rows<'_, '_> {
     fn start(&mut self, at: u32) -> u32 {
         if self.failed || wide(at) > self.ranges.len() || self.s.frames.len() >= MAX_OPEN_NODES {
             self.failed = true;
@@ -1547,8 +1547,8 @@ use parser::SyntaxKind::{ATTR, NAME, SOURCE_FILE, STRUCT};
     /// Each row `drive` leaves of `text`: its detail, its name and how many attributes it has.
     fn driven(
         text: &'static str,
-        drive: impl for<'t, 'o> FnOnce(&mut Rows<'t, 'o, 'static>),
-    ) -> Guarded<'static, Vec<(ItemDetail, Option<&'static str>, usize)>> {
+        drive: impl for<'t, 'o> FnOnce(&mut Rows<'t, 'o>),
+    ) -> Vec<(ItemDetail, Option<&'static str>, usize)> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut scratch = OutlineScratch::new_in(alloc);
         let OutlineScratch { out, working } = &mut scratch;

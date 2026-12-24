@@ -270,7 +270,7 @@ const FRAGMENTS: [&str; 14] = [
     "struct Q;\n",
 ];
 
-fn file<'a>(tape: &Tape, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, Broke> {
+fn file<'a>(tape: &Tape, alloc: Alloc<'a>) -> Result<String, Broke> {
     let mut text = string(alloc);
     for snippet in
         tape.vec(0..=12, "snippets", |tape| tape.pick(&SNIPPETS, "snippet").copied())
@@ -311,7 +311,7 @@ fn place(tape: &Tape, text: &str, alloc: Alloc<'_>) -> usize {
     boundary(text, at)
 }
 
-fn edit<'a>(tape: &Tape, text: &str, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, Broke> {
+fn edit<'a>(tape: &Tape, text: &str, alloc: Alloc<'a>) -> Result<String, Broke> {
     let at = place(tape, text, alloc);
     let fragment = *tape.pick(&FRAGMENTS, "fragment").ok_or_else(|| Broke::oracle("missing fragment"))?;
     let cut_to = boundary(text, at + tape.index(8, "length"));
@@ -326,7 +326,7 @@ fn edit<'a>(tape: &Tape, text: &str, alloc: Alloc<'a>) -> Result<Guarded<'a, Str
     Ok(out)
 }
 
-fn parts<'a>(text: &str, alloc: Alloc<'a>) -> Guarded<'a, Vec<Part>> {
+fn parts<'a>(text: &str, alloc: Alloc<'a>) -> Vec<Part> {
     let mut parts = vector::<Part>(alloc);
     super::serial_ranges(text, SkipOptions::CURRENT, |range| {
         parts.push(Part {
@@ -387,7 +387,7 @@ fn the_oracle_catches_a_suffix_kept_unsynced() {
 /// `join` of speculative scans from any starts (char boundaries, mid-token too) is the split.
 fn joined_equals_split(text: &str, starts: &[u32], alloc: Alloc<'_>) -> Result<(), Broke> {
     let len = u32::try_from(text.len()).map_err(|_| Broke::oracle("source exceeds u32"))?;
-    let mut chunks = vector::<super::Speculated<'_>>(alloc);
+    let mut chunks = vector::<super::Speculated>(alloc);
     chunks.reserve(starts.len());
     for (at, &start) in starts.iter().enumerate() {
         chunks.push(speculate(text, start, starts.get(at + 1).copied().unwrap_or(len), alloc));

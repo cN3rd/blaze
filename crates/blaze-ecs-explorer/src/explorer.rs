@@ -138,10 +138,10 @@ pub fn handle_http_request<'a>(
         alloc,
     );
 
-    let mut head = guard(CapString::new(), alloc);
+    let mut head = CapString::new();
     let reason = status_reason(response.0.status);
     {
-        let mut w = CapStringWriter::new(&mut head.0, alloc);
+        let mut w = CapStringWriter::new(&mut head, alloc);
         let formatted = write!(
             w,
             "HTTP/1.1 {} {}\r\n\
@@ -163,11 +163,11 @@ pub fn handle_http_request<'a>(
         }
     }
 
-    let total_len = head.0.len().saturating_add(response.0.body.len());
-    let mut wire = guard(<CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total_len)?, alloc);
-    wire.0.try_extend_from_slice(head.0.as_str().as_bytes())?;
-    wire.0.try_extend_from_slice(response.0.body.as_slice())?;
-    Ok(dismiss(wire))
+    let total_len = head.len().saturating_add(response.0.body.len());
+    let mut wire = <CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total_len)?;
+    wire.try_extend_from_slice(head.as_str().as_bytes())?;
+    wire.try_extend_from_slice(response.0.body.as_slice())?;
+    Ok(wire)
 }
 
 // -----------------------------------------------------------------------------
@@ -238,8 +238,8 @@ fn handle_entity_subroute<'a>(
             let Some(comp_name) = percent_decode(raw_name, alloc)? else {
                 return json_error(400, "invalid percent encoding or UTF-8", alloc);
             };
-            let comp_name = guard(comp_name, alloc);
-            if world.component_ids_by_name(comp_name.0.as_str()).len() > 1 {
+            let comp_name = comp_name;
+            if world.component_ids_by_name(comp_name.as_str()).len() > 1 {
                 return json_error(400, "ambiguous component name", alloc);
             }
             let patch_val = match blaze_json::read_in(body, JsonLimits::SHIPPED, alloc) {
@@ -247,9 +247,9 @@ fn handle_entity_subroute<'a>(
                 Err(err) => return formatted_error(400, err, alloc),
             };
             let result = if method == "PATCH" {
-                world.patch_component_by_name(entity, comp_name.0.as_str(), &patch_val, alloc)
+                world.patch_component_by_name(entity, comp_name.as_str(), &patch_val, alloc)
             } else {
-                world.set_component_from_value(entity, comp_name.0.as_str(), &patch_val, alloc)
+                world.set_component_from_value(entity, comp_name.as_str(), &patch_val, alloc)
             };
             match result {
                 Ok(()) => entity_json_response(world, 200, entity, alloc),
@@ -266,18 +266,18 @@ fn handle_entity_subroute<'a>(
             let Some(tag_name) = percent_decode(raw_tag, alloc)? else {
                 return json_error(400, "invalid percent encoding or UTF-8", alloc);
             };
-            let tag_name = guard(tag_name, alloc);
-            if tag_name.0.is_empty() {
+            let tag_name = tag_name;
+            if tag_name.is_empty() {
                 return json_error(400, "tag name cannot be empty", alloc);
             }
             if method == "POST" {
-                return match add_named_tag(world, entity, tag_name.0.as_str(), alloc) {
+                return match add_named_tag(world, entity, tag_name.as_str(), alloc) {
                     Ok(()) => entity_json_response(world, 200, entity, alloc),
                     Err(err) => ecs_error_response(err, alloc),
                 };
             }
             if method == "DELETE" {
-                if let Some(tag_ent) = world.entity_by_name(tag_name.0.as_str()) {
+                if let Some(tag_ent) = world.entity_by_name(tag_name.as_str()) {
                     if let Err(err) = world.remove_tag(entity, tag_ent, alloc) {
                         return ecs_error_response(err, alloc);
                     }
@@ -294,14 +294,14 @@ fn handle_entity_subroute<'a>(
             };
             let rel = world.child_of();
             let pair = match world.targets_of(entity, rel, alloc) {
-                Ok(targets) => guard(targets, alloc),
+                Ok(targets) => targets,
                 Err(err) => return ecs_error_response(err, alloc),
             };
-            if pair.0.len() > 1 || (!pair.0.is_empty() && component_parent.is_some()) {
+            if pair.len() > 1 || (!pair.is_empty() && component_parent.is_some()) {
                 return json_error(400, "ambiguous hierarchy: multiple parents", alloc);
             }
             if method == "DELETE" && parts.next().is_none() {
-                if let Some(&parent) = pair.0.as_slice().first() {
+                if let Some(&parent) = pair.as_slice().first() {
                     if let Err(err) = world.remove_pair(entity, rel, parent, alloc) {
                         return ecs_error_response(err, alloc);
                     }
@@ -414,7 +414,7 @@ fn handle_post_entity<'a>(
         *dst = Some(entity);
     }
 
-    let mut tag_names = guard(CapVec::<&str>::new(), alloc);
+    let mut tag_names = CapVec::<&str>::new();
     if let Some(tags_val) = map.get("tags") {
         if !tags_val.is_null() {
             let Some(list) = tags_val.as_list() else {
@@ -425,7 +425,7 @@ fn handle_post_entity<'a>(
                     return json_error(400, "every entry in `tags` must be a string", alloc);
                 };
                 if !tag_s.is_empty() {
-                    tag_names.0.push(tag_s);
+                    tag_names.push(tag_s);
                 }
             }
         }
@@ -485,7 +485,7 @@ fn handle_post_entity<'a>(
         }
     }
 
-    for &tag_s in tag_names.0.as_slice() {
+    for &tag_s in tag_names.as_slice() {
         if let Err(err) = add_named_tag(world, entity, tag_s, alloc) {
             if let Err(cleanup) = world.despawn(entity, alloc) {
                 return ecs_error_response(cleanup, alloc);
@@ -542,8 +542,8 @@ fn handle_query<'a>(
             let Some(decoded) = percent_decode(tok, alloc)? else {
                 return json_error(400, "invalid percent encoding or UTF-8", alloc);
             };
-            let decoded = guard(decoded, alloc);
-            let name = decoded.0.as_str().trim();
+            let decoded = decoded;
+            let name = decoded.as_str().trim();
             if name.is_empty() {
                 continue;
             }
@@ -581,16 +581,13 @@ fn handle_query<'a>(
     // Value::List owns the allocator at the blaze-data boundary.
     let mut entities = blaze_own::Vec::new_in(alloc);
     if !impossible {
-        let mut ents = guard(
-            match world.query_entities(&spec.0, alloc) {
+        let mut ents = match world.query_entities(&spec.0, alloc) {
                 Ok(v) => v,
                 Err(err) => return ecs_error_response(err, alloc),
-            },
-            alloc,
-        );
-        ents.0.as_mut_slice().sort_unstable_by_key(|e| e.slot());
-        entities.try_reserve(ents.0.len())?;
-        if let Err(err) = world.for_each_entity_value(ents.0.as_slice(), |value| {
+            };
+        ents.as_mut_slice().sort_unstable_by_key(|e| e.slot());
+        entities.try_reserve(ents.len())?;
+        if let Err(err) = world.for_each_entity_value(ents.as_slice(), |value| {
             Ok(entities.push(value))
         },
         alloc) {
@@ -688,7 +685,7 @@ fn status_reason(status: u16) -> &'static str {
 
 fn percent_decode(input: &str, alloc: Alloc<'_>) -> Result<Option<CapString>, AllocFailure> {
     let bytes = input.as_bytes();
-    let mut raw = guard(<CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(bytes.len())?, alloc);
+    let mut raw = <CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(bytes.len())?;
     let mut i = 0usize;
     while let Some(&b) = bytes.get(i) {
         if b == b'%' {
@@ -696,17 +693,17 @@ fn percent_decode(input: &str, alloc: Alloc<'_>) -> Result<Option<CapString>, Al
                 (bytes.get(i.saturating_add(1)), bytes.get(i.saturating_add(2)))
             {
                 if let (Some(hi), Some(lo)) = (blaze_hex::nibble(h), blaze_hex::nibble(l)) {
-                    raw.0.push((hi << 4) | lo);
+                    raw.push((hi << 4) | lo);
                     i = i.saturating_add(3);
                     continue;
                 }
             }
             return Ok(None);
         }
-        raw.0.push(b);
+        raw.push(b);
         i = i.saturating_add(1);
     }
-    match core::str::from_utf8(raw.0.as_slice()) {
+    match core::str::from_utf8(raw.as_slice()) {
         Ok(valid) => blaze_own::cap::try_to_owned(valid).map(Some),
         Err(_) => Ok(None),
     }
@@ -732,9 +729,9 @@ fn bytes_response(
     alloc: Alloc<'_>,
 ) -> Result<ExplorerResponse, AllocFailure>
 {
-    let mut body = guard(CapVec::<u8>::new(), alloc);
-    body.0.try_extend_from_slice(bytes)?;
-    Ok(ExplorerResponse { status, content_type, body: dismiss(body) })
+    let mut body = CapVec::<u8>::new();
+    body.try_extend_from_slice(bytes)?;
+    Ok(ExplorerResponse { status, content_type, body: body })
 }
 
 fn json_value_response<'a>(
@@ -760,14 +757,14 @@ fn json_error(status: u16, msg: &str, alloc: Alloc<'_>) -> Result<ExplorerRespon
         Ok(s) => bytes_response(status, CT_JSON, s.as_str().as_bytes(), alloc),
         // Do not recurse into the failed JSON encoder to report its own error.
         Err(err) => {
-            let mut text = guard(CapString::new(), alloc);
-            let mut w = CapStringWriter::new(&mut text.0, alloc);
+            let mut text = CapString::new();
+            let mut w = CapStringWriter::new(&mut text, alloc);
             let formatted = write!(w, "{err}");
             w.finish()?;
             if formatted.is_err() {
                 return bytes_response(500, CT_TEXT, b"Failed to format JSON encoder error", alloc);
             }
-            Ok(ExplorerResponse { status: 500, content_type: CT_TEXT, body: dismiss(text).into_bytes() })
+            Ok(ExplorerResponse { status: 500, content_type: CT_TEXT, body: text.into_bytes() })
         }
     }
 }
@@ -821,16 +818,16 @@ fn ecs_error_response(err: EcsError, alloc: Alloc<'_>) -> Result<ExplorerRespons
 
 fn formatted_error(status: u16, err: impl core::fmt::Display, alloc: Alloc<'_>) -> Result<ExplorerResponse, AllocFailure>
 {
-    let mut msg = guard(CapString::new(), alloc);
+    let mut msg = CapString::new();
     {
-        let mut w = CapStringWriter::new(&mut msg.0, alloc);
+        let mut w = CapStringWriter::new(&mut msg, alloc);
         let formatted = write!(w, "{err}");
         w.finish()?;
         if formatted.is_err() {
             return bytes_response(500, CT_TEXT, b"Failed to format request error", alloc);
         }
     }
-    json_error(status, msg.0.as_str(), alloc)
+    json_error(status, msg.as_str(), alloc)
 }
 
 // -----------------------------------------------------------------------------

@@ -167,10 +167,10 @@ pub struct HermeticMachine<'a, P> {
 
 impl<P> Drop for HermeticMachine<'_, P> {
     fn drop(&mut self) {
-        replace_linear(&mut self.env_text, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.env_rows, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.stdout, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.stderr, Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.env_text, Vec::new()));
+        drop(replace_linear(&mut self.env_rows, Vec::new()));
+        drop(replace_linear(&mut self.stdout, Vec::new()));
+        drop(replace_linear(&mut self.stderr, Vec::new()));
         replace_linear(&mut self.outputs, Outputs::new()).drop_with(self.alloc);
     }
 }

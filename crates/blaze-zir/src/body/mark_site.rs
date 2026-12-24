@@ -239,7 +239,7 @@ pub fn column_of_copy(
     }
     let mut bytes = crate::scratch::vector::<u8>(alloc);
     column.write(&mut bytes, alloc)?;
-    Ok(bytes.into_inner())
+    Ok(bytes)
 }
 
 /// Where a path is read: the module its first segment is looked up in, and the crate its

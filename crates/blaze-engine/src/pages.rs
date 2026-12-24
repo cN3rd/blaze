@@ -735,7 +735,7 @@ impl<'a> RecordIndex<'a> {
 impl Drop for RecordIndex<'_> {
     fn drop(&mut self) {
         while let Some((_, worker, rows)) = self.pages.pop() {
-            rows.drop_with(worker.local());
+            drop(rows);
         }
         {  self.pages.clear(); self.pages.shrink_to_fit() };
     }
@@ -1447,7 +1447,7 @@ impl PageEncodeJob<'_, '_, '_> {
             (Vec::new_in(out_alloc), PageMetadata::empty(out_alloc))
         };
         let empty = blaze_own::brand::replace_linear(&mut records.files, LinearGuard::dismiss(file_digests));
-        empty.drop_with(out_alloc.local());
+        drop(empty);
         Ok(PageBuiltOut { index: self.index, byte_len, key, bytes, crc, records, changed })
     }
 }
@@ -2279,7 +2279,7 @@ fn estimate_whole_bits(
 // drops unconsumed jobs on early return and releases the backing allocation.
 fn job_buffer<J>(capacity: usize, alloc: SharedAlloc<'_>) -> LinearGuard<CapVec<J>, impl FnOnce(CapVec<J>)> {
     let local = alloc.local();
-    LinearGuard::new({  CapVec::with_capacity(capacity) }, move |v: CapVec<J>| v.drop_with(local))
+    LinearGuard::new({  CapVec::with_capacity(capacity) }, move |v: CapVec<J>| drop(v))
 }
 
 /// Reorders weighted jobs so heaviest jobs are distributed evenly across binary-split subtrees

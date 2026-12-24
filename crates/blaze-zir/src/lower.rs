@@ -235,9 +235,9 @@ fn shorthand_exit(output: &parser::Output, mut at: usize) -> Option<usize> {
 
 /// Parser lowering's reusable temporary storage. The resulting file owns its own columns.
 pub struct OutlineScratch<'a> {
-    stack: Guarded<'a, Vec<Frame>>,
-    spans: Guarded<'a, Vec<ItemSpan>>,
-    opaque_events: Guarded<'a, Vec<u32>>,
+    stack: Vec<Frame>,
+    spans: Vec<ItemSpan>,
+    opaque_events: Vec<u32>,
     pub(crate) surface: crate::file_items::OutlineScratch<'a>,
 }
 
@@ -252,7 +252,7 @@ impl<'a> OutlineScratch<'a> {
     }
 
     /// Copy the projected declaration rows of the successful item outline made in this scratch.
-    pub fn copy_surface_outline<'out>(&self, alloc: Alloc<'out>) -> crate::file_items::Outline<'out> {
+    pub fn copy_surface_outline<'out>(&self, alloc: Alloc<'out>) -> crate::file_items::Outline {
         self.surface.out.copy_in(alloc)
     }
 
@@ -704,7 +704,7 @@ pub(crate) fn token_text(file: &ZirFile, token: u32) -> &str {
 }
 
 #[blaze::max_complexity(O(1))]
-fn push_inst(file: &mut ZirFile, spans: &mut Guarded<'_, Vec<ItemSpan>>, tag: ZirTag, flag: u8,
+fn push_inst(file: &mut ZirFile, spans: &mut Vec<ItemSpan>, tag: ZirTag, flag: u8,
     data: u64, tokens: RangeU32, item: u32) -> Result<u32, ParseError> {
     let inst = offset(file.tags.len())?;
     if inst == NONE { return Err(ParseError::TooLarge); }

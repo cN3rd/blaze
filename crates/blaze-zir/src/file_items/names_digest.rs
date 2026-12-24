@@ -10,13 +10,13 @@ mod tests {
     use crate::file_items::{self, Outline, OutlineScratch};
 
     /// The outline of `text` (edition 2024) in `alloc`, grown in a scratch of its own.
-    fn outline<'a>(text: &str, alloc: Alloc<'a>) -> Outline<'a> {
+    fn outline<'a>(text: &str, alloc: Alloc<'a>) -> Outline {
         OutlineScratch::new_in(alloc).outline(text, Edition::E2024, alloc)
     }
 
     /// Every form the names-message encoder has an arm for, then enough entries to fill more than one batch,
     /// one of them with an attribute longer than a batch's bytes.
-    fn fixture<'a>(alloc: Alloc<'a>) -> Guarded<'a, String> {
+    fn fixture<'a>(alloc: Alloc<'a>) -> String {
         let mut text = string(alloc);
         text.push_str(
             "#![no_std]\n\

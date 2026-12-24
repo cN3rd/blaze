@@ -15,7 +15,7 @@ use crate::body::{Cfg, Edition, Need, ZirBody, feed, parser_edition};
 /// Why a text is not lowered as one type. Offsets are bytes into the text; `token` is the
 /// text of the token there (empty at the text's end).
 #[derive(Debug)]
-pub enum TypeTextRefused<'a, 't> {
+pub enum TypeTextRefused<'t> {
     /// No token at all (nothing, or whitespace and comments).
     Empty,
     /// A type and then more: `token`, at `offset`, is the first token after it.
@@ -24,10 +24,10 @@ pub enum TypeTextRefused<'a, 't> {
     /// not one.
     Syntax { offset: u32, token: &'t str },
     /// The lowering met `cfg` atoms not known yet (a fn pointer's `#[cfg]` parameter).
-    Need(Need<'a>),
+    Need(Need),
 }
 
-impl fmt::Display for TypeTextRefused<'_, '_> {
+impl fmt::Display for TypeTextRefused<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TypeTextRefused::Empty => {
@@ -59,7 +59,7 @@ pub fn lower_type_text<'a, 't>(
     edition: Edition,
     cfg: &mut dyn Cfg,
     alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a, 't>> {
+) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a>> {
     lower_type_text_with_extensions(text, edition, Extensions::NONE, cfg, alloc)
 }
 
@@ -70,7 +70,7 @@ pub fn lower_type_text_with_extensions<'a, 't>(
     extensions: Extensions,
     cfg: &mut dyn Cfg,
     alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a, 't>> {
+) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a>> {
     lower_type(text, edition, extensions, cfg, None, None, alloc)
 }
 
@@ -84,7 +84,7 @@ pub fn lower_type_text_expanding<'a, 't>(
     cfg: &mut dyn Cfg,
     expand: &mut dyn Expand,
     alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a, 't>> {
+) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a>> {
     lower_type_text_expanding_with_extensions(text, edition, Extensions::NONE, cfg, expand, alloc)
 }
 
@@ -96,7 +96,7 @@ pub fn lower_type_text_expanding_with_extensions<'a, 't>(
     cfg: &mut dyn Cfg,
     expand: &mut dyn Expand,
     alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a, 't>> {
+) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a>> {
     expand.begin_body();
     lower_type(text, edition, extensions, cfg, Some(expand), None, alloc)
 }
@@ -118,7 +118,7 @@ pub fn lower_type_text_expanding_marked<'a, 't>(
     cfg: &mut dyn Cfg,
     expand: &mut dyn Expand,
     alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a, 't>> {
+) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a>> {
     lower_type_text_expanding_marked_with_extensions(marks, edition, Extensions::NONE, cfg, expand, alloc)
 }
 
@@ -130,7 +130,7 @@ pub fn lower_type_text_expanding_marked_with_extensions<'a, 't>(
     cfg: &mut dyn Cfg,
     expand: &mut dyn Expand,
     alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a, 't>> {
+) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a>> {
     expand.begin_body();
     lower_type(marks.text(), edition, extensions, cfg, Some(expand), Some(marks), alloc)
 }
@@ -143,7 +143,7 @@ fn lower_type<'a, 't>(
     expand: Option<&mut dyn Expand>,
     marks: Option<crate::body::mark_site::ItemMarks<'t>>,
     alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a, 't>> {
+) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a>> {
     let end = offset(text.len());
     let malformed = || TypeTextRefused::Syntax { offset: end, token: "" };
     if end == super::NONE {
@@ -238,7 +238,7 @@ fn syntax_at_lexed<'a, 't>(
     text: &'t str,
     lexed: &LexedStr<'_>,
     i: usize,
-) -> TypeTextRefused<'a, 't> {
+) -> TypeTextRefused<'a> {
     if i >= lexed.len() {
         return TypeTextRefused::Syntax { offset: offset(text.len()), token: "" };
     }

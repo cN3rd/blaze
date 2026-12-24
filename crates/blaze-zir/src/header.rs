@@ -22,10 +22,10 @@ use crate::syntax::parser_edition;
 /// (none for an inherent impl), its self type, and any `by <expr>` trait delegation target,
 /// each a slice of the header's text, trimmed.
 #[derive(Debug)]
-pub struct ImplHeader<'t, 'a> {
+pub struct ImplHeader<'t> {
     pub flags: ImplFlags,
     /// The generic parameters' names, in order; lifetimes left out.
-    pub params: Guarded<'a, Vec<&'t str>>,
+    pub params: Vec<&'t str>,
     /// The trait's path, without a negative impl's `!`.
     pub trait_: Option<&'t str>,
     pub self_ty: &'t str,
@@ -304,7 +304,7 @@ pub fn impl_header<'t, 'a>(
     text: &'t str,
     edition: Edition,
     alloc: Alloc<'a>,
-) -> Result<ImplHeader<'t, 'a>, HeaderError> {
+) -> Result<ImplHeader<'t>, HeaderError> {
     if u32::try_from(text.len()).is_err() {
         return Err(HeaderError::Lex);
     }

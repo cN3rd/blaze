@@ -64,7 +64,7 @@ pub struct SimOs<'a> {
 
 impl Drop for SimOs<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.files, Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(replace_linear(&mut self.files, Vec::new()));
     }
 }
 
@@ -83,9 +83,9 @@ impl<'a> SimOs<'a> {
         {
             let content = blaze_own::cap::try_to_vec(bytes).map_err(|_| Fault::OutOfMemory)?;
             match self.find(path) {
-                Ok(at) => replace_linear(&mut self.files[at].1, content).drop_with(alloc),
+                Ok(at) => drop(replace_linear(&mut self.files[at].1, content)),
                 Err(at) => {
-                    let content = LinearGuard::new(content, move |v| v.drop_with(alloc));
+                    let content = LinearGuard::new(content, move |v| drop(v));
                     self.files.try_reserve(1).map_err(|_| Fault::OutOfMemory)?;
                     let name = blaze_own::cap::try_to_vec(path).map_err(|_| Fault::OutOfMemory)?;
                     self.files.insert(at, (name, LinearGuard::dismiss(content)));
@@ -120,7 +120,7 @@ impl<'a> SimOs<'a> {
             }
         }
         while self.files.len() > kept {
-            self.files.pop().drop_with(self.alloc);
+            drop(self.files.pop());
         }
     }
 
@@ -175,13 +175,13 @@ pub struct SimPort<'s, 'o, 'a> {
 
 impl Drop for SimPort<'_, '_, '_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.rule_text, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.rules, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.env, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.seen, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.reported, Vec::new()).drop_with(self.alloc);
-        take_option(&mut self.report).drop_with(self.alloc);
-        replace_linear(&mut self.print, Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.rule_text, Vec::new()));
+        drop(replace_linear(&mut self.rules, Vec::new()));
+        drop(replace_linear(&mut self.env, Vec::new()));
+        drop(replace_linear(&mut self.seen, Vec::new()));
+        drop(replace_linear(&mut self.reported, Vec::new()));
+        drop(take_option(&mut self.report));
+        drop(replace_linear(&mut self.print, Vec::new()));
     }
 }
 
@@ -460,7 +460,7 @@ impl RootFiles for SimFiles<'_, '_, '_> {
     fn seen(&self, root: RootId, path: RelPath<'_>) -> Result<Seen, Fault> {
         let mount = self.mount(root, FilesOp::Seen)?;
         let scratch = self.alloc;
-        let mut full = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(scratch));
+        let mut full = LinearGuard::new(Vec::new(), move |v: Vec<u8>| drop(v));
         for part in [mount, b"/", path.as_str().as_bytes()] {
             ({  full.try_extend_from_slice(part) }).map_err(|_| Fault::OutOfMemory)?;
         }
@@ -474,7 +474,7 @@ impl RootFiles for SimFiles<'_, '_, '_> {
     fn read_output(&self, path: RelPath<'_>, most: u32, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), Fault> {
         let (root, mount) = self.output(FilesOp::ReadOutput)?;
         let scratch = self.alloc;
-        let mut full = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(scratch));
+        let mut full = LinearGuard::new(Vec::new(), move |v: Vec<u8>| drop(v));
         for part in [mount, b"/", path.as_str().as_bytes()] {
             ({  full.try_extend_from_slice(part) }).map_err(|_| Fault::OutOfMemory)?;
         }

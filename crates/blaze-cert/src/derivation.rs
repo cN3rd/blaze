@@ -294,15 +294,15 @@ impl<'a> RowEncoder<'a> {
 /// Writes a derivation step by step (post-order) and then its bytes.
 pub struct Builder<'a> {
     encoder: RowEncoder<'a>,
-    goal_end: Guarded<'a, CapVec<u32>>,
-    arg_end: Guarded<'a, CapVec<u32>>,
-    nested_end: Guarded<'a, CapVec<u32>>,
-    payload: Guarded<'a, CapVec<u32>>,
-    tag: Guarded<'a, CapVec<u8>>,
-    goal_words: Guarded<'a, CapVec<u32>>,
-    arg_words: Guarded<'a, CapVec<u32>>,
-    nested: Guarded<'a, CapVec<u32>>,
-    defs: Guarded<'a, CapVec<Def>>,
+    goal_end: CapVec<u32>,
+    arg_end: CapVec<u32>,
+    nested_end: CapVec<u32>,
+    payload: CapVec<u32>,
+    tag: CapVec<u8>,
+    goal_words: CapVec<u32>,
+    arg_words: CapVec<u32>,
+    nested: CapVec<u32>,
+    defs: CapVec<Def>,
     /// The first error: every later call returns it.
     spent: Option<BuildError>,
 }
@@ -323,15 +323,15 @@ impl<'a> Builder<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> Builder<'a> {
         Builder {
             encoder: RowEncoder::new_in(alloc),
-            goal_end: guard(CapVec::new(), alloc),
-            arg_end: guard(CapVec::new(), alloc),
-            nested_end: guard(CapVec::new(), alloc),
-            payload: guard(CapVec::new(), alloc),
-            tag: guard(CapVec::new(), alloc),
-            goal_words: guard(CapVec::new(), alloc),
-            arg_words: guard(CapVec::new(), alloc),
-            nested: guard(CapVec::new(), alloc),
-            defs: guard(CapVec::new(), alloc),
+            goal_end: CapVec::new(),
+            arg_end: CapVec::new(),
+            nested_end: CapVec::new(),
+            payload: CapVec::new(),
+            tag: CapVec::new(),
+            goal_words: CapVec::new(),
+            arg_words: CapVec::new(),
+            nested: CapVec::new(),
+            defs: CapVec::new(),
             spent: None,
         }
     }
@@ -360,8 +360,8 @@ impl<'a> Builder<'a> {
     pub fn back_edge<T: Tys>(&mut self, tys: &T, goal: Pred) -> Result<StepId, BuildError> {
         let r = self.push_row(tys, goal, By::Auto, &[]).and_then(|row| {
             // The row is the last one: mark it a back-edge with no target yet.
-            let tag = self.tag.get_mut().last_mut().ok_or(BuildError::Empty)?;
-            let payload = self.payload.get_mut().last_mut().ok_or(BuildError::Empty)?;
+            let tag = self.tag.last_mut().ok_or(BuildError::Empty)?;
+            let payload = self.payload.last_mut().ok_or(BuildError::Empty)?;
             *tag = TAG_COINDUCTIVE;
             *payload = UNSET;
             Ok(row)
@@ -418,18 +418,18 @@ impl<'a> Builder<'a> {
         // Every check passed (the caps bound each length below `u32::MAX`): commit.
         { 
             if let Some(d) = def {
-                self.defs.get_mut().push(d);
+                self.defs.push(d);
             }
-            self.goal_words.get_mut().extend_from_slice(goal_words);
-            self.arg_words.get_mut().extend_from_slice(arg_words);
+            self.goal_words.extend_from_slice(goal_words);
+            self.arg_words.extend_from_slice(arg_words);
             for &c in nested {
-                self.nested.get_mut().push(c.0);
+                self.nested.push(c.0);
             }
-            self.goal_end.get_mut().push(len_u32(self.goal_words.len(), Table::GoalWords, MAX_GOAL_WORDS)?);
-            self.arg_end.get_mut().push(len_u32(self.arg_words.len(), Table::ArgWords, MAX_ARG_WORDS)?);
-            self.nested_end.get_mut().push(len_u32(self.nested.len(), Table::Nested, MAX_NESTED)?);
-            self.payload.get_mut().push(payload);
-            self.tag.get_mut().push(tag);
+            self.goal_end.push(len_u32(self.goal_words.len(), Table::GoalWords, MAX_GOAL_WORDS)?);
+            self.arg_end.push(len_u32(self.arg_words.len(), Table::ArgWords, MAX_ARG_WORDS)?);
+            self.nested_end.push(len_u32(self.nested.len(), Table::Nested, MAX_NESTED)?);
+            self.payload.push(payload);
+            self.tag.push(tag);
         }
         Ok(StepId(row))
     }
@@ -438,7 +438,7 @@ impl<'a> Builder<'a> {
     pub fn close_cycle(&mut self, back: StepId, target: StepId) -> Result<(), BuildError> {
         let b = idx(back.0);
         let valid = self.tag.as_slice().get(b) == Some(&TAG_COINDUCTIVE) && target.0 > back.0 && idx(target.0) < self.rows();
-        let r = match self.payload.get_mut().get_mut(b) {
+        let r = match self.payload.get_mut(b) {
             Some(slot) if valid && *slot == UNSET => {
                 *slot = target.0;
                 Ok(())

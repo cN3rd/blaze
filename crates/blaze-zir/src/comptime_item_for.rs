@@ -223,7 +223,7 @@ impl DropWith<Alloc<'_>> for ExpandedItemForSlab {
         let Self { source, slab, .. } = self;
         // Keep the slab guarded if releasing the source unwinds.
         let _slab = scratch::guard(slab, alloc);
-        let _source = scratch::guard(source, alloc);
+        let _source = source;
     }
 }
 
@@ -429,7 +429,7 @@ fn try_extract_item_for_blocks<'a>(
             token_range: toks,
         });
     }
-    Ok(out.into_inner())
+    Ok(out)
 }
 
 /// Parses and validates an item-level `comptime for` binding (`T`, `_`, or `(U, S)`).
@@ -524,7 +524,7 @@ pub fn expand_item_comptime_for_to_slab(
     let digest = compute_slab_expansion_digest(slab.view());
 
     Ok(ExpandedItemForSlab {
-        source: rendered.into_inner(),
+        source: rendered,
         slab: slab.into_inner(),
         expanded_block_count: 1,
         expanded_item_count: top_level_count,
@@ -553,15 +553,12 @@ pub fn expand_file_item_comptime_fors(
         lower_file(source.as_bytes(), edition, extensions, alloc).map_err(parse_error_to_item_for_error)?,
         alloc,
     );
-    let blocks = scratch::guard(try_extract_item_for_blocks(initial.view(), alloc)?, alloc);
+    let blocks = try_extract_item_for_blocks(initial.view(), alloc)?;
     if blocks.is_empty() {
         return Ok(ExpandedFileItemFors::Unchanged);
     }
 
-    let mut out = scratch::guard(
-        <CapString as blaze_own::cap::TryAlloc>::try_reserved(source.len().min(MAX_ITEM_FOR_BYTES)).map_err(blaze_own::AllocFailure::from)?,
-        alloc,
-    );
+    let mut out = <CapString as blaze_own::cap::TryAlloc>::try_reserved(source.len().min(MAX_ITEM_FOR_BYTES)).map_err(blaze_own::AllocFailure::from)?;
     let mut cursor = 0usize;
     let expanded_block_count = blocks.len();
     let mut expanded_item_count = 0usize;
@@ -610,7 +607,7 @@ pub fn expand_file_item_comptime_fors(
         }
     };
 
-    blaze_own::swap_linear(&mut boxed.source, &mut *out);
+    blaze_own::swap_linear(&mut boxed.source, &mut out);
     blaze_own::swap_linear(&mut boxed.slab, &mut *slab);
     Ok(ExpandedFileItemFors::Expanded(boxed))
 }
@@ -727,12 +724,9 @@ fn expand_block_into(
                     .map_err(parse_error_to_item_for_error)?,
                 alloc,
             );
-            let nested_blocks = scratch::guard(try_extract_item_for_blocks(nested_file.view(), alloc)?, alloc);
+            let nested_blocks = try_extract_item_for_blocks(nested_file.view(), alloc)?;
             if !nested_blocks.is_empty() {
-                let mut nested_out = scratch::guard(
-                    <CapString as blaze_own::cap::TryAlloc>::try_reserved(substituted.len().min(MAX_ITEM_FOR_BYTES)).map_err(blaze_own::AllocFailure::from)?,
-                    alloc,
-                );
+                let mut nested_out = <CapString as blaze_own::cap::TryAlloc>::try_reserved(substituted.len().min(MAX_ITEM_FOR_BYTES)).map_err(blaze_own::AllocFailure::from)?;
                 let src = substituted.as_str();
                 let mut cursor = 0usize;
                 for &inner in nested_blocks.as_slice() {
@@ -1735,7 +1729,7 @@ mod tests {
             let erased = blaze_own::Erased::new(allocator);
             let alloc = erased.handle();
             {
-                let mut out = guard(<CapString as blaze_own::cap::TryAlloc>::try_reserved(16).map_err(blaze_own::AllocFailure::from)?, alloc);
+                let mut out = <CapString as blaze_own::cap::TryAlloc>::try_reserved(16).map_err(blaze_own::AllocFailure::from)?;
                 Ok::<_, blaze_own::AllocFailure>(out.push_str("prefix "))?;
                 let result = substitute_type_bindings(
                     "x: T", &[("T", "VeryLongConcreteType")], Edition::Edition2024, &mut out,

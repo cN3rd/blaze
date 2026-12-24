@@ -166,7 +166,7 @@ pub enum FailureReason {
 
 /// Kernel-verified proof produced by [`auto_prove`].
 #[derive(Debug)]
-pub struct AutoProof<'a> {
+pub struct AutoProof {
     /// Closed proof term verified by `KernelEnv` (`infer_type(proof) ≡ goal_ty`).
     pub proof: ExprId,
     /// Exact deterministic fuel units consumed.
@@ -180,12 +180,12 @@ pub struct AutoProof<'a> {
     /// Number of proof steps applied.
     pub tactic_steps: u32,
     /// Deterministic trace of proof steps that closed the goal.
-    pub trace: Guarded<'a, Vec<ProofStep>>,
+    pub trace: Vec<ProofStep>,
 }
 
 /// Deterministic failure diagnostics returned by [`auto_prove`].
 #[derive(Debug)]
-pub struct AutoFailure<'a> {
+pub struct AutoFailure {
     pub reason: FailureReason,
     pub fuel_used: u32,
     pub fuel_limit: u32,
@@ -194,24 +194,24 @@ pub struct AutoFailure<'a> {
     /// Deepest / most specific open subgoal where proof search stalled.
     pub open_goal: Option<ExprId>,
     /// Partial trace leading up to failure.
-    pub trace: Guarded<'a, Vec<ProofStep>>,
+    pub trace: Vec<ProofStep>,
 }
 
 /// Outcome of [`auto_prove`] or [`auto_prove_portfolio`].
 #[derive(Debug)]
-pub enum AutoOutcome<'a> {
-    Proved(AutoProof<'a>),
-    Failed(AutoFailure<'a>),
+pub enum AutoOutcome {
+    Proved(AutoProof),
+    Failed(AutoFailure),
 }
 
-impl<'a> AutoOutcome<'a> {
+impl<'a> AutoOutcome {
     #[inline]
     pub fn is_proved(&self) -> bool {
         matches!(self, Self::Proved(_))
     }
 
     #[inline]
-    pub fn proof(&self) -> Option<&AutoProof<'a>> {
+    pub fn proof(&self) -> Option<&AutoProof> {
         match self {
             Self::Proved(p) => Some(p),
             Self::Failed(_) => None,
@@ -219,7 +219,7 @@ impl<'a> AutoOutcome<'a> {
     }
 
     #[inline]
-    pub fn failure(&self) -> Option<&AutoFailure<'a>> {
+    pub fn failure(&self) -> Option<&AutoFailure> {
         match self {
             Self::Proved(_) => None,
             Self::Failed(f) => Some(f),
@@ -259,7 +259,7 @@ pub fn auto_prove<'a>(
     env: &mut KernelEnv<'a>,
     goal_ty: ExprId,
     config: AutoConfig,
-) -> AutoOutcome<'a> {
+) -> AutoOutcome {
     let alloc = env.alloc();
     let mut state = SearchState::new(alloc, config);
     let mut ctx = LocalCtx::new(alloc);
@@ -338,7 +338,7 @@ pub fn auto_prove_and_register<'a>(
     goal_ty: ExprId,
     config: AutoConfig,
     allowed_axioms: &[&str],
-) -> Result<(AutoProof<'a>, VerifiedTheorem<'a>), AutoFailure<'a>> {
+) -> Result<(AutoProof, VerifiedTheorem), AutoFailure> {
     match auto_prove(env, goal_ty, config) {
         AutoOutcome::Failed(f) => Err(f),
         AutoOutcome::Proved(ap) => {
@@ -387,7 +387,7 @@ pub fn auto_prove_portfolio<'a>(
     total_fuel: u32,
     base_seed: u64,
     attempts: u32,
-) -> AutoOutcome<'a> {
+) -> AutoOutcome {
     let alloc = env.alloc();
     let count = attempts.max(1);
     let strategies = [
@@ -400,7 +400,7 @@ pub fn auto_prove_portfolio<'a>(
     let mut prng = base_seed ^ 0x517C_C1B7_2722_0A95;
     let mut remaining = total_fuel;
     let mut cumulative_used: u32 = 0;
-    let mut last_failure: Option<AutoFailure<'a>> = None;
+    let mut last_failure: Option<AutoFailure> = None;
 
     for (i, strategy) in (0..count).zip(strategies.into_iter().cycle()) {
         if remaining == 0 {
@@ -442,7 +442,7 @@ pub fn auto_prove_portfolio<'a>(
             seed: base_seed,
             strategy: Strategy::Balanced,
             open_goal: Some(goal_ty),
-            trace: guard(Vec::new(), alloc),
+            trace: Vec::new(),
         }),
     }
 }
@@ -468,27 +468,27 @@ enum StepAbort {
     Kernel(KernelError),
 }
 
-struct SearchState<'a> {
+struct SearchState {
     config: AutoConfig,
     fuel_left: u32,
     tactic_steps: u32,
     // Transferred directly into the public AutoProof/AutoFailure result.
-    trace: Guarded<'a, Vec<ProofStep>>,
-    active_goals: Guarded<'a, Vec<(ExprId, usize)>>,
+    trace: Vec<ProofStep>,
+    active_goals: Vec<(ExprId, usize)>,
     best_open_goal: Option<ExprId>,
     best_open_depth: u32,
     hit_out_of_fuel: bool,
     hit_depth: bool,
 }
 
-impl<'a> SearchState<'a> {
+impl<'a> SearchState {
     fn new(alloc: Alloc<'a>, config: AutoConfig) -> Self {
         Self {
             config,
             fuel_left: config.fuel,
             tactic_steps: 0,
-            trace: guard(Vec::new(), alloc),
-            active_goals: guard(Vec::new(), alloc),
+            trace: Vec::new(),
+            active_goals: Vec::new(),
             best_open_goal: None,
             best_open_depth: 0,
             hit_out_of_fuel: false,
@@ -539,13 +539,13 @@ struct Hyp {
     fvar_id: Option<u32>,
 }
 
-struct LocalCtx<'a> {
-    hyps: Guarded<'a, Vec<Hyp>>,
+struct LocalCtx {
+    hyps: Vec<Hyp>,
 }
 
-impl<'a> LocalCtx<'a> {
+impl<'a> LocalCtx {
     fn new(alloc: Alloc<'a>) -> Self {
-        Self { hyps: guard(Vec::new(), alloc) }
+        Self { hyps: Vec::new() }
     }
 
     fn snapshot(&self) -> usize {
@@ -553,7 +553,7 @@ impl<'a> LocalCtx<'a> {
     }
 
     fn restore(&mut self, mark: usize) {
-        self.hyps.get_mut().truncate(mark);
+        self.hyps.truncate(mark);
     }
 
     fn push_fvar(&mut self, fvar_id: u32, expr: ExprId, ty: ExprId) {
@@ -604,7 +604,7 @@ struct EnvIndex<'a> {
     nat_succ_n: Option<NameId>,
     nat_rec_n: Option<NameId>,
     /// Reusable theorems & constructors in deterministic `NameId` order (never `sorryAx`).
-    lemmas: Guarded<'a, Vec<NameId>>,
+    lemmas: Vec<NameId>,
     /// Map `inductive_name -> recursor_name`.
     recursors: ABTreeMap<'a, NameId, NameId>,
 }
@@ -612,7 +612,7 @@ struct EnvIndex<'a> {
 impl<'a> EnvIndex<'a> {
     fn build(env: &KernelEnv<'a>) -> Self {
         let alloc = env.alloc();
-        let mut lemmas = guard(Vec::new(), alloc);
+        let mut lemmas = Vec::new();
         let mut recursors = ABTreeMap::new_in(alloc);
 
         for name in env.decl_names() {
@@ -937,7 +937,7 @@ fn mk_ctor_ne_false(
 
     // Build each minor premise: wrap `True` (for `ci`) or `False` (for others) in lambdas matching
     // that minor's binder telescope!
-    let mut rec_args = guard(Vec::new(), env.alloc());
+    let mut rec_args = Vec::new();
     rec_args.push(const_prop);
 
     for m_idx in 0..num_minors {
@@ -970,7 +970,7 @@ fn wrap_const_for_telescope(
     mut ty: ExprId,
     result: ExprId,
 ) -> Option<ExprId> {
-    let mut binders = guard(Vec::new(), env.alloc());
+    let mut binders = Vec::new();
     loop {
         let w = env.whnf(ty).ok()?;
         let Expr::ForallE { binder_ty, body } = env.expr(w) else { break };
@@ -979,7 +979,7 @@ fn wrap_const_for_telescope(
         ty = env.instantiate(body, fv).ok()?;
     }
     let mut term = result;
-    while let Some((fv_id, bty)) = binders.get_mut().pop() {
+    while let Some((fv_id, bty)) = binders.pop() {
         let abs = env.abstract_fvar(term, fv_id).ok()?;
         term = env.mk_lam(bty, abs);
     }
@@ -1061,21 +1061,21 @@ struct CcNode {
 }
 
 struct CcGraph<'a> {
-    nodes: Guarded<'a, Vec<CcNode>>,
+    nodes: Vec<CcNode>,
     expr_to_node: ABTreeMap<'a, ExprId, u32>,
     /// Signature table `(find(f), find(a)) -> app_node` for congruence propagation.
     sig_table: ABTreeMap<'a, (u32, u32), u32>,
     /// Pending equality merges `(n1, n2, justify)`.
-    pending: Guarded<'a, Vec<(u32, u32, CcJustify)>>,
+    pending: Vec<(u32, u32, CcJustify)>,
 }
 
 impl<'a> CcGraph<'a> {
     fn new(alloc: Alloc<'a>) -> Self {
         Self {
-            nodes: guard(Vec::new(), alloc),
+            nodes: Vec::new(),
             expr_to_node: ABTreeMap::new_in(alloc),
             sig_table: ABTreeMap::new_in(alloc),
-            pending: guard(Vec::new(), alloc),
+            pending: Vec::new(),
         }
     }
 
@@ -1115,7 +1115,7 @@ impl<'a> CcGraph<'a> {
                 return Ok(x);
             }
             let gp = self.nodes.as_slice().get(idx(p)).ok_or(StepAbort::NoProof)?.uf_parent;
-            self.nodes.get_mut().get_mut(idx(x)).ok_or(StepAbort::NoProof)?.uf_parent = gp;
+            self.nodes.get_mut(idx(x)).ok_or(StepAbort::NoProof)?.uf_parent = gp;
             x = gp;
         }
     }
@@ -1128,16 +1128,16 @@ impl<'a> CcGraph<'a> {
 
     /// Re-root the proof tree containing `u` so that `u` becomes its root (`proof_parent = None`).
     fn reroot_proof_tree(&mut self, alloc: Alloc<'a>, u: u32) -> Result<(), StepAbort> {
-        let mut chain = guard(Vec::new(), alloc);
+        let mut chain = Vec::new();
         let mut cur = u;
         while let Some(edge) = self.nodes.as_slice().get(idx(cur)).ok_or(StepAbort::NoProof)?.proof_parent {
             chain.push((cur, edge));
             cur = edge.to;
         }
-        self.nodes.get_mut().get_mut(idx(u)).ok_or(StepAbort::NoProof)?.proof_parent = None;
+        self.nodes.get_mut(idx(u)).ok_or(StepAbort::NoProof)?.proof_parent = None;
         for (child, edge) in chain.as_slice() {
             // Reverse `child -> edge.to` into `edge.to -> child` with flipped direction.
-            self.nodes.get_mut().get_mut(idx(edge.to)).ok_or(StepAbort::NoProof)?.proof_parent = Some(CcEdge {
+            self.nodes.get_mut(idx(edge.to)).ok_or(StepAbort::NoProof)?.proof_parent = Some(CcEdge {
                 to: *child,
                 forward: !edge.forward,
                 justify: edge.justify,
@@ -1149,7 +1149,7 @@ impl<'a> CcGraph<'a> {
     fn saturate(
         &mut self,
         env: &mut KernelEnv<'a>,
-        state: &mut SearchState<'a>,
+        state: &mut SearchState,
     ) -> Result<(), StepAbort> {
         let alloc = env.alloc();
         // Add whnf definitional bridges for all interned nodes.
@@ -1172,7 +1172,7 @@ impl<'a> CcGraph<'a> {
         let mut changed = true;
         while changed {
             changed = false;
-            while let Some((u, v, justify)) = self.pending.get_mut().pop() {
+            while let Some((u, v, justify)) = self.pending.pop() {
                 state.tick()?;
                 let ru = self.find(u)?;
                 let rv = self.find(v)?;
@@ -1181,7 +1181,7 @@ impl<'a> CcGraph<'a> {
                 }
                 // Connect proof spanning trees (always acyclic because `ru != rv`).
                 self.reroot_proof_tree(alloc, u)?;
-                self.nodes.get_mut().get_mut(idx(u)).ok_or(StepAbort::NoProof)?.proof_parent = Some(CcEdge {
+                self.nodes.get_mut(idx(u)).ok_or(StepAbort::NoProof)?.proof_parent = Some(CcEdge {
                     to: v,
                     forward: true,
                     justify,
@@ -1190,12 +1190,12 @@ impl<'a> CcGraph<'a> {
                 let rank_u = self.nodes.as_slice().get(idx(ru)).ok_or(StepAbort::NoProof)?.uf_rank;
                 let rank_v = self.nodes.as_slice().get(idx(rv)).ok_or(StepAbort::NoProof)?.uf_rank;
                 if rank_u < rank_v {
-                    self.nodes.get_mut().get_mut(idx(ru)).ok_or(StepAbort::NoProof)?.uf_parent = rv;
+                    self.nodes.get_mut(idx(ru)).ok_or(StepAbort::NoProof)?.uf_parent = rv;
                 } else if rank_u > rank_v {
-                    self.nodes.get_mut().get_mut(idx(rv)).ok_or(StepAbort::NoProof)?.uf_parent = ru;
+                    self.nodes.get_mut(idx(rv)).ok_or(StepAbort::NoProof)?.uf_parent = ru;
                 } else {
-                    self.nodes.get_mut().get_mut(idx(rv)).ok_or(StepAbort::NoProof)?.uf_parent = ru;
-                    self.nodes.get_mut().get_mut(idx(ru)).ok_or(StepAbort::NoProof)?.uf_rank =
+                    self.nodes.get_mut(idx(rv)).ok_or(StepAbort::NoProof)?.uf_parent = ru;
+                    self.nodes.get_mut(idx(ru)).ok_or(StepAbort::NoProof)?.uf_rank =
                         rank_u.saturating_add(1);
                 }
                 changed = true;
@@ -1262,7 +1262,7 @@ impl<'a> CcGraph<'a> {
 
         let alloc = env.alloc();
         // Collect ancestor paths from `src` and `dst` to their shared proof-tree root.
-        let mut src_anc = guard(Vec::new(), alloc);
+        let mut src_anc = Vec::new();
         let mut src_pos: ABTreeMap<'a, u32, usize> = ABTreeMap::new_in(alloc);
         let mut cur = src;
         loop {
@@ -1276,7 +1276,7 @@ impl<'a> CcGraph<'a> {
             }
         }
 
-        let mut dst_path = guard(Vec::new(), alloc);
+        let mut dst_path = Vec::new();
         let mut cur = dst;
         let lca_idx_in_src;
         loop {
@@ -1314,7 +1314,7 @@ impl<'a> CcGraph<'a> {
             current_node = edge.to;
         }
 
-        while let Some((child_n, edge)) = dst_path.get_mut().pop() {
+        while let Some((child_n, edge)) = dst_path.pop() {
             // Traversing `edge.to -> child_n` (opposite direction of `edge`).
             let step_pf = self.explain_edge(
                 env,
@@ -1551,9 +1551,9 @@ fn collect_subterms(env: &KernelEnv<'_>, e: ExprId, out: &mut Vec<ExprId>, depth
 fn prove_goal<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
-    ctx: &mut LocalCtx<'a>,
+    ctx: &mut LocalCtx,
     goal: ExprId,
-    state: &mut SearchState<'a>,
+    state: &mut SearchState,
     depth: u32,
     rw_steps: u32,
 ) -> Result<ExprId, StepAbort> {
@@ -1570,7 +1570,7 @@ fn prove_goal<'a>(
 
     state.active_goals.push(goal_key);
     let result = prove_goal_inner(env, idx_env, ctx, goal, state, depth, rw_steps);
-    if state.active_goals.get_mut().pop() != Some(goal_key) {
+    if state.active_goals.pop() != Some(goal_key) {
         return Err(StepAbort::NoProof);
     }
     if result.is_err() {
@@ -1582,9 +1582,9 @@ fn prove_goal<'a>(
 fn prove_goal_inner<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
-    ctx: &mut LocalCtx<'a>,
+    ctx: &mut LocalCtx,
     goal: ExprId,
-    state: &mut SearchState<'a>,
+    state: &mut SearchState,
     depth: u32,
     rw_steps: u32,
 ) -> Result<ExprId, StepAbort> {
@@ -1635,10 +1635,10 @@ fn prove_goal_inner<'a>(
 fn prove_after_saturation<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
-    ctx: &mut LocalCtx<'a>,
+    ctx: &mut LocalCtx,
     goal: ExprId,
     goal_whnf: ExprId,
-    state: &mut SearchState<'a>,
+    state: &mut SearchState,
     depth: u32,
     rw_steps: u32,
 ) -> Result<ExprId, StepAbort> {
@@ -1752,9 +1752,9 @@ fn prove_after_saturation<'a>(
 fn try_direct_close<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
-    ctx: &LocalCtx<'a>,
+    ctx: &LocalCtx,
     goal: ExprId,
-    state: &mut SearchState<'a>,
+    state: &mut SearchState,
 ) -> Result<Option<ExprId>, StepAbort> {
     let goal_w = env.whnf(goal).map_err(StepAbort::Kernel)?;
 
@@ -1835,8 +1835,8 @@ fn try_direct_close<'a>(
 fn saturate_context<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
-    ctx: &mut LocalCtx<'a>,
-    state: &mut SearchState<'a>,
+    ctx: &mut LocalCtx,
+    state: &mut SearchState,
 ) -> Result<(), StepAbort> {
     let mut round = 0u32;
     while round < 4 && ctx.hyps.len() < 48 {
@@ -1945,16 +1945,16 @@ fn mk_and_proj_via_rec(
 fn try_congruence_closure<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
-    ctx: &LocalCtx<'a>,
+    ctx: &LocalCtx,
     goal: ExprId,
-    state: &mut SearchState<'a>,
+    state: &mut SearchState,
 ) -> Result<Option<ExprId>, StepAbort> {
     if idx_env.eq_n.is_none() || idx_env.eq_refl_n.is_none() || idx_env.eq_rec_n.is_none() {
         return Ok(None);
     }
 
     // Collect equality hypotheses in `ctx`.
-    let mut eq_hyps = guard(Vec::new(), env.alloc());
+    let mut eq_hyps = Vec::new();
     for h in ctx.hyps.as_slice() {
         if let Some((u, alpha, a, b)) = decompose_eq(env, idx_env, h.ty) {
             eq_hyps.push((u, alpha, a, b, h.expr));
@@ -2064,9 +2064,9 @@ fn try_congruence_closure<'a>(
 fn try_exists_elim<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
-    ctx: &mut LocalCtx<'a>,
+    ctx: &mut LocalCtx,
     goal: ExprId,
-    state: &mut SearchState<'a>,
+    state: &mut SearchState,
     depth: u32,
     rw_steps: u32,
 ) -> Result<Option<ExprId>, StepAbort> {
@@ -2119,9 +2119,9 @@ fn try_exists_elim<'a>(
 fn try_or_elim<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
-    ctx: &mut LocalCtx<'a>,
+    ctx: &mut LocalCtx,
     goal: ExprId,
-    state: &mut SearchState<'a>,
+    state: &mut SearchState,
     depth: u32,
     rw_steps: u32,
 ) -> Result<Option<ExprId>, StepAbort> {
@@ -2181,9 +2181,9 @@ fn try_or_elim<'a>(
 fn try_logical_non_invertible<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
-    ctx: &mut LocalCtx<'a>,
+    ctx: &mut LocalCtx,
     goal_whnf: ExprId,
-    state: &mut SearchState<'a>,
+    state: &mut SearchState,
     depth: u32,
     rw_steps: u32,
 ) -> Result<Option<ExprId>, StepAbort> {
@@ -2211,7 +2211,7 @@ fn try_logical_non_invertible<'a>(
     if let (Some((u, alpha, pred)), Some(ex_intro_n)) =
         (decompose_exists(env, idx_env, goal_whnf), idx_env.exists_intro_n)
     {
-        let mut witnesses = guard(Vec::new(), env.alloc());
+        let mut witnesses = Vec::new();
         for h in ctx.hyps.as_slice() {
             if env.is_def_eq(h.ty, alpha).unwrap_or(false) && !witnesses.as_slice().contains(&h.expr)
             {
@@ -2225,7 +2225,7 @@ fn try_logical_non_invertible<'a>(
             if let Expr::Const { name: ind_n, .. } = env.expr(alpha_head) {
                 if let Some(ctors) = env.inductive_ctors(ind_n) {
                     let ctor_copy = { let alloc = env.alloc();
-                        guard(<[_]>::to_vec(ctors), alloc)
+                        <[_]>::to_vec(ctors)
                     };
                     for &c_name in ctor_copy.as_slice() {
                         if let Some(DeclKind::Ctor { num_params: 0, num_fields: 0, .. }) =
@@ -2244,7 +2244,7 @@ fn try_logical_non_invertible<'a>(
         if state.config.seed != 0 && witnesses.len() > 1 {
             let mut rng = state.config.seed ^ (u64::from(depth) << 32)
                 ^ u64::from(state.tactic_steps) ^ 0xE715_7500;
-            shuffle(witnesses.get_mut().as_mut_slice(), &mut rng);
+            shuffle(witnesses.as_mut_slice(), &mut rng);
         }
 
         for &w in witnesses.as_slice() {
@@ -2277,9 +2277,9 @@ struct RewriteRule {
 fn try_equational_rewrite<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
-    ctx: &mut LocalCtx<'a>,
+    ctx: &mut LocalCtx,
     goal_whnf: ExprId,
-    state: &mut SearchState<'a>,
+    state: &mut SearchState,
     depth: u32,
     rw_steps: u32,
 ) -> Result<Option<ExprId>, StepAbort> {
@@ -2288,7 +2288,7 @@ fn try_equational_rewrite<'a>(
     };
 
     // Collect candidate rewrite rules: local hypotheses first (including `ih`!), then env theorems.
-    let mut rules = guard(Vec::new(), env.alloc());
+    let mut rules = Vec::new();
     for h in ctx.hyps.as_slice() {
         rules.push(RewriteRule {
             source_name: None,
@@ -2321,32 +2321,32 @@ fn try_equational_rewrite<'a>(
         if local_end > rules.len() {
             return Err(StepAbort::NoProof);
         }
-        let (local, global) = rules.get_mut().as_mut_slice().split_at_mut(local_end);
+        let (local, global) = rules.as_mut_slice().split_at_mut(local_end);
         shuffle(local, &mut rng);
         shuffle(global, &mut rng);
     }
 
     // Collect all subterms of `g_lhs` and `g_rhs` (prefer original un-unfolded terms first so
     // theorems like `Nat.succ_add` match `Nat.add (succ k) a` before delta-unfolding!).
-    let mut lhs_subs = guard(Vec::new(), env.alloc());
+    let mut lhs_subs = Vec::new();
     let g_lhs_w = env.whnf(g_lhs).unwrap_or(g_lhs);
     { let alloc = env.alloc();
-        collect_subterms(env, g_lhs, lhs_subs.get_mut(), 0, alloc);
+        collect_subterms(env, g_lhs, lhs_subs, 0, alloc);
     }
     if g_lhs != g_lhs_w {
         { let alloc = env.alloc();
-            collect_subterms(env, g_lhs_w, lhs_subs.get_mut(), 0, alloc);
+            collect_subterms(env, g_lhs_w, lhs_subs, 0, alloc);
         }
     }
 
-    let mut rhs_subs = guard(Vec::new(), env.alloc());
+    let mut rhs_subs = Vec::new();
     let g_rhs_w = env.whnf(g_rhs).unwrap_or(g_rhs);
     { let alloc = env.alloc();
-        collect_subterms(env, g_rhs, rhs_subs.get_mut(), 0, alloc);
+        collect_subterms(env, g_rhs, rhs_subs, 0, alloc);
     }
     if g_rhs != g_rhs_w {
         { let alloc = env.alloc();
-            collect_subterms(env, g_rhs_w, rhs_subs.get_mut(), 0, alloc);
+            collect_subterms(env, g_rhs_w, rhs_subs, 0, alloc);
         }
     }
 
@@ -2397,7 +2397,7 @@ fn try_equational_rewrite<'a>(
                         continue;
                     }
                     // Every non-Prop binder must be assigned (Prop premises can be proved as subgoals!).
-                    let mut inst_args = guard(Vec::new(), env.alloc());
+                    let mut inst_args = Vec::new();
                     let mut all_ok = true;
                     for &(mv_id, mv_ty) in opened.binders.as_slice() {
                         if let Some(&val) = assign.get(&mv_id) {
@@ -2571,9 +2571,9 @@ fn cmp_expr_struct(env: &KernelEnv<'_>, a: ExprId, b: ExprId, depth: u32) -> cor
     }
 }
 
-struct OpenedEqRule<'a> {
-    binders: Guarded<'a, Vec<(u32, ExprId)>>,
-    mvar_ids: Guarded<'a, Vec<u32>>,
+struct OpenedEqRule {
+    binders: Vec<(u32, ExprId)>,
+    mvar_ids: Vec<u32>,
     eq_u: LevelId,
     eq_alpha: ExprId,
     lhs: ExprId,
@@ -2584,9 +2584,9 @@ fn open_eq_rule<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
     mut ty: ExprId,
-) -> Option<OpenedEqRule<'a>> {
-    let mut binders = guard(Vec::new(), env.alloc());
-    let mut mvar_ids = guard(Vec::new(), env.alloc());
+) -> Option<OpenedEqRule> {
+    let mut binders = Vec::new();
+    let mut mvar_ids = Vec::new();
     while binders.len() < 12 {
         let w = env.whnf(ty).ok()?;
         let Expr::ForallE { binder_ty, body } = env.expr(w) else { break };
@@ -2606,7 +2606,7 @@ fn open_eq_rule<'a>(
 struct BackwardCandidate<'a> {
     source_name: Option<NameId>,
     expr: ExprId,
-    binders: Guarded<'a, Vec<(u32, ExprId)>>,
+    binders: Vec<(u32, ExprId)>,
     assign: ABTreeMap<'a, u32, ExprId>,
     unassigned_premises: u32,
     tie_score: u64,
@@ -2616,13 +2616,13 @@ struct BackwardCandidate<'a> {
 fn try_backward_chain<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
-    ctx: &mut LocalCtx<'a>,
+    ctx: &mut LocalCtx,
     goal_whnf: ExprId,
-    state: &mut SearchState<'a>,
+    state: &mut SearchState,
     depth: u32,
     rw_steps: u32,
 ) -> Result<Option<ExprId>, StepAbort> {
-    let mut candidates = guard(Vec::new(), env.alloc());
+    let mut candidates = Vec::new();
 
     // 1. Local quantified hypotheses (`h : ∀ ..., conclusion`).
     for (hyp_idx, h) in ctx.hyps.as_slice().iter().enumerate() {
@@ -2636,7 +2636,7 @@ fn try_backward_chain<'a>(
             h.ty,
             goal_whnf,
             state.config.seed,
-            candidates.get_mut(),
+            candidates,
         );
     }
 
@@ -2658,14 +2658,14 @@ fn try_backward_chain<'a>(
                     ty,
                     goal_whnf,
                     state.config.seed,
-                    candidates.get_mut(),
+                    candidates,
                 );
             }
         }
     }
 
     // Preserve input order on ties (especially seed zero) without global sort scratch.
-    candidates.get_mut().as_mut_slice().sort_unstable_by_key(|c| {
+    candidates.as_mut_slice().sort_unstable_by_key(|c| {
         (c.unassigned_premises, c.source_name.is_some(), c.tie_score, c.insertion_order)
     });
 
@@ -2675,7 +2675,7 @@ fn try_backward_chain<'a>(
         for (&k, &v) in cand.assign.iter() {
             assign.insert(k, v);
         }
-        let mut args = guard(Vec::new(), env.alloc());
+        let mut args = Vec::new();
         let mut ok = true;
         for &(mv_id, mv_ty) in cand.binders.as_slice() {
             if let Some(&val) = assign.get(&mv_id) {
@@ -2712,7 +2712,7 @@ fn try_backward_chain<'a>(
 
 fn collect_backward_candidates<'a>(
     env: &mut KernelEnv<'a>,
-    ctx: &LocalCtx<'a>,
+    ctx: &LocalCtx,
     source_name: Option<NameId>,
     tag: u64,
     expr: ExprId,
@@ -2721,8 +2721,8 @@ fn collect_backward_candidates<'a>(
     seed: u64,
     out: &mut Vec<BackwardCandidate<'a>>,
 ) {
-    let mut binders = guard(Vec::new(), env.alloc());
-    let mut mvar_ids = guard(Vec::new(), env.alloc());
+    let mut binders = Vec::new();
+    let mut mvar_ids = Vec::new();
     while binders.len() < 10 {
         let Ok(w) = env.whnf(ty) else { return };
         let Expr::ForallE { binder_ty, body } = env.expr(w) else { break };
@@ -2814,7 +2814,7 @@ fn collect_backward_candidates<'a>(
             }
             if !still_non_prop {
                 let binders_copy = { let alloc = env.alloc();
-                    guard(<[_]>::to_vec(binders.as_slice()), alloc)
+                    <[_]>::to_vec(binders.as_slice())
                 };
                 { 
                     out.push(BackwardCandidate {
@@ -2839,17 +2839,17 @@ fn collect_backward_candidates<'a>(
 fn try_cases_and_induction<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
-    ctx: &mut LocalCtx<'a>,
+    ctx: &mut LocalCtx,
     goal: ExprId,
-    state: &mut SearchState<'a>,
+    state: &mut SearchState,
     depth: u32,
     rw_steps: u32,
 ) -> Result<Option<ExprId>, StepAbort> {
     let Ok(g_sort) = env.infer_sort(goal) else { return Ok(None) };
 
     // Collect candidate inductive `FVar`s in `ctx` that actually occur in `goal`.
-    let mut finite_vars = guard(Vec::new(), env.alloc());
-    let mut nat_vars = guard(Vec::new(), env.alloc());
+    let mut finite_vars = Vec::new();
+    let mut nat_vars = Vec::new();
 
     for h in ctx.hyps.as_slice() {
         let Some(fv_id) = h.fvar_id else { continue };
@@ -2897,13 +2897,13 @@ fn try_cases_and_induction<'a>(
     {
         // Order candidates: prefer variables appearing in recursive (first-arg) position of `Nat.*`
         // applications, with deterministic seeded tie-breaking.
-        let mut scored = guard(Vec::new(), env.alloc());
+        let mut scored = Vec::new();
         for (pos, &(fv_id, fv_expr, ind_ty)) in nat_vars.as_slice().iter().enumerate() {
             let rec_score = score_nat_induction_var(env, goal, fv_id);
             let tie = tie_break(state.config.seed, pos.widen_to::<u64>() ^ 0x1D0C_7104);
             scored.push((rec_score, tie, pos, fv_id, fv_expr, ind_ty));
         }
-        scored.get_mut().as_mut_slice().sort_unstable_by_key(|&(score, tie, pos, _, _, _)| (score, tie, pos));
+        scored.as_mut_slice().sort_unstable_by_key(|&(score, tie, pos, _, _, _)| (score, tie, pos));
 
         for &(_, _, _, fv_id, fv_expr, nat_ty) in scored.as_slice() {
             state.tick()?;
@@ -2948,9 +2948,9 @@ fn try_cases_and_induction<'a>(
 /// Lower score = better induction variable (prefers variables in the recursive argument position
 /// of function calls, weighting top-level / repeated recursive occurrences highest!).
 fn score_nat_induction_var(env: &KernelEnv<'_>, goal: ExprId, fv_id: u32) -> u32 {
-    let mut subs = guard(Vec::new(), env.alloc());
+    let mut subs = Vec::new();
     { let alloc = env.alloc();
-        collect_subterms(env, goal, subs.get_mut(), 0, alloc);
+        collect_subterms(env, goal, subs, 0, alloc);
     }
     let mut last_arg_hits = 0u32;
     let mut first_arg_hits = 0u32;
@@ -2980,28 +2980,28 @@ fn score_nat_induction_var(env: &KernelEnv<'_>, goal: ExprId, fv_id: u32) -> u32
 fn try_finite_enum_cases<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
-    ctx: &mut LocalCtx<'a>,
+    ctx: &mut LocalCtx,
     goal: ExprId,
     g_sort: LevelId,
     fv_id: u32,
     fv_expr: ExprId,
     ind_n: NameId,
     ind_ty: ExprId,
-    state: &mut SearchState<'a>,
+    state: &mut SearchState,
     depth: u32,
     rw_steps: u32,
 ) -> Result<Option<ExprId>, StepAbort> {
     let Some(&rec_n) = idx_env.recursors.get(&ind_n) else { return Ok(None) };
     let ctors_copy = { let alloc = env.alloc();
         let Some(ctors) = env.inductive_ctors(ind_n) else { return Ok(None) };
-        guard(<[_]>::to_vec(ctors), alloc)
+        <[_]>::to_vec(ctors)
     };
 
     // Build `motive = fun (x : ind_ty) => goal[x / fv_id]`.
     let abs = env.abstract_fvar(goal, fv_id).map_err(StepAbort::Kernel)?;
     let motive = env.mk_lam(ind_ty, abs);
 
-    let mut rec_args = guard(Vec::new(), env.alloc());
+    let mut rec_args = Vec::new();
     rec_args.push(motive);
 
     for &ctor_n in ctors_copy.as_slice() {
@@ -3038,13 +3038,13 @@ fn try_finite_enum_cases<'a>(
 fn try_nat_induction<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
-    ctx: &mut LocalCtx<'a>,
+    ctx: &mut LocalCtx,
     goal: ExprId,
     g_sort: LevelId,
     fv_id: u32,
     fv_expr: ExprId,
     nat_ty: ExprId,
-    state: &mut SearchState<'a>,
+    state: &mut SearchState,
     depth: u32,
     rw_steps: u32,
 ) -> Result<Option<ExprId>, StepAbort> {
@@ -3100,7 +3100,7 @@ fn try_nat_induction<'a>(
 fn try_generalized_nat_induction<'a>(
     env: &mut KernelEnv<'a>,
     idx_env: &EnvIndex<'a>,
-    ctx: &mut LocalCtx<'a>,
+    ctx: &mut LocalCtx,
     goal: ExprId,
     g_sort: LevelId,
     fv_id: u32,
@@ -3109,7 +3109,7 @@ fn try_generalized_nat_induction<'a>(
     other_id: u32,
     other_expr: ExprId,
     other_ty: ExprId,
-    state: &mut SearchState<'a>,
+    state: &mut SearchState,
     depth: u32,
     rw_steps: u32,
 ) -> Result<Option<ExprId>, StepAbort> {

@@ -53,7 +53,7 @@ pub(super) const PLACEHOLDER: Item = Item {
 /// Each outline starts by emptying it ([`OutlineScratch::empty`]), so what an earlier outline
 /// left is never read; its capacity is kept.
 pub struct OutlineScratch<'s> {
-    pub(crate) out: Outline<'s>,
+    pub(crate) out: Outline,
     pub(crate) working: Working<'s>,
 }
 
@@ -107,12 +107,12 @@ impl<'s> OutlineScratch<'s> {
         messages.clear();
         keys.clear();
         names.clear();
-        *file_names = crate::names_digest::file_names_digest("", &[]);
-        *file_attrs = AttrSpan::default();
-        *own_flags = ItemFlags::NONE;
-        *flags = ItemFlags::NONE;
-        *extensions = parser::Extensions::NONE;
-        *verification = parser::VerificationEnabled::Disabled;
+        file_names = crate::names_digest::file_names_digest("", &[]);
+        file_attrs = AttrSpan::default();
+        own_flags = ItemFlags::NONE;
+        flags = ItemFlags::NONE;
+        extensions = parser::Extensions::NONE;
+        verification = parser::VerificationEnabled::Disabled;
     }
 
     /// What it holds without growing: the outline's item column and the token columns.
@@ -120,7 +120,7 @@ impl<'s> OutlineScratch<'s> {
         self.out.items.capacity().saturating_add(self.working.columns.held())
     }
 
-    pub(super) fn into_outline(self, alloc: Alloc<'s>) -> Outline<'s> {
+    pub(super) fn into_outline(self, alloc: Alloc<'s>) -> Outline {
         let Self { mut out, working } = self;
         drop(working);
         out.topology = Some(crate::BpTree::from_items(&out.items, alloc));
@@ -133,8 +133,8 @@ impl<'s> OutlineScratch<'s> {
 /// after text, cleared and never freed (rule 11; docs/plan/design/memory.md, the frame
 /// reset per item).
 pub(crate) struct Working<'a> {
-    rows: rows::Stacks<'a>,
-    columns: rows::Columns<'a>,
+    rows: rows::Stacks,
+    columns: rows::Columns,
     digest: digest::Scratch<'a>,
 }
 

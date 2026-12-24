@@ -569,7 +569,7 @@ impl ChaCha20Poly1305 {
         alloc: Alloc<'_>,
     ) -> Result<Vec<u8>, AllocFailure> {
         let total = plaintext.len().saturating_add(TAG_LEN);
-        let mut out = LinearGuard::new(<Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total)?, move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(<Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total)?, move |v| drop(v));
         out.try_extend_from_slice(plaintext)?;
         let tag = self.seal_in_place(nonce, aad, out.as_mut_slice());
         out.try_extend_from_slice(&tag)?;
@@ -594,7 +594,7 @@ impl ChaCha20Poly1305 {
             return Err(CryptoError::CiphertextTooShort { len: ciphertext_and_tag.len() });
         };
         let bytes = blaze_own::cap::try_to_vec(ct).map_err(CryptoError::Alloc)?;
-        let mut out = LinearGuard::new(bytes, move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(bytes, move |v| drop(v));
         self.open_in_place(nonce, aad, out.as_mut_slice(), &tag).map_err(CryptoError::Auth)?;
         Ok(LinearGuard::dismiss(out))
     }
@@ -935,14 +935,14 @@ mod tests {
         // Encrypt/decrypt allocating API.
         let sealed = LinearGuard::new(
             { let alloc = h.alloc(); aead.encrypt_in(nonce, &aad, plaintext, alloc) }.expect("encrypt_in"),
-            |v| v.drop_with(h.alloc()),
+            |v| drop(v),
         );
         assert_eq!(sealed.len(), plaintext.len() + TAG_LEN);
         assert_eq!(&sealed.as_slice()[..plaintext.len()], expected_ct.as_slice());
         assert_eq!(&sealed.as_slice()[plaintext.len()..], &expected_tag);
         let opened = LinearGuard::new(
             { let alloc = h.alloc(); aead.decrypt_in(nonce, &aad, sealed.as_slice(), alloc) }.expect("decrypt_in"),
-            |v| v.drop_with(h.alloc()),
+            |v| drop(v),
         );
         assert_eq!(opened.as_slice(), plaintext);
 
@@ -1131,11 +1131,11 @@ mod tests {
             let aead = ChaCha20Poly1305::new(key);
             let sealed = LinearGuard::new(
                 { let alloc = h.alloc(); aead.encrypt_in(nonce, aad.as_slice(), pt.as_slice(), alloc) }.expect("encrypt"),
-                |v| v.drop_with(h.alloc()),
+                |v| drop(v),
             );
             let opened = LinearGuard::new(
                 { let alloc = h.alloc(); aead.decrypt_in(nonce, aad.as_slice(), sealed.as_slice(), alloc) }.expect("decrypt"),
-                |v| v.drop_with(h.alloc()),
+                |v| drop(v),
             );
             assert_eq!(opened.as_slice(), pt.as_slice());
 
@@ -1265,13 +1265,13 @@ mod tests {
         let x = XChaCha20Poly1305::new(aead_key);
         let sealed = LinearGuard::new(
             { let alloc = h.alloc(); x.encrypt_in(nonce24, &aad, pt, alloc) }.expect("seal"),
-            |v| v.drop_with(h.alloc()),
+            |v| drop(v),
         );
         assert_eq!(&sealed.as_slice()[..pt.len()], expected_ct.as_slice());
         assert_eq!(&sealed.as_slice()[pt.len()..], &expected_tag);
         let opened = LinearGuard::new(
             { let alloc = h.alloc(); x.decrypt_in(nonce24, &aad, sealed.as_slice(), alloc) }.expect("open"),
-            |v| v.drop_with(h.alloc()),
+            |v| drop(v),
         );
         assert_eq!(opened.as_slice(), pt);
     }

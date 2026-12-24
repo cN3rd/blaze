@@ -22,7 +22,7 @@ impl Machine<'_, '_, '_, '_> {
             let answer = self.cfg.as_deref_mut().map_or(CfgAnswer::Need, |cfg| cfg.atom("target_arch", Some(value)));
             match answer {
                 CfgAnswer::Need => {
-                    {  self.needs.atoms.value_mut().push(r) };
+                    {  self.needs.atoms.push(r) };
                     return None;
                 }
                 CfgAnswer::Yes | CfgAnswer::No => {

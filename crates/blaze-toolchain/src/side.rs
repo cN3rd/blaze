@@ -142,9 +142,9 @@ pub fn cut_triples<'t>(
     if targets.is_empty() && macros.is_none() {
         return Err(CutRefused::NothingAsked);
     }
-    let mut out = LinearGuard::new(Vec::new(), move |v: Vec<&str>| v.drop_with(alloc));
+    let mut out = LinearGuard::new(Vec::new(), move |v: Vec<&str>| drop(v));
     let mut recorded = {
-        LinearGuard::new(blaze_own::cap::try_to_vec(recorded).map_err(CutRefused::Alloc)?, move |v: Vec<&str>| v.drop_with(alloc))
+        LinearGuard::new(blaze_own::cap::try_to_vec(recorded).map_err(CutRefused::Alloc)?, move |v: Vec<&str>| drop(v))
     };
     recorded.sort_unstable();
     let asked = targets
@@ -291,12 +291,12 @@ use blaze_own::cap::Vec;
             Ok(value) => value,
             Err(err) => panic!("both recorded: {err:?}"),
         };
-        let one = LinearGuard::new(one, move |v| v.drop_with(alloc));
+        let one = LinearGuard::new(one, move |v| drop(v));
         let two = match cut_triples(&[SideTriple::target(MACRO_TRIPLE), SideTriple::target("aarch64-apple-darwin")], Some(SideTriple::macros()), &RECORDED, alloc) {
             Ok(value) => value,
             Err(err) => panic!("both recorded: {err:?}"),
         };
-        let two = LinearGuard::new(two, move |v| v.drop_with(alloc));
+        let two = LinearGuard::new(two, move |v| drop(v));
         assert_eq!(one.as_slice(), ["aarch64-apple-darwin", MACRO_TRIPLE]);
         assert_eq!(two.as_slice(), one.as_slice());
     }
@@ -313,7 +313,7 @@ use blaze_own::cap::Vec;
         let refused = cut_triples(&[SideTriple::target("riscv64gc-unknown-linux-gnu")], None, &RECORDED, alloc);
         assert_eq!(refused.map(|v| v.drop_with(alloc)), Err(CutRefused::NotRecorded { side: SideName::Target, triple: "riscv64gc-unknown-linux-gnu" }));
         let without_wasi = {
-            let mut triples = LinearGuard::new(Vec::new(), move |v: Vec<&str>| v.drop_with(alloc));
+            let mut triples = LinearGuard::new(Vec::new(), move |v: Vec<&str>| drop(v));
             triples.extend(RECORDED.iter().copied().filter(|t| *t != MACRO_TRIPLE));
             triples
         };
@@ -325,7 +325,7 @@ use blaze_own::cap::Vec;
             Ok(value) => value,
             Err(err) => panic!("recorded target: {err:?}"),
         };
-        target.drop_with(alloc);
+        drop(target);
     }
 
     /// The macro side is read only from its own triple's units: a manifest cut for the target

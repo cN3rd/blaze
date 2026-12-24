@@ -73,11 +73,11 @@ pub enum Asked {
 
 /// The `use` items of the blocks around `scope`, innermost first, and the names of the other
 /// items those blocks declare.
-pub struct InScope<'a, 'b> {
-    pub uses: Guarded<'a, Vec<BlockUse<'b>>>,
+pub struct InScope<'b> {
+    pub uses: Vec<BlockUse<'b>>,
     /// The names of the blocks' own items (any namespace): a `use` path that starts with one
     /// names an item of a block, which the world reads at the block's module or refuses.
-    pub locals: Guarded<'a, Vec<&'b str>>,
+    pub locals: Vec<&'b str>,
 }
 
 /// Each block owns its item rows. A malformed record reusing one block's
@@ -98,7 +98,7 @@ pub fn in_scope<'a, 'b>(
     name: u64,
     own_item: bool,
     alloc: Alloc<'a>,
-) -> Result<InScope<'a, 'b>, TextAt> {
+) -> Result<InScope<'a>, TextAt> {
     let mut found = InScope {
         uses: vector::<BlockUse<'b>>(alloc).freeze(),
         locals: vector::<&'b str>(alloc).freeze(),
@@ -114,7 +114,7 @@ pub fn in_scope<'a, 'b>(
         for &row in v.rows(block.items)? {
             let item = scoped_item(v, row, s)?;
             if item.syntax == u16::from(USE) {
-                found.uses.value_mut().push(BlockUse {
+                found.uses.push(BlockUse {
                     depth,
                     text: v.text_at(item.range)?,
                     scope: s,
@@ -125,12 +125,12 @@ pub fn in_scope<'a, 'b>(
                 if own_item && v.name(n)? == name {
                     declares |= resolve_local::value(v, item, n)?.is_some();
                 }
-                found.locals.value_mut().push(v.name_text(n)?);
+                found.locals.push(v.name_text(n)?);
             }
         }
         if own_item && declares {
             // The block's own item wins over the block's `use`s.
-            found.uses.value_mut().truncate(uses_before);
+            found.uses.truncate(uses_before);
             return Ok(found);
         }
         at = block.parent;
@@ -154,7 +154,7 @@ pub fn ask(
 }
 
 fn ask_found(
-    v: &ZirBodyView<'_>, name: NameIdx, found: &InScope<'_, '_>, names: &mut dyn ValueNames,
+    v: &ZirBodyView<'_>, name: NameIdx, found: &InScope<'_>, names: &mut dyn ValueNames,
 ) -> Result<Asked, TextAt> {
     if found.uses.is_empty() {
         return Ok(Asked::NoUses);
@@ -167,12 +167,12 @@ fn ask_found(
 
 /// Each visible import list depends only on the starting block and the nearest
 /// block declaring the value. Share it across names, including during replay.
-pub(super) struct Lookup<'a, 'b> {
+pub(super) struct Lookup<'a> {
     items: resolve_local::Items<'a>,
-    lists: crate::scratch::Guarded<'a, Map<(u32, Option<u32>), InScope<'a, 'b>>>,
+    lists: crate::scratch::Guarded<'a, Map<(u32, Option<u32>), InScope<'a>>>,
 }
 
-impl<'a, 'b> Lookup<'a, 'b> {
+impl<'a, 'b> Lookup<'a> {
     pub(super) fn new(alloc: Alloc<'a>) -> Self {
         Self {
             items: resolve_local::Items::new(alloc),

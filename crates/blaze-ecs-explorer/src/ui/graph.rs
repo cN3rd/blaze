@@ -204,8 +204,8 @@ pub fn step_and_pack(
         dt_raw
     };
 
-    let mut sim = guard(CapVec::<SimNode>::new(), alloc);
-    let mut index = guard(CapVec::<(Entity, usize)>::new(), alloc);
+    let mut sim = CapVec::<SimNode>::new();
+    let mut index = CapVec::<(Entity, usize)>::new();
     for (i, e) in entries.iter().enumerate() {
         let gb = world.get::<GraphNode>(e.entity)?
             .ok_or(EcsError::InvalidSnapshot { reason: "missing graph node" })?;
@@ -214,8 +214,8 @@ pub fn step_and_pack(
         {
             return Err(EcsError::InvalidSnapshot { reason: "invalid graph position or velocity" });
         }
-        index.0.push((e.entity, i));
-        sim.0.push(SimNode {
+        index.push((e.entity, i));
+        sim.push(SimNode {
             entity: e.entity,
             slot: e.slot,
             x: gb.x,
@@ -235,8 +235,8 @@ pub fn step_and_pack(
     }
 
     // Collect relational edges straight from `World` via real `ChildOf` and `IsA` pairs.
-    let mut rel_edges = guard(CapVec::<(usize, usize, bool)>::new(), alloc);
-    index.0.as_mut_slice().sort_unstable();
+    let mut rel_edges = CapVec::<(usize, usize, bool)>::new();
+    index.as_mut_slice().sort_unstable();
     for (j, target) in entries.iter().enumerate() {
         for (sources, isa) in [
             (world.children_slice(target.entity), false),
@@ -244,9 +244,9 @@ pub fn step_and_pack(
             (world.isa_dependents_slice(target.entity), true),
         ] {
             for source in sources {
-                if let Some((_, i)) = super::lookup_sorted(index.0.as_slice(), *source, |p| p.0) {
+                if let Some((_, i)) = super::lookup_sorted(index.as_slice(), *source, |p| p.0) {
                     if i != j {
-                        rel_edges.0.push((i, j, isa));
+                        rel_edges.push((i, j, isa));
                     }
                 }
             }
@@ -258,21 +258,21 @@ pub fn step_and_pack(
         what: "graph node records", len: 0, additional: entries.len(),
     })?;
     let velocity_edges = if mode == GraphMode::Spatial { entries.len() } else { 0 };
-    let edge_words = rel_edges.0.len().checked_add(velocity_edges)
+    let edge_words = rel_edges.len().checked_add(velocity_edges)
         .and_then(|n| n.checked_mul(8)).ok_or(AllocFailure::CapacityOverflow {
-            what: "graph edge records", len: rel_edges.0.len(), additional: velocity_edges,
+            what: "graph edge records", len: rel_edges.len(), additional: velocity_edges,
         })?;
     out.nodes.try_reserve(node_words).map_err(blaze_own::AllocFailure::from)?;
     out.edges.try_reserve(edge_words).map_err(blaze_own::AllocFailure::from)?;
 
-    if mode == GraphMode::Relational && !sim.0.is_empty() {
+    if mode == GraphMode::Relational && !sim.is_empty() {
         // Exact for small graphs. Sample evenly spaced pairs for large graphs,
         // staggering the offset per row and weighting each sampled interaction.
-        let stride = 1 + (sim.0.len() - 1) / 256;
+        let stride = 1 + (sim.len() - 1) / 256;
         let repel = 22_000.0f32 * f32::from(stride.min(65535).truncate_to::<u16>());
-        let len = sim.0.len();
+        let len = sim.len();
         for i in 0..len {
-            let (left, right) = sim.0.as_mut_slice().split_at_mut(i + 1);
+            let (left, right) = sim.as_mut_slice().split_at_mut(i + 1);
             let Some(ni) = left.last_mut() else { continue };
             ni.fx -= ni.x * 0.35;
             ni.fy -= ni.y * 0.35;
@@ -294,9 +294,9 @@ pub fn step_and_pack(
         }
 
         // Hooke springs along relational ECS edges (`ChildOf` tighter, `IsA` looser)
-        for &(a, b, is_isa) in rel_edges.0.as_slice() {
+        for &(a, b, is_isa) in rel_edges.as_slice() {
             let (Some(na), Some(nb)) =
-                (sim.0.as_slice().get(a).copied(), sim.0.as_slice().get(b).copied())
+                (sim.as_slice().get(a).copied(), sim.as_slice().get(b).copied())
             else {
                 continue;
             };
@@ -308,11 +308,11 @@ pub fn step_and_pack(
             let force = (dist - rest) * k;
             let ux = dx / dist;
             let uy = dy / dist;
-            if let Some(sa) = sim.0.as_mut_slice().get_mut(a) {
+            if let Some(sa) = sim.as_mut_slice().get_mut(a) {
                 sa.fx += ux * force;
                 sa.fy += uy * force;
             }
-            if let Some(sb) = sim.0.as_mut_slice().get_mut(b) {
+            if let Some(sb) = sim.as_mut_slice().get_mut(b) {
                 sb.fx -= ux * force;
                 sb.fy -= uy * force;
             }
@@ -320,7 +320,7 @@ pub fn step_and_pack(
 
         // Semi-implicit Euler integration with smooth damping
         let damp = 0.84f32;
-        for s in sim.0.as_mut_slice() {
+        for s in sim.as_mut_slice() {
             if s.pinned {
                 s.vx = 0.0;
                 s.vy = 0.0;
@@ -340,7 +340,7 @@ pub fn step_and_pack(
     }
 
     // Compute displayed (px, py) positions based on mode
-    for s in sim.0.as_mut_slice() {
+    for s in sim.as_mut_slice() {
         if let Some((x, y)) = displayed_position(world, s.entity, mode, s.x, s.y) {
             s.px = x;
             s.py = y;
@@ -351,18 +351,18 @@ pub fn step_and_pack(
     }
 
     // Highlight hovered node & relational neighbors
-    let hover_idx = hovered_slot.and_then(|hs| sim.0.as_slice().iter().position(|s| s.visible && s.slot == hs));
+    let hover_idx = hovered_slot.and_then(|hs| sim.as_slice().iter().position(|s| s.visible && s.slot == hs));
     if let Some(hi) = hover_idx {
-        if let Some(sh) = sim.0.as_mut_slice().get_mut(hi) {
+        if let Some(sh) = sim.as_mut_slice().get_mut(hi) {
             sh.neighbor = true;
         }
-        for &(a, b, _) in rel_edges.0.as_slice() {
+        for &(a, b, _) in rel_edges.as_slice() {
             if a == hi {
-                if let Some(sb) = sim.0.as_mut_slice().get_mut(b) {
+                if let Some(sb) = sim.as_mut_slice().get_mut(b) {
                     sb.neighbor = true;
                 }
             } else if b == hi {
-                if let Some(sa) = sim.0.as_mut_slice().get_mut(a) {
+                if let Some(sa) = sim.as_mut_slice().get_mut(a) {
                     sa.neighbor = true;
                 }
             }
@@ -378,8 +378,8 @@ pub fn step_and_pack(
     let out = &mut **pending;
     // Pack WebGPU edge instances
     if mode == GraphMode::Relational {
-        for &(a, b, is_isa) in rel_edges.0.as_slice() {
-            let (Some(na), Some(nb)) = (sim.0.as_slice().get(a), sim.0.as_slice().get(b)) else {
+        for &(a, b, is_isa) in rel_edges.as_slice() {
+            let (Some(na), Some(nb)) = (sim.as_slice().get(a), sim.as_slice().get(b)) else {
                 continue;
             };
             if !na.visible || !nb.visible {
@@ -411,8 +411,8 @@ pub fn step_and_pack(
             out.edges.try_extend_from_slice(&[na.px, na.py, nb.px, nb.py, r, g, bl, al])?;
         }
     } else {
-        for &(a, b, is_isa) in rel_edges.0.as_slice() {
-            let (Some(na), Some(nb)) = (sim.0.as_slice().get(a), sim.0.as_slice().get(b)) else {
+        for &(a, b, is_isa) in rel_edges.as_slice() {
+            let (Some(na), Some(nb)) = (sim.as_slice().get(a), sim.as_slice().get(b)) else {
                 continue;
             };
             if !is_isa && na.visible && nb.visible {
@@ -424,7 +424,7 @@ pub fn step_and_pack(
                 out.edges.try_extend_from_slice(&[na.px, na.py, nb.px, nb.py, r, g, bl, al])?;
             }
         }
-        for s in sim.0.as_slice() {
+        for s in sim.as_slice() {
             if !s.visible {
                 continue;
             }
@@ -441,19 +441,19 @@ pub fn step_and_pack(
     }
 
     // Pack WebGPU node instances + JSON labels
-    let mut sorted_hits = guard(CapVec::<u32>::new(), alloc);
+    let mut sorted_hits = CapVec::<u32>::new();
     let hits = if find_hits.iter().zip(find_hits.iter().skip(1)).all(|(a, b)| a <= b) {
         find_hits
     } else {
-        sorted_hits.0.try_extend_from_slice(find_hits)?;
-        sorted_hits.0.as_mut_slice().sort_unstable();
-        sorted_hits.0.as_slice()
+        sorted_hits.try_extend_from_slice(find_hits)?;
+        sorted_hits.as_mut_slice().sort_unstable();
+        sorted_hits.as_slice()
     };
     let mut lw = CapStringWriter::new(&mut out.labels, alloc);
     // The writer retains the first allocation failure until finish().
     let mut labels_ok = lw.write_str("[").is_ok();
     let mut first_label = true;
-    for (s, entry) in sim.0.as_slice().iter().zip(entries.iter()) {
+    for (s, entry) in sim.as_slice().iter().zip(entries.iter()) {
         if !labels_ok {
             break;
         }
@@ -523,7 +523,7 @@ pub fn step_and_pack(
     }
     // Commit motion only after all fallible writes have succeeded.
     if mode == GraphMode::Relational {
-        for s in sim.0.as_slice() {
+        for s in sim.as_slice() {
             let gb = world.get_mut::<GraphNode>(s.entity)?
                 .ok_or(EcsError::InvalidSnapshot { reason: "missing graph node" })?;
             gb.x = s.x;

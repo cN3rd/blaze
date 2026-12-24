@@ -128,7 +128,7 @@ pub fn part_digest(bytes: &[u8]) -> ContentId {
 /// has a `;` outside brackets, or a `}` followed by such a token, inside one item. A brace
 /// group with no end (an unclosed `{`) ends the cutting; the rest is one part.
 /// Files too large for u32 offsets yield no parts.
-pub fn split_top_level<'a>(text: &str, alloc: Alloc<'a>) -> crate::Guarded<'a, Vec<Range>> {
+pub fn split_top_level<'a>(text: &str, alloc: Alloc<'a>) -> Vec<Range> {
     split_top_level_with(text, SkipOptions::CURRENT, alloc)
 }
 
@@ -137,7 +137,7 @@ pub fn split_top_level_with<'a>(
     text: &str,
     options: SkipOptions,
     alloc: Alloc<'a>,
-) -> crate::Guarded<'a, Vec<Range>> {
+) -> Vec<Range> {
     let mut parts = vector::<Range>(alloc);
     serial_ranges(text, options, |range| { parts.push(range) });
     parts.freeze()
@@ -161,7 +161,7 @@ pub fn split_top_level_par<'a>(
     chunks: usize,
     par: &impl OutlinePar,
     alloc: Alloc<'a>,
-) -> crate::Guarded<'a, Vec<Range>> {
+) -> Vec<Range> {
     split_top_level_par_with(text, chunks, SkipOptions::CURRENT, par, alloc)
 }
 
@@ -172,7 +172,7 @@ pub fn split_top_level_par_with<'a>(
     options: SkipOptions,
     par: &impl OutlinePar,
     alloc: Alloc<'a>,
-) -> crate::Guarded<'a, Vec<Range>> {
+) -> Vec<Range> {
     if let Some(cuts) = parallel_cuts(text, chunks, options, par) {
         return collect_ranges(&cuts, text.len(), alloc);
     }
@@ -186,7 +186,7 @@ fn parallel_cuts<'a>(
     chunks: usize,
     options: SkipOptions,
     par: &'a impl OutlinePar,
-) -> Option<Guarded<'a, Vec<u32>>> {
+) -> Option<Vec<u32>> {
     struct Job<'a> {
         start: u32,
         until: u32,
@@ -213,7 +213,7 @@ fn parallel_cuts<'a>(
         job.scan = Some((cuts, end));
     });
     { let alloc = shared.local();
-        let mut scans = vector::<Speculated<'a>>(shared.local());
+        let mut scans = vector::<Speculated>(shared.local());
         scans.reserve(jobs.len());
         for job in jobs.iter_mut() {
             let (cuts, end) = blaze_own::take_option(&mut job.scan)?;
@@ -233,7 +233,7 @@ fn ranges(cuts: &[u32], len: usize) -> impl Iterator<Item = Range> + '_ {
     })
 }
 
-fn collect_ranges<'a>(cuts: &[u32], len: usize, alloc: Alloc<'a>) -> crate::Guarded<'a, Vec<Range>> {
+fn collect_ranges<'a>(cuts: &[u32], len: usize, alloc: Alloc<'a>) -> Vec<Range> {
     let mut parts = vector::<Range>(alloc);
     if u32::try_from(len).is_err() { return parts.freeze(); }
     parts.reserve_exact(cuts.len().saturating_add(1));
@@ -420,8 +420,8 @@ fn is_doc(kind: TokenKind, style: DocStyle) -> bool {
 }
 
 /// What [`resplit`] gives: the parts of the new text, and how much of it was scanned again.
-pub struct Resplit<'a> {
-    pub parts: crate::Guarded<'a, Vec<Part>>,
+pub struct Resplit {
+    pub parts: Vec<Part>,
     /// The bytes of the new text scanned and digested again: from the start of the last old
     /// part wholly before the first changed byte, to the first cut the scan made in the common
     /// suffix at an old cut (moved by the edit's length), or to the end.
@@ -453,7 +453,7 @@ enum Plant {
 ///
 /// Invalid previous ranges cause a full rescan. A file too large for u32
 /// offsets yields no parts.
-pub fn resplit<'a>(prev_text: &str, prev: &[Part], text: &str, alloc: Alloc<'a>) -> Resplit<'a> {
+pub fn resplit<'a>(prev_text: &str, prev: &[Part], text: &str, alloc: Alloc<'a>) -> Resplit {
     resplit_with(prev_text, prev, text, SkipOptions::CURRENT, alloc)
 }
 
@@ -465,7 +465,7 @@ pub fn resplit_with<'a>(
     text: &str,
     options: SkipOptions,
     alloc: Alloc<'a>,
-) -> Resplit<'a> {
+) -> Resplit {
     resplit_in(prev_text, prev, text, options, Plant::Clean, alloc)
 }
 
@@ -476,7 +476,7 @@ fn resplit_in<'a>(
     options: SkipOptions,
     plant: Plant,
     alloc: Alloc<'a>,
-) -> Resplit<'a> {
+) -> Resplit {
     let mut parts = vector::<Part>(alloc);
     let mut cursor = 0;
     let valid = !prev.is_empty() && (!prev_text.is_empty() || prev.len() == 1) && prev.iter().all(|part| {
@@ -563,7 +563,7 @@ fn resplit_in<'a>(
 /// whitespace and no closing bracket (where a top-level item starts in formatted code). A wrong
 /// guess costs time, never the answer: [`join`] checks each. Limit speculation
 /// to 256 scans since a guess inside a single long item may scan to EOF.
-pub fn chunk_starts<'a>(text: &str, chunks: usize, alloc: Alloc<'a>) -> crate::Guarded<'a, Vec<u32>> {
+pub fn chunk_starts<'a>(text: &str, chunks: usize, alloc: Alloc<'a>) -> Vec<u32> {
     let bytes = text.as_bytes();
     let chunks = chunks.clamp(1, bytes.len().clamp(1, 256));
     let mut starts = vector::<u32>(alloc);
@@ -597,9 +597,9 @@ pub fn chunk_starts<'a>(text: &str, chunks: usize, alloc: Alloc<'a>) -> crate::G
 
 /// One chunk's speculative scan: from its start, as if a cut were there, to its first cut at
 /// or past `until`.
-pub struct Speculated<'a> {
+pub struct Speculated {
     start: u32,
-    cuts: Guarded<'a, Vec<u32>>,
+    cuts: Vec<u32>,
     end: End,
     options: SkipOptions,
 }
@@ -607,7 +607,7 @@ pub struct Speculated<'a> {
 /// The speculative scan of the chunk of `text` from `start` (one of [`chunk_starts`]) to
 /// `until` (the next one, or the text's length): run on any thread, one per chunk, and given to
 /// [`join`] in order.
-pub fn speculate<'a>(text: &str, start: u32, until: u32, alloc: Alloc<'a>) -> Speculated<'a> {
+pub fn speculate<'a>(text: &str, start: u32, until: u32, alloc: Alloc<'a>) -> Speculated {
     speculate_with(text, start, until, SkipOptions::CURRENT, alloc)
 }
 
@@ -618,7 +618,7 @@ pub fn speculate_with<'a>(
     until: u32,
     options: SkipOptions,
     alloc: Alloc<'a>,
-) -> Speculated<'a> {
+) -> Speculated {
     let mut cuts = vector::<u32>(alloc);
     let end = scan_chunk(text, start, until, options, |cut| {
         cuts.push(cut)
@@ -643,29 +643,29 @@ fn scan_chunk(
 /// true scan went over again.
 pub fn join<'a>(
     text: &str,
-    chunks: &[Speculated<'_>],
+    chunks: &[Speculated],
     alloc: Alloc<'a>,
-) -> (crate::Guarded<'a, Vec<Range>>, usize) {
+) -> (Vec<Range>, usize) {
     join_with(text, chunks, SkipOptions::CURRENT, alloc)
 }
 
 /// Reconcile scans from [`speculate_with`]. Invalid seams or incompatible options trigger a serial scan.
 pub fn join_with<'a>(
     text: &str,
-    chunks: &[Speculated<'_>],
+    chunks: &[Speculated],
     options: SkipOptions,
     alloc: Alloc<'a>,
-) -> (crate::Guarded<'a, Vec<Range>>, usize) {
+) -> (Vec<Range>, usize) {
     let (cuts, again) = join_cuts(text, chunks, options, alloc);
     (collect_ranges(&cuts, text.len(), alloc), again)
 }
 
 fn join_cuts<'a>(
     text: &str,
-    chunks: &[Speculated<'_>],
+    chunks: &[Speculated],
     options: SkipOptions,
     alloc: Alloc<'a>,
-) -> (Guarded<'a, Vec<u32>>, usize) {
+) -> (Vec<u32>, usize) {
     let mut cuts = vector::<u32>(alloc);
     let mut again = 0usize;
     if u32::try_from(text.len()).is_err() { return (cuts, 0); }
@@ -691,7 +691,7 @@ fn join_cuts<'a>(
     while end == End::Stopped && next < chunks.len() {
         let last = cuts.last().copied().unwrap_or(0);
         // A chunk wholly before the true scan is passed over.
-        let covers = |chunk: &Speculated<'_>| {
+        let covers = |chunk: &Speculated| {
             chunk.end != End::Stopped || chunk.cuts.last().is_some_and(|cut| *cut > last)
         };
         let Some(candidate) = chunks.get(next) else { break };

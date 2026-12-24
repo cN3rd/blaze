@@ -86,8 +86,8 @@ pub struct Plan {
 impl DropWith<Alloc<'_>> for Plan {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.text.drop_with(alloc);
-        self.rows.drop_with(alloc);
+        drop(self.text);
+        drop(self.rows);
     }
 }
 

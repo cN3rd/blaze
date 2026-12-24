@@ -252,7 +252,7 @@ where
     Engine<'a, S, L, R>: Sync,
 {
     let mut actions = guard_column(CapVec::new(), alloc.local());
-    let mut jobs = LinearGuard::new(CapVec::new(), |v: CapVec<Job<'a>>| v.drop_with(alloc.local()));
+    let mut jobs = LinearGuard::new(CapVec::new(), |v: CapVec<Job<'a>>| drop(v));
     let mut panicked: SVec<'a, Name> = Vec::new_in(alloc);
     let mut clock = pool.now();
     let mut stepped = {  ready.step(clock, Event::Start, &mut actions)? };

@@ -24,7 +24,7 @@ impl Bytes {
 
     pub(super) fn own(#[blaze::consumes] bytes: Vec<u8>) -> Self {
         fn release(#[blaze::consumes] v: Vec<u8>) {
-            v.drop_with(heap());
+            drop(v);
         }
         Self(LinearGuard::new(bytes, release))
     }
@@ -198,7 +198,7 @@ impl Shelf for Memory {
 
 fn filled() -> (Memory, ToolchainId) {
     fn release(#[blaze::consumes] files: Files) {
-        files.drop_with(heap());
+        drop(files);
     }
     let (bytes, packs) = sample();
     let id = ToolchainView::id_of_bytes(bytes.as_ref());

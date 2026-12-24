@@ -2413,6 +2413,8 @@ DISCARDING = ("map_err", "expect", "unwrap", "ok", "map")
 TEARDOWN = ("drop_with", "drop_with_alloc_elems", "drop_with_each", "drop_in_bump", "free", "free_in")
 # Unwrapping a value from an owner/guard that is now the value itself.
 UNWRAP = ("into_inner", "dismiss", "into_value")
+# A guard's accessors to its value (no arguments); on the value itself, the value.
+ACCESSORS = ("get_mut", "get", "value_mut", "value", "get_ref", "inner", "inner_mut", "as_inner", "as_mut_inner")
 # Functions that wrap `value` in a teardown guard: `name(value, alloc)`. On a value that frees
 # itself the guard is the value.
 GUARD_FNS = ("scoped", "guarded", "scratch", "guard", "guard_in", "guard_vec", "guard_vec_linear", "covariant", "linear")
@@ -2499,7 +2501,8 @@ def own_teardown_edits(diagnostics):
             if required and required[1] in GUARD_TYPES:
                 # A field or binding typed `Guarded<'a, X>`: the type is `X`.
                 node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
-                is_guard = lambda n: n.type == "generic_type" and n.child_by_field_name("type").text.decode().split("::")[-1] == required[1]
+                # The bound names the guard (`Scoped`); the source may name an alias of it (`Guarded`).
+                is_guard = lambda n: n.type == "generic_type" and (n.child_by_field_name("type").text.decode().split("::")[-1] == required[1] or guard_inner(n) is not None)
                 # The span may cover a type around the guard (`Option<Guarded<'a, X>>`).
                 inner = next((n for n in walk(node) if is_guard(n)), None) if node is not None else None
                 if inner is not None:
@@ -2580,6 +2583,23 @@ def own_teardown_edits(diagnostics):
                 start = node.start_byte if at + 1 < len(named) else named[at - 1].end_byte
                 edits.setdefault(path, []).append((start, end, ""))
             continue
+        if msg and msg.get("level") == "error" and code in ("E0061", "E0599"):
+            # `g.get_mut()` of a former guard: std's `get_mut` takes an index (E0061), or there is none.
+            span = next((sp for sp in msg["spans"] if sp.get("is_primary")), None)
+            if span is not None and not span.get("expansion") and span_fresh(span):
+                path = Path(os.path.normpath(span["file_name"]))
+                source = path.read_bytes()
+                call = innermost_call(source, span["byte_start"], span["byte_end"]) or innermost_call(source, span["byte_start"], span["byte_end"], args=True)
+                fn = call and call.child_by_field_name("function")
+                args = call and call.child_by_field_name("arguments")
+                zero = (code == "E0061" and re.match(r"this method takes \d+ arguments? but 0 arguments were supplied", msg.get("message", ""))) \
+                    or (code == "E0599" and re.match(r"no method named `(\w+)` found", msg.get("message", "")) and re.match(r"no method named `(\w+)`", msg.get("message", ""))[1] in ACCESSORS)
+                if zero and fn is not None and fn.type == "field_expression" and fn.child_by_field_name("field").text.decode() in ACCESSORS \
+                        and args.named_child_count == 0 and (path, call.start_byte) not in seen:
+                    seen.add((path, call.start_byte))
+                    recv = fn.child_by_field_name("value")
+                    edits.setdefault(path, []).append((call.start_byte, call.end_byte, source[recv.start_byte:recv.end_byte].decode()))
+                    continue
         if msg and msg.get("level") == "error" and code == "E0107":
             for child in msg.get("children", []):
                 for sp2 in child.get("spans", []):

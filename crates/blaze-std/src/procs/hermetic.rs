@@ -1338,8 +1338,8 @@ pub struct Outputs {
 impl DropWith<Alloc<'_>> for Outputs {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.text.drop_with(alloc);
-        self.rows.drop_with(alloc);
+        drop(self.text);
+        drop(self.rows);
     }
 }
 
@@ -1418,8 +1418,8 @@ impl DropWith<Alloc<'_>> for HermeticRun<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         self.outputs.drop_with(alloc);
-        self.stdout.drop_with(alloc);
-        self.stderr.drop_with(alloc);
+        drop(self.stdout);
+        drop(self.stderr);
     }
 }
 
@@ -1684,7 +1684,7 @@ pub fn drive<'a, Pt: Port, P: blaze_own::planted::Planted<HermeticPlant>>(
         match machine.next_effect() {
             Some(Effect::Start) => {
                 {
-                    let mut env = LinearGuard::new(Vec::new(), move |v: Vec<(&str, &str)>| v.drop_with(alloc));
+                    let mut env = LinearGuard::new(Vec::new(), move |v: Vec<(&str, &str)>| drop(v));
                     for pair in machine.env() {
                         env.push(pair);
                     }
@@ -1832,7 +1832,7 @@ pub fn confinement<'a, 's>(spec: &'s HermeticSpec<'s>, files: &'s dyn RootFiles,
     {
         let plan = Plan::new(PlanOpts { spec, system: &landlock::SYSTEM, files, alloc }, blaze_own::planted::NoPlant)?;
         let plan = LinearGuard::new(plan, move |p| p.drop_with(alloc));
-        let mut text = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
+        let mut text = LinearGuard::new(Vec::new(), move |v: Vec<u8>| drop(v));
         let mut put = |bytes: &[u8]| {
             ({ text.try_extend_from_slice(bytes) }).map_err(|_| Fault::OutOfMemory)
         };

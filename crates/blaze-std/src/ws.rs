@@ -737,7 +737,7 @@ mod tests {
     fn fragmented_message_with_interleaved_ping_and_close() {
         let h = heap();
         let alloc = h.alloc();
-        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| drop(v));
 
         ({ encode_frame_into(false, Opcode::Text, b"Hel", Some([0x37, 0xFA, 0x21, 0x3D]), &mut wire) })
             .expect("frag 1");
@@ -794,7 +794,7 @@ mod tests {
         assert_eq!(dec.next_message(), Err(WsError::ControlFrameTooLarge { len: 126 }));
 
         // Invalid UTF-8 in Text frame.
-        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| drop(v));
         ({ encode_frame_into(true, Opcode::Text, &[0xFF, 0xFE], None, &mut wire) }).expect("enc");
         let mut dec = WsDecoder::new_in(WsLimits::SHIPPED, alloc);
         dec.feed(wire.as_slice()).expect("feed");
@@ -803,7 +803,7 @@ mod tests {
         // 16-bit extended length payload (> 125 bytes).
         let mut big = OwnVec::new_in(alloc);
         big.resize(300, b'x');
-        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| drop(v));
         ({ encode_frame_into(true, Opcode::Binary, big.as_slice(), Some([9, 8, 7, 6]), &mut wire) })
             .expect("enc big");
         let mut dec = WsDecoder::new_in(WsLimits::SHIPPED, alloc);
@@ -877,7 +877,7 @@ mod tests {
     ) -> Result<(), Broke> {
         let erased = Erased::new(alloc);
         let scratch = erased.handle();
-        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(scratch));
+        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| drop(v));
         for msg in messages {
             let mask = if tape.coin("masked") {
                 Some([

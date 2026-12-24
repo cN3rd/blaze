@@ -542,7 +542,7 @@ fn fold_rings<'r>(
     sampler: SamplerRow,
     alloc: Alloc<'_>,
 ) -> Result<Profile, TelemetryError> {
-    let mut entries = LinearGuard::new(cap::Vec::<Entry>::new(), move |v| v.drop_with(alloc));
+    let mut entries = LinearGuard::new(cap::Vec::<Entry>::new(), move |v| drop(v));
     let mut on_cpu = 0u64;
     let mut parked = 0u64;
     let mut stops = [0u64; 5];
@@ -566,7 +566,7 @@ fn fold_rings<'r>(
 
     // By leaf, and by (leaf, caller) inside each leaf's run.
     entries.sort_unstable_by(|a, b| a.leaf.cmp(&b.leaf).then(a.caller.cmp(&b.caller)));
-    let mut leaves = LinearGuard::new(cap::Vec::<(u32, u64)>::new(), move |v| v.drop_with(alloc));
+    let mut leaves = LinearGuard::new(cap::Vec::<(u32, u64)>::new(), move |v| drop(v));
     reserve(&mut leaves, entries.len())?;
     let mut at = 0;
     while at < entries.len() {
@@ -577,7 +577,7 @@ fn fold_rings<'r>(
     let (funcs, other_funcs) = top::<TOP_FUNCS>(&mut leaves, symbols);
 
     let mut callers = [None; TOP_CALLERS_OF];
-    let mut rows = LinearGuard::new(cap::Vec::<(u32, u64)>::new(), move |v| v.drop_with(alloc));
+    let mut rows = LinearGuard::new(cap::Vec::<(u32, u64)>::new(), move |v| drop(v));
     for (slot, func) in callers.iter_mut().zip(funcs.iter().flatten()) {
         let start = entries.partition_point(|e| e.leaf < func.key);
         let end = entries.partition_point(|e| e.leaf <= func.key);
@@ -595,7 +595,7 @@ fn fold_rings<'r>(
 
     // By top-level span, then leaf.
     entries.sort_unstable_by(|a, b| a.span.cmp(&b.span).then(a.leaf.cmp(&b.leaf)));
-    let mut groups = LinearGuard::new(cap::Vec::<(u64, u64, usize, usize)>::new(), move |v| v.drop_with(alloc));
+    let mut groups = LinearGuard::new(cap::Vec::<(u64, u64, usize, usize)>::new(), move |v| drop(v));
     reserve(&mut groups, entries.len())?;
     let mut at = 0;
     while at < entries.len() {

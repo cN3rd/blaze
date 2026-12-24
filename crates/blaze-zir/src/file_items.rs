@@ -59,13 +59,13 @@ pub(super) const INITIAL_ROWS: usize = 1024;
 ///
 /// A `fn` body is read only as far as it may hold an item or a macro call ([`Bodies::Skipped`]):
 /// the syntax errors are those outside the bodies it leaves unread.
-pub fn outline<'a>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Outline<'a> {
+pub fn outline<'a>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Outline {
     outline_with(text, edition, Bodies::Skipped, alloc)
 }
 
 /// [`outline`], each entry's text fed to its digests as `F` says: [`ByTokens`] is [`outline`];
 /// [`ByBytes`], every entry by its bytes, is the control that puts trivia back in the keys.
-pub fn outline_fed_by<'a, F: Feed>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Outline<'a> {
+pub fn outline_fed_by<'a, F: Feed>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Outline {
     source_outline::<SideBySide, F>(text, edition, Bodies::Skipped, Extensions::NONE, detect_verification_enabled(text), alloc)
 }
 
@@ -77,7 +77,7 @@ pub use walk::OutlineScratch;
 impl OutlineScratch<'_> {
     /// The outline of `text`, a source file of `edition`, in `alloc` (see [`outline`] for what
     /// it holds).
-    pub fn outline<'a>(&mut self, text: &str, edition: Edition, alloc: Alloc<'a>) -> Outline<'a> {
+    pub fn outline<'a>(&mut self, text: &str, edition: Edition, alloc: Alloc<'a>) -> Outline {
         self.outline_with(text, edition, Bodies::Skipped, alloc)
     }
 
@@ -88,7 +88,7 @@ impl OutlineScratch<'_> {
         text: &str,
         edition: Edition,
         alloc: Alloc<'a>,
-    ) -> Outline<'a> {
+    ) -> Outline {
         walk::rows::outline::<SideBySide, F>(
             text,
             parser_edition(edition),
@@ -104,10 +104,10 @@ impl OutlineScratch<'_> {
     pub fn outline_tokens<'a>(
         &mut self,
         text: &str,
-        tokens: &TokenColumns<'_>,
+        tokens: &TokenColumns,
         edition: Edition,
         alloc: Alloc<'a>,
-    ) -> Result<Outline<'a>, TokensRefused> {
+    ) -> Result<Outline, TokensRefused> {
         walk::rows::outline_tokens::<SideBySide, ByTokens>(
             text,
             tokens,
@@ -123,7 +123,7 @@ impl OutlineScratch<'_> {
         part: &str,
         edition: Edition,
         alloc: Alloc<'a>,
-    ) -> Outline<'a> {
+    ) -> Outline {
         self.outline(part, edition, alloc)
     }
 
@@ -134,7 +134,7 @@ impl OutlineScratch<'_> {
         edition: Edition,
         bodies: Bodies,
         alloc: Alloc<'a>,
-    ) -> Outline<'a> {
+    ) -> Outline {
         self.outline_with_extensions(text, edition, bodies, Extensions::NONE, alloc)
     }
 
@@ -147,7 +147,7 @@ impl OutlineScratch<'_> {
         bodies: Bodies,
         extensions: Extensions,
         alloc: Alloc<'a>,
-    ) -> Outline<'a> {
+    ) -> Outline {
         self.outline_with_syntax(text, edition, bodies, extensions, detect_verification_enabled(text), alloc)
     }
 
@@ -160,7 +160,7 @@ impl OutlineScratch<'_> {
         extensions: Extensions,
         verification: parser::VerificationEnabled,
         alloc: Alloc<'a>,
-    ) -> Outline<'a> {
+    ) -> Outline {
         walk::rows::outline::<SideBySide, ByTokens>(
             text,
             parser_edition(edition),
@@ -179,7 +179,7 @@ impl OutlineScratch<'_> {
         edition: Edition,
         bodies: Bodies,
         alloc: Alloc<'a>,
-    ) -> Outline<'a> {
+    ) -> Outline {
         let (extensions, verification) = crate::syntax_settings(text);
         self.outline_with_syntax(text, edition, bodies, extensions, verification, alloc)
     }
@@ -191,7 +191,7 @@ impl OutlineScratch<'_> {
         edition: Edition,
         bodies: Bodies,
         alloc: Alloc<'a>,
-    ) -> Outline<'a> {
+    ) -> Outline {
         walk::rows::outline::<C, ByTokens>(
             text,
             parser_edition(edition),
@@ -215,10 +215,10 @@ impl OutlineScratch<'_> {
 /// ends past the text or is cut inside one of its characters.
 pub fn outline_tokens<'a>(
     text: &str,
-    tokens: &TokenColumns<'_>,
+    tokens: &TokenColumns,
     edition: Edition,
     alloc: Alloc<'a>,
-) -> Result<Outline<'a>, TokensRefused> {
+) -> Result<Outline, TokensRefused> {
     let mut scratch = OutlineScratch::new_in(alloc);
     walk::rows::outline_tokens::<SideBySide, ByTokens>(
         text,
@@ -242,7 +242,7 @@ pub use walk::token_outline::{
 /// alone: [`outline`] of the part's text, so positions are relative to the part's start, and
 /// the top-level disambiguators count only the part's entries until [`Assembled`] recounts
 /// them.
-pub fn outline_item<'a>(part: &str, edition: Edition, alloc: Alloc<'a>) -> Outline<'a> {
+pub fn outline_item<'a>(part: &str, edition: Edition, alloc: Alloc<'a>) -> Outline {
     outline(part, edition, alloc)
 }
 
@@ -253,7 +253,7 @@ pub fn outline_with<'a>(
     edition: Edition,
     bodies: Bodies,
     alloc: Alloc<'a>,
-) -> Outline<'a> {
+) -> Outline {
     outline_with_extensions(text, edition, bodies, Extensions::NONE, alloc)
 }
 
@@ -264,7 +264,7 @@ pub fn outline_with_extensions<'a>(
     bodies: Bodies,
     extensions: Extensions,
     alloc: Alloc<'a>,
-) -> Outline<'a> {
+) -> Outline {
     outline_with_syntax(text, edition, bodies, extensions, detect_verification_enabled(text), alloc)
 }
 
@@ -276,7 +276,7 @@ pub fn outline_with_syntax<'a>(
     extensions: Extensions,
     verification: parser::VerificationEnabled,
     alloc: Alloc<'a>,
-) -> Outline<'a> {
+) -> Outline {
     source_outline::<SideBySide, ByTokens>(text, edition, bodies, extensions, verification, alloc)
 }
 
@@ -286,7 +286,7 @@ pub fn outline_auto_extensions<'a>(
     edition: Edition,
     bodies: Bodies,
     alloc: Alloc<'a>,
-) -> Outline<'a> {
+) -> Outline {
     outline_with_defaults(text, edition, bodies, Extensions::NONE, alloc)
 }
 
@@ -297,7 +297,7 @@ pub fn outline_with_defaults<'a>(
     bodies: Bodies,
     defaults: Extensions,
     alloc: Alloc<'a>,
-) -> Outline<'a> {
+) -> Outline {
     let (extensions, verification) = crate::syntax_settings(text);
     outline_with_syntax(text, edition, bodies, defaults.with(extensions), verification, alloc)
 }
@@ -309,7 +309,7 @@ pub fn outline_hashed_by<'a, C: Compress>(
     edition: Edition,
     bodies: Bodies,
     alloc: Alloc<'a>,
-) -> Outline<'a> {
+) -> Outline {
     source_outline::<C, ByTokens>(text, edition, bodies, Extensions::NONE, detect_verification_enabled(text), alloc)
 }
 
@@ -320,7 +320,7 @@ fn source_outline<'a, C: Compress, F: Feed>(
     extensions: Extensions,
     verification: parser::VerificationEnabled,
     alloc: Alloc<'a>,
-) -> Outline<'a> {
+) -> Outline {
     let mut scratch = OutlineScratch::new_in(alloc);
     walk::rows::outline::<C, F>(text, parser_edition(edition), bodies, extensions, verification, &mut scratch);
     scratch.into_outline(alloc)
@@ -337,22 +337,22 @@ pub use crate::{
 
 /// What [`outline`] gives: plain data in the allocator `'a` names, the working form of a file's
 /// `FileItems` record ([`Outline::to_file_items`]).
-pub struct Outline<'a> {
-    items: Guarded<'a, Vec<Item>>,
+pub struct Outline {
+    items: Vec<Item>,
     /// Preorder topology. The parser's in-progress scratch outline has no topology yet.
-    topology: Option<BpTree<'a>>,
-    attrs: Guarded<'a, Vec<Attr>>,
+    topology: Option<BpTree>,
+    attrs: Vec<Attr>,
     file_attrs: AttrSpan,
-    errors: Guarded<'a, Vec<SyntaxError>>,
+    errors: Vec<SyntaxError>,
     /// The errors' messages, one after another, each copied from a `&str`.
-    messages: Guarded<'a, Vec<u8>>,
+    messages: Vec<u8>,
     /// Each top-level entry and its sibling key (its parent, kind and name or head), in order:
     /// what its disambiguator counts.
-    keys: Guarded<'a, Vec<(ItemIndex, ContentId)>>,
+    keys: Vec<(ItemIndex, ContentId)>,
     /// Each entry's names digest, beside `items`: what [`Outline::surface`]
     /// hashes. A column of the outline, not a field of blaze-surface's `Item`, so the record's
     /// form is unchanged; position-free, so a part's are the whole file's.
-    names: Guarded<'a, Vec<ContentId>>,
+    names: Vec<ContentId>,
     /// The digest of the file's inner attributes but its doc comments, by their text
     /// (`crate::names_digest::file_names_digest`): what the name solver reads of them, hashed
     /// first by [`Outline::surface`] (names-attr-4, rule 21).
@@ -366,7 +366,7 @@ pub struct Outline<'a> {
     verification: parser::VerificationEnabled,
 }
 
-impl Outline<'_> {
+impl Outline {
     /// Storage kept by the outline's owned columns and topology.
     pub fn retained_bytes(&self) -> usize {
         fn bytes<T>(column: &Vec<T>) -> usize {
@@ -383,7 +383,7 @@ impl Outline<'_> {
 
     /// Copy every column at its exact length into the caller's allocator. The names resolver
     /// uses this to move a file worker's result into the owning crate's frame.
-    pub fn copy_in<'b>(&self, alloc: Alloc<'b>) -> Outline<'b> {
+    pub fn copy_in<'b>(&self, alloc: Alloc<'b>) -> Outline {
         {
             let mut out = self.copy_rows(alloc);
             out.topology = Some(match &self.topology {
@@ -394,16 +394,16 @@ impl Outline<'_> {
         }
     }
 
-    fn copy_rows<'b>(&self, alloc: Alloc<'b>) -> Outline<'b> {
+    fn copy_rows<'b>(&self, alloc: Alloc<'b>) -> Outline {
         Outline {
-            items: guard(<[_]>::to_vec(&self.items), alloc),
+            items: <[_]>::to_vec(&self.items),
             topology: None,
-            attrs: guard(<[_]>::to_vec(&self.attrs), alloc),
+            attrs: <[_]>::to_vec(&self.attrs),
             file_attrs: self.file_attrs,
-            errors: guard(<[_]>::to_vec(&self.errors), alloc),
-            messages: guard(<[_]>::to_vec(&self.messages), alloc),
-            keys: guard(<[_]>::to_vec(&self.keys), alloc),
-            names: guard(<[_]>::to_vec(&self.names), alloc),
+            errors: <[_]>::to_vec(&self.errors),
+            messages: <[_]>::to_vec(&self.messages),
+            keys: <[_]>::to_vec(&self.keys),
+            names: <[_]>::to_vec(&self.names),
             file_names: self.file_names,
             own_flags: self.own_flags,
             flags: self.flags,
@@ -588,8 +588,8 @@ impl<'o> Iterator for Children<'o> {
     }
 }
 
-impl PartialEq for Outline<'_> {
-    fn eq(&self, other: &Outline<'_>) -> bool {
+impl PartialEq for Outline {
+    fn eq(&self, other: &Outline) -> bool {
         self.items.as_slice() == other.items.as_slice()
             && self.attrs.as_slice() == other.attrs.as_slice()
             && self.file_attrs == other.file_attrs
@@ -605,9 +605,9 @@ impl PartialEq for Outline<'_> {
     }
 }
 
-impl Eq for Outline<'_> {}
+impl Eq for Outline {}
 
-impl fmt::Debug for Outline<'_> {
+impl fmt::Debug for Outline {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Outline")
             .field("items", &self.items.as_slice())

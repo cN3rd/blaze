@@ -212,7 +212,7 @@ impl Strings {
 /// emitted in key order, independent of the order in which the cut requested them.
 pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>) -> Result<Vec<u8>, RecordRefused> {
     let mut sorted = {
-        LinearGuard::new(blaze_own::cap::try_to_vec(targets).map_err(RecordRefused::Alloc)?, move |v: Vec<TargetIn<'_>>| v.drop_with(alloc))
+        LinearGuard::new(blaze_own::cap::try_to_vec(targets).map_err(RecordRefused::Alloc)?, move |v: Vec<TargetIn<'_>>| drop(v))
     };
     sorted.sort_unstable_by(|a, b| a.triple.cmp(b.triple));
     let targets = sorted.as_slice();
@@ -229,9 +229,9 @@ pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>)
         fixed = fixed.checked_add(count.checked_mul(size).ok_or(RecordRefused::TooLarge)?).ok_or(RecordRefused::TooLarge)?;
     }
     {
-        let mut strings = LinearGuard::new(Strings(Vec::new()), move |s: Strings| s.0.drop_with(alloc));
+        let mut strings = LinearGuard::new(Strings(Vec::new()), move |s: Strings| drop(s.0));
         let mut text = |s: &str| strings.text(s);
-        let mut body = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
+        let mut body = LinearGuard::new(Vec::new(), move |v: Vec<u8>| drop(v));
         body.try_reserve(fixed).map_err(blaze_own::AllocFailure::from).map_err(RecordRefused::Alloc)?;
         body.extend_from_slice(MAGIC);
         for count in counts {

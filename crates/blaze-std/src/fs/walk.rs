@@ -210,9 +210,9 @@ impl<P: Rights> Dir<P> {
         let Some(first) = first else { return Ok(walked) };
         // The folders still to list, the next on top, each with its level.
         let grant = Alloc::of(frame);
-        let mut stack = LinearGuard::new(cap::Vec::<(Path, u32)>::new(), move |v| v.drop_with(grant));
+        let mut stack = LinearGuard::new(cap::Vec::<(Path, u32)>::new(), move |v| drop(v));
         // One folder's marked indices, reused.
-        let mut chosen = LinearGuard::new(cap::Vec::<usize>::new(), move |v| v.drop_with(grant));
+        let mut chosen = LinearGuard::new(cap::Vec::<usize>::new(), move |v| drop(v));
         let mut current = (first, 0u32);
         loop {
             let (entries, depth) = current;

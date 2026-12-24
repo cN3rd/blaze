@@ -585,11 +585,11 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     let scratch = erased.handle();
     let xct = LinearGuard::new(
         { let alloc = scratch; xchacha.encrypt_in([3u8; 24], b"ad", b"hi", alloc) }.expect("xseal"),
-        move |v| v.drop_with(scratch),
+        move |v| drop(v),
     );
     let opened = LinearGuard::new(
         { let alloc = scratch; xchacha.decrypt_in([3u8; 24], b"ad", xct.as_slice(), alloc) }.expect("xopen"),
-        move |v| v.drop_with(scratch),
+        move |v| drop(v),
     );
     assert_eq!(opened.as_slice(), b"hi");
 
@@ -606,7 +606,7 @@ fn batteries_are_exposed_and_work_in_a_frame() {
         assert!(matches!(sub_val, Some(crate::data::Value::Text(s)) if s.as_str() == "u1"));
     }
 
-    let mut dns_pkt = LinearGuard::new(crate::cap::Vec::<u8>::new(), move |v| v.drop_with(scratch));
+    let mut dns_pkt = LinearGuard::new(crate::cap::Vec::<u8>::new(), move |v| drop(v));
     ({ 
         crate::dns::encode_query_into(0x1234, "example.com", crate::dns::RecordType::A, true, &mut dns_pkt)
     }).expect("dns enc");
@@ -701,19 +701,19 @@ fn unified_using_alloc_soa_table_and_columnar_primitives_round_trip() -> Result<
 
         let buckets = Buckets::<u32, 2>::from_tagged_slice(&[(1, 88), (0, 11)], alloc);
         assert_eq!((buckets.bucket(0), buckets.bucket(1)), (&[11][..], &[88][..]));
-        buckets.drop_with(handle);
+        drop(buckets);
 
         let mut bits = BitCol::new();
         bits.push(true, alloc);
         bits.push(false, alloc);
         bits.push(true, alloc);
         assert_eq!(bits.count_ones(), 2);
-        bits.drop_with(handle);
+        drop(bits);
 
         let mut tags = SmallTagCol::<4>::new();
         tags.push(15, alloc);
         assert_eq!(tags.get(0), Some(15));
-        tags.drop_with(handle);
+        drop(tags);
 
         let s = String::from("ok=1");
         assert_eq!(s.as_str(), "ok=1");

@@ -592,14 +592,14 @@ mod tests {
         {
             let owned_s = LinearGuard::new(
                 "blaze-zero-cow".materialize_owned().expect("materialize str"),
-                move |s: CapString| s.drop_with(alloc),
+                move |s: CapString| drop(s),
             );
             assert_eq!(owned_s.as_borrowed(), "blaze-zero-cow");
 
             let slice: &[u32] = &[10, 20, 30];
             let owned_v = LinearGuard::new(
                 slice.materialize_owned().expect("materialize slice"),
-                move |v: CapVec<u32>| v.drop_with(alloc),
+                move |v: CapVec<u32>| drop(v),
             );
             assert_eq!(owned_v.as_borrowed(), &[10, 20, 30]);
         }

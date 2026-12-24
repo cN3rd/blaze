@@ -2030,8 +2030,8 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
         const WINDOW: usize = 128;
         let cap = dirs.len().min(WINDOW);
         let alloc = Alloc::of(frame);
-        let mut tags = LinearGuard::new(CapVec::<Tag>::new(), move |v| v.drop_with(alloc));
-        let mut meta = LinearGuard::new(CapVec::<(usize, DirName, Option<Path>)>::new(), move |v| v.drop_with(alloc));
+        let mut tags = LinearGuard::new(CapVec::<Tag>::new(), move |v| drop(v));
+        let mut meta = LinearGuard::new(CapVec::<(usize, DirName, Option<Path>)>::new(), move |v| drop(v));
         let no_room = |error| FsError::new(FsOp::Entries, &self.base, FsKind::Stopped(
             scratch_oom(error, "bstd::fs::entries_many"),
         ));
@@ -2196,7 +2196,7 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
     fn check_confined_leaf(&self, cx: &Cx, op: FsOp, name: &FileName, path: &Path) -> Result<Option<EntryKind>, FsError> {
         let raw_rel = path.as_str();
         let alloc = Alloc::of(cx.frame());
-        let mut prefixes = LinearGuard::new(CapVec::<Path>::new(), move |v| v.drop_with(alloc));
+        let mut prefixes = LinearGuard::new(CapVec::<Path>::new(), move |v| drop(v));
         for (idx, _) in raw_rel.match_indices('/') {
             let Some(prefix) = raw_rel.get(..idx) else { continue };
             let Ok(sub) = Path::new(prefix) else {
@@ -2335,7 +2335,7 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
         // 1. One batched Stamp verifies every path exists and is a regular file, and tells us its size.
         let looks = self.looks(cx, paths.iter().copied())?;
         let alloc = Alloc::of(cx.frame());
-        let mut names = LinearGuard::new(CapVec::<FileName>::new(), move |v| v.drop_with(alloc));
+        let mut names = LinearGuard::new(CapVec::<FileName>::new(), move |v| drop(v));
         let no_room = |error| FsError::new(FsOp::Read, &self.base, FsKind::Stopped(
             scratch_oom(error, "bstd::fs::read_all_many"),
         ));
@@ -2365,8 +2365,8 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
         // 2. Overlap up to WINDOW concurrent ReadAll ops and drain completions as they land.
         const WINDOW: usize = 64;
         let cap = paths.len().min(WINDOW);
-        let mut tags = LinearGuard::new(CapVec::<Tag>::new(), move |v| v.drop_with(alloc));
-        let mut indices = LinearGuard::new(CapVec::<usize>::new(), move |v| v.drop_with(alloc));
+        let mut tags = LinearGuard::new(CapVec::<Tag>::new(), move |v| drop(v));
+        let mut indices = LinearGuard::new(CapVec::<usize>::new(), move |v| drop(v));
         tags.try_reserve(cap).map_err(blaze_own::AllocFailure::from).map_err(no_room)?;
         indices.try_reserve(cap).map_err(blaze_own::AllocFailure::from).map_err(no_room)?;
         let mut next = 0usize;

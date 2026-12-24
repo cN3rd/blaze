@@ -49,7 +49,7 @@ pub(crate) fn guard_column<T: Copy>(
     #[blaze::consumes] values: Vec<T>,
     alloc: Alloc<'_>,
 ) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>)> {
-    LinearGuard::new(values, move |v: Vec<T>| v.drop_with(alloc))
+    LinearGuard::new(values, move |v: Vec<T>| drop(v))
 }
 
 pub(crate) fn guarded_column<T: Copy>(

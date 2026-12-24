@@ -344,11 +344,10 @@ impl DropWith<Alloc<'_>> for TypeBorrowCert {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         // Pair teardown guards the remaining fields if a release unwinds.
-        (
+        drop((
             self.function_name,
             ((self.regions, self.locals), (self.steps, self.alias_edges)),
-        )
-            .drop_with(alloc);
+        ));
     }
 }
 

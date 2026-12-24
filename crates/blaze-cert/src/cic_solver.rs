@@ -83,7 +83,7 @@ impl Default for ProveOpts {
 pub struct ProofCertificate<'a> {
     pub theorem_name: Guarded<'a, String>,
     pub export_text: Guarded<'a, String>,
-    pub axioms: Guarded<'a, Vec<Guarded<'a, String>>>,
+    pub axioms: Vec<Guarded<'a, String>>,
     pub proof_steps: u32,
     pub fuel_used: u32,
     pub round_trip_verified: bool,
@@ -94,7 +94,7 @@ pub struct ProofCertificate<'a> {
 #[derive(Debug)]
 pub enum ProveVerdict<'a> {
     Proved(ProofCertificate<'a>),
-    Refuted(Counterexample<'a>),
+    Refuted(Counterexample),
     Vacuous { reason: Guarded<'a, String> },
     Open { remaining_goals: Guarded<'a, String>, fuel_used: u32 },
     Refused { reason: Guarded<'a, String> },
@@ -314,9 +314,9 @@ pub fn prove_refinement<'a>(
         refines_body
     };
     let mut req_storage = {
-        guard(Vec::with_capacity(before.requires.len().min(1024)), alloc)
+        Vec::with_capacity(before.requires.len().min(1024))
     };
-    let req_props = req_storage.get_mut();
+    let req_props = req_storage;
     for &req in before.requires.as_slice() {
         let req_b = match lower_expr_to_cic(&mut env, &prelude, before, req, fvar_exprs, None)
         {
@@ -767,9 +767,9 @@ pub(crate) fn finalize_verified_theorem<'a>(
 
     let fingerprint = compute_cert_fingerprint(thm_str, export_text.as_str());
     let (theorem_name, axioms) = {
-        let mut axioms = guard(Vec::with_capacity(vt.used_axioms.len().min(1024)), alloc);
+        let mut axioms = Vec::with_capacity(vt.used_axioms.len().min(1024));
         for &ax in vt.used_axioms.as_slice() {
-            axioms.get_mut().push(Guarded::from_str(env.name_str(ax), alloc));
+            axioms.push(Guarded::from_str(env.name_str(ax), alloc));
         }
         (Guarded::from_str(thm_str, alloc), axioms)
     };
@@ -803,9 +803,9 @@ fn compute_cert_fingerprint(name: &str, export_text: &str) -> u64 {
     h ^ (h >> 31)
 }
 
-pub(crate) fn sanitize_ident<'a>(raw: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
-    let mut storage = guard(String::with_capacity(raw.len().max(1)), alloc);
-    let out = storage.get_mut();
+pub(crate) fn sanitize_ident<'a>(raw: &str, alloc: Alloc<'a>) -> String {
+    let mut storage = String::with_capacity(raw.len().max(1));
+    let out = storage;
     for ch in raw.chars() {
         if ch.is_ascii_alphanumeric() || ch == '_' {
             out.push(ch);
@@ -1397,8 +1397,8 @@ fn prove_goal_with_budget<'a>(
     let alloc = env.alloc();
     // 1. Direct proof-producing solver (normalizer, And-split, Bool.rec, Word.rec + Nat.rec peeling).
     let direct = {
-        let mut hyps = guard(Vec::new(), alloc);
-        prove_open_goal(env, prelude, hyps.get_mut(), goal_ty, &mut budget, 0, 0, alloc)
+        let mut hyps = Vec::new();
+        prove_open_goal(env, prelude, hyps, goal_ty, &mut budget, 0, 0, alloc)
     };
     if let Some(pf) = direct {
         if verify_term_matches(env, pf, goal_ty) {
@@ -1770,9 +1770,9 @@ fn try_bool_case_split<'a>(
     let mut base_hyps = collect_split_base_hyps(hyps.as_slice(), tail_hyps, hyp_idx, alloc);
 
     let pf_false =
-        prove_open_goal(env, prelude, base_hyps.get_mut(), g_false, budget, depth + 1, bool_splits + 1, alloc)?;
+        prove_open_goal(env, prelude, base_hyps, g_false, budget, depth + 1, bool_splits + 1, alloc)?;
     let pf_true =
-        prove_open_goal(env, prelude, base_hyps.get_mut(), g_true, budget, depth + 1, bool_splits + 1, alloc)?;
+        prove_open_goal(env, prelude, base_hyps, g_true, budget, depth + 1, bool_splits + 1, alloc)?;
 
     let prop_lvl = env.level_zero();
     let rec_c = match env.decl_level_params(prelude.bool_rec).len() {
@@ -1849,10 +1849,10 @@ fn try_unpack_word_var<'a>(
     let sub_goal = env.instantiate(abs_goal, w_n).ok()?;
 
     let mut base_hyps = collect_split_base_hyps(hyps.as_slice(), tail_hyps, hyp_idx, alloc);
-    base_hyps.get_mut().push(LocalHyp { fvar_id: Some(n_id), expr: n_fv, ty: nat_ty });
+    base_hyps.push(LocalHyp { fvar_id: Some(n_id), expr: n_fv, ty: nat_ty });
 
     let sub_pf =
-        prove_open_goal(env, prelude, base_hyps.get_mut(), sub_goal, budget, depth + 1, bool_splits, alloc)?;
+        prove_open_goal(env, prelude, base_hyps, sub_goal, budget, depth + 1, bool_splits, alloc)?;
     let minor_abs = env.abstract_fvar(sub_pf, n_id).ok()?;
     let minor = env.mk_lam(nat_ty, minor_abs);
 
@@ -1909,7 +1909,7 @@ fn try_nat_peel_or_induction<'a>(
 
     if let Some(peel_k) = bound.filter(|&k| k <= MAX_PEEL_BOUND) {
         if let Some(peel_fn_pf) =
-            peel_nat_proof(env, prelude, base_hyps.get_mut(), abs_goal, peel_k, budget, depth + 1, bool_splits, alloc)
+            peel_nat_proof(env, prelude, base_hyps, abs_goal, peel_k, budget, depth + 1, bool_splits, alloc)
         {
             let mut pf = env.mk_app(peel_fn_pf, fv_expr);
             for &(_, h_expr) in tail_hyps {
@@ -1921,7 +1921,7 @@ fn try_nat_peel_or_induction<'a>(
 
     // Strategy B: Direct 1-step structural `Nat.rec` induction (`P 0` and `∀ k, P k → P (succ k)`).
     if let Some(ind_pf) =
-        try_nat_structural_induction(env, prelude, base_hyps.get_mut(), abs_goal, budget, depth + 1, bool_splits, alloc)
+        try_nat_structural_induction(env, prelude, base_hyps, abs_goal, budget, depth + 1, bool_splits, alloc)
     {
         let mut pf = env.mk_app(ind_pf, fv_expr);
         for &(_, h_expr) in tail_hyps {
@@ -2202,8 +2202,8 @@ fn collect_tail_hyps<'a>(
     start: usize,
     fv_id: u32,
     alloc: Alloc<'a>,
-) -> Option<Guarded<'a, Vec<(usize, ExprId)>>> {
-    let mut out = guard(Vec::<(usize, ExprId)>::new(), alloc);
+) -> Option<Vec<(usize, ExprId)>> {
+    let mut out = Vec::<(usize, ExprId)>::new();
     for (i, h) in hyps.iter().enumerate().skip(start) {
         // A later hypothesis may depend on the split variable only through
         // another local. Generalize the entire dependent telescope in order.
@@ -2216,7 +2216,7 @@ fn collect_tail_hyps<'a>(
             }
         }
         if depends {
-            out.get_mut().push((i, h.expr));
+            out.push((i, h.expr));
         }
     }
     Some(out)
@@ -2227,11 +2227,11 @@ fn collect_split_base_hyps<'a>(
     tail_hyps: &[(usize, ExprId)],
     split_idx: usize,
     alloc: Alloc<'a>,
-) -> Guarded<'a, Vec<LocalHyp>> {
-    let mut out = guard(Vec::new(), alloc);
+) -> Vec<LocalHyp> {
+    let mut out = Vec::new();
     for (i, &hyp) in hyps.iter().enumerate() {
         if i != split_idx && !tail_hyps.iter().any(|&(ti, _)| ti == i) {
-            out.get_mut().push(hyp);
+            out.push(hyp);
         }
     }
     out

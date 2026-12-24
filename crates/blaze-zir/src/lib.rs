@@ -977,22 +977,22 @@ fn deferred_bodies_select_only_their_own_rendered_holes() -> Result<(), &'static
 impl DropWith<Alloc<'_>> for ZirFile {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.tags.drop_with(alloc); self.flags.drop_with(alloc); self.data.drop_with(alloc);
-        self.extra.drop_with(alloc); self.item_kind.drop_with(alloc); self.item_flags.drop_with(alloc);
-        self.item_metadata.drop_with(alloc);
-        self.item_bp_bytes.drop_with(alloc);
-        self.item_parent.drop_with(alloc); self.item_name.drop_with(alloc); self.item_disambig.drop_with(alloc);
-        self.item_sig_range.drop_with(alloc); self.item_body_range.drop_with(alloc);
-        self.item_sig_hash.drop_with(alloc); self.item_body_hash.drop_with(alloc);
-        self.inst_span_delta.drop_with(alloc); self.span_overflow.drop_with(alloc);
-        self.span_overflow_inst.drop_with(alloc); self.inst_item.drop_with(alloc);
-        self.item_file_starts.drop_with(alloc); self.line_starts.drop_with(alloc);
-        self.strings.drop_with(alloc); self.raw_tokens.drop_with(alloc); self.token_ranges.drop_with(alloc);
-        self.inst_tokens.drop_with(alloc); self.item_tokens.drop_with(alloc); self.item_sig_tokens.drop_with(alloc);
-        self.hygiene.drop_with(alloc); self.token_inputs.drop_with(alloc); self.token_contexts.drop_with(alloc);
-        self.origin_map.drop_with(alloc); self.holes.drop_with(alloc);
+        drop(self.tags); drop(self.flags); drop(self.data);
+        drop(self.extra); drop(self.item_kind); drop(self.item_flags);
+        drop(self.item_metadata);
+        drop(self.item_bp_bytes);
+        drop(self.item_parent); drop(self.item_name); drop(self.item_disambig);
+        drop(self.item_sig_range); drop(self.item_body_range);
+        drop(self.item_sig_hash); drop(self.item_body_hash);
+        drop(self.inst_span_delta); drop(self.span_overflow);
+        drop(self.span_overflow_inst); drop(self.inst_item);
+        drop(self.item_file_starts); drop(self.line_starts);
+        drop(self.strings); drop(self.raw_tokens); drop(self.token_ranges);
+        drop(self.inst_tokens); drop(self.item_tokens); drop(self.item_sig_tokens);
+        drop(self.hygiene); drop(self.token_inputs); drop(self.token_contexts);
+        drop(self.origin_map); drop(self.holes);
         self.surface_record.drop_with(alloc);
-        self.surface_names.drop_with(alloc);
+        drop(self.surface_names);
     }
 }
 

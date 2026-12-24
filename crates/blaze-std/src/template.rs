@@ -207,7 +207,7 @@ impl<'a, A: Allocator + Copy> Template<'a, A> {
         let mut nodes: Vec<Node<'a>, A> = Vec::new_in(alloc);
         let scratch = Erased::new(alloc);
         let grant = scratch.handle();
-        let mut open_sections = LinearGuard::new(cap::Vec::<OpenSection<'a>>::new(), move |v| v.drop_with(grant));
+        let mut open_sections = LinearGuard::new(cap::Vec::<OpenSection<'a>>::new(), move |v| drop(v));
         let mut pos = 0usize;
 
         while pos < src.len() {
@@ -348,9 +348,9 @@ impl<'a, A: Allocator + Copy> Template<'a, A> {
         plant_skip_html_escape: bool,
         alloc: Alloc<'_>,
     ) -> Result<(), TemplateError> {
-        let mut contexts = LinearGuard::new(cap::Vec::<&Value<A>>::new(), move |v| v.drop_with(alloc));
+        let mut contexts = LinearGuard::new(cap::Vec::<&Value<A>>::new(), move |v| drop(v));
         contexts.push(data);
-        let mut frames = LinearGuard::new(cap::Vec::<Frame<'_, A>>::new(), move |v| v.drop_with(alloc));
+        let mut frames = LinearGuard::new(cap::Vec::<Frame<'_, A>>::new(), move |v| drop(v));
 
         let mut bw = BoundedWriter {
             inner: out,

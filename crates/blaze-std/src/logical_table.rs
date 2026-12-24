@@ -400,17 +400,17 @@ impl<T> IndexMut<RowId<T>> for Table<T> {
 
 impl<'a, T> DropWith<Alloc<'a>> for Table<T> {
     #[inline]
-    fn drop_with(self, alloc: Alloc<'a>) { self.rows.drop_with(alloc); }
+    fn drop_with(self, alloc: Alloc<'a>) { drop(self.rows); }
 }
 
 impl<'a, T> DropWith<Bump<'a>> for Table<T> {
     #[inline]
-    fn drop_with(self, bump: Bump<'a>) { self.rows.drop_with(bump); }
+    fn drop_with(self, bump: Bump<'a>) { drop(self.rows); }
 }
 
 impl<'a, T> DropWith<Arena<'a>> for Table<T> {
     #[inline]
-    fn drop_with(self, arena: Arena<'a>) { self.rows.drop_with(arena); }
+    fn drop_with(self, arena: Arena<'a>) { drop(self.rows); }
 }
 
 impl<T> Table<T> {

@@ -147,7 +147,7 @@ fn join_all_collects_in_input_order_and_preserves_lowest_index_error() {
     let alloc = storage.handle();
     let empty_out = LinearGuard::new(
         { join_all(&inline, TASK_FRAME, empty_fns, alloc).expect("empty join_all") },
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     assert!(empty_out.is_empty());
 
@@ -170,7 +170,7 @@ fn join_all_collects_in_input_order_and_preserves_lowest_index_error() {
         });
         let got = LinearGuard::new(
             { join_all(&cx, TASK_FRAME, tasks, alloc).expect("join_all ok") },
-            move |v| v.drop_with(alloc),
+            move |v| drop(v),
         );
         assert_eq!(got.as_slice(), &[7, 17, 27, 37, 47, 57], "{workers} workers: input index order");
 

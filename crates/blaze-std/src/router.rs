@@ -454,7 +454,7 @@ impl<T, A: Allocator + Copy> Router<T, A> {
         // Phase 1: Validate pattern syntax completely before mutating the trie.
         let erased = Erased::new(self.alloc);
         let scratch = erased.handle();
-        let mut parsed = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(scratch));
+        let mut parsed = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
         ({  parse_pattern(pattern, &mut parsed) })?;
 
         // Phase 2: Read-only conflict and duplicate validation along any existing prefix.
@@ -665,7 +665,7 @@ impl<T, A: Allocator + Copy> Router<T, A> {
 
         let erased = Erased::new(alloc);
         let scratch = erased.handle();
-        let mut stack = LinearGuard::new(cap::Vec::<SearchFrame<'p>>::new(), move |v| v.drop_with(scratch));
+        let mut stack = LinearGuard::new(cap::Vec::<SearchFrame<'p>>::new(), move |v| drop(v));
         let mut params: Vec<(&'r str, &'p str), A> = Vec::new_in(alloc);
         stack.push(SearchFrame {
                 node_idx: 0,
@@ -1185,7 +1185,7 @@ mod tests {
         let trimmed = clean.strip_prefix('/')?;
         let erased = Erased::new(alloc);
         let scratch = erased.handle();
-        let mut pat_segs = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(scratch));
+        let mut pat_segs = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
         let parsed = {  parse_pattern(pattern, &mut pat_segs) };
         if parsed.is_err() {
             return None;

@@ -620,7 +620,7 @@ impl Machine<'_, '_, '_, '_> {
 
     fn asm_part_in(&mut self, f: &Frame, r: Range, part: AsmPart, alloc: Alloc<'_>) {
         let base = usize::try_from(f.base).unwrap_or(usize::MAX);
-        let Some(values) = self.vals.0.get(base..) else {
+        let Some(values) = self.vals.get(base..) else {
             self.close_asm_part(Node::of(ROW_ASM_OPERAND), Some(AsmRule::Malformed), r);
             return;
         };
@@ -641,7 +641,7 @@ impl Machine<'_, '_, '_, '_> {
                         rule = rule.or(Some(AsmRule::Malformed));
                     }
                 }
-                self.vals.0.truncate(base);
+                self.vals.truncate(base);
                 let mut node = Node::of(ROW_ASM_OPTIONS);
                 node.flags = bits;
                 self.close_asm_part(node, rule, r);
@@ -658,7 +658,7 @@ impl Machine<'_, '_, '_, '_> {
                         rule = rule.or(Some(AsmRule::Malformed));
                     }
                 }
-                self.vals.0.truncate(base);
+                self.vals.truncate(base);
                 if rule.is_none() && strings.is_empty() {
                     rule = Some(AsmRule::ClobberAbiEmpty);
                 }
@@ -694,7 +694,7 @@ impl Machine<'_, '_, '_, '_> {
         let mut split = false;
         let mut path = None;
         let mut rule = None;
-        let Some(values) = self.vals.0.get(base..) else {
+        let Some(values) = self.vals.get(base..) else {
             self.close_asm_part(Node::of(ROW_ASM_OPERAND), Some(AsmRule::Malformed), r);
             return;
         };
@@ -729,7 +729,7 @@ impl Machine<'_, '_, '_, '_> {
                 | V::RefinementPred => rule = rule.or(Some(AsmRule::Malformed)),
             }
         }
-        self.vals.0.truncate(base);
+        self.vals.truncate(base);
         // Parser recovery can leave an arrow without an output expression.
         // Such an operand cannot use the input as its implicit output.
         if split != (n_exprs == 2) {
@@ -785,7 +785,7 @@ impl Machine<'_, '_, '_, '_> {
             self.diag(DiagKind::Asm(rule), r);
             node.e = BROKEN;
         }
-        {  self.vals.0.push(Val { v: V::Row(node.tag), id: NONE, node, range: r }) };
+        {  self.vals.push(Val { v: V::Row(node.tag), id: NONE, node, range: r }) };
     }
 
     /// The name of a string token's contents (an explicit register, an ABI).
@@ -811,7 +811,7 @@ impl Machine<'_, '_, '_, '_> {
         let mut options = 0u16;
         let mut broken = false;
         let mut malformed = false;
-        let Some(values) = self.vals.0.get(base..) else {
+        let Some(values) = self.vals.get(base..) else {
             self.diag(DiagKind::Asm(AsmRule::Malformed), r);
             return Expr::Missing;
         };
@@ -833,7 +833,7 @@ impl Machine<'_, '_, '_, '_> {
                 | V::EffectRow | V::RefinementPred => malformed = true,
             }
         }
-        self.vals.0.truncate(base);
+        self.vals.truncate(base);
         // Only a template's text is read: no node holds its literal, so its slot becomes a
         // hole the checker and the writeback skip (as `fmt.rs` does for `format_args!`).
         let mut kinds = crate::scratch::vector::<TemplateKind>(alloc);

@@ -171,7 +171,7 @@ pub(crate) fn digest<C: Compress, F: Feed>(
     text: &str,
     edition: u8,
     lexed: Lexed<'_>,
-    out: &mut Outline<'_>,
+    out: &mut Outline,
     scratch: &mut Scratch<'_>,
 ) {
     let Scratch { bytes, siblings, held, by_bytes } = scratch;
@@ -211,11 +211,11 @@ pub(crate) fn digest<C: Compress, F: Feed>(
 /// feeds, messages of one batch, and a long entry's [`Buffered`] bytes. Cleared on each use, never
 /// freed.
 pub(crate) struct Scratch<'a> {
-    bytes: Guarded<'a, Vec<u8>>,
-    by_bytes: Guarded<'a, Vec<bool>>,
+    bytes: Vec<u8>,
+    by_bytes: Vec<bool>,
     siblings: Guarded<'a, Map<ContentId, u32, BuildKeyHasher>>,
     /// [`HELD`] bytes from the first entry longer than [`SHORT`], empty until then.
-    held: Guarded<'a, Vec<u8>>,
+    held: Vec<u8>,
 }
 
 impl<'a> Scratch<'a> {
@@ -235,8 +235,8 @@ impl<'a> Scratch<'a> {
 /// count in source order.
 fn sibling_keys<C: Compress>(
     own: Own<'_>,
-    out: &mut Outline<'_>,
-    scratch: &mut Guarded<'_, Vec<u8>>,
+    out: &mut Outline,
+    scratch: &mut Vec<u8>,
     siblings: &mut Map<ContentId, u32, BuildKeyHasher>,
     alloc: Alloc<'_>,
 ) {
@@ -272,9 +272,9 @@ fn derive_batch<C: Compress>(
 /// `siblings` counts the keys seen so far.
 fn key_batch<C: Compress>(
     own: Own<'_>,
-    out: &mut Outline<'_>,
+    out: &mut Outline,
     batch: core::ops::Range<usize>,
-    scratch: &mut Guarded<'_, Vec<u8>>,
+    scratch: &mut Vec<u8>,
     siblings: &mut Map<ContentId, u32, BuildKeyHasher>,
     alloc: Alloc<'_>,
 ) {
@@ -357,7 +357,7 @@ fn entry_digests<C: Compress>(
     own: Own<'_>,
     syntax: [u8; 2],
     items: &mut [Item],
-    scratch: &mut Guarded<'_, Vec<u8>>,
+    scratch: &mut Vec<u8>,
     held: &mut Vec<u8>,
     by_bytes: &[bool]
 ) {
@@ -428,7 +428,7 @@ impl Batch {
         &mut self,
         own: Own<'_>,
         items: &mut [Item],
-        scratch: &mut Guarded<'_, Vec<u8>>,
+        scratch: &mut Vec<u8>,
     ) {
         let count = self.count;
         let mut out = [[0u8; 32]; BATCH];
@@ -460,7 +460,7 @@ pub(crate) trait Sink {
     fn put(&mut self, bytes: &[u8]);
 }
 
-impl Sink for Guarded<'_, Vec<u8>> {
+impl Sink for Vec<u8> {
     fn put(&mut self, bytes: &[u8]) {
         {  self.extend_from_slice(bytes) }
     }

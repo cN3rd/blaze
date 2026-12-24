@@ -157,7 +157,7 @@ impl<'a, V> CellTable<'a, V> {
         for slot in self.slots.iter().filter(|slot| slot.row != usize::MAX) {
             place(&mut slots, *slot);
         }
-        replace_linear(&mut self.slots, slots).drop_with(alloc);
+        drop(replace_linear(&mut self.slots, slots));
     }
 
     fn next_size(&self) -> usize {
@@ -299,7 +299,7 @@ struct OrderedRows<'t, 'a, V> {
 impl<V> Drop for OrderedRows<'_, '_, V> {
     fn drop(&mut self) {
         if let Some(order) = take_option(&mut self.scratch) {
-            order.drop_with(self.table.alloc.local());
+            drop(order);
         }
     }
 }

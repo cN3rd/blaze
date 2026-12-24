@@ -451,7 +451,7 @@ impl ChaseLevDeque {
 impl DropWith<Alloc<'_>> for ChaseLevDeque {
     #[inline]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.slots.drop_with(alloc);
+        drop(self.slots);
     }
 }
 
@@ -483,7 +483,7 @@ impl GlobalInjector {
         let mut slots = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(blaze_own::AllocFailure::from).map_err(SchedError::AllocFailed)?;
         for i in 0..cap {
             let Ok(seq_init) = u64::try_from(i) else {
-                slots.drop_with(alloc);
+                drop(slots);
                 return Err(SchedError::TooManyNodes);
             };
             slots.push(MpmcSlot { seq: AtomicU64::new(seq_init), val: AtomicU32::new(0) });
@@ -570,7 +570,7 @@ impl GlobalInjector {
 impl DropWith<Alloc<'_>> for GlobalInjector {
     #[inline]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.slots.drop_with(alloc);
+        drop(self.slots);
     }
 }
 
@@ -637,21 +637,21 @@ impl ActionGraphBuilder {
         let Self { nodes, mut raw_edges } = self;
         let node_count = nodes.len();
         let Ok(node_count_u32) = u32::try_from(node_count) else {
-            nodes.drop_with(alloc);
-            raw_edges.drop_with(alloc);
+            drop(nodes);
+            drop(raw_edges);
             return Err(SchedError::TooManyNodes);
         };
 
         // 1. Validate every edge endpoint before sorting.
         for &(producer, consumer) in raw_edges.as_slice() {
             if producer == consumer {
-                nodes.drop_with(alloc);
-                raw_edges.drop_with(alloc);
+                drop(nodes);
+                drop(raw_edges);
                 return Err(SchedError::SelfLoop { action: producer });
             }
             if producer.0 >= node_count_u32 || consumer.0 >= node_count_u32 {
-                nodes.drop_with(alloc);
-                raw_edges.drop_with(alloc);
+                drop(nodes);
+                drop(raw_edges);
                 return Err(SchedError::InvalidEndpoint {
                     producer,
                     consumer,
@@ -729,8 +729,8 @@ impl Default for ActionGraphBuilder {
 impl DropWith<Alloc<'_>> for ActionGraphBuilder {
     #[inline]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.nodes.drop_with(alloc);
-        self.raw_edges.drop_with(alloc);
+        drop(self.nodes);
+        drop(self.raw_edges);
     }
 }
 
@@ -846,10 +846,10 @@ impl ActionGraph {
 impl DropWith<Alloc<'_>> for ActionGraph {
     #[inline]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.nodes.drop_with(alloc);
-        self.offsets.drop_with(alloc);
-        self.edges.drop_with(alloc);
-        self.initial_in_degree.drop_with(alloc);
+        drop(self.nodes);
+        drop(self.offsets);
+        drop(self.edges);
+        drop(self.initial_in_degree);
     }
 }
 
@@ -888,8 +888,8 @@ impl WorkerDeltaSlab {
 impl DropWith<Alloc<'_>> for WorkerDeltaSlab {
     #[inline]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.entries.drop_with(alloc);
-        self.payload_bytes.drop_with(alloc);
+        drop(self.entries);
+        drop(self.payload_bytes);
     }
 }
 
@@ -923,12 +923,12 @@ impl FinalizedDeltas {
             slab_offsets.push(total);
             let Ok(count) = u32::try_from(slab.entries.len()) else {
                 slabs.drop_with_alloc_elems(alloc);
-                slab_offsets.drop_with(alloc);
+                drop(slab_offsets);
                 return Err(SchedError::TooManyNodes);
             };
             let Some(next_total) = total.checked_add(count) else {
                 slabs.drop_with_alloc_elems(alloc);
-                slab_offsets.drop_with(alloc);
+                drop(slab_offsets);
                 return Err(SchedError::TooManyNodes);
             };
             total = next_total;
@@ -936,7 +936,7 @@ impl FinalizedDeltas {
         slab_offsets.push(total);
         let Ok(total_entries) = usize::try_from(total) else {
             slabs.drop_with_alloc_elems(alloc);
-            slab_offsets.drop_with(alloc);
+            drop(slab_offsets);
             return Err(SchedError::TooManyNodes);
         };
         Ok(Self { slabs, slab_offsets, total_entries })
@@ -1000,25 +1000,25 @@ impl FinalizedDeltas {
         }
         for (w, slab) in self.slabs.as_slice().iter().enumerate() {
             let Ok(worker_id) = u32::try_from(w) else {
-                index.drop_with(alloc);
+                drop(index);
                 return Err(SchedError::TooManyNodes);
             };
             for (e_idx, entry) in slab.entries.as_slice().iter().enumerate() {
                 let Ok(entry_index) = u32::try_from(e_idx) else {
-                    index.drop_with(alloc);
+                    drop(index);
                     return Err(SchedError::TooManyNodes);
                 };
                 let action = entry.action;
                 let Ok(action_idx) = usize::try_from(action.0) else {
-                    index.drop_with(alloc);
+                    drop(index);
                     return Err(SchedError::InvalidDelta { action, action_count });
                 };
                 let Some(slot) = index.get_mut(action_idx) else {
-                    index.drop_with(alloc);
+                    drop(index);
                     return Err(SchedError::InvalidDelta { action, action_count });
                 };
                 if slot.is_some() {
-                    index.drop_with(alloc);
+                    drop(index);
                     return Err(SchedError::DuplicateDelta { action });
                 }
                 *slot = Some(DeltaRef { worker_id, entry_index });
@@ -1032,7 +1032,7 @@ impl DropWith<Alloc<'_>> for FinalizedDeltas {
     #[inline]
     fn drop_with(self, alloc: Alloc<'_>) {
         self.slabs.drop_with_alloc_elems(alloc);
-        self.slab_offsets.drop_with(alloc);
+        drop(self.slab_offsets);
     }
 }
 
@@ -1295,7 +1295,7 @@ impl DropWith<Alloc<'_>> for SharedState {
     fn drop_with(self, alloc: Alloc<'_>) {
         self.deques.drop_with_alloc_elems(alloc);
         self.global.drop_with(alloc);
-        self.in_degree.drop_with(alloc);
+        drop(self.in_degree);
     }
 }
 
@@ -1746,17 +1746,17 @@ fn init_run_state(
         Err(cause) => {
             deques.drop_with_alloc_elems(alloc);
             global.drop_with(alloc);
-            in_degree.drop_with(alloc);
+            drop(in_degree);
             return Err(SchedError::AllocFailed(cause.into()));
         }
     };
     for (idx, &deg) in graph.initial_in_degrees().iter().enumerate() {
         if deg == 0 {
             let Ok(id_u32) = u32::try_from(idx) else {
-                roots.drop_with(alloc);
+                drop(roots);
                 deques.drop_with_alloc_elems(alloc);
                 global.drop_with(alloc);
-                in_degree.drop_with(alloc);
+                drop(in_degree);
                 return Err(SchedError::TooManyNodes);
             };
             roots.push(ActionId(id_u32));
@@ -1785,21 +1785,21 @@ fn init_run_state(
             None => global.try_push(root),
         };
         if let Err(action) = pushed {
-            roots.drop_with(alloc);
+            drop(roots);
             deques.drop_with_alloc_elems(alloc);
             global.drop_with(alloc);
-            in_degree.drop_with(alloc);
+            drop(in_degree);
             return Err(SchedError::QueueFull(action));
         }
     }
-    roots.drop_with(alloc);
+    drop(roots);
 
     let mut slots = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(p) {
         Ok(v) => v,
         Err(cause) => {
             deques.drop_with_alloc_elems(alloc);
             global.drop_with(alloc);
-            in_degree.drop_with(alloc);
+            drop(in_degree);
             return Err(SchedError::AllocFailed(cause.into()));
         }
     };
@@ -1809,7 +1809,7 @@ fn init_run_state(
             slots.drop_with_alloc_elems(alloc);
             deques.drop_with_alloc_elems(alloc);
             global.drop_with(alloc);
-            in_degree.drop_with(alloc);
+            drop(in_degree);
             return Err(SchedError::TooManyNodes);
         };
         let slab = match WorkerDeltaSlab::try_with_entries_capacity(w_u32, entries_hint) {
@@ -1818,7 +1818,7 @@ fn init_run_state(
                 slots.drop_with_alloc_elems(alloc);
                 deques.drop_with_alloc_elems(alloc);
                 global.drop_with(alloc);
-                in_degree.drop_with(alloc);
+                drop(in_degree);
                 return Err(err);
             }
         };
@@ -2439,12 +2439,12 @@ use ::alloc::format;
             mega_graph.drop_with(alloc);
             split_graph.drop_with(alloc);
             if let Ok(idx) = split_idx {
-                idx.drop_with(alloc);
+                drop(idx);
             }
             panic!("mega action index build must succeed");
         };
         let Ok(split_idx) = split_idx else {
-            mega_idx.drop_with(alloc);
+            drop(mega_idx);
             mega_out.drop_with(alloc);
             split_out.drop_with(alloc);
             mega_graph.drop_with(alloc);
@@ -2470,8 +2470,8 @@ use ::alloc::format;
             assert_eq!(m_bytes, s_bytes, "action {id} payload bytes must be partition-invariant");
         }
 
-        mega_idx.drop_with(alloc);
-        split_idx.drop_with(alloc);
+        drop(mega_idx);
+        drop(split_idx);
         mega_out.drop_with(alloc);
         split_out.drop_with(alloc);
         mega_graph.drop_with(alloc);
@@ -2906,7 +2906,7 @@ use ::alloc::format;
         };
         for i in 0..n {
             let Some(dref) = index[i] else {
-                index.drop_with(alloc);
+                drop(index);
                 out.drop_with(alloc);
                 graph.drop_with(alloc);
                 return Err(Broken::Oracle(SchedBroken::LostWake {
@@ -2916,7 +2916,7 @@ use ::alloc::format;
             let entry = out.deltas.entry_by_ref(dref).require("valid delta ref");
             let expected = action_digest(graph.nodes()[i].kind, u32::try_from(i).require("fits"));
             if entry.digest != expected {
-                index.drop_with(alloc);
+                drop(index);
                 out.drop_with(alloc);
                 graph.drop_with(alloc);
                 return Err(Broken::Oracle(SchedBroken::DigestMismatch {
@@ -2925,7 +2925,7 @@ use ::alloc::format;
             }
         }
 
-        index.drop_with(alloc);
+        drop(index);
         out.drop_with(alloc);
         graph.drop_with(alloc);
         Ok(())
@@ -3003,7 +3003,7 @@ use ::alloc::format;
                 match deltas.build_action_index(count, alloc) {
                     Err(error) => assert_eq!(error, expected),
                     Ok(index) => {
-                        index.drop_with(alloc);
+                        drop(index);
                         deltas.drop_with(alloc);
                         panic!("malformed deltas indexed");
                     }

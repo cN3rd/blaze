@@ -49,7 +49,7 @@ fn collect_lines<'a, T>(
     mut map: impl FnMut(Token<'a>) -> T,
     alloc: Alloc<'_>,
 ) -> Result<Vec<T>, AllocFailure> {
-    let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(Vec::new(), move |v| drop(v));
     let mut start = 0;
     crate::simd::try_for_each_newline(text.as_bytes(), |newline| {
         let end = newline + 1;
@@ -85,7 +85,7 @@ fn char_kind(ch: char) -> WordKind {
 
 /// Split `text` into lossless word/whitespace/punctuation [`Token`]s with byte spans.
 pub(crate) fn split_word_tokens<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<Vec<Token<'a>>, AllocFailure> {
-    let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(Vec::new(), move |v| drop(v));
     let mut iter = text.char_indices();
     let Some((mut start, first)) = iter.next() else {
         return Ok(LinearGuard::dismiss(out));
@@ -118,7 +118,7 @@ pub(crate) fn split_word_tokens<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<V
 
 /// Split `text` into single Unicode scalar [`Token`]s with byte spans.
 pub(crate) fn split_char_tokens<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<Vec<Token<'a>>, AllocFailure> {
-    let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(Vec::new(), move |v| drop(v));
     for (idx, ch) in text.char_indices() {
         let end = idx + ch.len_utf8();
         if let Some(slice) = text.get(idx..end) {

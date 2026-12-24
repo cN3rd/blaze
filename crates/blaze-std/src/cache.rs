@@ -565,7 +565,7 @@ impl<T: CacheCodec> CacheCodec for Option<T> {
         match self {
             None => copy_bytes(&[0]),
             Some(value) => {
-                let body = LinearGuard::new(value.encode_cache_bytes(alloc)?, move |v| v.drop_with(alloc));
+                let body = LinearGuard::new(value.encode_cache_bytes(alloc)?, move |v| drop(v));
                 let capacity = body.len().checked_add(1).ok_or(CodecError::TooLong(body.len()))?;
                 let mut out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(CodecError::Allocation)?;
                 out.extend_from_slice(&[1]);
@@ -615,7 +615,7 @@ fn append_field<T: CacheCodec>(
     out: &mut Vec<u8>, value: &T,
     alloc: Alloc<'_>,
 ) -> Result<(), CodecError> {
-    let body = LinearGuard::new(value.encode_cache_bytes(alloc)?, move |v| v.drop_with(alloc));
+    let body = LinearGuard::new(value.encode_cache_bytes(alloc)?, move |v| drop(v));
     let Ok(len) = u32::try_from(body.len()) else {
         return Err(CodecError::TooLong(body.len()));
     };
@@ -629,7 +629,7 @@ fn decode_field<T: CacheCodec>(raw: &mut &[u8], alloc: Alloc<'_>) -> Result<T, C
 
 impl<A: CacheCodec> CacheCodec for (A,) {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-        let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| drop(v));
         append_field(&mut out, &self.0, alloc)?;
         Ok(LinearGuard::dismiss(out))
     }
@@ -645,7 +645,7 @@ impl<A: CacheCodec> CacheCodec for (A,) {
 
 impl<A: CacheCodec, B: CacheCodec> CacheCodec for (A, B) {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-        let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| drop(v));
         append_field(&mut out, &self.0, alloc)?;
         append_field(&mut out, &self.1, alloc)?;
         Ok(LinearGuard::dismiss(out))
@@ -663,7 +663,7 @@ impl<A: CacheCodec, B: CacheCodec> CacheCodec for (A, B) {
 
 impl<A: CacheCodec, B: CacheCodec, C: CacheCodec> CacheCodec for (A, B, C) {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-        let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| drop(v));
         append_field(&mut out, &self.0, alloc)?;
         append_field(&mut out, &self.1, alloc)?;
         append_field(&mut out, &self.2, alloc)?;
@@ -683,7 +683,7 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec> CacheCodec for (A, B, C) {
 
 impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec> CacheCodec for (A, B, C, D) {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-        let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| drop(v));
         append_field(&mut out, &self.0, alloc)?;
         append_field(&mut out, &self.1, alloc)?;
         append_field(&mut out, &self.2, alloc)?;
@@ -705,7 +705,7 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec> CacheCodec for 
 
 impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec, E: CacheCodec> CacheCodec for (A, B, C, D, E) {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-        let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| drop(v));
         append_field(&mut out, &self.0, alloc)?;
         append_field(&mut out, &self.1, alloc)?;
         append_field(&mut out, &self.2, alloc)?;
@@ -729,7 +729,7 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec, E: CacheCodec> 
 
 impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec, E: CacheCodec, F: CacheCodec> CacheCodec for (A, B, C, D, E, F) {
     fn encode_cache_bytes(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, CodecError> {
-        let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| drop(v));
         append_field(&mut out, &self.0, alloc)?;
         append_field(&mut out, &self.1, alloc)?;
         append_field(&mut out, &self.2, alloc)?;

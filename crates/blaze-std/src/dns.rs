@@ -1203,7 +1203,7 @@ fn decode_name_in_planted<A: Allocator + Copy>(
     let mut out = String::new_in(alloc);
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
-    let mut visited_segments = LinearGuard::new(cap::Vec::<(usize, usize)>::new(), move |v| v.drop_with(scratch));
+    let mut visited_segments = LinearGuard::new(cap::Vec::<(usize, usize)>::new(), move |v| drop(v));
     let mut seg_start = start;
     let mut cur = start;
     let mut end_after_name: Option<usize> = None;
@@ -1342,7 +1342,7 @@ mod tests {
     fn encode_and_decode_standard_query() {
         let h = heap();
         let alloc = h.alloc();
-        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| drop(v));
         assert_eq!({ encode_query_into(0x1234, "example.com", RecordType::A, true, &mut wire) }, Ok(()));
 
         let decoded = match decode_message_in(wire.as_slice(), DnsLimits::USUAL, alloc) {
@@ -1498,7 +1498,7 @@ mod tests {
             additionals,
         };
 
-        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| drop(v));
         assert_eq!({ encode_message_into(&msg, &mut wire) }, Ok(()));
 
         let decoded = match decode_message_in(wire.as_slice(), DnsLimits::USUAL, alloc) {
@@ -1608,7 +1608,7 @@ mod tests {
         );
 
         // Label > 63 bytes refused on encode.
-        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| drop(v));
         let mut long_label = OwnString::new_in(alloc);
         for _ in 0..64 {
             long_label.push('a');
@@ -1838,7 +1838,7 @@ mod tests {
             }
 
             let original = Message { header, questions, answers, authorities, additionals };
-            let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+            let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| drop(v));
             ({ encode_message_into(&original, &mut wire) }).map_err(|e| {
                 Broke::Oracle(format_in!(alloc, "encode_message_into failed: {e}").as_str().into())
             })?;

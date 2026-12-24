@@ -27,22 +27,22 @@ pub(crate) fn lookup_bv(ce: &BvCounterexample<'_>, name: &str) -> Option<u64> {
 pub(crate) fn format_counterexample<'a>(
     counterexample: &BvCounterexample<'_>,
     alloc: Alloc<'a>,
-) -> Guarded<'a, String> {
-    let mut out = guard(String::new(), alloc);
+) -> String {
+    let mut out = String::new();
     for (name, width, value) in counterexample.bv_values.as_slice() {
         if !out.is_empty() {
-            out.get_mut().push_str(", ");
+            out.push_str(", ");
         }
-        format_into(out.get_mut(), format_args!("{}:u{}={}", name.as_str(), width, value), alloc);
+        format_into(out, format_args!("{}:u{}={}", name.as_str(), width, value), alloc);
     }
     for (name, value) in counterexample.bool_values.as_slice() {
         if !out.is_empty() {
-            out.get_mut().push_str(", ");
+            out.push_str(", ");
         }
-        format_into(out.get_mut(), format_args!("{}:bool={}", name.as_str(), value), alloc);
+        format_into(out, format_args!("{}:bool={}", name.as_str(), value), alloc);
     }
     if out.is_empty() {
-        out.get_mut().push_str("<empty counterexample>");
+        out.push_str("<empty counterexample>");
     }
     out
 }
@@ -55,9 +55,9 @@ pub(crate) trait ProofKind<'a> {
         self,
         name: &str,
         passed: bool,
-        summary: Guarded<'a, String>,
-        evidence: Option<(VerifiedArtifact<'a>, Guarded<'a, String>)>,
-        counterexample: Option<Guarded<'a, String>>,
+        summary: String,
+        evidence: Option<(VerifiedArtifact<'a>, String)>,
+        counterexample: Option<String>,
         alloc: Alloc<'a>,
     ) -> Self::Report;
 }
@@ -165,8 +165,8 @@ impl<'a> ProofKind<'a> for crate::memory_and_array_proofs::MemoryArrayKind {
 pub(crate) fn failed_report<'a, K: ProofKind<'a>>(
     name: &str,
     kind: K,
-    summary: Guarded<'a, String>,
-    counterexample: Option<Guarded<'a, String>>,
+    summary: String,
+    counterexample: Option<String>,
     alloc: Alloc<'a>,
 ) -> K::Report {
     kind.report(name, false, summary, None, counterexample, alloc)
@@ -175,9 +175,9 @@ pub(crate) fn failed_report<'a, K: ProofKind<'a>>(
 pub(crate) fn prove_invariant<'a, K: ProofKind<'a>>(
     sys: &impl TransitionSystem,
     kind: K,
-    success: impl FnOnce(u32, u32, u32) -> Guarded<'a, String>,
-    violation: impl FnOnce(&str, &str) -> Guarded<'a, String>,
-    budget: impl FnOnce(&str, u32) -> Guarded<'a, String>,
+    success: impl FnOnce(u32, u32, u32) -> String,
+    violation: impl FnOnce(&str, &str) -> String,
+    budget: impl FnOnce(&str, u32) -> String,
     alloc: Alloc<'a>,
 ) -> K::Report {
     let name = sys.name();

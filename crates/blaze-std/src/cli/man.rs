@@ -588,8 +588,8 @@ pub fn render_all_man_pages_in<A: Allocator + Copy>(
     let mut pages = Vec::new_in(alloc);
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
-    let mut path = LinearGuard::new(cap::Vec::<&str>::new(), move |v| v.drop_with(grant));
-    let mut stack = LinearGuard::new(cap::Vec::<(&CommandSpec<'_>, usize)>::new(), move |v| v.drop_with(grant));
+    let mut path = LinearGuard::new(cap::Vec::<&str>::new(), move |v| drop(v));
+    let mut stack = LinearGuard::new(cap::Vec::<(&CommandSpec<'_>, usize)>::new(), move |v| drop(v));
 
     path.push(root.name);
     let root_filename = build_man_filename_in(path.as_slice(), opts.section, alloc)?;

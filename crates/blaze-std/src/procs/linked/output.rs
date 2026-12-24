@@ -277,7 +277,7 @@ pub struct Collected {
 impl<'a> DropWith<Alloc<'a>> for Collected {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        (self.stdout, self.stderr).drop_with(alloc);
+        drop((self.stdout, self.stderr));
     }
 }
 
@@ -611,8 +611,8 @@ impl Spawner {
             Some(arg0) => Some(text(arg0, Part::Arg0).map_err(refuse)?),
             None => None,
         };
-        let mut args = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
-        let mut env = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
+        let mut args = LinearGuard::new(Vec::new(), |v| drop(v));
+        let mut env = LinearGuard::new(Vec::new(), |v| drop(v));
         { 
             texts(&mut args, spec.args).map_err(refuse)?;
             env_texts(&mut env, spec.env).map_err(refuse)?;
@@ -644,7 +644,7 @@ impl Spawner {
         let Started { child, pipes: Pipes { stdout, stderr } } = started;
         let task = cx.deadline();
         let mut core = Collector::new(spec.stdout, spec.stderr, spec.own_group, plant);
-        let mut kept = LinearGuard::new((Vec::new(), Vec::new()), |streams| streams.drop_with(alloc));
+        let mut kept = LinearGuard::new((Vec::new(), Vec::new()), |streams| drop(streams));
         let mut buf = [0u8; 4096];
         // The child while it runs; dropped (killed and reaped) on every early return.
         let mut running = Some(child);

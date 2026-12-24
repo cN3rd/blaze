@@ -240,7 +240,7 @@ fn walk(
     let mut by_id = LinearGuard::new(
         <cap::Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(n)
             .map_err(|cause| TelemetryError::reservation::<u32>("the chain's index", cause.into()))?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     for at in 0..task_count {
         by_id.push(at);
@@ -250,7 +250,7 @@ fn walk(
     let mut by_waiter = LinearGuard::new(
         <cap::Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(w)
             .map_err(|cause| TelemetryError::reservation::<u32>("the chain's wait index", cause.into()))?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     for at in 0..wait_count {
         by_waiter.push(at);
@@ -273,18 +273,18 @@ fn walk(
     let mut value = LinearGuard::new(
         <cap::Vec::<u64> as blaze_own::cap::TryAlloc>::try_reserved(n)
             .map_err(|cause| TelemetryError::reservation::<u64>("the chain's values", cause.into()))?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     let mut best = LinearGuard::new(
         <cap::Vec::<(u64, Back)> as blaze_own::cap::TryAlloc>::try_reserved(n)
             .map_err(|cause| TelemetryError::reservation::<(u64, Back)>("the chain's links", cause.into()))?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     // 0: not met, 1: on the walk's stack, 2: valued.
     let mut state = LinearGuard::new(
         <cap::Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(n)
             .map_err(|cause| TelemetryError::reservation::<u8>("the chain's marks", cause.into()))?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     for _ in 0..n {
         value.push(0);
@@ -295,7 +295,7 @@ fn walk(
     let mut stack = LinearGuard::new(
         <cap::Vec::<(u32, usize, usize)> as blaze_own::cap::TryAlloc>::try_reserved(n)
             .map_err(|cause| TelemetryError::reservation::<(u32, usize, usize)>("the chain's walk", cause.into()))?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     for root_id in 0..task_count {
         let root = idx(root_id);

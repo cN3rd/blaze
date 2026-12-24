@@ -47,25 +47,25 @@ pub(crate) fn try_append<E>(
     Ok(())
 }
 
-pub(crate) fn vector<T>(alloc: Alloc<'_>) -> Guarded<'_, Vec<T>> {
-    guard(Vec::<T>::new(), alloc)
+pub(crate) fn vector<T>(alloc: Alloc<'_>) -> Vec<T> {
+    Vec::<T>::new()
 }
 
-pub(crate) fn string(alloc: Alloc<'_>) -> Guarded<'_, String> {
-    guard(String::new(), alloc)
+pub(crate) fn string(alloc: Alloc<'_>) -> String {
+    String::new()
 }
 
-impl<'a> Guarded<'a, String, false> {
+impl<'a> String {
     /// Copy text and release its buffer through the same capability on drop.
     pub fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
-        guard(String::from(text), alloc).freeze()
+        String::from(text).freeze()
     }
 }
 
-impl<T: Copy> Guarded<'_, Vec<T>, false> {
+impl<T: Copy> Vec<T> {
     /// Edit elements in place without exposing the buffer or its allocation capability.
     pub fn as_mut_slice(&mut self) -> &mut [T] {
-        self.value_mut().as_mut_slice()
+        self.as_mut_slice()
     }
 }
 
@@ -106,19 +106,19 @@ impl<T: DropWith<A>, A> DerefMut for Scoped<T, A> {
     }
 }
 
-impl<T: fmt::Debug, const MUT: bool> fmt::Debug for Guarded<'_, Vec<T>, MUT> {
+impl<T: fmt::Debug, const MUT: bool> fmt::Debug for Vec<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&**self, f)
+        fmt::Debug::fmt(&*self, f)
     }
 }
 
-impl<const MUT: bool> fmt::Debug for Guarded<'_, String, MUT> {
+impl<const MUT: bool> fmt::Debug for String {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_str(), f)
     }
 }
 
-impl fmt::Write for Guarded<'_, String, true> {
+impl fmt::Write for String {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         { 
             self.push_str(text);
@@ -147,13 +147,13 @@ impl<'a, T: Copy> SharedVec<'a, T> {
         }
     }
 
-    pub(crate) fn into_local(#[blaze::consumes] mut self) -> Guarded<'a, Vec<T>> {
-        guard(blaze_own::replace_linear(&mut self.value, Vec::new()), self.alloc.local())
+    pub(crate) fn into_local(#[blaze::consumes] mut self) -> Vec<T> {
+        blaze_own::replace_linear(&mut self.value, Vec::new())
     }
 }
 
 impl<T> Drop for SharedVec<'_, T> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.value, Vec::new()).drop_with(self.alloc.local());
+        drop(blaze_own::replace_linear(&mut self.value, Vec::new()));
     }
 }

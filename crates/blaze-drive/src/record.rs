@@ -142,7 +142,7 @@ pub struct Encoded<'a> {
 
 impl Drop for Encoded<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.bytes, Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.bytes, Vec::new()));
     }
 }
 

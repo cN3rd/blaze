@@ -1269,7 +1269,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>, P: Planted<ReadyPlant>> Re
         let mut entered = try_guarded_column(count, alloc.local())?;
         let mut buffers = LinearGuard::new(
             {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count) }.map_err(blaze_own::AllocFailure::from)?,
-            |v: CapVec<Buffer<'a>>| v.drop_with(alloc.local()),
+            |v: CapVec<Buffer<'a>>| drop(v),
         );
         let mut merged = try_guarded_column(count, alloc.local())?;
         for name in answered.iter() {

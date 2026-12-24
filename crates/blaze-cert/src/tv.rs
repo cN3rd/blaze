@@ -130,7 +130,7 @@ pub struct AirFunc {
 impl DropWith<Alloc<'_>> for AirFunc {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.nodes.drop_with(alloc);
+        drop(self.nodes);
     }
 }
 
@@ -145,7 +145,7 @@ pub struct AirFuncBuilder {
 impl DropWith<Alloc<'_>> for AirFuncBuilder {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.nodes.drop_with(alloc);
+        drop(self.nodes);
     }
 }
 
@@ -832,7 +832,7 @@ pub fn emit_smtlib2_qf_bv(
     validate_pair(before, after)?;
 
     let w = before.width;
-    let mut buffer = LinearGuard::new(String::with_capacity(1024), |s| s.drop_with(alloc));
+    let mut buffer = LinearGuard::new(String::with_capacity(1024), |s| drop(s));
     let out = &mut *buffer;
     out.push_str("; Blaze Opt-In AIR Translation Validation (Alive2 QF_BV)\n");
     out.push_str("(set-logic QF_BV)\n");
@@ -1109,7 +1109,7 @@ mod tests {
 
             let query = LinearGuard::new(
                 emit_smtlib2_qf_bv(&before, &after, 10_000, alloc).expect("emit signed operations"),
-                |s| s.drop_with(alloc),
+                |s| drop(s),
             );
             let rem_guard = crate::guarded::format_scratch(alloc, format_args!(
                 "(define-fun b2_trp () Bool (= b1_val (_ bv0 {w})))"
@@ -1186,7 +1186,7 @@ mod tests {
             f.param_count = 8;
             let query = LinearGuard::new(
                 emit_smtlib2_qf_bv(&f, &f, 10_000, alloc).expect("emit one-bit right shift"),
-                |s| s.drop_with(alloc),
+                |s| drop(s),
             );
             assert!(query.as_str().contains("(bvuge ((_ zero_extend 8) b1_val) (_ bv1 9))"));
             assert!(query.as_str().contains("(bvashr b0_val b1_val)"));
@@ -1389,11 +1389,11 @@ mod tests {
             // Deterministic SMT-LIB2 QF_BV query emission includes `:rlimit` and Alive2 negation.
             let smt1 = LinearGuard::new(
                 emit_smtlib2_qf_bv(&before, &after, 50_000, alloc).expect("emit smt 1"),
-                |s| s.drop_with(alloc),
+                |s| drop(s),
             );
             let smt2 = LinearGuard::new(
                 emit_smtlib2_qf_bv(&before, &after, 50_000, alloc).expect("emit smt 2"),
-                |s| s.drop_with(alloc),
+                |s| drop(s),
             );
             assert_eq!(smt1.as_str(), smt2.as_str());
             assert!(smt1.as_str().contains("(set-logic QF_BV)"));

@@ -50,11 +50,11 @@ pub(crate) fn diff_myers<T: Eq, A: Allocator + Copy>(
             let grant = scratch.handle();
             let mut vf = LinearGuard::new(
                 { blaze_own::cap::try_from_elem(0isize, scratch_len) }.map_err(DiffError::Alloc)?,
-                move |v| v.drop_with(grant),
+                move |v| drop(v),
             );
             let mut vb = LinearGuard::new(
                 { blaze_own::cap::try_from_elem(0isize, scratch_len) }.map_err(DiffError::Alloc)?,
-                move |v| v.drop_with(grant),
+                move |v| drop(v),
             );
 
             let mut ctx = MyersCtx {
@@ -120,7 +120,7 @@ pub(crate) fn edit_distance_myers<T: Eq, A: Allocator + Copy>(
     let grant = scratch.handle();
     let mut v = LinearGuard::new(
         { blaze_own::cap::try_from_elem(0isize, v_len) }.map_err(DiffError::Alloc)?,
-        move |v| v.drop_with(grant),
+        move |v| drop(v),
     );
 
     let n_i = isize::try_from(n).map_err(|_| DiffError::BudgetExceeded { steps: budget })?;
@@ -263,7 +263,7 @@ impl<T: Eq, A: Allocator + Copy> MyersCtx<'_, T, A> {
         new_end: usize,
         alloc: Alloc<'_>,
     ) -> Result<(), DiffError> {
-        let mut stack = LinearGuard::new(cap::Vec::<WorkItem>::new(), move |v| v.drop_with(alloc));
+        let mut stack = LinearGuard::new(cap::Vec::<WorkItem>::new(), move |v| drop(v));
         stack.push(WorkItem::Range { old_start, old_end, new_start, new_end });
 
         while let Some(item) = stack.pop() {

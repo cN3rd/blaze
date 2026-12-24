@@ -75,8 +75,8 @@ fn assert_ranges(text: &str, ranges: &[Range]) -> Result<(), std::string::String
 
 fn assert_parity(
     text: &str,
-    serial: &file_items::Outline<'_>,
-    parallel: &file_items::Outline<'_>,
+    serial: &file_items::Outline,
+    parallel: &file_items::Outline,
     alloc: Alloc<'_>,
 ) -> Result<(), std::string::String> {
     assert_eq!(parallel, serial, "all outline columns, including errors and messages");
@@ -150,8 +150,8 @@ fn trailing_trivia_at_a_part_boundary_allows_assembly() -> Result<(), std::strin
     Ok(())
 }
 
-fn huge_function<'a>(alloc: Alloc<'a>) -> Guarded<'a, String> {
-    let mut text = guard(String::from("fn huge() {\n"), alloc);
+fn huge_function<'a>(alloc: Alloc<'a>) -> String {
+    let mut text = String::from("fn huge() {\n");
     // Unindented lines deliberately attract speculative starts inside the body.
     for _ in 0..10_000 {
         text.push_str("let café = r##\"} ; fn decoy() {} 🦀\"##;\n");
@@ -160,8 +160,8 @@ fn huge_function<'a>(alloc: Alloc<'a>) -> Guarded<'a, String> {
     text
 }
 
-fn large_file<'a>(alloc: Alloc<'a>) -> Guarded<'a, String> {
-    let mut text = guard(String::from(concat!(
+fn large_file<'a>(alloc: Alloc<'a>) -> String {
+    let mut text = String::from(concat!(
         "//! Unicode crate docs: λ 🦀\n#![no_std]\n#![allow(dead_code)]\n",
         "use core::{fmt, mem as memory};\n",
         "macro_rules! make { ($name:ident) => { fn $name() {} }; }\n",
@@ -170,7 +170,7 @@ fn large_file<'a>(alloc: Alloc<'a>) -> Guarded<'a, String> {
         "impl Packet { pub fn new() -> Self { Self { value: 0 } } }\n",
         "mod outer { #![allow(unused)] mod inner { pub fn 同名() {} }\n",
         "fn duplicate() {} fn duplicate() {} }\n",
-    )), alloc);
+    ));
     for _ in 0..600 {
         // Same sibling key on both sides of every possible assembly boundary.
         text.push_str(concat!(
@@ -249,7 +249,7 @@ fn speculative_starts_inside_tokens_preserve_utf8_and_real_cuts() -> Result<(), 
         ("/* outer block comment\n", "fn decoy_λ() { /* nested */ } ; 🦀\n", "*/\n"),
         ("const COOKED: &str = \"\n", "fn decoy_λ() {} ; 🦀\n", "\";\n"),
     ] {
-        let mut text = { guard(String::from(open), alloc) };
+        let mut text = { String::from(open) };
         for _ in 0..128 { text.push_str(line); }
         let token_end = text.len();
         text.push_str(close); text.push_str("fn real_é() {}\n");

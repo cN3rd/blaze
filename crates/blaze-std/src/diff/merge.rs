@@ -138,7 +138,7 @@ struct SideSpan {
 
 /// Extract non-equal change spans mapping base ranges to side ranges.
 fn extract_spans(ops_list: &[Op], alloc: Alloc<'_>) -> Result<cap::Vec<SideSpan>, DiffError> {
-    let mut out = LinearGuard::new(cap::Vec::<SideSpan>::new(), move |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(cap::Vec::<SideSpan>::new(), move |v| drop(v));
     let mut base_pos = 0usize;
     let mut side_pos = 0usize;
 
@@ -263,15 +263,15 @@ pub fn merge3<'a, A: Allocator + Copy>(
     let grant = scratch.handle();
     let base_lines = LinearGuard::new(
         { split_lines(base, grant) }.map_err(DiffError::Alloc)?,
-        move |v| v.drop_with(grant),
+        move |v| drop(v),
     );
     let ours_lines = LinearGuard::new(
         { split_lines(ours, grant) }.map_err(DiffError::Alloc)?,
-        move |v| v.drop_with(grant),
+        move |v| drop(v),
     );
     let theirs_lines = LinearGuard::new(
         { split_lines(theirs, grant) }.map_err(DiffError::Alloc)?,
-        move |v| v.drop_with(grant),
+        move |v| drop(v),
     );
 
     let diff_opts = DiffOpts { algorithm: opts.algorithm, budget: opts.budget, alloc };
@@ -280,11 +280,11 @@ pub fn merge3<'a, A: Allocator + Copy>(
 
     let ours_spans = LinearGuard::new(
         { extract_spans(ours_ops.as_slice(), grant) }?,
-        move |v| v.drop_with(grant),
+        move |v| drop(v),
     );
     let theirs_spans = LinearGuard::new(
         { extract_spans(theirs_ops.as_slice(), grant) }?,
-        move |v| v.drop_with(grant),
+        move |v| drop(v),
     );
 
     let mut regions: Vec<MergeRegion<'a, A>, A> = Vec::new_in(alloc);

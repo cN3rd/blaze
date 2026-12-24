@@ -253,9 +253,9 @@ pub enum LocalForm<'s> {
 /// What a body macro call expanded to, as the expander writes it: the expansion's words
 /// ([`blaze_expand::body_words`]), the key of the call it expanded (which joins the body
 /// read list), and whether the expanded macro is defined in another crate (non-local).
-pub struct BodyOut<'a> {
+pub struct BodyOut {
     pub key: ContentId,
-    pub words: blaze_expand::BodyWords<'a>,
+    pub words: blaze_expand::BodyWords,
     /// Whether the macro that produced this expansion is defined in a crate other than the
     /// body's own crate: rustc warns (`semicolon_in_expressions_from_non_local_macros`) on a
     /// single trailing `;` in expression position from another crate's macro, while denying
@@ -263,8 +263,8 @@ pub struct BodyOut<'a> {
     pub non_local: bool,
 }
 
-impl<'a> BodyOut<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> BodyOut<'a> {
+impl<'a> BodyOut {
+    pub fn new_in(alloc: Alloc<'a>) -> BodyOut {
         BodyOut {
             key: ContentId([0; 32]),
             words: blaze_expand::BodyWords::new_in(alloc),
@@ -288,7 +288,7 @@ pub trait Expand {
         &mut self,
         call: BodyCall<'_>,
         cfg: &mut dyn crate::body::Cfg,
-        out: &mut BodyOut<'out>,
+        out: &mut BodyOut,
         alloc: Alloc<'out>,
     ) -> Expansion;
 

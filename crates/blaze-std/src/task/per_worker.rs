@@ -270,7 +270,7 @@ impl<T, A: Allocator + Clone, S> PerWorker<T, A, S> {
     where
         T: Default,
     {
-        let mut all = LinearGuard::new(cap::Vec::<T>::with_capacity(self.slots.len()), move |v| v.drop_with(alloc));
+        let mut all = LinearGuard::new(cap::Vec::<T>::with_capacity(self.slots.len()), move |v| drop(v));
         for slot in self.slots.iter_mut() {
             all.push(core::mem::take(slot.0.value.get_mut()));
         }
@@ -313,11 +313,11 @@ impl<T, A: Allocator + Clone, S> PerWorker<T, A, S> {
         let alloc = Alloc::of(cx.frame());
         let mut visits = LinearGuard::new(
             { cap::Vec::<threads::Queued<Option<V>>>::with_capacity(idx(workers)) },
-            move |v| v.drop_with(alloc),
+            move |v| drop(v),
         );
         let mut read = LinearGuard::new(
             { cap::Vec::<Ran<Option<V>>>::with_capacity(idx(workers)) },
-            move |v| v.drop_with(alloc),
+            move |v| drop(v),
         );
         for at in 0..workers {
             let (this, visit) = (self, &visit);

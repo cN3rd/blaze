@@ -260,7 +260,7 @@ pub(crate) fn alloc_hash_table<'a>(
     scratch: Alloc<'a>,
 ) -> Result<impl core::ops::DerefMut<Target = cap::Vec<u32>> + 'a, AllocFailure> {
     let table = { blaze_own::cap::try_from_elem(0, HASH_SIZE) }?;
-    Ok(LinearGuard::new(table, move |v| v.drop_with(scratch)))
+    Ok(LinearGuard::new(table, move |v| drop(v)))
 }
 
 #[inline]

@@ -46,28 +46,28 @@ impl core::fmt::Display for StandError {
 impl core::error::Error for StandError {}
 
 /// A certificate's questions with their digests, sorted by question, each once.
-pub struct Questions<'a> {
-    reads: Guarded<'a, CapVec<Read>>,
+pub struct Questions {
+    reads: CapVec<Read>,
 }
 
-impl core::fmt::Debug for Questions<'_> {
+impl core::fmt::Debug for Questions {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Questions").field("reads", &self.reads()).finish()
     }
 }
 
-impl<'a> Questions<'a> {
+impl<'a> Questions {
     /// The questions of a solve whose response `checked` certifies: the solve's reads minus the
     /// impl headers and ADTs the check read itself.
-    pub fn from_solve(solve_reads: &[Read], checked: &Checked<'_, '_>, alloc: Alloc<'a>) -> Result<Questions<'a>, StandError>
+    pub fn from_solve(solve_reads: &[Read], checked: &Checked<'_>, alloc: Alloc<'a>) -> Result<Questions, StandError>
     {
-        let mut made = guard(CapVec::new(), alloc);
+        let mut made = CapVec::new();
         for r in checked.reads() {
             if matches!(r.question, Question::ImplHeader(_) | Question::Adt(_)) {
-                made.get_mut().push(r.question);
+                made.push(r.question);
             }
         }
-        made.get_mut().sort_unstable();
+        made.sort_unstable();
         Self::from_reads(
             solve_reads.iter().copied().filter(|r| made.as_slice().binary_search(&r.question).is_err()),
             alloc,
@@ -75,18 +75,18 @@ impl<'a> Questions<'a> {
     }
 
     /// The list from recorded reads as they are (a fetched certificate's list, a test's).
-    pub fn from_reads(recorded: impl IntoIterator<Item = Read>, alloc: Alloc<'a>) -> Result<Questions<'a>, StandError>
+    pub fn from_reads(recorded: impl IntoIterator<Item = Read>, alloc: Alloc<'a>) -> Result<Questions, StandError>
     {
-        let mut reads = guard(CapVec::new(), alloc);
+        let mut reads = CapVec::new();
         // Ignore the iterator's size hint. Compact in batches so duplicates do
         // not count against the limit or force a sort after every push.
         for read in recorded {
-            reads.get_mut().push(read);
+            reads.push(read);
             if reads.len() == idx(MAX_QUESTIONS * 2) {
-                Self::normalize(reads.get_mut())?;
+                Self::normalize(reads)?;
             }
         }
-        Self::normalize(reads.get_mut())?;
+        Self::normalize(reads)?;
         Ok(Self { reads })
     }
 

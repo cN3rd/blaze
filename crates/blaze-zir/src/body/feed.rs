@@ -66,7 +66,7 @@ pub(crate) fn feed(m: &mut Machine<'_, '_, '_, '_>, lexed: &LexedStr<'_>, output
 }
 
 /// The lexer's tokens of `lexed` from its first, their ranges shifted by `base`.
-fn lexed_toks<'l, 't, 's>(lexed: &'l LexedStr<'t>, base: u32) -> Toks<'l, 't, 's> {
+fn lexed_toks<'l, 't, 's>(lexed: &'l LexedStr<'t>, base: u32) -> Toks<'l, 't> {
     Toks::Lexed(Cursor { lexed, pos: 0, offset: 0, base })
 }
 
@@ -91,7 +91,7 @@ pub(crate) fn feed_words<'s>(
 /// text's length. A step takes its range from the column in one step, never walking the trivia
 /// between its tokens; what it takes is [`Cursor::take`]'s on the same text (a take of no token
 /// is where the next token starts, or the text's end past the last).
-pub(crate) fn feed_input<'s>(m: &mut Machine<'_, '_, '_, 's>, output: &Output, ranges: Guarded<'s, Vec<Range>>, end: u32) {
+pub(crate) fn feed_input<'s>(m: &mut Machine<'_, '_, '_, 's>, output: &Output, ranges: Vec<Range>, end: u32) {
     run(m, output, Toks::Input { ranges, marked: None, pos: 0, end }, None);
 }
 
@@ -111,21 +111,21 @@ pub(crate) fn feed_expanding(
 }
 
 /// The tokens a parse's steps take: the lexer's of a text, or an expansion's words.
-enum Toks<'l, 't, 'a> {
+enum Toks<'l, 't> {
     Lexed(Cursor<'l, 't>),
     /// The base parse borrows its caller's words for the duration of the feed.
     Supplied { item: super::ItemWords<'l>, pos: usize, end: u32 },
     /// Owned input or expansion words, with their own EOF even after nested appends.
     Input {
-        ranges: Guarded<'a, Vec<Range>>,
-        marked: Option<blaze_expand::GuardedVec<'l, u32>>,
+        ranges: Vec<Range>,
+        marked: Option<blaze_expand::GuardedVec<u32>>,
         pos: usize,
         end: u32,
     },
     Zir(ZirTokens<'t>),
 }
 
-impl Toks<'_, '_, '_> {
+impl Toks<'_, '_> {
     fn take(&mut self, n: u32) -> Option<Range> {
         match self {
             Toks::Lexed(cursor) => cursor.take(n),
@@ -144,18 +144,18 @@ fn take_words(ranges: &[Range], pos: &mut usize, n: u32, end: u32) -> Option<Ran
     Some(Range::new(start, words.last().map_or(start, |r| r.end)))
 }
 
-struct Level<'l, 't, 'a> {
+struct Level<'l, 't> {
     // The caller's next closing node ends in its own text, even when
     // there is no intervening token after a nested expansion.
     caller_end: u32,
     output: Output,
     steps: BindingStream,
-    toks: Toks<'l, 't, 'a>,
+    toks: Toks<'l, 't>,
 }
 
 // Both machine stacks use cap::Vec::push under the scratch allocator, which reserves
 // on growth. Feed each event once, including lazy replays and nested expansions.
-fn run<'s>(m: &mut Machine<'_, '_, '_, 's>, output: &Output, mut toks: Toks<'_, '_, 's>, expand: Option<&mut dyn Expand>) {
+fn run<'s>(m: &mut Machine<'_, '_, '_, 's>, output: &Output, mut toks: Toks<'_, '_>, expand: Option<&mut dyn Expand>) {
     let mut steps = BindingStream::default();
     run_events(m, expand, |m| {
         let Some(step) = steps.next(output) else { return false };
@@ -174,7 +174,7 @@ fn run_events<'s>(
 ) {
     let scratch = m.scratch_allocator();
     let alloc = m.allocator();
-    let mut levels = vector::<Level<'_, '_, 's>>(scratch);
+    let mut levels = vector::<Level<'_, '_>>(scratch);
     // The public BodyCall borrows a contiguous stack. Keep its prefix across
     // calls, borrowing item text directly. Marks and generated names need
     // stable storage because expansion appends can move the machine's buffers.
@@ -193,7 +193,7 @@ fn run_events<'s>(
     loop {
         if let Some(Level { output, steps, toks, caller_end }) = levels.last_mut() {
             let Some(step) = steps.next(output) else {
-                m.last_end = *caller_end;
+                m.last_end = caller_end;
                 levels.pop();
                 continue;
             };
@@ -358,7 +358,7 @@ fn skip_outer_attrs(words: &[u32]) -> Option<usize> {
 /// - nothing follows leading outer attributes (e.g. `#[cfg(unix)] ;`), or
 /// - the first token after leading outer attributes is `let` (`let x = 1;` must stay a syntax
 ///   error rather than parsing as `LET_EXPR`).
-fn strip_trailing_expr_semis(parser: &mut blaze_expand::ParserWords<'_>, ranges: &mut Vec<Range>) {
+fn strip_trailing_expr_semis(parser: &mut blaze_expand::ParserWords, ranges: &mut Vec<Range>) {
     let words = &mut parser.words;
     let Some(real) = words.len().checked_sub(parser::Tokens::PAD) else {
         return;
@@ -397,7 +397,7 @@ fn strip_trailing_expr_semis(parser: &mut blaze_expand::ParserWords<'_>, ranges:
 }
 
 /// One step to the machine.
-fn apply(m: &mut Machine<'_, '_, '_, '_>, step: OutlineStep<'_>, at: &mut Toks<'_, '_, '_>) -> Option<()> {
+fn apply(m: &mut Machine<'_, '_, '_, '_>, step: OutlineStep<'_>, at: &mut Toks<'_, '_>) -> Option<()> {
     match step {
         OutlineStep::Step(Step::Token { kind, n_input_tokens }) => {
             let word = if matches!(kind, SyntaxKind::SLASH | SyntaxKind::IDENT) {
@@ -474,7 +474,7 @@ impl ZirTokens<'_> {
 
 enum Replay<'z> {
     Opaque { events: core::slice::Iter<'z, u32>, tokens: ZirTokens<'z> },
-    Lazy { output: Output, steps: BindingStream, tokens: Toks<'z, 'z, 'z> },
+    Lazy { output: Output, steps: BindingStream, tokens: Toks<'z, 'z> },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -484,14 +484,14 @@ struct Close {
     kind: SyntaxKind,
 }
 
-struct ZirFeed<'z, 's> {
+struct ZirFeed<'z> {
     zir: ZirView<'z>,
     base: u32,
     item: u32,
     at: usize,
     end: usize,
     mode: Mode,
-    closes: Guarded<'s, Vec<Close>>,
+    closes: Vec<Close>,
     replay: Option<Replay<'z>>,
 }
 
@@ -500,7 +500,7 @@ fn instruction_kind(data: u64) -> Option<SyntaxKind> {
     (kind < u16::from(SyntaxKind::__LAST)).then(|| SyntaxKind::from(kind))
 }
 
-impl<'z> ZirFeed<'z, '_> {
+impl<'z> ZirFeed<'z> {
     fn tokens(&self, range: RangeU32) -> Option<ZirTokens<'z>> {
         let ranges = self.zir.token_ranges.get(range.as_range())?;
         let item = usize::try_from(self.item).ok()?;
@@ -628,7 +628,7 @@ impl<'z> ZirFeed<'z, '_> {
                     let capacity = tokens.raw.len().checked_add(Tokens::PAD)?;
                     core::alloc::Layout::array::<u32>(capacity).ok()?;
                     let words = { 
-                        let mut words = guard(Vec::<u32>::with_capacity(capacity.min(1024)), scratch);
+                        let mut words = Vec::<u32>::with_capacity(capacity.min(1024));
                         words.extend_from_slice(tokens.raw);
                         words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]);
                         words
@@ -779,14 +779,14 @@ impl<'z> ZirView<'z> {
     /// contribute their span without being parsed. `item` must index this view.
     pub fn lower_item_signature<'a>(
         self, item: usize, cfg: &mut dyn Cfg, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, 'z>, Need<'a>> {
+    ) -> Result<ZirBody<'a, 'z>, Need> {
         self.lower_item(item, Mode::Signature, cfg, None, None, None, alloc)
     }
 
     /// Lower a rendered item's signature with the origin column of this ZIR's source.
     pub fn lower_item_signature_marked<'a>(
         self, item: usize, origins: OriginsRef<'_>, cfg: &mut dyn Cfg, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, 'z>, Need<'a>> {
+    ) -> Result<ZirBody<'a, 'z>, Need> {
         self.lower_item(item, Mode::Signature, cfg, None, None, Some(origins), alloc)
     }
 
@@ -794,7 +794,7 @@ impl<'z> ZirView<'z> {
     /// once from its existing token words. `item` must index this view.
     pub fn lower_item_body<'a>(
         self, item: usize, cfg: &mut dyn Cfg, values: &mut dyn ValueNames, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, 'z>, Need<'a>> {
+    ) -> Result<ZirBody<'a, 'z>, Need> {
         self.lower_item(item, Mode::Body, cfg, Some(values), None, None, alloc)
     }
 
@@ -802,7 +802,7 @@ impl<'z> ZirView<'z> {
     pub fn lower_item_body_expanding<'a>(
         self, item: usize, cfg: &mut dyn Cfg, values: &mut dyn ValueNames,
         expand: &mut dyn Expand, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, 'z>, Need<'a>> {
+    ) -> Result<ZirBody<'a, 'z>, Need> {
         expand.begin_body();
         self.lower_item(item, Mode::Body, cfg, Some(values), Some(expand), None, alloc)
     }
@@ -812,7 +812,7 @@ impl<'z> ZirView<'z> {
     pub fn lower_item_body_expanding_marked<'a>(
         self, item: usize, origins: OriginsRef<'_>, cfg: &mut dyn Cfg, values: &mut dyn ValueNames,
         expand: &mut dyn Expand, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, 'z>, Need<'a>> {
+    ) -> Result<ZirBody<'a, 'z>, Need> {
         expand.begin_body();
         self.lower_item(item, Mode::Body, cfg, Some(values), Some(expand), Some(origins), alloc)
     }
@@ -820,7 +820,7 @@ impl<'z> ZirView<'z> {
     fn lower_item<'a, 'c>(
         self, item: usize, mode: Mode, cfg: &'c mut dyn Cfg, values: Option<&'c mut dyn ValueNames>,
         expand: Option<&mut dyn Expand>, origins: Option<OriginsRef<'_>>, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, 'z>, Need<'a>> {
+    ) -> Result<ZirBody<'a, 'z>, Need> {
         let source = self.item_tokens.get(item)
             .filter(|tokens| tokens.start <= tokens.end)
             .and_then(|_| self.item_source_range(item))
@@ -859,14 +859,14 @@ impl ZirFile {
     /// Lower an item signature through the file's borrowed ZIR columns.
     pub fn lower_item_signature<'a>(
         &self, item: usize, cfg: &mut dyn Cfg, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, '_>, Need<'a>> {
+    ) -> Result<ZirBody<'a, '_>, Need> {
         self.view().lower_item_signature(item, cfg, alloc)
     }
 
     /// Lower an item body through the file's borrowed ZIR columns.
     pub fn lower_item_body<'a>(
         &self, item: usize, cfg: &mut dyn Cfg, values: &mut dyn ValueNames, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, '_>, Need<'a>> {
+    ) -> Result<ZirBody<'a, '_>, Need> {
         self.view().lower_item_body(item, cfg, values, alloc)
     }
 
@@ -874,7 +874,7 @@ impl ZirFile {
     pub fn lower_item_body_expanding<'a>(
         &self, item: usize, cfg: &mut dyn Cfg, values: &mut dyn ValueNames,
         expand: &mut dyn Expand, alloc: Alloc<'a>,
-    ) -> Result<ZirBody<'a, '_>, Need<'a>> {
+    ) -> Result<ZirBody<'a, '_>, Need> {
         self.view().lower_item_body_expanding(item, cfg, values, expand, alloc)
     }
 }

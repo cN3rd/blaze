@@ -439,7 +439,7 @@ fn run_storage_dst(tape: &Tape, plant: StoragePlant) -> Result<(), Broken<Storag
                     Err(err) if matches!(err.kind, BlockKind::Past { .. }) => continue,
                     Err(err) => return Err(Broken::Harness(format!("compact_to_slab: {err}"))),
                 };
-                let compacted = LinearGuard::new(compacted, move |v| v.drop_with(handle));
+                let compacted = LinearGuard::new(compacted, move |v| drop(v));
                 slab.flush_tail(&mut io)
                     .map_err(|e| Broken::Harness(format!("compact flush_tail: {e}")))?;
 
@@ -567,7 +567,7 @@ fn wal_wrap_around_compaction_and_stale_tail_truncation() {
         let handle = erased.handle();
         let result = { let alloc = handle; wal.compact_to_slab(&mut io, &mut slab, alloc) };
         let (compacted, next_wm) = result.expect("compact");
-        let compacted = LinearGuard::new(compacted, move |v| v.drop_with(handle));
+        let compacted = LinearGuard::new(compacted, move |v| drop(v));
         assert_eq!(compacted.len(), 5);
         slab.flush_tail(&mut io).expect("flush tail");
 

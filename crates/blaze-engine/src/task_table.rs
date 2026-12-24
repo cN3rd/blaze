@@ -868,7 +868,7 @@ impl<'a> TaskTable<'a> {
             let buckets = replace_linear(&mut self.name_buckets, CapVec::new());
             let demoted = Some((self.sorted_tasks, self.kind_index, buckets));
             if let Some((_, _, old)) = replace_linear(&mut base.demoted, demoted) {
-                old.drop_with(self.alloc.local());
+                drop(old);
             }
         } else {
             self.name_buckets.clear();
@@ -1059,7 +1059,7 @@ impl<'a> TaskTable<'a> {
                 let (kind_index, name_buckets) =
                     build_name_index_from_chunks(&self.chunks, count_u32, &kind_counts)?;
                 self.kind_index = kind_index;
-                replace_linear(&mut self.name_buckets, name_buckets).drop_with(self.alloc.local());
+                drop(replace_linear(&mut self.name_buckets, name_buckets));
                 return Ok(());
             }
         }
@@ -1132,7 +1132,7 @@ impl<'a> TaskTable<'a> {
                 self.sorted_cells = count_u32;
                 let offsets =
                     build_cell_offsets_from_chunks(&self.chunks, count_u32, last_of.0)?;
-                replace_linear(&mut self.cell_offsets, offsets).drop_with(self.alloc.local());
+                drop(replace_linear(&mut self.cell_offsets, offsets));
                 return Ok(());
             }
         }
@@ -1189,7 +1189,7 @@ impl<'a> TaskTable<'a> {
             let mut out_chunks = LinearGuard::new(
                 {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(need_chunks) }
                     .map_err(|why| PagesError::allocation(ROOT_PAGE, "cold chunks", why.into()))?,
-                |v: CapVec<CapVec<(TaskId, Cell)>>| v.drop_with_alloc_elems(local),
+                |v: CapVec<CapVec<(TaskId, Cell)>>| drop(v),
             );
             let mut cur_cells = guard_column(
                 {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(cell_ids.len().min(CELL_CHUNK_SIZE)) }
@@ -1808,7 +1808,7 @@ impl<'a> TaskTable<'a> {
         let (kind_index, name_buckets) =
             build_name_index_from_chunks(chunks, sorted_tasks, &kind_counts)?;
         table.kind_index = kind_index;
-        replace_linear(&mut table.name_buckets, name_buckets).drop_with(alloc.local());
+        drop(replace_linear(&mut table.name_buckets, name_buckets));
 
         // 2. Validate every cell's defining `TaskId` exists in `chunks` and detect the maximal
         //    strictly ascending `(TaskId, Cell)` prefix `0..sorted_cells`.
@@ -1841,7 +1841,7 @@ impl<'a> TaskTable<'a> {
         }
         let cell_offsets =
             build_cell_offsets_from_chunks(chunks, sorted_cells, max_sorted_cell_tid)?;
-        replace_linear(&mut table.cell_offsets, cell_offsets).drop_with(alloc.local());
+        drop(replace_linear(&mut table.cell_offsets, cell_offsets));
 
         let tail_live_est = total_live.saturating_sub(crate::pages::bep7::sat_usize(sorted_tasks_live));
         let tail_cells_est = total_cells.saturating_sub(crate::pages::bep7::sat_usize(sorted_cells));
@@ -2070,7 +2070,7 @@ impl Drop for TaskEdit<'_, '_> {
         } else if let Some((sorted, kinds, buckets)) = take_option(&mut base.demoted) {
             table.sorted_tasks = sorted;
             table.kind_index = kinds;
-            replace_linear(&mut table.name_buckets, buckets).drop_with(table.alloc.local());
+            drop(replace_linear(&mut table.name_buckets, buckets));
         }
         if base.cell_chunks == 0 {
             table.sorted_cells = 0;

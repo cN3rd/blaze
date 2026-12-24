@@ -126,15 +126,15 @@ impl core::fmt::Display for CheckError {
 impl core::error::Error for CheckError {}
 
 /// Records solver fact reads in the certificate's allocator.
-pub(crate) struct FactReads<'a>(Guarded<'a, CapVec<Read>>);
+pub(crate) struct FactReads(CapVec<Read>);
 
-impl<'a> FactReads<'a> {
+impl<'a> FactReads {
     pub(crate) fn new(alloc: Alloc<'a>) -> Self {
-        Self(guard(CapVec::new(), alloc))
+        Self(CapVec::new())
     }
 
     pub(crate) fn clear(&mut self) {
-        self.0.get_mut().clear();
+        self.0.clear();
     }
 
     fn as_slice(&self) -> &[Read] {
@@ -142,14 +142,14 @@ impl<'a> FactReads<'a> {
     }
 }
 
-impl Log for FactReads<'_> {
+impl Log for FactReads {
     fn note(&mut self, read: Read) -> Result<(), SolveError> {
         self.0.push(read);
         Ok(())
     }
 }
 
-impl core::fmt::Debug for FactReads<'_> {
+impl core::fmt::Debug for FactReads {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         core::fmt::Debug::fmt(self.as_slice(), f)
     }
@@ -159,13 +159,13 @@ impl core::fmt::Debug for FactReads<'_> {
 /// thing a later consumer (the question list, a cache that keeps certificates) accepts. Only
 /// [`Checker::check`] makes one.
 #[derive(Debug)]
-pub struct Checked<'d, 'a> {
+pub struct Checked<'d> {
     view: View<'d>,
-    reads: FactReads<'a>,
+    reads: FactReads,
     cost: Cost,
 }
 
-impl<'d, 'a> Checked<'d, 'a> {
+impl<'d, 'a> Checked<'d> {
     pub fn view(&self) -> View<'d> {
         self.view
     }
@@ -183,9 +183,9 @@ impl<'d, 'a> Checked<'d, 'a> {
 /// The scratch tables a step uses.
 struct Work<'a> {
     scratch: Scratch<'a>,
-    list: Guarded<'a, CapVec<Ty>>,
-    cons: Guarded<'a, CapVec<Ty>>,
-    pairs: Guarded<'a, CapVec<(Ty, Ty)>>,
+    list: CapVec<Ty>,
+    cons: CapVec<Ty>,
+    pairs: CapVec<(Ty, Ty)>,
 }
 
 /// The checker's reusable state, in the allocator the caller names.
@@ -195,15 +195,15 @@ pub struct Checker<'a> {
     /// every row.
     decode: Decode<'a>,
     encoder: RowEncoder<'a>,
-    words: Guarded<'a, CapVec<u32>>,
-    terms: Guarded<'a, CapVec<Ty>>,
-    goals: Guarded<'a, CapVec<Pred>>,
-    expected: Guarded<'a, CapVec<Pred>>,
+    words: CapVec<u32>,
+    terms: CapVec<Ty>,
+    goals: CapVec<Pred>,
+    expected: CapVec<Pred>,
     /// Per row: 1 a projection, 2 an auto or coinductive trait's goal, 3 anything else.
-    class: Guarded<'a, CapVec<u8>>,
-    forced: Guarded<'a, CapVec<u32>>,
+    class: CapVec<u8>,
+    forced: CapVec<u32>,
     /// Nonzero for rows depending on a back-edge, then reused for walk stamps.
-    cycle_marks: Guarded<'a, CapVec<u32>>,
+    cycle_marks: CapVec<u32>,
     work: Work<'a>,
 }
 
@@ -252,18 +252,18 @@ impl<'a> Checker<'a> {
             alloc,
             decode: Decode::new_in(alloc),
             encoder: RowEncoder::new_in(alloc),
-            words: guard(CapVec::new(), alloc),
-            terms: guard(CapVec::new(), alloc),
-            goals: guard(CapVec::new(), alloc),
-            expected: guard(CapVec::new(), alloc),
-            class: guard(CapVec::new(), alloc),
-            forced: guard(CapVec::new(), alloc),
-            cycle_marks: guard(CapVec::new(), alloc),
+            words: CapVec::new(),
+            terms: CapVec::new(),
+            goals: CapVec::new(),
+            expected: CapVec::new(),
+            class: CapVec::new(),
+            forced: CapVec::new(),
+            cycle_marks: CapVec::new(),
             work: Work {
                 scratch: Scratch::new_in(alloc),
-                list: guard(CapVec::new(), alloc),
-                cons: guard(CapVec::new(), alloc),
-                pairs: guard(CapVec::new(), alloc),
+                list: CapVec::new(),
+                cons: CapVec::new(),
+                pairs: CapVec::new(),
             },
         }
     }
@@ -272,32 +272,32 @@ impl<'a> Checker<'a> {
     /// `Env` step's index names; the certificate is keyed by it). The goals are decoded into
     /// `tys`; a caller that wants the arena back takes a snapshot first. Every fact is read
     /// through the solver's recorder, so the check's reads are recorded as the solver's are.
-    pub fn check<'d, T: Tys, F: Facts>(&mut self, view: View<'d>, tys: &mut T, facts: &F, env: &[Clause]) -> Result<Checked<'d, 'a>, CheckError> {
+    pub fn check<'d, T: Tys, F: Facts>(&mut self, view: View<'d>, tys: &mut T, facts: &F, env: &[Clause]) -> Result<Checked<'d>, CheckError> {
         let ask = Ask::new(facts);
         let mut reads = FactReads::new(self.alloc);
         let mut cost = Cost::default();
         // A fresh numbering: the last check's variables were of its own arena.
         self.decode.reset();
         self.encoder.reset();
-        self.goals.get_mut().clear();
-        self.class.get_mut().clear();
-        self.cycle_marks.get_mut().clear();
+        self.goals.clear();
+        self.class.clear();
+        self.cycle_marks.clear();
         for row in 0..view.rows() {
             let step = StepId(row);
             cost.rows += 1;
             let goal = self.decode_goal(tys, view, step, &mut cost)?;
             { 
-                self.goals.get_mut().push(goal);
+                self.goals.push(goal);
             }
             let class = class_of(&ask, &mut reads, goal).map_err(|s| stop(step, s))?;
             { 
-                self.class.get_mut().push(class);
+                self.class.push(class);
             }
             let rule = match view.step(step) {
                 // Checked once every row is decoded: its target is a later row.
                 Step::Coinductive { .. } => {
                     { 
-                        self.cycle_marks.get_mut().push(1);
+                        self.cycle_marks.push(1);
                     }
                     continue;
                 }
@@ -330,19 +330,19 @@ impl<'a> Checker<'a> {
         &mut self,
         tys: &mut T,
         ask: &Ask<'_, F>,
-        reads: &mut FactReads<'a>,
+        reads: &mut FactReads,
         env: &[Clause],
         step: StepId,
         goal: Pred,
         rule: RowRule,
         cost: &mut Cost,
     ) -> Result<(), CheckError> {
-        self.expected.get_mut().clear();
+        self.expected.clear();
         // These rules can discharge a goal without comparing all of its terms.
         // Check their signatures on the same walk used for structural matching.
         if matches!(rule, RowRule::Builtin(_) | RowRule::Object(_) | RowRule::Auto | RowRule::Normalize(_)) {
             if !({ let alloc = self.alloc;
-                same_pred(tys, goal, goal, self.work.pairs.get_mut(), cost, alloc)
+                same_pred(tys, goal, goal, self.work.pairs, cost, alloc)
             }).map_err(solve(step))? {
                 return Err(CheckError::GoalWords { step });
             }
@@ -351,7 +351,7 @@ impl<'a> Checker<'a> {
             // A generic can be unused by the header and all nested predicates.
             for &arg in self.terms.iter() {
                 if !({ let alloc = self.alloc;
-                    same(tys, arg, arg, self.work.pairs.get_mut(), cost, alloc)
+                    same(tys, arg, arg, self.work.pairs, cost, alloc)
                 }).map_err(solve(step))? {
                     return Err(CheckError::GoalWords { step });
                 }
@@ -370,16 +370,16 @@ impl<'a> Checker<'a> {
                     return Err(CheckError::ArgCount { step, want: h.generics, have: self.terms.len() });
                 }
                 let w = &mut self.work;
-                let header = {  import_list(tys, &mut w.scratch, h.portable, h.args, self.terms.as_slice(), w.list.get_mut()) }.map_err(solve(step))?;
+                let header = {  import_list(tys, &mut w.scratch, h.portable, h.args, self.terms.as_slice(), w.list) }.map_err(solve(step))?;
                 if !({ let alloc = self.alloc;
-                    same_list(tys, header, gargs, w.pairs.get_mut(), cost, alloc)
+                    same_list(tys, header, gargs, w.pairs, cost, alloc)
                 }).map_err(solve(step))? {
                     return Err(CheckError::HeaderMismatch { step, impl_ });
                 }
                 for &p in h.where_clauses {
-                    let p = {  import_pred(tys, &mut w.scratch, h.portable, p, self.terms.as_slice(), w.list.get_mut()) }.map_err(solve(step))?;
+                    let p = {  import_pred(tys, &mut w.scratch, h.portable, p, self.terms.as_slice(), w.list) }.map_err(solve(step))?;
                     { 
-                        self.expected.get_mut().push(p);
+                        self.expected.push(p);
                     }
                 }
             }
@@ -390,7 +390,7 @@ impl<'a> Checker<'a> {
                     return Err(CheckError::HigherRanked { step });
                 }
                 if !({ let alloc = self.alloc;
-                    same_pred(tys, c.pred, goal, self.work.pairs.get_mut(), cost, alloc)
+                    same_pred(tys, c.pred, goal, self.work.pairs, cost, alloc)
                 }).map_err(solve(step))? {
                     return Err(CheckError::EnvMismatch { step, index: clause });
                 }
@@ -405,9 +405,9 @@ impl<'a> Checker<'a> {
 
     /// The arguments [`Checker::apply_rule`] reads for an `Impl` or `Normalize` row.
     pub(crate) fn set_terms(&mut self, args: &[Ty]) {
-        self.terms.get_mut().clear();
+        self.terms.clear();
         { 
-            self.terms.get_mut().extend_from_slice(args);
+            self.terms.extend_from_slice(args);
         }
     }
 
@@ -423,9 +423,9 @@ impl<'a> Checker<'a> {
         step: StepId,
         cost: &mut Cost,
     ) -> Result<Option<Pred>, CheckError> {
-        self.words.get_mut().clear();
+        self.words.clear();
         { 
-            words.copy_into(self.words.get_mut());
+            words.copy_into(self.words);
         }
         cost.words_decoded += self.words.len().widen_to::<u64>();
         self.decode.run(tys, self.words.as_slice()).map_err(|error| CheckError::Goal { step, error })
@@ -450,13 +450,13 @@ impl<'a> Checker<'a> {
     /// The row's argument terms into `self.terms`, in order.
     fn decode_args<T: Tys>(&mut self, tys: &mut T, args: crate::derivation::Words<'_>, step: StepId, cost: &mut Cost) -> Result<(), CheckError> {
         let p = self.decode_words(tys, args, step, cost)?;
-        self.terms.get_mut().clear();
+        self.terms.clear();
         while let Some(t) = self.decode.take_ty() {
             { 
-                self.terms.get_mut().push(t);
+                self.terms.push(t);
             }
         }
-        self.terms.get_mut().reverse();
+        self.terms.reverse();
         if p.is_some() {
             return Err(CheckError::ArgWords { step });
         }
@@ -483,13 +483,13 @@ impl<'a> Checker<'a> {
             mark |= recursive;
             let regions = if recursive == 0 { RegionEq::ErasedWildcard } else { RegionEq::Exact };
             if !({ let alloc = self.alloc;
-                same_pred_with(tys, want, got, regions, self.work.pairs.get_mut(), cost, alloc)
+                same_pred_with(tys, want, got, regions, self.work.pairs, cost, alloc)
             }).map_err(solve(step))? {
                 return Err(CheckError::NestedMismatch { step, clause });
             }
         }
         { 
-            self.cycle_marks.get_mut().push(mark);
+            self.cycle_marks.push(mark);
         }
         Ok(())
     }
@@ -503,11 +503,11 @@ impl<'a> Checker<'a> {
         let bad = CheckError::InductiveCycle { step: back };
         // Two distinct nonzero stamps per row, bounded by 2 * MAX_ROWS.
         let stamp = 2 * back.0 + 1 + u32::from(projections_only);
-        self.words.get_mut().clear();
+        self.words.clear();
         { 
-            self.words.get_mut().push(target.0);
+            self.words.push(target.0);
         }
-        while let Some(row) = self.words.get_mut().pop() {
+        while let Some(row) = self.words.pop() {
             let here = StepId(row);
             let jump = if projections_only {
                 if let Step::Coinductive { target } = view.step(here) { Some(target) } else { None }
@@ -529,11 +529,11 @@ impl<'a> Checker<'a> {
                     // Nested references strictly decrease.
                     continue;
                 }
-                let seen = self.cycle_marks.get_mut().get_mut(idx(child.0)).ok_or(bad)?;
+                let seen = self.cycle_marks.get_mut(idx(child.0)).ok_or(bad)?;
                 if *seen != stamp {
                     *seen = stamp;
                     { 
-                        self.words.get_mut().push(child.0);
+                        self.words.push(child.0);
                     }
                 }
             }
@@ -542,17 +542,17 @@ impl<'a> Checker<'a> {
     }
 
     fn cycles<T: Tys>(&mut self, tys: &T, view: View<'_>, cost: &mut Cost) -> Result<(), CheckError> {
-        self.forced.get_mut().clear();
-        self.cycle_marks.get_mut().clear();
+        self.forced.clear();
+        self.cycle_marks.clear();
         let mut f = 0u32;
         { 
-            self.forced.get_mut().push(0);
+            self.forced.push(0);
         }
         for &k in self.class.iter() {
             f += u32::from(k == FORCED);
             { 
-                self.forced.get_mut().push(f);
-                self.cycle_marks.get_mut().push(0);
+                self.forced.push(f);
+                self.cycle_marks.push(0);
             }
         }
         // Bound the total work even for many overlapping walks on a shared DAG.
@@ -564,7 +564,7 @@ impl<'a> Checker<'a> {
             let &g = self.goals.as_slice().get(idx(row)).ok_or(bad)?;
             let &t = self.goals.as_slice().get(idx(target.0)).ok_or(bad)?;
             if !({ let alloc = self.alloc;
-                same_pred_with(tys, g, t, RegionEq::Exact, self.work.pairs.get_mut(), cost, alloc)
+                same_pred_with(tys, g, t, RegionEq::Exact, self.work.pairs, cost, alloc)
             }).map_err(solve(step))? {
                 return Err(CheckError::BackEdgeGoal { step, target });
             }
@@ -585,7 +585,7 @@ impl<'a> Checker<'a> {
         &mut self,
         tys: &mut T,
         ask: &Ask<'_, F>,
-        reads: &mut FactReads<'a>,
+        reads: &mut FactReads,
         step: StepId,
         goal: Pred,
         impl_: Def,
@@ -618,14 +618,14 @@ impl<'a> Checker<'a> {
             return Err(CheckError::Assoc { step, item });
         }
         let w = &mut self.work;
-        let header = {  import_list(tys, &mut w.scratch, h.portable, h.args, self.terms.as_slice(), w.list.get_mut()) }.map_err(solve(step))?;
+        let header = {  import_list(tys, &mut w.scratch, h.portable, h.args, self.terms.as_slice(), w.list) }.map_err(solve(step))?;
         if header.len != ad.parent_generics {
             return Err(CheckError::HeaderMismatch { step, impl_ });
         }
         for i in 0..header.len {
             let (x, y) = (tys.list_get(header, i), tys.list_get(aargs, i));
             if !({ let alloc = self.alloc;
-                same(tys, x, y, w.pairs.get_mut(), cost, alloc)
+                same(tys, x, y, w.pairs, cost, alloc)
             }).map_err(solve(step))? {
                 return Err(CheckError::HeaderMismatch { step, impl_ });
             }
@@ -635,25 +635,25 @@ impl<'a> Checker<'a> {
             return Err(CheckError::Assoc { step, item });
         }
         // The value is over the impl's generics, then the item's own (the alias's tail).
-        w.cons.get_mut().clear();
+        w.cons.clear();
         { 
-            w.cons.get_mut().extend_from_slice(self.terms.as_slice());
+            w.cons.extend_from_slice(self.terms.as_slice());
         }
         for i in ad.parent_generics..aargs.len {
             { 
-                w.cons.get_mut().push(tys.list_get(aargs, i));
+                w.cons.push(tys.list_get(aargs, i));
             }
         }
         let value = fold::import(tys, &mut w.scratch, h.portable, ia.value, Inst { args: w.cons.as_slice(), bound: &[] }).map_err(solve(step))?;
         if !({ let alloc = self.alloc;
-            same(tys, value, term, w.pairs.get_mut(), cost, alloc)
+            same(tys, value, term, w.pairs, cost, alloc)
         }).map_err(solve(step))? {
             return Err(CheckError::Projection { step });
         }
         for &p in h.where_clauses {
-            let p = {  import_pred(tys, &mut w.scratch, h.portable, p, self.terms.as_slice(), w.list.get_mut()) }.map_err(solve(step))?;
+            let p = {  import_pred(tys, &mut w.scratch, h.portable, p, self.terms.as_slice(), w.list) }.map_err(solve(step))?;
             { 
-                self.expected.get_mut().push(p);
+                self.expected.push(p);
             }
         }
         Ok(())
@@ -664,7 +664,7 @@ impl<'a> Checker<'a> {
         for &t in self.work.cons.iter() {
             let args = tys.mk_list(&[t]).map_err(solve(step))?;
             { 
-                self.expected.get_mut().push(Pred::Trait { trait_, args, polarity: Polarity::Positive });
+                self.expected.push(Pred::Trait { trait_, args, polarity: Polarity::Positive });
             }
         }
         Ok(())
@@ -674,7 +674,7 @@ impl<'a> Checker<'a> {
         &mut self,
         tys: &mut T,
         ask: &Ask<'_, F>,
-        reads: &mut FactReads<'a>,
+        reads: &mut FactReads,
         step: StepId,
         goal: Pred,
         rule: Builtin,
@@ -689,7 +689,7 @@ impl<'a> Checker<'a> {
             return Err(CheckError::Builtin { step, rule });
         }
         let w = &mut self.work;
-        w.cons.get_mut().clear();
+        w.cons.clear();
         let holds = match rule {
             Builtin::Sized | Builtin::MetaSized => {
                 let meta = rule == Builtin::MetaSized;
@@ -699,7 +699,7 @@ impl<'a> Checker<'a> {
                 }).map_err(|s| stop(step, s))?
             }
             Builtin::CopyClone => matches!(td.lang, Some(Lang::Copy | Lang::Clone)) && ({ 
-                copy_clone(tys, k, w.cons.get_mut())
+                copy_clone(tys, k, w.cons)
             }),
             Builtin::Tuple => td.lang == Some(Lang::Tuple) && matches!(k, TyKind::Tuple(_)),
             Builtin::FnPtr => td.lang == Some(Lang::FnPtrTrait) && matches!(k, TyKind::FnPtr(..)),
@@ -717,7 +717,7 @@ impl<'a> Checker<'a> {
         &mut self,
         tys: &mut T,
         ask: &Ask<'_, F>,
-        reads: &mut FactReads<'a>,
+        reads: &mut FactReads,
         step: StepId,
         goal: Pred,
         cost: &mut Cost,
@@ -743,7 +743,7 @@ impl<'a> Checker<'a> {
                 return Err(refuse);
             }
         }
-        self.work.cons.get_mut().clear();
+        self.work.cons.clear();
         if unconditional_unpin(k, td.lang) {
             return Ok(());
         }
@@ -767,7 +767,7 @@ impl<'a> Checker<'a> {
         &mut self,
         tys: &mut T,
         ask: &Ask<'_, F>,
-        reads: &mut FactReads<'a>,
+        reads: &mut FactReads,
         step: StepId,
         goal: Pred,
         bound: u32,
@@ -808,16 +808,16 @@ impl<'a> Checker<'a> {
                     return Err(bad);
                 }
                 let matches = { let alloc = self.alloc;
-                    object_args(tys, args, slots, 0, None, w.pairs.get_mut(), cost, alloc)
+                    object_args(tys, args, slots, 0, None, w.pairs, cost, alloc)
                 }.map_err(solve(step))?.is_some();
                 if matches && !({ let alloc = self.alloc;
-                    same_with(tys, output, value, RegionEq::Exact, w.pairs.get_mut(), cost, alloc)
+                    same_with(tys, output, value, RegionEq::Exact, w.pairs, cost, alloc)
                 }).map_err(solve(step))? {
                     return Err(bad);
                 }
             }
             let start = { let alloc = self.alloc;
-                object_args(tys, args, binding, 0, None, w.pairs.get_mut(), cost, alloc)
+                object_args(tys, args, binding, 0, None, w.pairs, cost, alloc)
             }.map_err(solve(step))?.ok_or(bad)?;
             let extra = parent - ad.parent_generics;
             let principal = tys.kind(tys.list_get(preds, 0));
@@ -837,21 +837,21 @@ impl<'a> Checker<'a> {
                     }
                     for i in 0..n {
                         if !({ let alloc = self.alloc;
-                            same(tys, tys.list_get(slots, i), tys.list_get(binding, i), w.pairs.get_mut(), cost, alloc)
+                            same(tys, tys.list_get(slots, i), tys.list_get(binding, i), w.pairs, cost, alloc)
                         }).map_err(solve(step))? {
                             return Err(bad);
                         }
                     }
                 }
             }
-            if !({ let alloc = self.alloc; same(tys, term, value, w.pairs.get_mut(), cost, alloc) }).map_err(solve(step))? {
+            if !({ let alloc = self.alloc; same(tys, term, value, w.pairs, cost, alloc) }).map_err(solve(step))? {
                 return Err(bad);
             }
             // The solver's via-only goal still needs a proof. Keep GAT arguments out of it.
-            {  list_into(tys, args, w.list.get_mut()) };
+            {  list_into(tys, args, w.list) };
             let args = tys.mk_list(w.list.as_slice().get(..idx(parent)).ok_or(bad)?).map_err(solve(step))?;
             { 
-                self.expected.get_mut().push(Pred::Trait { trait_, args, polarity: Polarity::Positive });
+                self.expected.push(Pred::Trait { trait_, args, polarity: Polarity::Positive });
             }
             return Ok(());
         }
@@ -870,37 +870,37 @@ impl<'a> Checker<'a> {
         if !auto && !(bound == 0 && matches!(selected, TyKind::ExTrait(..))) {
             return Err(refuse);
         }
-        let mut witnesses = guard(CapVec::new(), self.alloc);
+        let mut witnesses = CapVec::new();
         if auto {
-            {  witnesses.get_mut().push(gargs) };
+            {  witnesses.push(gargs) };
         }
         // Assembly always elaborates the principal, even for an explicit auto bound.
         if let TyKind::ExTrait(d, l) = tys.kind(tys.list_get(preds, 0)) {
-            w.list.get_mut().clear();
+            w.list.clear();
             { 
-                w.list.get_mut().push(self_ty);
+                w.list.push(self_ty);
                 for i in 0..l.len {
-                    w.list.get_mut().push(tys.list_get(l, i));
+                    w.list.push(tys.list_get(l, i));
                 }
             }
             let principal = tys.mk_list(w.list.as_slice()).map_err(solve(step))?;
             ({ let alloc = self.alloc;
-                object_supertraits(tys, ask, reads, step, w, (d, principal), (trait_, gargs), witnesses.get_mut(), cost, alloc)
+                object_supertraits(tys, ask, reads, step, w, (d, principal), (trait_, gargs), witnesses, cost, alloc)
             })?;
         }
         if witnesses.is_empty() {
             return Err(refuse);
         }
-        let mut bindings = guard(CapVec::new(), self.alloc);
+        let mut bindings = CapVec::new();
         for i in 0..preds.len {
             if let TyKind::ExProj(d, args, term) = tys.kind(tys.list_get(preds, i)) {
-                {  bindings.get_mut().push((d, args, term)) };
+                {  bindings.push((d, args, term)) };
             }
         }
-        bindings.get_mut().as_mut_slice().sort_unstable_by_key(|b| b.0);
+        bindings.as_mut_slice().sort_unstable_by_key(|b| b.0);
         for (i, &witness) in witnesses.iter().enumerate() {
             let base = self.expected.len();
-            {  list_into(tys, witness, w.list.get_mut()) };
+            {  list_into(tys, witness, w.list) };
             let (_, tail) = w.list.as_slice().split_first().ok_or(refuse)?;
             let n = tail.iter().take_while(|&&t| is_region(tys.kind(t))).count();
             if idx(td.generics) != w.list.len() - n || tail.iter().skip(n).any(|&t| is_region(tys.kind(t))) {
@@ -909,9 +909,9 @@ impl<'a> Checker<'a> {
             // `step_object`: the trait's supertraits, then its non-generic associated types' bounds,
             // over the assumption's arguments.
             for &p in td.supertraits {
-                let p = {  import_pred(tys, &mut w.scratch, td.portable, p, w.list.as_slice(), w.cons.get_mut()) }.map_err(solve(step))?;
+                let p = {  import_pred(tys, &mut w.scratch, td.portable, p, w.list.as_slice(), w.cons) }.map_err(solve(step))?;
                 { 
-                    self.expected.get_mut().push(p);
+                    self.expected.push(p);
                 }
             }
             for at in td.assoc {
@@ -922,9 +922,9 @@ impl<'a> Checker<'a> {
                 let e = idx(at.bounds_start.checked_add(at.bounds_len).ok_or(refuse)?);
                 let Some(bs) = td.item_bounds.get(s..e) else { return Err(CheckError::Solve { step, error: SolveError::Malformed(bad_pred()) }) };
                 for &p in bs {
-                    let p = {  import_pred(tys, &mut w.scratch, td.portable, p, w.list.as_slice(), w.cons.get_mut()) }.map_err(solve(step))?;
+                    let p = {  import_pred(tys, &mut w.scratch, td.portable, p, w.list.as_slice(), w.cons) }.map_err(solve(step))?;
                     { 
-                        self.expected.get_mut().push(p);
+                        self.expected.push(p);
                     }
                 }
             }
@@ -940,14 +940,14 @@ impl<'a> Checker<'a> {
                                 break;
                             }
                             if i >= args.len || !({ let alloc = self.alloc;
-                                same(tys, slot, tys.list_get(args, i), w.pairs.get_mut(), cost, alloc)
+                                same(tys, slot, tys.list_get(args, i), w.pairs, cost, alloc)
                             }).map_err(solve(step))? {
                                 return Err(CheckError::ObjectProjections { step });
                             }
                         }
                     }
                 }
-                for p in self.expected.get_mut().iter_mut().skip(base) {
+                for p in self.expected.iter_mut().skip(base) {
                     ({ let alloc = self.alloc;
                         replace_object_projections(tys, w, self_ty, bindings.as_slice(), p, cost, step, alloc)
                     })?;
@@ -962,12 +962,12 @@ impl<'a> Checker<'a> {
                 }
                 for (&a, &b) in first.iter().zip(next) {
                     if !({ let alloc = self.alloc;
-                        same_pred_with(tys, a, b, RegionEq::Exact, w.pairs.get_mut(), cost, alloc)
+                        same_pred_with(tys, a, b, RegionEq::Exact, w.pairs, cost, alloc)
                     }).map_err(solve(step))? {
                         return Err(refuse);
                     }
                 }
-                self.expected.get_mut().truncate(base);
+                self.expected.truncate(base);
             }
         }
         Ok(())
@@ -977,7 +977,7 @@ impl<'a> Checker<'a> {
         &mut self,
         tys: &mut T,
         ask: &Ask<'_, F>,
-        reads: &mut FactReads<'a>,
+        reads: &mut FactReads,
         step: StepId,
         goal: Pred,
         bound: u32,
@@ -986,7 +986,7 @@ impl<'a> Checker<'a> {
         let refuse = CheckError::AliasBound { step, index: bound };
         let (_, self_ty, _) = trait_self(tys, goal, step)?;
         let w = &mut self.work;
-        w.list.get_mut().clear();
+        w.list.clear();
         let TyKind::Alias(rigid, kind, def, args) = tys.kind(self_ty) else { return Err(refuse) };
         let want = match (rigid, kind) {
             // Only a rigid projection has alias bounds: one that normalizes is proven through
@@ -1002,9 +1002,9 @@ impl<'a> Checker<'a> {
                 }
                 let offset = at.bounds_start.checked_add(bound).ok_or(refuse)?;
                 let Some(&p) = td.item_bounds.get(idx(offset)) else { return Err(refuse) };
-                {  list_into(tys, aargs, w.list.get_mut()) };
+                {  list_into(tys, aargs, w.list) };
                 cost.headers += 1;
-                ({  import_pred(tys, &mut w.scratch, td.portable, p, w.list.as_slice(), w.cons.get_mut()) }).map_err(solve(step))?
+                ({  import_pred(tys, &mut w.scratch, td.portable, p, w.list.as_slice(), w.cons) }).map_err(solve(step))?
             }
             (_, AliasKind::Opaque) => {
                 let op = ask.opaque(reads, def).map_err(|s| stop(step, s))?;
@@ -1013,15 +1013,15 @@ impl<'a> Checker<'a> {
                     return Err(refuse);
                 }
                 let Some(&p) = op.bounds.get(idx(bound)) else { return Err(refuse) };
-                {  list_into(tys, args, w.list.get_mut()) };
+                {  list_into(tys, args, w.list) };
                 cost.headers += 1;
-                ({  import_pred(tys, &mut w.scratch, op.portable, p, w.list.as_slice(), w.cons.get_mut()) }).map_err(solve(step))?
+                ({  import_pred(tys, &mut w.scratch, op.portable, p, w.list.as_slice(), w.cons) }).map_err(solve(step))?
             }
             (Rigid::No, AliasKind::Projection)
             | (_, AliasKind::Inherent | AliasKind::Free | AliasKind::Const) => return Err(refuse),
         };
         if !({ let alloc = self.alloc;
-            same_pred(tys, want, goal, w.pairs.get_mut(), cost, alloc)
+            same_pred(tys, want, goal, w.pairs, cost, alloc)
         }).map_err(solve(step))? {
             return Err(refuse);
         }
@@ -1039,7 +1039,7 @@ fn unary_lang(lang: Option<Lang>) -> bool {
 }
 
 fn object_predicates<T: Tys, F: Facts>(
-    tys: &T, ask: &Ask<'_, F>, reads: &mut FactReads<'_>, step: StepId, self_ty: Ty, bound: u32,
+    tys: &T, ask: &Ask<'_, F>, reads: &mut FactReads, step: StepId, self_ty: Ty, bound: u32,
     cost: &mut Cost,
 ) -> Result<List, CheckError> {
     let refuse = CheckError::ObjectBound { step, index: bound };
@@ -1123,18 +1123,18 @@ fn object_args<T: Tys>(
 
 /// Collect every matching assumption, deduplicating diamonds by complete trait ref.
 fn object_supertraits<T: Tys, F: Facts>(
-    tys: &mut T, ask: &Ask<'_, F>, reads: &mut FactReads<'_>, step: StepId, w: &mut Work<'_>,
+    tys: &mut T, ask: &Ask<'_, F>, reads: &mut FactReads, step: StepId, w: &mut Work<'_>,
     principal: (Def, List), query: (Def, List), witnesses: &mut CapVec<List>, cost: &mut Cost,
     alloc: Alloc<'_>,
 ) -> Result<(), CheckError> {
     let self_ty = tys.list_get(principal.1, 0);
-    let mut queue = guard(CapVec::new(), alloc);
-    let mut seen = guard(blaze_own::cap::BTreeSet::new(), alloc);
-    queue.get_mut().push(principal);
+    let mut queue = CapVec::new();
+    let mut seen = blaze_own::cap::BTreeSet::new();
+    queue.push(principal);
     let mut next = 0;
     while let Some(&(d, args)) = queue.as_slice().get(next) {
         next += 1;
-        if d == query.0 && object_args(tys, query.1, args, 1, None, w.pairs.get_mut(), cost, alloc).map_err(solve(step))?.is_some() {
+        if d == query.0 && object_args(tys, query.1, args, 1, None, w.pairs, cost, alloc).map_err(solve(step))?.is_some() {
             witnesses.push(args);
         }
         let td = ask.trait_def(reads, d).map_err(|s| stop(step, s))?;
@@ -1142,13 +1142,13 @@ fn object_supertraits<T: Tys, F: Facts>(
         if matches!(td.lang, Some(Lang::Sized | Lang::MetaSized | Lang::PointeeSized)) {
             continue;
         }
-        list_into(tys, args, w.list.get_mut());
+        list_into(tys, args, w.list);
         for &p in td.supertraits {
             let Pred::Trait { polarity: Polarity::Positive, .. } = p else { continue };
-            let imported = import_pred(tys, &mut w.scratch, td.portable, p, w.list.as_slice(), w.cons.get_mut()).map_err(solve(step))?;
+            let imported = import_pred(tys, &mut w.scratch, td.portable, p, w.list.as_slice(), w.cons).map_err(solve(step))?;
             let Pred::Trait { trait_, args, .. } = imported else { return Err(solve(step)(SolveError::Malformed(bad_pred()))) };
             if args.len == 0 || tys.list_get(args, 0) != self_ty
-                || (trait_, args) == principal || !seen.get_mut().insert((trait_, args))
+                || (trait_, args) == principal || !seen.insert((trait_, args))
             {
                 continue;
             }
@@ -1156,7 +1156,7 @@ fn object_supertraits<T: Tys, F: Facts>(
             if queue.len() >= 4096 {
                 return Err(solve(step)(SolveError::Limit(Limit::Table)));
             }
-            queue.get_mut().push((trait_, args));
+            queue.push((trait_, args));
         }
     }
     Ok(())
@@ -1187,11 +1187,11 @@ fn fold_object<T: Tys>(
     alloc: Alloc<'_>,
 ) -> Result<Ty, SolveError> {
     use blaze_solve::term::Flags;
-    let mut exits = guard(CapVec::<usize>::new(), alloc);
+    let mut exits = CapVec::<usize>::new();
     let mut pending = 1usize;
     fold::fold(tys, scratch, root, |tys, t| {
         while exits.as_slice().last() == Some(&pending) {
-            exits.get_mut().pop().ok_or(SolveError::Malformed(bad_pred()))?;
+            exits.pop().ok_or(SolveError::Malformed(bad_pred()))?;
         }
         pending = pending.checked_sub(1).ok_or(SolveError::Malformed(bad_pred()))?;
         if !tys.flags(t).has(Flags::HAS_ALIAS) {
@@ -1206,7 +1206,7 @@ fn fold_object<T: Tys>(
         }
         let k = tys.kind(t);
         if matches!(k, TyKind::FnPtr(..) | TyKind::ExTrait(..) | TyKind::ExProj(..)) {
-            exits.get_mut().push(pending);
+            exits.push(pending);
         }
         let count = match children(k) {
             Children::None => 0,
@@ -1259,7 +1259,7 @@ fn replace_object_projections<T: Tys>(
                     refused = true;
                     return Ok(Some(t));
                 }
-                if object_args(tys, args, slots, 0, Some((&mut shift, depth)), w.pairs.get_mut(), cost, alloc)?.is_some() {
+                if object_args(tys, args, slots, 0, Some((&mut shift, depth)), w.pairs, cost, alloc)?.is_some() {
                     // Unlike direct normalization, step_object needs a unique binding
                     // to replay the argument equalities for this occurrence.
                     if hit.is_some() || non_type(tys.kind(tys.shallow_resolve(value))).is_some() {
@@ -1301,8 +1301,8 @@ fn replace_object_projections<T: Tys>(
         }
         Pred::DynCompatible(_) => return Ok(()),
     };
-    list_into(tys, *list, w.cons.get_mut());
-    for t in w.cons.get_mut().iter_mut() {
+    list_into(tys, *list, w.cons);
+    for t in w.cons.iter_mut() {
         *t = replace(tys, *t, false)?;
     }
     *list = tys.mk_list(w.cons.as_slice()).map_err(solve(step))?;
@@ -1416,7 +1416,7 @@ fn trait_self<T: Tys>(tys: &T, goal: Pred, step: StepId) -> Result<(Def, Ty, Lis
 }
 
 /// The goal's class for the cycle rule (eval.rs, `step_kind_for_source`).
-fn class_of<F: Facts>(ask: &Ask<'_, F>, reads: &mut FactReads<'_>, goal: Pred) -> Result<u8, Stop> {
+fn class_of<F: Facts>(ask: &Ask<'_, F>, reads: &mut FactReads, goal: Pred) -> Result<u8, Stop> {
     Ok(match goal {
         Pred::Trait { trait_, polarity, .. } => {
             let d = ask.trait_def(reads, trait_)?;
@@ -1446,7 +1446,7 @@ fn list_into<T: Tys>(tys: &T, l: List, out: &mut CapVec<Ty>) {
 fn sizedness<T: Tys, F: Facts>(
     tys: &mut T,
     ask: &Ask<'_, F>,
-    reads: &mut FactReads<'_>,
+    reads: &mut FactReads,
     w: &mut Work<'_>,
     k: TyKind,
     meta: bool,
@@ -1473,13 +1473,13 @@ fn sizedness<T: Tys, F: Facts>(
         TyKind::Str | TyKind::Slice(_) | TyKind::Dynamic(..) => meta,
         TyKind::Tuple(l) => {
             if l.len > 0 {
-                w.cons.get_mut().push(tys.list_get(l, l.len - 1));
+                w.cons.push(tys.list_get(l, l.len - 1));
             }
             true
         }
         TyKind::Record(_, _, l) | TyKind::Union(l) => {
             for i in 0..l.len {
-                w.cons.get_mut().push(tys.list_get(l, i));
+                w.cons.push(tys.list_get(l, i));
             }
             true
         }
@@ -1487,9 +1487,9 @@ fn sizedness<T: Tys, F: Facts>(
             let adt = ask.adt(reads, d)?;
             cost.headers += 1;
             if let Some(t) = adt.sized_tail {
-                list_into(tys, args, w.list.get_mut());
+                list_into(tys, args, w.list);
                 let tail = fold::import(tys, &mut w.scratch, adt.portable, t, Inst { args: w.list.as_slice(), bound: &[] })?;
-                w.cons.get_mut().push(tail);
+                w.cons.push(tail);
             }
             true
         }
@@ -1546,7 +1546,7 @@ pub(crate) fn unconditional_unpin(k: TyKind, lang: Option<Lang>) -> bool {
 /// whether the impl's where-clauses would hold. The bucket remains in Questions::from_solve.
 fn possible_impl<F: Facts>(
     ask: &Ask<'_, F>,
-    reads: &mut FactReads<'_>,
+    reads: &mut FactReads,
     trait_: Def,
     shape: Shape,
     goal_base: Option<Shape>,
@@ -1596,7 +1596,7 @@ fn possible_impl<F: Facts>(
 fn auto_constituents<T: Tys, F: Facts>(
     tys: &mut T,
     ask: &Ask<'_, F>,
-    reads: &mut FactReads<'_>,
+    reads: &mut FactReads,
     w: &mut Work<'_>,
     k: TyKind,
     trait_: Def,
@@ -1615,16 +1615,16 @@ fn auto_constituents<T: Tys, F: Facts>(
         // `str` is `[u8]`.
         TyKind::Str => {
             let u8_ = tys.mk(TyKind::Uint(UintTy::U8))?;
-            w.cons.get_mut().push(tys.mk(TyKind::Slice(u8_))?);
+            w.cons.push(tys.mk(TyKind::Slice(u8_))?);
             true
         }
         TyKind::RawPtr(e, _) | TyKind::Ref(_, e, _) | TyKind::OutRef(_, e) | TyKind::Array(e, _) | TyKind::Slice(e) | TyKind::Pat(e, _) => {
-            w.cons.get_mut().push(e);
+            w.cons.push(e);
             true
         }
         TyKind::Tuple(l) | TyKind::Record(_, _, l) | TyKind::Union(l) => {
             for i in 0..l.len {
-                w.cons.get_mut().push(tys.list_get(l, i));
+                w.cons.push(tys.list_get(l, i));
             }
             true
         }
@@ -1633,11 +1633,11 @@ fn auto_constituents<T: Tys, F: Facts>(
             if tys.kind(tys.shallow_resolve(env)) == TyKind::Foreign(def) {
                 return Ok(false);
             }
-            w.cons.get_mut().push(env);
+            w.cons.push(env);
             true
         }
         TyKind::Coroutine(_, args) if args.len >= 2 => {
-            w.cons.get_mut().push(tys.list_get(args, 1));
+            w.cons.push(tys.list_get(args, 1));
             true
         }
         TyKind::Adt(d, args) => {
@@ -1650,12 +1650,12 @@ fn auto_constituents<T: Tys, F: Facts>(
                 if args.len != 1 {
                     return Ok(false);
                 }
-                w.cons.get_mut().push(tys.list_get(args, 0));
+                w.cons.push(tys.list_get(args, 0));
             } else {
-                list_into(tys, args, w.list.get_mut());
+                list_into(tys, args, w.list);
                 for &f in adt.fields {
                     let t = fold::import(tys, &mut w.scratch, adt.portable, f, Inst { args: w.list.as_slice(), bound: &[] })?;
-                    w.cons.get_mut().push(t);
+                    w.cons.push(t);
                 }
             }
             true
@@ -1668,9 +1668,9 @@ fn auto_constituents<T: Tys, F: Facts>(
             let op = ask.opaque_hidden(reads, d)?;
             match op.hidden {
                 Some(h) => {
-                    list_into(tys, args, w.list.get_mut());
+                    list_into(tys, args, w.list);
                     let t = fold::import(tys, &mut w.scratch, op.portable, h, Inst { args: w.list.as_slice(), bound: &[] })?;
-                    w.cons.get_mut().push(t);
+                    w.cons.push(t);
                     true
                 }
                 None => false,
@@ -1824,7 +1824,7 @@ fn same_with<T: Tys>(
     pairs.push((a, b));
     // The pending stack returns to its old length when a binder's children end.
     // Existential rows introduce a level without a declared function slot count.
-    let mut binders = guard(CapVec::<(usize, Option<u16>)>::new(), alloc);
+    let mut binders = CapVec::<(usize, Option<u16>)>::new();
     let mut walked = 0usize;
     while let Some((x, y)) = pairs.pop() {
         walked += 1;
@@ -1835,7 +1835,7 @@ fn same_with<T: Tys>(
         cost.nodes_compared += 1;
         let (x, y) = (tys.shallow_resolve(x), tys.shallow_resolve(y));
         while binders.as_slice().last().is_some_and(|&(base, _)| base > pairs.len()) {
-            binders.get_mut().pop().ok_or(SolveError::Malformed(bad_pred()))?;
+            binders.pop().ok_or(SolveError::Malformed(bad_pred()))?;
         }
         let (kx, ky) = (tys.kind(x), tys.kind(y));
         for (t, k) in [(x, kx), (y, ky)] {
@@ -1915,9 +1915,9 @@ fn same_with<T: Tys>(
                     }));
                 }
             }
-            binders.get_mut().push((pairs.len(), Some(binder.bound_vars)));
+            binders.push((pairs.len(), Some(binder.bound_vars)));
         } else if matches!(kx, TyKind::ExTrait(..) | TyKind::ExProj(..)) {
-            binders.get_mut().push((pairs.len(), None));
+            binders.push((pairs.len(), None));
         }
         // Equal bare kinds have the same children's shape.
         match (children(kx), children(ky)) {

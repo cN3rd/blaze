@@ -1780,9 +1780,9 @@ pub(super) fn encode_page_from_sources<'a>(
     let mut dicts = LinearGuard::new(
         DictBuilder::new_with_tasks_in(tasks, alloc),
         |d: DictBuilder<'_, '_, '_>| {
-            d.names.drop_with(alloc);
-            d.cells.drop_with(alloc);
-            d.ids.drop_with(alloc);
+            drop(d.names);
+            drop(d.cells);
+            drop(d.ids);
         },
     );
     let mut varint_arena = guarded_column(0, alloc);

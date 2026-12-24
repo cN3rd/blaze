@@ -20,7 +20,7 @@ pub fn outline_parallel<'a>(
     chunks: usize,
     par: &impl OutlinePar,
     alloc: Alloc<'a>,
-) -> Outline<'a> {
+) -> Outline {
     if chunks <= 1 {
         return super::outline_with_extensions(text, edition, bodies, extensions, alloc);
     }
@@ -41,7 +41,7 @@ pub fn outline_parallel_with_ranges<'a>(
     chunks: usize,
     par: &impl OutlinePar,
     alloc: Alloc<'a>,
-) -> (Outline<'a>, crate::Guarded<'a, Vec<Range>>) {
+) -> (Outline, Vec<Range>) {
     // The CLI retains these ranges alongside its outline through this boundary.
     let ranges = split_top_level_par_with(text, chunks, skip_options(edition), par, alloc);
     let outline = outline_parts(text, edition, bodies, extensions, chunks, par, &ranges, alloc);
@@ -66,7 +66,7 @@ struct SharedRows<'a> {
 }
 
 impl<'a> SharedRows<'a> {
-    fn copy_from(out: &Outline<'_>, shared: SharedAlloc<'a>) -> Self {
+    fn copy_from(out: &Outline, shared: SharedAlloc<'a>) -> Self {
         Self {
             items: SharedVec::copy_from(&out.items, shared),
             attrs: SharedVec::copy_from(&out.attrs, shared),
@@ -83,7 +83,7 @@ impl<'a> SharedRows<'a> {
         }
     }
 
-    fn into_outline(self) -> Outline<'a> {
+    fn into_outline(self) -> Outline {
         Outline {
             items: self.items.into_local(),
             topology: None,
@@ -116,14 +116,14 @@ fn batches<'r, 'a>(
     len: usize,
     count: usize,
     alloc: Alloc<'a>,
-) -> Option<Guarded<'a, Vec<Job<'r, 'a>>>> {
+) -> Option<Vec<Job<'r, 'a>>> {
     if count == 0 || count > ranges.len() || ranges.len() != rows.len() {
         return None;
     }
     let cap = (len / count + usize::from(len % count != 0)).max(1);
     let weight = |range: Range| range.to_usize().len().clamp(1, cap);
     let mut remaining = ranges.iter().copied().map(weight).try_fold(0usize, usize::checked_add)?;
-    let mut jobs = guard(Vec::<Job<'r, 'a>>::with_capacity(count.min(super::INITIAL_ROWS)), alloc);
+    let mut jobs = Vec::<Job<'r, 'a>>::with_capacity(count.min(super::INITIAL_ROWS));
     for jobs_left in (1..=count).rev() {
         let target = remaining / jobs_left + usize::from(remaining % jobs_left != 0);
         let mut end = 1;
@@ -159,7 +159,7 @@ fn outline_parts<'a>(
     par: &impl OutlinePar,
     ranges: &[Range],
     alloc: Alloc<'a>,
-) -> Outline<'a> {
+) -> Outline {
     let count = chunks.min(ranges.len());
     if count > 1 {
         if let Some(outline) =
@@ -180,7 +180,7 @@ fn try_outline_parts<'a>(
     par: &impl OutlinePar,
     ranges: &[Range],
     alloc: Alloc<'a>,
-) -> Option<Outline<'a>> {
+) -> Option<Outline> {
     let shared = par.shared_alloc();
     let mut rows = vector::<Option<SharedRows<'_>>>(shared.local());
     let mut jobs = { let alloc = shared.local();
@@ -226,7 +226,7 @@ fn try_outline_parts<'a>(
         }
     });
     drop(jobs);
-    let mut outlines = vector::<Outline<'_>>(shared.local());
+    let mut outlines = vector::<Outline>(shared.local());
     { 
         outlines.reserve_exact(rows.len().min(super::INITIAL_ROWS));
         for slot in rows.iter_mut() {

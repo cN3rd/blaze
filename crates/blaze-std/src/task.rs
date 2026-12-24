@@ -1082,7 +1082,7 @@ where
         why: TaskWhy::Failed(err.to_string()),
     })?;
 
-    let mut slots = LinearGuard::new(cap::Vec::<Option<T>>::new(), move |v| v.drop_with(alloc));
+    let mut slots = LinearGuard::new(cap::Vec::<Option<T>>::new(), move |v| drop(v));
     if let Err(error) = slots.try_reserve(count) {
         return Err(TaskError {
             scope: cx.name(),
@@ -1143,7 +1143,7 @@ where
         return Err(err);
     }
 
-    let mut out = LinearGuard::new(cap::Vec::<T>::new(), move |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(cap::Vec::<T>::new(), move |v| drop(v));
     if let Err(error) = out.try_reserve(count) {
         return Err(TaskError {
             scope: cx.name(),
@@ -1205,7 +1205,7 @@ where
     let scratch_alloc = storage.handle();
     let mut outcomes = LinearGuard::new(
         cap::Vec::<Option<(&'static str, Result<T, TaskError>)>>::new(),
-        move |v| v.drop_with(scratch_alloc),
+        move |v| drop(v),
     );
     let reserved = {  outcomes.try_reserve(count) };
     if let Err(error) = reserved {

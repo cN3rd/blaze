@@ -14,13 +14,13 @@ fn line_tokenizers_include_only_existing_lines() {
         let grant = heap().alloc();
         let lines = LinearGuard::new(
             { tokenize::split_lines(text, grant) }.expect("line slices"),
-            move |v| v.drop_with(grant),
+            move |v| drop(v),
         );
         assert_eq!(&lines[..], &expected[..]);
 
         let tokens = LinearGuard::new(
             { tokenize::split_line_tokens(text, grant) }.expect("line tokens"),
-            move |v| v.drop_with(grant),
+            move |v| drop(v),
         );
         let mut start = 0;
         assert_eq!(tokens.len(), expected.len());

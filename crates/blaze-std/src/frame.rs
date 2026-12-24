@@ -888,13 +888,13 @@ impl PlanOp {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         match self {
-            Self::Empty { schema } => schema.drop_with_alloc_elems(alloc),
+            Self::Empty { schema } => drop(schema),
             Self::Scan { table, projected_cols, schema, .. } => {
                 drop(table);
                 if let Some(p) = projected_cols {
                     drop(p);
                 }
-                schema.drop_with_alloc_elems(alloc);
+                drop(schema);
             }
             Self::Project { cols, .. } => drop(cols),
             Self::GroupAgg { keys, aggs, .. } => {
@@ -1145,7 +1145,7 @@ impl LogicalPlan {
                         .map_or("?", String::as_str);
                     out.push(String::from(name));
                 }
-                child.drop_with_alloc_elems(alloc);
+                drop(child);
                 out
             }
             PlanOp::GroupAgg { input, keys, aggs } => {
@@ -1161,7 +1161,7 @@ impl LogicalPlan {
                 for a in aggs.iter() {
                     out.push(String::from(a.alias.as_str()));
                 }
-                child.drop_with_alloc_elems(alloc);
+                drop(child);
                 out
             }
             PlanOp::HashJoin { left, right, .. } => {
@@ -1174,8 +1174,8 @@ impl LogicalPlan {
                 for s in r.iter() {
                     out.push(String::from(s.as_str()));
                 }
-                l.drop_with_alloc_elems(alloc);
-                r.drop_with_alloc_elems(alloc);
+                drop(l);
+                drop(r);
                 out
             }
         }
@@ -1692,7 +1692,7 @@ fn fold_and_fuse(
     };
     match op {
         PlanOp::Empty { schema } => {
-            schema.drop_with_alloc_elems(alloc);
+            drop(schema);
             id
         }
         PlanOp::Scan { table, projected_cols, schema, .. } => {
@@ -1700,7 +1700,7 @@ fn fold_and_fuse(
             if let Some(p) = projected_cols {
                 drop(p);
             }
-            schema.drop_with_alloc_elems(alloc);
+            drop(schema);
             id
         }
         PlanOp::Filter { input, pred } => {
@@ -1745,7 +1745,7 @@ fn fold_and_fuse(
                     let name = child_schema.as_slice().get(c).map_or("?", String::as_str);
                     proj_schema.push(String::from(name));
                 }
-                child_schema.drop_with_alloc_elems(alloc);
+                drop(child_schema);
                 drop(cols);
                 return plan.push_node(PlanOp::Empty { schema: proj_schema });
             }
@@ -1770,8 +1770,8 @@ fn fold_and_fuse(
                 for s in rs.iter() {
                     merged.push(String::from(s.as_str()));
                 }
-                ls.drop_with_alloc_elems(alloc);
-                rs.drop_with_alloc_elems(alloc);
+                drop(ls);
+                drop(rs);
                 return plan.push_node(PlanOp::Empty { schema: merged });
             }
             plan.push_node(
@@ -1810,7 +1810,7 @@ fn push_predicates(
     };
     match op {
         PlanOp::Empty { schema } => {
-            schema.drop_with_alloc_elems(alloc);
+            drop(schema);
             id
         }
         PlanOp::Scan { table, projected_cols, schema, .. } => {
@@ -1818,7 +1818,7 @@ fn push_predicates(
             if let Some(p) = projected_cols {
                 drop(p);
             }
-            schema.drop_with_alloc_elems(alloc);
+            drop(schema);
             id
         }
         PlanOp::Filter { input, pred } => {
@@ -1992,11 +1992,11 @@ fn try_push_one_pure_pred(
             if let Some(p) = projected_cols {
                 drop(p);
             }
-            schema.drop_with_alloc_elems(alloc);
+            drop(schema);
             None
         }
         PlanOp::Empty { schema } => {
-            schema.drop_with_alloc_elems(alloc);
+            drop(schema);
             None
         }
     }
@@ -2309,7 +2309,7 @@ fn push_projections(
             for i in 0..width {
                 remap.push(Some(i));
             }
-            schema.drop_with_alloc_elems(alloc);
+            drop(schema);
             (id, remap)
         }
         PlanOp::Scan { table, total_cols, projected_cols, est_rows, schema } => {

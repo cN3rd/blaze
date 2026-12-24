@@ -753,11 +753,11 @@ impl<'a> GqlSchema<'a> {
 
 impl DropWith<Alloc<'_>> for GqlSchema<'_> {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.types.drop_with(alloc);
-        self.fields.drop_with(alloc);
-        self.args.drop_with(alloc);
-        self.enum_values.drop_with(alloc);
-        self.type_refs.drop_with(alloc);
+        drop(self.types);
+        drop(self.fields);
+        drop(self.args);
+        drop(self.enum_values);
+        drop(self.type_refs);
     }
 }
 
@@ -879,13 +879,13 @@ impl<'a> GqlQuery<'a> {
 
 impl DropWith<Alloc<'_>> for GqlQuery<'_> {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.variables.drop_with(alloc);
-        self.selections.drop_with(alloc);
-        self.call_args.drop_with(alloc);
-        self.directives.drop_with(alloc);
-        self.values.drop_with(alloc);
-        self.object_fields.drop_with(alloc);
-        self.type_refs.drop_with(alloc);
+        drop(self.variables);
+        drop(self.selections);
+        drop(self.call_args);
+        drop(self.directives);
+        drop(self.values);
+        drop(self.object_fields);
+        drop(self.type_refs);
     }
 }
 
@@ -3610,7 +3610,7 @@ mod tests {
                 "{ user: Option<{ id: i32, name: String, email: Option<String>, posts: Vec<{ title: String }> }> }"
             );
 
-            buf.drop_with(alloc);
+            drop(buf);
             q3.drop_with(alloc);
             q1_dup.drop_with(alloc);
             q1.drop_with(alloc);
@@ -3678,7 +3678,7 @@ mod tests {
                 "{ renamed: { id: i32, name: String } }"
             );
 
-            buf.drop_with(alloc);
+            drop(buf);
             q_mut.drop_with(alloc);
             q_var_def.drop_with(alloc);
             q_singleton.drop_with(alloc);
@@ -3710,7 +3710,7 @@ mod tests {
                 format_to_str(&arena, synth.result_ty, &mut buf, alloc),
                 "{ a: Vec<i32>, b: Vec<Option<i32>>, c: Option<Vec<i32>>, d: Option<Vec<Option<i32>>> }"
             );
-            buf.drop_with(alloc);
+            drop(buf);
             query.drop_with(alloc);
             schema.drop_with(alloc);
             arena.drop_with(alloc);

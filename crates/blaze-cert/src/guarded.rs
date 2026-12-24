@@ -35,7 +35,7 @@ impl<'a, T> Guarded<'a, T> {
 impl<'a> Guarded<'a, String> {
     /// Copy text into a certificate field and release it with the same allocator.
     pub fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
-        guard(String::from(text), alloc)
+        String::from(text)
     }
 
     pub fn as_str(&self) -> &str {
@@ -144,8 +144,8 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
     blaze_own::text::format_into(&mut Writer(out, alloc), args);
 }
 
-pub(crate) fn format_scratch<'a>(alloc: Alloc<'a>, args: fmt::Arguments<'_>) -> Guarded<'a, String> {
-    let mut buffer = guard(String::new(), alloc);
+pub(crate) fn format_scratch<'a>(alloc: Alloc<'a>, args: fmt::Arguments<'_>) -> String {
+    let mut buffer = String::new();
     blaze_own::text::format_into(&mut buffer, args);
     buffer
 }

@@ -142,7 +142,7 @@ impl core::fmt::Display for NoMacro<'_> {
 #[derive(Debug)]
 pub struct MacroFinding<'a> {
     pub at: blaze_surface::Range,
-    pub path: crate::Guarded<'a, cap::String>,
+    pub path: cap::String,
     pub why: NotExpanded<'a>,
 }
 
@@ -156,17 +156,17 @@ pub enum NotExpanded<'a> {
     /// is not taken.
     ReadList(ReadLimit),
     /// Its path named a macro and expanding it failed: the expansion's own typed error.
-    Failed(Failure<'a>),
+    Failed(Failure),
 }
 
 /// Why a call whose path named a macro has no expansion: the call's own error or the
 /// expander's stop, typed, so a body's finding names it (never a bare "failed").
 #[derive(Debug)]
-pub enum Failure<'a> {
+pub enum Failure {
     /// The expansion's first error ([`blaze_expand::Diagnostic::is_error`]), and the text that
     /// error names (its message, its expected token, its variable or path) from the
     /// expansion's notes.
-    Diagnostic { diagnostic: blaze_expand::Diagnostic, text: crate::Guarded<'a, cap::String> },
+    Diagnostic { diagnostic: blaze_expand::Diagnostic, text: cap::String },
     /// The expander stopped ([`blaze_expand::ExpandError`]).
     Expand(blaze_expand::ExpandError),
     /// The call's input, or a `macro_rules!` of the body, does not lex.
@@ -185,7 +185,7 @@ pub enum Failure<'a> {
     EagerAgain { depth: u32 },
 }
 
-impl core::fmt::Display for Failure<'_> {
+impl core::fmt::Display for Failure {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         use blaze_expand::{Diagnostic as D, IncludeFailure as I};
         match self {
@@ -235,7 +235,7 @@ fn diagnostic_name(d: &blaze_expand::Diagnostic) -> &'static str {
 }
 
 /// The text a diagnostic names, from its expansion's `notes`.
-fn diagnostic_text<'a>(d: &blaze_expand::Diagnostic, notes: &[u8], alloc: Alloc<'a>) -> crate::Guarded<'a, cap::String> {
+fn diagnostic_text<'a>(d: &blaze_expand::Diagnostic, notes: &[u8], alloc: Alloc<'a>) -> cap::String {
     use blaze_expand::Diagnostic as D;
     let t = match *d {
         D::NoRuleMatched { expected, .. } => expected,
@@ -420,7 +420,7 @@ pub struct ByName<'d, 'a, C> {
     /// value, an `include_str!`/`include_bytes!`/`include!` path and content digest), in call
     /// order, eager inputs' included. The body's record keeps it: a changed answer reruns
     /// exactly the bodies that read it.
-    reads: Reads<'a>,
+    reads: Reads,
     /// The most reads `reads` takes ([`BODY_READ_CAP`] unless [`ByName::with_read_cap`]).
     read_cap: u32,
     alloc: Alloc<'a>,
@@ -435,16 +435,16 @@ struct BodyBuffers<'a> {
     findings: cap::Vec<MacroFinding<'a>>,
     /// This body's calls whose expansion joined reads to `reads`, each with its span
     /// ([`crate::body::call_reads::CallReads`]): where a proc macro's read is placed (D111).
-    call_reads: cap::Vec<crate::body::call_reads::CallReads<'a>>,
+    call_reads: cap::Vec<crate::body::call_reads::CallReads>,
 }
 
 impl<'a> DropWith<Alloc<'a>> for BodyBuffers<'a> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { expansions, findings, call_reads } = self;
-        expansions.drop_with(alloc);
-        findings.drop_with(alloc);
-        call_reads.drop_with(alloc);
+        drop(expansions);
+        drop(findings);
+        drop(call_reads);
     }
 }
 
@@ -455,7 +455,7 @@ enum Refused<'a> {
     /// Its reads could not join the body's read list.
     ReadList(ReadLimit),
     /// The expansion is an error, or eager inputs nest too deep.
-    Failed(Failure<'a>),
+    Failed(Failure),
 }
 
 // TokenStream::copy_in indexes each source token directly. Validate the whole
@@ -509,7 +509,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
     }
 
     /// Joins an expansion's reads to the body's list, or names the bound it would pass.
-    fn join_reads(&mut self, reads: &Reads<'_>) -> Result<(), ReadLimit> {
+    fn join_reads(&mut self, reads: &Reads) -> Result<(), ReadLimit> {
         if self.reads.list().len().checked_add(reads.list().len())
             .and_then(|n| u32::try_from(n).ok()).map_or(true, |n| n > self.read_cap) {
             return Err(ReadLimit::Cap(self.read_cap));
@@ -523,13 +523,13 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
     }
 
     /// The read list of the body lowered last ([`ByName::reads`]'s field doc).
-    pub fn reads(&self) -> &Reads<'a> {
+    pub fn reads(&self) -> &Reads {
         &self.reads
     }
 
     /// The calls of the body lowered last whose expansion joined reads, in call order, each
     /// with its span of [`ByName::reads`] (blaze-ladder front2 `body_left` files D111 from them).
-    pub fn call_reads(&self) -> &[crate::body::call_reads::CallReads<'a>] {
+    pub fn call_reads(&self) -> &[crate::body::call_reads::CallReads] {
         &self.buffers.call_reads
     }
 
@@ -961,16 +961,16 @@ struct CallFrame<'d, 'a> {
     written: Option<u32>,
     written_range: Option<blaze_surface::Range>,
     local: bool,
-    answers: Guarded<'a, cap::Vec<TokenStream<'a>>>,
+    answers: cap::Vec<TokenStream<'a>>,
     /// Keep the expander's original column only when it requests eager input.
-    pending: Option<GuardedVec<'a, NestedCall>>,
+    pending: Option<GuardedVec<NestedCall>>,
 }
 
 /// The body's `macro` whose trees after its name are `stream`, defined `at`: `(params) { body }`
 /// one function-like rule, `{ arms }` arms as a `macro_rules!` has; the params and the body
 /// are the tokens inside their delimiters, as blaze-scope makes a module's `macro`
 /// (task/lower.rs, `ItemDetail::MacroDef`).
-fn macro2_of_stream<'a>(stream: &TokenStream<'_>, at: DefAt, alloc: Alloc<'a>) -> Result<MacroDefinition<'a>, Failure<'a>> {
+fn macro2_of_stream<'a>(stream: &TokenStream<'_>, at: DefAt, alloc: Alloc<'a>) -> Result<MacroDefinition<'a>, Failure> {
     use blaze_expand::Delim;
     let tokens = stream.tokens();
     let group = |open: usize, delim: Delim| {
@@ -1201,7 +1201,7 @@ fn last_name(path: &str) -> Option<&str> {
 impl<'d: 'a, 'a, C: ExpandCx> Expand for ByName<'d, 'a, C> {
 
     fn expand_body<'out>(
-        &mut self, call: BodyCall<'_>, cfg: &mut dyn crate::body::Cfg, out: &mut BodyOut<'out>,
+        &mut self, call: BodyCall<'_>, cfg: &mut dyn crate::body::Cfg, out: &mut BodyOut,
         alloc: Alloc<'out>,
     ) -> Expansion {
         let at = self.path_at(&call);

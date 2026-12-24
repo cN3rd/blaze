@@ -178,17 +178,17 @@ pub struct Emitter<'a> {
     alloc: Alloc<'a>,
     checker: Checker<'a>,
     scratch: Scratch<'a>,
-    reads: FactReads<'a>,
-    env: Guarded<'a, CapVec<Clause>>,
-    frames: Guarded<'a, CapVec<Open>>,
-    args: Guarded<'a, CapVec<Ty>>,
-    kids: Guarded<'a, CapVec<Pred>>,
-    ids: Guarded<'a, CapVec<StepId>>,
+    reads: FactReads,
+    env: CapVec<Clause>,
+    frames: CapVec<Open>,
+    args: CapVec<Ty>,
+    kids: CapVec<Pred>,
+    ids: CapVec<StepId>,
     /// Rows written, by goal (sorted): a goal two rows need is one row.
-    memo: Guarded<'a, CapVec<(Pred, StepId)>>,
+    memo: CapVec<(Pred, StepId)>,
     /// Back-edges waiting for their ancestor's row: (back-edge, the ancestor's frame index).
-    backs: Guarded<'a, CapVec<(StepId, usize)>>,
-    list: Guarded<'a, CapVec<Ty>>,
+    backs: CapVec<(StepId, usize)>,
+    list: CapVec<Ty>,
     count: Count,
 }
 
@@ -199,14 +199,14 @@ impl<'a> Emitter<'a> {
             checker: Checker::new_in(alloc),
             scratch: Scratch::new_in(alloc),
             reads: FactReads::new(alloc),
-            env: guard(CapVec::new(), alloc),
-            frames: guard(CapVec::new(), alloc),
-            args: guard(CapVec::new(), alloc),
-            kids: guard(CapVec::new(), alloc),
-            ids: guard(CapVec::new(), alloc),
-            memo: guard(CapVec::new(), alloc),
-            backs: guard(CapVec::new(), alloc),
-            list: guard(CapVec::new(), alloc),
+            env: CapVec::new(),
+            frames: CapVec::new(),
+            args: CapVec::new(),
+            kids: CapVec::new(),
+            ids: CapVec::new(),
+            memo: CapVec::new(),
+            backs: CapVec::new(),
+            list: CapVec::new(),
             count: Count::default(),
         }
     }
@@ -219,7 +219,7 @@ impl<'a> Emitter<'a> {
     /// `mode`. The arena's bindings are as they were after (a snapshot is rolled back).
     pub fn emit<'s, T: Tys, F: Facts>(
         &mut self,
-        solver: &mut Solver<'s, Derivations<'s>>,
+        solver: &mut Solver<'s, Derivations>,
         tys: &mut T,
         facts: &F,
         mode: TypingMode,
@@ -252,7 +252,7 @@ impl<'a> Emitter<'a> {
 
     fn run<'s, T: Tys, F: Facts>(
         &mut self,
-        solver: &mut Solver<'s, Derivations<'s>>,
+        solver: &mut Solver<'s, Derivations>,
         tys: &mut T,
         facts: &F,
         mode: TypingMode,
@@ -261,39 +261,39 @@ impl<'a> Emitter<'a> {
         out: &mut CapVec<u8>,
         steps: &mut [u64; 8]
     ) -> Result<(), NotCertifiable> {
-        self.frames.get_mut().clear();
-        self.args.get_mut().clear();
-        self.kids.get_mut().clear();
-        self.ids.get_mut().clear();
-        self.memo.get_mut().clear();
-        self.backs.get_mut().clear();
+        self.frames.clear();
+        self.args.clear();
+        self.kids.clear();
+        self.ids.clear();
+        self.memo.clear();
+        self.backs.clear();
         self.reads.clear();
-        self.env.get_mut().clear();
+        self.env.clear();
         { 
-            self.env.get_mut().extend_from_slice(solver.env_clauses(env));
+            self.env.extend_from_slice(solver.env_clauses(env));
         }
         let ask = Ask::new(facts);
         let root = self.resolved(tys, root)?;
         let mut b = Builder::new_in(self.alloc);
         self.open(solver, tys, &ask, mode, env, root, b.rows())?;
-        while let Some(mut top) = self.frames.get_mut().pop() {
+        while let Some(mut top) = self.frames.pop() {
             let missing = NotCertifiable::NoChoice { goal: top.goal };
             if top.next < top.kids_hi {
                 let &g = self.kids.as_slice().get(top.next).ok_or(missing)?;
                 top.next += 1;
                 // Keep the ancestor visible while checking for a back-edge.
-                {  self.frames.get_mut().push(top) };
+                {  self.frames.push(top) };
                 if let Ok(i) = self.memo.as_slice().binary_search_by(|(p, _)| p.cmp(&g)) {
                     let &(_, id) = self.memo.as_slice().get(i).ok_or(missing)?;
                     { 
-                        self.ids.get_mut().push(id);
+                        self.ids.push(id);
                     }
                 } else if let Some(j) = self.frames.iter().position(|f| f.goal == g) {
                     let s = b.back_edge(&*tys, g).map_err(NotCertifiable::Build)?;
                     steps[7] += 1;
                     { 
-                        self.backs.get_mut().push((s, j));
-                        self.ids.get_mut().push(s);
+                        self.backs.push((s, j));
+                        self.ids.push(s);
                     }
                 } else {
                     if self.frames.len() >= MAX_EMIT_DEPTH {
@@ -320,23 +320,23 @@ impl<'a> Emitter<'a> {
             if b.rows() > MAX_EMIT_ROWS {
                 return Err(NotCertifiable::TooMany { rows: b.rows() });
             }
-            self.ids.get_mut().truncate(top.ids_lo);
-            self.args.get_mut().truncate(top.args_lo);
-            self.kids.get_mut().truncate(top.kids_lo);
+            self.ids.truncate(top.ids_lo);
+            self.args.truncate(top.args_lo);
+            self.kids.truncate(top.kids_lo);
             let depth = self.frames.len();
             let mut i = 0;
             while let Some(&(back, ancestor)) = self.backs.as_slice().get(i) {
                 if ancestor == depth {
                     b.close_cycle(back, s).map_err(NotCertifiable::Build)?;
-                    self.backs.get_mut().swap_remove(i);
+                    self.backs.swap_remove(i);
                 } else {
                     i += 1;
                 }
             }
             if let Err(at) = self.memo.as_slice().binary_search_by(|(p, _)| p.cmp(&top.goal)) {
                 { 
-                    self.memo.get_mut().insert(at, (top.goal, s));
-                    self.ids.get_mut().push(s);
+                    self.memo.insert(at, (top.goal, s));
+                    self.ids.push(s);
                 }
             }
         }
@@ -347,12 +347,12 @@ impl<'a> Emitter<'a> {
     fn resolved<T: Tys>(&mut self, tys: &mut T, goal: Pred) -> Result<Pred, NotCertifiable> {
         let (p, terms) = match goal {
             Pred::Trait { trait_, args, polarity } => {
-                self.list.get_mut().clear();
+                self.list.clear();
                 for i in 0..args.len {
                     let t = tys.list_get(args, i);
                     let t = fold::resolve(tys, &mut self.scratch, t).map_err(se)?;
                     { 
-                        self.list.get_mut().push(t);
+                        self.list.push(t);
                     }
                 }
                 let args = tys.mk_list(self.list.as_slice()).map_err(se)?;
@@ -383,7 +383,7 @@ impl<'a> Emitter<'a> {
     /// its nested goals by the checker's rule.
     fn open<'s, T: Tys, F: Facts>(
         &mut self,
-        solver: &mut Solver<'s, Derivations<'s>>,
+        solver: &mut Solver<'s, Derivations>,
         tys: &mut T,
         ask: &Ask<'_, F>,
         mode: TypingMode,
@@ -415,11 +415,11 @@ impl<'a> Emitter<'a> {
         self.checker.apply_rule(tys, ask, &mut self.reads, self.env.as_slice(), step, goal, rule, &mut cost).map_err(NotCertifiable::Refused)?;
         let kids_lo = self.kids.len();
         { 
-            self.kids.get_mut().extend_from_slice(self.checker.expected());
+            self.kids.extend_from_slice(self.checker.expected());
         }
         let o = Open { goal, rule, args_lo, args_hi, kids_lo, kids_hi: self.kids.len(), next: kids_lo, ids_lo: self.ids.len() };
         { 
-            self.frames.get_mut().push(o);
+            self.frames.push(o);
         }
         Ok(())
     }
@@ -439,7 +439,7 @@ impl<'a> Emitter<'a> {
         let h = ask.impl_header(&mut self.reads, impl_).map_err(NotCertifiable::Stop)?;
         let vars = coherence::fresh_for(tys, &mut self.scratch, &h, self.alloc).map_err(se)?;
         let header = { 
-            import_list(tys, &mut self.scratch, h.portable, h.args, &vars, self.list.get_mut())
+            import_list(tys, &mut self.scratch, h.portable, h.args, &vars, self.list)
         }.map_err(se)?;
         let mismatch = NotCertifiable::Refused(CheckError::HeaderMismatch { step, impl_ });
         if header.len > want.len {
@@ -459,7 +459,7 @@ impl<'a> Emitter<'a> {
                 return Err(NotCertifiable::Unconstrained { goal, impl_ });
             }
             { 
-                self.args.get_mut().push(t);
+                self.args.push(t);
             }
         }
         Ok(())
@@ -468,7 +468,7 @@ impl<'a> Emitter<'a> {
     /// The row rule of the solver's choice for `goal` (the module's table).
     fn rule_of<'s, T: Tys, F: Facts>(
         &mut self,
-        solver: &mut Solver<'s, Derivations<'s>>,
+        solver: &mut Solver<'s, Derivations>,
         tys: &mut T,
         ask: &Ask<'_, F>,
         mode: TypingMode,

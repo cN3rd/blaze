@@ -26,12 +26,12 @@ use crate::guarded::{Guarded, guard};
 use crate::questions::Questions;
 use crate::tests::{CHAIN, Fx, K, Row, SIZED, alloc, by, bytes, chain_rows, fixture, fixture_with, imp};
 
-fn recording() -> Derivations<'static> {
+fn recording() -> Derivations {
     Derivations::new_in(alloc())
 }
 
 /// Record a goal with terms the fixture grammar cannot spell.
-fn record(fx: &mut Fx<Derivations<'static>>, pred: Pred) -> Answer {
+fn record(fx: &mut Fx<Derivations>, pred: Pred) -> Answer {
     let goal = blaze_solve::assembly::Goal { env: fx.env, pred, bound: 0 };
     let snap = fx.tys.snapshot();
     let answer = fx.solver.evaluate_from_quiet(&mut fx.tys, &mut Stopping(&fx.world), TypingMode::Analysis, goal).expect("solve");
@@ -40,7 +40,7 @@ fn record(fx: &mut Fx<Derivations<'static>>, pred: Pred) -> Answer {
 }
 
 /// Goal `i` of `fx` solved (`yes`), then its certificate.
-fn certify(fx: &mut Fx<Derivations<'static>>, em: &mut Emitter<'static>, i: usize) -> Result<Guarded<'static, CapVec<u8>>, NotCertifiable> {
+fn certify(fx: &mut Fx<Derivations>, em: &mut Emitter<'static>, i: usize) -> Result<Guarded<'static, CapVec<u8>>, NotCertifiable> {
     let a = fx.solve(i);
     assert_eq!(a, Answer::Yes, "goal {i} (line {})", fx.case.goals[i].line);
     let pred = fx.goal(i);
@@ -48,7 +48,7 @@ fn certify(fx: &mut Fx<Derivations<'static>>, em: &mut Emitter<'static>, i: usiz
 }
 
 fn emit_pred(
-    fx: &mut Fx<Derivations<'static>>,
+    fx: &mut Fx<Derivations>,
     em: &mut Emitter<'static>,
     pred: Pred,
 ) -> Result<Guarded<'static, CapVec<u8>>, NotCertifiable> {
@@ -61,7 +61,7 @@ fn emit_pred(
 }
 
 /// The root's certificate in a fresh recording fixture of `text` (and `extra`).
-fn root_certificate(text: &str, extra: &str) -> (Fx<Derivations<'static>>, Guarded<'static, CapVec<u8>>) {
+fn root_certificate(text: &str, extra: &str) -> (Fx<Derivations>, Guarded<'static, CapVec<u8>>) {
     let mut fx = fixture_with(text, extra, recording());
     let mut em = Emitter::new_in(alloc());
     let b = certify(&mut fx, &mut em, 0).unwrap_or_else(|e| panic!("not certifiable: {e:?}"));

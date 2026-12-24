@@ -232,7 +232,7 @@ pub fn for_each_weighted<D: Split + Send>(
     // Partition `data` into contiguous weighted slices, then sort heaviest-first (LPT) so long
     // runs start immediately. Uses `cx.frame()` so scratch dies with the task.
     let alloc = Alloc::of(cx.frame());
-    let mut chunks = LinearGuard::new(Vec::<(u64, Option<D>)>::new(), move |v| v.drop_with(alloc));
+    let mut chunks = LinearGuard::new(Vec::<(u64, Option<D>)>::new(), move |v| drop(v));
     let mut rest = data;
     let mut i = 0usize;
     while i < len {

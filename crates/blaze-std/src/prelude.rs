@@ -153,7 +153,7 @@ fn canonical_prelude() -> Result<(), crate::fmt::FmtError> {
         let mut text: String = format(SPEC, (7u8,), handle)?;
         let appended = format_into(&mut text, "!", (), handle);
         let matches = text.as_str() == "7!";
-        text.drop_with(handle);
+        drop(text);
         appended?;
         assert!(matches);
     }

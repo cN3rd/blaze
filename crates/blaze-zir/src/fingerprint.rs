@@ -769,7 +769,7 @@ pub fn normalized_token_hash(text: &str, edition: Edition, domain: &str) -> [u8;
 
 // Context numbers are local to an expansion. Roots precede nodes in Ctx numbering,
 // and each parent is a root or an earlier node, so a single forward pass suffices.
-fn context_digests<'a>(view: ZirView<'_>, alloc: Alloc<'a>) -> Guarded<'a, Vec<[u8; 32]>> {
+fn context_digests<'a>(view: ZirView<'_>, alloc: Alloc<'a>) -> Vec<[u8; 32]> {
     use blaze_tokens::MarkOf;
 
     if view.item_kind.is_empty() || view.token_contexts.is_empty() {
@@ -777,7 +777,7 @@ fn context_digests<'a>(view: ZirView<'_>, alloc: Alloc<'a>) -> Guarded<'a, Vec<[
     }
     let roots = blaze_surface::Edition::ALL;
     let capacity = roots.len().saturating_add(view.hygiene.len()).min(INITIAL_ROWS);
-    let mut digests = guard(Vec::<[u8; 32]>::with_capacity(capacity), alloc);
+    let mut digests = Vec::<[u8; 32]>::with_capacity(capacity);
     let key = blaze_blake3::context_key("blaze ZIR expansion context 1");
     for edition in roots {
         let mut hash = Hasher::new_from_context_key(&key);
@@ -804,16 +804,16 @@ fn context_digests<'a>(view: ZirView<'_>, alloc: Alloc<'a>) -> Guarded<'a, Vec<[
     digests
 }
 
-struct HashKeys<'a> {
-    contexts: Guarded<'a, Vec<[u8; 32]>>,
-    owner_generic: Guarded<'a, Vec<u8>>,
+struct HashKeys {
+    contexts: Vec<[u8; 32]>,
+    owner_generic: Vec<u8>,
     signature: [u8; 32],
     body: [u8; 32],
 }
 
-impl<'a> HashKeys<'a> {
+impl<'a> HashKeys {
     fn new(view: ZirView<'_>, alloc: Alloc<'a>) -> Self {
-        let mut owner_generic = guard(Vec::<u8>::with_capacity(view.item_kind.len()), alloc);
+        let mut owner_generic = Vec::<u8>::with_capacity(view.item_kind.len());
         for item in 0..view.item_kind.len() {
             let generic = matches!(kind(view, item), ItemKind::Impl | ItemKind::Trait)
                 && declares_generics(view, item);
@@ -834,7 +834,7 @@ impl<'a> HashKeys<'a> {
 }
 
 fn hash_item<P: FingerprintPolicy>(
-    view: ZirView<'_>, item: usize, keys: &HashKeys<'_>,
+    view: ZirView<'_>, item: usize, keys: &HashKeys,
 ) -> (ItemSigHash, ItemBodyHash) {
     let exports_body = item_exports_body_with_cache(view, item, Some(keys.owner_generic.as_slice()));
     let contexts = keys.contexts.as_slice();
@@ -887,7 +887,7 @@ pub fn compute_file_fingerprints_with<P: FingerprintPolicy>(file: &mut ZirFile, 
     // Keep the previous columns intact until all fallible growth has finished.
     file.item_sig_hash.reserve(item_count.saturating_sub(file.item_sig_hash.len()));
     file.item_body_hash.reserve(item_count.saturating_sub(file.item_body_hash.len()));
-    let mut order = guard(Vec::<usize>::with_capacity(item_count), alloc);
+    let mut order = Vec::<usize>::with_capacity(item_count);
     for item in 0..item_count {
         order.push(item);
     }
@@ -1088,9 +1088,9 @@ impl SpanMap {
 impl DropWith<Alloc<'_>> for SpanMap {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.item_file_starts.drop_with(alloc);
-        self.item_byte_ranges.drop_with(alloc);
-        self.line_starts.drop_with(alloc);
+        drop(self.item_file_starts);
+        drop(self.item_byte_ranges);
+        drop(self.line_starts);
     }
 }
 
@@ -1171,7 +1171,7 @@ pub struct CutoffPlan {
 impl DropWith<Alloc<'_>> for CutoffPlan {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.decisions.drop_with(alloc);
+        drop(self.decisions);
     }
 }
 
@@ -1233,7 +1233,7 @@ pub fn verify_early_cutoff_with<P: FingerprintPolicy>(
     let mut after = cutoff_rows::<P>(new, alloc);
     let mut stats = EarlyCutoffStats::default();
     let capacity = before.len().max(after.len()).min(INITIAL_ROWS);
-    let mut decisions = guard(Vec::<ItemDecision>::with_capacity(capacity), alloc);
+    let mut decisions = Vec::<ItemDecision>::with_capacity(capacity);
     join_cutoff(&mut before, &mut after, |mut decision| {
         // Plant the position-sensitive verdict only in the oracle. Even callers
         // selecting the planted policy cannot persist a file offset in a hash.
@@ -1250,10 +1250,10 @@ pub fn verify_early_cutoff_with<P: FingerprintPolicy>(
         stats.record(decision.verdict);
         decisions.push(decision)
     });
-    CutoffPlan { stats, decisions: decisions.into_inner() }
+    CutoffPlan { stats, decisions: decisions }
 }
 
-fn cutoff_rows<'a, P: FingerprintPolicy>(view: ZirView<'_>, alloc: Alloc<'a>) -> Guarded<'a, Vec<CutoffRow>>
+fn cutoff_rows<'a, P: FingerprintPolicy>(view: ZirView<'_>, alloc: Alloc<'a>) -> Vec<CutoffRow>
 {
     // Only planted policies rehash. The canonical join needs no exports-body query.
     let keys = if P::OMIT_EXPORTED_BODY_FROM_SIG {
@@ -1261,7 +1261,7 @@ fn cutoff_rows<'a, P: FingerprintPolicy>(view: ZirView<'_>, alloc: Alloc<'a>) ->
     } else {
         None
     };
-    let mut rows = guard(Vec::<CutoffRow>::with_capacity(view.item_kind.len()), alloc);
+    let mut rows = Vec::<CutoffRow>::with_capacity(view.item_kind.len());
     for item in 0..view.item_kind.len() {
         let (sig, body) = match &keys {
             Some(keys) => {

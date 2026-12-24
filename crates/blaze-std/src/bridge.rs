@@ -188,7 +188,7 @@ unsafe impl StaticAllocator for StdHeap {}
 #[inline]
 #[must_use]
 pub fn into_std_vec<T>(#[blaze::consumes] v: Vec<T>, alloc: Alloc<'_>) -> StdVec<T> {
-    let mut source = LinearGuard::new(v, move |v| v.drop_with(alloc));
+    let mut source = LinearGuard::new(v, move |v| drop(v));
     let mut out = StdVec::with_capacity(source.len());
     while let Some(item) = source.pop() {
         out.push(item);
@@ -200,7 +200,7 @@ pub fn into_std_vec<T>(#[blaze::consumes] v: Vec<T>, alloc: Alloc<'_>) -> StdVec
 /// Move a standard vector into the active allocator without cloning its elements.
 #[inline]
 pub fn from_std_vec<T>(v: StdVec<T>, alloc: Alloc<'_>) -> Result<Vec<T>, AllocFailure> {
-    let mut out = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(v.len())?, move |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(v.len())?, move |v| drop(v));
     out.extend(v);
     Ok(LinearGuard::dismiss(out))
 }

@@ -99,7 +99,7 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
     /// Build a visible definition once. Only the item's immutable text and the feed's
     /// stable copies may be borrowed across growth of the expansion and mark columns.
     pub(in crate::body) fn local_macro<'b>(
-        &self, index: usize, generated: &'b cap::SharedSegs<Guarded<'s, cap::String>>,
+        &self, index: usize, generated: &'b cap::SharedSegs<cap::String>,
         starts: &'b [u32], bytes: &'b [u8],
     ) -> crate::body::LocalMacro<'b>
     where
@@ -130,7 +130,7 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
                 let Some(text) = l.name.get(self.text()) else { return invalid() };
                 let Some(mut appender) = generated.appender() else { return invalid() };
                 let slot = { let alloc = self.scratch;
-                    let name = guard(cap::String::from(text), self.scratch);
+                    let name = cap::String::from(text);
                     appender.push(name, alloc)
                 };
                 let Some(name) = generated.get(slot) else { return invalid() };

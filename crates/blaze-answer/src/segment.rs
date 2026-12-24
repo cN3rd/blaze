@@ -169,8 +169,8 @@ impl<'a> DropWith<Alloc<'a>> for DictBuilder {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { first_task: _, first_cell: _, kinds, subjects, definers, cells } = self;
-        (kinds, subjects).drop_with(alloc);
-        (definers, cells).drop_with(alloc);
+        drop((kinds, subjects));
+        drop((definers, cells));
     }
 }
 
@@ -551,8 +551,8 @@ impl<'a> DropWith<Alloc<'a>> for RowsBuilder {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { recs, reads, defines, tombs } = self;
-        (recs, reads).drop_with(alloc);
-        (defines, tombs).drop_with(alloc);
+        drop((recs, reads));
+        drop((defines, tombs));
     }
 }
 

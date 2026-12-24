@@ -48,10 +48,10 @@ pub enum BackendRuntimeKind {
 /// Outcome of verifying one backend/runtime theorem or causal planted-bug control.
 #[derive(Debug)]
 pub struct BackendRuntimeReport<'a> {
-    pub name: Guarded<'a, String>,
+    pub name: String,
     pub kind: BackendRuntimeKind,
     pub passed: bool,
-    pub summary: Guarded<'a, String>,
+    pub summary: String,
     pub verified: Option<VerifiedArtifact<'a>>,
     pub pcc_wire: Option<Guarded<'a, String>>,
     pub counterexample: Option<Guarded<'a, String>>,
@@ -203,7 +203,7 @@ pub fn prove_arm64_subs_nzcv_flags<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport
         ),
     );
     BackendRuntimeReport {
-        name: guard(String::from(NAME), alloc),
+        name: String::from(NAME),
         kind: BackendRuntimeKind::Arm64FlagsSoundness,
         passed: true,
         summary,
@@ -367,7 +367,7 @@ pub fn prove_arm64_isel_identities<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport
         ),
     );
     BackendRuntimeReport {
-        name: guard(String::from(NAME), alloc),
+        name: String::from(NAME),
         kind: BackendRuntimeKind::Arm64InstructionSelection,
         passed: true,
         summary,
@@ -1067,7 +1067,7 @@ pub fn prove_scheduler_zero_hang_liveness<'a>(alloc: Alloc<'a>) -> BackendRuntim
                 ),
             );
             BackendRuntimeReport {
-                name: guard(String::from(name), alloc),
+                name: String::from(name),
                 kind: BackendRuntimeKind::SchedulerZeroHangLiveness,
                 passed: true,
                 summary,
@@ -1128,7 +1128,7 @@ pub fn verify_planted_scheduler_unbounded_wait_hang<'a>(alloc: Alloc<'a>) -> Bac
                 ),
             );
             BackendRuntimeReport {
-                name: guard(String::from(name), alloc),
+                name: String::from(name),
                 kind: BackendRuntimeKind::PlantedBugControl,
                 passed: true,
                 summary,
@@ -1158,17 +1158,17 @@ pub fn verify_planted_scheduler_unbounded_wait_hang<'a>(alloc: Alloc<'a>) -> Bac
 
 /// Run all 5 machine-checked backend & runtime proofs plus all 3 causal planted-bug controls,
 /// returning a structured [`BackendRuntimeReport`] for each item.
-pub fn verify_backend_and_runtime_suite<'a>(alloc: Alloc<'a>) -> Guarded<'a, Vec<BackendRuntimeReport<'a>>>
+pub fn verify_backend_and_runtime_suite<'a>(alloc: Alloc<'a>) -> Vec<BackendRuntimeReport<'a>>
 {
-    let mut reports = guard(Vec::with_capacity(8), alloc);
-    reports.get_mut().push(prove_arm64_subs_nzcv_flags(alloc));
-    reports.get_mut().push(prove_arm64_isel_identities(alloc));
-    reports.get_mut().push(prove_regalloc_interference_safety(alloc));
-    reports.get_mut().push(prove_store_crash_recovery_atomicity(alloc));
-    reports.get_mut().push(prove_scheduler_zero_hang_liveness(alloc));
-    reports.get_mut().push(verify_planted_regalloc_missing_interference(alloc));
-    reports.get_mut().push(verify_planted_store_unsynced_gen_flip(alloc));
-    reports.get_mut().push(verify_planted_scheduler_unbounded_wait_hang(alloc));
+    let mut reports = Vec::with_capacity(8);
+    reports.push(prove_arm64_subs_nzcv_flags(alloc));
+    reports.push(prove_arm64_isel_identities(alloc));
+    reports.push(prove_regalloc_interference_safety(alloc));
+    reports.push(prove_store_crash_recovery_atomicity(alloc));
+    reports.push(prove_scheduler_zero_hang_liveness(alloc));
+    reports.push(verify_planted_regalloc_missing_interference(alloc));
+    reports.push(verify_planted_store_unsynced_gen_flip(alloc));
+    reports.push(verify_planted_scheduler_unbounded_wait_hang(alloc));
     reports
 }
 

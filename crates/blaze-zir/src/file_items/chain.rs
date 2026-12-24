@@ -19,16 +19,16 @@ pub const CHAIN_DOMAIN: &str = "blaze-scope item chain 1";
 
 /// `item`'s chain in `outline` of `text` (see the module docs for the bytes). A walk up the
 /// parents, no recursion; nothing of the machine, a path or a position is hashed.
-pub fn item_chain(outline: &Outline<'_>, item: &Item, text: &str) -> ContentId {
+pub fn item_chain(outline: &Outline, item: &Item, text: &str) -> ContentId {
     chain_from(outline, Some(item), text)
 }
 
 /// The chain of the entry at `at`: [`item_chain`] by index.
-pub fn chain_at(outline: &Outline<'_>, at: ItemIndex, text: &str) -> ContentId {
+pub fn chain_at(outline: &Outline, at: ItemIndex, text: &str) -> ContentId {
     chain_from(outline, outline.items.get(at.at()), text)
 }
 
-fn chain_from<'o>(outline: &'o Outline<'_>, at: Option<&'o Item>, text: &str) -> ContentId {
+fn chain_from<'o>(outline: &'o Outline, at: Option<&'o Item>, text: &str) -> ContentId {
     let chain = core::iter::successors(at, |entry| {
         let parent = outline.items.get(entry.parent?.at())?;
         (parent.end.0 >= entry.end.0 && parent.parent < entry.parent).then_some(parent)

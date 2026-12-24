@@ -221,7 +221,7 @@ struct EdgeRun<'a> {
 
 impl Drop for EdgeRun<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.pages, CapVec::new()).drop_with_alloc_elems(self.alloc.local());
+        drop(replace_linear(&mut self.pages, CapVec::new()));
     }
 }
 
@@ -304,7 +304,7 @@ impl<'a> EdgeRun<'a> {
         let keep = edge_pages(len);
         while self.pages.len() > keep {
             let Some(page) = self.pages.pop() else { break };
-            page.drop_with(self.alloc.local());
+            drop(page);
         }
         if let Some(end) = len.checked_sub(1) {
             if let Some(last) = self.pages.get_mut(end / EDGE_PAGE) {
@@ -1291,7 +1291,7 @@ impl<'a> Paired<'a> {
         let mut cells = guard_column(replace_linear(&mut self.cells, CapVec::new()), input);
         let mut runs = LinearGuard::new(
             replace_linear(&mut self.runs, CapVec::new()),
-            |v: CapVec<EdgeRun<'a>>| v.drop_with(input),
+            |v: CapVec<EdgeRun<'a>>| drop(v),
         );
         drop(self);
         let cap = alloc.local();
@@ -1372,7 +1372,7 @@ impl<'a> Paired<'a> {
 
         // A rank permutation preserves pair equality. Sort each page separately,
         // then merge in original age order so the newest membership still wins.
-        let mut ordered = LinearGuard::new(CapVec::new(), |v: CapVec<EdgeRun<'a>>| v.drop_with(cap));
+        let mut ordered = LinearGuard::new(CapVec::new(), |v: CapVec<EdgeRun<'a>>| drop(v));
         for run in runs.iter_mut() {
             if run.len() == 0 {
                 return Err(ReaderIndexOverflow::MissingRun);

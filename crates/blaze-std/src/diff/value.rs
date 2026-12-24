@@ -123,7 +123,7 @@ pub fn diff_values<A: Allocator + Copy + core::alloc::AllocatorClone>(
     let mut ops = Vec::new_in(alloc);
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
-    let mut stack = LinearGuard::new(cap::Vec::<DiffTask<'_, A>>::new(), move |v| v.drop_with(grant));
+    let mut stack = LinearGuard::new(cap::Vec::<DiffTask<'_, A>>::new(), move |v| drop(v));
     let initial = DiffTask { path: String::new_in(alloc), old, new };
     stack.push(initial);
 
@@ -343,7 +343,7 @@ fn finish_patch<A: Allocator + Copy + core::alloc::AllocatorClone>(
     storage: A,
     alloc: Alloc<'_>,
 ) -> Result<(), ValuePatchError> {
-    let mut pending = LinearGuard::new(cap::Vec::<(&mut Value<A>, usize)>::new(), move |v| v.drop_with(alloc));
+    let mut pending = LinearGuard::new(cap::Vec::<(&mut Value<A>, usize)>::new(), move |v| drop(v));
     pending.push((root, 0usize));
     while let Some((value, id)) = pending.pop() {
         let edit = &mut edits[id];
@@ -389,7 +389,7 @@ pub fn apply_value_patch<A: Allocator + Copy + core::alloc::AllocatorClone>(
     let mut root = old.copy_in(alloc);
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
-    let mut edits = LinearGuard::new(cap::Vec::<PatchEdits<A>>::new(), move |v| v.drop_with(grant));
+    let mut edits = LinearGuard::new(cap::Vec::<PatchEdits<A>>::new(), move |v| drop(v));
     let entry = PatchEdits::new(alloc);
     edits.push(entry);
 
@@ -420,7 +420,7 @@ pub fn apply_value_patch<A: Allocator + Copy + core::alloc::AllocatorClone>(
         };
 
         // Split pointer into parent segments and final target segment.
-        let mut segments = LinearGuard::new(cap::Vec::<String<A>>::new(), move |v| v.drop_with(grant));
+        let mut segments = LinearGuard::new(cap::Vec::<String<A>>::new(), move |v| drop(v));
         for raw_seg in rest.split('/') {
             let Some(unesc) =
                 unescape_pointer_segment(raw_seg, alloc).map_err(ValuePatchError::Alloc)?

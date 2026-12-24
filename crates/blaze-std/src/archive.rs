@@ -1904,7 +1904,7 @@ impl ArchiveBuf {
 impl DropWith<Alloc<'_>> for ArchiveBuf {
     #[inline]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.bytes.drop_with(alloc);
+        drop(self.bytes);
     }
 }
 
@@ -2099,7 +2099,7 @@ impl ArchiveWriter {
 impl DropWith<Alloc<'_>> for ArchiveWriter {
     #[inline]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.bytes.drop_with(alloc);
+        drop(self.bytes);
     }
 }
 
@@ -2479,9 +2479,9 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
 
     impl DropWith<Alloc<'_>> for OwnedPacket {
         fn drop_with(self, alloc: Alloc<'_>) {
-            self.host.drop_with(alloc);
-            self.path.drop_with(alloc);
-            self.ids.drop_with(alloc);
+            drop(self.host);
+            drop(self.path);
+            drop(self.ids);
         }
     }
 

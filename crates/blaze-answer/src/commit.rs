@@ -61,8 +61,8 @@ impl<'a> DropWith<Alloc<'a>> for Write {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         match self {
-            Write::Segment { at: _at, bytes } => bytes.drop_with(alloc),
-            Write::Root { bytes } => bytes.drop_with(alloc),
+            Write::Segment { at: _at, bytes } => drop(bytes),
+            Write::Root { bytes } => drop(bytes),
         }
     }
 }
@@ -90,7 +90,7 @@ impl<'m> Effects<'m> {
         fn release(#[blaze::consumes] buffers: EffectBuffers<'_>) {
             let EffectBuffers { writes, segments, records, alloc } = buffers;
             writes.drop_with_alloc_elems(alloc);
-            (segments, records).drop_with(alloc);
+            drop((segments, records));
         }
         let buffers = EffectBuffers { writes: Vec::new(), segments: Vec::new(), records: Vec::new(), alloc };
         let release: for<'a> fn(EffectBuffers<'a>) = release;
@@ -202,8 +202,8 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
         fn release(#[blaze::consumes] buffers: CommitBuffers<'_>) {
             let CommitBuffers { alloc, dict, rows, records, entries, plans, findings, owed_cells } = buffers;
             (dict, rows).drop_with(alloc);
-            (records, owed_cells).drop_with(alloc);
-            (entries, (plans, findings)).drop_with(alloc);
+            drop((records, owed_cells));
+            drop((entries, (plans, findings)));
         }
         let release: for<'b> fn(CommitBuffers<'b>) = release;
         let buffers = CommitBuffers {
@@ -276,7 +276,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
                     return Err(AnswerError::OwedTwice { cell: CellNo(next.0) });
                 }
             }
-            replace_linear(&mut self.buffers.owed_cells, Some(sorted)).drop_with(alloc);
+            drop(replace_linear(&mut self.buffers.owed_cells, Some(sorted)));
             Ok(())
         }
     }

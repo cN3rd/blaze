@@ -87,8 +87,8 @@ enum TableIndices {
 impl DropWith<Alloc<'_>> for TableIndices {
     fn drop_with(self, alloc: Alloc<'_>) {
         match self {
-            Self::U32(indices) => indices.drop_with(alloc),
-            Self::Usize(indices) => indices.drop_with(alloc),
+            Self::U32(indices) => drop(indices),
+            Self::Usize(indices) => drop(indices),
         }
     }
 }
@@ -117,13 +117,13 @@ impl TableIndices {
                 let mut wide = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(indices.len()).map_err(blaze_own::AllocFailure::from).map_err(TableError::Alloc)?;
                 for &index in indices.iter() {
                     let Ok(index) = usize::try_from(index) else {
-                        wide.drop_with(alloc);
+                        drop(wide);
                         return Err(TableError::Capacity);
                     };
                     wide.push(index);
                 }
                 let Some(slot) = wide.get_mut(bucket) else {
-                    wide.drop_with(alloc);
+                    drop(wide);
                     return Err(TableError::Inconsistent);
                 };
                 *slot = entry;
@@ -178,7 +178,7 @@ pub struct Table<K, V, A: Allocator + Clone> {
 impl<K, V, A: Allocator + Clone> Drop for Table<K, V, A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.buckets.alloc);
-        replace_linear(&mut self.entries, CapVec::new()).drop_with(erased.handle());
+        drop(replace_linear(&mut self.entries, CapVec::new()));
     }
 }
 
@@ -394,12 +394,12 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
     pub fn take_all(&mut self) -> impl Iterator<Item = (K, V)> + '_ {
         let erased = Erased::new(&self.buckets.alloc);
         let alloc = erased.handle();
-        replace_linear(&mut self.buckets.ctrl, CapVec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.buckets.ctrl, CapVec::new()));
         replace_linear(&mut self.buckets.indices, TableIndices::U32(CapVec::new())).drop_with(alloc);
         let owner = &self.buckets.alloc;
         let mut entries = LinearGuard::new(replace_linear(&mut self.entries, CapVec::new()), move |v: CapVec<(K, V)>| {
             let erased = Erased::new(owner);
-            v.drop_with(erased.handle());
+            drop(v);
         });
         entries.reverse();
         core::iter::from_fn(move || entries.pop())

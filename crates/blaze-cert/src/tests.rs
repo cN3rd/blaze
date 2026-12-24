@@ -1188,7 +1188,7 @@ goal W<u32>: Q => yes
 ";
 
 /// The root's certificate in world `Q`: its bytes and its questions.
-fn q_certificate() -> (Guarded<'static, CapVec<u8>>, Questions<'static>) {
+fn q_certificate() -> (Guarded<'static, CapVec<u8>>, Questions) {
     let mut fx = fixture(Q, "");
     let (a, solve_reads) = fx.solve_with_reads(0);
     assert_eq!(a, Answer::Yes);
