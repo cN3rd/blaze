@@ -3160,7 +3160,7 @@ mod tests {
         });
         // Active rows: 1 (11 + 1 = 12) and 3 (13 + 3 = 16) => 28.
         assert_eq!(active_sum, Ok(28));
-        crate::DropWith::drop_with(active, arena);
+        drop(active);
 
         // Lifetime-parameterized tables implement BindCol too.
         let mut named = Nameds::from_elem_in(Named { name: "x", weight: 5 }, 3, &inline);

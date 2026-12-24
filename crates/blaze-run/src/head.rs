@@ -204,7 +204,7 @@ fn encode_rows<'b>(
         for ask in scratch.iter() {
             let Ask::Read(read) = ask else { continue };
             if table.binary_search_by(|(name, _)| name.cmp(read)).is_err() {
-                return Err(HeadError::Unanswered { test: row.test, read: read });
+                return Err(HeadError::Unanswered { test: row.test, read: *read });
             }
         }
         let start = count(asks.len(), "asks")?;

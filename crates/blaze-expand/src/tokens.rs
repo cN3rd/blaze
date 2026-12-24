@@ -536,9 +536,9 @@ impl Sink for blaze_ids::Hasher {
     }
 }
 
-impl Sink for (CapVec<u8>, Alloc<'_>) {
+impl Sink for CapVec<u8> {
     fn put(&mut self, bytes: &[u8]) {
-        {  self.0.extend_from_slice(bytes) }
+        self.extend_from_slice(bytes);
     }
 }
 
@@ -1941,12 +1941,12 @@ use blaze_ids::{ContentId, Hasher};
         let mut slots = CapVec::<u32>::new();
         for row in 0..64 {
             let slot = probe_row(&mut slots, row, u64::MAX, |_| u64::MAX, |i| i == row);
-            assert_eq!(slots.0[slot], 0);
+            assert_eq!(slots[slot], 0);
             slots[slot] = index(row) + 1;
         }
         for row in (0..64).rev() {
             let slot = row_slot(&slots, u64::MAX, |i| i == row);
-            assert_eq!(slots.0[slot], index(row) + 1);
+            assert_eq!(slots[slot], index(row) + 1);
             slots[slot] = 0;
         }
     }
@@ -2333,7 +2333,7 @@ use blaze_ids::{ContentId, Hasher};
             let mut buffered = Hasher::new("blaze v2 expand test 1");
             stream.encode(&mut Buffered::new(&mut buffered));
             let mut bytes = CapVec::<u8>::new();
-            stream.encode(&mut *bytes);
+            stream.encode(&mut bytes);
             let written = ContentId::of("blaze v2 expand test 1", &bytes);
             assert_eq!(buffered.finish(), direct.finish(), "through a Buffered");
             assert_eq!(written, direct.finish(), "written out first");

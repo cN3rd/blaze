@@ -53,16 +53,6 @@ use crate::{
     tokens::{Ctx, Delim, Edition, Ident, LitKind, Raw, Spacing, Token, TokenKind, TokenStream, Transparency, WholeText},
 };
 
-// Both matchers own nested columns. The vector's drain guards the remaining
-// elements and the backing buffer separately if an element unwinds.
-struct Elements<'a, T: DropWith<Alloc<'a>>>(CapVec<T>, Alloc<'a>);
-
-impl<'a, T: DropWith<Alloc<'a>>> Drop for Elements<'a, T> {
-    fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.0, CapVec::new()).drop_with_alloc_elems(self.1);
-    }
-}
-
 /// No index: the end of a list, an unbound binder, no separator.
 pub(crate) const NONE: u32 = u32::MAX;
 
@@ -873,7 +863,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
         }
         let hash = self.def.name_hash(name);
         let at = crate::tokens::row_slot(slots, hash, |i| {
-            matches!(self.declarations.0.get(i), Some(&(decl, stored)) if stored == hash && self.def.same_name(decl, name))
+            matches!(self.declarations.get(i), Some(&(decl, stored)) if stored == hash && self.def.same_name(decl, name))
         });
         slots.get(at).map_or(NONE, |slot| slot.wrapping_sub(1))
     }
@@ -1141,7 +1131,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
             Mode::Template => self.program.columns.0.ops.get_mut(at),
         }.ok_or(INVALID_RULE)?;
         match op {
-            Op::Group { end: slot, .. } | Op::Repeat { end: slot, .. } => slot = end,
+            Op::Group { end: slot, .. } | Op::Repeat { end: slot, .. } => *slot = end,
             Op::Tok(_) | Op::Crate(_) | Op::Puncts { .. } | Op::Var { .. }
             | Op::Ignore { .. } | Op::Index { .. } | Op::Len { .. }
             | Op::Count { .. } | Op::Concat { .. } => return Err(INVALID_RULE),

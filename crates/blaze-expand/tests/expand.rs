@@ -292,9 +292,9 @@ fn dollar_crate_carries_the_defining_crate() {
 }
 
 fn same_encoding(one: &Expansion<'_>, two: &Expansion<'_>) -> bool {
-    struct Encoding<'a>(GuardedVec<'a, u8>);
+    struct Encoding(GuardedVec<u8>);
 
-    impl blaze_expand::Sink for Encoding<'_> {
+    impl blaze_expand::Sink for Encoding {
         fn put(&mut self, bytes: &[u8]) {
             self.0.extend_from_slice(bytes);
         }

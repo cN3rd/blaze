@@ -102,7 +102,7 @@ fn the_checked_in_file_is_the_spec_table_and_pending() {
         answers.as_str(),
         "hostname=localhost\nuname.m=arm64\nuname.n=localhost\nuname.o=Darwin\nuname.p=arm\nuname.r=20.0.0\nuname.s=Darwin\nuname.v=Darwin Kernel Version 20.0.0\n"
     );
-    assert_eq!(guard({ mac.programs(alloc) }.expect("program storage"), alloc).len(), 62);
+    assert_eq!({ mac.programs(alloc) }.expect("program storage").len(), 62);
 
     let mut invalid = mac.answers;
     invalid.uname.v = "two\nlines";
@@ -186,9 +186,9 @@ fn a_program_not_in_the_set_says_command_not_found() {
     assert!(tools.program("/bin/sh", AT).is_err(), "a path is not a program of the set");
     let sh = tools.program("sh", AT).expect("sh is in the set");
     assert_eq!(sh.name(), "sh");
-    assert_eq!(guard({ sh.guest_path(alloc) }.expect("guest path"), alloc).as_str(), "/tools/bin/sh");
+    assert_eq!({ sh.guest_path(alloc) }.expect("guest path").as_str(), "/tools/bin/sh");
     let root = HostRoot::new("/w/shelf/base-tools-aa").expect("a host folder");
-    assert_eq!(guard({ sh.host_path(&root, alloc) }.expect("host path"), alloc).as_str(), "/w/shelf/base-tools-aa/bin/sh");
+    assert_eq!({ sh.host_path(&root, alloc) }.expect("host path").as_str(), "/w/shelf/base-tools-aa/bin/sh");
     assert!(tools.finish().id().is_some());
 }
 

@@ -22,7 +22,7 @@ impl<'a> Buf {
     }
 
     pub(crate) fn allocator(&self) -> Alloc<'a> {
-        self.0.1
+        Alloc::global()
     }
 
     pub(crate) fn push_str(&mut self, text: &str) {

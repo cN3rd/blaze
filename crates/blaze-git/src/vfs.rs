@@ -136,14 +136,14 @@ struct BaseChild {
     mode: u32,
 }
 
-struct DirState<'a> {
+struct DirState {
     base_tree: Option<Oid>,
     gitlink: Option<Oid>,
     loaded: bool,
     /// Base entries from `base_tree` (populated when `loaded` becomes true).
     base_children: Scratch<BaseChild>,
     /// Current live entries sorted by `name` bytes: `(name, child_ino)`.
-    children: Scratch<(Guarded<'a, CapString>, u64)>,
+    children: Scratch<(CapString, u64)>,
     /// True if this directory or any descendant has overlay edits/creates/deletes.
     subtree_dirty: bool,
     /// True if this directory itself had children added, removed, or renamed.
@@ -169,25 +169,25 @@ enum NewChild<'b> {
     Symlink(&'b [u8]),
 }
 
-enum NodeBody<'a> {
-    Dir(DirState<'a>),
+enum NodeBody {
+    Dir(DirState),
     File(FileState),
     Symlink(SymlinkState),
 }
 
-struct VfsNode<'a> {
+struct VfsNode {
     ino: u64,
     parent: u64,
     name_len: usize,
     mtime_sec: u32,
     ctime_sec: u32,
-    body: NodeBody<'a>,
+    body: NodeBody,
 }
 
 /// Lazy copy-on-write virtual filesystem over a Git commit tree stored in any [`ObjectStore`].
 pub struct LazyVfs<'a> {
     opts: VfsOpts,
-    nodes: Scratch<VfsNode<'a>>,
+    nodes: Scratch<VfsNode>,
     stats: VfsStats,
     alloc: Alloc<'a>,
 }
@@ -250,7 +250,7 @@ impl<'a> LazyVfs<'a> {
         Ok(idx)
     }
 
-    fn node(&self, idx: usize) -> Result<&VfsNode<'a>, VfsError> {
+    fn node(&self, idx: usize) -> Result<&VfsNode, VfsError> {
         self.nodes.get(idx).ok_or(VfsError::NoEnt)
     }
 
@@ -281,7 +281,7 @@ impl<'a> LazyVfs<'a> {
         Ok(())
     }
 
-    fn alloc_node(&mut self, parent: u64, name_len: usize, now_sec: u32, body: NodeBody<'a>) -> Result<u64, VfsError> {
+    fn alloc_node(&mut self, parent: u64, name_len: usize, now_sec: u32, body: NodeBody) -> Result<u64, VfsError> {
         if self.nodes.len() >= self.opts.limits.most_inodes {
             return Err(VfsError::NoSpc);
         }
@@ -525,7 +525,7 @@ impl<'a> LazyVfs<'a> {
         let child_ino = match &self.node(idx)?.body {
             NodeBody::Dir(d) => d
                 .children
-                .binary_search_by(|(n, _)| n.0.as_bytes().cmp(name.as_bytes()))
+                .binary_search_by(|(n, _)| n.as_bytes().cmp(name.as_bytes()))
                 .ok()
                 .and_then(|pos| d.children.get(pos).map(|child| child.1)),
             NodeBody::File(_) | NodeBody::Symlink(_) => return Err(VfsError::NotDir),
@@ -570,7 +570,7 @@ impl<'a> LazyVfs<'a> {
                         return Err(VfsError::NotDir);
                     };
                     let (name, ino) = dir.children.get(pos - 2).ok_or(VfsError::Inval)?;
-                    (Text::new(name.0.as_str(), alloc), *ino)
+                    (Text::new(name.as_str(), alloc), *ino)
                 };
                 let attr = self.getattr(ino, store)?;
                 out.push(VfsDirEntry { name, ino, cookie: crate::offset(pos + 1), attr });
@@ -852,7 +852,7 @@ impl<'a> LazyVfs<'a> {
         if dir.gitlink.is_some() {
             return Err(VfsError::ReadOnly);
         }
-        let pos = match dir.children.binary_search_by(|(n, _)| n.0.as_bytes().cmp(name.as_bytes())) {
+        let pos = match dir.children.binary_search_by(|(n, _)| n.as_bytes().cmp(name.as_bytes())) {
             Ok(pos) => {
                 // Only UNCHECKED create can truncate an existing file in place.
                 let NewChild::File { mode, exclusive: false } = child else {
@@ -941,7 +941,7 @@ impl<'a> LazyVfs<'a> {
         let (pos, child_ino) = match &self.node(dir_idx)?.body {
             NodeBody::Dir(d) => match d
                 .children
-                .binary_search_by(|(n, _)| n.0.as_bytes().cmp(name.as_bytes()))
+                .binary_search_by(|(n, _)| n.as_bytes().cmp(name.as_bytes()))
             {
                 Ok(pos) => (pos, d.children.get(pos).ok_or(VfsError::Inval)?.1),
                 Err(_) => return Err(VfsError::NoEnt),
@@ -995,7 +995,7 @@ impl<'a> LazyVfs<'a> {
             for pos in 0..d.children.len() {
                 let NodeBody::Dir(dir) = &self.node(idx)?.body else { return Err(VfsError::NotDir) };
                 let (name, child) = dir.children.get(pos).ok_or(VfsError::Inval)?;
-                let (child, len) = (*child, path_len + 1 + name.0.len());
+                let (child, len) = (*child, path_len + 1 + name.len());
                 self.check_move(child, depth + 1, len, store)?;
             }
         } else if matches!(&self.node(idx)?.body, NodeBody::Symlink(_)) {
@@ -1030,7 +1030,7 @@ impl<'a> LazyVfs<'a> {
         let (src_pos, src_ino) = match &self.node(from_idx)?.body {
             NodeBody::Dir(d) => match d
                 .children
-                .binary_search_by(|(n, _)| n.0.as_bytes().cmp(from_name.as_bytes()))
+                .binary_search_by(|(n, _)| n.as_bytes().cmp(from_name.as_bytes()))
             {
                 Ok(pos) => (pos, d.children.get(pos).ok_or(VfsError::Inval)?.1),
                 Err(_) => return Err(VfsError::NoEnt),
@@ -1070,7 +1070,7 @@ impl<'a> LazyVfs<'a> {
             NodeBody::Dir(d) if d.gitlink.is_some() => return Err(VfsError::ReadOnly),
             NodeBody::Dir(d) => d
                 .children
-                .binary_search_by(|(n, _)| n.0.as_bytes().cmp(to_name.as_bytes()))
+                .binary_search_by(|(n, _)| n.as_bytes().cmp(to_name.as_bytes()))
                 .ok()
                 .map(|pos| d.children.get(pos).map(|child| child.1).ok_or(VfsError::Inval))
                 .transpose()?,
@@ -1105,7 +1105,7 @@ impl<'a> LazyVfs<'a> {
         if let NodeBody::Dir(ref mut d) = self.nodes.get_mut(to_idx).ok_or(VfsError::NoEnt)?.body {
             match d
                 .children
-                .binary_search_by(|(n, _)| n.0.as_bytes().cmp(to_name.as_bytes()))
+                .binary_search_by(|(n, _)| n.as_bytes().cmp(to_name.as_bytes()))
             {
                 Ok(pos) => d.children.get_mut(pos).ok_or(VfsError::Inval)?.1 = src_ino,
                 Err(pos) => {
@@ -1206,7 +1206,7 @@ impl<'a> LazyVfs<'a> {
         let mut li = 0usize;
         while bi < base.len() || li < d.children.len() {
             let cmp = match (base.get(bi), d.children.get(li)) {
-                (Some(b), Some((ln, _))) => b.name.as_bytes().cmp(ln.0.as_bytes()),
+                (Some(b), Some((ln, _))) => b.name.as_bytes().cmp(ln.as_bytes()),
                 (Some(_), None) => core::cmp::Ordering::Less,
                 (None, Some(_)) => core::cmp::Ordering::Greater,
                 (None, None) => break,
@@ -1243,7 +1243,7 @@ impl<'a> LazyVfs<'a> {
                     let (lname, child_ino) = d.children.get(li).ok_or(VfsError::Inval)?;
                     let child_ino = *child_ino;
                     if untracked != UntrackedMode::Off {
-                        let path = ({ join_path(prefix, lname.0.as_str(), alloc) })?;
+                        let path = ({ join_path(prefix, lname.as_str(), alloc) })?;
                         let c_idx = self.slot(child_ino)?;
                         match &self.node(c_idx)?.body {
                             NodeBody::Dir(cd) if cd.gitlink.is_none() => {
@@ -1485,7 +1485,7 @@ impl<'a> LazyVfs<'a> {
             return Ok(());
         }
         for (name, child_ino) in d.children.iter() {
-            let path = ({ join_path(prefix, name.0.as_str(), alloc) })?;
+            let path = ({ join_path(prefix, name.as_str(), alloc) })?;
             let c_idx = self.slot(*child_ino)?;
             match &self.node(c_idx)?.body {
                 NodeBody::Dir(cd) if cd.gitlink.is_none() => {
@@ -1580,7 +1580,7 @@ impl<'a> LazyVfs<'a> {
                 }
             };
             { 
-                inputs.push(TreeBuildEntry { mode, name: name.0.as_bytes(), oid });
+                inputs.push(TreeBuildEntry { mode, name: name.as_bytes(), oid });
             }
         }
         { let alloc = self.alloc;

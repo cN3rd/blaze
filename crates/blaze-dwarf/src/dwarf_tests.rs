@@ -234,7 +234,7 @@ fn folded_functions_use_the_canonical_lines_for_shared_addresses() {
     let [alias, canonical] = placed;
     let mismatched = [FunctionRange { len: 12, ..alias }, canonical];
     let result = { let alloc = bump.alloc(); encode_placed(&alias_only, mismatched.into_iter(), 4, START, alloc) };
-    assert_eq!(result.map(|v| v.drop_with(bump.alloc())), Err(DwarfError::Invalid("inconsistent DWARF folded function range")));
+    assert_eq!(result.map(drop), Err(DwarfError::Invalid("inconsistent DWARF folded function range")));
 }
 
 #[test]
@@ -285,6 +285,6 @@ fn rejects_ambiguous_placements_and_overflowing_ranges() {
         ([canonical, alias], u64::MAX - 4, "DWARF function end overflow"),
     ] {
         let result = { encode_placed(&info, placed.into_iter(), 1, base, alloc) };
-        assert_eq!(result.map(|v| v.drop_with(alloc)), Err(DwarfError::Invalid(why)));
+        assert_eq!(result.map(drop), Err(DwarfError::Invalid(why)));
     }
 }

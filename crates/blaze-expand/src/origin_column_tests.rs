@@ -238,12 +238,12 @@ fn marks_ride_in_the_same_column() {
     let bytes = bytes_of([Some(opaque), None, Some(opaque)]);
     let (column, _) = crate::ok(OriginsRef::open(&bytes));
     assert_eq!((column.mark(0), column.mark(1), column.mark(2)), (Some(opaque), None, Some(opaque)));
-    assert_eq!(bytes.0.len(), 8 + crate::origin_column::MARK + 3 * crate::origin_column::ROW, "one mark kept once");
+    assert_eq!(bytes.len(), 8 + crate::origin_column::MARK + 3 * crate::origin_column::ROW, "one mark kept once");
     // Two marks met in either order: equal bytes.
     let (a, b) = (bytes_of([Some(opaque), None, Some(other)]), bytes_of([Some(other), None, Some(opaque)]));
     let (ra, _) = crate::ok(OriginsRef::open(&a));
     assert_eq!((ra.mark(0), ra.mark(2)), (Some(opaque), Some(other)));
-    assert_eq!(a.0[..8 + 2 * crate::origin_column::MARK], b.0[..8 + 2 * crate::origin_column::MARK]);
+    assert_eq!(a[..8 + 2 * crate::origin_column::MARK], b[..8 + 2 * crate::origin_column::MARK]);
     assert_eq!(crate::origin_column::MARK, 84, "TextMark is 76 bytes plus 8-byte little-endian hygiene");
     assert!(other.as_outer_mark().local_inner, "as_outer_mark preserves local_inner");
     assert!(!opaque.as_outer_mark().local_inner, "as_outer_mark preserves local_inner = false");
@@ -255,7 +255,7 @@ fn marks_ride_in_the_same_column() {
     let rec_bytes = bytes_of([Some(other), None, Some(other_arm2)]);
     let (rec_col, _) = crate::ok(OriginsRef::open(&rec_bytes));
     assert_eq!((rec_col.mark(0), rec_col.mark(2)), (Some(other), Some(other_arm2)));
-    assert_eq!(rec_bytes.0.len(), 8 + 2 * crate::origin_column::MARK + 3 * crate::origin_column::ROW);
+    assert_eq!(rec_bytes.len(), 8 + 2 * crate::origin_column::MARK + 3 * crate::origin_column::ROW);
     // Negative controls: corrupt flag bits, even non-zero hygiene, or non-zero hygiene on Transparent.
     let mut bad_flags = other.to_bytes();
     bad_flags[69] |= 0x02; // unknown flag bit above LOCAL_INNER_BIT

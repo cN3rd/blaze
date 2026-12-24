@@ -579,6 +579,7 @@ struct StoredObject {
 /// Ideal for deterministic simulations, tests, ephemeral server/client mirrors, and staging
 /// conversions before flushing to disk.
 pub struct MemStore<'a> {
+    alloc: Alloc<'a>,
     objects: Guarded<'a, Map<Oid, StoredObject, BuildKeyHasher>>,
     head: Option<RefTarget>,
     refs: Guarded<'a, Map<Text, RefTarget>>,
@@ -587,6 +588,7 @@ pub struct MemStore<'a> {
 impl<'a> MemStore<'a> {
     pub fn new(alloc: Alloc<'a>) -> MemStore<'a> {
         MemStore {
+            alloc,
             objects: guard(Map::with_hasher(BuildKeyHasher::default()), alloc),
             head: None,
             refs: guard(Map::new(), alloc),
@@ -606,7 +608,7 @@ impl<'a> MemStore<'a> {
         if !valid_ref_name(name.as_bytes()) || !target.valid() {
             return Err(GitError { file: GitFile::Ref, at: 0, kind: ErrorKind::Malformed });
         }
-        { let alloc = self.refs.1;
+        { let alloc = self.alloc;
             self.refs.0.insert(Text::new(name, alloc), target, alloc);
         }
         Ok(())
@@ -621,7 +623,7 @@ impl<'a> MemStore<'a> {
                 self.refs.0.get(current)
             };
             Ok(target.map(|target| match target {
-                RefTarget::Direct(oid) => BorrowedRefTarget::Direct(oid),
+                RefTarget::Direct(oid) => BorrowedRefTarget::Direct(*oid),
                 RefTarget::Symbolic(next) => BorrowedRefTarget::Symbolic(next.as_str()),
             }))
         })
@@ -661,7 +663,7 @@ impl<'a> ObjectStore<'a> for MemStore<'a> {
             }
             return Ok(oid);
         }
-        { let alloc = self.objects.1;
+        { let alloc = self.alloc;
             let bytes = blaze_own::cap::try_to_vec(body)
                 .map_err(|why| GitError::allocation(GitFile::LooseObject(oid), 0, why))?;
             let body = bytes;
@@ -694,7 +696,7 @@ impl<'a> RefStore<'a> for MemStore<'a> {
         if !target.valid() {
             return Err(GitError { file: GitFile::Head, at: 0, kind: ErrorKind::Malformed });
         }
-        self.head = Some(target.clone());
+        self.head = Some(target.clone_in(self.alloc));
         Ok(())
     }
 
@@ -727,7 +729,7 @@ impl<'a> RefStore<'a> for MemStore<'a> {
         out.sort_unstable_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
         for entry in out.iter_mut() {
             let oid = match &entry.target {
-                RefTarget::Direct(oid) => Some(oid),
+                RefTarget::Direct(oid) => Some(*oid),
                 RefTarget::Symbolic(_) => self.resolve_internal(entry.name.as_str())?,
             };
             if let Some(oid) = oid {
@@ -796,7 +798,7 @@ impl<'a> MemStore<'a> {
             if u.new == ZERO_OID {
                 self.refs.0.remove(u.name.as_str());
             } else {
-                { let alloc = self.refs.1;
+                { let alloc = self.alloc;
                     self.refs.0.insert(Text::new(u.name.as_str(), alloc), RefTarget::Direct(u.new), alloc);
                 }
             }

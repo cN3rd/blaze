@@ -238,6 +238,7 @@ struct ChildRow<'a, H: Handles> {
 
 /// The serving machine. See the module's documentation.
 pub struct ServeLoop<'a, H: Handles, P: Planted<ServePlant> = NoPlant> {
+    alloc: Alloc<'a>,
     state: State,
     children: GuardedVec<ChildRow<'a, H>>,
     /// Children not yet ended.
@@ -280,6 +281,7 @@ impl<'a, H: Handles, P: Planted<ServePlant>> ServeLoop<'a, H, P> {
             idle.push(WorkerId(at));
         }
         Ok(ServeLoop {
+            alloc,
             state: State::Serving,
             children: GuardedVec::new(alloc),
             open: 0,
@@ -370,7 +372,7 @@ impl<'a, H: Handles, P: Planted<ServePlant>> ServeLoop<'a, H, P> {
         if self.state != State::Serving {
             return Err(ServeError::StartedClosed { child });
         }
-        let alloc = self.children.alloc();
+        let alloc = self.alloc;
         let open = self.open.checked_add(1).ok_or(ServeError::Full { what: "live children" })?;
         if deadline <= now {
             effects.try_reserve(1).map_err(|_| ServeError::Full { what: "effects" })?;

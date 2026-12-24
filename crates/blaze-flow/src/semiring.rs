@@ -370,9 +370,9 @@ mod tests {
         assert!(matrix.set(0, 1).is_err());
         assert!(matrix.as_view().row(1).is_err());
         { let alloc = test_alloc();
-            assert!(alloc_bit_matrix(usize::MAX, 64).map(|words| guarded(words, alloc)).is_err());
+            assert!(alloc_bit_matrix(usize::MAX, 64).is_err());
             assert!(solve_gen_kill_squaring(1, &[(0, 1)], &[0], &[0], 1, alloc)
-                .map(|(words, _)| guarded(words, alloc)).is_err());
+                .is_err());
         }
     }
 

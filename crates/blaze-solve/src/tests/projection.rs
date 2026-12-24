@@ -75,7 +75,7 @@ fn projection_shifts_only_free_slots_and_restores_sibling_depth() -> Result<(), 
         let mut ambiguous = false;
         let result = replace_projections(cx, root, obj, &index, &mut found, &mut ambiguous)?;
         assert_eq!(result, expected);
-        assert_eq!(found.0.len(), 5);
+        assert_eq!(found.len(), 5);
         assert!(!ambiguous);
         // Opening the surrounding for<region, type, const> must close the
         // entire requirement without consuming either signature's local.
@@ -101,14 +101,14 @@ fn projection_overflow_leaves_the_fold_reusable() -> Result<(), Stop> {
         let index = projection_index(cx, bounds);
         let mut found = CapVec::new();
         let mut ambiguous = false;
-        assert_eq!(replace_projections(cx, ptr, obj, &index, &mut found.0, &mut ambiguous),
+        assert_eq!(replace_projections(cx, ptr, obj, &index, &mut found, &mut ambiguous),
             Err(Stop::Error(SolveError::Limit(Limit::Walk))));
-        assert!(found.0.is_empty());
-        assert_eq!(replace_projections(cx, alias, obj, &index, &mut found.0, &mut ambiguous)?, value);
+        assert!(found.is_empty());
+        assert_eq!(replace_projections(cx, alias, obj, &index, &mut found, &mut ambiguous)?, value);
         let bad = cx.mk(TyKind::ExProj(Def(2), List::EMPTY, len))?;
         let bounds = cx.mk_list(&[bad])?;
         let index = projection_index(cx, bounds);
-        assert!(matches!(replace_projections(cx, alias, obj, &index, &mut found.0, &mut ambiguous),
+        assert!(matches!(replace_projections(cx, alias, obj, &index, &mut found, &mut ambiguous),
             Err(Stop::Error(SolveError::Malformed(_)))));
         Ok(())
     })
@@ -176,8 +176,8 @@ fn projection_probe_and_replay_share_the_shifted_argument() -> Result<(), Stop> 
         let index = projection_index(cx, bounds);
         let mut found = CapVec::new();
         let mut ambiguous = false;
-        assert_eq!(replace_projections(cx, ptr, obj, &index, &mut found.0, &mut ambiguous)?, expected);
-        assert_eq!(found.0.as_slice(), &[(alias, expected_args)]);
+        assert_eq!(replace_projections(cx, ptr, obj, &index, &mut found, &mut ambiguous)?, expected);
+        assert_eq!(found.as_slice(), &[(alias, expected_args)]);
         assert!(!ambiguous);
         Ok(())
     })

@@ -538,7 +538,6 @@ impl<'b> AtomsBuilder {
     }
 
     fn first_use_order(&self) -> CapVec<u32> {
-        let alloc = self.made.1;
         {
             // One u32 per Made already allocated by intern, never a decoded count.
             let capacity = self.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<u32>());
@@ -559,7 +558,6 @@ impl<'b> AtomsBuilder {
 
     /// The table with atom `order[i]` (an interning id) at place `i`.
     fn built(&self, order: &[u32]) -> Built {
-        let alloc = self.made.1;
         {
             // The permutation has one entry per live Made (16 bytes vs ATOM's 12).
             let atom_bytes = order.len().min(crate::limit::OUTPUT_BYTES / ATOM) * ATOM;
@@ -745,20 +743,20 @@ mod tests {
         let copy = |bytes: &[u8]| { <[_]>::to_vec(bytes) };
         let mut longer = copy(&built.text);
         longer.push(b'x');
-        assert_eq!(Atoms::of(&built.atoms, &longer.0).err(), Some(AtomsError::TextLeft { end: 5, len: 6 }));
+        assert_eq!(Atoms::of(&built.atoms, &longer).err(), Some(AtomsError::TextLeft { end: 5, len: 6 }));
         let ident = crate::ok(usize::try_from(built.ids[0])) * super::ATOM;
         let mut word = copy(&built.atoms);
         word[ident] = 7;
-        assert!(matches!(Atoms::of(&word.0, &built.text).err(), Some(AtomsError::Word { .. })));
+        assert!(matches!(Atoms::of(&word, &built.text).err(), Some(AtomsError::Word { .. })));
         let mut suffix = copy(&built.atoms);
         suffix[ident + 8] = 1;
-        assert!(matches!(Atoms::of(&suffix.0, &built.text).err(), Some(AtomsError::Suffix { .. })));
+        assert!(matches!(Atoms::of(&suffix, &built.text).err(), Some(AtomsError::Suffix { .. })));
         let mut inside = copy(&built.atoms);
         inside[ident + 4] = 4;
-        assert!(matches!(Atoms::of(&inside.0, &built.text).err(), Some(AtomsError::TextEnd { .. })));
+        assert!(matches!(Atoms::of(&inside, &built.text).err(), Some(AtomsError::TextEnd { .. })));
         let ctx = Ctx::root(Edition::E2021);
-        assert_eq!(TokenStream::from_rows(&atoms, &rows.0[..5], ctx, alloc).err(), Some(AtomsError::CutRow { len: 5 }));
+        assert_eq!(TokenStream::from_rows(&atoms, &rows[..5], ctx, alloc).err(), Some(AtomsError::CutRow { len: 5 }));
         assert_eq!(TokenStream::from_rows(&atoms, &[2, 0, 0, 0], ctx, alloc).err(), Some(AtomsError::NoSuchAtom { row: 0, id: 2 }));
-        assert_eq!(TokenStream::from_rows(&atoms, &rows.0, ctx, alloc).map(|stream| stream.len()), Ok(3));
+        assert_eq!(TokenStream::from_rows(&atoms, &rows, ctx, alloc).map(|stream| stream.len()), Ok(3));
     }
 }

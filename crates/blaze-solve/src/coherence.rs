@@ -230,12 +230,12 @@ fn orphan_walk<T: Tys, F: Facts, L: Log + ?Sized>(
     tys: &T,
     ask: &Ask<'_, F>,
     reads: &mut L,
-    buffers: &mut Guarded<'_, (cap::Vec<Ty>, cap::Vec<(Ty, u32)>)>,
+    buffers: &mut (cap::Vec<Ty>, cap::Vec<(Ty, u32)>),
     self_ty: Ty,
     args: List,
     in_crate: InCrate,
 ) -> Result<Walk, Stop> {
-    let (stack, work) = &mut buffers.0;
+    let (stack, work) = buffers;
     let base = stack.len();
     let r = {
         orphan_walk_inner(tys, ask, reads, stack, work, base, self_ty, args, in_crate)
@@ -502,7 +502,7 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: 
 pub fn fresh_for<'a, T: Tys>(tys: &mut T, s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result<Vec<Ty, Alloc<'a>>, SolveError> {
     let (regions, is_const) = impl_params(s, h, alloc)?;
     let mut v = Vec::try_with_capacity_in(crate::index(h.generics), alloc).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-    for kind in param_kinds(regions, &is_const.0) {
+    for kind in param_kinds(regions, &is_const) {
         v.push(tys.fresh(kind)?);
     }
     Ok(v)
@@ -522,7 +522,7 @@ pub(crate) fn fresh_args<'a, T: Tys>(
 ) -> Result<crate::assembly::SmallTys, SolveError> {
     let (regions, is_const) = impl_params(s, h, alloc)?;
     let mut args = crate::assembly::SmallTys::new_with_len(crate::index(h.generics), alloc)?;
-    for (slot, kind) in args.as_mut_slice().iter_mut().zip(param_kinds(regions, &is_const.0)) {
+    for (slot, kind) in args.as_mut_slice().iter_mut().zip(param_kinds(regions, &is_const)) {
         *slot = tys.fresh(kind)?;
     }
     Ok(args)
@@ -547,7 +547,7 @@ pub(crate) fn fresh_for_impl<'a, T: Tys>(
         None => {
             let mut m = 0u64;
             let (regions, is_const) = impl_params(s, h, alloc)?;
-            for (i, c) in is_const.0.iter().copied().enumerate() {
+            for (i, c) in is_const.iter().copied().enumerate() {
                 if c {
                     m |= 1 << (crate::index(regions) + i);
                 }
@@ -571,7 +571,7 @@ pub(crate) fn fresh_for_impl<'a, T: Tys>(
 }
 
 /// Region prefix length and const marks relative to the remaining slots.
-fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result<(u32, Guarded<'a, cap::Vec<bool>>), SolveError> {
+fn impl_params(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'_>) -> Result<(u32, cap::Vec<bool>), SolveError> {
     if h.generics > crate::canon::MAX_VARS {
         return Err(SolveError::Limit(Limit::Arena));
     }
@@ -776,7 +776,7 @@ fn orphan_check_inner<T: Tys, F: Facts>(
             let prefix = vars.partition_point(|&v| crate::term::is_region(tys.kind(v)));
             let params = vars.get(prefix..).ok_or(SolveError::Limit(Limit::Arena))?;
             let mut first = None;
-            let (_, work) = &mut buffers.0;
+            let (_, work) = &mut buffers;
             fold::visit_cap(&*tys, work, t, |x, k| {
                 if first.is_some() {
                     return false;
@@ -953,7 +953,7 @@ mod tests {
         let args = List { start: 0, len: u32::MAX };
         let result = orphan_walk(&tys, &Ask::new(&world), &mut reads, &mut buffers, Ty::NONE, args, InCrate::Local);
         assert_eq!(result, Err(Stop::Error(SolveError::Limit(Limit::Walk))));
-        assert_eq!(buffers.0.0.as_slice(), &[Ty::NONE]);
+        assert_eq!(buffers.0.as_slice(), &[Ty::NONE]);
         Ok(())
     }
 
@@ -1019,7 +1019,7 @@ mod tests {
             portable: Portable { nodes: &[TyKind::Param(0), TyKind::ConstParam(1)], lists: &[Ty(0)] },
             digest: 0,
         };
-        assert_eq!(impl_params(&mut scratch, &h, alloc)?.1.0.as_slice(), &[false]);
+        assert_eq!(impl_params(&mut scratch, &h, alloc)?.1.as_slice(), &[false]);
         let bad = ImplHeader { assoc: &[crate::facts::ImplAssoc { own_generics: 0, ..item }], ..h };
         assert!(matches!(impl_params(&mut scratch, &bad, alloc), Err(SolveError::Malformed(Malformed::Param { .. }))));
         Ok(())

@@ -361,7 +361,7 @@ impl<'d, 'a> MacroWrites<'d> {
             writes.from_input = old_input;
             writes.exports_from_input = old_exports;
         });
-        let (writes, nested) = &mut pending;
+        let (writes, nested) = &mut *pending;
         let mut selves = CapVec::<usize>::new();
         for (at, call) in nested.iter().enumerate() {
             if call.made {
@@ -1035,7 +1035,7 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
                     out.set_any(AnyWhy::AttrFromInput);
                     continue;
                 }
-                Some(Atom::Word { tok, .. }) => self.d.text(tok),
+                Some(Atom::Word { tok, .. }) => self.d.text(*tok),
                 Some(Atom::Lit | Atom::Punct { .. } | Atom::Crate | Atom::Group { .. }) | None => continue,
             };
             if matches!(cur.get(1), Some(Atom::Punct { ch: ':', len: 2 })) {
@@ -1045,7 +1045,7 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
                 continue;
             }
             let group = match cur.get(1) {
-                Some(Atom::Group { from, to, .. }) => Some(self.atoms(from, to, depth + 1, out)),
+                Some(Atom::Group { from, to, .. }) => Some(self.atoms(*from, *to, depth + 1, out)),
                 Some(Atom::Word { .. } | Atom::Lit | Atom::Punct { .. } | Atom::Var { .. }
                     | Atom::Crate | Atom::Made) | None => None,
             };
@@ -1202,8 +1202,8 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
                     let text = self.d.text(tok);
                     if !raw && text == "as" {
                         match slice.get(top.at) {
-                            Some(Atom::Word { tok, .. }) if self.d.text(tok) != "_" => {
-                                out.push_name(Written { name: self.d.text(tok), ns: WrittenNs::ALL, by: By::Use, exported: false });
+                            Some(Atom::Word { tok, .. }) if self.d.text(*tok) != "_" => {
+                                out.push_name(Written { name: self.d.text(*tok), ns: WrittenNs::ALL, by: By::Use, exported: false });
                             }
                             Some(Atom::Var { .. }) => out.from_input = true,
                             Some(Atom::Made) => out.set_any(AnyWhy::Concat),

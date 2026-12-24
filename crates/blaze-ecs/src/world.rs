@@ -41,7 +41,8 @@ use super::fetch::{QueryFetch, TypedQuery};
 use super::guarded::{
     CapStringWriter, dismiss, dismiss_in, flatmap_get_mut, flatmap_iter_mut,
     flatmap_pop_last, flatmap_remove_entry, get_two_mut, guard, guard_flatmap_linear_key, guard_in,
-    guard_vec_linear, insert_linear_key, insert_linear_val, push_linear, push_linear_in,
+    guard_vec_linear, insert_linear_key, insert_linear_val, insert_owned_key, insert_owned_val,
+    push_linear, push_linear_in,
 };
 use super::id::{
     Builtins, ComponentId, Entity, Id, OnDeletePolicy, OnInstantiate, Parent, ParentDepth,
@@ -1189,7 +1190,7 @@ impl<'a> World<'a> {
                 drop(prev);
             }
         }
-        let _ = insert_linear_key(&mut self.names, key, entity, alloc)?;
+        let _ = insert_owned_key(&mut self.names, key, entity)?;
         Ok(entity)
     }
 
@@ -1223,7 +1224,7 @@ impl<'a> World<'a> {
                 drop(old_name);
             }
         }
-        let _ = insert_linear_key(&mut self.names, key, entity, alloc)?;
+        let _ = insert_owned_key(&mut self.names, key, entity)?;
         Ok(())
     }
 
@@ -1335,58 +1336,58 @@ impl<'a> World<'a> {
         for op in batch.as_mut_slice() {
             match op {
                 DeferredOp::SetComponent { entity, payload } => {
-                    if self.is_alive(entity) {
-                        payload.apply(self, entity, alloc)?;
+                    if self.is_alive(*entity) {
+                        payload.apply(self, *entity, alloc)?;
                     }
                 }
                 DeferredOp::SetPairData { entity, target, payload } => {
-                    if self.is_alive(entity) && self.is_alive(target) {
-                        payload.apply(self, entity, target, alloc)?;
+                    if self.is_alive(*entity) && self.is_alive(*target) {
+                        payload.apply(self, *entity, *target, alloc)?;
                     }
                 }
                 DeferredOp::RemoveComponent { entity, cid } => {
-                    if self.is_alive(entity) {
-                        let _ = self.remove_by_id_immediate(entity, cid, alloc)?;
+                    if self.is_alive(*entity) {
+                        let _ = self.remove_by_id_immediate(*entity, *cid, alloc)?;
                     }
                 }
                 DeferredOp::AddTag { entity, tag } => {
-                    if self.is_alive(entity) && self.is_alive(tag) {
-                        self.add_tag_immediate(entity, tag, alloc)?;
+                    if self.is_alive(*entity) && self.is_alive(*tag) {
+                        self.add_tag_immediate(*entity, *tag, alloc)?;
                     }
                 }
                 DeferredOp::RemoveTag { entity, tag } => {
-                    if self.is_alive(entity) {
-                        let _ = self.remove_tag_immediate(entity, tag, alloc)?;
+                    if self.is_alive(*entity) {
+                        let _ = self.remove_tag_immediate(*entity, *tag, alloc)?;
                     }
                 }
                 DeferredOp::AddPair { entity, rel, target } => {
-                    if self.is_alive(entity) && self.is_alive(rel) && self.is_alive(target) {
-                        self.add_pair_immediate(entity, rel, target, alloc)?;
+                    if self.is_alive(*entity) && self.is_alive(*rel) && self.is_alive(*target) {
+                        self.add_pair_immediate(*entity, *rel, *target, alloc)?;
                     }
                 }
                 DeferredOp::RemovePair { entity, rel, target } => {
-                    if self.is_alive(entity) {
-                        let _ = self.remove_pair_immediate(entity, rel, target, alloc)?;
+                    if self.is_alive(*entity) {
+                        let _ = self.remove_pair_immediate(*entity, *rel, *target, alloc)?;
                     }
                 }
                 DeferredOp::SetParent { child, parent } => {
-                    if self.is_alive(child) && self.is_alive(parent) {
-                        self.set_parent_immediate(child, parent, alloc)?;
+                    if self.is_alive(*child) && self.is_alive(*parent) {
+                        self.set_parent_immediate(*child, *parent, alloc)?;
                     }
                 }
                 DeferredOp::RemoveParent { child } => {
-                    if self.is_alive(child) {
-                        let _ = self.remove_parent_immediate(child, alloc)?;
+                    if self.is_alive(*child) {
+                        let _ = self.remove_parent_immediate(*child, alloc)?;
                     }
                 }
                 DeferredOp::SetEnabled { entity, cid, enabled } => {
-                    if self.is_alive(entity) {
-                        self.set_enabled_by_id_immediate(entity, cid, enabled, alloc)?;
+                    if self.is_alive(*entity) {
+                        self.set_enabled_by_id_immediate(*entity, *cid, *enabled, alloc)?;
                     }
                 }
                 DeferredOp::Despawn { entity } => {
-                    if self.is_alive(entity) {
-                        self.despawn_immediate(entity, alloc)?;
+                    if self.is_alive(*entity) {
+                        self.despawn_immediate(*entity, alloc)?;
                     }
                 }
             }
@@ -1503,7 +1504,7 @@ impl<'a> World<'a> {
             list.push(child);
             return Ok(());
         }
-        insert_linear_val(&mut self.parent_children_index, parent, blaze_own::cap::try_to_vec(&[child])?, alloc)
+        insert_owned_val(&mut self.parent_children_index, parent, blaze_own::cap::try_to_vec(&[child])?)
     }
 
     fn unlink_parent_child(&mut self, parent: Entity, child: Entity) {
@@ -1863,7 +1864,7 @@ impl<'a> World<'a> {
                     alloc,
                 )?;
                 if owner_ent == root_inst {
-                    let _ = insert_linear_key(&mut slots_map, slot_name, inst, alloc)?;
+                    let _ = insert_owned_key(&mut slots_map, slot_name, inst)?;
                 }
             }
         }
@@ -1894,7 +1895,7 @@ impl<'a> World<'a> {
         if !bindings.is_empty() {
             let mut to_run = cap::Vec::<ActiveTemplateBinding>::new();
             to_run.try_extend_from_slice(bindings.as_slice())?;
-            insert_linear_val(&mut self.active_template_bindings, root_inst, bindings, alloc)?;
+            insert_owned_val(&mut self.active_template_bindings, root_inst, bindings)?;
             for binding in to_run.as_slice() {
                 self.run_template_binding(root_inst, *binding, alloc)?;
             }
@@ -3207,7 +3208,7 @@ impl<'a> World<'a> {
             }
             return Ok(());
         }
-        insert_linear_val(&mut self.with_rules, trigger, blaze_own::cap::try_to_vec(&[required])?, alloc)
+        insert_owned_val(&mut self.with_rules, trigger, blaze_own::cap::try_to_vec(&[required])?)
     }
 
     /// Configure Flecs 4.2 `OnDeleteTarget` policy (`Remove`, `Delete`, or `Panic`) for `rel`.
@@ -3340,7 +3341,7 @@ impl<'a> World<'a> {
             } else {
                 let mut set = CapFlatSet::<Entity>::new();
                 let ok = set.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?;
-                insert_linear_val(&mut self.sparse_tags, tag, set, alloc)?;
+                insert_owned_val(&mut self.sparse_tags, tag, set)?;
                 ok
             };
             if inserted {
@@ -3553,7 +3554,7 @@ impl<'a> World<'a> {
                 has_sparse_pairs
             }
         };
-        insert_linear_val(&mut self.sparse_pairs, (entity, rel), blaze_own::cap::try_to_vec(&[target])?, alloc)?;
+        insert_owned_val(&mut self.sparse_pairs, (entity, rel), blaze_own::cap::try_to_vec(&[target])?)?;
         *sparse = true;
         Ok(true)
     }
@@ -3763,7 +3764,7 @@ impl<'a> World<'a> {
                 }
             }
         }
-        insert_linear_val(&mut self.children_index, parent, next, alloc)?;
+        insert_owned_val(&mut self.children_index, parent, next)?;
         Ok(())
     }
 
@@ -4872,13 +4873,13 @@ impl<'a> World<'a> {
                 list.push(entity);
                 return Ok(());
             }
-            insert_linear_val(&mut self.children_index, target, blaze_own::cap::try_to_vec(&[entity])?, alloc)?;
+            insert_owned_val(&mut self.children_index, target, blaze_own::cap::try_to_vec(&[entity])?)?;
         } else if rel == self.builtins.is_a {
             if let Some(list) = flatmap_get_mut(&mut self.isa_dependents, &target) {
                 list.push(entity);
                 return Ok(());
             }
-            insert_linear_val(&mut self.isa_dependents, target, blaze_own::cap::try_to_vec(&[entity])?, alloc)?;
+            insert_owned_val(&mut self.isa_dependents, target, blaze_own::cap::try_to_vec(&[entity])?)?;
         }
         Ok(())
     }

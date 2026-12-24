@@ -99,7 +99,7 @@ fn affected_dispatches_append_changed_and_unrecorded_entries_in_id_order() {
         assert_eq!(tests.verdict(old.test()), Some(Verdict::Passed));
         let mut out = cap::Vec::new();
         tests.affected_dispatches(&[], &mut out, alloc);
-        assert_eq!(out.0.as_slice(), &[unit]);
+        assert_eq!(out.as_slice(), &[unit]);
         let updated = old.with_shrink_runs(17);
         tests.declare_unified(updated);
         tests.declare_unified(new);
@@ -109,16 +109,16 @@ fn affected_dispatches_append_changed_and_unrecorded_entries_in_id_order() {
         assert_eq!(tests.verdict(old.test()), None);
         let mut ids = cap::Vec::new();
         tests.affected(&[], &mut ids, alloc);
-        assert_eq!(ids.0.as_slice(), &[new.test(), updated.test(), legacy]);
+        assert_eq!(ids.as_slice(), &[new.test(), updated.test(), legacy]);
         tests.affected_dispatches(&[], &mut out, alloc);
-        assert_eq!(out.0.as_slice(), &[unit, new, updated, unit]);
+        assert_eq!(out.as_slice(), &[unit, new, updated, unit]);
         assert!(tests.record_unified(updated, Verdict::Passed, &[]));
         let recorded = TestId([5; 32]);
         tests.record(recorded, Verdict::Passed, &[changed]);
         assert_eq!(tests.kind_of(recorded), Some(UnifiedTestKind::Unit));
         tests.affected_dispatches(&[changed, changed], &mut out, alloc);
         let affected = UnifiedDispatch::from_facts(recorded, UNIT);
-        assert_eq!(out.0.as_slice(), &[unit, new, updated, unit, new, unit, affected]);
+        assert_eq!(out.as_slice(), &[unit, new, updated, unit, new, unit, affected]);
     }
 }
 
@@ -134,7 +134,7 @@ fn legacy_record_cannot_settle_a_redeclared_simulation() {
         assert_eq!(suite.verdict(TEST), None);
         let mut out = cap::Vec::new();
         suite.affected_dispatches(&[], &mut out, alloc);
-        assert_eq!(out.0.as_slice(), &[STRICT]);
+        assert_eq!(out.as_slice(), &[STRICT]);
     }
 }
 
@@ -153,7 +153,7 @@ fn stale_unit_completion_cannot_settle_a_redeclared_simulation() {
         assert_eq!(tests.verdict(TEST), None);
         let mut out = cap::Vec::new();
         tests.affected_dispatches(&[], &mut out, alloc);
-        assert_eq!(out.0.as_slice(), &[strict]);
+        assert_eq!(out.as_slice(), &[strict]);
         assert!(tests.record_unified(strict, Verdict::Passed, &entered));
         assert_eq!(tests.verdict(TEST), Some(Verdict::Passed));
     }

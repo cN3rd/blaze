@@ -1319,7 +1319,7 @@ impl DropWith<Alloc<'_>> for MatrixScratch {
         let _branches = Scratch { values: branch_vals, alloc };
         let _obligations = Scratch { values: obligations, alloc };
         let _covered = Scratch { values: covered, alloc };
-        let _models = Elements(raw_models, alloc);
+        drop(raw_models);
         let _cube = Scratch { values: cube, alloc };
         let _keep = Scratch { values: keep, alloc };
         slices.drop_with_alloc_elems(alloc);

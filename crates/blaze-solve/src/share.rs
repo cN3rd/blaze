@@ -317,7 +317,7 @@ const _: () = assert!(core::mem::size_of::<NewGoal>() == 36);
 /// The storage capability supplied at construction owns the index and shared answers.
 pub struct DbspSolverState<'a> {
     cache: Guarded<'a, DbspCache<'a>>,
-    epoch: Option<Guarded<'a, Arc<AtomicU64>>>,
+    epoch: Option<Arc<AtomicU64>>,
     stats: DbspSolveStats,
 }
 
@@ -364,7 +364,7 @@ impl<'a> DbspSolverState<'a> {
         }?;
         if self.stats.delta_impls_applied != before {
             if let Some(epoch) = &self.epoch {
-                epoch.0.store(self.stats.delta_impls_applied, Ordering::Relaxed);
+                epoch.store(self.stats.delta_impls_applied, Ordering::Relaxed);
             }
         }
         for digest in invalidated.iter() {
@@ -396,7 +396,7 @@ impl<'a> DbspSolverState<'a> {
             epoch
         });
         let mut source = DbspSource { base: facts, cache: &mut self.cache };
-        solver.evaluate_dbsp(tys, &mut source, mode, goal, reads, &epoch.0, storage, &mut self.stats)
+        solver.evaluate_dbsp(tys, &mut source, mode, goal, reads, epoch, storage, &mut self.stats)
     }
 }
 

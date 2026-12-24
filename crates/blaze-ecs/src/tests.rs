@@ -1967,7 +1967,7 @@ fn resolved_slot_iteration_borrows_names_and_preserves_generations() -> Result<(
         for (key, child) in [("title", title), ("body", body)] {
             inst.entities.push(child);
             let name = blaze_own::cap::try_to_owned(key)?;
-            assert_eq!(super::guarded::insert_linear_key(&mut inst.slots, name, child, a)?, None);
+            assert_eq!(super::guarded::insert_owned_key(&mut inst.slots, name, child)?, None);
         }
         assert_eq!(inst.slots().len(), 2);
         assert!(inst.slots().eq([("body", body), ("title", title)]));

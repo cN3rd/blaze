@@ -458,13 +458,13 @@ fn record_union_tuple_distinct_unification_and_shapes() -> Result<(), crate::Sol
     let mut words = blaze_own::cap::Vec::new();
     let mut dec = Decode::new_in(alloc);
     ({ canon.term_into(&tys, &mut words, rec_a) })?;
-    assert_eq!(dec.run(&mut tys, &words.0)?, None);
+    assert_eq!(dec.run(&mut tys, &words)?, None);
     assert_eq!(tys.kind(rec_a), TyKind::Record(0x1111_2222_3333_4444, 0, elems));
     words.clear();
     canon.clear();
     ({ canon.term_into(&tys, &mut words, uni) })?;
     let mut dec2 = Decode::new_in(alloc);
-    assert_eq!(dec2.run(&mut tys, &words.0)?, None);
+    assert_eq!(dec2.run(&mut tys, &words)?, None);
     Ok(())
 }
 

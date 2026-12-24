@@ -354,7 +354,7 @@ fn canonical_keys_reject_invalid_integer_and_const_widths() -> Result<(), SolveE
             let bad = tys.mk(kind)?;
             let result = { canon.term_into(&tys, &mut words, bad) };
             assert!(matches!(result, Err(SolveError::Malformed(_))));
-            assert!(words.0.is_empty());
+            assert!(words.is_empty());
         }
     }
     let Some(i127) = IntTy::bits(127) else { panic!("i127 is valid") };

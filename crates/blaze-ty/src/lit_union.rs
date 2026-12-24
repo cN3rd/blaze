@@ -942,7 +942,7 @@ mod tests {
         // The public decoder takes &str, so inject malformed bytes at the escape decoder.
         let mut decoded = super::Vec::new();
         assert!(matches!(
-            set.escaped_tag(b"a\xff", &mut decoded.0),
+            set.escaped_tag(b"a\xff", &mut decoded),
             Err(LiteralUnionError::InvalidUtf8(cause))
                 if cause.valid_up_to() == 1 && cause.error_len() == Some(1)
         ));

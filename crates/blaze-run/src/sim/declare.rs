@@ -182,14 +182,14 @@ impl<'id> Sim<'id> {
 
     fn send(&mut self, down: Down<'_>) -> Result<(), Broke> {
         self.ids += 1;
-        let bytes = &mut *self.down;
-        down.encode(self.ids, &mut (bytes, *alloc)).map_err(harness)
+        let bytes = &mut self.down;
+        down.encode(self.ids, &mut (bytes, blaze_own::Alloc::global())).map_err(harness)
     }
 
     fn ask(&mut self, up: Up) -> Result<(), Broke> {
         self.ids += 1;
-        let bytes = &mut *self.up;
-        up.encode(self.ids, &mut (bytes, *alloc)).map_err(harness)
+        let bytes = &mut self.up;
+        up.encode(self.ids, &mut (bytes, blaze_own::Alloc::global())).map_err(harness)
     }
 
     /// Thread `at` makes its next call.

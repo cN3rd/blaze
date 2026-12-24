@@ -1729,7 +1729,7 @@ use super::*;
             });
             let expected_sum: u64 = (0..n).filter(|i| i % 2 == 0).map(|i| (i as u64) + 1).sum();
             assert_eq!(read_back, Ok(expected_sum));
-            crate::DropWith::drop_with(flags, arena);
+            drop(flags);
         }
 
         // Length mismatch rejects `&cap::BitCol` and `&mut cap::BitCol`.
@@ -1746,6 +1746,6 @@ use super::*;
             (&mut short_bits).bind_to(len).map(|bits| bits.len())
         });
         assert_eq!(mismatch_rw, Err(LenMismatch { expected: 4, actual: 3 }));
-        crate::DropWith::drop_with(short_bits, arena);
+        drop(short_bits);
     }
 }

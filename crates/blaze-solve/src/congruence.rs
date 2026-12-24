@@ -1026,10 +1026,10 @@ fn wide_signatures_bound_rehash_work_and_rollback_the_whole_path() -> Result<(),
         let mut labels = Vec::new();
         table.0.explain_term(&left, &mut labels, alloc)?;
         table.0.explain_term(&right, &mut labels, alloc)?;
-        assert!(labels.0.contains(&17));
+        assert!(labels.contains(&17));
         table.0.rollback(mark, alloc);
         assert!(!table.0.equiv(x, y));
-        assert_eq!(table.0.intern_canon_term(&right.0, alloc)?, (y, true));
+        assert_eq!(table.0.intern_canon_term(&right, alloc)?, (y, true));
         let fresh = table.0.checkpoint();
         table.0.merge_proven(a, b, CongruencePlant::None, 18, alloc)?;
         table.0.rollback(mark, alloc);

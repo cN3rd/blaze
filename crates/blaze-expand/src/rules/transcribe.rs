@@ -490,7 +490,7 @@ pub(crate) fn transcribe<'f, B: Copying>(
                             "metavariable expression `${count}` depth exceeds repetition nesting",
                         )))));
                     }
-                    let alloc = scratch.stack.1;
+                    let alloc = scratch.text.allocator();
                     let value = {
                         count(bindings, binding, depth, &mut engine.budget, alloc)?
                     };

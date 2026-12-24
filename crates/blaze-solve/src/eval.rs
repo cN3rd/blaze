@@ -335,7 +335,7 @@ pub struct Solver<'a, E = NoDerivation> {
     /// Classes already assigned a concrete output by a projection proof.
     projection_outputs: Set<CanonTyId, FixedState, Alloc<'a>>,
     congruence_plant: CongruencePlant,
-    dbsp_epoch: Option<Guarded<'a, Arc<AtomicU64>>>,
+    dbsp_epoch: Option<Arc<AtomicU64>>,
     dbsp_revision: Option<u64>,
     dbsp_active: bool,
     dbsp_stats: DbspSolveStats,
@@ -876,7 +876,7 @@ impl<'a, E: Emit> Solver<'a, E> {
     }
 
     fn congruence_revision(&self) -> Option<u64> {
-        self.dbsp_epoch.as_ref().map(|epoch| epoch.0.load(Ordering::Relaxed))
+        self.dbsp_epoch.as_ref().map(|epoch| epoch.load(Ordering::Relaxed))
     }
 
     fn refresh_congruence_epoch(&mut self) {
@@ -1134,7 +1134,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         epoch_alloc: Alloc<'a>,
         stats: &mut DbspSolveStats,
     ) -> Result<Answer, Stop> {
-        if self.dbsp_epoch.as_ref().map_or(true, |old| !Arc::ptr_eq(&old.0, epoch)) {
+        if self.dbsp_epoch.as_ref().map_or(true, |old| !Arc::ptr_eq(old, epoch)) {
             self.dbsp_epoch = Some(Arc::clone(epoch));
             self.dbsp_revision = None;
         }

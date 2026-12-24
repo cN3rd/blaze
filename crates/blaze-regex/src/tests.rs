@@ -1,6 +1,6 @@
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::String, testing::heap};
+use blaze_own::{Alloc, LinearGuard, cap::String, testing::heap};
 use blaze_sim::{Broke, Config, Tape, check, control};
 
 use super::{Match, Regex, RegexError, RegexErrorKind, RegexLimits, RegexPlant};
@@ -34,11 +34,11 @@ fn must_some<T>(value: Option<T>, context: &str) -> T {
 
 fn assert_is_core_error<E: core::error::Error>(_: &E) {}
 
-fn scan_output<'a, T: DropWith<Alloc<'a>>>(
+fn scan_output<T>(
     #[blaze::consumes] result: Result<T, RegexError>,
-    alloc: Alloc<'a>,
-) -> Result<LinearGuard<T, impl FnOnce(T) + 'a>, RegexError> {
-    Ok(LinearGuard::new(result?, move |v: T| v.drop_with(alloc)))
+    _alloc: Alloc<'_>,
+) -> Result<T, RegexError> {
+    result
 }
 
 fn test_text<'a>(a: Alloc<'a>) -> LinearGuard<String, impl FnOnce(String) + 'a> {

@@ -964,16 +964,16 @@ mod tests {
             Ok(a.0 > b.0)
         })?;
         assert_eq!(queries, 2 * 63);
-        assert_eq!(rows.0.len(), 1);
-        assert_eq!(rows.0[0].cand.source, Source::Impl(Def(63)));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].cand.source, Source::Impl(Def(63)));
 
         rows.push(row(64));
         filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::Allowed, &mut rows, &mut |_, _| {
             Ok(true)
         })?;
-        assert_eq!(rows.0.len(), 2);
-        assert_eq!(rows.0[0].cand.source, Source::Impl(Def(63)));
-        assert_eq!(rows.0[1].cand.source, Source::Impl(Def(64)));
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].cand.source, Source::Impl(Def(63)));
+        assert_eq!(rows[1].cand.source, Source::Impl(Def(64)));
         Ok(())
     }
 }

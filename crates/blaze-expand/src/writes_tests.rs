@@ -230,5 +230,5 @@ fn check_summaries(alloc: Alloc<'_>) {
         MacroWrites::of_prepared(&prepared, alloc)
     };
     assert_eq!(open.open_calls().len(), 1, "outer's one nested call, unfolded");
-    assert_eq!(open.for_call(None, &mut out.0), CallWrites::Any(AnyWhy::NestedCall));
+    assert_eq!(open.for_call(None, &mut out), CallWrites::Any(AnyWhy::NestedCall));
 }

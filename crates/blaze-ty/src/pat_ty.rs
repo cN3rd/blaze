@@ -780,7 +780,7 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
             digests.push(m.digest128());
         }
         digests.sort_unstable();
-        assert!(digests.0.windows(2).all(|w| w[0] != w[1]), "distinct pattern members share a digest");
+        assert!(digests.windows(2).all(|w| w[0] != w[1]), "distinct pattern members share a digest");
         let mut args = { Vec::with_capacity(digests.len() + 1) };
         args.push(Ty::NEVER.arg());
         for &digest in digests.iter() {

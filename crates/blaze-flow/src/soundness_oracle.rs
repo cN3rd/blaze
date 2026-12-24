@@ -2906,9 +2906,9 @@ mod tests {
             for state in [&a, &b] {
                 enqueue_unique(&mut nodes, &mut hashes, 4, state, &causes, 0, step, alloc);
             }
-            assert_eq!(nodes.0.len(), 2);
-            assert_eq!(nodes.0[0].state, a);
-            assert_eq!(nodes.0[1].state, b);
+            assert_eq!(nodes.len(), 2);
+            assert_eq!(nodes[0].state, a);
+            assert_eq!(nodes[1].state, b);
         }
         counting.assert_empty();
     }

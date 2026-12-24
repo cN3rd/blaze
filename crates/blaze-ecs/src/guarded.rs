@@ -132,6 +132,16 @@ pub(crate) fn insert_linear_key<'a, K: Ord + DropWith<Alloc<'a>>, V>(
     }
 }
 
+/// Insert a self-freeing key; discarded keys and refused entries drop normally.
+#[inline]
+pub(crate) fn insert_owned_key<K: Ord, V>(
+    map: &mut CapFlatMap<K, V>,
+    key: K,
+    value: V,
+) -> Result<Option<V>, EcsError> {
+    map.try_insert(key, value).map_err(|refused| EcsError::Alloc(refused.why))
+}
+
 /// Insert `(key, value)` into a [`CapFlatMap`] with a non-linear key and a `#[blaze::linear]`
 /// value, properly consuming any replaced previous value or refused value via [`DropWith`].
 #[inline]
@@ -154,6 +164,17 @@ pub(crate) fn insert_linear_val<'a, K: Ord, V: DropWith<Alloc<'a>>>(
             Err(EcsError::Alloc(refused.why))
         }
     }
+}
+
+/// Insert a self-freeing value; overwritten and refused entries drop normally.
+#[inline]
+pub(crate) fn insert_owned_val<K: Ord, V>(
+    map: &mut CapFlatMap<K, V>,
+    key: K,
+    value: V,
+) -> Result<(), EcsError> {
+    map.try_insert(key, value).map_err(|refused| EcsError::Alloc(refused.why))?;
+    Ok(())
 }
 
 #[inline]

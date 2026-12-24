@@ -231,6 +231,7 @@ pub(crate) fn expired<'a>(deadlines: &BTreeSet<(Nanos, SlotId)>, now: Nanos, all
 
 /// The first calls of one program. See the module's documentation.
 pub struct FirstCall<'a> {
+    alloc: Alloc<'a>,
     config: Config,
     rows: GuardedVec<Row>,
     by_symbol: Map<Symbol, SlotId, FixedState, Alloc<'a>>,
@@ -244,6 +245,7 @@ pub struct FirstCall<'a> {
 impl<'a> FirstCall<'a> {
     pub fn new(config: Config, alloc: Alloc<'a>) -> FirstCall<'a> {
         FirstCall {
+            alloc,
             config,
             rows: GuardedVec::new_in(alloc),
             by_symbol: Map::new(MapOpts { hasher: FixedState, alloc: alloc, capacity: None }),
@@ -337,7 +339,7 @@ impl<'a> FirstCall<'a> {
             }
             State::Stub => {
                 self.row_mut(slot)?.state = State::Asked { since: now };
-                { let alloc = self.deadlines.1; self.deadlines.insert((now.after(self.config.ask_bound), slot)); }
+                self.deadlines.insert((now.after(self.config.ask_bound), slot));
                 out.extend([Do::Ask { slot, symbol: row.symbol }]);
             }
             State::Known(code) => self.publish(slot, code, out)?,
@@ -396,7 +398,7 @@ impl<'a> FirstCall<'a> {
     /// waiters with [`Why::Overran`].
     pub fn tick(&mut self, now: Nanos, out: &mut impl Extend<Do>) {
         let bound = self.config.ask_bound;
-        for slot in expired(&self.deadlines, now, self.deadlines.1) {
+        for slot in expired(&self.deadlines, now, self.alloc) {
             self.fail_ask(slot, Why::Overran { bound }, out);
         }
     }
@@ -405,7 +407,7 @@ impl<'a> FirstCall<'a> {
         if let Some(row) = self.rows.get_mut(slot.index()) {
             if let State::Asked { since } = row.state {
                 row.state = State::Failed(why);
-                { let alloc = self.deadlines.1; self.deadlines.remove(&(since.after(self.config.ask_bound), slot)); }
+                self.deadlines.remove(&(since.after(self.config.ask_bound), slot));
                 self.wake(slot, Woken::Fail(why), out);
             }
         }
@@ -413,7 +415,7 @@ impl<'a> FirstCall<'a> {
 
     fn publish(&mut self, slot: SlotId, code: CodeRef, out: &mut impl Extend<Do>) -> Result<(), Error> {
         if let State::Asked { since } = self.row(slot)?.state {
-            { let alloc = self.deadlines.1; self.deadlines.remove(&(since.after(self.config.ask_bound), slot)); }
+            self.deadlines.remove(&(since.after(self.config.ask_bound), slot));
         }
         self.row_mut(slot)?.state = State::Publishing(code);
         out.extend([Do::Publish { slot, code }]);

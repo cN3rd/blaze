@@ -46,7 +46,6 @@ fn scoped<'a, T: DropWith<Alloc<'a>>>(
     LinearGuard::new(value, move |value| value.drop_with(alloc))
 }
 
-/// A refused insertion returns ownership of the nested buffers to the caller.
 fn push_owned<'a, T: DropWith<Alloc<'a>>>(
     dst: &mut Vec<T>,
     #[blaze::consumes] value: T

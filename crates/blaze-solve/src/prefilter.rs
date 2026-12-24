@@ -775,7 +775,7 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
 
         let mut keep = cap::Vec::new();
         filter_n::<LANES, _>(&gfp, columns, |i| Ok(keep.push(i)))?;
-        assert_eq!(keep.0.as_slice(), &[512, 650], "deep ground hash must keep only U512 and wildcard UInt<U, B>");
+        assert_eq!(keep.as_slice(), &[512, 650], "deep ground hash must keep only U512 and wildcard UInt<U, B>");
 
         // Causal control (Rule 23): without the deep ground bytes `16..20`, all 324 even UInts >= 2 collide.
         let mut shallow_gfp = gfp;

@@ -249,7 +249,7 @@ fn reloaded(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         parent.looked(f, Some(found), &mut out).map_err(harness)?;
         let published = out.iter().find_map(|effect| {
             let ParentEffect::Publish { slot, tier, code } = effect else { return None };
-            (slot == f).then_some((tier, code))
+            (*slot == f).then_some((*tier, *code))
         });
         let stale = g_edited || h_edited;
         let want = if stale { (Tier::Fast, fast) } else { (Tier::Optimized, record.code) };

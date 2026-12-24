@@ -357,7 +357,6 @@ pub struct OriginColumn {
 
 impl Clone for OriginColumn {
     fn clone(&self) -> Self {
-        let alloc = self.rows.1;
         Self { rows: <[_]>::to_vec(self.rows()) }
     }
 }
@@ -426,8 +425,7 @@ impl<'a> OriginColumn {
     pub fn write(&self, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), ColumnError> {
         let start = out.len();
         let mut pending = LinearGuard::new(out, |bytes: &mut Vec<u8>| bytes.truncate(start));
-        let output = alloc;
-        { let alloc = self.rows.1;
+        {
             self.write_in(|bytes| {  pending.extend_from_slice(bytes) }, alloc)?;
         }
         let _ = LinearGuard::dismiss(pending);

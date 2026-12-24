@@ -328,7 +328,8 @@ impl<A: Allocator> RenameConflict<A> {
         name: &str
     ) -> Result<(), StateError> {
         let name = {  blaze_own::cap::try_to_owned(name) }?;
-        push_item(names, name)
+        names.push(name);
+        Ok(())
     }
 
     pub fn path(&self) -> &str {

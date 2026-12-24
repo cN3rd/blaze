@@ -1469,7 +1469,7 @@ fn hostile_truncated_inputs_refuse_without_panic() {
 fn config_parser_handles_branch_upstream_and_filemode() {
     let alloc = test_alloc();
 
-    let cfg: RepoConfig<'_> = parse_config(
+    let cfg: RepoConfig = parse_config(
         b"[core]\n  filemode = false # comment\n  autocrlf = input\n[branch \"main\"]\n  remote = upstream\n  merge = refs/heads/develop\n",
         Some("main"),
         alloc,
@@ -1477,7 +1477,7 @@ fn config_parser_handles_branch_upstream_and_filemode() {
     assert!(!cfg.filemode);
     assert_eq!(cfg.autocrlf, crate::refs::AutoCrlf::Input);
     let up = cfg.upstream_ref(alloc).expect("upstream");
-    assert_eq!(up.remote.0.as_str(), "upstream");
-    assert_eq!(up.branch.0.as_str(), "develop");
-    assert_eq!(up.ref_path.0.as_str(), "refs/remotes/upstream/develop");
+    assert_eq!(up.remote.as_str(), "upstream");
+    assert_eq!(up.branch.as_str(), "develop");
+    assert_eq!(up.ref_path.as_str(), "refs/remotes/upstream/develop");
 }

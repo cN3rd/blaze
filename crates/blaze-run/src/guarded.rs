@@ -47,10 +47,6 @@ impl<'a, T> GuardedVec<T> {
         self.0.as_mut_slice()
     }
 
-    pub fn alloc(&self) -> Alloc<'a> {
-        self.0.1
-    }
-
     // Leave element parameters unmarked so Blaze rejects raw linear values.
     // Teardown runs ordinary element drops and only frees the outer buffer.
     pub fn push(&mut self, value: T) {
@@ -178,7 +174,7 @@ impl<'a, T> IntoIterator for GuardedVec<T> {
 
 impl<T: Clone> Clone for GuardedVec<T> {
     fn clone(&self) -> Self {
-        Self::from_slice_in(self, self.alloc())
+        Self(self.0.clone())
     }
 }
 

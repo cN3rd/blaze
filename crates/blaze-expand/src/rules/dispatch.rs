@@ -219,7 +219,7 @@ mod tests {
         let arms = [fixed(a), arm(First::Any), fixed(b), fixed(a)];
         let mut table = Index::new_in(alloc);
         assert!(table.build(def, &arms));
-        assert_eq!(table.heads.0.len(), seen.len());
+        assert_eq!(table.heads.len(), seen.len());
         assert!(!table.has(Style::Derive));
         crate::frame::task(crate::frame::Tag::Expand, |frame| {
             for (at, expected) in [(a, &[0, 1, 3][..]), (b, &[1, 2][..])] {

@@ -1,6 +1,5 @@
 //! Drop order for capability owners retaining their allocator.
 
-use crate::cap::VecInCompat;
 use core::{
     cell::RefCell,
     sync::atomic::{AtomicUsize, Ordering::SeqCst},
@@ -39,7 +38,7 @@ fn references_can_expire_before_the_owners_drop() {
 #[test]
 fn frozen_cache_borrow_can_end_before_teardown() {
     struct Cache<'n> {
-        members: RefCell<OwnedVec<'a, &'n str>>,
+        members: RefCell<OwnedVec<'n, &'n str>>,
     }
 
     // RefCell makes 'n invariant. The cache itself must be borrowable for 'n.
@@ -100,11 +99,7 @@ fn dropping_owned_vec_releases_each_owned_box() {
 
 #[test]
 fn retained_allocators_follow_clones_and_linear_extraction() {
-    use crate::{DropWith, OwnedString, SharedOwned, cap::Vec};
-    use core::{borrow::Borrow, fmt::Debug, hash::Hash};
-
-    fn shared_key<T: Send + Sync + Borrow<[u32]> + Eq + Hash + Debug>() {}
-    shared_key::<SharedOwned<'static, Vec<u32>>>();
+    use crate::OwnedString;
 
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
@@ -114,14 +109,14 @@ fn retained_allocators_follow_clones_and_linear_extraction() {
         values.extend_from_slice(&[3u32, 1]);
         values.sort_unstable();
         let copy = values.clone();
-        assert_eq!(copy, OwnedVec::from_slice_in(&[1, 3], alloc));
+        assert_eq!(copy, OwnedVec::from(&[1, 3][..]));
         // SAFETY: The clone uses this same live allocator. We tear it down
         // with that handle on this thread before the allocator goes away.
         let raw = unsafe { copy };
         assert_eq!(raw.as_slice(), &[1, 3]);
         drop(raw);
-        let mut text = OwnedString::from_str_in("row", alloc);
-        text.push_str_in("s");
+        let mut text = OwnedString::from("row");
+        text.push_str("s");
         assert_eq!(text.clone().as_str(), "rows");
     }
     counting.assert_empty();

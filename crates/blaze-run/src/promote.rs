@@ -229,7 +229,7 @@ impl<'a> Promote {
             if let Some(sum) = self.edges.get_mut(&key) {
                 *sum = sum.saturating_add(samples);
             } else {
-                { let alloc = self.edges.1; self.edges.insert(key, samples); }
+                self.edges.insert(key, samples);
             }
         }
         Ok(())
@@ -265,13 +265,13 @@ impl<'a> Promote {
             0 => return Ok(()),
             1 => &[0],
             _ => {
-                batch = { let alloc = self.edges.1; self.order(alloc).ok_or(invalid)? };
+                batch = self.order(Alloc::global()).ok_or(invalid)?;
                 batch.as_slice()
             }
         };
         // Offsets first, committed only once the whole batch fits.
         let mut next = self.next;
-        let mut laid = GuardedVec::with_capacity_in(order.len(), self.edges.1);
+        let mut laid = GuardedVec::with_capacity_in(order.len(), Alloc::global());
         for &at in order.iter() {
             let &Ready { slot, code, len } = self.ready.get(at).ok_or(invalid)?;
             let end = next.checked_next_multiple_of(self.config.align)

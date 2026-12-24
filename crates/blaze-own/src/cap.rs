@@ -5371,7 +5371,7 @@ use crate::cap::VecCompat;
             for (value, expected) in values.iter().zip(["a", "b", "a", "c"]) {
                 assert_eq!(value.as_str(), expected);
             }
-            values.drop_with_alloc_elems(cx);
+            drop(values);
         }
         counting.assert_empty();
     }
@@ -5525,7 +5525,7 @@ use crate::cap::VecCompat;
             outer.push(inner);
         }
         let total = outer.len();
-        outer.drop_with_alloc_elems(alloc);
+        drop(outer);
         Ok(total)
     }
 
@@ -5533,14 +5533,14 @@ use crate::cap::VecCompat;
         let outer = build_nested_vec_u32();
         let outer_len = outer.len();
         let row3_sum: u32 = outer[3].iter().copied().sum();
-        outer.drop_with_alloc_elems(alloc);
+        drop(outer);
         (outer_len, row3_sum)
     }
 
     fn run_nested_strings_alloc_elems(alloc: Alloc<'_>) -> bool {
         let names = build_nested_strings();
         let second_ok = names[1].as_str() == "beta" && names.len() == 3;
-        names.drop_with_alloc_elems(alloc);
+        drop(names);
         second_ok
     }
 
@@ -5684,7 +5684,7 @@ use crate::cap::VecCompat;
             assert_eq!(row.finish(alloc), 0);
             assert_eq!(nested.row(0)[0].as_slice(), &[7, 8]);
             let Lists { items, ends } = nested;
-            items.drop_with_alloc_elems(alloc);
+            drop(items);
             drop(ends);
         };
         counting.assert_empty();

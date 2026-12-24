@@ -417,6 +417,7 @@ static NEXT_PLAN_ID: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU
 
 /// One request's tests. See the module's documentation.
 pub struct Plan<'a, 'r> {
+    alloc: Alloc<'a>,
     plan_id: u64,
     config: Config<'r>,
     /// The tests that passed the filter, in the order asked; `by_test` indexes them by id.
@@ -447,6 +448,7 @@ impl<'a, 'r> Plan<'a, 'r> {
             return Err(PlanError::NoWidth);
         }
         Ok(Plan {
+            alloc,
             plan_id: NEXT_PLAN_ID.fetch_add(1, core::sync::atomic::Ordering::Relaxed),
             config,
             rows: GuardedVec::new_in(alloc),
@@ -526,7 +528,7 @@ impl<'a, 'r> Plan<'a, 'r> {
             }
         }
         // Expand each changed ask once, keeping only the least one per affected test for Missed.
-        let alloc = self.rows.alloc();
+        let alloc = self.alloc;
         let mut candidates = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
         #[cfg(test)]
         let looked_up = if self.plant == Plant::FirstMovedOnly { moved.len().min(1) } else { moved.len() };
@@ -656,7 +658,7 @@ impl<'a, 'r> Plan<'a, 'r> {
         let row = self.rows.get_mut(at).ok_or(PlanError::NotRunning { test })?;
         row.missed = missed;
         row.state = State::Queued;
-        { let alloc = self.queue.1; self.queue.push((Reverse(row.priority), at), alloc); }
+        self.queue.push((Reverse(row.priority), at), self.alloc);
         Ok(())
     }
 
@@ -692,7 +694,7 @@ impl<'a, 'r> Plan<'a, 'r> {
             self.run_seq += 1;
             row.sim_rejection = None;
             row.state = State::Running { started: now, deadline, run_seq: self.run_seq };
-            { let alloc = self.deadlines.1; self.deadlines.insert((deadline, at)); }
+            self.deadlines.insert((deadline, at));
             self.running += 1;
             emit(Effect::Start { test: row.test, deadline });
         }
@@ -834,7 +836,7 @@ impl<'a, 'r> Plan<'a, 'r> {
         let row = self.rows.get_mut(at).ok_or(PlanError::NotRunning { test })?;
         match row.state {
             State::Running { deadline, .. } => {
-                { let alloc = self.deadlines.1; self.deadlines.remove(&(deadline, at)); }
+                self.deadlines.remove(&(deadline, at));
             }
             State::Killing { .. } => {}
             State::Looking { .. } | State::Queued | State::Done => return Err(PlanError::NotRunning { test }),
@@ -851,12 +853,12 @@ impl<'a, 'r> Plan<'a, 'r> {
             return;
         }
         // A late tick can cover several start times. Emit in asked order across all of them.
-        let mut due = GuardedVec::new_in(self.deadlines.1);
+        let mut due = GuardedVec::new_in(self.alloc);
         while let Some(&(deadline, at)) = self.deadlines.first() {
             if deadline > now {
                 break;
             }
-            { let alloc = self.deadlines.1; self.deadlines.remove(&(deadline, at)); }
+            self.deadlines.remove(&(deadline, at));
             due.push(at);
         }
         due.sort_unstable();

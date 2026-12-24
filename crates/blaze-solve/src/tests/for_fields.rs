@@ -504,7 +504,7 @@ fn pred_layout_and_canon_roundtrip() -> Result<(), Stop> {
     ({ canon.pred_into(&tys, &mut words, pred) })?;
 
     let mut dec = Decode::new_in(alloc);
-    assert_eq!(dec.run(&mut tys, &words.0)?, Some(pred));
+    assert_eq!(dec.run(&mut tys, &words)?, Some(pred));
     Ok(())
 }
 

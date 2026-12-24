@@ -170,23 +170,12 @@ enum CachedLock {
 
 // Stage all four replacement rows together. After the swaps this owns the
 // previous answer's rows instead, including when a package is answered twice.
-struct PackageRows<'a> {
-    alloc: Alloc<'a>,
+struct PackageRows {
     holds: CompactVec<(bool, bool)>,
     cached: CompactVec<CachedLock>,
     sorted: CapVec<LockId>,
     paths: CompactVec<LockId>,
     aliases: CompactVec<usize>,
-}
-
-impl Drop for PackageRows<'_> {
-    fn drop(&mut self) {
-        let _holds = Scoped::new(replace_linear(&mut self.holds, CompactVec::new()), self.alloc);
-        let _cached = Scoped::new(replace_linear(&mut self.cached, CompactVec::new()), self.alloc);
-        let _sorted = Scoped::new(replace_linear(&mut self.sorted, CapVec::new()), self.alloc);
-        let _paths = Scoped::new(replace_linear(&mut self.paths, CompactVec::new()), self.alloc);
-        let _aliases = Scoped::new(replace_linear(&mut self.aliases, CompactVec::new()), self.alloc);
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -595,7 +584,6 @@ impl<'l, 'a> Resolution<'l, 'a> {
         package.extras.sort_unstable_by(|a, b| (a.kind, &a.name).cmp(&(b.kind, &b.name)));
         let capacity = package.deps.len().min(crate::MAX_INITIAL_CAPACITY);
         let mut staged = PackageRows {
-            alloc,
             holds: <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(UnitError::Allocation)?,
             cached: CompactVec::new(),
             sorted: CapVec::new(),
@@ -1264,7 +1252,6 @@ impl<'l, 'a> Resolution<'l, 'a> {
         let mut unavailable: Scratch<'a, LockId> = scratch(alloc);
         let mut keys: Scratch<'a, Key> = scratch(alloc);
         let mut numbering = UnitNumbering {
-            alloc,
             index: BTreeMap::new(),
             order: CapVec::new(),
             new_id: CapVec::new(),
@@ -1724,21 +1711,11 @@ impl Target<'_, '_> {
 
 // Traversal indices are remapped to sorted unit IDs, then package IDs are
 // deduplicated for the metadata column. A refusal at any phase releases all.
-struct UnitNumbering<'a> {
-    alloc: Alloc<'a>,
+struct UnitNumbering {
     index: BTreeMap<Key, usize>,
     order: CapVec<usize>,
     new_id: CapVec<u32>,
     ids: CapVec<LockId>,
-}
-
-impl Drop for UnitNumbering<'_> {
-    fn drop(&mut self) {
-        let _index = Scoped::new(replace_linear(&mut self.index, BTreeMap::new()), self.alloc);
-        let _order = Scoped::new(replace_linear(&mut self.order, CapVec::new()), self.alloc);
-        let _new_id = Scoped::new(replace_linear(&mut self.new_id, CapVec::new()), self.alloc);
-        let _ids = Scoped::new(replace_linear(&mut self.ids, CapVec::new()), self.alloc);
-    }
 }
 
 struct Tmp<'s, 'a> {

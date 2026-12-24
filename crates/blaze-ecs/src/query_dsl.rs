@@ -4056,8 +4056,8 @@ impl<'a> World<'a> {
                         }
                     }
 
-                    swap_linear(&mut *cur_vars, &mut *next_vars);
-                    swap_linear(&mut *cur_trav, &mut *next_trav);
+                    swap_linear(&mut cur_vars, &mut next_vars);
+                    swap_linear(&mut cur_trav, &mut next_trav);
                     frame_count = next_frame_count;
                 }
 

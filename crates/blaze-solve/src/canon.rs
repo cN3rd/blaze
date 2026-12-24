@@ -1500,7 +1500,7 @@ mod tests {
         let mut words = cap::Vec::new();
         Canon::new_in(alloc).term_into(&tys, &mut words, ptr)?;
         let mut decoder = Decode::new_in(alloc);
-        assert!(decoder.run(&mut tys, &words.0)?.is_none());
+        assert!(decoder.run(&mut tys, &words)?.is_none());
         assert_eq!(decoder.take_ty(), Some(ptr));
         let new = tys.mk(TyKind::Char)?;
         let folded = crate::fold::fold(&mut tys, &mut scratch, ptr, |_, t| Ok((t == output).then_some(new)))?;
@@ -1531,7 +1531,7 @@ mod tests {
         }
         assert_eq!(c.orig.as_slice(), &[a, b]);
         let mut d = Decode::new_in(alloc);
-        assert!(d.run(&mut tys, &words.0)?.is_none());
+        assert!(d.run(&mut tys, &words)?.is_none());
         assert_eq!(d.take_ty(), Some(other));
         assert_eq!(d.take_ty(), Some(late));
         assert_eq!(d.take_ty(), Some(param));
@@ -1614,7 +1614,7 @@ mod tests {
         let result = { responses.apply(&mut tys, &mut d, &mut deferred, bad, &[x], &mut goals) };
         assert!(result.is_err());
         assert_eq!(tys.shallow_resolve(x), x);
-        assert!(goals.0.is_empty());
+        assert!(goals.is_empty());
         Ok(())
     }
 }

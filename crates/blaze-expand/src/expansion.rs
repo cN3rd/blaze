@@ -242,7 +242,6 @@ pub struct Reads {
 
 impl Clone for Reads {
     fn clone(&self) -> Self {
-        let alloc = self.list.1;
         Reads {
             list: <[_]>::to_vec(self.list()),
             text: <[_]>::to_vec(&self.text),

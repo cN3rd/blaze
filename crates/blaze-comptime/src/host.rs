@@ -1417,18 +1417,17 @@ mod tests {
 
     #[test]
     fn word_bound_includes_terminator_and_refuses_before_copying() {
-        let heap = blaze_own::testing::heap().alloc();
         for wire in [
             WireLimits { most_words: 4, ..WireLimits::SHIPPED },
             WireLimits { most_frame: 7, ..WireLimits::SHIPPED },
         ] {
-            let mut out = guard(Vec::new(), heap);
+            let mut out = Vec::new();
             { 
-                assert!(!append_word(&mut out.0, wire, &[b"A", b"=", b"12"]));
-                assert!(out.0.is_empty());
-                assert!(append_word(&mut out.0, wire, &[b"A", b"=", b"1"]));
-                assert!(!append_word(&mut out.0, wire, &[b""]));
-                assert_eq!(out.0.as_slice(), b"A=1\0");
+                assert!(!append_word(&mut out, wire, &[b"A", b"=", b"12"]));
+                assert!(out.is_empty());
+                assert!(append_word(&mut out, wire, &[b"A", b"=", b"1"]));
+                assert!(!append_word(&mut out, wire, &[b""]));
+                assert_eq!(out.as_slice(), b"A=1\0");
             }
         }
     }

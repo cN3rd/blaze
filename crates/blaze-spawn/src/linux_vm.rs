@@ -114,16 +114,16 @@ fn refused_errno<T>(refused: Refused<T>) -> u16 {
 
 /// A snapshot owns the sparse table and shares only the resident frames. Frame
 /// handles have ordinary drop glue so removal and table teardown release each share.
-pub(crate) struct ResidentPages<'a>(BTreeMap<u64, ARc<'a, PageFrame>>);
+pub(crate) struct ResidentPages<'a>(BTreeMap<u64, ARc<'a, PageFrame>>, Alloc<'a>);
 
 impl<'a> ResidentPages<'a> {
     fn allocate_zeroed(&mut self, page: u64) -> Result<(), u16> {
-        let frame = blaze_own::try_rc_in(PageFrame::zeroed(), self.0.1).map_err(refused_errno)?;
+        let frame = blaze_own::try_rc_in(PageFrame::zeroed(), self.1).map_err(refused_errno)?;
         self.insert(page, frame)
     }
 
     fn writable(&mut self, page: u64, splits: &mut u64) -> Result<&mut PageFrame, u16> {
-        let alloc = self.0.1;
+        let alloc = self.1;
         let frame = self.0.get_mut(&page).ok_or(EFAULT)?;
         if ARc::get_mut(frame).is_none() {
             // Only replace the live share once its private copy exists.
@@ -148,9 +148,8 @@ impl<'a> ResidentPages<'a> {
 
 impl Clone for ResidentPages<'_> {
     fn clone(&self) -> Self {
-        let alloc = self.0.1;
         let pages = self.0.clone();
-        Self(pages)
+        Self(pages, self.1)
     }
 }
 
@@ -182,7 +181,7 @@ impl<'a> GuestAddressSpace<'a> {
         GuestAddressSpace {
             alloc,
             vmas: GuardedVec::new_in(alloc),
-            pages: ResidentPages(BTreeMap::new()),
+            pages: ResidentPages(BTreeMap::new(), alloc),
             brk_base: 0x0000_0000_1000_0000,
             brk_current: 0x0000_0000_1000_0000,
             mmap_cursor: DEFAULT_MMAP_BASE,

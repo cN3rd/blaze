@@ -27,7 +27,7 @@ use crate::cst::{Cst, NodeId};
 use crate::types::{
     BoundedSink, last_path_segment, seg_ident_name, write_js_char, write_js_ident, write_js_string_escaped,
 };
-use crate::{EdgeBindingKind, JsCompileLimits, JsEmitError, TextSink, push_owned, scoped};
+use crate::{EdgeBindingKind, JsCompileLimits, JsEmitError, TextSink, scoped};
 
 /// Tree-shaken bitset of 1-line runtime helpers emitted only when referenced.
 #[derive(Clone, Copy, Default, Debug)]
@@ -2158,7 +2158,7 @@ fn emit_call_expr<'src>(
             if is_expr_node(ctx.cst.kind(c)) {
                 let mut abuf = String::new();
                 emit_expr(ctx, c, &mut abuf, prelude, indent, depth + 1, alloc)?;
-                push_owned(&mut lowered_args, abuf)?;
+                lowered_args.push(abuf);
             }
         }
     }
@@ -2458,7 +2458,7 @@ fn emit_method_call_expr<'src>(
             if is_expr_node(ctx.cst.kind(c)) {
                 let mut abuf = String::new();
                 emit_expr(ctx, c, &mut abuf, prelude, indent, depth + 1, alloc)?;
-                push_owned(&mut lowered_args, abuf)?;
+                lowered_args.push(abuf);
             }
         }
     }
@@ -2911,7 +2911,7 @@ fn emit_format_template_literal<'src>(
         let arg_src = argument.trim();
         if !arg_src.is_empty() {
             let lowered = lower_inline_expr_fragment(ctx, arg_src, prelude, indent, depth + 1, alloc)?;
-            push_owned(&mut lowered_args, lowered)?;
+            lowered_args.push(lowered);
         }
     }
 

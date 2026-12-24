@@ -147,16 +147,16 @@ pub fn count_stashes(stash_log: &[u8]) -> u32 {
 }
 
 /// Relevant subset of `.git/config` for Starship prompt and status computation.
-pub struct RepoConfig<'a> {
+pub struct RepoConfig {
     pub filemode: bool,
     pub bare: bool,
     pub autocrlf: AutoCrlf,
     /// Configured upstream remote for the queried branch (`[branch "<name>"] remote = ...`).
-    pub branch_remote: Option<Guarded<'a, String>>,
+    pub branch_remote: Option<String>,
     /// Configured upstream merge ref for the queried branch (`[branch "<name>"] merge = ...`).
-    pub branch_merge: Option<Guarded<'a, String>>,
+    pub branch_merge: Option<String>,
     /// Optional `core.excludesfile` path if set in repo config.
-    pub excludes_file: Option<Guarded<'a, String>>,
+    pub excludes_file: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -166,8 +166,8 @@ pub enum AutoCrlf {
     Input,
 }
 
-impl<'a> RepoConfig<'a> {
-    pub fn default_config() -> RepoConfig<'a> {
+impl RepoConfig {
+    pub fn default_config() -> RepoConfig {
         RepoConfig {
             filemode: true,
             bare: false,
@@ -180,9 +180,9 @@ impl<'a> RepoConfig<'a> {
 
     /// Resolve the local tracking ref path (e.g. `refs/remotes/origin/main`) and display
     /// `(remote, short_branch)` from `[branch "<current>"]` settings.
-    pub fn upstream_ref(&self, alloc: Alloc<'a>) -> Option<UpstreamRef> {
-        let remote = self.branch_remote.as_ref()?.0.as_str();
-        let merge = self.branch_merge.as_ref()?.0.as_str();
+    pub fn upstream_ref(&self, alloc: Alloc<'_>) -> Option<UpstreamRef> {
+        let remote = self.branch_remote.as_ref()?.as_str();
+        let merge = self.branch_merge.as_ref()?.as_str();
         if !valid_ref_name(merge.as_bytes()) || (remote != "." && !ref_name_safe(remote)) {
             return None;
         }
@@ -221,11 +221,11 @@ fn config_string<'a>(value: &str, alloc: Alloc<'a>) -> String {
 }
 
 /// Parse `.git/config` in a single pass, extracting `[core]` settings and `[branch "<branch>"]`.
-pub fn parse_config<'a>(bytes: &[u8], branch: Option<&str>, alloc: Alloc<'a>) -> RepoConfig<'a> {
+pub fn parse_config<'a>(bytes: &[u8], branch: Option<&str>, alloc: Alloc<'a>) -> RepoConfig {
     parse_config_inner(bytes, branch, alloc)
 }
 
-fn parse_config_inner<'a>(bytes: &[u8], branch: Option<&str>, alloc: Alloc<'a>) -> RepoConfig<'a> {
+fn parse_config_inner<'a>(bytes: &[u8], branch: Option<&str>, alloc: Alloc<'a>) -> RepoConfig {
     let mut cfg = RepoConfig::default_config();
 
     #[derive(Clone, Copy, PartialEq, Eq)]

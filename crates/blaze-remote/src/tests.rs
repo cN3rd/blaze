@@ -678,24 +678,22 @@ fn an_index_entry_outside_its_segment_is_refused() {
     assert_eq!(Entry::new([3; 32], ContentId([1; 32]), segment, crate::wide(HEADER), 32), Err(Why::OutsideSegment));
     assert_eq!(Entry::new([3; 32], ContentId([1; 32]), segment, crate::wide(HEADER) - 1, 1), Err(Why::OutsideSegment));
     let inside = Entry::new([3; 32], ContentId([1; 32]), segment, crate::wide(HEADER), 16).expect("inside");
-    assert!(shard::encode(Namespace::PUBLIC, 1, &[], alloc).map(|(_, bytes)| blaze_own::DropWith::drop_with(bytes, alloc)).is_err());
-    assert!(shard::encode(Namespace::PUBLIC, 1, &[inside, inside], alloc).map(|(_, bytes)| blaze_own::DropWith::drop_with(bytes, alloc)).is_err());
+    assert!(shard::encode(Namespace::PUBLIC, 1, &[], alloc).is_err());
+    assert!(shard::encode(Namespace::PUBLIC, 1, &[inside, inside], alloc).is_err());
     let (digest, bytes) = shard::encode(Namespace::PUBLIC, 1, &[inside], alloc).expect("valid shard");
-    let bytes = blaze_own::LinearGuard::new(bytes, |v| blaze_own::DropWith::drop_with(v, alloc));
     let shard_ref = ShardRef { first: inside.key, digest, count: 1 };
     let mut cache = Cache::new(alloc);
     let entries = shard::decode_whole("a shard", &bytes, &shard_ref, Namespace::PUBLIC, &mut cache, alloc, &ledger).expect("inside");
-    let entries = blaze_own::LinearGuard::new(entries, |v| blaze_own::DropWith::drop_with(v, alloc));
     assert_eq!(entries.as_slice(), &[inside]);
     let changed = ShardRef { first: [4; 32], ..shard_ref };
-    assert!(shard::decode_whole("a shard", &bytes, &changed, Namespace::PUBLIC, &mut cache, alloc, &ledger).map(|entries| blaze_own::DropWith::drop_with(entries, alloc)).is_err());
-    assert!(shard::decode_whole("a shard", &bytes, &shard_ref, org(), &mut cache, alloc, &ledger).map(|entries| blaze_own::DropWith::drop_with(entries, alloc)).is_err());
+    assert!(shard::decode_whole("a shard", &bytes, &changed, Namespace::PUBLIC, &mut cache, alloc, &ledger).is_err());
+    assert!(shard::decode_whole("a shard", &bytes, &shard_ref, org(), &mut cache, alloc, &ledger).is_err());
     let empty = ShardRef { count: 0, ..shard_ref };
-    assert!(shard::decode_whole("a shard", &bytes[..shard::shard_len(0)], &empty, Namespace::PUBLIC, &mut cache, alloc, &ledger).map(|entries| blaze_own::DropWith::drop_with(entries, alloc)).is_err());
+    assert!(shard::decode_whole("a shard", &bytes[..shard::shard_len(0)], &empty, Namespace::PUBLIC, &mut cache, alloc, &ledger).is_err());
     assert!(cache.head(&shard_ref, Namespace::PUBLIC, Some(2)).is_none());
-    assert!(shard::decode_whole_for("a shard", &bytes, &shard_ref, Namespace::PUBLIC, Some(2), &mut cache, alloc, &ledger).map(|entries| blaze_own::DropWith::drop_with(entries, alloc)).is_err());
+    assert!(shard::decode_whole_for("a shard", &bytes, &shard_ref, Namespace::PUBLIC, Some(2), &mut cache, alloc, &ledger).is_err());
     let head = cache.head(&shard_ref, Namespace::PUBLIC, Some(1)).expect("cached head");
-    assert!(shard::decode_block("a shard", head, usize::MAX, &[], alloc, &ledger).map(|entries| blaze_own::DropWith::drop_with(entries, alloc)).is_err());
+    assert!(shard::decode_block("a shard", head, usize::MAX, &[], alloc, &ledger).is_err());
 }
 
 /// The invariant: every limited field is limited by its type, so nothing past a limit can be
@@ -1681,7 +1679,7 @@ fn roots_round_trip() {
             previous: id(tape),
             runs,
         };
-        let bytes = blaze_own::LinearGuard::new(it.encode(&signer, alloc).expect("encode root"), |v| blaze_own::DropWith::drop_with(v, alloc));
+        let bytes = it.encode(&signer, alloc).expect("encode root");
         let (back, by) = Root::decode("r", &bytes, ns, alloc, &ledger).expect("decodes");
         assert_eq!((back, by), (it, signer.public()));
     });
@@ -1698,7 +1696,7 @@ fn duplicate_bundle_segments_are_refused_on_both_paths() {
     let segment = segment::read(&bytes, alloc, &ledger).expect("sealed").segment;
     let segments = Bounded::new(vec_in![alloc; segment, segment]).expect("within count limit");
     let bundle = Bundle { namespace: ns, id: id.clone(), issued: 1000, keys_serial: 1, segments };
-    let signed = blaze_own::LinearGuard::new(bundle.encode(&world.builder, alloc).expect("encode bundle"), |v| blaze_own::DropWith::drop_with(v, alloc));
+    let signed = bundle.encode(&world.builder, alloc).expect("encode bundle");
     let error = Bundle::decode("manifest", &signed, ns, &id, alloc, &ledger).expect_err("duplicate");
     assert_eq!(error.why, Why::Malformed("a bundle names one segment twice"));
     let digests = [segment.digest(), segment.digest()];
@@ -1724,7 +1722,7 @@ fn bundles_round_trip() {
         let ns = Namespace(tape.int::<u64>("namespace"));
         let ns = if ns == Namespace::LOCAL { Namespace::PUBLIC } else { ns };
         let it = Bundle { namespace: ns, id: id_, issued: tape.int::<u64>("issued"), keys_serial: tape.int::<u64>("keys serial"), segments };
-        let bytes = blaze_own::LinearGuard::new(it.encode(&signer, alloc).expect("encode bundle"), |v| blaze_own::DropWith::drop_with(v, alloc));
+        let bytes = it.encode(&signer, alloc).expect("encode bundle");
         let (back, by) = Bundle::decode("b", &bytes, ns, &it.id, alloc, &ledger).expect("decodes");
         assert_eq!((back, by), (it, signer.public()));
         // A manifest is only ever the one its name asks for.
@@ -1782,10 +1780,8 @@ fn shards_round_trip() {
             .collect_in(alloc);
         let ns = Namespace(tape.int::<u64>("namespace"));
         let (digest, bytes) = shard::encode(ns, 3, &entries, alloc).expect("sorted shard");
-        let bytes = blaze_own::LinearGuard::new(bytes, |v| blaze_own::DropWith::drop_with(v, alloc));
         let shard_ref = ShardRef { first: entries[0].key, digest, count: u32::try_from(entries.len()).expect("bounded shard") };
         let decoded = shard::decode_whole("s", &bytes, &shard_ref, ns, &mut Cache::new(alloc), alloc, &ledger).expect("decodes");
-        let decoded = blaze_own::LinearGuard::new(decoded, |v| blaze_own::DropWith::drop_with(v, alloc));
         assert_eq!(decoded.as_slice(), entries.as_slice());
         assert_eq!(ledger.checks().twice, 0);
     });

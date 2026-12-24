@@ -243,9 +243,10 @@ impl<'a> DiffDir {
 /// Incremental sans-IO staged-diff engine with `TREE` cache-tree subtree pruning.
 pub struct StagedDiff<'a> {
     queue: Vec<DiffDir>,
+    alloc: Alloc<'a>,
     pub counts: StagedCounts,
     /// Per-path staged changes (populated only when `detail == Detail::Full`).
-    pub staged_entries: Vec<(Guarded<'a, String>, FileStatus)>,
+    pub staged_entries: Vec<(String, FileStatus)>,
     detail: Detail,
     limits: Limits,
     remaining_entries: u32,
@@ -277,6 +278,7 @@ impl<'a> StagedDiff<'a> {
     ) -> StagedDiff<'a> {
         let mut diff = StagedDiff {
             queue: Vec::new(),
+            alloc,
             counts: StagedCounts::default(),
             staged_entries: Vec::new(),
             detail,
@@ -350,7 +352,7 @@ impl<'a> StagedDiff<'a> {
         index: IndexView<'_>,
         resolve_tree: impl FnMut(Oid) -> Option<&'t [u8]>,
     ) -> Result<(), GitError> {
-        { let alloc = self.queue.1;
+        { let alloc = self.alloc;
             self.step_inner(index, resolve_tree, alloc)
         }
     }

@@ -329,7 +329,7 @@ fn advertised_refs<'a, S: RepoStore<'a> + ?Sized>(
     }
     for r in &refs {
         let valid_target = match &r.target {
-            RefTarget::Direct(oid) => oid != ZERO_OID,
+            RefTarget::Direct(oid) => *oid != ZERO_OID,
             RefTarget::Symbolic(sym) => valid_ref_name(sym.as_str().as_bytes()),
         };
         if !valid_target || !valid_ref_name(r.name.as_str().as_bytes()) || r.peeled == Some(ZERO_OID) {
@@ -669,7 +669,7 @@ impl UploadPackServer {
                 continue;
             }
             let resolved_oid = match &r.target {
-                RefTarget::Direct(oid) => Some(oid),
+                RefTarget::Direct(oid) => Some(*oid),
                 RefTarget::Symbolic(_) => store.resolve_ref(r.name.as_str())?,
             };
             let Some(oid) = resolved_oid else {
@@ -756,7 +756,7 @@ impl ReceivePackServer {
         let mut emitted = 0usize;
         for r in refs.iter() {
             let oid = match &r.target {
-                RefTarget::Direct(o) => Some(o),
+                RefTarget::Direct(o) => Some(*o),
                 RefTarget::Symbolic(_) => store.resolve_ref(r.name.as_str())?,
             };
             let Some(oid) = oid else {

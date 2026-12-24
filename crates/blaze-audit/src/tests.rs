@@ -754,14 +754,14 @@ fn check(
     pins: &SourcePins,
     settings: &Settings,
     trees: &mut dyn Trees,
-) -> Guarded<SourceResults> {
+) -> SourceResults {
     let results = { let alloc = heap().alloc();
         crate::source::check(lock, outside, pins, settings, trees, alloc)
     };
-    guarded(results)
+    results
 }
 
-fn sources(pins: &SourcePins, trees: &mut Fixed) -> Guarded<SourceResults> {
+fn sources(pins: &SourcePins, trees: &mut Fixed) -> SourceResults {
     check(&lock_of(&[0, 1, 2, 3, 4]), &[], pins, &guarded(Settings::default()), trees)
 }
 
@@ -810,7 +810,7 @@ fn digest_equality_covers_the_algorithm_and_every_byte() {
 
 #[test]
 fn a_git_source_without_its_tree_pinned_is_refused() {
-    let (refused, _) = &*sources(&guarded(SourcePins::default()), &mut fork_on_disk(Ok(Some(tree_of("fork")))));
+    let (refused, _) = &sources(&guarded(SourcePins::default()), &mut fork_on_disk(Ok(Some(tree_of("fork")))));
     assert_eq!(refused.len(), 1);
     let said = refused[0].to_string();
     assert!(matches!(refused[0], PinRefused::Missing { .. }));
@@ -821,14 +821,14 @@ fn a_git_source_without_its_tree_pinned_is_refused() {
 
 #[test]
 fn a_git_tree_that_is_not_its_pin_is_refused_naming_both() {
-    let (refused, _) = &*sources(&pinned_fork(tree_of("fork")), &mut fork_on_disk(Ok(Some(tree_of("another")))));
+    let (refused, _) = &sources(&pinned_fork(tree_of("fork")), &mut fork_on_disk(Ok(Some(tree_of("another")))));
     let said = refused[0].to_string();
     assert!(said.contains(&tree_of("fork").to_string()) && said.contains(&tree_of("another").to_string()), "{said}");
 }
 
 #[test]
 fn a_git_tree_that_is_its_pin_is_accepted() {
-    let (refused, passed) = &*sources(&pinned_fork(tree_of("fork")), &mut fork_on_disk(Ok(Some(tree_of("fork")))));
+    let (refused, passed) = &sources(&pinned_fork(tree_of("fork")), &mut fork_on_disk(Ok(Some(tree_of("fork")))));
     assert!(refused.is_empty());
     assert!(matches!(&passed[..], [crate::source::Pinned::Git { verified: true, .. }]));
 }
@@ -916,7 +916,7 @@ fn a_tree_whose_symlink_escapes_is_refused() {
     assert_eq!(with_marks, digest(&inside[..2], Algo::Blake3).unwrap(), "a .git and a fetcher's mark are not hashed");
 
     let why = digest(&files, Algo::Blake3).unwrap_err().to_string();
-    let (refused, _) = &*sources(&pinned_fork(tree_of("fork")), &mut fork_on_disk(Err(why)));
+    let (refused, _) = &sources(&pinned_fork(tree_of("fork")), &mut fork_on_disk(Err(why)));
     assert!(matches!(&refused[0], PinRefused::Tree { why, .. } if why.contains("outside the tree")), "{refused:?}");
 }
 
@@ -929,7 +929,7 @@ fn git_pins_distinguish_whole_ids_even_with_the_same_sha1_prefix() {
         assert_eq!(require_git(&pins, "forked", FORK, commit), Ok(&tree));
         let lock = read_lock(&format!("version = 4\n{}", blocks()[4].replace(COMMIT, commit)));
         let mut trees = Fixed(BTreeMap::from([((FORK.to_owned(), commit.to_owned()), Ok(Some(tree)))]));
-        let (refused, passed) = &*check(&lock, &[], &pins, &guarded(Settings::default()), &mut trees);
+        let (refused, passed) = &check(&lock, &[], &pins, &guarded(Settings::default()), &mut trees);
         assert!(refused.is_empty());
         assert!(matches!(&passed[..], [crate::source::Pinned::Git { verified: true, .. }]));
     }
@@ -988,11 +988,11 @@ fn an_outside_path_is_refused_unless_allowed() {
     let outside = [OutsidePath { package: "local".to_owned(), path: "/elsewhere/local".to_owned() }];
     let lock = lock_of(&[0, 1, 2, 3, 4]);
     let pins = pinned_fork(tree_of("fork"));
-    let (refused, _) = &*check(&lock, &outside, &pins, &guarded(Settings::default()), &mut fork_on_disk(Ok(None)));
+    let (refused, _) = &check(&lock, &outside, &pins, &guarded(Settings::default()), &mut fork_on_disk(Ok(None)));
     assert!(matches!(&refused[..], [PinRefused::OutsidePath { package, .. }] if package == "local"), "{refused:?}");
     let table = toml_value("allow-unpinned-paths = [\"local\"]");
     let allowed = guarded({ let alloc = heap().alloc(); Settings::parse(Some(&table), alloc).unwrap() });
-    let (refused, _) = &*check(&lock, &outside, &pins, &allowed, &mut fork_on_disk(Ok(None)));
+    let (refused, _) = &check(&lock, &outside, &pins, &allowed, &mut fork_on_disk(Ok(None)));
     assert!(refused.is_empty());
 }
 
@@ -1000,13 +1000,13 @@ fn an_outside_path_is_refused_unless_allowed() {
 fn a_registry_package_without_a_checksum_is_refused() {
     let text = "version = 4\n\n[[package]]\nname = \"foo\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
     let mut lock = read_lock(text);
-    let (refused, _) = &*check(&lock, &[], &guarded(SourcePins::default()), &guarded(Settings::default()), &mut fork_on_disk(Ok(None)));
+    let (refused, _) = &check(&lock, &[], &guarded(SourcePins::default()), &guarded(Settings::default()), &mut fork_on_disk(Ok(None)));
     assert!(matches!(&refused[..], [PinRefused::NoChecksum { package, .. }] if package == "foo"), "{refused:?}");
     // Public package fields can also be populated directly. Apply the lock reader's rule there too.
     lock.packages[0].checksum = blaze_manifest::lock::Checksum::Sha256(
         blaze_own::String::from_str_in(&"A".repeat(64), blaze_own::testing::heap().alloc())
     );
-    let (refused, _) = &*check(&lock, &[], &guarded(SourcePins::default()), &guarded(Settings::default()), &mut fork_on_disk(Ok(None)));
+    let (refused, _) = &check(&lock, &[], &guarded(SourcePins::default()), &guarded(Settings::default()), &mut fork_on_disk(Ok(None)));
     assert!(matches!(&refused[..], [PinRefused::NoChecksum { .. }]));
 }
 

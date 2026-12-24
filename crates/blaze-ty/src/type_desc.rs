@@ -851,7 +851,7 @@ mod tests {
         };
         assert_eq!(row.field_index("score"), Some(2));
         let names = { row.canonical_fields_str(a) };
-        assert_eq!(names.0.as_str(), "age,name,score");
+        assert_eq!(names.as_str(), "age,name,score");
         assert_eq!(row.field("age").map(|f| f.ty), Some(i64_ty));
         assert_eq!(row.field("name").map(|f| f.ty), Some(string_ty));
         let Some(score) = row.field("score") else { panic!("missing score") };

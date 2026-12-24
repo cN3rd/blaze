@@ -90,7 +90,7 @@ impl<'a> Names {
 
 impl Clone for Names {
     fn clone(&self) -> Self {
-        self.clone_in(self.bytes.1)
+        Self { bytes: self.bytes.clone(), helpers: self.helpers.clone() }
     }
 }
 

@@ -439,7 +439,7 @@ fn openssh_private_key_roundtrip_and_refuses_encrypted_or_hardware_keys() {
             ),
         );
         assert_eq!(
-            Ed25519SigningKey::parse_openssh_private_key(enc_pem.0.as_str().as_bytes(), alloc),
+            Ed25519SigningKey::parse_openssh_private_key(enc_pem.as_str().as_bytes(), alloc),
             Err(SshKeyError::EncryptedPassphraseRequired)
         );
     }

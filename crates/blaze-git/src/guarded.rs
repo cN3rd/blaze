@@ -56,7 +56,7 @@ pub(crate) fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(
     Guarded { inner: LinearGuard::new((value, alloc), cleanup) }
 }
 
-/// Owned UTF-8 in a Git result. The guard keeps the originating grant for teardown.
+/// Owned UTF-8 in a Git result.
 #[derive(PartialEq, Eq)]
 pub struct Text(String);
 
@@ -82,7 +82,7 @@ impl<'a> Text {
 
 impl Clone for Text {
     fn clone(&self) -> Self {
-        Self::from_str_in(self.as_str(), self.0.1)
+        Self(self.0.clone())
     }
 }
 
@@ -118,7 +118,7 @@ impl fmt::Display for Text {
     }
 }
 
-/// A scratch vector whose guard releases the allocation on every exit path.
+/// A scratch vector whose std backing releases itself on every exit path.
 pub struct Scratch<T>(Vec<T>);
 
 impl<'a, T> Scratch<T> {
@@ -141,7 +141,7 @@ impl<'a, T> Scratch<T> {
     }
 
     pub(crate) fn alloc(&self) -> Alloc<'a> {
-        self.0.1
+        Alloc::global()
     }
 
     /// Grow with the grant already held for cleanup.

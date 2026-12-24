@@ -1,5 +1,5 @@
-//! Bind a capability container to its original allocator when it escapes a
-//! single call. Elements must have ordinary drop glue (including other guards).
+//! Own std-backed sequences directly; retain allocator guards only for containers
+//! that still need explicit teardown.
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
 use core::fmt;
@@ -70,7 +70,7 @@ pub enum InsertError {
     Allocation(AllocFailure),
 }
 
-/// An owned sequence. Only the slice is exposed, keeping storage paired with its grant.
+/// An owned sequence with ordinary drop glue.
 pub struct GuardedVec<T>(Vec<T>);
 
 impl<'a, T> GuardedVec<T> {
@@ -118,10 +118,6 @@ impl<'a, T> GuardedVec<T> {
 
     pub fn get(&self, index: usize) -> Option<&T> {
         self.as_slice().get(index)
-    }
-
-    fn alloc(&self) -> Alloc<'a> {
-        self.0.1
     }
 
     // Leave element parameters unmarked so Blaze rejects raw linear values.
@@ -257,7 +253,7 @@ impl<'a, T> IntoIterator for GuardedVec<T> {
 
 impl<T: Clone> Clone for GuardedVec<T> {
     fn clone(&self) -> Self {
-        Self::from_slice_in(self.as_slice(), self.alloc())
+        Self(self.0.clone())
     }
 }
 
@@ -334,7 +330,7 @@ impl<'a> GuardedString {
 
 impl Clone for GuardedString {
     fn clone(&self) -> Self {
-        Self::from_str_in(self.as_str(), self.0.1)
+        Self(self.0.clone())
     }
 }
 

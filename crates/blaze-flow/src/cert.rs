@@ -1339,7 +1339,7 @@ fn build_candidate_witness<'a, F: Allocator>(
     linear_locals: &[Local],
     alloc: Alloc<'a>,
 ) -> Result<
-    LinearGuard<FlowSafetyWitness, impl FnOnce(FlowSafetyWitness) + 'a>,
+    FlowSafetyWitness,
     CandidateError,
 >
 {
@@ -1353,7 +1353,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
     min_subset_edges: usize,
     alloc: Alloc<'a>,
 ) -> Result<
-    (LinearGuard<FlowSafetyWitness, impl FnOnce(FlowSafetyWitness) + 'a>, usize),
+    (FlowSafetyWitness, usize),
     CandidateError,
 >
 {
@@ -1982,7 +1982,7 @@ pub fn emit_safety_witness<'a, F: Allocator>(
     flow: &Flow<F>,
     alloc: Alloc<'a>,
 ) -> Result<
-    LinearGuard<FlowSafetyWitness, impl FnOnce(FlowSafetyWitness) + 'a>,
+    FlowSafetyWitness,
     EmitWitnessError,
 >
 {
@@ -1995,7 +1995,7 @@ pub fn emit_safety_witness_with_linear<'a, F: Allocator>(
     linear_locals: &[Local],
     alloc: Alloc<'a>,
 ) -> Result<
-    LinearGuard<FlowSafetyWitness, impl FnOnce(FlowSafetyWitness) + 'a>,
+    FlowSafetyWitness,
     EmitWitnessError,
 >
 {
@@ -2378,7 +2378,7 @@ pub fn certify_flow<'a, F: Allocator>(
     flow: &Flow<F>,
     alloc: Alloc<'a>,
 ) -> Result<
-    (LinearGuard<FlowSafetyWitness, impl FnOnce(FlowSafetyWitness) + 'a>, FlowSafetyProof),
+    (FlowSafetyWitness, FlowSafetyProof),
     FlowCertError,
 >
 {
@@ -2391,7 +2391,7 @@ pub fn certify_flow_with_linear<'a, F: Allocator>(
     linear_locals: &[Local],
     alloc: Alloc<'a>,
 ) -> Result<
-    (LinearGuard<FlowSafetyWitness, impl FnOnce(FlowSafetyWitness) + 'a>, FlowSafetyProof),
+    (FlowSafetyWitness, FlowSafetyProof),
     FlowCertError,
 >
 {

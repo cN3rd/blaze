@@ -947,7 +947,7 @@ mod tests {
         assert!(r1.same_structure(&r2));
         for record in [&r1, &r2] {
             let fields = { record.canonical_fields_str(a) };
-            assert_eq!(fields.0.as_str(), "depth,name,open");
+            assert_eq!(fields.as_str(), "depth,name,open");
         }
         assert_eq!(r1.field_index("depth"), Some(0));
         assert_eq!(r1.field_index("name"), Some(1));
@@ -1146,7 +1146,7 @@ mod tests {
         let extra = RecordTy::from_fields(&mut cx, &[("open", Ty::BOOL)], a)?;
         let extended = base.extend(&extra, a)?;
         let fields = { extended.canonical_fields_str(a) };
-        assert_eq!(fields.0.as_str(), "depth,name,open");
+        assert_eq!(fields.as_str(), "depth,name,open");
 
         // Override replaces depth type and adds score.
         let ov = RecordTy::from_fields(&mut cx, &[("depth", i64_ty), ("score", u32_ty)], a)?;

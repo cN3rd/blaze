@@ -301,7 +301,6 @@ impl<'c, 'f> View<'c> {
     /// The parser's words of the tokens `from..to` in `self.window`, padded: what [`words_of`]
     /// gives those tokens in the whole input ([`words_range`]).
     fn make_window(&mut self, from: u32, to: u32) {
-        let alloc = self.window.1;
         {
             let mut storage = blaze_own::replace_linear(&mut self.window, CapVec::new());
             let window = &mut storage;

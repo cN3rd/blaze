@@ -364,7 +364,7 @@ impl<'a> DropWith<Alloc<'a>> for Buffers {
     fn drop_with(self, alloc: Alloc<'a>) {
         let _links = self.links;
         let _lists = self.lists;
-        let _touched = super::Elements(self.touched, alloc);
+        let _touched = self.touched;
         let _slots = self.slots;
         let _order = self.order;
         let _stack = self.stack;

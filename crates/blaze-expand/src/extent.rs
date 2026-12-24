@@ -249,7 +249,7 @@ impl Tree {
 
     /// Whether the entry is a token, not a node.
     pub(crate) fn is_token(&self, node: usize) -> bool {
-        matches!(self.nodes.0.get(node), Some(n) if n.leaf)
+        matches!(self.nodes.get(node), Some(n) if n.leaf)
     }
 
     /// The node's first child of `kind`.

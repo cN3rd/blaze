@@ -34,7 +34,8 @@ struct IgnoreFile {
 }
 
 /// Hierarchical ignore rule table for one status computation.
-pub struct IgnoreStack {
+pub struct IgnoreStack<'a> {
+    alloc: Alloc<'a>,
     exclude: Option<Scratch<IgnoreRule>>,
     /// Global/config excludesfile rules if supplied by driver.
     global_exclude: Option<Scratch<IgnoreRule>>,
@@ -46,9 +47,10 @@ pub struct IgnoreStack {
     pub rules_capped: bool,
 }
 
-impl<'a> IgnoreStack {
-    pub fn new(limits: Limits, alloc: Alloc<'a>) -> IgnoreStack {
+impl<'a> IgnoreStack<'a> {
+    pub fn new(limits: Limits, alloc: Alloc<'a>) -> IgnoreStack<'a> {
         IgnoreStack {
+            alloc,
             exclude: None,
             global_exclude: None,
             folders: Vec::new(),
@@ -60,13 +62,13 @@ impl<'a> IgnoreStack {
     }
 
     pub fn set_info_exclude(&mut self, bytes: &[u8], plant: impl Planted<GitStatusPlant>) {
-        let alloc = self.folders.1;
+        let alloc = self.alloc;
         let rules = { self.parse_rules(bytes, plant, alloc) };
         self.exclude = Some(rules);
     }
 
     pub fn set_global_exclude(&mut self, bytes: &[u8], plant: impl Planted<GitStatusPlant>) {
-        let alloc = self.folders.1;
+        let alloc = self.alloc;
         let rules = { self.parse_rules(bytes, plant, alloc) };
         self.global_exclude = Some(rules);
     }
@@ -81,7 +83,7 @@ impl<'a> IgnoreStack {
             self.rules_capped = true;
             return;
         }
-        let alloc = self.folders.1;
+        let alloc = self.alloc;
         {
             let rules = self.parse_rules(bytes, plant, alloc);
             match self.folders.binary_search_by(|f| f.base_dir.as_bytes().cmp(base_dir.as_bytes())) {

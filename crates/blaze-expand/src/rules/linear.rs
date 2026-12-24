@@ -580,8 +580,8 @@ impl<'a> DropWith<Alloc<'a>> for Flat<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let _total = self.total;
-        let _offs = super::Elements(self.offs, alloc);
-        let _vals = super::Elements(self.vals, alloc);
+        let _offs = self.offs;
+        let _vals = self.vals;
     }
 }
 

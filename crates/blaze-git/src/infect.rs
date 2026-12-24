@@ -301,7 +301,7 @@ fn export_git_files<'a, S: RepoStore<'a> + ?Sized>(
             return Err(GitError { file: GitFile::PackedRefs, at: 0, kind: ErrorKind::Malformed });
         }
         let oid = match &r.target {
-            RefTarget::Direct(o) => Some(o),
+            RefTarget::Direct(o) => Some(*o),
             RefTarget::Symbolic(sym) => {
                 if !valid_ref_name(sym.as_bytes()) {
                     return Err(GitError { file: GitFile::Ref, at: 0, kind: ErrorKind::Malformed });

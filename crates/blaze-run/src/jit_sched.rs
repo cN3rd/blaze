@@ -3659,7 +3659,7 @@ mod tests {
             "request tier-up",
         );
         let tier_worker = match out.as_slice() {
-            [JitEffect::DispatchTierUp { worker, .. }] => worker,
+            [JitEffect::DispatchTierUp { worker, .. }] => *worker,
             other => panic!("expected DispatchTierUp, got {other:?}"),
         };
         out.clear();

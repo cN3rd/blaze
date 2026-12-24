@@ -1549,7 +1549,7 @@ fn an_answer_is_its_bytes_and_a_confine_hands_nothing_unless_it_says() {
     let mut frame = blaze_own::cap::Vec::<u8>::new();
     let result = Cold.hand(&command, std::path::Path::new("."), &handed, &mut frame, alloc);
     let empty = frame.is_empty();
-    blaze_own::DropWith::drop_with(frame, alloc);
+    drop(frame);
     assert_eq!(result, Err(crate::ConfineError::NoWarmLauncher));
     assert!(empty);
 }

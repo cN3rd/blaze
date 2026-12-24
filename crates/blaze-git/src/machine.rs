@@ -275,12 +275,12 @@ struct WalkDir {
 }
 
 /// One packed object read currently in flight (may require resolving a delta chain).
-struct PendingPackObj<'a> {
+struct PendingPackObj {
     want_oid: Oid,
     pack_idx: usize,
     offset: u64,
     /// Accumulated delta frames to apply once a whole base is decoded: innermost base last.
-    deltas: Scratch<(Oid, Guarded<'a, cap::Vec<u8>>)>,
+    deltas: Scratch<(Oid, cap::Vec<u8>)>,
 }
 
 /// Batched sans-IO Git prompt and status state machine.
@@ -296,14 +296,14 @@ pub struct StatusMachine<'a, P: Planted<GitStatusPlant>> {
     repo_state: RepoState,
 
     // Resolved repo metadata.
-    branch_name: Option<Guarded<'a, cap::String>>,
-    head_sym_ref: Option<Guarded<'a, cap::String>>,
+    branch_name: Option<cap::String>,
+    head_sym_ref: Option<cap::String>,
     head_oid: Option<Oid>,
     ref_follow_depth: u8,
-    config: RepoConfig<'a>,
+    config: RepoConfig,
     upstream_ref: Option<UpstreamRef>,
     upstream_oid: Option<Oid>,
-    tag: Option<Guarded<'a, cap::String>>,
+    tag: Option<cap::String>,
 
     // Binary metadata kept in memory for the duration of the run (index parsed ONCE!).
     index: Option<OwnedIndex>,
@@ -317,7 +317,7 @@ pub struct StatusMachine<'a, P: Planted<GitStatusPlant>> {
     entries: Scratch<StatusEntry>,
     staged_entries_drained: bool,
     truncated: Truncated,
-    ignores: IgnoreStack,
+    ignores: IgnoreStack<'a>,
 
     // Unified single-pass directory walk state.
     /// Per stage-0 index entry: whether its worktree stat was already verified via `ListDirs`.
@@ -331,11 +331,11 @@ pub struct StatusMachine<'a, P: Planted<GitStatusPlant>> {
     /// Listings buffered while waiting for newly discovered `.gitignore` files in those directories.
     buffered_dirs: Scratch<(WalkDir, DirListing)>,
     /// Directories whose `.gitignore` was just requested.
-    pending_ignore_dirs: Scratch<Guarded<'a, cap::String>>,
+    pending_ignore_dirs: Scratch<cap::String>,
     /// Next collapse group id and whether each collapse group has already found an untracked file.
     collapse_found: Scratch<bool>,
     /// Root directory path (with trailing `/`) for each collapse group (populated in `Detail::Full`).
-    collapse_roots: Scratch<Guarded<'a, cap::String>>,
+    collapse_roots: Scratch<cap::String>,
     worktree_entries_seen: u32,
     /// Reusable scratch path buffer for ignore checks (zero per-entry allocations).
     child_scratch: cap::String,
@@ -351,7 +351,7 @@ pub struct StatusMachine<'a, P: Planted<GitStatusPlant>> {
     ahead_behind: Option<AheadBehindWalker<'a>>,
     divergence: Divergence,
     /// Decoded objects cached for this single run: `oid -> (kind, body)`.
-    objects: Guarded<'a, Map<Oid, (ObjectKind, Guarded<'a, cap::Vec<u8>>), BuildKeyHasher>>,
+    objects: Guarded<'a, Map<Oid, (ObjectKind, cap::Vec<u8>), BuildKeyHasher>>,
     /// OIDs currently being fetched from loose/pack store.
     fetching_oids: Scratch<Oid>,
     /// Discovered packfile OIDs in `objects/pack`.
@@ -361,7 +361,7 @@ pub struct StatusMachine<'a, P: Planted<GitStatusPlant>> {
     /// Sorted physical offsets with their rows in the OID-sorted index.
     pack_offsets: Scratch<Scratch<(u64, u32)>>,
     pack_sizes: Scratch<u64>,
-    pending_pack_objs: Scratch<PendingPackObj<'a>>,
+    pending_pack_objs: Scratch<PendingPackObj>,
     pending_delta_bytes: u64,
     /// Expected byte lengths and index rows in request order.
     pack_range_map: Scratch<(u64, u32)>,
@@ -512,7 +512,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 Phase::ResolveRefs => {
                     let mut paths = Scratch::new(alloc);
                     if let Some(sym) = &self.head_sym_ref {
-                        paths.push(ScopedPath::new(PathScope::CommonDir, sym.0.as_str(), self.alloc));
+                        paths.push(ScopedPath::new(PathScope::CommonDir, sym.as_str(), self.alloc));
                     }
                     if let (None, Some(up)) = (self.upstream_oid, &self.upstream_ref) {
                         paths.push(ScopedPath::new(
@@ -622,7 +622,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 Phase::WalkReadIgnores => {
                     let mut files = Scratch::with_capacity(self.pending_ignore_dirs.len(), alloc);
                     for dir in self.pending_ignore_dirs.iter() {
-                        let mut p = cap::String::from(dir.0.as_str());
+                        let mut p = cap::String::from(dir.as_str());
                         if !p.is_empty() {
                             p.push('/');
                         }
@@ -823,7 +823,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
 
                 // Parse `.git/config`.
                 if let Some(cfg_bytes) = file(1) {
-                    let branch = self.branch_name.as_ref().map(|name| name.0.as_str());
+                    let branch = self.branch_name.as_ref().map(|name| name.as_str());
                     self.config = parse_config(cfg_bytes, branch, self.alloc);
                     if self.config.bare {
                         self.worktree_kind = WorktreeKind::Bare;
@@ -916,7 +916,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                             }
                         }
                     } else if let Some(packed) = &self.packed_refs_raw {
-                        self.head_oid = lookup_packed_ref(packed, sym.0.as_str());
+                        self.head_oid = lookup_packed_ref(packed, sym.as_str());
                     }
                 }
 
@@ -977,7 +977,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 }
                 for (dir, maybe_bytes) in self.pending_ignore_dirs.iter().zip(files.iter()) {
                     if let Some(bytes) = maybe_bytes {
-                        self.ignores.add_folder_gitignore(dir.0.as_str(), bytes, self.plant);
+                        self.ignores.add_folder_gitignore(dir.as_str(), bytes, self.plant);
                     }
                 }
                 self.truncated.ignore_rules_capped |= self.ignores.rules_capped;
@@ -1283,7 +1283,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         // descendants). Track the current ignored ancestor path and any non-dir (e.g. symlink)
         // ancestor that replaced a tracked directory so descendants never produce spurious entries.
         let mut ignored_path: Option<&str> = None;
-        let mut non_dir_prefixes: Scratch<Guarded<'_, cap::String>> = Scratch::new(alloc);
+        let mut non_dir_prefixes: Scratch<cap::String> = Scratch::new(alloc);
 
         for (wd, listing) in buffered.iter() {
             if let Some(id) = wd.collapse_group {
@@ -1295,7 +1295,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
             if prequeued && !non_dir_prefixes.is_empty() {
                 let path = wd.path.as_str();
                 if non_dir_prefixes.iter().any(|p| {
-                    let ps = p.0.as_str();
+                    let ps = p.as_str();
                     path == ps
                         || (path.len() > ps.len()
                             && path.starts_with(ps)
@@ -1493,7 +1493,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                                 .filter(|_| self.opts.detail == Detail::Full)
                             {
                                 self.entries.push(StatusEntry {
-                                    path: Text::new(root.0.as_str(), alloc),
+                                    path: Text::new(root.as_str(), alloc),
                                     index: FileStatus::Untracked,
                                     worktree: FileStatus::Untracked,
                                     unmerged: false,
@@ -1722,7 +1722,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                                     },
                                 });
                             }
-                            let commit = crate::objects::parse_commit(head_oid, &body.0)?;
+                            let commit = crate::objects::parse_commit(head_oid, body)?;
                             self.head_tree_oid = Some(commit.tree);
                         } else if requested.0.insert(head_oid, alloc) {
                             needed.push(head_oid);
@@ -1789,7 +1789,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                 let owned = self.index.as_ref().ok_or_else(|| unexpected_reply(GitFile::Index))?;
                 let objects = &self.objects.0;
                 diff.step(owned.view(), |oid| {
-                    objects.get(&oid).and_then(|(k, b)| (*k == ObjectKind::Tree).then_some(b.0.as_slice()))
+                    objects.get(&oid).and_then(|(k, b)| (*k == ObjectKind::Tree).then_some(b.as_slice()))
                 })?;
             }
         }
@@ -1824,7 +1824,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                                     },
                                 });
                             }
-                            let commit = crate::objects::parse_commit(*oid, &body.0)?;
+                            let commit = crate::objects::parse_commit(*oid, body)?;
                             walker.supply_commit(*oid, CommitInfo::from_raw_commit(&commit));
                         }
                     }
@@ -2009,7 +2009,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
                     if let Some((kind, body)) = self.objects.0.get(&base) {
                         pending.deltas.push((expected, <[_]>::to_vec(&buf)));
                         buf.clear();
-                        buf.extend_from_slice(&body.0);
+                        buf.extend_from_slice(body);
                         *kind
                     } else {
                         let Some((base_pack, base_off)) = self.pack_location(&base)? else {
@@ -2031,11 +2031,11 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
             let mut scratch = StoreVec::new_in(self.alloc);
             // Apply accumulated deltas in reverse (deepest base first).
             for (want, delta) in pending.deltas.iter().rev() {
-                self.pending_delta_bytes -= crate::offset(delta.0.len());
+                self.pending_delta_bytes -= crate::offset(delta.len());
                 scratch.clear();
                 store::apply_delta(
                     &buf,
-                    delta.0.as_slice(),
+                    delta.as_slice(),
                     self.opts.limits.most_object_bytes,
                     &mut scratch,
                 )

@@ -1005,7 +1005,7 @@ fn unpack_entries<'a>(
                 let delta: &[u8] = match &entry.delta {
                     DeltaData::Cached(bytes) => &bytes,
                     DeltaData::InPack { start, size } => {
-                        inflate(start, size, &mut inflated)?;
+                        inflate(*start, *size, &mut inflated)?;
                         &inflated
                     }
                 };
