@@ -148,12 +148,12 @@ pub struct Memory<A: Allocator + Clone> {
 impl<A: Allocator + Clone> Drop for Memory<A> {
     fn drop(&mut self) {
         let alloc = self.alloc.handle();
-        replace_linear(&mut self.scratch, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.regions, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.init, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.heap, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.relocs, Vec::new()).drop_with_alloc_elems(alloc);
-        replace_linear(&mut self.allocs, Vec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.scratch, Vec::new()));
+        drop(replace_linear(&mut self.regions, Vec::new()));
+        drop(replace_linear(&mut self.init, Vec::new()));
+        drop(replace_linear(&mut self.heap, Vec::new()));
+        drop(replace_linear(&mut self.relocs, Vec::new()));
+        drop(replace_linear(&mut self.allocs, Vec::new()));
     }
 }
 
@@ -884,7 +884,7 @@ impl<A: Allocator + Clone> Memory<A> {
                 .map_err(|error| memory_failure(error, self.limit))?;
             sorted.sort_unstable_by_key(|&(at, _)| at);
             let result = self.fill_data(id, bytes, &sorted, None);
-            sorted.drop_with(self.alloc.handle());
+            drop(sorted);
             result?
         };
         self.set_init(start, start + host_count(bytes.len()), true)?;

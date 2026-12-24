@@ -648,7 +648,7 @@ pub fn substitute_mapped<'a, 'h, H: Heads + ?Sized>(
     self_ty: Option<QSelf>,
     text: &str,
     alloc: Alloc<'a>,
-    mut edits: Option<&mut crate::guarded::Covariant<'static, blaze_own::cap::Vec<super::anon::TextEdit>>>,
+    mut edits: Option<&mut blaze_own::cap::Vec<super::anon::TextEdit>>,
 ) -> Result<Option<String<Alloc<'a>>>, Stop<'h>> {
     let mut out = String::new_in(alloc);
     let mut copied = 0usize;

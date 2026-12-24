@@ -39,7 +39,7 @@ pub(super) struct Expanded<'a, 't> {
     pub root: lf::TypeId,
     /// Origin-mark column built over `lowered.view().expanded` when any expansion token carried a
     /// mark (`$crate` / def-site hygiene); `None` (zero allocation) when unmarked.
-    marks_bytes: Option<Covariant<'a, blaze_own::cap::Vec<u8>>>,
+    marks_bytes: Option<blaze_own::cap::Vec<u8>>,
 }
 
 impl<'a, 't> Expanded<'a, 't> {

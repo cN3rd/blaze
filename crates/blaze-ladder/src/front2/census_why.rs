@@ -58,7 +58,7 @@ const LINKS: [&str; 3] = [": a body it needs: ", " an array length names: ", ": 
 
 /// One row's evidence: at most [`MOST_LINES`] lines, and how many more were found.
 pub struct WhyBlock<'a> {
-    lines: Covariant<'a, Vec<Covariant<'a, String>>>,
+    lines: Vec<String>,
     more: usize,
     alloc: Alloc<'a>,
 }
@@ -88,7 +88,7 @@ impl<'a> WhyBlock<'a> {
         }
     }
 
-    pub fn lines(&self) -> &[Covariant<'a, String>] {
+    pub fn lines(&self) -> &[String] {
         self.lines.as_slice()
     }
 
@@ -123,7 +123,7 @@ impl fmt::Write for TextWriter<'_, '_> {
 }
 
 /// `text` on one line (each newline a space), cut at `most` characters with `...` after.
-pub fn flat_cut<'a>(text: &str, most: usize, alloc: Alloc<'a>) -> Covariant<'a, String> {
+pub fn flat_cut<'a>(text: &str, most: usize, alloc: Alloc<'a>) -> String {
     {
         let mut out = Covariant::new(String::with_capacity(text.len().min(most.saturating_add(3))), alloc);
         for (n, c) in text.chars().enumerate() {
@@ -139,7 +139,7 @@ pub fn flat_cut<'a>(text: &str, most: usize, alloc: Alloc<'a>) -> Covariant<'a, 
 
 /// The links of a refusal's chain (`text` cut at each of [`LINKS`]), INNERMOST FIRST: the
 /// last thing needed leads. A text with no marker is one link.
-pub fn chain_links<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Covariant<'a, Vec<&'t str>> {
+pub fn chain_links<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Vec<&'t str> {
     {
         let mut links = Covariant::new(Vec::with_capacity(4), alloc);
         links.extend(chain_parts(text));
@@ -164,7 +164,7 @@ fn chain_parts(text: &str) -> impl Iterator<Item = &str> {
 /// The line of `text` that holds `start`, the bytes `start..end` (cut at the line's end)
 /// between `[[` and `]]`, and that line's number (1-based); `None` when the range is not in
 /// `text` on character boundaries.
-pub fn marked_line<'a>(text: &str, start: usize, end: usize, alloc: Alloc<'a>) -> Option<(usize, Covariant<'a, String>)> {
+pub fn marked_line<'a>(text: &str, start: usize, end: usize, alloc: Alloc<'a>) -> Option<(usize, String)> {
     let (number, parts) = marked_parts(text, start, end)?;
     {
         let mut out = Covariant::new(String::with_capacity(parts.iter().map(|part| part.len()).sum()), alloc);
@@ -204,7 +204,7 @@ pub fn failed_segment(why: &str) -> Option<usize> {
 }
 
 /// The segments of a written path, each without its generic arguments (`a::B<T>` is `a`, `B`).
-pub fn plain_segments<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Covariant<'a, Vec<&'t str>> {
+pub fn plain_segments<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Vec<&'t str> {
     segment_scratch(written, alloc)
 }
 
@@ -243,7 +243,7 @@ fn each_plain_segment<'t>(written: &'t str, mut each: impl FnMut(&'t str)) {
     }
 }
 
-fn segment_scratch<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Covariant<'a, Vec<&'t str>> {
+fn segment_scratch<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Vec<&'t str> {
     let mut out = Covariant::new(Vec::with_capacity(4), alloc);
     each_plain_segment(written, |segment| {
         out.push(segment);
@@ -252,7 +252,7 @@ fn segment_scratch<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Covariant<'a, 
 }
 
 /// Each `ItemKey(..)` token of `text`, in order, each once.
-pub fn key_tokens<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Covariant<'a, Vec<&'t str>> {
+pub fn key_tokens<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Vec<&'t str> {
     {
         let mut out = Covariant::new(Vec::with_capacity(4), alloc);
         let mut seen = Covariant::new(blaze_hash::cap::Set::new(), alloc);
@@ -691,12 +691,12 @@ fn named_kind(detail: ItemDetail) -> bool {
 }
 
 /// Whether an expansion's outline holds an item named `name` at its top.
-fn outline_declares(text: &str, outline: &blaze_zir::file_items::Outline<'_>, name: &str) -> bool {
+fn outline_declares(text: &str, outline: &blaze_zir::file_items::Outline, name: &str) -> bool {
     outline.items().iter().any(|it| it.parent.is_none() && it.name.is_some_and(|r| it.text(text, r).trim_start_matches("r#") == name))
 }
 
 /// The names an expansion declares at its top, at most [`MOST_DECLS`].
-fn decls_of(text: &str, outline: &blaze_zir::file_items::Outline<'_>, out: &mut String, alloc: Alloc<'_>) {
+fn decls_of(text: &str, outline: &blaze_zir::file_items::Outline, out: &mut String, alloc: Alloc<'_>) {
     let mut n = 0usize;
     let mut unnamed = 0usize;
     for it in outline.items().iter().filter(|it| it.parent.is_none()) {
@@ -790,7 +790,7 @@ fn resolved_macro<'n>(names: &'n Names<'n>, module: LibKey, written: &str, out: 
 }
 
 /// `a::b` with its kind's prefix.
-fn path_text<'a>(kind: PathKind, segments: &[&str], alloc: Alloc<'a>) -> Covariant<'a, String> {
+fn path_text<'a>(kind: PathKind, segments: &[&str], alloc: Alloc<'a>) -> String {
     let mut out = Covariant::new(String::new(), alloc);
     match kind {
         PathKind::Plain => {}
@@ -816,7 +816,7 @@ fn path_text<'a>(kind: PathKind, segments: &[&str], alloc: Alloc<'a>) -> Covaria
 }
 
 /// The crate's expansion notes by call key, sorted.
-fn expand_notes<'c, 'a>(c: &'c CrateNames<'_>, alloc: Alloc<'a>) -> Covariant<'a, Vec<(LibKey, &'c ExpandNote<'c>)>> {
+fn expand_notes<'c, 'a>(c: &'c CrateNames<'_>, alloc: Alloc<'a>) -> Vec<(LibKey, &'c ExpandNote<'c>)> {
     let mut out = Covariant::new(Vec::with_capacity(16), alloc);
     for n in c.notes.iter() {
         if let NamesNote::Expand { call, note, .. } = n {
@@ -835,7 +835,7 @@ fn notes_of<'l, 'c>(notes: &'l [(LibKey, &'c ExpandNote<'c>)], call: LibKey) -> 
 
 /// The library key each token (`ItemKey(..)`, a key's `Debug`, library or checker) names, by
 /// reading every item and module of every crate once; a token two keys show as is listed twice.
-fn keys_by_shown<'t, 'a>(names: &Names<'_>, tokens: &[&'t str], alloc: Alloc<'a>) -> Covariant<'a, Vec<(&'t str, LibKey)>> {
+fn keys_by_shown<'t, 'a>(names: &Names<'_>, tokens: &[&'t str], alloc: Alloc<'a>) -> Vec<(&'t str, LibKey)> {
     let mut out = Covariant::new(Vec::with_capacity(tokens.len()), alloc);
     if tokens.is_empty() {
         return out;

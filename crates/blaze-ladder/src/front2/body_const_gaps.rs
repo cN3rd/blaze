@@ -32,8 +32,8 @@ use crate::guarded::Covariant;
 /// `check_body` when one or more deferred `BodyConst` gaps have been evaluated.
 pub(super) struct PatchedConsts {
     pub(super) tys: tc::OwnTys<'static>,
-    pub(super) type_lists: Covariant<'static, Vec<PTy>>,
-    resolved: Covariant<'static, Vec<bool>>,
+    pub(super) type_lists: Vec<PTy>,
+    resolved: Vec<bool>,
 }
 
 impl PatchedConsts {

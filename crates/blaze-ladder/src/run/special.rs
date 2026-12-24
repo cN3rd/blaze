@@ -242,7 +242,7 @@ impl MakerKind {
 }
 
 /// The run's roots ([`roots`]; the module doc's table).
-pub struct Roots<'a> {
+pub struct Roots {
     /// What the start rule answered.
     pub start: StartOf,
     /// Where the maker over these roots starts its program ([`MakerStart`]).
@@ -253,7 +253,7 @@ pub struct Roots<'a> {
     /// instance's (row 0's).
     pub entry: Symbol,
     rows: DeclaredList<'a>,
-    symbols: Covariant<'a, CapVec<Symbol>>,
+    symbols: CapVec<Symbol>,
     /// Whether the entry is the shim, rows 0 and 1 its callees (`lang_start::<T>`, `main`).
     shim: bool,
     /// The personality routine's instance symbol, its row the last ([`run_roots`]); `None`
@@ -400,9 +400,9 @@ fn roots_with<'n, 'a, S: NamesSource<'n>>(
 /// The root rows as [`roots`] fills them.
 struct RootTable<'a> {
     rows: DeclaredList<'a>,
-    symbols: Covariant<'a, CapVec<Symbol>>,
+    symbols: CapVec<Symbol>,
     /// The instance name being encoded, reused.
-    name: Covariant<'a, CapVec<u8>>,
+    name: CapVec<u8>,
     alloc: Alloc<'a>,
 }
 

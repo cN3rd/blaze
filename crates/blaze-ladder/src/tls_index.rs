@@ -59,7 +59,7 @@ pub const ENDER_NAME: &str = "the thread-local ender";
 
 /// The run's numbering of its thread-locals: `order[i]` is the thread-local of index `i`.
 pub(crate) struct TlsVars {
-    order: Covariant<'static, CapVec<ItemKey>>,
+    order: CapVec<ItemKey>,
 }
 
 impl TlsVars {
@@ -107,19 +107,19 @@ impl TlsVars {
         values: &[(ItemKey, DataRecord<Global>)],
     ) -> Result<(DataRecord<Global>, OwnedVec<'static, (ItemKey, DataRecord<Global>)>), RunError> {
         let alloc = Alloc::global();
-        let mut found = guard(CapVec::new(), alloc);
+        let mut found = CapVec::new();
         for (key, record) in values.iter().chain(program.static_records()) {
             if program.static_item(*key).is_some_and(|s| s.thread_local) {
-                found.0.push((*key, record));
+                found.push((*key, record));
             }
         }
-        found.0.sort_unstable_by_key(|f| f.0);
-        for (left, right) in found.0.iter().zip(found.0.iter().skip(1)) {
+        found.sort_unstable_by_key(|f| f.0);
+        for (left, right) in found.iter().zip(found.iter().skip(1)) {
             if left.0 == right.0 {
                 return Err(data_error(DataError::Twice { static_: left.0 }));
             }
         }
-        self.parts_of(found.0.as_slice())
+        self.parts_of(found.as_slice())
     }
 
     /// [`image_parts`](TlsVars::image_parts) over the thread-locals' records, sorted by key and

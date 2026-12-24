@@ -65,9 +65,9 @@ pub trait Required {
 }
 
 /// A set of requirements, sorted, no repeats.
-pub struct OutlivesBuf<'a> {
-    pub params: Covariant<'a, Vec<(u32, Region)>>,
-    pub regions: Covariant<'a, Vec<(Region, Region)>>,
+pub struct OutlivesBuf {
+    pub params: Vec<(u32, Region)>,
+    pub regions: Vec<(Region, Region)>,
 }
 
 impl<'a> OutlivesBuf<'a> {

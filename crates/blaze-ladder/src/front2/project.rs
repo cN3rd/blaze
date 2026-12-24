@@ -73,15 +73,15 @@ pub struct BodyAt {
 /// One diagnostic of a body: its code, what it is about, its range relative to the start of
 /// the text the body was lowered from (a free fn's item text, a member's own text).
 #[derive(Debug)]
-pub struct BodyDiagnostic<'a> {
+pub struct BodyDiagnostic {
     pub code: &'static str,
-    pub text: Covariant<'a, String>,
+    pub text: String,
     pub start: u32,
     pub end: u32,
     /// The other places the text names, as data (item-relative ranges, like `start..end`):
     /// for a future that is not `Send`, where the value it holds is declared and the await it
     /// is held across. The printer turns each into `file:line:col`.
-    pub notes: Covariant<'a, Vec<DiagNote>>,
+    pub notes: Vec<DiagNote>,
 }
 
 /// A place a finding's text names besides its own range.
@@ -105,11 +105,11 @@ pub enum NoteKind {
 /// A finding of a typed lint in a body (blaze-typeck `TypedFinding`, `args-inline` the first):
 /// no error of the program's types; its level is the configuration's, at print time (rule 81).
 #[derive(Debug)]
-pub struct BodyLintFinding<'a> {
+pub struct BodyLintFinding {
     /// The lint's name (blaze-lint `Rule::name`'s spelling: `args-inline`).
     pub lint: &'static str,
     /// The whole message, naming the item it is about (rule 19).
-    pub text: Covariant<'a, String>,
+    pub text: String,
     /// Item-relative (rule 71).
     pub start: u32,
     pub end: u32,
@@ -118,11 +118,11 @@ pub struct BodyLintFinding<'a> {
 /// A construct of a checked body that the check could not decide (blaze-typeck `Undecided`):
 /// no error and no pass, so the command files it as "not checked" (rule 3), never as clean.
 #[derive(Debug)]
-pub struct BodyUndecided<'a> {
+pub struct BodyUndecided {
     /// Why it is not checked (blaze-typeck `Undecided::says`).
     pub cause: &'static str,
     /// What it is about, naming the item (rule 19).
-    pub text: Covariant<'a, String>,
+    pub text: String,
     /// Item-relative (rule 71).
     pub start: u32,
     pub end: u32,
@@ -176,25 +176,25 @@ pub type CheckedBytes<'a> = blaze_own::Vec<u8, Alloc<'a>>;
 /// The solver's ordered evidence for one effect diagnostic. Each step carries
 /// the body whose item-relative span locates that step.
 #[derive(Debug)]
-pub struct EffectWitness<'a> {
+pub struct EffectWitness {
     pub word: EffectSet,
-    pub steps: Covariant<'a, Vec<blaze_effects::Step<EffectInst>>>,
+    pub steps: Vec<blaze_effects::Step<EffectInst>>,
 }
 
 /// What one body's check gave.
 #[derive(Debug)]
 pub struct BodyVerdict<'a> {
     /// The program's errors, sorted by range.
-    pub diagnostics: Covariant<'a, Vec<BodyDiagnostic<'a>>>,
-    pub effect_witnesses: Covariant<'a, Vec<EffectWitness<'a>>>,
+    pub diagnostics: Vec<BodyDiagnostic<'a>>,
+    pub effect_witnesses: Vec<EffectWitness<'a>>,
     /// Registered typed lints, sorted by range. The CLI resolves each name with
     /// `blaze_lint::Rule::from_name`. These do not affect [`BodyVerdict::is_clean`].
-    pub findings: Covariant<'a, Vec<BodyLintFinding<'a>>>,
+    pub findings: Vec<BodyLintFinding<'a>>,
     /// What a check that finished could not decide, sorted by range: each is "not checked" to
     /// whoever prints the verdict ([`BodyUndecided`]).
-    pub undecided: Covariant<'a, Vec<BodyUndecided<'a>>>,
+    pub undecided: Vec<BodyUndecided<'a>>,
     /// The questions the world could not answer yet, each typed (the body is then not checked).
-    pub gaps: Covariant<'a, Vec<Gap>>,
+    pub gaps: Vec<Gap>,
     /// The one refusal that stopped the body, if any.
     pub refused: Option<Refused>,
     /// The digest of [`BodyVerdict::facts`] (`BodyReads::digest`): `Some` for a check that
@@ -402,7 +402,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     }
 
     /// The text reads for this body task. The engine places these on the defining files.
-    pub fn take_const_texts(&mut self) -> Result<Covariant<'static, Vec<super::tables::recorder::TableRead>>, super::tables::recorder::ReadsFull> {
+    pub fn take_const_texts(&mut self) -> Result<Vec<super::tables::recorder::TableRead>, super::tables::recorder::ReadsFull> {
         // Without a recorder no reads can be certified. Report zero capacity to refuse the task.
         let reads = self.store.maps.const_text_reads.take()
             .ok_or(super::tables::recorder::ReadsFull { most: 0 })?;
@@ -565,7 +565,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 
     /// Every body of the program's own crate, in key order (free fns, then each container's
     /// fn members), each with where it is written.
-    pub fn bodies<'a>(&self, alloc: Alloc<'a>) -> Covariant<'a, Vec<(BodyRef<'n>, Option<BodyAt>)>> {
+    pub fn bodies<'a>(&self, alloc: Alloc<'a>) -> Vec<(BodyRef<'n>, Option<BodyAt>)> {
         let listed = list_bodies(self.front.names, alloc);
         let mut out = Covariant::new({ Vec::with_capacity(listed.len()) }, alloc);
         for l in listed.iter() {
@@ -575,13 +575,13 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     }
 
     /// [`ProjectWorld::bodies`] with each body's entry in its file's outline.
-    pub fn listed<'a>(&self, alloc: Alloc<'a>) -> Covariant<'a, Vec<Listed<'n>>> {
+    pub fn listed<'a>(&self, alloc: Alloc<'a>) -> Vec<Listed<'n>> {
         list_bodies(self.front.names, alloc)
     }
 
     /// [`ProjectWorld::listed`] holding what `listing` names (project_records.rs `Listing`):
     /// with `FnsAndInitializers`, each `const` and `static` initializer too.
-    pub fn listed_with<'a>(&self, listing: super::project_records::Listing, alloc: Alloc<'a>) -> Covariant<'a, Vec<Listed<'n>>> {
+    pub fn listed_with<'a>(&self, listing: super::project_records::Listing, alloc: Alloc<'a>) -> Vec<Listed<'n>> {
         super::project_records::list_with(self.front.names, listing, alloc)
     }
 
@@ -727,13 +727,13 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// another path than the command's is how "works in a harness" and "the command does it"
     /// came apart before.
     pub fn check<'a>(&mut self, body: BodyRef<'n>, alloc: Alloc<'a>) -> BodyVerdict<'a> {
-        let mut reads = guard(Vec::new(), alloc);
+        let mut reads = Vec::new();
         let mut decision: Option<super::stalled_goals::Decision<'a>> = None;
         let mut verdict = self.check_then(body, super::stalled_goals::Stalls::Decide, alloc, |r, lowered, done| {
-            decision = Some(super::borrows::witness_and_decide(r, lowered, done, &mut ExtendScratch(&mut reads.0, alloc), alloc));
+            decision = Some(super::borrows::witness_and_decide(r, lowered, done, &mut ExtendScratch(&mut reads, alloc), alloc));
         });
         // What the witness lowering and the decision read, in the body's read list (rule 21).
-        super::borrow_reads::file_borrow_reads(&mut verdict, &reads.0, alloc);
+        super::borrow_reads::file_borrow_reads(&mut verdict, &reads, alloc);
         if let Some(decision) = decision {
             decision.file(&mut verdict);
         }
@@ -1128,7 +1128,7 @@ fn check_diagnostics<'a, 'n, S: NamesSource<'n>>(
 fn lint_finding<'a, 'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_typeck::TypedFinding, alloc: Alloc<'a>) -> BodyLintFinding<'a> {
     let at = f.at();
     let mut text = Covariant::new(String::new(), alloc);
-    let show_item = |text: &mut Covariant<'a, String>, k: blaze_typeck::ItemKey| {
+    let show_item = |text: &mut String, k: blaze_typeck::ItemKey| {
         let shown = super::item_shown::ItemShown::of_in(r.names, &*r.keys, r.store, k);
         text.push_str("`");
         match shown.path() {
@@ -1450,7 +1450,7 @@ fn lowering_errors<'a>(findings: &[super::body::BodyFinding], verdict: &mut Body
         BodyFinding::Diag { kind, range } => Some((*kind, *range)),
         BodyFinding::Macro { .. } | BodyFinding::Unhandled { .. } | BodyFinding::PointerRow { .. } | BodyFinding::CfgOut => None,
     });
-    let push = |verdict: &mut BodyVerdict<'a>, code: &'static str, text: Covariant<'a, String>, range: blaze_surface::Range| {
+    let push = |verdict: &mut BodyVerdict<'a>, code: &'static str, text: String, range: blaze_surface::Range| {
         verdict.diagnostics.push(BodyDiagnostic { code, text, start: range.start, end: range.end, notes: Covariant::new(Vec::new(), alloc) });
     };
     if let Some((_, range)) = diags().filter(|(kind, _)| *kind == K::Syntax).min_by_key(|(_, range)| (range.start, range.end)) {
@@ -2378,16 +2378,16 @@ impl super::effects_driver::EffectBodies for ProjectEffectBodies<'_, '_, '_> {
 fn parse_effect_float<'a>(text: &str, ty: blaze_typeck::PTy, tys: blaze_typeck::PTys<'_>, alloc: Alloc<'a>) -> Option<u128> {
     let raw = text.trim();
     let stripped = raw.strip_suffix("f32").or_else(|| raw.strip_suffix("f64")).unwrap_or(raw);
-    let mut clean = guard({ String::with_capacity(stripped.len().min(128)) }, alloc);
+    let mut clean = { String::with_capacity(stripped.len().min(128)) };
     for c in stripped.chars() {
         if c != '_' {
-            clean.0.push(c);
+            clean.push(c);
         }
     }
     let PNode::Float(float) = tys.get(ty).copied()? else { return None };
     match float {
-        blaze_typeck::FloatTy::F32 => clean.0.parse::<f32>().ok().map(|v| u128::from(v.to_bits())),
-        blaze_typeck::FloatTy::F64 => clean.0.parse::<f64>().ok().map(|v| u128::from(v.to_bits())),
+        blaze_typeck::FloatTy::F32 => clean.parse::<f32>().ok().map(|v| u128::from(v.to_bits())),
+        blaze_typeck::FloatTy::F64 => clean.parse::<f64>().ok().map(|v| u128::from(v.to_bits())),
         blaze_typeck::FloatTy::F16 | blaze_typeck::FloatTy::F128 => None,
     }
 }
@@ -3292,7 +3292,7 @@ fn resolve_effect_call<'n, 'a, S: NamesSource<'n>>(
     crates: EffectCrates,
     callee: blaze_typeck::ItemKey,
     store_args: &[blaze_typeck::PTy],
-    inst_args_cache: &mut Map<Covariant<'a, Vec<blaze_typeck::PTy>>, blaze_typeck::List>,
+    inst_args_cache: &mut Map<Vec<blaze_typeck::PTy>, blaze_typeck::List>,
     inst_counts: &mut Map<blaze_typeck::ItemKey, usize>,
     alloc: Alloc<'a>,
     scratch: Alloc<'_>,

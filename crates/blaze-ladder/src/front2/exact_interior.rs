@@ -48,16 +48,16 @@ use super::source::NamesSource;
 
 /// One async block's exact interior: the elements of its tuple, types of the owner's check
 /// record (`Checked::types`), sorted by record id; or why the block's flow was refused.
-pub enum BlockInterior<'a> {
+pub enum BlockInterior {
     /// Sorted, deduplicated parts kept with the other block records.
-    Exact(Covariant<'a, Vec<InteriorPart>>),
+    Exact(Vec<InteriorPart>),
     Refused(Refusal),
 }
 
 /// The exact interiors of one body's async blocks, by the block's expression id, in expression
 /// order.
-pub struct Exacts<'a> {
-    blocks: Covariant<'a, Vec<(tc::ExprId, BlockInterior<'a>)>>,
+pub struct Exacts {
+    blocks: Vec<(tc::ExprId, BlockInterior<'a>)>,
 }
 
 impl<'a> Exacts<'a> {

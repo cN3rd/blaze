@@ -46,7 +46,7 @@ use crate::front2::coroutine_needs::{HOLDS_ITSELF, OrderError, held_coroutines, 
 use crate::guarded::{Covariant, dedup_sorted};
 
 /// How a lay ended.
-pub(super) enum Lay<'a> {
+pub(super) enum Lay {
     /// Every state laid and every coroutine built (its three functions in the stash).
     Done,
     /// The walk met a coroutine whose owner fn is not checked yet: check it, lay again.
@@ -54,7 +54,7 @@ pub(super) enum Lay<'a> {
     /// One or more coroutines to build need their owner's constants pulled at `owner_args`
     /// (`const_at::needs_of`, plus `plain_needs_of` when `pull_plain`) before `build_laid`
     /// walks their bodies. States laid in this pass have already been forgotten.
-    PullConstants(Covariant<'a, CapVec<(ItemKey, List)>>),
+    PullConstants(CapVec<(ItemKey, List)>),
 }
 
 /// Returns the unchecked defining/owner fn when a coroutine lay or build hits an unchecked
@@ -192,7 +192,7 @@ pub(super) fn roots_of_instance<'a, P: FrontEnd>(
 }
 
 /// The ground arguments of coroutine `c`'s owner, copied out of the ground table.
-fn args_of<'a>(ground: &PortableTys<'_>, c: CoroutineOf, alloc: Alloc<'a>) -> Result<Covariant<'a, CapVec<PTy>>, BuildError> {
+fn args_of<'a>(ground: &PortableTys<'_>, c: CoroutineOf, alloc: Alloc<'a>) -> Result<CapVec<PTy>, BuildError> {
     let list = ground.view().list(c.owner_args).map_err(|_| BuildError::Malformed { what: "a coroutine's arguments past the ground table" })?;
     Ok(Covariant::new(<[_]>::to_vec(list), alloc))
 }
@@ -357,11 +357,11 @@ fn build_states<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
 }
 
 /// What a verification's lay did ([`relay`]).
-pub(super) enum Relaid<'a> {
+pub(super) enum Relaid {
     /// `recorded`: the states this lay recorded, none built, which the caller forgets once it
     /// has asked ([`forget_laid`]: a later make lays and builds them); `laid`: each root's full
     /// lay, digested as the build digested it (code_reads.rs `laid_answer`).
-    Done { recorded: Covariant<'a, CapVec<CoroutineOf>>, laid: Covariant<'a, CapVec<(CoroutineOf, ContentId)>> },
+    Done { recorded: CapVec<CoroutineOf>, laid: CapVec<(CoroutineOf, ContentId)> },
     /// As [`Lay::Unchecked`]: check that owner, lay again.
     Unchecked(ItemKey),
 }
@@ -412,11 +412,11 @@ pub(super) fn relay<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
 }
 
 /// How a types-only lay ended ([`lay_only`]: for constant evaluation before the build).
-pub(super) enum LaidOnly<'a> {
+pub(super) enum LaidOnly {
     /// Every state laid and recorded in `bodies.coroutines.states`; the caller must forget these
     /// states with [`forget_laid_in`] once constant evaluation finishes so the subsequent build
     /// still lays and builds their functions into `stash`.
-    Done(Covariant<'a, CapVec<CoroutineOf>>),
+    Done(CapVec<CoroutineOf>),
     /// The walk met a coroutine whose owner fn is not checked yet: check it, lay again.
     Unchecked(ItemKey),
 }
@@ -462,7 +462,7 @@ type LaidRows<'a> = (LaidState, Covariant<'a, CapVec<StateName>>);
 /// Phases 1 and 2 of [`lay_and_build`]'s answer.
 enum Ordered<'a> {
     /// Every state laid, in order, each recorded.
-    Laid { all: Covariant<'a, CapVec<CoroutineOf>>, laid: Covariant<'a, CapVec<LaidRows<'a>>> },
+    Laid { all: CapVec<CoroutineOf>, laid: CapVec<LaidRows<'a>> },
     Unchecked(ItemKey),
 }
 
@@ -732,7 +732,7 @@ fn held_types<'a, P: FrontEnd>(
     c: CoroutineOf,
     ground: &mut PortableTys<'_>,
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, CapVec<PTy>>, BuildError> {
+) -> Result<CapVec<PTy>, BuildError> {
     let function = program.function(ci).ok_or_else(not_answered)?;
     let (Some((body, _)), Some(done)) = (function.body, bodies.checked.get(ci).and_then(Option::as_ref)) else {
         return Err(not_answered());

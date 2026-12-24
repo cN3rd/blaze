@@ -405,7 +405,7 @@ pub fn substitute_mapped<'a, H: Heads + ?Sized>(
     impl_trait: Option<LibKey>,
     text: &str,
     alloc: Alloc<'a>,
-    mut edits: Option<&mut crate::guarded::Covariant<'static, blaze_own::cap::Vec<super::anon::TextEdit>>>,
+    mut edits: Option<&mut blaze_own::cap::Vec<super::anon::TextEdit>>,
 ) -> Result<Option<String<Alloc<'a>>>, Stop> {
     let Some(table) = heads.inherent_leaves() else { return Ok(None) };
     const EMPTY: Option<Candidate<'static>> = None;

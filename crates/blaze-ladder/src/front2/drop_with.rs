@@ -427,7 +427,7 @@ where
         // A concrete header seeds the intersection. For an abstract C the first
         // delegate supplies the candidates, and every subsequent bound narrows them.
         let ctx_node = store_tys.node(pat.ctx_ty)?;
-        let mut common = guard(Vec::<MatchedNeed>::new(), alloc);
+        let mut common = Vec::<MatchedNeed>::new();
         let mut base_subst = subst;
         let context = if let tc::PNode::Param(i) = ctx_node {
             let Some(slot) = base_subst.get_mut(blaze_own::blaze_int::idx(i)) else {
@@ -454,7 +454,7 @@ where
                 push_unique(out, store_tys, body_tys.view(), need);
                 continue;
             }
-            common.0.push(need);
+            common.push(need);
         }
         for del_pat in pat.delegates.into_iter().flatten() {
             let inner_ty = if let tc::PNode::Param(i) = store_tys.node(del_pat)? {
@@ -468,26 +468,26 @@ where
                 let args = subst.map(|arg| arg.unwrap_or(tc::PTy(u32::MAX)));
                 body_tys.copy_from(store_tys, del_pat, Some(&args))?
             };
-            let mut inner = guard(Vec::new(), alloc);
-            resolve_all_needs_depth(lookup_impls, store_tys, body_tys, inner_ty, &mut inner.0, depth + 1, alloc)?;
-            if common.0.is_empty() {
+            let mut inner = Vec::new();
+            resolve_all_needs_depth(lookup_impls, store_tys, body_tys, inner_ty, &mut inner, depth + 1, alloc)?;
+            if common.is_empty() {
                 common = inner;
             } else {
-                let mut narrowed = guard(Vec::new(), alloc);
-                for &a in common.0.iter() {
-                    for &b in inner.0.iter() {
+                let mut narrowed = Vec::new();
+                for &a in common.iter() {
+                    for &b in inner.iter() {
                         if let Some(need) = a.intersect(b, store_tys, body_tys.view()) {
-                            push_unique(&mut narrowed.0, store_tys, body_tys.view(), need);
+                            push_unique(&mut narrowed, store_tys, body_tys.view(), need);
                         }
                     }
                 }
                 common = narrowed;
             }
-            if common.0.is_empty() {
+            if common.is_empty() {
                 continue 'patterns;
             }
         }
-        for need in common.0.iter().copied() {
+        for need in common.iter().copied() {
             push_unique(out, store_tys, body_tys.view(), need);
         }
     }
@@ -614,11 +614,11 @@ pub(crate) fn copy_ty_into_portable<'a>(
     }
     let node = src_tys.node(ty).ok()?;
     let copy_list = |list: tc::List, dst: &mut tc::PortableTys<'a>| -> Option<tc::List> {
-        let mut items = guard(Vec::new(), alloc);
+        let mut items = Vec::new();
         for &t in src_tys.list(list).ok()? {
-            items.0.push(copy_ty_into_portable(src_tys, t, subst_args, dst, alloc, depth + 1)?);
+            items.push(copy_ty_into_portable(src_tys, t, subst_args, dst, alloc, depth + 1)?);
         }
-        dst.intern_list(items.0.as_slice()).ok()
+        dst.intern_list(items.as_slice()).ok()
     };
     let mapped = match node {
         tc::PNode::Param(i) | tc::PNode::ConstParam(i) => {

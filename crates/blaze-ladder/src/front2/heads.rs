@@ -642,7 +642,7 @@ fn extract_super_lifetimes<'n, S: NamesSource<'n>>(
             alias_outlives.push_in(lt);
         }
     };
-    let mut call_args = guard(CapVec::new(), alloc);
+    let mut call_args = CapVec::new();
     let mut visit_bound = |raw: lf::Node, outer_binder: Option<lf::List>| -> Result<(), Why> {
         let bound = lf::Bound::decode(raw)?;
         if let lf::Bound::Lifetime(nm) = bound {
@@ -660,12 +660,12 @@ fn extract_super_lifetimes<'n, S: NamesSource<'n>>(
         let lf::TypeRef::Path(p) = v.ty(ty)? else { return Ok(()) };
         let (abs, texts, segs, pr) = super::types::path_texts_of(v, p, true)?;
         let target = b.bound_target(env, v, p, abs, &texts, pr)?;
-        call_args.0.clear();
+        call_args.clear();
         if let Some(last) = segs.last() {
             if last.has_args && !last.parenthesized {
                 for &row in v.rows(last.args)? {
                     if let lf::GenericArg::Lifetime(nm) = lf::GenericArg::decode(row)? {
-                        call_args.0.push(read_lt(nm, Some(inner_binder), outer_binder)?);
+                        call_args.push(read_lt(nm, Some(inner_binder), outer_binder)?);
                     }
                 }
             }
@@ -673,7 +673,7 @@ fn extract_super_lifetimes<'n, S: NamesSource<'n>>(
         match target {
             super::types::Bounded::Trait(super_key) => {
                 let start = u32::try_from(args.len()).map_err(|_| Why::Unsupported("more than 2^32 supertrait lifetime arguments", pr))?;
-                args.extend_from_slice_in(&call_args.0);
+                args.extend_from_slice_in(&call_args);
                 let end = u32::try_from(args.len()).map_err(|_| Why::Unsupported("more than 2^32 supertrait lifetime arguments", pr))?;
                 edges.push_in((super_key, start, end));
             }
@@ -684,7 +684,7 @@ fn extract_super_lifetimes<'n, S: NamesSource<'n>>(
                         if let (Ok(es), Ok(ee)) = (usize::try_from(e_start), usize::try_from(e_end)) {
                             if let Some(edge_args) = ah.super_lifetimes.args.as_slice().get(es..ee) {
                                 for &ea in edge_args {
-                                    args.push_in(map_sl(ea, &call_args.0));
+                                    args.push_in(map_sl(ea, &call_args));
                                 }
                             }
                         }
@@ -692,7 +692,7 @@ fn extract_super_lifetimes<'n, S: NamesSource<'n>>(
                         edges.push_in((k, start, end));
                     }
                     for &ao in ah.super_lifetimes.alias_outlives.iter() {
-                        record_outlives(map_sl(ao, &call_args.0));
+                        record_outlives(map_sl(ao, &call_args));
                     }
                 }
             }
@@ -985,9 +985,9 @@ pub(super) type ConstInputs = Result<Covariant<'static, CapVec<TableRead>>, Read
 pub(super) struct ConstCapture(Option<Recorder<'static>>);
 
 pub(super) struct ConstProofs {
-    rows: Covariant<'static, CapVec<ConstInputs>>,
+    rows: CapVec<ConstInputs>,
     by_key: Covariant<'static, Map<LibKey, usize>>,
-    pub(super) filled: Covariant<'static, CapVec<LibKey>>,
+    pub(super) filled: CapVec<LibKey>,
 }
 
 impl ConstProofs {
@@ -1002,7 +1002,7 @@ impl ConstProofs {
     /// Batched values share the proof of the evaluation that produced them.
     pub(super) fn finish(&mut self, start: usize, key: LibKey, inputs: ConstInputs) {
         let at = self.rows.len();
-        { let alloc = self.rows.get().1;
+        { let alloc = self.rows.1;
             self.rows.push(inputs);
             self.by_key.insert(key, at, alloc);
             for &derived in self.filled.iter().skip(start) {
@@ -1059,7 +1059,7 @@ impl Maps {
     fn replay_const(&self, key: LibKey) {
         if let (Some(reads), Some(proofs)) = (&self.const_text_reads, &self.const_proofs) {
             if let Some(&at) = proofs.by_key.get().0.get(&key) {
-                match proofs.rows.get().0.get(at) {
+                match proofs.rows.get(at) {
                     Some(row) => reads.replay(row.as_deref().map(CapVec::as_slice).map_err(|e| *e)),
                     None => reads.replay(Err(ReadsFull { most: 0 })),
                 }
@@ -1233,7 +1233,7 @@ pub(crate) fn field_default_allowed<'n, S: NamesSource<'n>>(names: S, adt: LibKe
 /// filed from that record (front2/tables/head.rs `file_keys`) files the same key with its
 /// origin, which a lowering of the default asks for (body.rs `lower_member`). The text holds
 /// the field's type and the default's expression (rule 21: the value's inputs).
-pub(crate) fn field_default_name(variant: usize, field: usize, text: &str, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
+pub(crate) fn field_default_name(variant: usize, field: usize, text: &str, alloc: Alloc<'static>) -> CapString {
     crate::format_covariant(alloc, format_args!("field default {variant}.{field}: {text}"))
 }
 
@@ -1245,7 +1245,7 @@ pub(crate) fn field_default_name(variant: usize, field: usize, text: &str, alloc
 /// while a store filed from the record still names the key from the record alone
 /// (tables/head.rs `file_field_defaults`). The comment comes after the `;`, so the offsets of
 /// the type and the value in the text (`const _: ` and ` = `) are unchanged.
-pub(crate) fn field_default_text(ty_text: &str, value_text: &str, site: Option<super::anon::HeadSite<'_>>, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
+pub(crate) fn field_default_text(ty_text: &str, value_text: &str, site: Option<super::anon::HeadSite<'_>>, alloc: Alloc<'static>) -> CapString {
     match site {
         Some(s) => crate::format_covariant(alloc, format_args!("const _: {ty_text} = {value_text}; // at {}:{} of {}", s.line, s.col, s.file.unwrap_or(""))),
         None => crate::format_covariant(alloc, format_args!("const _: {ty_text} = {value_text};")),
@@ -2785,7 +2785,7 @@ fn extract_container_param_bounds<A: core::alloc::Allocator>(
 // the trait's own lifetimes before args[0] and argument i in args[i]..args[i+1].
 struct ElaboratedBoundWorkItem {
     row: usize,
-    args: Guarded<'static, CapVec<usize>>,
+    args: CapVec<usize>,
 }
 
 fn map_bound_regions(
@@ -2816,7 +2816,7 @@ pub(super) fn extract_elaborated_param_bounds<A: core::alloc::Allocator>(
     alloc: Alloc<'static>,
 ) {
     {
-        let mut work = guard(CapVec::new(), alloc);
+        let mut work = CapVec::new();
         let mut expandable = guard(Map::new(), alloc);
         'direct: for c in clauses {
             let Some((param, trait_, list)) = param_trait(tys, c) else { continue };
@@ -2830,19 +2830,19 @@ pub(super) fn extract_elaborated_param_bounds<A: core::alloc::Allocator>(
             }
             let tc::regions::Count::Known(n) = arity.trait_lifetimes(trait_) else { continue };
             let Ok(mut off) = usize::try_from(n) else { continue };
-            let mut args = guard(CapVec::with_capacity(list.len() + 1), alloc);
-            args.0.push(off);
+            let mut args = CapVec::with_capacity(list.len() + 1);
+            args.push(off);
             for &a in list {
                 let Ok(n) = tc::regions::slots(tys, a, arity, alloc) else { continue 'direct };
                 let Some(end) = usize::try_from(n).ok().and_then(|len| off.checked_add(len)) else { continue 'direct };
                 off = end;
-                args.0.push(off);
+                args.push(off);
             }
             if off == col.len() {
-                work.0.push(ElaboratedBoundWorkItem { row, args });
+                work.push(ElaboratedBoundWorkItem { row, args });
             }
         }
-        if work.0.is_empty() {
+        if work.is_empty() {
             return;
         }
         // Intern exact region prefixes so deduplication never scans the growing output.
@@ -2862,7 +2862,7 @@ pub(super) fn extract_elaborated_param_bounds<A: core::alloc::Allocator>(
             fresh(e.param, e.trait_, &e.regions);
         }
         for _ in 0..64 {
-            let Some(item) = work.0.pop() else { break };
+            let Some(item) = work.pop() else { break };
             let Some(entry) = out.as_slice().get(item.row) else { continue };
             let param = entry.param;
             let Some(filed) = regions_store.made(entry.trait_) else { continue };
@@ -2879,8 +2879,8 @@ pub(super) fn extract_elaborated_param_bounds<A: core::alloc::Allocator>(
                 if map_bound_regions(head, own, &mut flat).is_none() {
                     continue;
                 }
-                let mut args = guard(CapVec::with_capacity(list.len() + 1), alloc);
-                args.0.push(flat.len());
+                let mut args = CapVec::with_capacity(list.len() + 1);
+                args.push(flat.len());
                 for &arg in list {
                     let mut valid = true;
                     let walk = tc::regions::each_slot_node(tys, arg, tr_arity, alloc, &mut |_, node, count| {
@@ -2907,10 +2907,10 @@ pub(super) fn extract_elaborated_param_bounds<A: core::alloc::Allocator>(
                     if walk.is_err() || !valid {
                         continue 'supertrait;
                     }
-                    args.0.push(flat.len());
+                    args.push(flat.len());
                 }
                 if off == col.len() && fresh(param, sup, &flat) {
-                    work.0.push(ElaboratedBoundWorkItem { row: out.len(), args });
+                    work.push(ElaboratedBoundWorkItem { row: out.len(), args });
                     out.push_in(ContainerParamBound { param, trait_: sup, regions: flat });
                 }
             }
@@ -3367,17 +3367,17 @@ impl RegionGap {
 /// A `self` input's fragment: `own` (a `&self`'s reference slot), then `Self`'s regions.
 fn push_self_slots(sink: &mut RegionSink<'_>, env: &Env<'_>, own: Option<SlotKind>, given: &[Region], binders: u32, alloc: Alloc<'static>) {
     {
-        let mut slots = guard(CapVec::with_capacity(given.len() + 1), alloc);
+        let mut slots = CapVec::with_capacity(given.len() + 1);
         if let Some(o) = own {
-            slots.0.push(Slot::written(o));
+            slots.push(Slot::written(o));
         }
         if let SelfTy::Ty(..) = env.self_ {
             for &g in given {
-                slots.0.push(Slot::quiet(SlotKind::from_given(g)));
+                slots.push(Slot::quiet(SlotKind::from_given(g)));
             }
         }
         let binders = if let SelfTy::Ty(..) = env.self_ { binders } else { 0 };
-        sink.push(&slots.0, binders);
+        sink.push(&slots, binders);
     }
 }
 
@@ -3584,12 +3584,12 @@ fn fn_regions(v: &ZirBodyView<'_>, sink: &RegionSink<'_>, sig: &FnSig<'_>, alloc
             })
         };
         let output_len = if sig.is_async { usize::try_from(count).unwrap_or(4096).min(4096) } else { output.len() };
-        let mut sig_slots = guard(CapVec::with_capacity(slots.len() + output_len), alloc);
+        let mut sig_slots = CapVec::with_capacity(slots.len() + output_len);
         let mut used = guard(blaze_hash::cap::Set::new(), alloc);
         let mut shift = 1u32;
         for f in inputs {
             for s in sink.slots_of(*f) {
-                sig_slots.0.push(match resolve(s.kind, shift) { Ok(slot) => slot, Err(why) => return Ok(Err(why.into())) });
+                sig_slots.push(match resolve(s.kind, shift) { Ok(slot) => slot, Err(why) => return Ok(Err(why.into())) });
                 if let SlotKind::Named(name, _) = s.kind {
                     used.0.insert(name, alloc);
                 }
@@ -3598,16 +3598,16 @@ fn fn_regions(v: &ZirBodyView<'_>, sink: &RegionSink<'_>, sig: &FnSig<'_>, alloc
         }
         let mut written = if sig.is_async {
             for i in 0..count {
-                sig_slots.0.push(Region::Param(i));
+                sig_slots.push(Region::Param(i));
             }
             shift = 0;
-            Some(guard(CapVec::with_capacity(output.len()), alloc))
+            Some(CapVec::with_capacity(output.len()))
         } else {
             None
         };
         let dest = match &mut written {
-            Some(w) => &mut w.0,
-            None => &mut sig_slots.0,
+            Some(w) => &mut w,
+            None => &mut sig_slots,
         };
         for s in output {
             let k = if let (SlotKind::Elided(_), Some(k)) = (s.kind, elision) { k } else { s.kind };
@@ -3630,13 +3630,13 @@ fn fn_regions(v: &ZirBodyView<'_>, sink: &RegionSink<'_>, sig: &FnSig<'_>, alloc
 /// The own lifetimes (by index in `own`) that a bound or where clause of `v` names: a
 /// lifetime's own bounds (`'a: 'b` names both), a where clause `'a: 'b`, and a type
 /// parameter's bound or a type's where clause whose text writes `'a`.
-fn bounded_lifetimes<'a>(v: &ZirBodyView<'_>, own: &[(Name, &str)], alloc: Alloc<'a>) -> Result<Guarded<'a, CapVec<bool>>, Why>
+fn bounded_lifetimes<'a>(v: &ZirBodyView<'_>, own: &[(Name, &str)], alloc: Alloc<'a>) -> Result<CapVec<bool>, Why>
 {
-    let mut out = guard(CapVec::with_capacity(own.len()), alloc);
-    out.0.resize(own.len(), false);
+    let mut out = CapVec::with_capacity(own.len());
+    out.resize(own.len(), false);
     let mut names = guard(Map::new(), alloc);
     let mut edges = guard(Map::<(usize, u8), usize>::new(), alloc);
-    let mut ends = guard(CapVec::with_capacity(own.len()), alloc);
+    let mut ends = CapVec::with_capacity(own.len());
     for (i, &(name, spelling)) in own.iter().enumerate() {
         names.0.entry(name, alloc).or_insert(i);
         let mut prefix = 0;
@@ -3644,7 +3644,7 @@ fn bounded_lifetimes<'a>(v: &ZirBodyView<'_>, own: &[(Name, &str)], alloc: Alloc
             let next = edges.0.len() + 1;
             prefix = *edges.0.entry((prefix, byte), alloc).or_insert(next);
         }
-        ends.0.push(prefix);
+        ends.push(prefix);
     }
     let mark = |nm: Name, out: &mut CapVec<bool>| {
         if let Some(flag) = names.0.get(&nm).and_then(|&i| out.get_mut(i)) {
@@ -3653,9 +3653,9 @@ fn bounded_lifetimes<'a>(v: &ZirBodyView<'_>, own: &[(Name, &str)], alloc: Alloc
     };
     // Match every declared spelling in one pass over the bound. A quote
     // starts a name, and only ASCII alphanumerics and '_' prevent an end.
-    let mut mentioned = guard(CapVec::new(), alloc);
+    let mut mentioned = CapVec::new();
     if !own.is_empty() {
-        mentioned.0.resize(edges.0.len() + 1, false);
+        mentioned.resize(edges.0.len() + 1, false);
     }
     let mut by_text = |text: &str| {
         if own.is_empty() {
@@ -3665,7 +3665,7 @@ fn bounded_lifetimes<'a>(v: &ZirBodyView<'_>, own: &[(Name, &str)], alloc: Alloc
         for b in text.bytes() {
             if let Some(i) = prefix {
                 if !(b.is_ascii_alphanumeric() || b == b'_') {
-                    if let Some(flag) = mentioned.0.get_mut(i) { *flag = true; }
+                    if let Some(flag) = mentioned.get_mut(i) { *flag = true; }
                 }
                 prefix = edges.0.get(&(i, b)).copied();
             }
@@ -3674,7 +3674,7 @@ fn bounded_lifetimes<'a>(v: &ZirBodyView<'_>, own: &[(Name, &str)], alloc: Alloc
             }
         }
         if let Some(i) = prefix {
-            if let Some(flag) = mentioned.0.get_mut(i) { *flag = true; }
+            if let Some(flag) = mentioned.get_mut(i) { *flag = true; }
         }
     };
     let generics = v.list(head::GENERICS);
@@ -3683,8 +3683,8 @@ fn bounded_lifetimes<'a>(v: &ZirBodyView<'_>, own: &[(Name, &str)], alloc: Alloc
             lf::GenericParam::Lifetime { name, bounds } => {
                 for &b in v.rows(bounds)? {
                     if let lf::Bound::Lifetime(other) = lf::Bound::decode(b)? {
-                        mark(Name(v.name(name)?), &mut out.0);
-                        mark(Name(v.name(other)?), &mut out.0);
+                        mark(Name(v.name(name)?), &mut out);
+                        mark(Name(v.name(other)?), &mut out);
                     }
                 }
             }
@@ -3695,10 +3695,10 @@ fn bounded_lifetimes<'a>(v: &ZirBodyView<'_>, own: &[(Name, &str)], alloc: Alloc
     for (k, &row) in v.rows(wheres)?.iter().enumerate() {
         match lf::WherePred::decode(row)? {
             lf::WherePred::Lifetime { name, bounds } => {
-                mark(Name(v.name(name)?), &mut out.0);
+                mark(Name(v.name(name)?), &mut out);
                 for &b in v.rows(bounds)? {
                     if let lf::Bound::Lifetime(other) = lf::Bound::decode(b)? {
-                        mark(Name(v.name(other)?), &mut out.0);
+                        mark(Name(v.name(other)?), &mut out);
                     }
                 }
             }
@@ -3706,8 +3706,8 @@ fn bounded_lifetimes<'a>(v: &ZirBodyView<'_>, own: &[(Name, &str)], alloc: Alloc
             lf::WherePred::Const { .. } => {}
         }
     }
-    for (bound, &end) in out.0.iter_mut().zip(ends.0.iter()) {
-        *bound |= *mentioned.0.get(end).ok_or(Why::Unsupported("invalid lifetime prefix", Range::new(0, 0)))?;
+    for (bound, &end) in out.iter_mut().zip(ends.iter()) {
+        *bound |= *mentioned.get(end).ok_or(Why::Unsupported("invalid lifetime prefix", Range::new(0, 0)))?;
     }
     Ok(out)
 }
@@ -4049,7 +4049,7 @@ pub struct Store<'n> {
     pub traced: Option<blaze_solve::witness::Trace<'static>>,
     /// The needs a step met beside the one it stopped at (`trait_members`), taken by the
     /// next step of [`Store::ensure_noting`].
-    more_needs: Covariant<'static, CapVec<LibKey>>,
+    more_needs: CapVec<LibKey>,
     /// Resolved concrete return types (in `self.tys`) for functions whose written return
     /// signature contained one or more `_` placeholders (`-> _`, `-> Option<_>`, `-> Result<T, _>`),
     /// populated once each function's body has been checked.
@@ -4220,13 +4220,13 @@ fn bad(key: LibKey) -> impl Fn(Why) -> HeadError {
 /// (E0666); left as it is. A work list, no recursion.
 pub(super) fn anon_params(v: &ZirBodyView<'_>, base: u32, out: &mut OwnedVec<'static, (lf::TypeId, u32)>, alloc: Alloc<'static>) -> Result<(), Why> {
     {
-        let mut todo = guard(CapVec::new(), alloc);
-        let mut kids = guard(CapVec::new(), alloc);
+        let mut todo = CapVec::new();
+        let mut kids = CapVec::new();
         for &n in v.rows(v.list(head::PARAMS))?.iter().rev() {
-            todo.0.extend(lf::Param::decode(n)?.ty);
+            todo.extend(lf::Param::decode(n)?.ty);
         }
-        while let Some(t) = todo.0.pop() {
-            kids.0.clear();
+        while let Some(t) = todo.pop() {
+            kids.clear();
             if let lf::TypeRef::Impl(bounds) = v.ty(t)? {
                 out.push_in((t, head_offset(base, out.len())?));
                 for &b in v.rows(bounds)? {
@@ -4235,17 +4235,17 @@ pub(super) fn anon_params(v: &ZirBodyView<'_>, base: u32, out: &mut OwnedVec<'st
                         // bound (`Error: Into<E>`) holds no type of the path: its bounds are
                         // clauses lowered by `Builder::bound` (bound_kids.rs). A bound that is no
                         // path is walked as a type.
-                        if !super::bound_kids::bound_path_kids(v, ty, &mut ExtendScratch(&mut kids.0, alloc))? {
-                            kids.0.push(ty);
+                        if !super::bound_kids::bound_path_kids(v, ty, &mut ExtendScratch(&mut kids, alloc))? {
+                            kids.push(ty);
                         }
                     }
                 }
             } else {
                 super::types::children_into(v, t, &mut |id| {
-                    kids.0.push(id);
+                    kids.push(id);
                 })?;
             }
-            todo.0.extend(kids.0.iter().rev().copied());
+            todo.extend(kids.iter().rev().copied());
         }
         Ok(())
     }
@@ -4312,13 +4312,13 @@ fn param_node(consts: &[(u32, PTy)], cursor: &mut usize, i: u32) -> PNode {
 /// `Param(from)..Param(to)` as one list, a const parameter's as `ConstParam`.
 fn params(tys: &mut PortableTys<'_>, from: u32, to: u32, consts: &[(u32, PTy)]) -> Result<List, Why> {
     { let alloc = tys.alloc();
-        let mut l = guard(CapVec::with_capacity(usize::try_from(to.saturating_sub(from)).unwrap_or(4096).min(4096)), alloc);
+        let mut l = CapVec::with_capacity(usize::try_from(to.saturating_sub(from)).unwrap_or(4096).min(4096));
         let mut cursor = 0;
         for i in from..to {
             let n = param_node(consts, &mut cursor, i);
-            l.0.push(intern(tys, n)?);
+            l.push(intern(tys, n)?);
         }
-        intern_list(tys, &l.0)
+        intern_list(tys, &l)
     }
 }
 
@@ -4763,13 +4763,13 @@ impl Member<'_> {
 
 /// The members of trait or impl `key` from `Names::members`: those written in its body and
 /// those a macro call there expands to (core's `impl u32 { uint_impl! { .. } }`), one list.
-fn members<'a, 'n, S: super::source::NamesSource<'n>>(names: S, key: LibKey, alloc: Alloc<'a>) -> Result<Guarded<'a, CapVec<Member<'n>>>, HeadError>
+fn members<'a, 'n, S: super::source::NamesSource<'n>>(names: S, key: LibKey, alloc: Alloc<'a>) -> Result<CapVec<Member<'n>>, HeadError>
 {
     names.crate_of(key).ok_or(HeadError::NoText(key))?;
     if !names.has_text(key) {
         return Err(HeadError::NoText(key));
     }
-    let mut out = guard(CapVec::new(), alloc);
+    let mut out = CapVec::new();
     // A member of a kind whose detail the source cannot give (over records: one that holds
     // ranges of its text; the source filed the gap).
     let mut no_detail = false;
@@ -4781,7 +4781,7 @@ fn members<'a, 'n, S: super::source::NamesSource<'n>>(names: S, key: LibKey, all
         }
         match m.detail {
             Some(detail) => {
-                out.0.push(Member { lib: m.key, name: m.name.unwrap_or(""), detail, text: m.text, written_by: m.written_by, text_inline: false });
+                out.push(Member { lib: m.key, name: m.name.unwrap_or(""), detail, text: m.text, written_by: m.written_by, text_inline: false });
             },
             None => {
                 names.gap("a member's outline detail beyond its kind (heads.rs: members)", Some(m.key));
@@ -5220,7 +5220,7 @@ impl<'n> Store<'n> {
         value_text: &str,
         site: Option<super::anon::HeadSite<'_>>,
         alloc: Alloc<'static>,
-    ) -> Covariant<'static, CapString> {
+    ) -> CapString {
         field_default_name(vi, j, field_default_text(ty_text, value_text, site, alloc).as_str(), alloc)
     }
 
@@ -5287,18 +5287,18 @@ impl<'n> Store<'n> {
         total_generics: u32,
         keys: &Keys,
         preds: &mut Preds,
-    ) -> Result<Guarded<'static, CapVec<(ItemKey, super::anon::HeadOwner, u32)>>, Why> {
+    ) -> Result<CapVec<(ItemKey, super::anon::HeadOwner, u32)>, Why> {
         let alloc = tys.alloc();
         if preds.conds.is_empty() {
-            return Ok(guard(CapVec::new(), alloc));
+            return Ok(CapVec::new());
         }
         let bool_ty = intern(tys, PNode::Bool)?;
         let args = params(tys, 0, total_generics, env.consts)?;
         let conds = core::mem::replace(&mut preds.conds, OwnedVec::new_in(alloc));
         let mut made = {
-            guard(CapVec::with_capacity(conds.len()), alloc)
+            CapVec::with_capacity(conds.len())
         };
-        let mut anons = guard(CapVec::new(), alloc);
+        let mut anons = CapVec::new();
         let prefix_usize = "const _: bool = ".len();
         let prefix = u32::try_from(prefix_usize).ok();
         let owner_pair = owner.or_else(|| super::locals::owner_scanned_text(names, lib).map(|t| (lib, t)));
@@ -5325,14 +5325,14 @@ impl<'n> Store<'n> {
             if let (Some((owner_item, offset)), Some(prefix)) = (located, prefix) {
                 if blaze_zir::nested::may_write_block(body_expr) {
                     if let Ok(len) = u32::try_from(body_expr.len()) {
-                        anons.0.push((cond_key, super::anon::HeadOwner { item: owner_item, offset, len, expansion: None }, prefix));
+                        anons.push((cond_key, super::anon::HeadOwner { item: owner_item, offset, len, expansion: None }, prefix));
                     }
                 }
             }
             preds.push(PClause::Const { cond: cond_key, args }, super::heads_regions::Src::Derived);
-            made.0.push((cond_key, text));
+            made.push((cond_key, text));
         }
-        for &(cond_key, text) in made.0.iter() {
+        for &(cond_key, text) in made.iter() {
             preds_table.insert(cond_key, Self::condition_preds(preds.scope.clone_in(alloc), &preds.clauses, cond_key))?;
             fns.insert(cond_key, FnHead {
                 own: total_generics,
@@ -5659,12 +5659,12 @@ impl<'n> Store<'n> {
         let alloc = self.work_alloc();
         {
             let mut seen = guard(blaze_hash::cap::Set::new(), alloc);
-            let mut work_adts = guard(CapVec::new(), alloc);
-            let mut work_tys = guard(CapVec::new(), alloc);
-            work_adts.0.push(root);
+            let mut work_adts = CapVec::new();
+            let mut work_tys = CapVec::new();
+            work_adts.push(root);
             let tys = self.tys.view();
             let mut steps = 0usize;
-            while let Some(ak) = work_adts.0.pop() {
+            while let Some(ak) = work_adts.pop() {
                 steps += 1;
                 if steps > 128 || !seen.0.insert(ak, alloc) {
                     continue;
@@ -5674,24 +5674,24 @@ impl<'n> Store<'n> {
                         return true;
                     }
                     for f in row.fields.iter() {
-                        work_tys.0.push(f.ty);
+                        work_tys.push(f.ty);
                     }
-                    while let Some(pt) = work_tys.0.pop() {
+                    while let Some(pt) = work_tys.pop() {
                         steps += 1;
                         if steps > 512 {
                             break;
                         }
                         let Ok(node) = tys.node(pt) else { continue };
                         if let PNode::Adt(fk, _) = node {
-                            work_adts.0.push(fk);
+                            work_adts.push(fk);
                         }
                         if let PNode::Adt(_, l) | PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) = node {
                             if let Ok(list) = tys.list(l) {
-                                work_tys.0.extend_from_slice(list);
+                                work_tys.extend_from_slice(list);
                             }
                         }
                         if let PNode::Array(e, _) | PNode::Slice(e) | PNode::Pat(e, _) = node {
-                            work_tys.0.push(e);
+                            work_tys.push(e);
                         }
                     }
                 } else if let Some(lib) = keys.library_in(names, ak) {
@@ -5766,11 +5766,11 @@ impl<'n> Store<'n> {
         // Presence marks a visited ID. Its destination is filled only during the ordered copy.
         let mut slots = guard(Map::<PTy, Option<PTy>>::new(), alloc);
         let mapped = &mut slots.0;
-        let mut reachable = guard(CapVec::new(), alloc);
-        let mut work = guard(CapVec::new(), alloc);
-        work.0.push(root);
+        let mut reachable = CapVec::new();
+        let mut work = CapVec::new();
+        work.push(root);
         let mut steps = 0u32;
-        while let Some(t) = work.0.pop() {
+        while let Some(t) = work.pop() {
             steps += 1;
             if steps > 1 << 16 {
                 return None;
@@ -5783,22 +5783,22 @@ impl<'n> Store<'n> {
             if seen {
                 continue;
             }
-            { reachable.0.push(t); }
+            { reachable.push(t); }
             let node = from.node(t).ok()?;
-            from.children_of(node, &mut ExtendScratch(&mut work.0, alloc)).ok()?;
+            from.children_of(node, &mut ExtendScratch(&mut work, alloc)).ok()?;
         }
         // Match the old ascending table scan exactly, including sibling interning order.
-        reachable.0.as_mut_slice().sort_unstable();
-        let mut kids = guard(CapVec::new(), alloc);
-        for &t in reachable.0.iter() {
+        reachable.as_mut_slice().sort_unstable();
+        let mut kids = CapVec::new();
+        for &t in reachable.iter() {
             let node = from.node(t).ok()?;
             let m = |c: PTy, mapped: &Map<PTy, Option<PTy>>| mapped.get(&c).copied().flatten();
             let mut l = |list: List, mapped: &Map<PTy, Option<PTy>>, out: &mut PortableTys<'static>| -> Option<List> {
-                kids.0.clear();
+                kids.clear();
                 for &c in from.list(list).ok()? {
-                    kids.0.push(m(c, mapped)?);
+                    kids.push(m(c, mapped)?);
                 }
-                out.intern_list(&kids.0).ok()
+                out.intern_list(&kids).ok()
             };
             let copied = match node {
                 PNode::Infer | PNode::Error | PNode::Future(..) => return None,
@@ -5968,9 +5968,9 @@ impl<'n> Store<'n> {
     ) -> Result<(), HeadError> {
         self.require_stable_tys(want)?;
         let work = self.work_alloc();
-        let mut stack = guard(CapVec::new(), work);
-        {  stack.0.push(HeadFrame::new(want)); }
-        self.ensure_seeded_in(names, keys, &mut stack.0, noted, seed)
+        let mut stack = CapVec::new();
+        {  stack.push(HeadFrame::new(want)); }
+        self.ensure_seeded_in(names, keys, &mut stack, noted, seed)
     }
 
     /// Resumable [`Store::ensure_seeded`]: operates on a caller-owned `stack` of parked
@@ -6835,18 +6835,18 @@ impl<'n> Store<'n> {
             if count != life.names.len() {
                 return Err("a container's lifetime names disagree with its declared count".into());
             }
-            (guard(CapVec::from_iter(core::iter::repeat_n(Name(0), count)), alloc), guard(CapVec::from_iter(core::iter::repeat_n(false, count)), alloc))
+            (CapVec::from_iter(core::iter::repeat_n(Name(0), count)), CapVec::from_iter(core::iter::repeat_n(false, count)))
         };
         for &(hash, i) in life.names.iter() {
             let i = usize::try_from(i).map_err(|_| "a container's lifetime name past its declared count")?;
-            let slot = seen.0.get_mut(i).ok_or("a container's lifetime name past its declared count")?;
+            let slot = seen.get_mut(i).ok_or("a container's lifetime name past its declared count")?;
             if *slot {
                 return Err("a container's lifetime index named twice".into());
             }
             *slot = true;
-            *names.0.get_mut(i).ok_or("missing lifetime name slot")? = Name(hash);
+            *names.get_mut(i).ok_or("missing lifetime name slot")? = Name(hash);
         }
-        if seen.0.iter().any(|s| !s) {
+        if seen.iter().any(|s| !s) {
             return Err("a container's declared lifetime with no name".into());
         }
         // Where the lifetime part and the filed regions meet: the group holds the declared
@@ -6863,7 +6863,7 @@ impl<'n> Store<'n> {
                 return Err("an impl whose lifetime part and filed regions disagree on its group (D148)".into());
             }
         }
-        self.file_container(ck, &names.0, regions, self_ty)
+        self.file_container(ck, &names, regions, self_ty)
     }
 
     /// The `container_regions` and `container_scopes` of the trait or impl `ck` (D148) whose
@@ -7429,11 +7429,11 @@ impl<'n> Store<'n> {
     pub(super) fn ensure_assoc_regions_checked<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, key: LibKey) -> Result<(), HeadError> {
         let ck = checker_of(key);
         let alloc = self.tys.alloc();
-        let mut needing = guard(CapVec::new(), alloc);
+        let mut needing = CapVec::new();
         if let CacheHit::Loaded(def) = self.trait_defs.probe(ck) {
-            needing.0.extend(def.assoc.iter().map(|a| a.item).filter(|&item| self.assoc_regions_unfiled(item)));
+            needing.extend(def.assoc.iter().map(|a| a.item).filter(|&item| self.assoc_regions_unfiled(item)));
         }
-        if needing.0.is_empty() {
+        if needing.is_empty() {
             return Ok(());
         }
         if let Err(failed) = self.lay_assoc_regions(names, keys, key) {
@@ -7442,7 +7442,7 @@ impl<'n> Store<'n> {
             // it, the first with the error, the others naming the first.
             let mut first = None;
             let mut failed = Some(failed);
-            for &item in needing.0.iter() {
+            for &item in needing.iter() {
                 if !self.assoc_regions_unfiled(item) {
                     continue;
                 }
@@ -7759,7 +7759,7 @@ impl<'n> Store<'n> {
         // Each associated type's own const parameters (own position, type): filed after the
         // loop into `Maps::assoc_consts`.
         let mut assoc_consts = OwnedVec::new_in(alloc);
-        let mut needs = guard(CapVec::new(), alloc);
+        let mut needs = CapVec::new();
         let why_key = |clash| member_key_why(key, clash, whole);
         let members = { members(names, key, alloc) }
             .map_err(HeadError::lowering_why)?;
@@ -7821,7 +7821,7 @@ impl<'n> Store<'n> {
                         };
                         match self.member_fn_head(names, keys, key, mk, Some(ck), member_fn::FnParent::new(&env, own + 1, *linear, effects, alloc), &inherited, mv, m, marks, *is_const, unstable.as_ref()) {
                             Ok(()) => {}
-                            Err(Why::Need(k)) if self.needs == NeedsMet::All => { needs.0.push(k) },
+                            Err(Why::Need(k)) if self.needs == NeedsMet::All => { needs.push(k) },
                             Err(why) => return Err(why),
                         }
                     }
@@ -7919,7 +7919,7 @@ impl<'n> Store<'n> {
         self.put_parse_scratch(member_scratch);
         result?;
         // The members' needs: the first as a step's need, the rest made before it (`ensure_noting`).
-        if let Some((&first, rest)) = needs.0.split_first() {
+        if let Some((&first, rest)) = needs.split_first() {
             self.more_needs.clear();
             { 
                 self.more_needs.extend_from_slice(rest);
@@ -7954,13 +7954,13 @@ impl<'n> Store<'n> {
         let name = names.name_of(key).unwrap_or("<local ADT>");
         let mut types = OwnedVec::new_in(alloc);
         param_names(v, root.lifetimes, &mut types, Consts::Skip)?;
-        let mut lives = guard(CapVec::new(), alloc);
+        let mut lives = CapVec::new();
         for &row in v.rows(v.list(head::GENERICS))? {
             if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(row)? {
-                lives.0.push(v.name_text(name)?.trim_start_matches('\''));
+                lives.push(v.name_text(name)?.trim_start_matches('\''));
             }
         }
-        let mut requested = guard(CapVec::new(), alloc);
+        let mut requested = CapVec::new();
         let attrs = v.list(head::ATTRS);
         for (i, &node) in v.rows(attrs)?.iter().enumerate() {
             let attr = v.attr(node)?;
@@ -7977,7 +7977,7 @@ impl<'n> Store<'n> {
             for param in list.strip_suffix(',').unwrap_or(list).split(',').map(str::trim) {
                 if param.is_empty() { return Err(malformed()); }
                 let found = if let Some(life) = param.strip_prefix('\'') {
-                    lives.0.iter().position(|&n| n == life)
+                    lives.iter().position(|&n| n == life)
                 } else {
                     let ty = Name::of(param.strip_prefix("r#").unwrap_or(param));
                     types.iter().find(|(n, _)| *n == ty).and_then(|&(_, i)| usize::try_from(i).ok())
@@ -7985,10 +7985,10 @@ impl<'n> Store<'n> {
                 let slot = found.ok_or_else(|| Why::Program(
                     format!("#[blaze::covariant] on `{name}`: unknown type or lifetime parameter `{param}`").into_boxed_str(), site,
                 ))?;
-                requested.0.push((param, slot, site));
+                requested.push((param, slot, site));
             }
         }
-        let first_site = match requested.0.first() {
+        let first_site = match requested.first() {
             Some(&(_, _, site)) => site,
             None if root.declared_variance.is_empty() => return Ok(None),
             None => v.site(v.row_range(v.list(head::GENERICS).start)?)?,
@@ -7998,10 +7998,10 @@ impl<'n> Store<'n> {
         let arity = HeadsArity { heads: &self.maps, opaques: &[], names };
         let mut input = AdtFactsInput::new_in(alloc);
         let mut seen = guard(blaze_hash::cap::Set::new(), alloc);
-        let mut todo = guard(CapVec::new(), alloc);
+        let mut todo = CapVec::new();
         seen.0.insert(ck, alloc);
-        todo.0.push((ck, key, root));
-        while let Some((owner, lib, row)) = todo.0.pop() {
+        todo.push((ck, key, root));
+        while let Some((owner, lib, row)) = todo.pop() {
             let lang = if is_lang_item(names, lib, "phantom_data") {
                 AdtLang::PhantomData
             } else if is_lang_item(names, lib, "unsafe_cell") {
@@ -8024,7 +8024,7 @@ impl<'n> Store<'n> {
                     .find(|f| f.want == Want::Adt(child_lib))
                     .and_then(|f| f.lowered.as_ref()?.pending_adt.as_ref().map(|(row, _)| row.as_ref())));
                 let Some(nested) = nested else { return Ok(Some(child_lib)) };
-                todo.0.push((child, child_lib, nested));
+                todo.push((child, child_lib, nested));
             }
         }
         let table = input.solve_asserted();
@@ -8064,7 +8064,7 @@ impl<'n> Store<'n> {
                 return Err(Why::Program(format!("invalid explicit variance of `{name}`: {error:?}").into_boxed_str(), first_site));
             }
         }
-        for &(param, slot, site) in requested.0.iter() {
+        for &(param, slot, site) in requested.iter() {
             let actual = match table.variances(ck.0).and_then(|slots| slots.get(slot)) {
                 Some(Solving::Co | Solving::Bi) => continue,
                 Some(Solving::In) => "invariant",
@@ -8126,7 +8126,7 @@ impl<'n> Store<'n> {
             lf::Shape::Unit => tc::CtorKind::Unit,
         };
         // Each variant: its key, name, ctor, cold marker and field rows. A struct is its own variant.
-        let mut shapes = guard(CapVec::new(), alloc);
+        let mut shapes = CapVec::new();
         let mut variant_non_exhaustive = OwnedVec::new_in(alloc);
         // Each variant's written discriminant (`A = 1`) and the variant's range.
         let mut written = OwnedVec::new_in(alloc);
@@ -8153,7 +8153,7 @@ impl<'n> Store<'n> {
                     }
                 }
                 variant_non_exhaustive.push_in(marked);
-                shapes.0.push((checker_of(lk), Name::of(name), ctor_of(var.shape), v.variant_is_cold(var)?, var.fields));
+                shapes.push((checker_of(lk), Name::of(name), ctor_of(var.shape), v.variant_is_cold(var)?, var.fields));
             }
         } else {
             let ctor = match head_word(v, head::SHAPE)? {
@@ -8164,7 +8164,7 @@ impl<'n> Store<'n> {
             let name = names.name_of(key).unwrap_or("");
             let vk = keys.member(ck, MemberKind::Ctor, "").map_err(|c| member_key_why(key, c, Range::new(0, 0)))?;
             variant_non_exhaustive.push_in(false);
-            shapes.0.push((vk, Name::of(name), ctor, false, v.list(head::FIELDS)));
+            shapes.push((vk, Name::of(name), ctor, false, v.list(head::FIELDS)));
         }
         let mut variants = OwnedVec::new_in(alloc);
         let mut fields = OwnedVec::new_in(alloc);
@@ -8172,15 +8172,15 @@ impl<'n> Store<'n> {
         // Each field's default (RFC 3681), one per field, and the text of each written one:
         // filed as an anonymous constant's head below, once the ADT's clauses are made.
         let mut defaults: OwnedVec<'static, Option<ItemKey>> = OwnedVec::new_in(alloc);
-        let mut default_heads = guard(CapVec::new(), alloc);
+        let mut default_heads = CapVec::new();
         // Each field where it is written and what it made: the fields' columns (D148).
-        let mut field_at = guard(CapVec::new(), alloc);
-        for (vi, &(vk, name, ctor, is_cold, rows)) in shapes.0.iter().enumerate() {
+        let mut field_at = CapVec::new();
+        for (vi, &(vk, name, ctor, is_cold, rows)) in shapes.iter().enumerate() {
             let start = head_offset(0, fields.len())?;
             for (j, &n) in v.rows(rows)?.iter().enumerate() {
                 let f = lf::Field::decode(n)?;
                 let ty = b.ty(&mut self.tys, &env, v, f.ty)?;
-                field_at.0.push(hreg::FieldAt { variant: head_offset(0, vi)?, field: head_offset(0, j)?, written: f.ty, ty });
+                field_at.push(hreg::FieldAt { variant: head_offset(0, vi)?, field: head_offset(0, j)?, written: f.ty, ty });
                 let fname = match f.name {
                     Some(n) => Name(v.name(n)?),
                     None => Name::of_index(head_offset(0, j)?),
@@ -8224,7 +8224,7 @@ impl<'n> Store<'n> {
                     }
                 }
                 defaults.push_in(Some(dk));
-                default_heads.0.push((dk, text, ty));
+                default_heads.push((dk, text, ty));
             }
             variants.push_in(tc::Variant { key: vk, name, ctor, is_cold, fields: List { start, len: head_offset(0, fields.len())? - start } });
         }
@@ -8238,11 +8238,11 @@ impl<'n> Store<'n> {
         // under its checker key ([`super::head_record::regions_key`]), plus a `HeadRegions::sig`
         // for each tuple struct / tuple variant constructor (`CtorSig`) so `FnDef` values like
         // `Ok`, `ControlFlow::Break`, `Asked::Run`, `OneOf` prove builtin `Fn*` bounds.
-        let mut ctor_filed = guard(CapVec::new(), alloc);
+        let mut ctor_filed = CapVec::new();
         let filed = {
             let written = {
-                let mut written = guard(CapVec::with_capacity(field_at.0.len()), alloc);
-                written.0.extend(field_at.0.iter().map(|f| f.written));
+                let mut written = CapVec::with_capacity(field_at.len());
+                written.extend(field_at.iter().map(|f| f.written));
                 written
             };
             let arity = HeadsArity { heads: &self.maps, opaques: &[], names };
@@ -8250,9 +8250,9 @@ impl<'n> Store<'n> {
             let adt_self_given = SelfGiven { self_: Some(&self_ident), ..SelfGiven::NONE };
             let own_bounds = with_own_param_bounds(&b, &mut self.tys, &self.regions, &arity, &env, v, &preds, &scope, adt_self_given, Captures::NONE, alloc)?;
             let adt_given = SelfGiven { self_: Some(&self_ident), param_bounds: &own_bounds, ..SelfGiven::NONE };
-            let laid = lay_listed(&b, &mut self.tys, &env, v, (&preds, &written.0), adt_given, Captures::NONE, alloc)?;
+            let laid = lay_listed(&b, &mut self.tys, &env, v, (&preds, &written), adt_given, Captures::NONE, alloc)?;
             let cx = hreg::Cx { v, facts: &arity, supers: Some(&arity), written: &laid, scope: &scope, made: &[], alloc };
-            let mut head = hreg::adt_regions(&cx, &mut self.tys, &preds, &field_at.0).map_err(RegionGap::Clauses);
+            let mut head = hreg::adt_regions(&cx, &mut self.tys, &preds, &field_at).map_err(RegionGap::Clauses);
             if let Ok(ref mut h) = head {
                 for (vi, var) in variants.iter().enumerate() {
                     if var.ctor != tc::CtorKind::Tuple {
@@ -8260,23 +8260,23 @@ impl<'n> Store<'n> {
                     }
                     let fslice = fields.as_slice().get(var.fields.range()).ok_or(Why::Unsupported("invalid field range", Range::new(0, 0)))?;
                     let mut io = {
-                        guard(CapVec::with_capacity(fslice.len() + 1), alloc)
+                        CapVec::with_capacity(fslice.len() + 1)
                     };
-                    let mut sig_slots = guard(CapVec::new(), alloc);
+                    let mut sig_slots = CapVec::new();
                     // adt_regions emits one column per field in the same flat order.
                     let columns = h.fields.as_slice().get(var.fields.range()).ok_or(Why::Unsupported("invalid field region range", Range::new(0, 0)))?;
                     for (fi, (f, (variant, field, col))) in fslice.iter().zip(columns.iter()).enumerate() {
                         debug_assert_eq!((*variant, *field), (head_offset(0, vi)?, head_offset(0, fi)?));
-                        io.0.push(f.ty);
-                        sig_slots.0.extend_from_slice(col.as_slice());
+                        io.push(f.ty);
+                        sig_slots.extend_from_slice(col.as_slice());
                     }
-                    io.0.push(self_ty);
-                    sig_slots.0.extend_from_slice(&self_ident);
-                    if let Ok(io_list) = self.tys.intern_list(&io.0) {
+                    io.push(self_ty);
+                    sig_slots.extend_from_slice(&self_ident);
+                    if let Ok(io_list) = self.tys.intern_list(&io) {
                         if let Ok(sig_ty) = self.tys.intern(PNode::FnPtr(io_list, tc::FnPtrHeader::RUST)) {
                             let arity2 = HeadsArity { heads: &self.maps, opaques: &[], names };
                             let view2 = self.tys.view();
-                            if let Ok(sig_col) = RegionCol::lay(&view2, sig_ty, &arity2, &sig_slots.0, alloc) {
+                            if let Ok(sig_col) = RegionCol::lay(&view2, sig_ty, &arity2, &sig_slots, alloc) {
                                 if var.key == ck {
                                     h.sig = Some(sig_col);
                                 } else {
@@ -8293,7 +8293,7 @@ impl<'n> Store<'n> {
                                     }
                                     chr.outlives.extend_from_slice(&h.outlives);
                                     let cf = super::head_record::FiledRegions::new(chr, &arity2, view2, alloc).map_err(RegionGap::Record);
-                                    ctor_filed.0.push((var.key, cf));
+                                    ctor_filed.push((var.key, cf));
                                 }
                             }
                         }
@@ -8304,14 +8304,14 @@ impl<'n> Store<'n> {
             head.and_then(|h| super::head_record::FiledRegions::new(h, &arity, view, alloc).map_err(RegionGap::Record))
         };
         file_regions(self, ck, filed)?;
-        ctor_filed.0.reverse();
-        while let Some((vk, cf)) = ctor_filed.0.pop() {
+        ctor_filed.reverse();
+        while let Some((vk, cf)) = ctor_filed.pop() {
             file_regions(self, vk, cf)?;
         }
         // Each field default (RFC 3681): an anonymous constant of the field's type in a const
         // context, generic over the ADT's parameters with its clauses (it may name `N` or
         // `T`), evaluated at each use's ground arguments (the struct expression's type's).
-        for &(dk, text, output) in default_heads.0.iter() {
+        for &(dk, text, output) in default_heads.iter() {
             let mut dp = Preds::new_in(scope.clone_in(alloc));
             dp.inherit(&preds.clauses);
             self.preds.insert(dk, dp)?;
@@ -8494,16 +8494,16 @@ impl<'n> Store<'n> {
             return false;
         }
         let drop_keys = { let alloc = self.work_alloc();
-            let mut keys = guard(CapVec::new(), alloc);
-            keys.0.extend(self.provisional_impls.iter().filter_map(|(&ck, p)| {
+            let mut keys = CapVec::new();
+            keys.extend(self.provisional_impls.iter().filter_map(|(&ck, p)| {
                 (p.waiting_const == need).then_some(ck)
             }));
             keys
         };
-        for &ck in drop_keys.0.iter() {
+        for &ck in drop_keys.iter() {
             self.provisional_impls.remove(&ck);
         }
-        !drop_keys.0.is_empty()
+        !drop_keys.is_empty()
     }
 
     /// Removes every provisional impl entry (called when constant evaluation returns to
@@ -8513,14 +8513,14 @@ impl<'n> Store<'n> {
             return false;
         }
         let drop_keys = { let alloc = self.work_alloc();
-            let mut keys = guard(CapVec::new(), alloc);
-            keys.0.extend(self.provisional_impls.iter().map(|(&ck, _)| ck));
+            let mut keys = CapVec::new();
+            keys.extend(self.provisional_impls.iter().map(|(&ck, _)| ck));
             keys
         };
-        for &ck in drop_keys.0.iter() {
+        for &ck in drop_keys.iter() {
             self.provisional_impls.remove(&ck);
         }
-        !drop_keys.0.is_empty()
+        !drop_keys.is_empty()
     }
 
     fn impl_<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, key: LibKey, module: LibKey, v: &ZirBodyView<'_>) -> Result<(), Why> {
@@ -8669,13 +8669,13 @@ impl<'n> Store<'n> {
         // An inherent impl's unstable members ([`Unstable`]), under the impl's own stability.
         let impl_marked = if trait_.is_none() { Marked::of(v)? } else { Marked::Unmarked };
         let mut unstable = OwnedVec::new_in(alloc);
-        let mut const_texts = guard(CapVec::new(), alloc);
+        let mut const_texts = CapVec::new();
         // Each `type X = U;` value's text/type, laid into `HeadRegions::impl_assoc` AFTER
         // `preds` and `with_own_param_bounds` below so associated types projecting through an
         // impl type parameter's lifetime-carrying bound (e.g. `impl<'de, A: ?Sized +
         // SeqAccess<'de>> SeqAccess<'de> for &mut A { type Error = A::Error; }`) receive
         // `impl_given.param_bounds` instead of `&[]`.
-        let mut assoc_to_lay = guard(CapVec::new(), alloc);
+        let mut assoc_to_lay = CapVec::new();
         // For a trait impl, `Self::X` in where-clauses and members lowers to `<SelfTy as Trait>::X`
         // (types.rs `self_assoc_path`), never reading `env.self_assoc`. When an associated type's
         // value needs a constant (`Why::NeedConst`), we still lower the impl's header, where-clauses
@@ -8744,11 +8744,11 @@ impl<'n> Store<'n> {
                         super::gat::member_where(mv, m.name)?;
                         let assoc_name = Name::of(m.name);
                         assoc.push_in((assoc_name, value));
-                        assoc_to_lay.0.push((assoc_name, m.lib, m.text, m.written_by, value));
+                        assoc_to_lay.push((assoc_name, m.lib, m.text, m.written_by, value));
                     }
                     ItemDetail::Const { .. } => {
                         let mk = keys.member(ck, MemberKind::Const, m.name).map_err(|c| member_key_why(key, c, whole))?;
-                        const_texts.0.push((Name::of(m.name), mk, m.lib, m.detail, m.text, m.written_by));
+                        const_texts.push((Name::of(m.name), mk, m.lib, m.detail, m.text, m.written_by));
                     }
                     d => return Err(Why::Unsupported(crate::front_words::detail_name(d), whole)),
                 }
@@ -8810,12 +8810,12 @@ impl<'n> Store<'n> {
         for &(cond_key, head_owner, prefix) in Self::file_where_consts(names, &mut self.tys, &self.locals, &mut self.anon_marks, &self.fns, &self.preds, ck, key, owner, b.marks, module, v, &env, &bounds, generics, keys, &mut preds)?.0.iter() {
             self.locals.file_head_anon(cond_key, head_owner, None, &[], prefix);
         }
-        let mut consts = OwnedVec::with_capacity_in(const_texts.0.len(), alloc);
+        let mut consts = OwnedVec::with_capacity_in(const_texts.len(), alloc);
         let mut life_names = OwnedVec::new_in(alloc);
         lifetime_names(v, &mut life_names)?;
         if let Some((waiting_const, need_const)) = first_assoc_const {
             self.container_scopes.insert(ck, Scope::container(&life_names, scope.params(), alloc).map_err(Why::Regions)?)?;
-            for &(name, mk, m_lib, m_detail, text, written_by) in const_texts.0.iter() {
+            for &(name, mk, m_lib, m_detail, text, written_by) in const_texts.iter() {
                 match self.impl_const(names, keys, key, m_lib, m_detail, ck, mk, text, written_by, &env, (&preds.scope, preds.clauses.as_slice()), &bounds, generics) {
                     Ok(()) => {
                         self.fn_gaps.remove(&mk);
@@ -8853,12 +8853,12 @@ impl<'n> Store<'n> {
             let own_bounds = with_own_param_bounds(&b, &mut self.tys, &self.regions, &arity, &env, v, &preds, &scope, given, Captures::NONE, alloc)?;
             let impl_given = SelfGiven { param_bounds: &own_bounds, ..given };
             let mut assoc_cols = {
-                guard(CapVec::with_capacity(assoc_to_lay.0.len()), alloc)
+                CapVec::with_capacity(assoc_to_lay.len())
             };
-            if !assoc_to_lay.0.is_empty() {
+            if !assoc_to_lay.is_empty() {
                 let mut scratch = self.take_parse_scratch();
                 let res: Result<(), Why> = (|| {
-                    for &(assoc_name, m_lib, m_text, m_written_by, value) in assoc_to_lay.0.iter() {
+                    for &(assoc_name, m_lib, m_text, m_written_by, value) in assoc_to_lay.iter() {
                         with_lowered_in(&mut scratch, names, key, m_text, blaze_zir::body::ItemContext::TopLevel, |mv| -> Result<(), Why> {
                             let t = mv.head_opt(head::TY).ok_or(Why::Unsupported("an associated type with no type", whole))?;
                             let marks = super::item_site::member_marks(names, key, m_written_by, m_text).map_err(MarksLost::why)?;
@@ -8884,12 +8884,12 @@ impl<'n> Store<'n> {
                             if !own_lifetimes {
                                 let cx = hreg::Cx { v: mv, facts: &arity, supers: Some(&arity), written: &laid, scope: &scope, made: &[], alloc };
                                 {
-                                    assoc_cols.0.push(hreg::impl_assoc(&cx, self.tys.view(), hreg::AssocAt { name: assoc_name, written: written_t, ty: value }));
+                                    assoc_cols.push(hreg::impl_assoc(&cx, self.tys.view(), hreg::AssocAt { name: assoc_name, written: written_t, ty: value }));
                                 }
                             } else if let Ok(gat_scope) = scope.with_gat_lifetimes(mv, alloc) {
                                 let cx = hreg::Cx { v: mv, facts: &arity, supers: Some(&arity), written: &laid, scope: &gat_scope, made: &[], alloc };
                                 if let Ok(col) = hreg::impl_assoc(&cx, self.tys.view(), hreg::AssocAt { name: assoc_name, written: written_t, ty: value }) {
-                                    assoc_cols.0.push(Ok(col));
+                                    assoc_cols.push(Ok(col));
                                 }
                             }
                             Ok(())
@@ -8905,8 +8905,8 @@ impl<'n> Store<'n> {
             let cx = hreg::Cx { v, facts: &arity, supers: Some(&arity), written: &laid, scope: &scope, made: &[], alloc };
             let head = header_head.and_then(|mut h| {
                 hreg::fill_clauses(&cx, &mut self.tys, &preds, None, &mut h)?;
-                assoc_cols.0.reverse();
-                while let Some(col) = assoc_cols.0.pop() {
+                assoc_cols.reverse();
+                while let Some(col) = assoc_cols.pop() {
                     let (name, col) = col?;
                     hreg::file_impl_assoc(&mut h, name, col)?;
                 }
@@ -8948,10 +8948,10 @@ impl<'n> Store<'n> {
         file_regions(self, ck, filed)?;
         // Every constant's name and key, for the waits below (`ConstWait`).
         let mut declared_consts = {
-            guard(CapVec::with_capacity(const_texts.0.len()), alloc)
+            CapVec::with_capacity(const_texts.len())
         };
-        declared_consts.0.extend(const_texts.0.iter().map(|&(name, mk, ..)| (name, mk)));
-        for &(name, mk, m_lib, m_detail, text, written_by) in const_texts.0.iter() {
+        declared_consts.extend(const_texts.iter().map(|&(name, mk, ..)| (name, mk)));
+        for &(name, mk, m_lib, m_detail, text, written_by) in const_texts.iter() {
             match self.impl_const(names, keys, key, m_lib, m_detail, ck, mk, text, written_by, &env, (&preds.scope, preds.clauses.as_slice()), &bounds, generics) {
                 Ok(()) => {
                     self.fn_gaps.remove(&mk);
@@ -8960,7 +8960,7 @@ impl<'n> Store<'n> {
                 // lookup can finish. A second array can ask for a different leaf of this
                 // same impl, whose lookup also needs the header. Publish the header before
                 // answering that second request so neither lookup blocks on the other.
-                Err(why) => match self.waits_on_running(self_ty, &declared_consts.0, &why) {
+                Err(why) => match self.waits_on_running(self_ty, &declared_consts, &why) {
                     Some(need) => {
                         self.const_waits.insert(mk, ConstWait { impl_: key, name, need })?;
                         self.fn_gaps.insert(mk, why)?;
@@ -9196,7 +9196,7 @@ impl<'n> Store<'n> {
             }
             let b = Builder { resolver: Paths { names }, heads: &self.maps, marks, owner, macro_owner: lib, owner_key: Some(tag_owner), expanded: None, expanded_marks: None };
             let mut merged = {
-                guard(CapVec::with_capacity(rows.len()), alloc)
+                CapVec::with_capacity(rows.len())
             };
             let mut inherited_any = false;
             let mut spread_ok = true;
@@ -9207,8 +9207,8 @@ impl<'n> Store<'n> {
                         let raw = v.name_text(nm).map_err(malformed)?;
                         let text = raw.strip_prefix("r#").unwrap_or(raw);
                         let name = Name::of(text);
-                        if let Some(pos) = merged.0.iter().position(|(_, existing, _)| *existing == name) {
-                            let _ = merged.0.remove(pos);
+                        if let Some(pos) = merged.iter().position(|(_, existing, _)| *existing == name) {
+                            let _ = merged.remove(pos);
                         }
                     }
                     continue;
@@ -9222,10 +9222,10 @@ impl<'n> Store<'n> {
                             Some(c) => DefaultEntry::Written(f.ty, c),
                             None => DefaultEntry::None,
                         };
-                        if let Some(slot) = merged.0.iter_mut().find(|(_, existing, _)| *existing == name) {
+                        if let Some(slot) = merged.iter_mut().find(|(_, existing, _)| *existing == name) {
                             *slot = (text, name, entry);
                         } else {
-                            merged.0.push((text, name, entry));
+                            merged.push((text, name, entry));
                         }
                     }
                     None => {
@@ -9253,10 +9253,10 @@ impl<'n> Store<'n> {
                                 }
                                 None => DefaultEntry::None,
                             };
-                            if let Some(slot) = merged.0.iter_mut().find(|(_, existing, _)| *existing == bnm) {
+                            if let Some(slot) = merged.iter_mut().find(|(_, existing, _)| *existing == bnm) {
                                 *slot = (btext, bnm, entry);
                             } else {
-                                merged.0.push((btext, bnm, entry));
+                                merged.push((btext, bnm, entry));
                             }
                         }
                         if !spread_ok {
@@ -9268,16 +9268,16 @@ impl<'n> Store<'n> {
             if !spread_ok || (!has_default && !inherited_any) {
                 continue;
             }
-            merged.0.sort_by(|a, b| a.0.cmp(b.0));
+            merged.sort_by(|a, b| a.0.cmp(b.0));
             let schema = {
-                let mut sorted_names = guard(CapVec::with_capacity(merged.0.len()), alloc);
-                sorted_names.0.extend(merged.0.iter().map(|&(_, name, _)| name));
-                tc::RecordSchema::of_sorted_names(&sorted_names.0)
+                let mut sorted_names = CapVec::with_capacity(merged.len());
+                sorted_names.extend(merged.iter().map(|&(_, name, _)| name));
+                tc::RecordSchema::of_sorted_names(&sorted_names)
             };
             let defaults_tag = Self::scoped_record_defaults_tag(tag_owner, schema, ti, alloc);
             let scoped_rk = schema.scoped_defaults_key(defaults_tag);
-            let mut defaults = OwnedVec::with_capacity_in(merged.0.len(), alloc);
-            for (j, &(_, _, entry)) in merged.0.iter().enumerate() {
+            let mut defaults = OwnedVec::with_capacity_in(merged.len(), alloc);
+            for (j, &(_, _, entry)) in merged.iter().enumerate() {
                 let (fty, c) = match entry {
                     DefaultEntry::None => {
                         defaults.push_in(None);
@@ -9357,9 +9357,9 @@ impl<'n> Store<'n> {
         anon_params(v, parent + declared, &mut anon_at, alloc)?;
         let own = head_offset(declared, anon_at.len())?;
         let anon = {
-            let mut anon = guard(CapVec::with_capacity(anon_at.len()), alloc);
+            let mut anon = CapVec::with_capacity(anon_at.len());
             for &(t, i) in &anon_at {
-                anon.0.push((t, intern(&mut self.tys, PNode::Param(i))?));
+                anon.push((t, intern(&mut self.tys, PNode::Param(i))?));
             }
             anon
         };
@@ -9407,10 +9407,10 @@ impl<'n> Store<'n> {
         };
         let first = u32::from(is_async);
         let opaques = {
-            let mut opaques = guard(CapVec::with_capacity(rets.len()), alloc);
+            let mut opaques = CapVec::with_capacity(rets.len());
             for (j, &t) in rets.iter().enumerate() {
                 let k = super::keys::opaque_key(key, head_offset(first, j)?);
-                opaques.0.push((t, intern(&mut self.tys, PNode::Opaque(k, ident))?));
+                opaques.push((t, intern(&mut self.tys, PNode::Opaque(k, ident))?));
             }
             opaques
         };
@@ -9450,7 +9450,7 @@ impl<'n> Store<'n> {
         // drop_box_raw<T: ?Sized>(ptr: NonNull<T>)`: E0412; ladder rungs f3-dyn,
         // x0-ref-11-deref-unsized, x0-ref-12-wide-ptr-eq; tests/front2_block_use_types.rs).
         let body = if local { Some(signature_scope(&self.locals, key, outer.module, alloc)) } else { None };
-        let env = Env { module: outer.module, params: &ps, bounds: Bounds::Building(&[]), self_: outer.self_, self_assoc: &outer.assoc, anon: &anon.0, consts: &cs, body };
+        let env = Env { module: outer.module, params: &ps, bounds: Bounds::Building(&[]), self_: outer.self_, self_assoc: &outer.assoc, anon: &anon, consts: &cs, body };
         // A bound whose trait names nothing is the fn's own E0405 (kept below), not its head's
         // refusal: the head is made without it, and its callers are not blamed. Only a fn with
         // a body: its body's check is what says the finding (check.rs `signature_misses`); a
@@ -9472,7 +9472,7 @@ impl<'n> Store<'n> {
         let env = Env { bounds: Bounds::Done(&bounds), ..env };
         // The return type's env: its opaques by their ids in `rv`; the parameters' `impl`s are
         // not in it (none is written in a return type).
-        let ret_env = Env { anon: &opaques.0, ..env };
+        let ret_env = Env { anon: &opaques, ..env };
         let self_ty = match env.self_ {
             SelfTy::Trait(_) => Some(intern(&mut self.tys, PNode::Param(0))?),
             SelfTy::Ty(t, _) => Some(t),
@@ -9720,11 +9720,11 @@ impl<'n> Store<'n> {
         // The item's lifetimes in `regions::Numbering`'s three groups: the container's, its
         // own as declared, one per distinct elided input lifetime in input slot order.
         let own_names = {
-            let mut own_names = guard(CapVec::new(), alloc);
+            let mut own_names = CapVec::new();
             for &row in v.rows(v.list(head::GENERICS))? {
                 if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(row)? {
                     let t = v.name_text(name)?;
-                    own_names.0.push((Name(v.name(name)?), t.strip_prefix('\'').unwrap_or(t)));
+                    own_names.push((Name(v.name(name)?), t.strip_prefix('\'').unwrap_or(t)));
                 }
             }
             own_names
@@ -9742,7 +9742,7 @@ impl<'n> Store<'n> {
             }
             ids
         };
-        let numbering = Numbering { container: container_regions.map_or(0, |c| c.count), own: head_offset(0, own_names.0.len())?, elided: head_offset(0, elided_ids.0.len())? };
+        let numbering = Numbering { container: container_regions.map_or(0, |c| c.count), own: head_offset(0, own_names.len())?, elided: head_offset(0, elided_ids.0.len())? };
         // Every fragment so far is an input's; the next one is the return type's.
         let inputs_laid = sink.frags().len();
         // The fn's lifetimes by name (D148): its container's, then its own, numbered after the
@@ -9767,7 +9767,7 @@ impl<'n> Store<'n> {
                 (inputs.first().copied(), self_ty),
                 (Some(t), Some(s)) if receiver_has_single_ref(self.tys.view(), t, s, &HeadsArity { heads: b.heads, opaques: &[], names: b.resolver.names })
             );
-        let sig = FnSig { numbering, own: &own_names.0, elided: &elided_ids.0, container: container_regions, inputs_laid, receiver, item_fn: matches!(detail, ItemDetail::Fn { .. }), is_async, whole };
+        let sig = FnSig { numbering, own: &own_names, elided: &elided_ids.0, container: container_regions, inputs_laid, receiver, item_fn: matches!(detail, ItemDetail::Fn { .. }), is_async, whole };
         // A return opaque's scope: the fn's names, and `'_` (`-> impl Trait + '_`,
         // `-> impl Iterator<Item = &u8>`) by the output rule, or why it gives none (soft).
         // Asked BEFORE the return type is walked: the output rule reads the inputs alone, and a
@@ -9776,7 +9776,7 @@ impl<'n> Store<'n> {
         // refusal was `'_`'s answer, and `-> impl Tr + '_` lost its outlives clause
         // (region_tests `an_elided_bound_takes_the_output_rule`).
         // Only written opaques consume this scope. The implicit async future uses fn_scope.
-        let opaque = if opaques.0.is_empty() {
+        let opaque = if opaques.is_empty() {
             None
         } else {
             let elided = sig.opaque_elided(&sink);
@@ -9809,35 +9809,35 @@ impl<'n> Store<'n> {
         // pre-2024 RPIT naming one of two) is laid as well as the whole.
         let in_trait = matches!(env.self_, SelfTy::Trait(_) | SelfTy::Ty(_, Some(_)));
         let rule = if edition_2024 || in_trait { hreg::Capture::All } else { hreg::Capture::Named };
-        let mut captures = guard(CapVec::new(), alloc);
+        let mut captures = CapVec::new();
         let mut captured: OwnedVec<'static, Region> = OwnedVec::new_in(alloc);
         let mut written_start = 0usize;
         if let Some(n) = in_scope {
             if is_async {
-                captures.0.push((super::keys::opaque_key(key, 0), n));
+                captures.push((super::keys::opaque_key(key, 0), n));
                 for i in 0..n {
                     captured.push_in(Region::Param(i));
                 }
                 written_start = captured.len();
             }
             if let Some((scope, elided)) = &opaque {
-                for (j, &(t, _)) in opaques.0.iter().enumerate() {
+                for (j, &(t, _)) in opaques.iter().enumerate() {
                     // The rule's own refusal (a `'_` the output rule gives none for, `'static` in
                     // `use<..>`) leaves the opaque undecided: its slots are refused by name.
                     let lo = captured.len();
                     let result = hreg::captures(&rv, scope, alloc, Some(t), rule, n, *elided, &mut captured);
                     if let (Ok(()), Ok(len)) = (result, u32::try_from(captured.len() - lo)) {
-                        captures.0.push((super::keys::opaque_key(key, head_offset(first, j)?), len));
+                        captures.push((super::keys::opaque_key(key, head_offset(first, j)?), len));
                     } else {
                         captured.truncate(lo);
                     }
                 }
             }
         }
-        for &(k, n) in captures.0.iter() {
+        for &(k, n) in captures.iter() {
             self.maps.opaque_lifetimes.insert(k, n)?;
         }
-        let all_captures = Captures { counts: &captures.0, regions: captured.as_slice() };
+        let all_captures = Captures { counts: &captures, regions: captured.as_slice() };
         sink.set_opaques(all_captures);
         sink.set_part(SigPart::Output);
         let written = match ret {
@@ -9872,7 +9872,7 @@ impl<'n> Store<'n> {
         if let Some((scope, elided)) = &opaque {
             // Successful runs are in written order. A refused opaque has no run to advance.
             let mut next = usize::try_from(first).map_err(|_| Why::Unsupported("capture range overflow", whole))?;
-            for (j, &(t, me)) in opaques.0.iter().enumerate() {
+            for (j, &(t, me)) in opaques.iter().enumerate() {
                 let k = super::keys::opaque_key(key, head_offset(first, j)?);
                 let mut op = Preds::new_in(scope.clone_in(alloc));
                 rb.impl_bounds(&mut self.tys, &ret_env, &rv, &[(t, me)], self.sized, &mut op)?;
@@ -9974,7 +9974,7 @@ impl<'n> Store<'n> {
             preds.keep_trait_misses();
         }
         b.predicates(&mut self.tys, &env, v, parent, None, self.sized, &mut preds)?;
-        b.impl_bounds(&mut self.tys, &env, v, &anon.0, self.sized, &mut preds)?;
+        b.impl_bounds(&mut self.tys, &env, v, &anon, self.sized, &mut preds)?;
         let where_anons = Self::file_where_consts(names, &mut self.tys, &self.locals, &mut self.anon_marks, &self.fns, &self.preds, key, lib, owner, b.marks, env.module, v, &env, &bounds, parent + own, keys, &mut preds)?;
         // The bounds' E0405s: one per bound path (the parameter-bound walk and the predicates
         // walk each meet it), in text order. One the words cannot be made for (a path not in
@@ -10183,12 +10183,12 @@ impl<'n> Store<'n> {
                             }
                             if let Some(wc) = written_col.as_ref() {
                                 let proj_regs = {
-                                    let mut proj_regs = guard(CapVec::with_capacity(cap_len + wc.as_slice().len()), alloc);
-                                    proj_regs.0.extend_from_slice(cap_regs);
-                                    proj_regs.0.extend_from_slice(wc.as_slice());
+                                    let mut proj_regs = CapVec::with_capacity(cap_len + wc.as_slice().len());
+                                    proj_regs.extend_from_slice(cap_regs);
+                                    proj_regs.extend_from_slice(wc.as_slice());
                                     proj_regs
                                 };
-                                if let Ok(pr_col) = RegionCol::lay(&view, ex_pr, &arity, &proj_regs.0, alloc) {
+                                if let Ok(pr_col) = RegionCol::lay(&view, ex_pr, &arity, &proj_regs, alloc) {
                                     op_hr.clauses.push(tc::region_facts::ClauseRegions { nth: 1, binders: 0, col: pr_col });
                                 }
                             }
@@ -10236,7 +10236,7 @@ impl<'n> Store<'n> {
         let fn_owner_lib = owner.map_or(lib, |(k, _)| k);
         let has_rec = Self::view_has_record_type(v);
         if has_rec {
-            let rec_env = Env { module, params: &ps, bounds: Bounds::Done(&bounds), self_, self_assoc: &outer.assoc, anon: &anon.0, consts: &cs, body: None };
+            let rec_env = Env { module, params: &ps, bounds: Bounds::Done(&bounds), self_, self_assoc: &outer.assoc, anon: &anon, consts: &cs, body: None };
             self.register_record_defaults(names, keys, fn_owner_lib, key, owner, &rec_env, marks, v)?;
         }
         // Signature and attribute checks can both invalidate a parsed open row.
@@ -10416,10 +10416,10 @@ impl<'n> Store<'n> {
 /// Whether any type node reachable from `root` in `tys` is `PNode::Infer` (`_`).
 pub(crate) fn has_infer_hole(tys: tc::PTys<'_>, root: PTy, alloc: Alloc<'_>) -> bool {
     {
-        let mut work = guard(CapVec::new(), alloc);
-        work.0.push(root);
+        let mut work = CapVec::new();
+        work.push(root);
         let mut steps = 0u32;
-        while let Some(t) = work.0.pop() {
+        while let Some(t) = work.pop() {
             steps += 1;
             if steps > 1 << 16 {
                 return false;
@@ -10428,7 +10428,7 @@ pub(crate) fn has_infer_hole(tys: tc::PTys<'_>, root: PTy, alloc: Alloc<'_>) -> 
             if matches!(node, PNode::Infer) {
                 return true;
             }
-            if tys.children_of(node, &mut ExtendScratch(&mut work.0, alloc)).is_err() {
+            if tys.children_of(node, &mut ExtendScratch(&mut work, alloc)).is_err() {
                 return false;
             }
         }

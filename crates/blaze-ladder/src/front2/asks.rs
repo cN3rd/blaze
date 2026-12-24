@@ -300,8 +300,8 @@ fn refused_why(error: &AskError<Alloc<'static>>) -> &'static str {
 /// materialized as its [`GateSet`].
 pub enum Gate {
     Off,
-    Collecting(Covariant<'static, Vec<tc::Question>>),
-    Deferred(Covariant<'static, Vec<tc::Question>>),
+    Collecting(Vec<tc::Question>),
+    Deferred(Vec<tc::Question>),
     Set(GateSet<Alloc<'static>>),
 }
 

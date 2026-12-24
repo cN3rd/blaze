@@ -83,7 +83,7 @@ fn with_fixture_units(
     let bump = arena.bump();
     let alloc = bump.alloc();
     let triple = "aarch64-apple-darwin";
-    let bytes = LinearGuard::new(fixture_manifest(triple, core_edition, alloc), |v| v.drop_with(alloc));
+    let bytes = LinearGuard::new(fixture_manifest(triple, core_edition, alloc), |v| drop(v));
     let id = ToolchainView::id_of_bytes(bytes.as_slice());
     let manifest = must_ok(ToolchainView::open(bytes.as_slice(), id), "open fixture manifest");
     let lock = must_ok(Lock::read(b"version = 4\n", alloc), "read fixture lock");

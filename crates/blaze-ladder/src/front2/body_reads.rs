@@ -71,7 +71,7 @@ impl ReadsDigest {
 
 /// The digest of `list` ([`ReadsDigest::of`]); with `keep`, also each row's [`KeptRow`]
 /// pushed there, in the list's (sorted) order.
-fn digest_rows(list: &ReadList<'_>, scratch: Alloc<'_>, mut keep: Option<&mut Covariant<'_, CapVec<KeptRow>>>) -> ReadsDigest {
+fn digest_rows(list: &ReadList<'_>, scratch: Alloc<'_>, mut keep: Option<&mut CapVec<KeptRow>>) -> ReadsDigest {
     let mut h = Hasher::new(READS_DOMAIN);
     let questions = list.questions();
     let answers = list.rows.column::<1>();
@@ -206,7 +206,7 @@ impl core::fmt::Display for ReadsDiff {
 /// row for a list of at most [`MOST_KEPT_ROWS`] rows (the refusal's evidence).
 pub struct Digests {
     by_owner: Covariant<'static, Map<ItemKey, FiledReads>>,
-    rows: Covariant<'static, CapVec<KeptRow>>,
+    rows: CapVec<KeptRow>,
 }
 
 impl Digests {
@@ -487,9 +487,9 @@ pub(crate) fn check_body_keyed<'n, S: NamesSource<'n>>(
     // Runtime closures and opaque types use the same projected ordinals.
     super::opaque_auto::file(r, body, &done)?;
     if !done.stalled.is_empty() {
-        let mut decision_reads = guard(CapVec::new(), scratch);
+        let mut decision_reads = CapVec::new();
         let at = body.typeck.expr_ranges.get(body.typeck.root.ix()).copied().unwrap_or(tc::Range { start: 0, end: 0 });
-        match super::borrows::witness_and_decide(r, body, &done, &mut ExtendScratch(&mut decision_reads.0, scratch), scratch) {
+        match super::borrows::witness_and_decide(r, body, &done, &mut ExtendScratch(&mut decision_reads, scratch), scratch) {
             super::stalled_goals::Decision::Nothing | super::stalled_goals::Decision::Proved => {
                 done.stalled.clear();
             }

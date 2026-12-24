@@ -27,7 +27,7 @@ pub struct Row<'n> {
     /// The path a refusal prints.
     pub shown: &'n str,
     pub text: &'n str,
-    pub outline: &'n Outline<'n>,
+    pub outline: &'n Outline,
 }
 
 /// Why the table could not be made.

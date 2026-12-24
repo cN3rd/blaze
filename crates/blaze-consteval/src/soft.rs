@@ -353,7 +353,7 @@ impl Format {
         if !bytes.first().is_some_and(u8::is_ascii_digit) {
             return Err(Refusal::Literal(LitError::NotThatKind));
         }
-        let mut d = LinearGuard::new(Big::new(), move |b| b.limbs.drop_with(alloc));
+        let mut d = LinearGuard::new(Big::new(), move |b| drop(b.limbs));
         // Significant digits in `d` (from the first nonzero one), and digits after the point.
         let mut digits: i64 = 0;
         let mut discarded = 0i64;
@@ -521,7 +521,7 @@ const EXP_CAP: i64 = 5_000_000_000;
 /// `(q, k, sticky)` with `d * 10^e10 = (q + f) * 2^-k`, `0 <= f < 1`, `sticky` = `f != 0`,
 /// and `2^(Q_BITS - 2) <= q < 2^Q_BITS`. `d` is nonzero.
 fn quotient(n: &mut Big, e10: i64, alloc: Alloc<'_>) -> Result<(u128, i64, bool), Refusal<'static>> {
-    let mut m = LinearGuard::new(Big::new(), move |b| b.limbs.drop_with(alloc));
+    let mut m = LinearGuard::new(Big::new(), move |b| drop(b.limbs));
     m.mul_add_small(1, 1)?;
     let power = u32::try_from(e10.unsigned_abs()).map_err(LitError::from)?;
     if e10 >= 0 {

@@ -85,7 +85,7 @@ pub(crate) fn freeze_field_regions<'n, 'a, S: NamesSource<'n>>(
     kind: tc::AdtKind,
     fields: &[tc::Field],
     alloc: Alloc<'a>,
-) -> Result<(u32, Covariant<'a, Vec<(u32, u32)>>, Covariant<'a, Vec<FieldRegion>>), Why> {
+) -> Result<(u32, Vec<(u32, u32)>, Vec<FieldRegion>), Why> {
     let lifetimes = declared_lifetimes(v)?;
     // Each field's (variant, field within it, written type), in the erased fields' order: the
     // key its column is filed under (heads_regions.rs `FieldAt`; a struct's and a union's
@@ -301,7 +301,7 @@ pub(super) fn copy_args_of<'n, 'a, S: NamesSource<'n>>(
     langs: super::BorrowLangs,
     adt: tc::ItemKey,
     copy_answered: Option<bool>,
-    need: &mut Covariant<'a, Vec<bool>>,
+    need: &mut Vec<bool>,
     alloc: Alloc<'a>,
 ) -> Result<Option<(u32, u32)>, FactUnread> {
     let mut scratch = Covariant::new(Vec::new(), alloc);
@@ -938,10 +938,10 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
     adt: tc::ItemKey,
     adt_drop_impl: Option<bool>,
     adt_uncond_copy: bool,
-    need: &mut Covariant<'a, Vec<bool>>,
-    strict_need: &mut Covariant<'a, Vec<bool>>,
+    need: &mut Vec<bool>,
+    strict_need: &mut Vec<bool>,
     lt_need: &mut Covariant<'a, Vec<bool>>,
-    reads: &mut Covariant<'a, Vec<Read>>,
+    reads: &mut Vec<Read>,
     unread: &mut Option<FactUnread>,
     alloc: Alloc<'a>,
 ) -> DropFactsSummary {
@@ -1485,7 +1485,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
     }
 }
 
-fn push_bool_mask(generics: u32, mask: u64, out: &mut Covariant<'_, Vec<bool>>) -> Option<(u32, u32)> {
+fn push_bool_mask(generics: u32, mask: u64, out: &mut Vec<bool>) -> Option<(u32, u32)> {
     let start = u32::try_from(out.len()).ok()?;
     for j in 0..generics {
         {  out.push(j < 64 && (mask & (1u64 << j)) != 0) };
@@ -1493,7 +1493,7 @@ fn push_bool_mask(generics: u32, mask: u64, out: &mut Covariant<'_, Vec<bool>>) 
     Some((start, generics))
 }
 
-fn push_drop_mask(generics: u32, mask: u64, need: &mut Covariant<'_, Vec<bool>>) -> (bool, Option<(u32, u32)>) {
+fn push_drop_mask(generics: u32, mask: u64, need: &mut Vec<bool>) -> (bool, Option<(u32, u32)>) {
     match push_bool_mask(generics, mask, need) {
         Some(span) => (false, Some(span)),
         None => (true, None),
@@ -1581,10 +1581,10 @@ struct InstAdtInfo {
 }
 
 /// Owned result of [`InstDropEval::eval_body_copy`].
-pub(super) enum InstCopyOwned<'a> {
+pub(super) enum InstCopyOwned {
     Yes,
     No,
-    IfOutlives(Covariant<'a, Vec<blaze_typeck::borrow_air::CopyOutlives>>),
+    IfOutlives(Vec<blaze_typeck::borrow_air::CopyOutlives>),
     Unknown,
 }
 
@@ -1595,19 +1595,19 @@ enum ReqRegs<'r> {
     Unchecked,
 }
 
-enum ImplMatch<'a> {
+enum ImplMatch {
     Selected {
         imp: tc::ItemKey,
-        subst: Covariant<'a, Vec<tc::PTy>>,
+        subst: Vec<tc::PTy>,
         trait_arg_count: usize,
-        imp_lt_map: Covariant<'a, Vec<Option<Option<u32>>>>,
+        imp_lt_map: Vec<Option<Option<u32>>>,
     },
     SelectedIfOutlives {
         imp: tc::ItemKey,
-        subst: Covariant<'a, Vec<tc::PTy>>,
+        subst: Vec<tc::PTy>,
         trait_arg_count: usize,
-        outlives: Covariant<'a, Vec<blaze_typeck::borrow_air::CopyOutlives>>,
-        imp_lt_map: Covariant<'a, Vec<Option<Option<u32>>>>,
+        outlives: Vec<blaze_typeck::borrow_air::CopyOutlives>,
+        imp_lt_map: Vec<Option<Option<u32>>>,
     },
     None,
     OutlivesUnproven,
@@ -1660,9 +1660,9 @@ fn bind_imp_lt_slot(
     }
 }
 
-enum Truth<'a> {
+enum Truth {
     True,
-    TrueIfOutlives(Covariant<'a, Vec<blaze_typeck::borrow_air::CopyOutlives>>),
+    TrueIfOutlives(Vec<blaze_typeck::borrow_air::CopyOutlives>),
     False,
     OutlivesUnproven,
     Unknown,
@@ -1686,22 +1686,22 @@ fn hash_region(h: &mut tc::StableHasher, r: Region) {
 /// Bounded, sound instantiated drop-glue and conditional-`Copy` evaluator for concrete `PTy`s.
 pub(super) struct InstDropEval<'a, 'f> {
     tys: tc::PortableTys<'a>,
-    memo: Covariant<'a, Vec<(tc::PTy, Option<bool>)>>,
-    active: Covariant<'a, Vec<tc::PTy>>,
-    active_goals: Covariant<'a, Vec<(tc::ItemKey, tc::PTy)>>,
-    adt_cache: Covariant<'a, Vec<(tc::ItemKey, InstAdtInfo)>>,
+    memo: Vec<(tc::PTy, Option<bool>)>,
+    active: Vec<tc::PTy>,
+    active_goals: Vec<(tc::ItemKey, tc::PTy)>,
+    adt_cache: Vec<(tc::ItemKey, InstAdtInfo)>,
     adt_facts: Option<&'f crate::front2::adt_facts::AdtFactsTable<'a>>,
     strict_outlives: bool,
     owner_loaded: Option<tc::ItemKey>,
     owner_clauses_incomplete: bool,
-    owner_traits: Covariant<'a, Vec<(tc::ItemKey, Covariant<'a, Vec<tc::PTy>>, Option<Covariant<'a, Vec<Region>>>)>>,
-    owner_projs: Covariant<'a, Vec<(tc::ItemKey, tc::Name, Covariant<'a, Vec<tc::PTy>>, tc::PTy, Option<Covariant<'a, Vec<Region>>>)>>,
-    read_adts: Covariant<'a, Vec<(u128, u64)>>,
+    owner_traits: Vec<(tc::ItemKey, Vec<tc::PTy>, Option<Vec<Region>>)>,
+    owner_projs: Vec<(tc::ItemKey, tc::Name, Vec<tc::PTy>, tc::PTy, Option<Covariant<'a, Vec<Region>>>)>,
+    read_adts: Vec<(u128, u64)>,
     /// Per-impl Rule 21 read digests: `(is_full, digest)` where `false` covers header-match
     /// inputs (`generics`, `polarity`, `self_ty`, `trait_args`) for rejected candidates and `true`
     /// upgrades matched candidates to cover `default`, `assoc`, regions, and `where`-clauses.
     read_impls: Covariant<'a, Map<u128, (bool, u64)>>,
-    read_queries: Covariant<'a, Vec<(u128, u64, u64)>>,
+    read_queries: Vec<(u128, u64, u64)>,
     /// Cached `(imp, has_no_default)` results from structural lowering (`blaze_zir::body::machine::sig::DEFAULT`).
     impl_no_default: Covariant<'a, Map<tc::ItemKey, bool>>,
     /// Memoized positive alias normalizations `(strict_outlives, trait_, name, norm_args) -> PTy`.
@@ -1728,23 +1728,23 @@ enum OutlivesSlot {
     Late,
 }
 
-enum InstClause<'a> {
-    Trait(tc::ItemKey, Covariant<'a, Vec<tc::PTy>>, Option<Covariant<'a, Vec<Region>>>),
+enum InstClause {
+    Trait(tc::ItemKey, Vec<tc::PTy>, Option<Vec<Region>>),
     /// Trait clause on a top-level `Copy` impl whose region column mentions impl lifetime
     /// parameters mapped through `lt_map` (`None` = `'static`, `Some(slot)` = ADT lifetime slot).
-    TraitMapped(tc::ItemKey, Covariant<'a, Vec<tc::PTy>>, Covariant<'a, Vec<Option<u32>>>, Option<u32>),
-    Proj(tc::ItemKey, tc::Name, Covariant<'a, Vec<tc::PTy>>, tc::PTy),
+    TraitMapped(tc::ItemKey, Vec<tc::PTy>, Vec<Option<u32>>, Option<u32>),
+    Proj(tc::ItemKey, tc::Name, Vec<tc::PTy>, tc::PTy),
     /// Projection clause on a conditional `Copy` impl whose region column mentions
     /// `'static` or impl lifetime parameters mapped through `lt_map`, paired with the
     /// pattern `term` in `r.store.tys` (for splitting trait vs term slots) and the
     /// concrete origin base of its `Self` type in the outer ADT.
-    ProjMapped(tc::ItemKey, tc::Name, Covariant<'a, Vec<tc::PTy>>, tc::PTy, Covariant<'a, Vec<Option<u32>>>, tc::PTy, Option<u32>),
+    ProjMapped(tc::ItemKey, tc::Name, Vec<tc::PTy>, tc::PTy, Vec<Option<u32>>, tc::PTy, Option<u32>),
     TypeOutlives(tc::PTy, Option<blaze_typeck::borrow_air::CopyOutlives>),
     /// `pat_ty: region` where `pat_ty` is a nested impl type parameter (e.g. `T: 'a` for
     /// `Tok<'a, Vec<T>>`) or composite predicate type (e.g. `Vec<T>: 'a`, `(&'b T, U): 'a`),
     /// paired with its instantiated concrete `inst_ty`, mapped written clause region column,
     /// and concrete target region index (`u32::MAX` for `'static`).
-    TypeOutlivesComposite(tc::PTy, tc::PTy, Covariant<'a, Vec<OutlivesSlot>>, u32),
+    TypeOutlivesComposite(tc::PTy, tc::PTy, Vec<OutlivesSlot>, u32),
     RegionOutlives(blaze_typeck::borrow_air::CopyOutlives),
     OutlivesUnproven,
     Unknown,
@@ -1947,7 +1947,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             { 
                 subst.extend_from_slice(tr_args);
             }
-            let tr_regs: Option<Covariant<'a, Vec<Region>>> = tr_regs_opt.as_ref().map(|v| {
+            let tr_regs: Option<Vec<Region>> = tr_regs_opt.as_ref().map(|v| {
                 let mut copy = Covariant::new({  Vec::with_capacity(v.len().min(MAX_INITIAL_ROWS)) }, self.alloc);
                 { 
                     copy.extend_from_slice(v);
@@ -2303,7 +2303,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
     }
 
     /// Flushes deduplicated Rule 21 read rows for every ADT, impl, and trait query inspected.
-    pub(super) fn push_reads(&self, reads: &mut Covariant<'a, Vec<Read>>) {
+    pub(super) fn push_reads(&self, reads: &mut Vec<Read>) {
         for &(adt, digest) in self.read_adts.iter() {
             {  reads.push(inst_drop_adt_read(adt, digest)) };
         }
@@ -2747,7 +2747,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         }
     }
 
-    fn copy_own_list(&mut self, list: tc::List) -> Option<Covariant<'a, Vec<tc::PTy>>> {
+    fn copy_own_list(&mut self, list: tc::List) -> Option<Vec<tc::PTy>> {
         let slice = tabled(&mut self.unread, "a list of the drop evaluator's types", self.tys.view().list(list))?;
         let mut out = Covariant::new({  Vec::with_capacity(slice.len().min(MAX_INITIAL_ROWS)) }, self.alloc);
         { 
@@ -3259,12 +3259,12 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         { 
             self.active_goals.push((trait_, self_ty));
         }
-        let mut matched: Option<(tc::ItemKey, Covariant<'a, Vec<tc::PTy>>, usize, Covariant<'a, Vec<Option<Option<u32>>>>)> = None;
+        let mut matched: Option<(tc::ItemKey, Vec<tc::PTy>, usize, Vec<Option<Option<u32>>>)> = None;
         let mut matched_outlives: Option<(
             tc::ItemKey,
-            Covariant<'a, Vec<tc::PTy>>,
+            Vec<tc::PTy>,
             usize,
-            Covariant<'a, Vec<blaze_typeck::borrow_air::CopyOutlives>>,
+            Vec<blaze_typeck::borrow_air::CopyOutlives>,
             Covariant<'a, Vec<Option<Option<u32>>>>,
         )> = None;
         let mut saw_unknown = false;
@@ -3374,8 +3374,8 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     None
                 };
                 let check_self_col = |sc: &[Region],
-                                      obs: &mut Covariant<'a, Vec<blaze_typeck::borrow_air::CopyOutlives>>,
-                                      lt_map: &mut Covariant<'a, Vec<Option<Option<u32>>>>,
+                                      obs: &mut Vec<blaze_typeck::borrow_air::CopyOutlives>,
+                                      lt_map: &mut Vec<Option<Option<u32>>>,
                                       used_fallback: &mut bool|
                  -> bool {
                     if let Some(slot_pos) = mapped_self_pos.as_ref().filter(|pos| pos.len() == sc.len()) {
@@ -3595,9 +3595,9 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         langs: super::BorrowLangs,
         pat_ty: tc::PTy,
         concrete_ty: tc::PTy,
-        out_pos: &mut Covariant<'a, Vec<u32>>,
-        mut param_slots: Option<&mut Covariant<'a, Vec<Option<(u32, u32)>>>>,
-        mut dup_param_obs: Option<&mut Covariant<'a, Vec<blaze_typeck::borrow_air::CopyOutlives>>>,
+        out_pos: &mut Vec<u32>,
+        mut param_slots: Option<&mut Vec<Option<(u32, u32)>>>,
+        mut dup_param_obs: Option<&mut Vec<blaze_typeck::borrow_air::CopyOutlives>>,
         next_concrete: &mut u32,
         depth: u32,
         budget: &mut u32,
@@ -3766,7 +3766,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         pat_term_mapped: &[Option<u32>],
         pat_cursor: &mut usize,
         param_slot_base: &[Option<(u32, u32)>],
-        out: &mut Covariant<'a, Vec<Option<u32>>>,
+        out: &mut Vec<Option<u32>>,
         depth: u32,
         budget: &mut u32,
     ) -> bool {
@@ -4087,7 +4087,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             // concrete outer-ADT origin slots (preserving mappings even when sibling self args
             // are constrained/nested like `Token<'a, Vec<T>, U>`) and record bare type-parameter
             // positions for `adt_facts.required(adt)` and `CopyOutlives::Arg`.
-            let mut adt_req: Option<(Option<crate::front2::adt_outlives::Requirements<'_>>, Covariant<'a, Vec<Option<u32>>>, Covariant<'a, Vec<Option<u32>>>, u32)> =
+            let mut adt_req: Option<(Option<crate::front2::adt_outlives::Requirements<'_>>, Vec<Option<u32>>, Vec<Option<u32>>, u32)> =
                 None;
             if self.strict_outlives {
                 if let Some(head) = r.store.impls.get(&imp) {
@@ -4212,7 +4212,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                             continue;
                         }
                         let mut copy_ob: Option<blaze_typeck::borrow_air::CopyOutlives> = None;
-                        let mut composite_ob: Option<(Covariant<'a, Vec<OutlivesSlot>>, u32)> = None;
+                        let mut composite_ob: Option<(Vec<OutlivesSlot>, u32)> = None;
                         if let Some((req_opt, param_of, lt_map, adt_lts)) = &adt_req {
                             let mapped_reg = match region {
                                 Region::Static => Some(Region::Static),
@@ -4320,7 +4320,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                 }
                             }
                         }
-                        let mut mapped_regs: Option<Covariant<'a, Vec<Option<u32>>>> = None;
+                        let mut mapped_regs: Option<Vec<Option<u32>>> = None;
                         let req_regs = if self.strict_outlives {
                             u32::try_from(nth)
                                 .ok()
@@ -4410,7 +4410,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                 }
                             }
                         }
-                        let mut proj_mapped: Option<Covariant<'a, Vec<Option<u32>>>> = None;
+                        let mut proj_mapped: Option<Vec<Option<u32>>> = None;
                         let proj_regs_ok = if self.strict_outlives {
                             u32::try_from(nth)
                                 .ok()
@@ -4580,13 +4580,13 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                 InstClause::RegionOutlives(ob) => {
                     if !extra_outlives.contains(ob) {
                         { 
-                            extra_outlives.push(*ob);
+                            extra_outlives.push(ob);
                         }
                     }
                 }
                 InstClause::TypeOutlives(inst_ty, copy_ob) => {
-                    if !self.is_trivially_static(r, langs, *inst_ty, 0, budget) {
-                        if let Some(ob) = *copy_ob {
+                    if !self.is_trivially_static(r, langs, inst_ty, 0, budget) {
+                        if let Some(ob) = copy_ob {
                             if !extra_outlives.contains(&ob) {
                                 { 
                                     extra_outlives.push(ob);
@@ -4600,12 +4600,12 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     }
                 }
                 InstClause::TypeOutlivesComposite(pat_ty, inst_ty, mapped_col, region) => {
-                    if !self.is_trivially_static(r, langs, *inst_ty, 0, budget) {
+                    if !self.is_trivially_static(r, langs, inst_ty, 0, budget) {
                         let mut comp_obs = Covariant::new(Vec::new(), self.alloc);
                         let mut pat_cursor = 0usize;
                         let mut stack = Covariant::new(Vec::new(), self.alloc);
                         { 
-                            stack.push((*pat_ty, *inst_ty, 0, false));
+                            stack.push((pat_ty, inst_ty, 0, false));
                         }
                         let mut comp_ok = true;
                         let mut steps = 0u32;
@@ -4638,7 +4638,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                         icur,
                                         base,
                                         npos,
-                                        *region,
+                                        region,
                                         in_fn_ptr,
                                         depth,
                                         &mut comp_obs,
@@ -4675,11 +4675,11 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                             break;
                                         }
                                         OutlivesSlot::Slot(s) => {
-                                            if s != *region {
+                                            if s != region {
                                                 let ob = if in_fn_ptr {
-                                                    blaze_typeck::borrow_air::CopyOutlives::FnPtrRegion { long: s, short: *region }
+                                                    blaze_typeck::borrow_air::CopyOutlives::FnPtrRegion { long: s, short: region }
                                                 } else {
-                                                    blaze_typeck::borrow_air::CopyOutlives::Region { long: s, short: *region }
+                                                    blaze_typeck::borrow_air::CopyOutlives::Region { long: s, short: region }
                                                 };
                                                 if !comp_obs.contains(&ob) {
                                                     { 
@@ -4773,11 +4773,11 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                                 break;
                                             }
                                             OutlivesSlot::Slot(s) => {
-                                                if s != *region {
+                                                if s != region {
                                                     let ob = if in_fn_ptr {
-                                                        blaze_typeck::borrow_air::CopyOutlives::FnPtrRegion { long: s, short: *region }
+                                                        blaze_typeck::borrow_air::CopyOutlives::FnPtrRegion { long: s, short: region }
                                                     } else {
-                                                        blaze_typeck::borrow_air::CopyOutlives::Region { long: s, short: *region }
+                                                        blaze_typeck::borrow_air::CopyOutlives::Region { long: s, short: region }
                                                     };
                                                     if !comp_obs.contains(&ob) {
                                                         { 
@@ -4843,7 +4843,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     }
                 }
                 InstClause::Trait(ct, cargs, req_regs) => {
-                    match self.prove_trait(r, langs, *ct, cargs, req_regs.as_ref().map(|values| values.as_slice()), norm_depth, budget) {
+                    match self.prove_trait(r, langs, ct, cargs, req_regs.as_ref().map(|values| values.as_slice()), norm_depth, budget) {
                         Truth::True => {}
                         Truth::TrueIfOutlives(_) => any_outlives_unproven = true,
                         Truth::False => return Truth::False,
@@ -4870,11 +4870,11 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     // Match `owner_traits` for `(ct, norm_args)` and translate each mapped ADT
                     // lifetime slot into a `CopyOutlives::SlotEqOwner` obligation to be verified
                     // against the concrete place's origins in `blaze-borrow`.
-                    let mut matched_obs: Option<Covariant<'a, Vec<blaze_typeck::borrow_air::CopyOutlives>>> = None;
+                    let mut matched_obs: Option<Vec<blaze_typeck::borrow_air::CopyOutlives>> = None;
                     let mut ambiguous = false;
                     for (ot, oargs, oregs) in self.owner_traits.iter() {
                         let Some(or) = oregs.as_ref().map(|values| values.as_slice()) else { continue };
-                        if *ot != *ct || oargs.as_slice() != norm_args.as_slice() || or.len() != mapped.len() {
+                        if *ot != ct || oargs.as_slice() != norm_args.as_slice() || or.len() != mapped.len() {
                             continue;
                         }
                         let mut obs = Covariant::new(Vec::new(), self.alloc);
@@ -4928,8 +4928,8 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     } else {
                         // Also consult concrete trait impls when no owner clause matched (e.g.
                         // `impl<'a> Marker<'a> for Concrete` or `impl<'x> Marker<'x> for Inner<'x>`).
-                        let req = ReqRegs::Mapped { mapped, self_slot_base: *self_slot_base };
-                        match self.select_impl(r, langs, *ct, &norm_args, req, norm_depth + 1, budget) {
+                        let req = ReqRegs::Mapped { mapped, self_slot_base: self_slot_base };
+                        match self.select_impl(r, langs, ct, &norm_args, req, norm_depth + 1, budget) {
                             ImplMatch::Selected { .. } => {}
                             ImplMatch::SelectedIfOutlives { outlives, .. } => {
                                 for &ob in outlives.iter() {
@@ -4958,7 +4958,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                             }
                         }
                     }
-                    let Some(norm_term) = self.normalize_deep(r, langs, *pterm, norm_depth + 1, budget) else {
+                    let Some(norm_term) = self.normalize_deep(r, langs, pterm, norm_depth + 1, budget) else {
                         any_unknown = true;
                         continue;
                     };
@@ -4970,20 +4970,20 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     // `pat_term_mapped` against the substituted term `*pterm` (filling any
                     // `Param(p)`'s concrete slots from `param_slot_base[p]`).
                     let split_opt = self
-                        .store_ty_slots(r, langs, *pat_term, 0, budget)
+                        .store_ty_slots(r, langs, pat_term, 0, budget)
                         .and_then(|ts| mapped.len().checked_sub(ts));
-                    let mut inst_term_mapped_opt: Option<Covariant<'a, Vec<Option<u32>>>> = None;
-                    let mut full_mapped_opt: Option<Covariant<'a, Vec<Option<u32>>>> = None;
+                    let mut inst_term_mapped_opt: Option<Vec<Option<u32>>> = None;
+                    let mut full_mapped_opt: Option<Vec<Option<u32>>> = None;
                     if let Some(split) = split_opt {
-                        if *pterm == norm_term {
+                        if pterm == norm_term {
                             let (trait_mapped, pat_term_mapped) = mapped.split_at(split);
                             let mut inst_tm = Covariant::new(Vec::new(), self.alloc);
                             let mut cursor = 0usize;
                             if self.build_inst_term_mapped(
                                 r,
                                 langs,
-                                *pat_term,
-                                *pterm,
+                                pat_term,
+                                pterm,
                                 pat_term_mapped,
                                 &mut cursor,
                                 &param_slot_base,
@@ -4992,7 +4992,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                 budget,
                             ) && cursor == pat_term_mapped.len()
                             {
-                                let mut full: Covariant<'a, Vec<Option<u32>>> =
+                                let mut full: Vec<Option<u32>> =
                                     Covariant::new({  Vec::with_capacity(trait_mapped.len().saturating_add(inst_tm.len()).min(MAX_INITIAL_ROWS)) }, self.alloc);
                                 { 
                                     full.extend_from_slice(trait_mapped);
@@ -5006,13 +5006,13 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                         }
                     }
                     let owner_mapped: &[Option<u32>] = full_mapped_opt.as_ref().map(|values| values.as_slice()).unwrap_or(mapped);
-                    let mut matched_obs: Option<Covariant<'a, Vec<blaze_typeck::borrow_air::CopyOutlives>>> = None;
+                    let mut matched_obs: Option<Vec<blaze_typeck::borrow_air::CopyOutlives>> = None;
                     let mut ambiguous = false;
                     let mut saw_owner_unknown = false;
                     for op_ix in 0..self.owner_projs.len() {
                         let Some((opt, opn, opargs, opterm, oregs)) = self.owner_projs.as_slice().get(op_ix) else { break };
                         let Some(or) = oregs.as_ref().map(|values| values.as_slice()) else { continue };
-                        if *opt != *pt || *opn != *pn || opargs.as_slice() != norm_args.as_slice() || or.len() != owner_mapped.len() {
+                        if *opt != pt || *opn != pn || opargs.as_slice() != norm_args.as_slice() || or.len() != owner_mapped.len() {
                             continue;
                         }
                         let opterm = *opterm;
@@ -5081,8 +5081,8 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                         };
                         let (trait_mapped, pat_term_mapped) = mapped.split_at(split);
                         let term_mapped: &[Option<u32>] = inst_term_mapped_opt.as_ref().map(|values| values.as_slice()).unwrap_or(pat_term_mapped);
-                        let req = ReqRegs::Mapped { mapped: trait_mapped, self_slot_base: *self_slot_base };
-                        match self.select_impl(r, langs, *pt, &norm_args, req, norm_depth + 1, budget) {
+                        let req = ReqRegs::Mapped { mapped: trait_mapped, self_slot_base: self_slot_base };
+                        match self.select_impl(r, langs, pt, &norm_args, req, norm_depth + 1, budget) {
                             sel @ (ImplMatch::Selected { .. } | ImplMatch::SelectedIfOutlives { .. }) => {
                                 let (imp, subst, trait_arg_count, outlives, imp_lt_map) = match sel {
                                     ImplMatch::Selected { imp, subst, trait_arg_count, imp_lt_map } => {
@@ -5094,13 +5094,13 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                     ImplMatch::None | ImplMatch::Unknown | ImplMatch::OutlivesUnproven => continue,
                                 };
                                 let assoc_ty = r.store.impls.get(&imp).and_then(|head| {
-                                    head.assoc.iter().find(|&&(n, _)| n == *pn).map(|&(_, t)| t)
+                                    head.assoc.iter().find(|&&(n, _)| n == pn).map(|&(_, t)| t)
                                 });
                                 let Some(aty) = assoc_ty else {
                                     any_unknown = true;
                                     continue;
                                 };
-                                let mut full_subst: Covariant<'a, Vec<tc::PTy>> =
+                                let mut full_subst: Vec<tc::PTy> =
                                     Covariant::new({  Vec::with_capacity(subst.len().saturating_add(norm_args.len()).min(MAX_INITIAL_ROWS)) }, self.alloc);
                                 { 
                                     full_subst.extend_from_slice(&subst);
@@ -5129,8 +5129,8 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                 // through `imp_lt_map`) against `term_mapped` (which includes
                                 // concrete slots of substituted `Param`s when `inst_term_mapped_opt`
                                 // succeeded).
-                                let mut assoc_regs: Option<Covariant<'a, Vec<Region>>> = None;
-                                if let Ok(acol) = r.store.regions.reader(r.store.work_alloc()).impl_assoc(imp, *pn) {
+                                let mut assoc_regs: Option<Vec<Region>> = None;
+                                if let Ok(acol) = r.store.regions.reader(r.store.work_alloc()).impl_assoc(imp, pn) {
                                     let asl = acol.as_slice();
                                     let mut v = Covariant::new({  Vec::with_capacity(asl.len().min(MAX_INITIAL_ROWS)) }, self.alloc);
                                     { 
@@ -5203,13 +5203,13 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     let Some(alias_ty) = tabled(
                         &mut self.unread,
                         "an impl clause's projection",
-                        self.tys.intern(tc::PNode::Alias { trait_: *pt, name: *pn, args: list }),
+                        self.tys.intern(tc::PNode::Alias { trait_: pt, name: pn, args: list }),
                     ) else {
                         any_unknown = true;
                         continue;
                     };
                     let lhs = self.normalize_alias(r, langs, alias_ty, norm_depth, budget);
-                    let rhs = self.normalize_deep(r, langs, *pterm, norm_depth, budget);
+                    let rhs = self.normalize_deep(r, langs, pterm, norm_depth, budget);
                     match (lhs, rhs) {
                         (Some(l), Some(rt)) if l == rt => {}
                         (Some(l), Some(rt))
@@ -5250,7 +5250,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
         region: u32,
         start_in_fn_ptr: bool,
         start_depth: u32,
-        out: &mut Covariant<'a, Vec<blaze_typeck::borrow_air::CopyOutlives>>,
+        out: &mut Vec<blaze_typeck::borrow_air::CopyOutlives>,
         budget: &mut u32,
     ) -> bool {
         let mut cur_slot = base;
@@ -5803,10 +5803,10 @@ pub(super) fn adt_has_alias_field(tys: tc::PTys<'_>, fields: &[tc::Field]) -> bo
 /// `PNode::Alias` is not provably unnormalized in the body, while leaving sibling fields and
 /// provably unnormalized alias fields intact.
 pub(super) struct FieldAliasGuard<'a> {
-    owner_projs: Option<(Covariant<'a, Vec<(tc::ItemKey, tc::Name)>>, bool)>,
-    blanket_cache: Covariant<'a, Vec<(tc::ItemKey, bool)>>,
-    read_blankets: Covariant<'a, Vec<(u128, u64)>>,
-    read_supers: Covariant<'a, Vec<(u128, u64)>>,
+    owner_projs: Option<(Vec<(tc::ItemKey, tc::Name)>, bool)>,
+    blanket_cache: Vec<(tc::ItemKey, bool)>,
+    read_blankets: Vec<(u128, u64)>,
+    read_supers: Vec<(u128, u64)>,
     /// The first fact the guard could not read (a trait's members not made, a field type's
     /// node or list not read): the body's refusal ([`FieldAliasGuard::unread`]). The field is
     /// still suppressed, so nothing is read from a row the guard did not see whole.
@@ -5841,7 +5841,7 @@ impl<'a> FieldAliasGuard<'a> {
         self.unread
     }
 
-    pub(super) fn push_reads(&self, reads: &mut Covariant<'a, Vec<Read>>) {
+    pub(super) fn push_reads(&self, reads: &mut Vec<Read>) {
         for &(tr, digest) in self.read_blankets.iter() {
             {  reads.push(field_alias_blanket_read(tr, digest)) };
         }
@@ -5854,7 +5854,7 @@ impl<'a> FieldAliasGuard<'a> {
         &mut self,
         r: &mut Records<'_, 'n, S>,
         item: tc::ItemKey,
-        out: &mut Covariant<'a, Vec<(tc::ItemKey, tc::Name)>>,
+        out: &mut Vec<(tc::ItemKey, tc::Name)>,
     ) -> bool {
         let mut queue = Covariant::new(Vec::new(), self.alloc);
         let mut visited = Covariant::new(Vec::new(), self.alloc);
@@ -5989,7 +5989,7 @@ impl<'a> FieldAliasGuard<'a> {
         owner: tc::ItemKey,
         body_tys: tc::PTys<'_>,
         adt: tc::ItemKey,
-        out: &mut Covariant<'a, Vec<u32>>,
+        out: &mut Vec<u32>,
     ) -> Option<(u32, u32)> {
         if self.owner_projs.is_none() {
             let mut projs = Covariant::new(Vec::new(), self.alloc);

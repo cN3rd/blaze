@@ -575,7 +575,7 @@ impl ExpandCx for NoHost {
 /// Keep first-request order for diagnostics and dependency reads. Only wide batches
 /// need a separate membership index, which is never iterated.
 struct BodyNeeds {
-    order: Covariant<'static, CapVec<LibKey>>,
+    order: CapVec<LibKey>,
     index: Covariant<'static, Set<LibKey>>,
 }
 
@@ -590,7 +590,7 @@ impl BodyNeeds {
     }
 
     fn insert(&mut self, key: LibKey) -> bool {
-        let alloc = self.order.get().1;
+        let alloc = self.order.1;
         let added = if self.index.is_empty() {
             !self.order.contains(&key)
         } else {
@@ -2010,7 +2010,7 @@ pub(super) fn trim_marks(
     tail.get(..keep).unwrap_or_default()
 }
 
-fn copy_scratch<'a, T: Copy>(src: &[T], alloc: Alloc<'a>) -> Covariant<'a, CapVec<T>> {
+fn copy_scratch<'a, T: Copy>(src: &[T], alloc: Alloc<'a>) -> CapVec<T> {
     Covariant::new(<[_]>::to_vec(src), alloc)
 }
 
@@ -2205,10 +2205,10 @@ struct Site<'n> {
     container: Option<ItemKey>,
     params: OwnedVec<'static, (Name, u32)>,
     /// The const generic parameters among `params` ([`Env::consts`]).
-    consts: Covariant<'static, CapVec<(u32, PTy)>>,
-    bounds: Covariant<'static, CapVec<ParamBound>>,
+    consts: CapVec<(u32, PTy)>,
+    bounds: CapVec<ParamBound>,
     self_: SelfTy,
-    self_assoc: Covariant<'static, CapVec<(Name, PTy)>>,
+    self_assoc: CapVec<(Name, PTy)>,
 }
 
 impl<'n> Site<'n> {

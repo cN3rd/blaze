@@ -166,12 +166,12 @@ pub fn pgo_cumulative_hot_cutoff(
     }
     let bodies = pgo.body_entries();
     let mut weights = {
-        guard(CapVec::with_capacity(bodies.len()), alloc)
+        CapVec::with_capacity(bodies.len())
     };
     let mut total = 0u128;
     for entry in bodies.iter().filter(|entry| entry.weight > 0) {
         total += u128::from(entry.weight);
-        weights.0.push(entry.weight);
+        weights.push(entry.weight);
     }
     // Both tables are sorted by BodyId. An explicit weight, including zero,
     // takes precedence over a body's call-site weights.
@@ -186,16 +186,16 @@ pub fn pgo_cumulative_hot_cutoff(
         while explicit.next_if(|entry| entry.body < body).is_some() {}
         if weight > 0 && !explicit.peek().is_some_and(|entry| entry.body == body) {
             total += u128::from(weight);
-            weights.0.push(weight);
+            weights.push(weight);
         }
     }
-    weights.0.sort_unstable_by(|a, b| b.cmp(a));
+    weights.sort_unstable_by(|a, b| b.cmp(a));
     // ceil(total * num / den), without multiplying the entire total.
     let num = u128::from(PGO_HOT_COVERAGE_NUM);
     let den = u128::from(PGO_HOT_COVERAGE_DEN);
     let target = total / den * num + (total % den * num + den - 1) / den;
     let mut accumulated = 0u128;
-    for &weight in weights.0.iter() {
+    for &weight in weights.iter() {
         accumulated += u128::from(weight);
         if accumulated >= target {
             return weight.min(min_pgo_weight).max(1);
@@ -1358,7 +1358,7 @@ fn hash_adj_callees_into(
     alias_map: Option<&Map<[u8; 32], Symbol, FixedState, SharedAlloc<'static>>>,
     alloc: Alloc<'_>,
 ) -> bool {
-    let mut mapped = guard(CapVec::with_capacity(adj_callee_syms.len()), alloc);
+    let mut mapped = CapVec::with_capacity(adj_callee_syms.len());
     let mut used_alias = false;
     for &csym in adj_callee_syms {
         if csym == self_sym {
@@ -1372,12 +1372,12 @@ fn hash_adj_callees_into(
         } else {
             csym
         };
-        mapped.0.push(eff.0);
+        mapped.push(eff.0);
     }
-    mapped.0.sort_unstable();
-    dedup_sorted(&mut mapped.0);
-    h.update(&u32::try_from(mapped.0.len()).unwrap_or(u32::MAX).to_le_bytes());
-    for sym in mapped.0.iter() {
+    mapped.sort_unstable();
+    dedup_sorted(&mut mapped);
+    h.update(&u32::try_from(mapped.len()).unwrap_or(u32::MAX).to_le_bytes());
+    for sym in mapped.iter() {
         h.update(sym);
     }
     used_alias
@@ -1706,121 +1706,121 @@ fn compute_loop_heat(view: blaze_lir::View<'_>, alloc: Alloc<'_>) -> LoopHeat {
     }
 
     // 1. Build deduplicated forward CSR adjacency over normal blocks.
-    let mut succ_head = guard(CapVec::with_capacity(blocks.saturating_add(1)), alloc);
-    let mut succ_edges = guard(CapVec::with_capacity(blocks.saturating_mul(2)), alloc);
-    succ_head.0.push(0);
+    let mut succ_head = CapVec::with_capacity(blocks.saturating_add(1));
+    let mut succ_edges = CapVec::with_capacity(blocks.saturating_mul(2));
+    succ_head.push(0);
     for b in 0..blocks {
-        let edge_start = succ_edges.0.len();
-        for_each_normal_succ(view, b, |to| succ_edges.0.push(to));
-        if let Some(slice) = succ_edges.0.get_mut(edge_start..) {
+        let edge_start = succ_edges.len();
+        for_each_normal_succ(view, b, |to| succ_edges.push(to));
+        if let Some(slice) = succ_edges.get_mut(edge_start..) {
             slice.sort_unstable();
         }
         let mut write = edge_start;
-        for read in edge_start..succ_edges.0.len() {
-            let Some(&edge) = succ_edges.0.get(read) else {
+        for read in edge_start..succ_edges.len() {
+            let Some(&edge) = succ_edges.get(read) else {
                 break;
             };
             let is_dup = write > edge_start
-                && write.checked_sub(1).and_then(|prev| succ_edges.0.get(prev)).copied() == Some(edge);
+                && write.checked_sub(1).and_then(|prev| succ_edges.get(prev)).copied() == Some(edge);
             if !is_dup {
-                if let Some(slot) = succ_edges.0.get_mut(write) {
+                if let Some(slot) = succ_edges.get_mut(write) {
                     *slot = edge;
                 }
                 write = write.saturating_add(1);
             }
         }
-        succ_edges.0.truncate(write);
-        succ_head.0.push(succ_edges.0.len());
+        succ_edges.truncate(write);
+        succ_head.push(succ_edges.len());
     }
 
     // 2. Iterative DFS from entry block `0` to compute `(dfs_in, dfs_out)` intervals.
-    let mut dfs_in = guard(CapVec::with_capacity(blocks), alloc);
-    dfs_in.0.resize(blocks, u32::MAX);
-    let mut dfs_out = guard(CapVec::with_capacity(blocks), alloc);
-    dfs_out.0.resize(blocks, 0);
-    let mut stack = guard(CapVec::with_capacity(blocks), alloc);
+    let mut dfs_in = CapVec::with_capacity(blocks);
+    dfs_in.resize(blocks, u32::MAX);
+    let mut dfs_out = CapVec::with_capacity(blocks);
+    dfs_out.resize(blocks, 0);
+    let mut stack = CapVec::with_capacity(blocks);
     let mut time = 0u32;
-    if let Some(slot) = dfs_in.0.get_mut(0) {
+    if let Some(slot) = dfs_in.get_mut(0) {
         *slot = time;
         time = time.saturating_add(1);
     }
-    stack.0.push((0usize, succ_head.0.first().copied().unwrap_or(0)));
-    while let Some((u, edge_idx)) = stack.0.last().copied() {
-        let end = succ_head.0.get(u.saturating_add(1)).copied().unwrap_or(0);
+    stack.push((0usize, succ_head.first().copied().unwrap_or(0)));
+    while let Some((u, edge_idx)) = stack.last().copied() {
+        let end = succ_head.get(u.saturating_add(1)).copied().unwrap_or(0);
         if edge_idx < end {
-            if let Some(top) = stack.0.last_mut() {
+            if let Some(top) = stack.last_mut() {
                 top.1 = edge_idx.saturating_add(1);
             }
-            if let Some(&v) = succ_edges.0.get(edge_idx) {
-                if dfs_in.0.get(v).copied() == Some(u32::MAX) {
-                    if let Some(slot) = dfs_in.0.get_mut(v) {
+            if let Some(&v) = succ_edges.get(edge_idx) {
+                if dfs_in.get(v).copied() == Some(u32::MAX) {
+                    if let Some(slot) = dfs_in.get_mut(v) {
                         *slot = time;
                         time = time.saturating_add(1);
                     }
-                    let v_start = succ_head.0.get(v).copied().unwrap_or(0);
-                    stack.0.push((v, v_start));
+                    let v_start = succ_head.get(v).copied().unwrap_or(0);
+                    stack.push((v, v_start));
                 }
             }
         } else {
-            if let Some(slot) = dfs_out.0.get_mut(u) {
+            if let Some(slot) = dfs_out.get_mut(u) {
                 *slot = time;
                 time = time.saturating_add(1);
             }
-            stack.0.pop();
+            stack.pop();
         }
     }
 
     // 3. Gather DFS back-edges `(header, latch)` sorted by header for deterministic merging.
-    let mut back_edges = guard(CapVec::new(), alloc);
+    let mut back_edges = CapVec::new();
     for u in 0..blocks {
-        if dfs_in.0.get(u).copied().unwrap_or(u32::MAX) == u32::MAX {
+        if dfs_in.get(u).copied().unwrap_or(u32::MAX) == u32::MAX {
             continue;
         }
-        let start = succ_head.0.get(u).copied().unwrap_or(0);
-        let end = succ_head.0.get(u.saturating_add(1)).copied().unwrap_or(start);
-        if let Some(slice) = succ_edges.0.get(start..end) {
+        let start = succ_head.get(u).copied().unwrap_or(0);
+        let end = succ_head.get(u.saturating_add(1)).copied().unwrap_or(start);
+        if let Some(slice) = succ_edges.get(start..end) {
             for &h in slice {
-                if is_dfs_descendant(dfs_in.0.as_slice(), dfs_out.0.as_slice(), h, u) {
-                    back_edges.0.push((h, u));
+                if is_dfs_descendant(dfs_in.as_slice(), dfs_out.as_slice(), h, u) {
+                    back_edges.push((h, u));
                 }
             }
         }
     }
-    if back_edges.0.is_empty() {
+    if back_edges.is_empty() {
         return LoopHeat { max_depth: 0, loop_blocks: 0 };
     }
-    back_edges.0.sort_unstable();
+    back_edges.sort_unstable();
 
     // 4. Build reverse CSR predecessor table for bounded natural-loop discovery.
-    let mut pred_count = guard(CapVec::with_capacity(blocks), alloc);
-    pred_count.0.resize(blocks, 0);
-    for &v in succ_edges.0.iter() {
-        if let Some(c) = pred_count.0.get_mut(v) {
+    let mut pred_count = CapVec::with_capacity(blocks);
+    pred_count.resize(blocks, 0);
+    for &v in succ_edges.iter() {
+        if let Some(c) = pred_count.get_mut(v) {
             *c = usize::saturating_add(*c, 1);
         }
     }
-    let mut pred_head = guard(CapVec::with_capacity(blocks.saturating_add(1)), alloc);
+    let mut pred_head = CapVec::with_capacity(blocks.saturating_add(1));
     let mut running = 0usize;
-    pred_head.0.push(0);
-    for &c in pred_count.0.iter() {
+    pred_head.push(0);
+    for &c in pred_count.iter() {
         running = running.saturating_add(c);
-        pred_head.0.push(running);
+        pred_head.push(running);
     }
-    let mut pred_cursor = guard(CapVec::with_capacity(blocks), alloc);
-    if let Some(starts) = pred_head.0.get(..blocks) {
-        pred_cursor.0.extend_from_slice(starts);
+    let mut pred_cursor = CapVec::with_capacity(blocks);
+    if let Some(starts) = pred_head.get(..blocks) {
+        pred_cursor.extend_from_slice(starts);
     }
-    let mut pred_edges = guard(CapVec::with_capacity(succ_edges.0.len()), alloc);
-    pred_edges.0.resize(succ_edges.0.len(), 0);
+    let mut pred_edges = CapVec::with_capacity(succ_edges.len());
+    pred_edges.resize(succ_edges.len(), 0);
     for u in 0..blocks {
-        let start = succ_head.0.get(u).copied().unwrap_or(0);
-        let end = succ_head.0.get(u.saturating_add(1)).copied().unwrap_or(start);
-        if let Some(slice) = succ_edges.0.get(start..end) {
+        let start = succ_head.get(u).copied().unwrap_or(0);
+        let end = succ_head.get(u.saturating_add(1)).copied().unwrap_or(start);
+        if let Some(slice) = succ_edges.get(start..end) {
             for &v in slice {
-                if let Some(cur) = pred_cursor.0.get_mut(v) {
+                if let Some(cur) = pred_cursor.get_mut(v) {
                     let pos = *cur;
                     *cur = pos.saturating_add(1);
-                    if let Some(slot) = pred_edges.0.get_mut(pos) {
+                    if let Some(slot) = pred_edges.get_mut(pos) {
                         *slot = u;
                     }
                 }
@@ -1829,63 +1829,63 @@ fn compute_loop_heat(view: blaze_lir::View<'_>, alloc: Alloc<'_>) -> LoopHeat {
     }
 
     // 5. Accumulate per-block natural loop nesting depth across distinct loop headers.
-    let mut depth = guard(CapVec::with_capacity(blocks), alloc);
-    depth.0.resize(blocks, 0);
-    let mut seen_stamp = guard(CapVec::with_capacity(blocks), alloc);
-    seen_stamp.0.resize(blocks, 0);
-    let mut worklist = guard(CapVec::with_capacity(blocks), alloc);
+    let mut depth = CapVec::with_capacity(blocks);
+    depth.resize(blocks, 0);
+    let mut seen_stamp = CapVec::with_capacity(blocks);
+    seen_stamp.resize(blocks, 0);
+    let mut worklist = CapVec::with_capacity(blocks);
 
     let mut stamp = 0u32;
     let mut idx = 0usize;
     let mut headers_done = 0usize;
-    while idx < back_edges.0.len() && headers_done < MAX_LOOP_HEADERS {
-        let Some((h, _)) = back_edges.0.get(idx).copied() else {
+    while idx < back_edges.len() && headers_done < MAX_LOOP_HEADERS {
+        let Some((h, _)) = back_edges.get(idx).copied() else {
             break;
         };
         stamp = stamp.saturating_add(1);
         headers_done = headers_done.saturating_add(1);
-        worklist.0.clear();
+        worklist.clear();
 
-        if let Some(s) = seen_stamp.0.get_mut(h) {
+        if let Some(s) = seen_stamp.get_mut(h) {
             *s = stamp;
         }
-        if let Some(d) = depth.0.get_mut(h) {
+        if let Some(d) = depth.get_mut(h) {
             *d = u32::saturating_add(*d, 1);
         }
 
-        while let Some((bh, latch)) = back_edges.0.get(idx).copied() {
+        while let Some((bh, latch)) = back_edges.get(idx).copied() {
             if bh != h {
                 break;
             }
             idx = idx.saturating_add(1);
-            if seen_stamp.0.get(latch).copied() != Some(stamp) {
-                if let Some(s) = seen_stamp.0.get_mut(latch) {
+            if seen_stamp.get(latch).copied() != Some(stamp) {
+                if let Some(s) = seen_stamp.get_mut(latch) {
                     *s = stamp;
                 }
-                if let Some(d) = depth.0.get_mut(latch) {
+                if let Some(d) = depth.get_mut(latch) {
                     *d = u32::saturating_add(*d, 1);
                 }
-                worklist.0.push(latch);
+                worklist.push(latch);
             }
         }
 
         let mut wl_head = 0usize;
-        while let Some(cur) = worklist.0.get(wl_head).copied() {
+        while let Some(cur) = worklist.get(wl_head).copied() {
             wl_head = wl_head.saturating_add(1);
-            let p_start = pred_head.0.get(cur).copied().unwrap_or(0);
-            let p_end = pred_head.0.get(cur.saturating_add(1)).copied().unwrap_or(p_start);
-            if let Some(preds) = pred_edges.0.get(p_start..p_end) {
+            let p_start = pred_head.get(cur).copied().unwrap_or(0);
+            let p_end = pred_head.get(cur.saturating_add(1)).copied().unwrap_or(p_start);
+            if let Some(preds) = pred_edges.get(p_start..p_end) {
                 for &p in preds {
-                    if seen_stamp.0.get(p).copied() != Some(stamp)
-                        && is_dfs_descendant(dfs_in.0.as_slice(), dfs_out.0.as_slice(), h, p)
+                    if seen_stamp.get(p).copied() != Some(stamp)
+                        && is_dfs_descendant(dfs_in.as_slice(), dfs_out.as_slice(), h, p)
                     {
-                        if let Some(s) = seen_stamp.0.get_mut(p) {
+                        if let Some(s) = seen_stamp.get_mut(p) {
                             *s = stamp;
                         }
-                        if let Some(d) = depth.0.get_mut(p) {
+                        if let Some(d) = depth.get_mut(p) {
                             *d = u32::saturating_add(*d, 1);
                         }
-                        worklist.0.push(p);
+                        worklist.push(p);
                     }
                 }
             }
@@ -1894,7 +1894,7 @@ fn compute_loop_heat(view: blaze_lir::View<'_>, alloc: Alloc<'_>) -> LoopHeat {
 
     let mut max_depth = 0u32;
     let mut loop_blocks = 0u64;
-    for &d in depth.0.iter() {
+    for &d in depth.iter() {
         if d > 0 {
             loop_blocks = loop_blocks.saturating_add(1);
             if d > max_depth {

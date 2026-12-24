@@ -208,7 +208,7 @@ pub struct Text<'a>(String, Alloc<'a>);
 impl Drop for Text<'_> {
     #[inline]
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.0, String::new()).drop_with(self.1);
+        drop(blaze_own::replace_linear(&mut self.0, String::new()));
     }
 }
 

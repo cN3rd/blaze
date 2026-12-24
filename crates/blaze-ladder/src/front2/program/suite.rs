@@ -92,24 +92,24 @@ impl core::fmt::Display for SuiteError {
 
 /// A test's static reach ([`Suite::reach_of`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Reach<'a> {
+pub struct Reach {
     /// Every fn the entry reaches (the test, its `report` fn, and all they reach, with the
     /// builder's own), sorted by key, once each.
-    pub fns: Covariant<'a, CapVec<ItemKey>>,
+    pub fns: CapVec<ItemKey>,
     /// Over each fn, in that order: its key and its code identity.
     pub digest: ContentId,
 }
 
 /// A suite: the program from all its tests, and each test's row.
-pub struct Suite<'n, 'r, 'a> {
+pub struct Suite<'n, 'r> {
     pub program: Front2Program<'n>,
-    pub rows: Covariant<'a, CapVec<SuiteRow<'r>>>,
+    pub rows: CapVec<SuiteRow<'r>>,
     /// Every key of the walk's steps and [`AMBIENT`], sorted, once each: a key's index here is
     /// its bit in a reach's visited set.
-    nodes: Covariant<'a, CapVec<ItemKey>>,
+    nodes: CapVec<ItemKey>,
     /// Each tabled fn's code identity, by key, sorted ([`code_identity`]): made when the suite
     /// is, while every tabled body still holds its check.
-    codes: Covariant<'a, CapVec<(ItemKey, ContentId)>>,
+    codes: CapVec<(ItemKey, ContentId)>,
 }
 
 /// A fn's code identity at item grain: its item text and the answers its check read (the heads,

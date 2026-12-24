@@ -45,7 +45,7 @@ impl Drop for MacroInputs<'_> {
         let reads = replace_linear(&mut self.0, Vec::new());
         reads.into_iter().rev().for_each(|read| {
             let (MacroInput::Include(text) | MacroInput::Source(text) | MacroInput::Env(text)) = read;
-            text.0.drop_with(self.1);
+            drop(text.0);
         });
     }
 }
@@ -332,9 +332,9 @@ impl Drop for DeferredReads<'_> {
         // The graph can be discarded before complete(). Its table owns the
         // allocator shared by the worklist and every adjacency list.
         let alloc = *self.callers.allocator();
-        replace_linear(&mut self.pending, Vec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.pending, Vec::new()));
         for (_, aliases) in self.callers.drain() {
-            aliases.drop_with(alloc);
+            drop(aliases);
         }
     }
 }
@@ -551,7 +551,7 @@ pub fn macro_inputs<'t, 'a>(
         }
         // The literal parser consumes the balanced call as a unit.
         let close = nesting.leave()?;
-        let mut value = LinearGuard::new(String::new(), move |s| s.drop_with(alloc));
+        let mut value = LinearGuard::new(String::new(), move |s| drop(s));
         let mut part = tokens.next()?;
         let concat = part == "concat";
         if concat {
@@ -731,7 +731,7 @@ fn write_rows(
     alloc: Alloc<'_>,
 ) -> Option<()> {
     if rows.len() > 1 {
-        let mut scratch = LinearGuard::new(blaze_own::cap::try_to_vec(rows).ok()?, move |v| v.drop_with(alloc));
+        let mut scratch = LinearGuard::new(blaze_own::cap::try_to_vec(rows).ok()?, move |v| drop(v));
         // ContentId has 32 bytes, each selecting one of 256 buckets.
         // Counts, prefix sums and cursors never exceed rows.len().
         for byte in (0..32).rev() {

@@ -260,9 +260,9 @@ impl core::fmt::Display for ReadsError {
 
 /// A body's read list (module docs).
 #[derive(Debug)]
-pub struct BodyReads<'a> {
+pub struct BodyReads {
     /// Sorted by fact, one row per fact.
-    pub rows: Covariant<'a, Vec<Read>>,
+    pub rows: Vec<Read>,
     pub reach: Reach,
 }
 
@@ -294,29 +294,29 @@ impl<'a> BodyReads<'a> {
         // One allocation: the reach byte, then per row its fact (25), the answer flag (1) and
         // the answer (a `u64`, 8): 34. Capacity changes no byte hashed.
         {
-            let mut bytes = guard(Vec::with_capacity(1 + self.rows.len() * 34), alloc);
-            bytes.0.push(match self.reach {
+            let mut bytes = Vec::with_capacity(1 + self.rows.len() * 34);
+            bytes.push(match self.reach {
                 Reach::Whole => 1,
                 Reach::Asked => 2,
                 Reach::NotChecked => 3,
             });
             for row in self.rows.iter() {
-                bytes.0.extend_from_slice(&row.fact.bytes());
-                bytes.0.push(u8::from(row.answer.is_some()));
-                bytes.0.extend_from_slice(&row.answer.unwrap_or(0).to_le_bytes());
+                bytes.extend_from_slice(&row.fact.bytes());
+                bytes.push(u8::from(row.answer.is_some()));
+                bytes.extend_from_slice(&row.answer.unwrap_or(0).to_le_bytes());
             }
-            ContentId::of(READS_DOMAIN, bytes.0.as_slice())
+            ContentId::of(READS_DOMAIN, bytes.as_slice())
         }
     }
 }
 
 /// What a check left for its caller to list, filled by `check::check_body_asked`.
-pub struct Asked<'a> {
+pub struct Asked {
     /// The read list of a check that finished but is returned as a failure (diagnostics, or a
     /// gap answered as missing): a finished clean check hands its list back in its `Checked`.
     pub finished: Option<tc::ReadList<'static>>,
     /// Every question the last round that ended in a need asked, sorted, without duplicates.
-    pub questions: Covariant<'a, Vec<Question>>,
+    pub questions: Vec<Question>,
 }
 
 impl<'a> Asked<'a> {
@@ -441,7 +441,7 @@ pub fn fact_of(q: Question, module: tc::ItemKey, paths: &[BodyPath], segments: &
 /// The rows of `questions` (each with its answer's digest in `answers`, or none of them with
 /// one), sorted by fact, one row per fact. Two questions that are one fact must have one
 /// answer.
-pub fn facts_of<'a>(questions: &[Question], answers: Option<&[u64]>, module: tc::ItemKey, paths: &[BodyPath], segments: &[Segment], alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<Read>>, ReadsError> {
+pub fn facts_of<'a>(questions: &[Question], answers: Option<&[u64]>, module: tc::ItemKey, paths: &[BodyPath], segments: &[Segment], alloc: Alloc<'a>) -> Result<Vec<Read>, ReadsError> {
     facts_with_buckets(questions, answers, module, paths, segments, None, alloc)
 }
 
@@ -464,7 +464,7 @@ pub fn facts_with_buckets<'a>(
     segments: &[Segment],
     buckets: Option<(&super::buckets::Buckets, super::buckets::Seen)>,
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, Vec<Read>>, ReadsError> {
+) -> Result<Vec<Read>, ReadsError> {
     let mut rows = { Covariant::new(Vec::with_capacity(questions.len()), alloc) };
     let mut bucket_facts = super::buckets::BucketReadUnion::new(alloc);
     let mut cached_sight: Option<super::buckets::Sight<'_>> = None;

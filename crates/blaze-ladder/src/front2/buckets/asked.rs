@@ -73,13 +73,13 @@ pub struct BucketRead {
 pub(super) struct ImplsCellReplay {
     /// `(crate_index, krate_bytes, cell_bytes)` emitted via `names.impls_read(TableRead::Impls { .. })`
     /// during `candidates_in` / `inherent_candidates_in`, sorted and deduplicated.
-    pub(super) cells: Covariant<'static, CapVec<(usize, [u8; 16], [u8; 16])>>,
+    pub(super) cells: CapVec<(usize, [u8; 16], [u8; 16])>,
     /// Crate indices whose `names.proc_macro(k)` (`NameCell::Root`) was checked on non-`uses_any_filter`
     /// paths, sorted and deduplicated.
-    pub(super) root_crates: Covariant<'static, CapVec<usize>>,
+    pub(super) root_crates: CapVec<usize>,
     /// Crate indices whose `names.may_write_incoherent(k)` was checked when filing an inherent
     /// `SELF_NO_TYPE` impl row, sorted and deduplicated.
-    pub(super) incoherent_checked_crates: Covariant<'static, CapVec<usize>>,
+    pub(super) incoherent_checked_crates: CapVec<usize>,
     /// Whether `Home::Incoherent` was among `[all, bare, blanket]`, requiring a per-body
     /// `names.incoherent_crates()` replay.
     pub(super) used_incoherent: bool,
@@ -100,7 +100,7 @@ impl ImplsCellReplay {
 pub(super) struct TraitReads {
     /// Question-specific reads (all reads for `admit_asked` and non-`Home::Any` `admit_tables`;
     /// shape-specific reads only when `uses_any_filter` is true).
-    pub(super) own: Covariant<'static, CapVec<BucketRead>>,
+    pub(super) own: CapVec<BucketRead>,
     /// When true, this question also read the stretch `TablesCache` (`all_unread_reads` and
     /// `trait_any_filter[&trait_]`).
     pub(super) uses_any_filter: bool,
@@ -110,7 +110,7 @@ pub(super) struct TraitReads {
 
 /// What one answered inherent question read over buckets or impl tables.
 pub(super) struct InherentReads {
-    pub(super) own: Covariant<'static, CapVec<BucketRead>>,
+    pub(super) own: CapVec<BucketRead>,
     /// Exact `NamesSource` / `Recorder` reads to replay on a stretch-reused `admit_tables` hit.
     pub(super) replay: ImplsCellReplay,
 }
@@ -171,7 +171,7 @@ fn first16(id: ContentId) -> u128 {
 }
 
 fn push_prim_head(
-    out: &mut Covariant<'static, CapVec<(Head, Shape)>>,
+    out: &mut CapVec<(Head, Shape)>,
     prim: PrimShape
 ) {
     if let Some(def) = blaze_scope::builtin_type(prim.builtin_name()) {
@@ -194,7 +194,7 @@ pub(super) fn heads_of_with_lib(
     shape: Shape,
     lib: &dyn Fn(ItemKey) -> Option<LibKey>,
     alloc: blaze_own::Alloc<'static>,
-) -> Result<Covariant<'static, CapVec<(Head, Shape)>>, ImplQuestionError> {
+) -> Result<CapVec<(Head, Shape)>, ImplQuestionError> {
     let mut out = Covariant::new(CapVec::new(), alloc);
     match classify_shape_head(&shape) {
         ShapeHead::Primitive(prim) => push_prim_head(&mut out, prim),
@@ -241,7 +241,7 @@ pub(super) fn heads_of_with_lib(
     Ok(out)
 }
 
-fn heads_of<'n, S: NamesSource<'n>>(names: S, keys: &Keys, shape: Shape, alloc: blaze_own::Alloc<'static>) -> Result<Covariant<'static, CapVec<(Head, Shape)>>, ImplQuestionError> {
+fn heads_of<'n, S: NamesSource<'n>>(names: S, keys: &Keys, shape: Shape, alloc: blaze_own::Alloc<'static>) -> Result<CapVec<(Head, Shape)>, ImplQuestionError> {
     heads_of_with_lib(shape, &|k| keys.library_in(names, k), alloc)
 }
 

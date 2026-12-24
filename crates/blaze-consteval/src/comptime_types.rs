@@ -320,7 +320,7 @@ impl<'a> ComptimeStructBuilder<'a> {
 
 impl DropWith<Alloc<'_>> for ComptimeStructBuilder<'_> {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.fields.drop_with(alloc);
+        drop(self.fields);
     }
 }
 
@@ -349,7 +349,7 @@ impl<'a> ComptimeEnumBuilder<'a> {
 
 impl DropWith<Alloc<'_>> for ComptimeEnumBuilder<'_> {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.variants.drop_with(alloc);
+        drop(self.variants);
     }
 }
 
@@ -676,7 +676,7 @@ impl ComptimeTypeEvaluator {
         if args.len() > limits.fuel {
             return Err(UnifiedEvalError::Evaluation(ComptimeTypeError::FuelExhausted));
         }
-        let mut values = LinearGuard::new(Vec::new(), move |v: Vec<ConstVal<'a>>| v.drop_with(alloc));
+        let mut values = LinearGuard::new(Vec::new(), move |v: Vec<ConstVal<'a>>| drop(v));
         for (index, &arg) in args.iter().enumerate() {
             let unsupported = UnifiedEvalError::UnsupportedArgument { index };
             let concrete = if let UnifiedComptimeArg::Linear(expr) = arg {

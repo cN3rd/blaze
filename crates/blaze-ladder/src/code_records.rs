@@ -380,7 +380,7 @@ pub(crate) fn hash_builder_with_producer(
 
 /// A `core::hash::Hasher` that appends every integer little-endian at a fixed width (`usize`
 /// and `isize` as 8 bytes), so a derived `Hash` writes the same bytes on every machine.
-pub(crate) struct Fixed<'v, 'a>(pub(crate) &'v mut Covariant<'a, CapVec<u8>>);
+pub(crate) struct Fixed<'v>(pub(crate) &'v mut CapVec<u8>);
 
 impl core::hash::Hasher for Fixed<'_, '_> {
     /// Never asked by a derived `Hash`; the bytes written are the value.
@@ -908,7 +908,7 @@ fn collect_direct_call_clobbers<'a>(
     view: blaze_lir::View<'_>,
     callee_clobbers: &[(u32, CallClobbers)],
     alloc: Alloc<'a>,
-) -> Covariant<'a, CapVec<(u32, CallClobbers)>> {
+) -> CapVec<(u32, CallClobbers)> {
     let mut inst_call_clobbers = Covariant::new(CapVec::new(), alloc);
     if !callee_clobbers.is_empty() {
         for inst in 0..view.len() {
@@ -1180,7 +1180,7 @@ pub fn emit_code_record_for_machine<'a, 'd>(
     traps: &[TrapSource],
     machine: blaze_tier::Machine,
     alloc: Alloc<'a>,
-) -> Result<(EncodedRecord<'a>, Covariant<'a, CapVec<Declared<'d>>>), CodeRecordError> {
+) -> Result<(EncodedRecord<'a>, CapVec<Declared<'d>>), CodeRecordError> {
     let (code, extra_declared, _clobbers) = emit_code_record_for_machine_with_abi(
         func,
         names,
@@ -1208,7 +1208,7 @@ pub fn emit_code_record_for_machine_with_profile_and_abi<'a, 'd>(
     profile: EmitProfile,
     abi_opts: blaze_emit::OptRecordAbiOpts<'_>,
     alloc: Alloc<'a>,
-) -> Result<(EncodedRecord<'a>, Covariant<'a, CapVec<Declared<'d>>>, CallClobbers), CodeRecordError> {
+) -> Result<(EncodedRecord<'a>, CapVec<Declared<'d>>, CallClobbers), CodeRecordError> {
     let (code, extra_declared, clobbers, _attempt) =
         emit_code_record_for_machine_with_profile_and_abi_tracked(
             func, names, routines, traps, profile, abi_opts, alloc,
@@ -1227,7 +1227,7 @@ pub fn emit_code_record_for_machine_with_profile_and_abi_tracked<'a, 'd>(
     profile: EmitProfile,
     abi_opts: blaze_emit::OptRecordAbiOpts<'_>,
     alloc: Alloc<'a>,
-) -> Result<(EncodedRecord<'a>, Covariant<'a, CapVec<Declared<'d>>>, CallClobbers, Option<DirectIselAttempt>), CodeRecordError> {
+) -> Result<(EncodedRecord<'a>, CapVec<Declared<'d>>, CallClobbers, Option<DirectIselAttempt>), CodeRecordError> {
     let indexed = Routed { names, routines: names.routines() }.indexed(alloc);
     let inst_call_clobbers = if profile == EmitProfile::Fast
         && abi_opts.machine.arch == Arch::Arm64
@@ -1309,7 +1309,7 @@ pub fn emit_code_record_for_machine_with_abi<'a, 'd>(
     traps: &[TrapSource],
     abi_opts: blaze_emit::OptRecordAbiOpts<'_>,
     alloc: Alloc<'a>,
-) -> Result<(EncodedRecord<'a>, Covariant<'a, CapVec<Declared<'d>>>, blaze_tier::CallClobbers), CodeRecordError> {
+) -> Result<(EncodedRecord<'a>, CapVec<Declared<'d>>, blaze_tier::CallClobbers), CodeRecordError> {
     emit_code_record_for_machine_with_profile_and_abi(
         func,
         names,
@@ -1326,14 +1326,14 @@ pub(crate) fn local_statics<'a>(
     statics: &[ItemKey],
     foreign: &[ForeignStatic<'_>],
     alloc: Alloc<'a>,
-) -> crate::guarded::Guarded<'a, CapVec<ItemKey>> {
+) -> CapVec<ItemKey> {
     {
         let mut excluded = guard(blaze_hash::cap::Set::with_capacity(foreign.len(), alloc), alloc);
         for entry in foreign {
             excluded.0.insert(entry.item, alloc);
         }
-        let mut own = guard(CapVec::with_capacity(statics.len()), alloc);
-        own.0.extend(statics.iter().copied().filter(|s| !excluded.0.contains(s)));
+        let mut own = CapVec::with_capacity(statics.len());
+        own.extend(statics.iter().copied().filter(|s| !excluded.0.contains(s)));
         own
     }
 }
@@ -1341,12 +1341,12 @@ pub(crate) fn local_statics<'a>(
 /// Emit the declared statics block, their count (4), then each item key (16), ascending
 /// and each once (a record may name one static at two places). `Err` names what is too large.
 pub(crate) fn put_statics(statics: &[ItemKey], mut write: impl FnMut(&[u8]), alloc: Alloc<'_>) -> Result<(), &'static str> {
-    let mut sorted = { guard(<[_]>::to_vec(statics), alloc) };
-    sorted.0.sort_unstable();
-    dedup_sorted(&mut sorted.0);
-    let count = u32::try_from(sorted.0.len()).map_err(|_| "entry's declared statics")?;
+    let mut sorted = { <[_]>::to_vec(statics) };
+    sorted.sort_unstable();
+    dedup_sorted(&mut sorted);
+    let count = u32::try_from(sorted.len()).map_err(|_| "entry's declared statics")?;
     write(&count.to_le_bytes());
-    for item in sorted.0.iter() {
+    for item in sorted.iter() {
         write(&item.0.to_le_bytes());
     }
     Ok(())
@@ -1767,8 +1767,8 @@ pub fn entry_under(store: &dyn CodeStore, key: CodeKey) -> Result<Option<(CodeKe
 
 /// The in-memory [`CodeStore`]: entries and pointers sorted by key in the caller's allocator.
 pub struct MemoryStore<'a> {
-    rows: Covariant<'a, CapVec<(CodeKey, Covariant<'a, CapVec<u8>>)>>,
-    pointers: Covariant<'a, CapVec<(CodeKey, CodeKey)>>,
+    rows: CapVec<(CodeKey, CapVec<u8>)>,
+    pointers: CapVec<(CodeKey, CodeKey)>,
     /// Writes made (equal rewrites are not counted).
     pub puts: usize,
 }
@@ -1809,7 +1809,7 @@ impl CodeStore for MemoryStore<'_> {
             Ok(at) if self.rows.as_slice().get(at).is_some_and(|row| row.1.as_slice() == bytes) => Ok(()),
             Ok(_) => Err(StoreError::TwoValues { key }),
             Err(at) => {
-                let alloc = self.rows.get().1;
+                let alloc = self.rows.1;
                 {
                     let value = Covariant::new(<[_]>::to_vec(bytes), alloc);
                     self.rows.insert(at, (key, value));
@@ -1910,11 +1910,11 @@ pub fn instance_declares(
     for &s in own.0.iter() {
         d.static_item(s).map_err(large)?;
     }
-    let mut trees = guard(CapVec::new(), alloc);
+    let mut trees = CapVec::new();
     for &table in vtables {
-        trees.0.clear();
-        vtable_trees(table, ground, &mut trees.0, alloc).map_err(CodeRecordError::Symbol)?;
-        d.vtable(table.principal, &trees.0, alloc).map_err(large)?;
+        trees.clear();
+        vtable_trees(table, ground, &mut trees, alloc).map_err(CodeRecordError::Symbol)?;
+        d.vtable(table.principal, &trees, alloc).map_err(large)?;
     }
     for &t in names.tls {
         d.thread_local(t).map_err(large)?;

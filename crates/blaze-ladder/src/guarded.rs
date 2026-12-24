@@ -91,7 +91,7 @@ impl<T> Borrow<[T]> for Covariant<'_, Vec<T>> {
 
 impl<T: Clone> Clone for Covariant<'_, Vec<T>> {
     fn clone(&self) -> Self {
-        let (values, owner) = self.get();
+        let (values, owner) = self;
         { 
             Self::new(values.clone(), *owner)
         }
@@ -100,7 +100,7 @@ impl<T: Clone> Clone for Covariant<'_, Vec<T>> {
 
 impl Clone for Covariant<'_, String> {
     fn clone(&self) -> Self {
-        let (text, owner) = self.get();
+        let (text, owner) = self;
         { 
             Self::new(String::from(text.as_str()), *owner)
         }
@@ -124,7 +124,7 @@ impl<'a, T> Covariant<'a, Vec<T>> {
     }
 
     pub fn allocator(&self) -> &Alloc<'a> {
-        &self.get().1
+        &self.1
     }
 
     pub fn clone_into_in<'b>(&self, alloc: Alloc<'b>) -> OwnedVec<'b, T> where T: Clone {
@@ -144,7 +144,7 @@ impl<'a, T> Covariant<'a, Vec<T>> {
     }
 
     pub fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
-        { Vec::extend(&mut **self, items); }
+        { Vec::extend(&mut *self, items); }
     }
 
     pub fn reserve_in(&mut self, additional: usize) {
@@ -189,9 +189,9 @@ impl<'a, T> IntoIterator for OwnedVec<'a, T> {
     type IntoIter = Items<T, Alloc<'a>>;
 
     fn into_iter(mut self) -> Self::IntoIter {
-        let owner = self.get().1;
+        let owner = self.1;
         let mut shared = SharedVec::new_in(owner);
-        blaze_own::swap_linear(&mut shared.values, &mut *self);
+        blaze_own::swap_linear(&mut shared.values, &mut self);
         shared.into_iter()
     }
 }
@@ -266,7 +266,7 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
 }
 
 /// Format into a string guarded by its allocator, including during formatting.
-pub fn format_covariant<'a>(alloc: Alloc<'a>, args: fmt::Arguments<'_>) -> Covariant<'a, String> {
+pub fn format_covariant<'a>(alloc: Alloc<'a>, args: fmt::Arguments<'_>) -> String {
     let mut buffer = Covariant::new(String::new(), alloc);
     blaze_own::text::format_into(&mut buffer, args);
     buffer
@@ -275,9 +275,9 @@ pub fn format_covariant<'a>(alloc: Alloc<'a>, args: fmt::Arguments<'_>) -> Covar
 pub(crate) fn format_scratch<'a>(
     alloc: Alloc<'a>,
     args: fmt::Arguments<'_>,
-) -> Guarded<'a, String> {
-    let mut buffer = guard(String::new(), alloc);
-    format_into(&mut buffer.0, args, alloc);
+) -> String {
+    let mut buffer = String::new();
+    format_into(&mut buffer, args, alloc);
     buffer
 }
 

@@ -49,7 +49,7 @@ impl core::fmt::Display for LangTwice {
 }
 
 /// The lang items by name, and the deterministic reverse map by key (for O(1) `lang_name_of`).
-fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize)>, scope: Covariant<'n, Vec<usize>>, solved: Option<&'n Names<'n>>, alloc: Alloc<'n>) -> IndexOwned<'n>
+fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize)>, scope: Vec<usize>, solved: Option<&'n Names<'n>>, alloc: Alloc<'n>) -> IndexOwned<'n>
 {
     let mut langs = Covariant::new(Map::with_capacity(found.len(), alloc), alloc);
     let mut lang_by_key = Covariant::new(Map::with_capacity(found.len(), alloc), alloc);
@@ -65,7 +65,7 @@ fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize)>, scope: Covariant<'n, Vec<u
     IndexOwned { langs, lang_by_key, scope, obligations: Obligations::default(), graph_order: solved.map(|s| s.graph().order()) }
 }
 
-fn copy_scope<'a>(scope: &[usize], alloc: Alloc<'a>) -> Covariant<'a, Vec<usize>> {
+fn copy_scope<'a>(scope: &[usize], alloc: Alloc<'a>) -> Vec<usize> {
     let mut copy = Covariant::new(<[_]>::to_vec(scope), alloc);
     copy.sort_unstable();
     dedup_sorted(&mut copy);
@@ -105,7 +105,7 @@ fn collect_source_langs<'n, 'a, S: super::source::NamesSource<'n>>(
     Ok(langs)
 }
 
-struct IndexName(Covariant<'static, String>);
+struct IndexName(String);
 
 impl Borrow<str> for IndexName {
     fn borrow(&self) -> &str {
@@ -135,7 +135,7 @@ pub struct IndexIn {
     shared: SharedAlloc<'static>,
     langs: Covariant<'static, Map<IndexName, LibKey>>,
     lang_by_key: Covariant<'static, Map<LibKey, IndexName>>,
-    scope: Covariant<'static, Vec<usize>>,
+    scope: Vec<usize>,
 }
 
 // SAFETY: all the guards, including the string guards, use the same allocator from the only
@@ -204,7 +204,7 @@ struct IndexOwned<'n> {
     /// What the lang rows are a function of (with the names; rule 21): the roots of the
     /// program they were filed for ([`Linked::roots`]), or, from records, the lang crates
     /// given, sorted. Two indexes of different scope are two programs' and never shared.
-    scope: Covariant<'n, Vec<usize>>,
+    scope: Vec<usize>,
 }
 
 enum IndexData<'n> {

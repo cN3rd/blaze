@@ -55,17 +55,17 @@ pub(super) const IN_TABLE: u8 = 8;
 struct Slot {
     trait_: ItemKey,
     f: ItemKey,
-    name: Covariant<'static, String>,
+    name: String,
 }
 
 /// The slots of each principal met, read once, and each slot fn's shapes for the round.
 pub(super) struct Tables {
     /// Each principal's slot fns, its supertraits' included (in the closure's order; the round
     /// sorts what it asks).
-    slots: Covariant<'static, Map<ItemKey, Covariant<'static, CapVec<Slot>>>>,
+    slots: Map<ItemKey, CapVec<Slot>>,
     /// Each slot fn's shapes this round: the shapes coerced to a principal whose table holds
     /// it, sorted, each once.
-    shapes: Covariant<'static, Map<ItemKey, Covariant<'static, CapVec<Shape>>>>,
+    shapes: Map<ItemKey, CapVec<Shape>>,
 }
 
 impl Default for Tables {
@@ -88,18 +88,18 @@ impl Tables {
         // (principal, the shape coerced to it, or `None` for a coercion from a type the site
         // does not know), sorted so each principal's entries are together.
         let alloc = Alloc::global();
-        let mut made = guard(CapVec::new(), alloc);
+        let mut made = CapVec::new();
         for c in coerced {
-            made.0.extend(c.tables.iter().map(|&(p, s)| (p, Some(s))));
-            made.0.extend(c.open.iter().map(|&p| (p, None)));
+            made.extend(c.tables.iter().map(|&(p, s)| (p, Some(s))));
+            made.extend(c.open.iter().map(|&p| (p, None)));
             if open_all {
-                made.0.extend(c.named.keys().map(|&p| (p, None)));
+                made.extend(c.named.keys().map(|&p| (p, None)));
             }
         }
-        made.0.sort_unstable();
-        dedup_sorted(&mut made.0);
+        made.sort_unstable();
+        dedup_sorted(&mut made);
         let mut last: Option<ItemKey> = None;
-        for &(p, at) in made.0.iter() {
+        for &(p, at) in made.iter() {
             if !self.slots.contains_key(&p) {
                 let list = slots_of(r, p, alloc);
                 self.slots.insert(p, list, alloc);
@@ -155,14 +155,14 @@ pub(super) fn name_principals(t: tc::PTys<'_>, named: &mut HashMap<ItemKey, (), 
 /// The slots of `principal`'s tables: each dispatchable method of the principal and of every
 /// trait its supertrait clauses name, transitively. Order is the closure's; it is a set to its
 /// readers.
-fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey, alloc: Alloc<'static>) -> Covariant<'static, CapVec<Slot>> {
+fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey, alloc: Alloc<'static>) -> CapVec<Slot> {
     let mut out = Covariant::new(CapVec::new(), alloc);
-    let mut traits = guard(CapVec::new(), alloc);
+    let mut traits = CapVec::new();
     // A closure that is not whole stopped at a trait whose head was not made (or past the
     // bound): that trait's table is refused by name where it is made (the module's doc); the
     // traits read before it still give their slots.
-    let _whole = { supertrait_closure(r, &[principal], &mut traits.0, alloc) };
-    for &t in traits.0.iter() {
+    let _whole = { supertrait_closure(r, &[principal], &mut traits, alloc) };
+    for &t in traits.iter() {
         // Each `continue` below is a trait or member the table's maker refuses by name
         // (program.rs `object_tables`): "no library key", "its head", "its members", "made, but
         // no head filed", "a member the front end could not read", "a method with no fn filed

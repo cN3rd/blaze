@@ -167,7 +167,7 @@ struct SightRow {
     closure: Option<Linked<'static>>,
     /// The first 16 bytes of each seen crate's key, sorted: what a read-list row names a crate
     /// by (buckets/asked.rs [`BucketRead::krate`]). Empty when `closure` is `None`.
-    ids: Covariant<'static, CapVec<u128>>,
+    ids: CapVec<u128>,
 }
 
 /// The first 16 bytes of a crate's key, big-endian: [`BucketRead::krate`]'s form.
@@ -969,7 +969,7 @@ struct RowNames<'n, 'm, 'a> {
     /// The trait is kept with the crate it is defined in ([`PathSelf::Trait`]).
     run: Option<(&'n str, LibKey, Option<blaze_id::CrateItemKey>, Result<(ItemKey, Option<usize>), RowMiss>)>,
     selves: Covariant<'a, Map<(LibKey, &'n str, Option<blaze_id::CrateItemKey>), SelfAt>>,
-    path_buf: Covariant<'a, CapVec<&'n str>>,
+    path_buf: CapVec<&'n str>,
     aliases: Option<&'m mut AliasShapes>,
     alloc: blaze_own::Alloc<'a>,
 }
@@ -1653,8 +1653,8 @@ fn inherent_crates<'s, 'n, S: NamesSource<'n>>(facts: BodyHeadFacts<'_, 's, S>, 
     }
 }
 
-fn push<K: core::hash::Hash + Eq, V>(m: &mut Covariant<'static, Map<K, Covariant<'static, CapVec<V>>>>, k: K, v: V) {
-    let owner = m.get().1;
+fn push<K: core::hash::Hash + Eq, V>(m: &mut Map<K, CapVec<V>>, k: K, v: V) {
+    let owner = m.1;
     { let alloc = owner;
         m.entry(k, alloc).or_insert_with(|| Covariant::new(CapVec::new(), owner)).push(v);
     }
@@ -1706,7 +1706,7 @@ pub struct Buckets {
     /// Trait questions whose answer read a provisional impl header during constant evaluation
     /// (`Store::provisional_impls`): cleared once the waited-on constant finishes so the final
     /// `ImplHead` is lowered and cached.
-    provisional_answers: OnceCell<RefCell<Covariant<'static, CapVec<(ItemKey, Shape, Seen)>>>>,
+    provisional_answers: OnceCell<RefCell<CapVec<(ItemKey, Shape, Seen)>>>,
     /// Each crate's sight ([`SightRow`]), made once at its first checked body's first trait
     /// question ([`Buckets::sight`]) in the store's allocator, which that question names.
     sights: OnceCell<Rows<usize, SightRow, blaze_own::Alloc<'static>>>,
@@ -1782,19 +1782,19 @@ impl BodyReplay {
 /// one `RefCell` ([`Buckets`]'s docs).
 pub struct BucketIndex {
     alloc: blaze_own::Alloc<'static>,
-    by_shape: Covariant<'static, Map<(ItemKey, Shape), Covariant<'static, CapVec<LibKey>>>>,
-    any: Covariant<'static, Map<ItemKey, Covariant<'static, CapVec<LibKey>>>>,
+    by_shape: Map<(ItemKey, Shape), CapVec<LibKey>>,
+    any: Map<ItemKey, CapVec<LibKey>>,
     /// Every unread impl ([`Buckets::is_unread`]).
     unread: Covariant<'static, Set<LibKey>>,
     /// Trait impls whose trait path failed, by their self type's shape where it was read
     /// (then also under `AnyInt`/`AnyFloat`), else in `unread_any`: candidates of trait
     /// questions at that shape only, never of inherent ones.
-    unread_by_shape: Covariant<'static, Map<Shape, Covariant<'static, CapVec<LibKey>>>>,
-    unread_any: Covariant<'static, CapVec<LibKey>>,
+    unread_by_shape: Map<Shape, CapVec<LibKey>>,
+    unread_any: CapVec<LibKey>,
     /// Impls not read far enough to tell trait from inherent (no text, not lowered, generics
     /// refused): candidates of every question.
-    unread_blind: Covariant<'static, CapVec<LibKey>>,
-    inherent_by_shape: Covariant<'static, Map<Shape, Covariant<'static, CapVec<LibKey>>>>,
+    unread_blind: CapVec<LibKey>,
+    inherent_by_shape: Map<Shape, CapVec<LibKey>>,
     /// Inherent impls whose self type's shape was not read ([`Buckets::is_unsure`]).
     inherent_any: Covariant<'static, Set<LibKey>>,
     /// How many impl headers the questions made the store lower.
@@ -1808,7 +1808,7 @@ pub struct BucketIndex {
     pub unread_why: OwnedVec<'static, (LibKey, Unread)>,
     /// The negative impls, by trait ([`Filed::Negative`]), each with its self type's shape
     /// (`None`: any), in filing order: no trait question's candidates.
-    negative: Covariant<'static, Map<ItemKey, Covariant<'static, CapVec<(LibKey, Option<Shape>)>>>>,
+    negative: Map<ItemKey, CapVec<(LibKey, Option<Shape>)>>,
     /// Each impl's crate, by key: known without reading its header.
     krates: Covariant<'static, Map<LibKey, usize>>,
     /// The home each answered trait question was narrowed to ([`trait_home`]).
@@ -1817,7 +1817,7 @@ pub struct BucketIndex {
     bare: Covariant<'static, Set<LibKey>>,
     /// Per crate: whether its root turns on `rustc_attrs` ([`Home::Incoherent`]) and whether
     /// it is a linked (non-proc-macro or root) unit.
-    crate_state: Covariant<'static, CapVec<CrateState>>,
+    crate_state: CapVec<CrateState>,
     /// The trait impls filed by their header's text ([`file_by_text`]) because the lowered
     /// header did not name their trait: each is a defect of the lowering or of the block's
     /// module to remove at its home, counted here so it is seen. A set: [`Buckets::answer`]
@@ -1836,7 +1836,7 @@ pub struct BucketIndex {
     bounded: Covariant<'static, Map<LibKey, usize>>,
     /// Over [`Buckets::lazy_in`]: per crate, whether its impls were filed ([`Buckets::admit`]).
     /// Empty over [`Buckets::new_in`], which files every crate's.
-    lazy_filed: Covariant<'static, CapVec<bool>>,
+    lazy_filed: CapVec<bool>,
     /// Over [`Buckets::lazy_in`]: how many impls [`Buckets::admit`] filed from their rows of the
     /// items record, no text opened ([`file_row`]).
     pub filed_from_rows: u32,
@@ -2475,9 +2475,9 @@ impl BucketIndex {
         if home.all == Home::Scoped {
             return out;
         }
-        out.extend_from_slice_in(self.by_shape.get().0.get(&(trait_, shape)).map_or(&[], |v| v.as_slice()));
-        out.extend_from_slice_in(self.any.get().0.get(&trait_).map_or(&[], |v| v.as_slice()));
-        out.extend_from_slice_in(self.unread_by_shape.get().0.get(&shape).map_or(&[], |v| v.as_slice()));
+        out.extend_from_slice_in(self.by_shape.0.get(&(trait_, shape)).map_or(&[], |v| v.as_slice()));
+        out.extend_from_slice_in(self.any.0.get(&trait_).map_or(&[], |v| v.as_slice()));
+        out.extend_from_slice_in(self.unread_by_shape.0.get(&shape).map_or(&[], |v| v.as_slice()));
         out.extend_from_slice_in(&self.unread_any);
         out.extend_from_slice_in(&self.unread_blind);
         self.keep_home(&mut out, home);
@@ -2570,7 +2570,7 @@ impl BucketIndex {
         if home.all == Home::Scoped {
             return out;
         }
-        let filed: &[_] = self.negative.get().0.get(&trait_).map_or(&[], |v| v.as_slice());
+        let filed: &[_] = self.negative.0.get(&trait_).map_or(&[], |v| v.as_slice());
         out.extend(filed.iter().filter(|(_, at)| fits(*at, shape)).map(|(k, _)| *k));
         self.keep_home(&mut out, home);
         out.sort_unstable();
@@ -2580,7 +2580,7 @@ impl BucketIndex {
     /// The candidates for an inherent fn of `shape`, each once.
     pub fn inherent_candidates(&self, shape: Shape, home: Homes) -> OwnedVec<'static, LibKey> {
         let mut out = OwnedVec::new_in(self.work_alloc());
-        out.extend_from_slice_in(self.inherent_by_shape.get().0.get(&shape).map_or(&[], |v| v.as_slice()));
+        out.extend_from_slice_in(self.inherent_by_shape.0.get(&shape).map_or(&[], |v| v.as_slice()));
         out.extend(self.inherent_any.iter().copied());
         // A trait impl (its trait written in its header's text, though unread, refused or
         // lost by the lowering: `written_trait`) is never an inherent candidate; `unread_blind`

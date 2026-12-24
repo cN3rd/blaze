@@ -133,10 +133,10 @@ fn close_of(tokens: &[blaze_expand::Token], open: usize) -> Option<usize> {
 /// The cfg atoms `text` (one item's, its attributes included) evaluates under `cfg`, sorted by
 /// atom, once each. A superset of what its lowering asks (a predicate inside a macro's
 /// definition is read too): a superset only recomputes more, never shares wrongly.
-pub fn cfg_reads<'a>(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)], alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<CfgRead>>, CfgReadError> {
+pub fn cfg_reads<'a>(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)], alloc: Alloc<'a>) -> Result<Vec<CfgRead>, CfgReadError> {
     let stream = lex(text, edition, alloc).map_err(|_| CfgReadError::Lex)?;
     let tokens = stream.tokens();
-    let mut out: Covariant<'a, Vec<CfgRead>> = Covariant::new(Vec::new(), alloc);
+    let mut out: Vec<CfgRead> = Covariant::new(Vec::new(), alloc);
     let ident = |i: usize| {
         let token = tokens.get(i)?;
         matches!(token.kind, TokenKind::Ident { .. }).then(|| stream.text_of(token))
@@ -219,11 +219,11 @@ impl Relative for PrefixSwap {
 /// TODAY'S FORM: each own item's checker key mapped through its place: its file's path and its
 /// item chain (blaze-zir `item_chain`), sorted by key for a binary search. An item a macro
 /// wrote (no file of its own) and a member of a trait or impl are not mapped: they stay absolute.
-pub struct ByPlace<'a> {
+pub struct ByPlace {
     pub own: u64,
     pub own_crate: u128,
     pub root: u128,
-    rows: Covariant<'a, Vec<(u128, u128)>>,
+    rows: Vec<(u128, u128)>,
 }
 
 impl<'a> ByPlace<'a> {
@@ -288,14 +288,14 @@ pub fn shared_key<R: Relative>(base: &UnitBase<'_, R>, item: u128, text: &str) -
 /// A record's read list in relative form: the cfg atoms its text evaluates, then the facts its
 /// check read with every key relative; each sorted, once each.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SharedReads<'a> {
-    pub cfg: Covariant<'a, Vec<CfgRead>>,
-    pub facts: Covariant<'a, Vec<Read>>,
+pub struct SharedReads {
+    pub cfg: Vec<CfgRead>,
+    pub facts: Vec<Read>,
 }
 
 /// `facts` (a body's read list, reads.rs) with each key made relative, beside `cfg`.
-pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Covariant<'a, Vec<CfgRead>>, facts: &[Read], alloc: Alloc<'a>) -> SharedReads<'a> {
-    let mut out: Covariant<'a, Vec<Read>> = { Covariant::new(Vec::with_capacity(facts.len()), alloc) };
+pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Vec<CfgRead>, facts: &[Read], alloc: Alloc<'a>) -> SharedReads<'a> {
+    let mut out: Vec<Read> = { Covariant::new(Vec::with_capacity(facts.len()), alloc) };
     for r in facts {
         out.push(Read { fact: Fact { kind: r.fact.kind, key: base.relative.relative(r.fact.key), detail: r.fact.detail }, answer: r.answer });
     }
@@ -340,8 +340,8 @@ fn moved<'v, V>(filed: &SharedReads<'_>, today: &SharedReads<'_>, replay: &mut i
 /// Shared records: (key, reads, value) rows sorted by key (two records under one key differ in
 /// their reads: a body checked under two cfg outcomes). The in-memory form of the store's rows
 /// for this proof; the store files the same rows by the same keys.
-pub struct SharedRecords<'a, V> {
-    rows: Covariant<'a, Vec<(ContentId, SharedReads<'a>, V)>>,
+pub struct SharedRecords<V> {
+    rows: Vec<(ContentId, SharedReads<'a>, V)>,
 }
 
 impl<'a, V> SharedRecords<'a, V> {

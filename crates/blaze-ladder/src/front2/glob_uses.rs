@@ -88,7 +88,7 @@ fn is_head(segment: &str) -> bool {
 }
 
 /// A copy of `segments` in `alloc`.
-fn copy<'a>(segments: &[&'a str], alloc: Alloc<'a>) -> Covariant<'a, Vec<&'a str>> {
+fn copy<'a>(segments: &[&'a str], alloc: Alloc<'a>) -> Vec<&'a str> {
     Covariant::new({ <[_]>::to_vec(segments) }, alloc)
 }
 
@@ -97,7 +97,7 @@ fn copy<'a>(segments: &[&'a str], alloc: Alloc<'a>) -> Covariant<'a, Vec<&'a str
 pub struct Start<'a> {
     pub abs: bool,
     pub at: LibKey,
-    pub path: Covariant<'a, Vec<&'a str>>,
+    pub path: Vec<&'a str>,
     /// The crate of the macro that wrote the path's first segment when that segment is a
     /// `$crate` (or an opaque `crate`): its token's mark's, by the one resolver-by-mark
     /// (blaze-scope `crate_roots::root_by_mark`, [`Row::first_mark`]). `None`: the body's
@@ -139,7 +139,7 @@ pub struct UseAt<'a> {
     /// through the globs around it, else at the body's module.
     pub start: Option<Start<'a>>,
     /// The path as written (without the `*` of a glob).
-    pub written: Covariant<'a, Vec<&'a str>>,
+    pub written: Vec<&'a str>,
     /// What a refusal names: the body's item and the `use`'s place in it.
     pub item: LibKey,
     pub range: Range,
@@ -151,7 +151,7 @@ pub struct Hit<'a> {
     pub abs: bool,
     pub at: LibKey,
     /// The import's path with the name as its last segment (a named import's: its path).
-    pub path: Covariant<'a, Vec<&'a str>>,
+    pub path: Vec<&'a str>,
     pub target: Target,
     /// The crate [`Self::path`]'s first segment `$crate` names ([`Start::dollar`]).
     pub dollar: Option<CrateItemKey>,
@@ -312,7 +312,7 @@ fn row_start<'n, 'l, 'a, S: NamesSource<'n>>(
 where
     'l: 'a,
 {
-    let mut path: Covariant<'a, Vec<&'a str>> = Covariant::new(Vec::new(), alloc);
+    let mut path: Vec<&'a str> = Covariant::new(Vec::new(), alloc);
     let Some(&first) = row.path.first() else { return Ok(Some(Start { abs: row.abs, at: module, path, dollar: None })) };
     if !super::scope_table::invocation_name(row.abs, first, row.first_mark) {
         path.extend_from_slice(row.path);
@@ -439,8 +439,8 @@ where
 /// while the body is lowered, before its local items are kept): the scan of the body's text
 /// and each written block's module ([`blaze_scope::blocks::block_modules`]). No modules when
 /// the body is no item or member of the library (a local item's own body).
-pub struct PatternBlocks<'a> {
-    nested: Nested<'a>,
+pub struct PatternBlocks {
+    nested: Nested,
     modules: Option<super::scope_table::OwnedHandBlocks<'a>>,
 }
 

@@ -736,8 +736,8 @@ impl CanonTy {
 }
 
 /// Result of canonicalizing an instance's generic arguments.
-pub struct CanonicalArgs<'a> {
-    args: Covariant<'a, CapVec<CanonTy>>,
+pub struct CanonicalArgs {
+    args: CapVec<CanonTy>,
     canonicalized_count: usize,
 }
 
@@ -1053,9 +1053,9 @@ pub struct AdtDefInput<'a> {
 }
 
 /// Flat CSR result of [`analyze_adt_graph`].
-pub struct AdtGraphSummary<'a> {
-    keys: Covariant<'a, CapVec<(ItemKey, u32, u32, bool)>>,
-    uses: Covariant<'a, CapVec<AdtParamUse>>,
+pub struct AdtGraphSummary {
+    keys: CapVec<(ItemKey, u32, u32, bool)>,
+    uses: CapVec<AdtParamUse>,
 }
 
 impl<'a> AdtGraphSummary<'a> {
@@ -1071,7 +1071,7 @@ pub fn analyze_adt_fields<'a>(
     input: AdtDefInput<'_>,
     facts: &dyn AnalysisFacts,
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, CapVec<AdtParamUse>>, PolyError> {
+) -> Result<CapVec<AdtParamUse>, PolyError> {
     if input.param_count > MAX_GENERIC_PARAMS {
         return Err(PolyError::TooManyParams { count: input.param_count });
     }
@@ -1193,7 +1193,7 @@ impl<'a> AdtGraphView<'a> {
 // A field walk accumulates drop facts. A layout-only call argument must instead
 // keep the parameters of any dropping ADT concrete. Checked bodies walk drop
 // separately, and only the body's type table can contribute direct call edges.
-enum UsageTarget<'s, 'a> {
+enum UsageTarget<'s> {
     Fields {
         out: &'s mut [AdtParamUse],
         graph: Option<&'s AdtGraphView<'s>>,
@@ -1207,10 +1207,10 @@ enum UsageTarget<'s, 'a> {
     },
 }
 
-enum UsageSource<'s, 'a> {
+enum UsageSource<'s> {
     Argument,
     Signature,
-    Body(&'s mut Covariant<'a, CapVec<CallEdge>>),
+    Body(&'s mut CapVec<CallEdge>),
 }
 
 fn field_pointer_ctx(node: PNode) -> WalkCtx {
@@ -1620,16 +1620,16 @@ pub struct CallEdge {
 }
 
 /// Local parameter-usage analysis of one function body before interprocedural propagation.
-pub struct FnAnalysis<'a> {
+pub struct FnAnalysis {
     pub item: ItemKey,
     pub param_count: u32,
     /// Local [`ParamUse`] bitflags per generic parameter `0..param_count`.
-    pub local_use: Covariant<'a, CapVec<ParamUse>>,
+    pub local_use: CapVec<ParamUse>,
     /// Direct function-item calls, reified fn items, and custom `Drop` impl calls.
-    pub call_edges: Covariant<'a, CapVec<CallEdge>>,
+    pub call_edges: CapVec<CallEdge>,
     /// Flat arena of callee generic argument [`PTy`]s (indexed by [`CallEdge::args_start`] and
     /// [`CallEdge::args_len`]).
-    pub edge_args: Covariant<'a, CapVec<PTy>>,
+    pub edge_args: CapVec<PTy>,
 }
 
 impl<'a> FnAnalysis<'a> {
@@ -1695,13 +1695,13 @@ const fn combine_adt_ctx(outer: WalkCtx, adt_use: AdtParamUse) -> WalkCtx {
 // ---------------------------------------------------------------------------
 
 /// Flat CSR result of [`propagate_call_graph`]: final transitive [`ParamUse`] per function.
-pub struct PropagatedUsage<'a> {
+pub struct PropagatedUsage {
     /// Sorted by `ItemKey`: `(item, start, len)`.
-    index: Covariant<'a, CapVec<(ItemKey, u32, u32)>>,
+    index: CapVec<(ItemKey, u32, u32)>,
     /// Per-input-function slice range `(start, len)` in `usage`, matching the `analyses` slice order.
-    by_order: Covariant<'a, CapVec<(u32, u32)>>,
+    by_order: CapVec<(u32, u32)>,
     /// Flat array of converged [`ParamUse`] values.
-    usage: Covariant<'a, CapVec<ParamUse>>,
+    usage: CapVec<ParamUse>,
     /// Iterations taken to reach fixpoint.
     pub iterations: u32,
 }
@@ -1849,7 +1849,7 @@ pub fn encode_canonical_instance(
     canon: &[CanonTy],
     ground: PTys<'_>,
     scratch: Alloc<'_>,
-    out: &mut Covariant<'_, CapVec<u8>>,
+    out: &mut CapVec<u8>,
 ) -> Result<(), PolyError> {
     { let alloc = scratch;
         encode_canonical_instance_in(item, canon, ground, out, alloc)
@@ -1860,7 +1860,7 @@ fn encode_canonical_instance_in(
     item: ItemKey,
     canon: &[CanonTy],
     ground: PTys<'_>,
-    out: &mut Covariant<'_, CapVec<u8>>,
+    out: &mut CapVec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<(), PolyError> {
     use blaze_format::WriteBuffer;
@@ -1871,7 +1871,7 @@ fn encode_canonical_instance_in(
 fn encode_canonical_args_in(
     canon: &[CanonTy],
     ground: PTys<'_>,
-    out: &mut Covariant<'_, CapVec<u8>>,
+    out: &mut CapVec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<(), PolyError> {
     use blaze_format::WriteBuffer;
@@ -2105,7 +2105,7 @@ pub fn canonicalize_instance_to_ground<'a>(
     ground: &mut PortableTys<'_>,
     scratch: Alloc<'_>,
     alloc: Alloc<'a>,
-) -> Result<Option<(Covariant<'a, CapVec<CanonTy>>, List)>, PolyError> {
+) -> Result<Option<(CapVec<CanonTy>, List)>, PolyError> {
     check_arg_count(usage, args.len())?;
     // Skip both buffers if no type argument can change.
     if !usage.iter().zip(args).any(|(&u, &arg)| {
@@ -2123,9 +2123,9 @@ pub fn canonicalize_instance_to_ground<'a>(
 
 /// Ground the arguments in one pass. Only the symbol path needs an interned
 /// list when the concrete arguments already equal their representatives.
-struct GroundArgs<'a, 's> {
-    canon: Covariant<'a, CapVec<CanonTy>>,
-    reps: Covariant<'s, CapVec<PTy>>,
+struct GroundArgs<'s> {
+    canon: CapVec<CanonTy>,
+    reps: CapVec<PTy>,
     is_canonicalized: bool,
     lir_signature_invariant: bool,
     rep_changed: bool,
@@ -2179,9 +2179,9 @@ fn ground_args<'a, 's>(
 /// Complete canonical layout-erased identity for one generic instantiation `(item, args)`
 /// produced by [`canonicalize_instance_key`].
 #[derive(Debug)]
-pub struct CanonicalInstance<'a> {
+pub struct CanonicalInstance {
     /// Effective canonical arguments (exotic unrepresentable layouts and const params stay `Concrete`).
-    pub canon: Covariant<'a, CapVec<CanonTy>>,
+    pub canon: CapVec<CanonTy>,
     /// Deterministic layout-erased canonical [`Symbol`] used as the sharing cache key (Rules 21, 25).
     pub symbol: Symbol,
     /// Item-independent canonical argument identity, including retained concrete arguments.
@@ -2304,7 +2304,7 @@ pub enum PolyOptOutReason {
 /// A checked sharing decision. Callers must consume the decision before choosing a code key.
 #[must_use]
 #[derive(Debug)]
-pub enum PolyDedupDecision<'a> {
+pub enum PolyDedupDecision {
     Deduplicate {
         item: ItemKey,
         shape_key: PolyShapeKey,
@@ -2632,7 +2632,7 @@ pub fn analyze_witness_free_text<'a>(
     phantom_data: Option<ItemKey>,
     scratch: Alloc<'_>,
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, CapVec<ParamUse>>, PolyError> {
+) -> Result<CapVec<ParamUse>, PolyError> {
     witness_text_usage(sig, abi, is_impl_method, WitnessSource::Text(text), phantom_data, scratch, alloc)
 }
 
@@ -2644,7 +2644,7 @@ fn witness_text_usage<'a>(
     phantom_data: Option<ItemKey>,
     scratch: Alloc<'_>,
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, CapVec<ParamUse>>, PolyError> {
+) -> Result<CapVec<ParamUse>, PolyError> {
     let param_count_u32 = sig.parent_count.saturating_add(sig.own_count);
     if param_count_u32 == 0 {
         return Ok(Covariant::new(CapVec::new(), alloc));
@@ -2657,7 +2657,7 @@ fn witness_text_usage<'a>(
     let own_count = u32_idx(sig.own_count);
 
     let mut usage = Covariant::new({ CapVec::with_capacity(param_count) }, alloc);
-    let fill_concrete = |u: &mut Covariant<'a, CapVec<ParamUse>>, flag: ParamUse| {
+    let fill_concrete = |u: &mut CapVec<ParamUse>, flag: ParamUse| {
         u.clear();
         u.resize(param_count, flag)
     };
@@ -2952,14 +2952,14 @@ fn witness_text_usage<'a>(
 /// Every variant performs ZERO `check_one` / `try_ensure` calls and is 100% deterministic across
 /// parallel workers (Rules 4, 21, 25).
 #[derive(Clone, PartialEq, Eq)]
-pub enum WitnessFreePlan<'a> {
+pub enum WitnessFreePlan {
     /// Ordinary parameter usage vector (`Unused`, `OpaquePtr`, `LayoutOnly`, `Concrete`) covering
     /// both `impl<T>` parent params (`0..parent_count`) and own params (`parent_count..total`).
     Usage {
-        usage: Covariant<'a, CapVec<ParamUse>>,
+        usage: CapVec<ParamUse>,
         /// Generic ADT `ItemKey`s whose `AdtParamUse` informed `usage` (so callers log
         /// `ReadKind::Adt` on canonical rewrite; Rule 21).
-        adt_deps: Covariant<'a, CapVec<ItemKey>>,
+        adt_deps: CapVec<ItemKey>,
         can_canon: bool,
         /// `true` iff this plan is eligible to be published to `SharedLazyFront::poly_witness_free`.
         shared_witness_eligible: bool,
@@ -3892,7 +3892,7 @@ fn analyze_witness_free_pure_layout<'a>(
     body: &[(&str, parser::SyntaxKind)],
     scratch: Alloc<'_>,
     alloc: Alloc<'a>,
-) -> Result<Option<Covariant<'a, CapVec<ParamUse>>>, PolyError> {
+) -> Result<Option<CapVec<ParamUse>>, PolyError> {
     let parent_count = u32_idx(sig.parent_count);
     let own_count = u32_idx(sig.own_count);
     let param_count = parent_count + own_count;
@@ -4175,7 +4175,7 @@ fn analyze_witness_free_impl_and_adts<'a>(
     facts: &dyn AnalysisFacts,
     scratch: Alloc<'_>,
     alloc: Alloc<'a>,
-) -> Result<Option<(Covariant<'a, CapVec<ParamUse>>, Covariant<'a, CapVec<ItemKey>>)>, PolyError> {
+) -> Result<Option<(CapVec<ParamUse>, CapVec<ItemKey>)>, PolyError> {
     let parent_count = u32_idx(sig.parent_count);
     let own_count = u32_idx(sig.own_count);
     let param_count = parent_count + own_count;
@@ -4337,12 +4337,12 @@ fn thin_param(tys: PTys<'_>, node: PNode, count: usize) -> Result<Option<(usize,
 /// Reuse one work stack across a signature. Without facts only direct pointer and input
 /// PhantomData parameters qualify. With facts, an ADT behind a reference can still observe
 /// its layout (for example the discriminant of Option<T>), even when no drop runs.
-struct WitnessWalk<'f, 's, 'a> {
+struct WitnessWalk<'f, 's> {
     facts: Option<&'f dyn AnalysisFacts>,
     phantom_data: Option<ItemKey>,
-    stack: Covariant<'s, CapVec<(PTy, WalkCtx, bool)>>,
+    stack: CapVec<(PTy, WalkCtx, bool)>,
     seen: Covariant<'s, blaze_hash::cap::Set<u128>>,
-    adt_deps: Covariant<'a, CapVec<ItemKey>>,
+    adt_deps: CapVec<ItemKey>,
 }
 
 impl<'f, 's, 'a> WitnessWalk<'f, 's, 'a> {
@@ -5821,16 +5821,16 @@ pub fn analyze_checked_body<'a>(
 
 // Edges initially point into checked.types. Only pack the arguments of distinct
 // edges into the returned analysis, after both FnDef and checked.callees walks.
-fn append_edge(edges: &mut Covariant<'_, CapVec<CallEdge>>, callee: ItemKey, list: List, is_drop_edge: bool) {
+fn append_edge(edges: &mut CapVec<CallEdge>, callee: ItemKey, list: List, is_drop_edge: bool) {
     edges.push(CallEdge { callee, args_start: list.start, args_len: list.len, is_drop_edge });
 }
 
-struct CheckedWalkCx<'r, 'f, 's, 'e> {
+struct CheckedWalkCx<'r, 'f, 's> {
     tys: PTys<'r>,
     facts: &'f dyn AnalysisFacts,
     local_use: &'s mut [ParamUse],
-    call_edges: &'s mut Covariant<'e, CapVec<CallEdge>>,
-    edge_args: &'s mut Covariant<'e, CapVec<PTy>>,
+    call_edges: &'s mut CapVec<CallEdge>,
+    edge_args: &'s mut CapVec<PTy>,
     stack: &'s mut CapVec<(PTy, WalkCtx, bool)>,
     record_edges: bool,
 }
@@ -6360,15 +6360,15 @@ pub struct WitnessBoundSpec {
 }
 
 /// Deterministic Phase 2 witness-passing plan for one generic function body.
-pub struct WitnessPlan<'a> {
+pub struct WitnessPlan {
     /// Per generic parameter `0..param_count`: `CanonLevel::WitnessRef` iff witness-erased.
-    pub levels: Covariant<'a, CapVec<CanonLevel>>,
+    pub levels: CapVec<CanonLevel>,
     /// Deduplicated witness bounds in deterministic encounter order (`1..=MAX_WITNESS_BOUNDS`).
-    pub bounds: Covariant<'a, CapVec<WitnessBoundSpec>>,
+    pub bounds: CapVec<WitnessBoundSpec>,
     /// Flat backing storage for trait arguments after `Self` (types of `checked.types`, strictly ground).
-    pub bound_arg_tys: Covariant<'a, CapVec<PTy>>,
+    pub bound_arg_tys: CapVec<PTy>,
     /// All traits whose `ObjectTrait` shapes were consulted (for Rule 21 read logging).
-    pub traits: Covariant<'a, CapVec<ItemKey>>,
+    pub traits: CapVec<ItemKey>,
 }
 
 impl WitnessPlan<'_> {
@@ -6712,7 +6712,7 @@ pub fn analyze_witness_plan<'a>(
     let mut edge_args = Covariant::new(CapVec::new(), alloc);
     let mut embed_stack = Covariant::new(CapVec::new(), alloc);
     let mut ground_stack = Covariant::new(CapVec::new(), alloc);
-    let mut raw_bounds: Covariant<'a, CapVec<WitnessBoundSpec>> = Covariant::new(CapVec::new(), alloc);
+    let mut raw_bounds: CapVec<WitnessBoundSpec> = Covariant::new(CapVec::new(), alloc);
     let mut bound_arg_tys = Covariant::new(CapVec::new(), alloc);
     let mut consulted_traits = Covariant::new(CapVec::new(), alloc);
     let checked_tys = checked.types.view();
@@ -7056,9 +7056,9 @@ impl CanonStats {
 /// addressing keyed by canonical [`Symbol`]).
 pub struct CanonTable<'a> {
     alloc: Alloc<'a>,
-    symbols: Covariant<'a, CapVec<Symbol>>,
+    symbols: CapVec<Symbol>,
     /// Open-addressing slots over `symbols`: `0` empty, else `row + 1`.
-    slots: Covariant<'a, CapVec<u32>>,
+    slots: CapVec<u32>,
     stats: CanonStats,
 }
 
@@ -7160,7 +7160,7 @@ struct ForestFrame {
 fn encode_ground_forest(
     top: &[PTy],
     ground: PTys<'_>,
-    out: &mut Covariant<'_, CapVec<u8>>,
+    out: &mut CapVec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<(), PolyError> {
     use blaze_format::WriteBuffer;
@@ -7349,7 +7349,7 @@ fn write_forest_node(
     spans: &mut CapVec<(u32, u32, u32)>,
     by_bytes: &mut blaze_hash::cap::Map<u64, u32>,
     node_bytes: &[u8],
-    out: &mut Covariant<'_, CapVec<u8>>,
+    out: &mut CapVec<u8>,
     base: usize,
     alloc: Alloc<'_>,
 ) -> Result<u32, PolyError> {

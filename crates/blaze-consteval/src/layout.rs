@@ -506,7 +506,7 @@ pub(crate) fn field_ty(key: ItemKey, adt: &Adt<'_>, field: u32, args: List, grou
     let args = {  blaze_own::cap::try_to_vec(source) }
         .map_err(crate::machine::scratch_failure)?;
     let result = blaze_build::ground(adt.types, f.ty, args.as_slice(), ground, scratch, facts);
-    args.drop_with(scratch);
+    drop(args);
     result.map_err(|e| ground_refusal(&e, Some((key, field, f.name)), NO_ROW))
 }
 

@@ -320,10 +320,10 @@ fn capture_keys(
     alloc: Alloc<'_>,
 ) -> Result<Option<List>, BuildError> {
     let mut captures = None;
-    let mut todo = guard(Vec::new(), alloc);
+    let mut todo = Vec::new();
     let mut done = guard(Map::<PTy, bool>::new(), alloc);
-    todo.0.push((me, Some(0usize)));
-    while let Some((ty, depth)) = todo.0.pop() {
+    todo.push((me, Some(0usize)));
+    while let Some((ty, depth)) = todo.pop() {
         let Some(depth) = depth else {
             done.0.insert(ty, true, alloc);
             continue;
@@ -337,26 +337,26 @@ fn capture_keys(
             return Err(BuildError::Malformed { what: "clone field nesting exceeds 256 levels" });
         }
         done.0.insert(ty, false, alloc);
-        todo.0.push((ty, None));
+        todo.push((ty, None));
         let child = Some(depth + 1);
         let view = ground.view();
         let node = view.node(ty).map_err(past_ground)?;
         match node {
             PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) => {
                 for &field in view.list(l).map_err(past_ground)?.iter().rev() {
-                    todo.0.push((field, child));
+                    todo.push((field, child));
                 }
             }
-            PNode::Array(t, _) | PNode::Slice(t) | PNode::Pat(t, _) => todo.0.push((t, child)),
+            PNode::Array(t, _) | PNode::Slice(t) | PNode::Pat(t, _) => todo.push((t, child)),
             PNode::Adt(item, l) => {
                 let adt = facts.adt(item).ok_or(BuildError::NoAdt { adt: item })?;
-                let args = guard(<[_]>::to_vec(view.list(l).map_err(past_ground)?), alloc);
-                if usize::try_from(adt.generics) != Ok(args.0.len()) {
+                let args = <[_]>::to_vec(view.list(l).map_err(past_ground)?);
+                if usize::try_from(adt.generics) != Ok(args.len()) {
                     return Err(BuildError::Malformed { what: "wrong generic argument count for clone field" });
                 }
                 for field in adt.fields.iter().rev() {
-                    let t = blaze_build::ground(adt.types, field.ty, args.0.as_slice(), ground, alloc, facts)?;
-                    todo.0.push((t, child));
+                    let t = blaze_build::ground(adt.types, field.ty, args.as_slice(), ground, alloc, facts)?;
+                    todo.push((t, child));
                 }
             }
             PNode::Closure { owner, ordinal, args } | PNode::Coroutine { owner, ordinal, args } => {
@@ -367,8 +367,8 @@ fn capture_keys(
                     let c = facts.coroutine(owner, ordinal).ok_or(BuildError::CoroutineOwnerUnchecked { owner, ordinal })?;
                     (c.types, c.env)
                 };
-                let args = guard(<[_]>::to_vec(view.list(args).map_err(past_ground)?), alloc);
-                let env = blaze_build::ground(types, env, args.0.as_slice(), ground, alloc, facts)?;
+                let args = <[_]>::to_vec(view.list(args).map_err(past_ground)?);
+                let env = blaze_build::ground(types, env, args.as_slice(), ground, alloc, facts)?;
                 let PNode::Tuple(fields) = ground.view().node(env).map_err(past_ground)? else {
                     return Err(BuildError::Malformed { what: "a capture environment that is not a tuple" });
                 };
@@ -378,7 +378,7 @@ fn capture_keys(
                     key.push(ty);
                 }
                 key.push(env);
-                todo.0.push((env, child));
+                todo.push((env, child));
             }
             PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Bool | PNode::Char | PNode::Int(_)
             | PNode::Uint(_) | PNode::Float(_) | PNode::Str | PNode::Never | PNode::Ref(..)
@@ -406,9 +406,9 @@ impl CloneShim {
         alloc: Alloc<'_>,
         mut holds: impl FnMut(ItemKey, PTy, &mut PortableTys<'_>) -> Result<bool, ResolveError>,
     ) -> Result<ClonePlan, NoteError> {
-        let mut key = guard(Vec::new(), alloc);
-        key.0.push(self.me);
-        let captures = { capture_keys(self.me, facts, ground, &mut key.0, alloc)? };
+        let mut key = Vec::new();
+        key.push(self.me);
+        let captures = { capture_keys(self.me, facts, ground, &mut key, alloc)? };
         let bytes = match (self.rule, copy) {
             (CopyRule::Always, _) => true,
             (CopyRule::Solver, None) => false,
@@ -418,9 +418,9 @@ impl CloneShim {
                 let mut all = copy.is_some();
                 if let Some(copy) = copy {
                     let fields = {
-                        guard(<[_]>::to_vec(ground.view().list(l).map_err(past_ground)?), alloc)
+                        <[_]>::to_vec(ground.view().list(l).map_err(past_ground)?)
                     };
-                    for &field in fields.0.as_slice() {
+                    for &field in fields.as_slice() {
                         if !holds(copy, field, ground)? {
                             all = false;
                             break;
@@ -433,9 +433,9 @@ impl CloneShim {
         let full = |_| BuildError::Malformed { what: "the ground table is full" };
         if let (true, Some(item)) = (bytes, copy) {
             let mark = ground.intern(PNode::FnDef(item, List::EMPTY)).map_err(full)?;
-            key.0.push(mark);
+            key.push(mark);
         }
-        let key_args = ground.intern_list(key.0.as_slice()).map_err(full)?;
+        let key_args = ground.intern_list(key.as_slice()).map_err(full)?;
         Ok(ClonePlan { bytes, key_args })
     }
 }

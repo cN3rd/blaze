@@ -320,9 +320,9 @@ struct Asked {
 
 /// Flat reusable backing buffers for [`ReadLog`]: cleared without freeing capacity between
 /// functions so steady-state logging makes no allocation; both in the log's allocator.
-struct LogBuf<'a> {
-    asked: Covariant<'a, CapVec<Asked>>,
-    args: Covariant<'a, CapVec<PTy>>,
+struct LogBuf {
+    asked: CapVec<Asked>,
+    args: CapVec<PTy>,
 }
 
 /// The questions one build asked ([`Recorded`]), in the order asked. `'a` is its allocator's:
@@ -412,13 +412,13 @@ impl<'a> ReadLog<'a> {
         };
         let answer = match resolved {
             Ok((item, list)) => {
-                let mut name = guard(CapVec::new(), scratch);
+                let mut name = CapVec::new();
                 {
-                    if let Err(why) = encode_instance_into(item, list, ground, &mut name.0, scratch) {
+                    if let Err(why) = encode_instance_into(item, list, ground, &mut name, scratch) {
                         return self.stop(ReadsError::Symbol { kind, item, why });
                     }
                 }
-                Ok(resolve_answer(Read::Have(name.0.as_slice())))
+                Ok(resolve_answer(Read::Have(name.as_slice())))
             }
             Err(ResolveError::Missing(_)) => Err(Stop::Unmade(called.item)),
             Err(ResolveError::NoImpl { .. }) => Ok(resolve_answer(Read::Absent)),
@@ -495,7 +495,7 @@ impl<'a> ReadLog<'a> {
         let buf = self.buf.borrow();
         let mut bytes = Covariant::new(CapVec::new(), scratch);
         let mut rows = {
-            guard(CapVec::with_capacity(buf.asked.len()), scratch)
+            CapVec::with_capacity(buf.asked.len())
         };
         for a in buf.asked.iter() {
             let args = slice_range(buf.args.as_slice(), (a.args_start, a.args_len))
@@ -509,16 +509,16 @@ impl<'a> ReadLog<'a> {
                     .map_err(|why| ReadsError::Symbol { kind: a.kind, item: a.item, why })?;
                 let q_start = u32::try_from(question_start).map_err(|_| ReadsError::TooMany)?;
                 let q_len = u32::try_from(bytes.len() - question_start).map_err(|_| ReadsError::TooMany)?;
-                rows.0.push((q_start, q_len, a.answer, a.kind, a.item));
+                rows.push((q_start, q_len, a.answer, a.kind, a.item));
             }
         }
         let question = |start, len| slice_range(bytes.as_slice(), (start, len));
-        rows.0.sort_unstable_by(|x, y| question(x.0, x.1).cmp(&question(y.0, y.1)));
+        rows.sort_unstable_by(|x, y| question(x.0, x.1).cmp(&question(y.0, y.1)));
         let mut out = {
-            Covariant::new(CapVec::with_capacity(rows.0.len()), scratch)
+            Covariant::new(CapVec::with_capacity(rows.len()), scratch)
         };
         let mut previous: Option<(&[u8], ContentId)> = None;
-        for &(q_start, q_len, answer, kind, item) in rows.0.iter() {
+        for &(q_start, q_len, answer, kind, item) in rows.iter() {
             let q = question(q_start, q_len).ok_or(ReadsError::Question)?;
             if let Some((_, was)) = previous.filter(|&(last, _)| last == q) {
                 if was != answer {
@@ -534,9 +534,9 @@ impl<'a> ReadLog<'a> {
 }
 
 /// A sealed read list: rows of (question, answer digest), sorted by question, each once.
-pub struct ReadList<'a> {
-    bytes: Covariant<'a, CapVec<u8>>,
-    rows: Covariant<'a, CapVec<(u32, u32, ContentId)>>,
+pub struct ReadList {
+    bytes: CapVec<u8>,
+    rows: CapVec<(u32, u32, ContentId)>,
 }
 
 impl<'a> ReadList<'a> {
@@ -769,28 +769,28 @@ pub(crate) fn term(out: &mut impl TermOut, t: PTy, types: PTys<'_>, scratch: All
 fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: TermChildren<'a>, mut remaining: usize, alloc: Alloc<'_>) -> Result<(), Stop> {
     // Charge each handle's entire arity before descent. Every non-root handle,
     // child ordinal and sequence insertion consumes an already charged edge.
-    let mut frames = guard(CapVec::new(), alloc);
-    let mut ordinals = guard(CapVec::<u32>::new(), alloc);
+    let mut frames = CapVec::new();
+    let mut ordinals = CapVec::<u32>::new();
     let mut seen = guard(Map::<PTy, Option<u32>>::new(), alloc);
     let mut sequences = guard(OrderSet::new(), alloc);
     let mut definitions = guard(OrderSet::new(), alloc);
     seen.0.insert(root, None, alloc);
-    frames.0.push((root, children, 0usize));
-    while let Some(&(t, children, first_id)) = frames.0.last() {
-        let child_ids = ordinals.0.as_slice().get(first_id..).ok_or(Stop::Malformed)?;
+    frames.push((root, children, 0usize));
+    while let Some(&(t, children, first_id)) = frames.last() {
+        let child_ids = ordinals.as_slice().get(first_id..).ok_or(Stop::Malformed)?;
         if let Some(child) = children.get(child_ids.len()) {
             match seen.0.get(&child).copied() {
-                Some(Some(id)) => ordinals.0.push(id),
+                Some(Some(id)) => ordinals.push(id),
                 Some(None) => return Err(Stop::Malformed), // edge to an active ancestor
                 None => {
                     // A proper subtree of a finite term differs from every ancestor.
-                    if frames.0.len() >= TERM_NODES {
+                    if frames.len() >= TERM_NODES {
                         return Err(Stop::TooLarge);
                     }
                     let node = types.node(child).map_err(|_| Stop::Malformed)?;
                     let children = TermChildren::new(types, node, &mut remaining)?;
                     seen.0.insert(child, None, alloc);
-                    frames.0.push((child, children, ordinals.0.len()));
+                    frames.push((child, children, ordinals.len()));
                 }
             }
             continue;
@@ -816,9 +816,9 @@ fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: 
             }
         }
         seen.0.insert(t, Some(id), alloc);
-        let _ = frames.0.pop();
-        ordinals.0.truncate(first_id);
-        ordinals.0.push(id);
+        let _ = frames.pop();
+        ordinals.truncate(first_id);
+        ordinals.push(id);
     }
     Ok(())
 }
@@ -1409,16 +1409,16 @@ impl Adts for Recorded<'_, '_> {
     fn drop_with_impl(&self, ty: PTy, context: PTy, ground: &mut PortableTys<'_>) -> Result<Instance, BuildError> {
         let result = self.world.drop_with_impl(ty, context, ground);
         let kind = ReadKind::DropWithImpl;
-        let mut name = guard(CapVec::new(), self.log.alloc);
+        let mut name = CapVec::new();
         let read: Read<&[u8], Refused> = match &result {
             Ok(instance) => {
                 { let alloc = self.log.alloc;
-                    if let Err(why) = encode_instance_into(instance.item, instance.args, ground.view(), &mut name.0, alloc) {
+                    if let Err(why) = encode_instance_into(instance.item, instance.args, ground.view(), &mut name, alloc) {
                         self.log.stop(ReadsError::Symbol { kind, item: instance.item, why });
                         return result;
                     }
                 }
-                Read::Have(name.0.as_slice())
+                Read::Have(name.as_slice())
             }
             Err(why) => Read::Refused(Refused::of_build(why)),
         };
@@ -1591,7 +1591,7 @@ pub trait Beyond {
     }
 }
 
-struct AnswerQuestion<'a>(Covariant<'a, CapVec<u8>>);
+struct AnswerQuestion(CapVec<u8>);
 
 impl core::borrow::Borrow<[u8]> for AnswerQuestion<'_> {
     fn borrow(&self) -> &[u8] {
@@ -1711,7 +1711,7 @@ pub fn verify_today<'r>(
     let recorded = Recorded::new(world, &log);
     let mut args = Covariant::new(CapVec::new(), scratch);
     let mut out = Verified { verdict: Verdict::Holds, asked: 0, known: 0 };
-    let mut held = guard(CapVec::new(), scratch);
+    let mut held = CapVec::new();
     for row in rows {
         let (question, answer) = row.map_err(|_| ReadsError::Question)?;
         let (kind, extra, name) = question_head(question)?;
@@ -1888,7 +1888,7 @@ pub fn verify_today<'r>(
             Err(e) => return Err(e),
         };
         if today == answer {
-            held.0.push((kind, question, today));
+            held.push((kind, question, today));
         } else {
             stale(item, &mut out);
             if !each {
@@ -1896,7 +1896,7 @@ pub fn verify_today<'r>(
             }
         }
     }
-    for &(kind, question, answer) in held.0.iter() {
+    for &(kind, question, answer) in held.iter() {
         let keep = match out.verdict {
             Verdict::Holds => true,
             // These answers can be retained across rounds because the verifier has resolved

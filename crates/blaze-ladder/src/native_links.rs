@@ -56,7 +56,7 @@ pub fn table_digest(table: &[u8]) -> ContentId {
 
 /// The table of the crate `c` resolved by its `CrateScope` job, as bytes in `bump`. A
 /// refused table is written as its refusal's words (state 1), never as an empty table.
-pub fn scope_table<'n, 'b>(c: &CrateNames<'n>, bump: Bump<'b>) -> Result<Covariant<'b, Vec<u8>>, TableError>
+pub fn scope_table<'n, 'b>(c: &CrateNames<'n>, bump: Bump<'b>) -> Result<Vec<u8>, TableError>
 where
     'n: 'b,
 {
@@ -65,11 +65,11 @@ where
     match scope_links(c, bump) {
         Ok(links) => { write_table(&links, &mut out) }?,
         Err(refused) => {
-            let mut words = guard(String::new(), alloc);
-            write_words(&mut words.0, refused, alloc).map_err(|_| TableError::Alloc)?;
+            let mut words = String::new();
+            write_words(&mut words, refused, alloc).map_err(|_| TableError::Alloc)?;
             let mut append = |bytes: &[u8]| { push_all(&mut out, bytes) };
             head(&mut append, 1)?;
-            put_str(&mut append, words.0.as_str())?;
+            put_str(&mut append, words.as_str())?;
         }
     }
     Ok(out)
@@ -224,7 +224,7 @@ pub fn program_key<'a>(
 /// install name comes from (natives.rs `asked`): the caller reads each SDK stub
 /// (`Source::Stub`) through the file system it holds and hands the libraries back resolved as
 /// [`program_key`]'s and [`program_image`]'s `installs`.
-pub fn program_libraries<'a>(crates: &'a [ProgramCrate<'a>], platform: Platform, producer: &'a ProducerId<Native>, alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<Asked<'a>>>, NativeError<'a>> {
+pub fn program_libraries<'a>(crates: &'a [ProgramCrate<'a>], platform: Platform, producer: &'a ProducerId<Native>, alloc: Alloc<'a>) -> Result<Vec<Asked<'a>>, NativeError<'a>> {
     let natives = as_natives(crates, alloc)?;
     asked(&NativeInputs { platform, producer, crates: &natives, installs: &[] }, alloc)
 }
@@ -258,7 +258,7 @@ pub fn program_layout<'a>(
     native_layout(&NativeInputs { platform, producer, crates: &natives, installs }, seed, bump)
 }
 
-fn as_natives<'a>(crates: &'a [ProgramCrate<'a>], alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<CrateNative<'a>>>, NativeError<'a>> {
+fn as_natives<'a>(crates: &'a [ProgramCrate<'a>], alloc: Alloc<'a>) -> Result<Vec<CrateNative<'a>>, NativeError<'a>> {
     let mut natives = Covariant::new(Vec::new(), alloc);
     natives.try_reserve_exact(crates.len()).map_err(|_| NativeError::Alloc)?;
     for c in crates.iter() {

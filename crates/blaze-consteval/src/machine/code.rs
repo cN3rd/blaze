@@ -379,31 +379,31 @@ pub(super) struct Code<A: Allocator + Clone> {
 impl<A: Allocator + Clone> Drop for Code<A> {
     fn drop(&mut self) {
         let alloc = self.alloc.handle();
-        replace_linear(&mut self.reads, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.discrs, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.enums, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.lates, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.repeats, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.parts, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.builds, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.regs_of, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.calls, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.dyn_upcasts, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.vtables, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.fns, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.consts, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.statics, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.u64s, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.slice_ops, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.if_lens, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.if_sames, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.if_variants, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.indexes, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.discr_ops, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.casts, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.tys, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.at, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.ops, cap::Vec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.reads, cap::Vec::new()));
+        drop(replace_linear(&mut self.discrs, cap::Vec::new()));
+        drop(replace_linear(&mut self.enums, cap::Vec::new()));
+        drop(replace_linear(&mut self.lates, cap::Vec::new()));
+        drop(replace_linear(&mut self.repeats, cap::Vec::new()));
+        drop(replace_linear(&mut self.parts, cap::Vec::new()));
+        drop(replace_linear(&mut self.builds, cap::Vec::new()));
+        drop(replace_linear(&mut self.regs_of, cap::Vec::new()));
+        drop(replace_linear(&mut self.calls, cap::Vec::new()));
+        drop(replace_linear(&mut self.dyn_upcasts, cap::Vec::new()));
+        drop(replace_linear(&mut self.vtables, cap::Vec::new()));
+        drop(replace_linear(&mut self.fns, cap::Vec::new()));
+        drop(replace_linear(&mut self.consts, cap::Vec::new()));
+        drop(replace_linear(&mut self.statics, cap::Vec::new()));
+        drop(replace_linear(&mut self.u64s, cap::Vec::new()));
+        drop(replace_linear(&mut self.slice_ops, cap::Vec::new()));
+        drop(replace_linear(&mut self.if_lens, cap::Vec::new()));
+        drop(replace_linear(&mut self.if_sames, cap::Vec::new()));
+        drop(replace_linear(&mut self.if_variants, cap::Vec::new()));
+        drop(replace_linear(&mut self.indexes, cap::Vec::new()));
+        drop(replace_linear(&mut self.discr_ops, cap::Vec::new()));
+        drop(replace_linear(&mut self.casts, cap::Vec::new()));
+        drop(replace_linear(&mut self.tys, cap::Vec::new()));
+        drop(replace_linear(&mut self.at, cap::Vec::new()));
+        drop(replace_linear(&mut self.ops, cap::Vec::new()));
     }
 }
 
@@ -468,7 +468,7 @@ pub(super) struct CodeTable<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for CodeTable<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
-        replace_linear(&mut self.list, cap::Vec::new()).drop_with(storage.handle());
+        drop(replace_linear(&mut self.list, cap::Vec::new()));
     }
 }
 
@@ -945,11 +945,11 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let params = u32::from_usize(typed.body.params.len()).ok_or(malformed("too many parameters"))?;
         let alloc = self.alloc;
         let addressed = { blaze_own::cap::try_from_elem(false, typed.body.pats.len()) }?;
-        let mut addressed = LinearGuard::new(addressed, move |v| v.drop_with(alloc));
+        let mut addressed = LinearGuard::new(addressed, move |v| drop(v));
         // Grounding can move the table. Keep one snapshot across all restarts.
         let args = type_list(self.ground.view(), args).ok_or(malformed("arguments past the ground table"))?;
         let args = { blaze_own::cap::try_to_vec(args) }?;
-        let args = LinearGuard::new(args, move |v| v.drop_with(alloc));
+        let args = LinearGuard::new(args, move |v| drop(v));
         let code = loop {
             let mut code = Code {
                 alloc: Erased::new(codes.alloc),
@@ -991,9 +991,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 compiles: 1,
             };
             let homes = { blaze_own::cap::try_from_elem(Home::None, typed.body.pats.len()) }?;
-            let mut homes = LinearGuard::new(homes, move |v| v.drop_with(alloc));
+            let mut homes = LinearGuard::new(homes, move |v| drop(v));
             let promotion = { blaze_own::cap::try_from_elem(false, typed.body.exprs.len()) }?;
-            let mut promotion = LinearGuard::new(promotion, move |v| v.drop_with(alloc));
+            let mut promotion = LinearGuard::new(promotion, move |v| drop(v));
             let mut tys = scratch_vec::<u32>(alloc);
             let mut or_canon = scratch_vec::<PatId>(alloc);
             let mut targets = scratch_vec::<Target>(alloc);
@@ -1740,9 +1740,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let src = type_list(view, src_l).ok_or(malformed("a source union's members past the ground table"))?;
         let dst = type_list(view, dst_l).ok_or(malformed("a target union's members past the ground table"))?;
         let src_members = { blaze_own::cap::try_to_vec(src) }?;
-        let src_members = LinearGuard::new(src_members, move |v| v.drop_with(alloc));
+        let src_members = LinearGuard::new(src_members, move |v| drop(v));
         let dst_members = { blaze_own::cap::try_to_vec(dst) }?;
-        let dst_members = LinearGuard::new(dst_members, move |v| v.drop_with(alloc));
+        let dst_members = LinearGuard::new(dst_members, move |v| drop(v));
         if let [only] = src_members.as_slice() {
             let Some(j_idx) = dst_members.iter().position(|dm| dm == only) else {
                 let dst = self.reg(cc, Kind::V)?;
@@ -2248,7 +2248,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             let vacant = ConstValId::from_raw(u32::MAX);
             let alloc = self.alloc;
             let ids = { blaze_own::cap::try_from_elem(vacant, parts.len()) }?;
-            let mut ids = LinearGuard::new(ids, move |v| v.drop_with(alloc));
+            let mut ids = LinearGuard::new(ids, move |v| drop(v));
             // Scatter from the original registers, so named fields can occur in
             // any order without reordering stores. Only scalar fields read the list.
             for (&(field, _, _), part) in fields.iter().zip(parts.iter_mut()) {
@@ -3512,7 +3512,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     let (_, ins) = all.split_last().ok_or(malformed("a fn pointer type without its output"))?;
                     let alloc = self.alloc;
                     let inputs = { blaze_own::cap::try_to_vec(ins) }?;
-                    let inputs = LinearGuard::new(inputs, move |v| v.drop_with(alloc));
+                    let inputs = LinearGuard::new(inputs, move |v| drop(v));
                     let list = self.ground.intern_list(inputs.as_slice()).map_err(super::ground_failure)?;
                     let tuple = self.ground.intern(PNode::Tuple(list)).map_err(super::ground_failure)?;
                     // Keyed over the owner's code identity by the one form the run keys a
@@ -3572,8 +3572,8 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         } else {
                             let src_pl = self.as_place(cc, code, out, ty)?;
                             let alloc = self.alloc;
-                            let src_names = LinearGuard::new(self.record_names_c(cc, src_schema)?, move |v| v.drop_with(alloc));
-                            let dst_names = LinearGuard::new(self.record_names_c(cc, dst_schema)?, move |v| v.drop_with(alloc));
+                            let src_names = LinearGuard::new(self.record_names_c(cc, src_schema)?, move |v| drop(v));
+                            let dst_names = LinearGuard::new(self.record_names_c(cc, dst_schema)?, move |v| drop(v));
                             let mut parts = scratch_vec::<(u32, Reg, PTy)>(self.alloc);
                             for (di_idx, &nm) in dst_names.iter().enumerate() {
                                 let si_idx = src_names

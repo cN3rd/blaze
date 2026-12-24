@@ -237,9 +237,9 @@ fn encode_forest(top: &[PTy], ground: PTys<'_>, out: &mut CapVec<u8>, alloc: All
     out.extend_from_slice(&0u32.to_le_bytes());
     let base = out.len();
     let mut forest = Forest::new_in(alloc);
-    let mut refs = guard(CapVec::with_capacity(top.len()), alloc);
+    let mut refs = CapVec::with_capacity(top.len());
     for &t in top {
-        refs.0.push(forest.node_of(t, ground, out, base, alloc)?);
+        refs.push(forest.node_of(t, ground, out, base, alloc)?);
     }
     let count = u32::try_from(forest.spans.len()).map_err(|_| SymbolError::TableFull)?;
     let bytes = overhead + (out.len() - base);
@@ -248,7 +248,7 @@ fn encode_forest(top: &[PTy], ground: PTys<'_>, out: &mut CapVec<u8>, alloc: All
     }
     out.as_mut_slice().get_mut(count_at..base).ok_or(SymbolError::Truncated { at: count_at })?
         .copy_from_slice(&count.to_le_bytes());
-    for r in refs.0.iter() {
+    for r in refs.iter() {
         out.extend_from_slice(&r.to_le_bytes());
     }
     Ok(())
@@ -267,20 +267,20 @@ struct Frame {
 
 /// The writer of one forest: the nodes written, found by content and by ground type, and the
 /// walk's stacks. Every table is in the caller's scratch allocator, and none outlives the call.
-struct Forest<'s> {
+struct Forest {
     /// Each node's (start, length), relative to the forest's first node.
-    spans: Covariant<'s, CapVec<(u32, u32)>>,
+    spans: CapVec<(u32, u32)>,
     /// Open addressing over `spans` by the hash of a node's bytes: 0 is empty, else the node + 1.
-    by_bytes: Covariant<'s, CapVec<u32>>,
+    by_bytes: CapVec<u32>,
     /// (ground type, node) rows: a type met again is its node with no walk.
-    memo: Covariant<'s, CapVec<(PTy, u32)>>,
+    memo: CapVec<(PTy, u32)>,
     /// Open addressing over `memo` by the type: 0 is empty, else the row + 1.
-    by_ty: Covariant<'s, CapVec<u32>>,
+    by_ty: CapVec<u32>,
     /// The bytes of the node being written, before it is known new.
-    node: Covariant<'s, CapVec<u8>>,
-    frames: Covariant<'s, CapVec<Frame>>,
-    kids: Covariant<'s, CapVec<PTy>>,
-    done: Covariant<'s, CapVec<u32>>,
+    node: CapVec<u8>,
+    frames: CapVec<Frame>,
+    kids: CapVec<PTy>,
+    done: CapVec<u32>,
 }
 
 /// The memo's hash of a ground type's index.
@@ -630,8 +630,8 @@ fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>, alloc: Alloc<
     if bytes > NAME_MOST_BYTES || count > NAME_MOST_NODES {
         return Err(SymbolError::TooLarge { nodes: count, bytes });
     }
-    let mut nodes = guard(CapVec::with_capacity(blaze_own::blaze_int::idx(count)), alloc);
-    let mut kids = guard(CapVec::new(), alloc);
+    let mut nodes = CapVec::with_capacity(blaze_own::blaze_int::idx(count));
+    let mut kids = CapVec::new();
     for _ in 0..count {
         let at = r.at;
         let tag = r.u8()?;
@@ -652,22 +652,22 @@ fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>, alloc: Alloc<
             _ => return Err(SymbolError::UnknownTag { tag, at }),
         }
         let want = r.count(REF)?;
-        kids.0.clear();
+        kids.clear();
         for _ in 0..want {
             let ref_at = r.at;
             let k = blaze_own::blaze_int::idx(r.u32()?);
-            kids.0.push(*nodes.0.get(k).ok_or(SymbolError::Ref { at: ref_at })?);
+            kids.push(*nodes.get(k).ok_or(SymbolError::Ref { at: ref_at })?);
         }
-        let t = intern_node(Open { tag, wide, name: name_part, ordinal }, &kids.0, ground)?;
-        nodes.0.push(t);
+        let t = intern_node(Open { tag, wide, name: name_part, ordinal }, &kids, ground)?;
+        nodes.push(t);
     }
-    let mut args = guard(CapVec::with_capacity(top), alloc);
+    let mut args = CapVec::with_capacity(top);
     for _ in 0..top {
         let ref_at = r.at;
         let k = blaze_own::blaze_int::idx(r.u32()?);
-        args.0.push(*nodes.0.get(k).ok_or(SymbolError::Ref { at: ref_at })?);
+        args.push(*nodes.get(k).ok_or(SymbolError::Ref { at: ref_at })?);
     }
-    ground.intern_list(&args.0).map_err(|_| SymbolError::TableFull)
+    ground.intern_list(&args).map_err(|_| SymbolError::TableFull)
 }
 
 /// The node `o` with its children `kids`, interned.
@@ -754,11 +754,11 @@ pub fn fn_symbol_of_name(name: &[u8]) -> Symbol {
 
 /// The symbol of the function instance `item` at `args` (a list of `ground`).
 pub fn fn_symbol(item: ItemKey, args: List, ground: PTys<'_>, scratch: Alloc<'_>) -> Result<Symbol, SymbolError> {
-    let mut name = guard(CapVec::new(), scratch);
+    let mut name = CapVec::new();
     { let alloc = scratch;
-        encode_instance_into(item, args, ground, &mut name.0, alloc)?;
+        encode_instance_into(item, args, ground, &mut name, alloc)?;
     }
-    Ok(fn_symbol_of_name(&name.0))
+    Ok(fn_symbol_of_name(&name))
 }
 
 /// The symbol of the `static` item `item`.
@@ -774,11 +774,11 @@ pub fn tls_symbol(item: ItemKey) -> Symbol {
 /// The symbol of the vtable `table`: its principal's key, then the trees of its concrete type
 /// and of the trait's arguments after `Self`.
 pub fn vtable_symbol(table: VtableRef, ground: PTys<'_>, scratch: Alloc<'_>) -> Result<Symbol, SymbolError> {
-    let mut trees = guard(CapVec::new(), scratch);
+    let mut trees = CapVec::new();
     { let alloc = scratch;
-        vtable_trees(table, ground, &mut trees.0, alloc)?;
+        vtable_trees(table, ground, &mut trees, alloc)?;
     }
-    Ok(vtable_symbol_of_parts(table.principal, &trees.0, scratch))
+    Ok(vtable_symbol_of_parts(table.principal, &trees, scratch))
 }
 
 /// The forests a vtable's symbol and its declared row hold after the principal: its concrete
@@ -802,10 +802,10 @@ pub fn vtable_trees(table: VtableRef, ground: PTys<'_>, out: &mut CapVec<u8>, al
 /// declared `Vtable` row (blaze-tier record/declared.rs) holds, hashed as [`vtable_symbol`] does.
 pub fn vtable_symbol_of_parts(principal: ItemKey, trees: &[u8], scratch: Alloc<'_>) -> Symbol {
     { 
-        let mut name = guard(CapVec::with_capacity(16 + trees.len()), scratch);
-        name.0.extend_from_slice(&principal.0.to_le_bytes());
-        name.0.extend_from_slice(trees);
-        Symbol(ContentId::of(VTABLE_DOMAIN, &name.0).0)
+        let mut name = CapVec::with_capacity(16 + trees.len());
+        name.extend_from_slice(&principal.0.to_le_bytes());
+        name.extend_from_slice(trees);
+        Symbol(ContentId::of(VTABLE_DOMAIN, &name).0)
     }
 }
 

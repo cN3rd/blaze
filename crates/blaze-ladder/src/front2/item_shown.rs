@@ -642,7 +642,7 @@ pub(crate) fn shown_segments<'a, 'n, S: NamesSource<'n>>(
     names: S,
     module: LibKey,
     alloc: Alloc<'a>,
-) -> Option<crate::Covariant<'a, blaze_own::cap::Vec<&'n str>>> {
+) -> Option<blaze_own::cap::Vec<&'n str>> {
     let Ok(mut named) = names.written_module(module, 0) else { return None };
     let mut path = names.module_path(named)?;
     {

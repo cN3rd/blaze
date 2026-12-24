@@ -248,7 +248,7 @@ fn write_cut(out: &mut dyn fmt::Write, what: &dyn fmt::Display, alloc: Alloc<'_>
 fn classes_of<'a, 's, T: Copy>(
     examples: impl Iterator<Item = (&'s str, T)>,
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, Vec<(&'s str, usize, T)>>, fmt::Error> {
+) -> Result<Vec<(&'s str, usize, T)>, fmt::Error> {
     let mut by_class = Covariant::new(Map::new(), alloc);
     let mut classes = Covariant::new(Vec::new(), alloc);
     for (class, example) in examples {

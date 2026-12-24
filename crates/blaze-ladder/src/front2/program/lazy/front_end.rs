@@ -45,7 +45,7 @@ fn shared_in_body_const_key(key: ItemKey) -> ItemKey {
 pub(super) struct InternalBindings<'n> {
     definitions: Covariant<'n, CapMap<ItemKey, ItemKey>>,
     callers: Covariant<'n, CapSet<ItemKey>>,
-    reads: Covariant<'n, CapVec<TableRead>>,
+    reads: CapVec<TableRead>,
     // Specialization rows outlive their bodies.
     inline_for_rows: InlineForRows<'n>,
     inline_for_spellings: InlineForSpellings,
@@ -65,7 +65,7 @@ impl<'n> InternalBindings<'n> {
 }
 
 fn binding_reads<'n, S: NamesSource<'n>>(
-    reads: &mut Covariant<'n, CapVec<TableRead>>,
+    reads: &mut CapVec<TableRead>,
     callers: &mut Covariant<'n, CapSet<ItemKey>>,
     owner: Option<ItemKey>,
     names: S,
@@ -210,10 +210,10 @@ fn inline_for_specialized_row_index_compares_only_hash_candidates() {
 /// (`Some(def)`) and external C misses (`None`) per declaration key so repeated queries are O(1),
 /// and keep the covering `NameCell::Exports` reads once for callers.
 pub(super) struct ExportBindings<'n> {
-    linked: Option<Covariant<'n, CapVec<usize>>>,
+    linked: Option<CapVec<usize>>,
     resolved: Covariant<'n, CapMap<ItemKey, Option<ItemKey>>>,
     callers: Covariant<'n, CapSet<ItemKey>>,
-    reads: Covariant<'n, CapVec<TableRead>>,
+    reads: CapVec<TableRead>,
     refused: Option<Front2Refusal>,
 }
 

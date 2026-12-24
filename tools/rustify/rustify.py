@@ -59,7 +59,29 @@ import sys
 from tree_sitter import Language, Parser
 import tree_sitter_rust
 
-PARSER = Parser(Language(tree_sitter_rust.language()))
+_PARSER = Parser(Language(tree_sitter_rust.language()))
+
+
+class _CachedParser:
+    """`PARSER.parse(source)` memoized by the source's bytes: diagnostic modes parse one file once
+    per diagnostic, and sources do not change while edits are collected."""
+
+    def __init__(self):
+        self._cache = {}
+
+    def parse(self, source, *args, **kwargs):
+        if args or kwargs:
+            return _PARSER.parse(source, *args, **kwargs)
+        key = bytes(source)
+        tree = self._cache.get(key)
+        if tree is None:
+            if len(self._cache) > 4096:
+                self._cache.clear()
+            tree = self._cache[key] = _PARSER.parse(key)
+        return tree
+
+
+PARSER = _CachedParser()
 COMMENTS = {"block_comment", "line_comment"}
 OPAQUE = COMMENTS | {"string_literal", "raw_string_literal", "char_literal"}
 IDENT = re.compile(rb"(?:r#)?[A-Za-z_][A-Za-z0-9_]*")

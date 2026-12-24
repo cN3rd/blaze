@@ -1128,8 +1128,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             let scratch = blaze_own::Erased::new(frame);
             let alloc = scratch.handle();
             let total = view.expansion_keys.len();
-            let mut chain = guard(CapVec::new(), alloc);
-            let chain = &mut chain.0;
+            let mut chain = CapVec::new();
+            let chain = &mut chain;
             let mut cur = target_exp;
             for _ in 0..=total {
                 chain.push(cur);
@@ -1167,8 +1167,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 let writer_text = view.expansion_text(writer).ok()?;
                 let writer_blocks = blaze_scope::expanded_blocks::expansion_blocks(writer_text, alloc).ok()?;
                 let block_count = writer_blocks.nested.blocks.len();
-                let mut writer_modules = guard(CapVec::new(), alloc);
-                let writer_modules = &mut writer_modules.0;
+                let mut writer_modules = CapVec::new();
+                let writer_modules = &mut writer_modules;
                 writer_modules.resize(block_count, None);
                 for (b, block) in writer_blocks.nested.blocks.iter().enumerate() {
                     let Some(ordinal) = writer_blocks.ordinals.get(b).copied().flatten() else { continue };
@@ -1376,7 +1376,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         r: Range,
         ty: Option<PNode>,
         carried_owner: Option<(super::anon::HeadOwner, Option<&str>, Option<super::anon::HeadSite<'n>>)>,
-        carried_edits: Option<Covariant<'static, CapVec<super::anon::TextEdit>>>,
+        carried_edits: Option<CapVec<super::anon::TextEdit>>,
     ) -> Result<(u128, Option<PNode>), Why> {
         let text = text.trim();
         let orig_source = orig_source.trim();
@@ -1672,8 +1672,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     Bounds::Done(b) => (b, true),
                 };
                 let alloc = tys.alloc();
-                let mut found = guard(CapVec::new(), alloc);
-                let found = &mut found.0;
+                let mut found = CapVec::new();
+                let found = &mut found;
                 for b in bounds.iter().filter(|b| b.param == param) {
                     if let Some(owner) = self.assoc_owner(tys, b.trait_, b.args, name, r, shown)? {
                         if !found.iter().any(|x| *x == owner) {
@@ -1696,8 +1696,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     let (g, _) = self.heads.trait_head(tr).ok_or(Why::Need(tr))?;
                     let args = param_list(tys, g)?;
                     let alloc = tys.alloc();
-                    let mut found = guard(CapVec::new(), alloc);
-                    let found = &mut found.0;
+                    let mut found = CapVec::new();
+                    let found = &mut found;
                     if let Some(owner) = self.assoc_owner(tys, tr, args, name, r, shown)? {
                         found.push(owner);
                     }
@@ -1741,12 +1741,12 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// The trait declaring associated type `name` among `tr` and its supertraits (by key only,
     /// without substituting arguments): used by [`Builder::const_want`] for `<T as Tr>::X<..>`.
     fn assoc_owner_key(&self, tr: LibKey, name: Name, r: Range, shown: &str, alloc: Alloc<'_>) -> Result<Option<LibKey>, Why> {
-        let mut todo = guard(CapVec::new(), alloc);
-        let todo = &mut todo.0;
+        let mut todo = CapVec::new();
+        let todo = &mut todo;
         todo.push(tr);
         let mut found: Option<LibKey> = None;
-        let mut seen = guard(CapVec::new(), alloc);
-        let seen = &mut seen.0;
+        let mut seen = CapVec::new();
+        let seen = &mut seen;
         for _ in 0..MOST_SUPERS {
             let Some(t) = todo.pop() else { break };
             if seen.iter().any(|x| *x == t) {
@@ -2912,11 +2912,11 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
 fn param_list(tys: &mut PortableTys<'_>, count: u32) -> Result<List, Why> {
     let alloc = tys.alloc();
     {
-        let mut args = guard(CapVec::with_capacity(usize::try_from(count.min(1024)).map_err(|_| table_full())?), alloc);
+        let mut args = CapVec::with_capacity(usize::try_from(count.min(1024)).map_err(|_| table_full())?);
         for i in 0..count {
-            args.0.push(intern(tys, PNode::Param(i))?);
+            args.push(intern(tys, PNode::Param(i))?);
         }
-        intern_list(tys, &args.0)
+        intern_list(tys, &args)
     }
 }
 
@@ -3850,26 +3850,26 @@ const MOST_DEFAULT_DEPTH: u8 = 16;
 /// first. The head ([`Builder::ty_regions`]'s caller) numbers what is left.
 pub struct RegionSink<'s> {
     alloc: Alloc<'s>,
-    slots: Covariant<'s, CapVec<Slot>>,
-    frags: Covariant<'s, CapVec<Frag>>,
+    slots: CapVec<Slot>,
+    frags: CapVec<Frag>,
     /// Each elided lifetime's site, by its id.
-    elided: Covariant<'s, CapVec<Range>>,
+    elided: CapVec<Range>,
     /// `Self`'s regions where `Self` is a type (an impl's self type, numbered as its members'
     /// container group); `None` where they are not known.
-    self_slots: Option<Covariant<'s, CapVec<Region>>>,
+    self_slots: Option<CapVec<Region>>,
     /// In a trait impl's member, the impl's trait reference's column (its trait's lifetimes as
     /// the header writes them first, `heads_regions.rs` `header_trait`), numbered as `Self`'s;
     /// `None` where there is none or it is not known.
-    impl_trait: Option<Covariant<'s, CapVec<Region>>>,
+    impl_trait: Option<CapVec<Region>>,
     /// The container's non-higher-ranked trait bounds on its type parameters: `(param, trait_,
     /// start, len)` indexing `param_bound_regions`.
-    param_bounds: Covariant<'s, CapVec<(u32, ItemKey, u32, u32)>>,
-    param_bound_regions: Covariant<'s, CapVec<Region>>,
+    param_bounds: CapVec<(u32, ItemKey, u32, u32)>,
+    param_bound_regions: CapVec<Region>,
     /// The captured lifetime count of each opaque type of the item being made.
-    opaques: Covariant<'s, CapVec<(ItemKey, u32)>>,
+    opaques: CapVec<(ItemKey, u32)>,
     /// The regions each of `opaques` captures, one run per opaque ([`Captures`]).
-    captured: Covariant<'s, CapVec<Region>>,
-    scratch: Covariant<'s, CapVec<Slot>>,
+    captured: CapVec<Region>,
+    scratch: CapVec<Slot>,
     refused: Option<RegionRefusal>,
     /// The part of the signature being laid ([`RegionSink::set_part`]).
     part: SigPart,
@@ -3924,7 +3924,7 @@ impl<'s> RegionSink<'s> {
         let (slots_from, elided_from, had_refused) = mark;
         for slot in self.slots.as_mut_slice().get_mut(slots_from..).into_iter().flatten() {
             match &mut slot.kind {
-                SlotKind::Named(_, r) | SlotKind::ObjectDefault(r) => *r = at,
+                SlotKind::Named(_, r) | SlotKind::ObjectDefault(r) => r = at,
                 SlotKind::Static | SlotKind::Elided(_) | SlotKind::Late { .. } | SlotKind::Bound(_) | SlotKind::Given(_) => {}
             }
         }
@@ -6441,9 +6441,9 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             }
         }
         let mut visited_traits = guard(Set::new(), alloc);
-        let mut trait_work = guard(CapVec::new(), alloc);
+        let mut trait_work = CapVec::new();
         let mut visited_params = guard(Set::new(), alloc);
-        let mut param_work = guard(CapVec::new(), alloc);
+        let mut param_work = CapVec::new();
         let enqueue_param = |k: LibKey,
                              idx: u32,
                              kind: SlotKind,
@@ -6460,12 +6460,12 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         if !matches!(acc, BoundAcc::Static) {
             for &(key, r_start, r_len) in resolved_traits.iter() {
                 if visited_traits.0.insert(key, alloc) {
-                    trait_work.0.push(key);
+                    trait_work.push(key);
                 }
                 if let Some(slice) = r_start.checked_add(r_len).and_then(|e0| resolved_args.get(r_start..e0)) {
                     for (i, &opt_kind) in slice.iter().enumerate() {
                         if let (Some(kind), Ok(idx)) = (opt_kind, u32::try_from(i)) {
-                            enqueue_param(key, idx, kind, &mut visited_params.0, &mut param_work.0);
+                            enqueue_param(key, idx, kind, &mut visited_params.0, &mut param_work);
                         }
                     }
                 }
@@ -6473,7 +6473,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         }
         // Phase 1: Reachable traits and parameter-independent `'static` sources/edges — O(V + E).
         let mut ti = 0usize;
-        while let Some(&k) = trait_work.0.get(ti) {
+        while let Some(&k) = trait_work.get(ti) {
             ti += 1;
             if self.heads.trait_self_static(k) == Some(true) && acc.push(SlotKind::Static) {
                 break;
@@ -6484,14 +6484,14 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 }
                 for &(sk, e_start, e_end) in sl.edges.iter() {
                     if visited_traits.0.insert(sk, alloc) {
-                        trait_work.0.push(sk);
+                        trait_work.push(sk);
                     }
                     if let (Ok(es), Ok(ee)) = (usize::try_from(e_start), usize::try_from(e_end)) {
                         if let Some(edge_args) = sl.args.as_slice().get(es..ee) {
                             for (j, &ea) in edge_args.iter().enumerate() {
                                 if ea == SuperLifetime::Static {
                                     if let Ok(j32) = u32::try_from(j) {
-                                        enqueue_param(sk, j32, SlotKind::Static, &mut visited_params.0, &mut param_work.0);
+                                        enqueue_param(sk, j32, SlotKind::Static, &mut visited_params.0, &mut param_work);
                                     }
                                 }
                             }
@@ -6503,7 +6503,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         // Phase 2: Per-parameter `(trait, param_idx, slot)` propagation — O((V + E) * S).
         if !matches!(acc, BoundAcc::Static) {
             let mut pi = 0usize;
-            while let Some(&(k, param_idx, kind)) = param_work.0.get(pi) {
+            while let Some(&(k, param_idx, kind)) = param_work.get(pi) {
                 pi += 1;
                 if let Some(outlives) = self.heads.trait_self_outlives_params(k) {
                     if outlives.binary_search(&param_idx).is_ok()
@@ -6522,7 +6522,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                 for (j, &ea) in edge_args.iter().enumerate() {
                                     if ea == SuperLifetime::Param(param_idx) {
                                         if let Ok(j32) = u32::try_from(j) {
-                                            enqueue_param(sk, j32, kind, &mut visited_params.0, &mut param_work.0);
+                                            enqueue_param(sk, j32, kind, &mut visited_params.0, &mut param_work);
                                         }
                                     }
                                 }
@@ -8104,15 +8104,15 @@ struct AliasDynPost {
 }
 
 /// One iteration result of `Builder::lay_trait_alias_dyn_regions`.
-enum AliasDynStep<'s> {
+enum AliasDynStep {
     Done(u32),
     Next {
         alias_key: LibKey,
-        use_lifetimes: Covariant<'s, CapVec<SlotKind>>,
-        args: Covariant<'s, CapVec<PTy>>,
-        pool: Covariant<'s, CapVec<Slot>>,
-        index: Covariant<'s, CapVec<(u32, u32, u32)>>,
-        assoc_binds: Covariant<'s, CapVec<(Name, PTy, (u32, u32, u32))>>,
+        use_lifetimes: CapVec<SlotKind>,
+        args: CapVec<PTy>,
+        pool: CapVec<Slot>,
+        index: CapVec<(u32, u32, u32)>,
+        assoc_binds: CapVec<(Name, PTy, (u32, u32, u32))>,
         post: AliasDynPost,
     },
 }

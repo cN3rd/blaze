@@ -73,18 +73,18 @@ pub enum CallBoundsRefusal {
 }
 
 /// One callee's bounds, owned.
-pub struct CallBoundsBuf<'a> {
-    outlives: Covariant<'a, Vec<(OutlivesType, Region)>>,
+pub struct CallBoundsBuf {
+    outlives: Vec<(OutlivesType, Region)>,
     unread_below: u32,
     /// The parameters with a trait bound (the head's `bounds`, the container's and its own),
     /// sorted, once each: what such a bound implies on their lifetimes is not read.
-    trait_bounded: Covariant<'a, Vec<u32>>,
+    trait_bounded: Vec<u32>,
 }
 
 /// Every callee's, sorted by checker key, and the rows read for them.
-pub struct CallBoundsTable<'a> {
-    rows: Covariant<'a, Vec<(u128, CallBoundsBuf<'a>)>>,
-    reads: Covariant<'a, Vec<Read>>,
+pub struct CallBoundsTable {
+    rows: Vec<(u128, CallBoundsBuf<'a>)>,
+    reads: Vec<Read>,
 }
 
 impl<'a> CallBoundsTable<'a> {

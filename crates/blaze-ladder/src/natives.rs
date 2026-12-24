@@ -185,13 +185,13 @@ pub(crate) fn native_key<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) ->
 /// The libraries the program's link line asks for, in link order, each once, by where its
 /// install name comes from: the caller reads each SDK stub ([`Source::Stub`]) and hands the
 /// libraries back resolved in [`NativeInputs::installs`] (whose own value is not read here).
-pub(crate) fn asked<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<Asked<'a>>>, NativeError<'a>> {
+pub(crate) fn asked<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) -> Result<Vec<Asked<'a>>, NativeError<'a>> {
     Ok(link_line(inputs, alloc)?.libraries)
 }
 
 /// Each library asked, resolved: as it came (Linux's sonames) or from `installs` (an SDK
 /// stub's), deduplicated by install name, in link order.
-fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>], alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<Linked<'a>>>, NativeError<'a>>
+fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>], alloc: Alloc<'a>) -> Result<Vec<Linked<'a>>, NativeError<'a>>
 {
     let mut linked = Covariant::new(Vec::<Linked<'a>>::new(), alloc);
     linked.try_reserve_exact(asked.len()).map_err(|_| NativeError::Alloc)?;
@@ -237,15 +237,15 @@ fn native_layout_parts<'a>(
     let rust = mangled(platform, &rust_names, bump)?;
     let libraries: &'a [Linked<'a>] = bump.alloc_slice_copy(&linked);
 
-    let mut objects = guard(Vec::new(), alloc);
-    objects.0.try_reserve_exact(line.inputs.len()).map_err(|_| NativeError::Alloc)?;
+    let mut objects = Vec::new();
+    objects.try_reserve_exact(line.inputs.len()).map_err(|_| NativeError::Alloc)?;
     for entry in line.inputs.iter() {
-        push(&mut objects.0, Input { from: entry.from, bytes: entry.bytes, kind: entry.kind() })?;
+        push(&mut objects, Input { from: entry.from, bytes: entry.bytes, kind: entry.kind() })?;
     }
 
-    let plan = resolve::plan(platform, &objects.0, Wanted { roots, rust, libraries }, seed, alloc).map_err(NativeError::Resolve)?;
-    let image = layout::lay(&plan, &objects.0, layout_of(platform), alloc).map_err(NativeError::Layout)?;
-    Ok((image, key, objects.0.len(), plan.objects.len()))
+    let plan = resolve::plan(platform, &objects, Wanted { roots, rust, libraries }, seed, alloc).map_err(NativeError::Resolve)?;
+    let image = layout::lay(&plan, &objects, layout_of(platform), alloc).map_err(NativeError::Layout)?;
+    Ok((image, key, objects.len(), plan.objects.len()))
 }
 
 /// The record's bytes: plan, lay, write; appended to `out`. The caller stores them under
@@ -303,9 +303,9 @@ impl LineInput<'_> {
 }
 
 struct LinkLine<'a> {
-    inputs: Covariant<'a, Vec<LineInput<'a>>>,
+    inputs: Vec<LineInput<'a>>,
     /// Each library once by its name and kind; [`bind`] resolves them.
-    libraries: Covariant<'a, Vec<Asked<'a>>>,
+    libraries: Vec<Asked<'a>>,
 }
 
 fn push<'e, T>(v: &mut Vec<T>, value: T) -> Result<(), NativeError<'e>> {
@@ -341,21 +341,21 @@ fn link_line<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) -> Result<Link
     add_library(&mut line, platform, program, Library { kind: LibraryKind::Dylib, name: "c" })?;
     for (at, krate) in inputs.crates.iter().enumerate() {
         let package = krate.package;
-        let mut dirs = guard(Vec::new(), alloc);
+        let mut dirs = Vec::new();
         let script = krate.outputs.as_ref().map(|(id, outputs)| (*id, outputs));
         if let Some((id, outputs)) = script {
             if let Some(first) = outputs.c_requests().next() {
                 return Err(NativeError::DeferredC { package, requests: outputs.c_requests().count(), first });
             }
             {
-                search_dirs(package, outputs, &mut dirs.0)?;
+                search_dirs(package, outputs, &mut dirs)?;
             }
             if at == 0 {
                 link_args(package, outputs)?;
             }
             for text in outputs.link_libs() {
                 let request = parse_link_lib(package, text)?;
-                take(&mut line, platform, package, Some((id, outputs)), &dirs.0, text, request)?;
+                take(&mut line, platform, package, Some((id, outputs)), &dirs, text, request)?;
             }
         }
         for decl in krate.links.decls.iter() {
@@ -366,7 +366,7 @@ fn link_line<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) -> Result<Link
                 verbatim: decl.modifiers.verbatim,
                 name: decl.name,
             };
-            take(&mut line, platform, package, script, &dirs.0, decl.name, request)?;
+            take(&mut line, platform, package, script, &dirs, decl.name, request)?;
         }
     }
     Ok(line)
@@ -540,7 +540,7 @@ fn sorted_names<'a>(
     crates: &[CrateNative<'a>],
     pick: impl Fn(&'a CrateLinks<'a>) -> &'a [&'a str],
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, Vec<&'a str>>, NativeError<'a>> {
+) -> Result<Vec<&'a str>, NativeError<'a>> {
     let mut names = Covariant::new(Vec::new(), alloc);
     for krate in crates {
         for &name in pick(krate.links) {
@@ -556,7 +556,7 @@ fn sorted_names<'a>(
 /// sorted, unique: the native library needs each Rust word once whichever crate exports it. Two
 /// crates exporting one name are refused where the program is assembled (blaze-export
 /// `MergeError::TwoExports`, from the exports' items), not here.
-fn export_names<'a>(crates: &[CrateNative<'a>], alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<&'a str>>, NativeError<'a>> {
+fn export_names<'a>(crates: &[CrateNative<'a>], alloc: Alloc<'a>) -> Result<Vec<&'a str>, NativeError<'a>> {
     let mut names = Covariant::new(Vec::new(), alloc);
     for krate in crates {
         for export in krate.links.exports.iter() {
@@ -575,28 +575,28 @@ fn export_names<'a>(crates: &[CrateNative<'a>], alloc: Alloc<'a>) -> Result<Cova
 fn mangled<'a>(platform: Platform, names: &[&'a str], bump: Bump<'a>) -> Result<&'a [&'a [u8]], NativeError<'a>> {
     let alloc = bump.alloc();
     let arena = Arena::of(bump);
-    let mut text = guard(Vec::new(), alloc);
-    let mut ends = guard(Vec::new(), alloc);
-    let mut out = guard(Vec::new(), alloc);
+    let mut text = Vec::new();
+    let mut ends = Vec::new();
+    let mut out = Vec::new();
     {
-        ends.0.try_reserve_exact(names.len()).map_err(|_| NativeError::Alloc)?;
+        ends.try_reserve_exact(names.len()).map_err(|_| NativeError::Alloc)?;
         for &name in names {
             let one = resolve::mangle(platform, name, alloc).map_err(NativeError::Resolve)?;
-            text.0.try_extend_from_slice(&one).map_err(|_| NativeError::Alloc)?;
-            push(&mut ends.0, text.0.len())?;
+            text.try_extend_from_slice(&one).map_err(|_| NativeError::Alloc)?;
+            push(&mut ends, text.len())?;
         }
-        let text: &'a [u8] = arena.try_put_slice(&text.0).map_err(|_| NativeError::Alloc)?;
-        out.0.try_reserve_exact(ends.0.len()).map_err(|_| NativeError::Alloc)?;
+        let text: &'a [u8] = arena.try_put_slice(&text).map_err(|_| NativeError::Alloc)?;
+        out.try_reserve_exact(ends.len()).map_err(|_| NativeError::Alloc)?;
         let mut start = 0;
-        for &end in ends.0.iter() {
+        for &end in ends.iter() {
             let name = text.get(start..end).ok_or(NativeError::Alloc)?;
-            push(&mut out.0, name)?;
+            push(&mut out, name)?;
             start = end;
         }
     }
-    out.0.sort_unstable();
-    dedup_sorted(&mut out.0);
-    arena.try_put_slice(&out.0).map(|names| &*names).map_err(|_| NativeError::Alloc)
+    out.sort_unstable();
+    dedup_sorted(&mut out);
+    arena.try_put_slice(&out).map(|names| &*names).map_err(|_| NativeError::Alloc)
 }
 
 fn count(h: &mut Hasher, len: usize) {

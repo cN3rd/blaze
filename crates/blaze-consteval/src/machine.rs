@@ -126,7 +126,7 @@ impl<T> From<blaze_own::Refused<T>> for Stop<'_> {
 
 // Keep teardown on every early return, including a suspended evaluation.
 pub(crate) fn scratch_vec<'a, T: 'a>(alloc: Alloc<'a>) -> LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a> {
-    LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc))
+    LinearGuard::new(cap::Vec::new(), move |v| drop(v))
 }
 
 // Inlined: `ok_or(malformed(..))` on the step loop's paths then builds nothing (a call each
@@ -622,7 +622,7 @@ struct Parked<'a> {
 impl Drop for Settle<'_> {
     fn drop(&mut self) {
         blaze_own::replace_linear(&mut self.parked, None).drop_with(self.alloc);
-        blaze_own::replace_linear(&mut self.ancestors, cap::Vec::new()).drop_with(self.alloc);
+        drop(blaze_own::replace_linear(&mut self.ancestors, cap::Vec::new()));
     }
 }
 
@@ -1118,10 +1118,10 @@ pub(crate) struct Work<K: Allocator + Copy> {
 impl<K: Allocator + Copy> Drop for Work<K> {
     fn drop(&mut self) {
         let alloc = self.mem.storage();
-        blaze_own::replace_linear(&mut self.frames, cap::Vec::new()).drop_with(alloc);
-        blaze_own::replace_linear(&mut self.regs, cap::Vec::new()).drop_with(alloc);
-        blaze_own::replace_linear(&mut self.locals, cap::Vec::new()).drop_with(alloc);
-        blaze_own::replace_linear(&mut self.temps, cap::Vec::new()).drop_with(alloc);
+        drop(blaze_own::replace_linear(&mut self.frames, cap::Vec::new()));
+        drop(blaze_own::replace_linear(&mut self.regs, cap::Vec::new()));
+        drop(blaze_own::replace_linear(&mut self.locals, cap::Vec::new()));
+        drop(blaze_own::replace_linear(&mut self.temps, cap::Vec::new()));
         blaze_own::replace_linear(&mut self.order, OrderSet::new()).drop_with(alloc);
         blaze_own::replace_linear(&mut self.deferred, OrderSet::new()).drop_with(alloc);
     }
@@ -4434,7 +4434,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             // Interning a grounded type can move the list storage.
             let substitutions = blaze_own::cap::try_to_vec(type_list(self.ground.view(), args)
                 .ok_or(malformed("invalid function code hash substitutions"))?)?;
-            let substitutions = LinearGuard::new(substitutions, move |v| v.drop_with(alloc));
+            let substitutions = LinearGuard::new(substitutions, move |v| drop(v));
             let mut signature = scratch_vec(alloc);
             for &ty in params.iter().chain(captures).chain(core::iter::once(&output)) {
                 let ground = blaze_build::ground(types, ty, substitutions.as_slice(), self.ground, self.alloc, world)

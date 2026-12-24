@@ -236,10 +236,10 @@ pub fn collect_import_hints<A: Allocator + Copy>(
     // Iterative stack over outline children (`None` = top-level, plus inline `mod` bodies).
     let output_erased = Erased::new(alloc);
     let scratch = output_erased.handle();
-    let mut parents = guard(Vec::new(), scratch);
-    {  parents.0.push(None) };
+    let mut parents = Vec::new();
+    {  parents.push(None) };
     let mut steps = 0usize;
-    while let Some(parent) = parents.0.pop() {
+    while let Some(parent) = parents.pop() {
         if steps >= MAX_SCAN_STEPS {
             break;
         }
@@ -250,7 +250,7 @@ pub fn collect_import_hints<A: Allocator + Copy>(
             }
             match item.detail {
                 ItemDetail::Mod { inline: true, .. } => {
-                    {  parents.0.push(Some(idx)) };
+                    {  parents.push(Some(idx)) };
                 }
                 ItemDetail::Mod { inline: false, path } => {
                     if let Some(name_r) = item.name {
@@ -264,9 +264,9 @@ pub fn collect_import_hints<A: Allocator + Copy>(
                 }
                 ItemDetail::Use { tree: Some(tree_r) } => {
                     let tree_text = item.text(source, tree_r);
-                    let mut expanded = guard(Vec::new(), scratch);
-                    expand_use_tree(tree_text, &mut expanded.0, scratch);
-                    for entry in expanded.0.iter() {
+                    let mut expanded = Vec::new();
+                    expand_use_tree(tree_text, &mut expanded, scratch);
+                    for entry in expanded.iter() {
                         if !entry.path.is_empty() {
                             let mut segs = SharedVec::with_capacity_in(entry.path.len().min(4096), alloc);
                             for &seg in entry.path.iter() {
@@ -324,10 +324,10 @@ pub fn inspect_file_view<A: Allocator + Copy>(
     // 1. Collect all outline items & local symbols from the target file.
     let output_erased = Erased::new(alloc);
     let scratch = output_erased.handle();
-    let mut all_outline = guard(Vec::new(), scratch);
-    let mut use_ranges = guard(Vec::new(), scratch);
-    let mut local_defs = guard(Vec::new(), scratch);
-    let mut imports = guard(Vec::new(), scratch);
+    let mut all_outline = Vec::new();
+    let mut use_ranges = Vec::new();
+    let mut local_defs = Vec::new();
+    let mut imports = Vec::new();
 
     collect_file_items(
         path,
@@ -336,10 +336,10 @@ pub fn inspect_file_view<A: Allocator + Copy>(
         &line_index,
         true,
         opts.max_inline_doc_chars,
-        &mut all_outline.0,
-        &mut local_defs.0,
-        &mut imports.0,
-        &mut use_ranges.0,
+        &mut all_outline,
+        &mut local_defs,
+        &mut imports,
+        &mut use_ranges,
         alloc,
         scratch,
     );
@@ -349,7 +349,7 @@ pub fn inspect_file_view<A: Allocator + Copy>(
         InspectTarget::WholeFile => (LineRange { start: 1, end: total_lines }, None),
         InspectTarget::Lines(r) => (r.clamp(total_lines), None),
         InspectTarget::Item(wanted) => {
-            let found = find_outline_item(all_outline.0.as_slice(), wanted).ok_or(InspectError::ItemNotFound)?;
+            let found = find_outline_item(all_outline.as_slice(), wanted).ok_or(InspectError::ItemNotFound)?;
             let range = LineRange { start: found.line, end: found.end_line }.clamp(total_lines);
             let fn_filter = if matches!(found.kind, "fn" | "method") { Some(wanted) } else { None };
             (range, fn_filter)
@@ -358,8 +358,8 @@ pub fn inspect_file_view<A: Allocator + Copy>(
 
     // Keep outline entries overlapping the viewed slice.
     let mut filtered_outline: SharedVec<OutlineEntry<A>, A> = SharedVec::new_in(alloc);
-    all_outline.0.as_mut_slice().reverse();
-    while let Some(entry) = all_outline.0.pop() {
+    all_outline.as_mut_slice().reverse();
+    while let Some(entry) = all_outline.pop() {
         if view_range.overlaps(entry.line, entry.end_line) {
             filtered_outline.push_in(entry);
         }
@@ -418,9 +418,9 @@ pub fn inspect_file_view<A: Allocator + Copy>(
         for ctx in context_files {
             let ctx_outline = outline_for_edition(ctx.text, edition, parse_alloc);
             let ctx_lines = LineIndex::new(ctx.text, alloc);
-            let mut unused_outline = guard(Vec::new(), scratch);
-            let mut unused_imports = guard(Vec::new(), scratch);
-            let mut unused_uses = guard(Vec::new(), scratch);
+            let mut unused_outline = Vec::new();
+            let mut unused_imports = Vec::new();
+            let mut unused_uses = Vec::new();
             collect_file_items(
                 ctx.path,
                 ctx.text,
@@ -428,10 +428,10 @@ pub fn inspect_file_view<A: Allocator + Copy>(
                 &ctx_lines,
                 false,
                 opts.max_inline_doc_chars,
-                &mut unused_outline.0,
-                &mut all_defs.0,
-                &mut unused_imports.0,
-                &mut unused_uses.0,
+                &mut unused_outline,
+                &mut all_defs,
+                &mut unused_imports,
+                &mut unused_uses,
                 alloc,
                 scratch,
             );
@@ -442,9 +442,9 @@ pub fn inspect_file_view<A: Allocator + Copy>(
             source,
             &line_index,
             view_range,
-            use_ranges.0.as_slice(),
-            imports.0.as_slice(),
-            all_defs.0.as_slice(),
+            use_ranges.as_slice(),
+            imports.as_slice(),
+            all_defs.as_slice(),
             &mut inline_docs,
             &mut referenced_docs,
             alloc,
@@ -764,13 +764,13 @@ pub fn render_llm_json<A: Allocator + Copy>(view: &FileView<A>, alloc: A) -> Own
 // Internal outline, doc extraction, use-tree expansion, and symbol resolution
 // ============================================================================
 
-struct DefRecord<'src, 'mem> {
-    short_name: Covariant<'mem, String>,
-    qualified_name: Covariant<'mem, String>,
+struct DefRecord<'src> {
+    short_name: String,
+    qualified_name: String,
     kind: &'static str,
-    signature: Covariant<'mem, String>,
-    doc: Covariant<'mem, String>,
-    summary: Covariant<'mem, String>,
+    signature: String,
+    doc: String,
+    summary: String,
     defined_file: &'src str,
     defined_line: u32,
     def_byte_start: usize,
@@ -779,19 +779,19 @@ struct DefRecord<'src, 'mem> {
     is_method: bool,
 }
 
-struct UseBinding<'src, 'mem> {
-    path: Covariant<'mem, Vec<&'src str>>,
+struct UseBinding<'src> {
+    path: Vec<&'src str>,
     alias: &'src str,
 }
 
-fn outline_for_edition<'a>(source: &str, edition: PackageEdition, alloc: Alloc<'a>) -> Outline<'a> {
+fn outline_for_edition<'a>(source: &str, edition: PackageEdition, alloc: Alloc<'a>) -> Outline {
     let surf_ed = to_surface_edition(edition.syntax);
     outline_with_extensions(source, surf_ed, Bodies::Skipped, Extensions::NONE, alloc)
 }
 
-struct FrameItem<'mem> {
+struct FrameItem {
     parent: Option<ItemIndex>,
-    container: Option<Covariant<'mem, String>>,
+    container: Option<String>,
     container_kind: Option<ItemKind>,
     depth: u8,
 }
@@ -800,7 +800,7 @@ struct FrameItem<'mem> {
 fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
     file_path: &'src str,
     source: &'src str,
-    outline: &Outline<'_>,
+    outline: &Outline,
     line_index: &LineIndex<A>,
     is_local: bool,
     max_inline_doc_chars: usize,
@@ -811,25 +811,25 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
     alloc: A,
     scratch: Alloc<'mem>,
 ) {
-    let mut work = guard(Vec::new(), scratch);
+    let mut work = Vec::new();
     { 
-        work.0.push(FrameItem { parent: None, container: None, container_kind: None, depth: 0 });
+        work.push(FrameItem { parent: None, container: None, container_kind: None, depth: 0 });
     }
-    let mut children = guard(Vec::new(), scratch);
-    let mut next_frames = guard(Vec::new(), scratch);
+    let mut children = Vec::new();
+    let mut next_frames = Vec::new();
     let mut steps = 0usize;
 
-    while let Some(frame) = work.0.pop() {
+    while let Some(frame) = work.pop() {
         if steps >= MAX_SCAN_STEPS {
             break;
         }
         // Collect children in order so pushing nested containers preserves source order.
-        children.0.clear();
+        children.clear();
         { 
-            children.0.extend(outline.children(frame.parent).map(|(idx, item)| (idx, *item)));
+            children.extend(outline.children(frame.parent).map(|(idx, item)| (idx, *item)));
         }
 
-        for &(idx, item) in children.0.iter() {
+        for &(idx, item) in children.iter() {
             steps += 1;
             if steps >= MAX_SCAN_STEPS {
                 break;
@@ -925,7 +925,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
                 { let alloc = scratch;
                     let container = (kind != ItemKind::Module)
                         .then(|| Covariant::new(String::from(short_name), alloc));
-                    next_frames.0.push(FrameItem {
+                    next_frames.push(FrameItem {
                         parent: Some(idx),
                         container,
                         container_kind: Some(kind),
@@ -957,8 +957,8 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
         }
 
         // Push nested frames in reverse so popping visits them in source order.
-        while let Some(nf) = next_frames.0.pop() {
-            {  work.0.push(nf) };
+        while let Some(nf) = next_frames.pop() {
+            {  work.push(nf) };
         }
     }
 
@@ -1088,7 +1088,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
     let mut prev_was_decl_kw = false;
     let mut steps = 0usize;
 
-    let mut segs = guard(Vec::new(), scratch);
+    let mut segs = Vec::new();
     while i < slice_end && steps < MAX_SCAN_STEPS {
         steps += 1;
         let Some(&b) = bytes.get(i) else { return };
@@ -1140,13 +1140,13 @@ fn resolve_slice_docs<A: Allocator + Copy>(
         }
         if is_ident_start(b) {
             let tok_start = i;
-            segs.0.clear();
+            segs.clear();
             loop {
                 let s_start = i;
                 while i < slice_end && bytes.get(i).copied().is_some_and(is_ident_cont) {
                     i += 1;
                 }
-                {  segs.0.push((s_start, i)) };
+                {  segs.push((s_start, i)) };
                 // Check for `::` chaining (ignoring spaces only? standard Rust paths rarely split `::`, check exact `::`).
                 if bytes.get(i) == Some(&b':')
                     && bytes.get(i + 1) == Some(&b':')
@@ -1167,7 +1167,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
                 let resolved = { let alloc = scratch;
                     resolve_token_path(
                         source,
-                        segs.0.as_slice(),
+                        segs.as_slice(),
                         prev_was_dot,
                         followed_by_paren,
                         &import_alias.0,
@@ -1213,7 +1213,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
                 }
             }
             prev_was_dot = false;
-            prev_was_decl_kw = segs.0.len() == 1
+            prev_was_decl_kw = segs.len() == 1
                 && source.get(tok_start..tok_end).is_some_and(|w| {
                     matches!(w, "fn" | "struct" | "enum" | "union" | "trait" | "type" | "const" | "static" | "mod")
                 });
@@ -1283,11 +1283,11 @@ fn resolve_token_path(
 
 fn qualified_index(by_qualified: &Map<&str, usize>, parent: &str, name: &str, alloc: Alloc<'_>) -> Option<usize>
 {
-    let mut pair = guard(String::with_capacity(parent.len().saturating_add(name.len()).min(4096) + 2), alloc);
-    pair.0.push_str(parent);
-    pair.0.push_str("::");
-    pair.0.push_str(name);
-    by_qualified.get(pair.0.as_str()).copied()
+    let mut pair = String::with_capacity(parent.len().saturating_add(name.len()).min(4096) + 2);
+    pair.push_str(parent);
+    pair.push_str("::");
+    pair.push_str(name);
+    by_qualified.get(pair.as_str()).copied()
 }
 
 fn should_prefer_def(cand: &DefRecord<'_, '_>, existing: &DefRecord<'_, '_>) -> bool {
@@ -1324,7 +1324,7 @@ fn extract_clean_signature<'mem>(
     item: &Item,
     attrs: &[Attr],
     alloc: Alloc<'mem>,
-) -> Covariant<'mem, String> {
+) -> String {
     let sig_file = item.in_file(item.signature);
     let sig_start = usize::try_from(sig_file.start).unwrap_or(0).min(source.len());
     let sig_end = usize::try_from(sig_file.end).unwrap_or(sig_start).min(source.len());
@@ -1387,7 +1387,7 @@ fn extract_doc_from_slice<'mem>(
     attrs: &[Attr],
     max_chars: usize,
     alloc: Alloc<'mem>,
-) -> Option<Covariant<'mem, String>> {
+) -> Option<String> {
     let mut out = Covariant::new(String::new(), alloc);
     let mut chars = 0usize;
     let mut truncated = false;
@@ -1500,8 +1500,8 @@ fn first_summary_line(doc: &str, max_chars: usize) -> &str {
     first_line.get(..byte_end).unwrap_or(first_line).trim_end()
 }
 
-struct UseTreeEntry<'src, 'mem> {
-    prefix: Covariant<'mem, Vec<&'src str>>,
+struct UseTreeEntry<'src> {
+    prefix: Vec<&'src str>,
     rest_start: usize,
     rest_end: usize,
 }
@@ -1512,14 +1512,14 @@ fn expand_use_tree<'src, 'mem>(
     out: &mut Vec<UseBinding<'src, 'mem>>,
     scratch: Alloc<'mem>,
 ) {
-    let mut stack = guard(Vec::new(), scratch);
+    let mut stack = Vec::new();
     { let alloc = scratch;
-        stack.0.push(UseTreeEntry { prefix: Covariant::new(Vec::new(), alloc), rest_start: 0, rest_end: tree.len() });
+        stack.push(UseTreeEntry { prefix: Covariant::new(Vec::new(), alloc), rest_start: 0, rest_end: tree.len() });
     }
-    let mut parts = guard(Vec::new(), scratch);
+    let mut parts = Vec::new();
     let mut steps = 0usize;
 
-    while let Some(entry) = stack.0.pop() {
+    while let Some(entry) = stack.pop() {
         steps += 1;
         if steps > 4096 {
             break;
@@ -1539,35 +1539,35 @@ fn expand_use_tree<'src, 'mem>(
                 let Some(head) = s.get(..open) else { return };
                 let head = head.trim().trim_end_matches("::").trim();
                 let mut base = { let alloc = scratch;
-                    let mut base = guard(Vec::with_capacity(entry.prefix.len().min(4096) + 4), alloc);
-                    base.0.extend_from_slice(entry.prefix.as_slice());
+                    let mut base = Vec::with_capacity(entry.prefix.len().min(4096) + 4);
+                    base.extend_from_slice(entry.prefix.as_slice());
                     base
                 };
                 { 
-                    base.0.extend(head.split("::").map(|seg| seg.trim()).filter(|p| !p.is_empty()));
+                    base.extend(head.split("::").map(|seg| seg.trim()).filter(|p| !p.is_empty()));
                 }
                 let Some(inner) = s.get(open + 1..close) else { return };
                 // The entry's start is already relative to the whole tree.
                 let inner_base_off = entry.rest_start + (rest.len() - trimmed.len()) + open + 1;
                 let mut part_start = 0usize;
                 let mut depth = 0u32;
-                parts.0.clear();
+                parts.clear();
                 for (idx, b) in inner.bytes().enumerate() {
                     match b {
                         b'{' => depth = depth.saturating_add(1),
                         b'}' => depth = depth.saturating_sub(1),
                         b',' if depth == 0 => {
-                            {  parts.0.push((part_start, idx)) };
+                            {  parts.push((part_start, idx)) };
                             part_start = idx + 1;
                         }
                         _ => {}
                     }
                 }
-                {  parts.0.push((part_start, inner.len())) };
-                for &(ps, pe) in parts.0.iter().rev() {
+                {  parts.push((part_start, inner.len())) };
+                for &(ps, pe) in parts.iter().rev() {
                     { let alloc = scratch;
-                        stack.0.push(UseTreeEntry {
-                            prefix: Covariant::new(<[_]>::to_vec(base.0.as_slice()), alloc),
+                        stack.push(UseTreeEntry {
+                            prefix: Covariant::new(<[_]>::to_vec(base.as_slice()), alloc),
                             rest_start: inner_base_off + ps,
                             rest_end: inner_base_off + pe,
                         });

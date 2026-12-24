@@ -82,18 +82,18 @@ struct Node {
 }
 
 /// The answers the check reads, for one body.
-pub(super) struct Summaries<'a> {
-    nodes: Covariant<'a, Vec<Node>>,
+pub(super) struct Summaries {
+    nodes: Vec<Node>,
     /// `(key, node)`, sorted by key.
-    index: Covariant<'a, Vec<(tc::ItemKey, u32)>>,
+    index: Vec<(tc::ItemKey, u32)>,
     /// Per variant, its fields in `fields`.
-    variants: Covariant<'a, Vec<(u32, u32)>>,
+    variants: Vec<(u32, u32)>,
     /// Per field, its type (in the store's table) and what it holds.
-    fields: Covariant<'a, Vec<(tc::PTy, Holds)>>,
-    callees: Covariant<'a, Vec<(tc::ItemKey, Callee)>>,
+    fields: Vec<(tc::PTy, Holds)>,
+    callees: Vec<(tc::ItemKey, Callee)>,
     /// `(shape, start, len)` into `drop_with_patterns`, sorted by `shape`.
-    drop_with_impls: Covariant<'a, Vec<(tc::Shape, u32, u32)>>,
-    drop_with_patterns: Covariant<'a, Vec<ImplPattern>>,
+    drop_with_impls: Vec<(tc::Shape, u32, u32)>,
+    drop_with_patterns: Vec<ImplPattern>,
     scratch_error: core::cell::Cell<Option<&'static str>>,
     consumes: bool,
     linear_params: u64,
@@ -204,16 +204,16 @@ fn alternatives(
     if count == 1 {
         return visit(0, used);
     }
-    let mut uses = guard(Vec::<AlternativeUse>::new(), alloc);
+    let mut uses = Vec::<AlternativeUse>::new();
     for branch in 0..count {
         let result = visit(branch, &mut |local, consumes| {
-            if let Some(entry) = uses.0.iter_mut().find(|entry| entry.local == local) {
+            if let Some(entry) = uses.iter_mut().find(|entry| entry.local == local) {
                 entry.reused |= entry.moved_in == Some(branch);
                 if consumes {
                     entry.moved_in = Some(branch);
                 }
             } else {
-                uses.0.push(AlternativeUse { local, moved_in: consumes.then_some(branch), reused: false });
+                uses.push(AlternativeUse { local, moved_in: consumes.then_some(branch), reused: false });
             }
             Ok(())
         })?;
@@ -221,7 +221,7 @@ fn alternatives(
             return Some(Err(kind));
         }
     }
-    for entry in uses.0.iter() {
+    for entry in uses.iter() {
         if let Err(kind) = used(entry.local, entry.moved_in.is_some()) {
             return Some(Err(kind));
         }
@@ -272,19 +272,19 @@ impl LinearView<'_, '_> {
             return None;
         }
         let lookup = |shape: tc::Shape| self.s.drop_with_for(shape);
-        let mut needs = guard(Vec::new(), alloc);
-        let Ok(()) = drop_with::resolve_all_needs(&lookup, self.store_tys, work_tys, ty, &mut needs.0, alloc) else {
+        let mut needs = Vec::new();
+        let Ok(()) = drop_with::resolve_all_needs(&lookup, self.store_tys, work_tys, ty, &mut needs, alloc) else {
             return None;
         };
-        if !needs.0.is_empty() {
+        if !needs.is_empty() {
             // Resolve each leaf separately. A blocked or moved inner binding still shadows.
             let mut binding = None;
             for tier in candidates {
                 match drop_with::select_need_for_candidates(
-                    needs.0.as_slice(), tier.bindings, self.store_tys, work_tys.view(), scratch,
+                    needs.as_slice(), tier.bindings, self.store_tys, work_tys.view(), scratch,
                 ) {
                     MultiResolveOutcome::Resolved { need_idx, local } => {
-                        let &need = needs.0.as_slice().get(need_idx)?;
+                        let &need = needs.as_slice().get(need_idx)?;
                         let by_value = need.kind == drop_with::NeedKind::ByValue;
                         binding = Some((local, by_value && !tier.converted, need));
                         break;
@@ -305,12 +305,12 @@ impl LinearView<'_, '_> {
                 if list.len() > 64 {
                     return None;
                 }
-                let mut elems = guard(Vec::new(), alloc);
+                let mut elems = Vec::new();
                 let mut held = 0u64;
                 for (j, &arg) in list.iter().enumerate() {
                     if held_argument(adt, j) && self.ty_holds_linear(work_tys.view(), arg, 0) {
                         held |= 1u64 << j;
-                        elems.0.push(arg);
+                        elems.push(arg);
                     }
                 }
                 if held != 0 && !adt.holder && !adt.boxed && adt.mark != Mark::Linear {
@@ -337,21 +337,21 @@ impl LinearView<'_, '_> {
                             return None;
                         }
                         let root = core::cell::Cell::new(true);
-                        needs.0.clear();
+                        needs.clear();
                         let Ok(()) = drop_with::resolve_all_needs(
                             &|shape| if root.replace(false) { core::slice::from_ref(pattern) } else { lookup(shape) },
-                            self.store_tys, work_tys, ty, &mut needs.0,
+                            self.store_tys, work_tys, ty, &mut needs,
                             alloc,
                         ) else {
                             return None;
                         };
-                        if needs.0.iter().any(|n| n.same_context(&selected, self.store_tys, work_tys.view()))
+                        if needs.iter().any(|n| n.same_context(&selected, self.store_tys, work_tys.view()))
                         {
                             return None;
                         }
                     }
                 }
-                for &arg in elems.0.iter() {
+                for &arg in elems.iter() {
                     if let Err(kind) = self.resolve_ty_in_work(
                         work_tys, arg, candidates, scratch, &mut |_, _| Ok(()), depth + 1,
                         alloc,
@@ -372,10 +372,10 @@ impl LinearView<'_, '_> {
         let node = work_tys.view().node(ty).ok()?;
         match node {
             N::Union(l) => {
-                let mut elems = guard(Vec::new(), alloc);
-                elems.0.extend_from_slice(work_tys.view().list(l).ok()?);
-                alternatives(elems.0.len(), used, |i, branch| {
-                    let &elem = elems.0.as_slice().get(i)?;
+                let mut elems = Vec::new();
+                elems.extend_from_slice(work_tys.view().list(l).ok()?);
+                alternatives(elems.len(), used, |i, branch| {
+                    let &elem = elems.as_slice().get(i)?;
                     if !self.ty_holds_linear(work_tys.view(), elem, 0) {
                         return Some(Ok(()));
                     }
@@ -386,10 +386,10 @@ impl LinearView<'_, '_> {
                 alloc)
             }
             N::Tuple(l) | N::Record(_, l) => {
-                let mut elems = guard(Vec::new(), alloc);
-                elems.0.extend_from_slice(work_tys.view().list(l).ok()?);
+                let mut elems = Vec::new();
+                elems.extend_from_slice(work_tys.view().list(l).ok()?);
                 let mut saw_linear = false;
-                for &elem in elems.0.iter() {
+                for &elem in elems.iter() {
                     if !self.ty_holds_linear(work_tys.view(), elem, 0) {
                         continue;
                     }
@@ -430,12 +430,12 @@ impl LinearView<'_, '_> {
                 if n.adt.mark == Mark::Linear || n.adt.holder || n.adt.boxed || n.adt.drop_boundary {
                     return None;
                 }
-                let mut subst_args = guard(Vec::new(), alloc);
+                let mut subst_args = Vec::new();
                 let list = work_tys.view().list(args).ok()?;
                 if list.len() > 64 {
                     return None;
                 }
-                subst_args.0.extend_from_slice(list);
+                subst_args.extend_from_slice(list);
                 let mut saw_linear = false;
                 let result = alternatives(blaze_own::blaze_int::idx(v_count), used, |v, branch| {
                     let &(f_start, f_count) = self.s.variants.as_slice().get(blaze_own::blaze_int::idx(v_start).checked_add(v)?)?;
@@ -447,7 +447,7 @@ impl LinearView<'_, '_> {
                         let fty = drop_with::copy_ty_into_portable(
                             self.store_tys,
                             raw_fty,
-                            subst_args.0.as_slice(),
+                            subst_args.as_slice(),
                             work_tys,
                             alloc,
                             0,
@@ -549,22 +549,22 @@ impl LinearFacts for LinearView<'_, '_> {
         match with_round_scratch(&mut scratch, |alloc| {
             let mut work_tys = tc::PortableTys::new_in(alloc);
             let root_ty = drop_with::copy_ty_into_portable(tys, self_ty, &[], &mut work_tys, alloc, 0)?;
-            let mut work_cands = guard(Vec::with_capacity(candidates.len()), alloc);
+            let mut work_cands = Vec::with_capacity(candidates.len());
             for c in candidates {
                 let base_ty = drop_with::copy_ty_into_portable(tys, c.base_ty, &[], &mut work_tys, alloc, 0)?;
-                work_cands.0.push(CandidateBinding {
+                work_cands.push(CandidateBinding {
                     local: c.local, base_ty, form: c.form, initialized: c.initialized, borrow: c.borrow,
                 });
             }
-            let mut tiers = guard(Vec::new(), alloc);
-            let mut rest = work_cands.0.as_slice();
+            let mut tiers = Vec::new();
+            let mut rest = work_cands.as_slice();
             for tier in DropWithCandidate::tiers(candidates) {
                 let frame = rest.get(..tier.len())?;
-                tiers.0.push(CandidateTier { bindings: frame, converted: tier.first()?.converted });
+                tiers.push(CandidateTier { bindings: frame, converted: tier.first()?.converted });
                 rest = rest.get(tier.len()..)?;
             }
-            let mut bindings = guard(Vec::new(), alloc);
-            self.resolve_ty_in_work(&mut work_tys, root_ty, tiers.0.as_slice(), &mut bindings.0, used, 0, alloc)
+            let mut bindings = Vec::new();
+            self.resolve_ty_in_work(&mut work_tys, root_ty, tiers.as_slice(), &mut bindings, used, 0, alloc)
         }) {
             Ok(answer) => answer,
             Err(_) => {
@@ -690,7 +690,7 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
     done: &tc::Checked<'_>,
     facts: &BorrowFacts<'_>,
     langs: BorrowLangs,
-    reads: &mut Covariant<'a, Vec<Read>>,
+    reads: &mut Vec<Read>,
     alloc: Alloc<'a>,
 ) -> Result<Option<Summaries<'a>>, FactUnread> {
     let owner_head = r.store.fns.get(&body.owner).ok_or(FactUnread::Malformed {
@@ -712,12 +712,12 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
         owner: body.owner,
     };
     // Each distinct type once: the walk's step bound counts types, not their uses.
-    let mut seen = guard(Vec::new(), alloc);
-    seen.0.extend(done.expr_ty.iter().chain(done.pat_ty.iter()).copied());
-    seen.0.sort_unstable();
-    dedup_sorted(&mut seen.0);
+    let mut seen = Vec::new();
+    seen.extend(done.expr_ty.iter().chain(done.pat_ty.iter()).copied());
+    seen.sort_unstable();
+    dedup_sorted(&mut seen);
     let tys = done.types.view();
-    for &t in seen.0.iter() {
+    for &t in seen.iter() {
         g.reach(tys, t)?;
     }
     g.make(r, langs)?;
@@ -736,7 +736,7 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
     // behind a reference is not), it refuses nothing (it costs its making and its read row).
     g.soft_from = g.keys.len();
     let mut within = true;
-    for &t in seen.0.iter() {
+    for &t in seen.iter() {
         if !g.reach_through(tys, t)? {
             within = false;
             break;
@@ -799,7 +799,7 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
         }
         shapes.push(tc::Shape::Tuple(2));
         shapes.push(tc::Shape::Array);
-        for &t in seen.0.iter() {
+        for &t in seen.iter() {
             let Ok(tc::PNode::Tuple(l)) = tys.node(t) else { continue };
             let Ok(sl) = tys.list(l) else { continue };
             if let Ok(arity) = u32::try_from(sl.len()) {
@@ -884,11 +884,11 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
 /// One body's gathering: the ADTs reached so far (in owned positions), each made once and
 /// summarised, and the walk's state. Grown by [`Gather::reach`] then [`Gather::make`], solved
 /// by [`Gather::solve`]; its summaries answer the check ([`LinearFacts`]).
-struct Gather<'a> {
+struct Gather {
     s: Summaries<'a>,
     /// Every ADT reached, in order; `keys[i]` is `s.nodes[i]` once made.
-    keys: Covariant<'a, Vec<tc::ItemKey>>,
-    stack: Covariant<'a, Vec<tc::PTy>>,
+    keys: Vec<tc::ItemKey>,
+    stack: Vec<tc::PTy>,
     steps: usize,
     /// The first key not yet made.
     cursor: usize,
@@ -1115,8 +1115,8 @@ fn held_word(fixed: u8) -> &'static str {
 fn show_marked<'n, 'a, S: NamesSource<'n>>(w: &mut (dyn core::fmt::Write + '_), r: &Records<'_, 'n, S>, s: &Summaries<'_>, alloc: Alloc<'a>) -> core::fmt::Result {
     writeln!(w, "linear marks of the types the body reaches ({} ADTs):", s.nodes.len())?;
     let tys = r.store.tys.view();
-    let mut stack = guard(Vec::new(), alloc);
-    let mut keys = guard(Vec::new(), alloc);
+    let mut stack = Vec::new();
+    let mut keys = Vec::new();
     for n in s.nodes.iter() {
         let Some((vs, vn)) = n.variants else {
             writeln!(w, "  unread {}", ItemShown::of_in(r.names, &*r.keys, &*r.store, n.key))?;
@@ -1152,15 +1152,15 @@ fn show_marked<'n, 'a, S: NamesSource<'n>>(w: &mut (dyn core::fmt::Write + '_), 
                 if h.args_m != 0 {
                     write!(w, " must_handle args {:#x}", h.args_m)?;
                 }
-                keys.0.clear();
+                keys.clear();
                 let mut steps = 0usize;
                 let reached = {
-                    adts_in(tys, t, false, &mut stack.0, &mut keys.0, &mut steps)
+                    adts_in(tys, t, false, &mut stack, &mut keys, &mut steps)
                 };
                 if reached.is_err() {
                     continue;
                 }
-                if let Some(k) = keys.0.iter().copied().find(|&k| s.node(k).is_some_and(|m| m.adt.mark != Mark::None || m.adt.holds.fixed != 0)) {
+                if let Some(k) = keys.iter().copied().find(|&k| s.node(k).is_some_and(|m| m.adt.mark != Mark::None || m.adt.holds.fixed != 0)) {
                     write!(w, " ({})", ItemShown::of_in(r.names, &*r.keys, &*r.store, k))?;
                 }
             }
@@ -1356,14 +1356,14 @@ fn callee_kind<'n, 'a, S: NamesSource<'n>>(
         return Ok(Callee::Plain);
     }
     let tys = r.store.tys.view();
-    let mut stack = guard(Vec::new(), alloc);
+    let mut stack = Vec::new();
     let mut used_in_input = 0u64;
     for (inp_idx, &inp_ty) in f.inputs.iter().enumerate() {
         if inp_idx < 64 && (f.consumes_params & (1u64 << inp_idx)) != 0 {
             continue;
         }
         used_in_input |= {
-            owned_or_mut_params(tys, langs, inp_ty, &mut stack.0)
+            owned_or_mut_params(tys, langs, inp_ty, &mut stack)
         };
     }
     let unmarked = used_in_input & !f.linear_type_params;

@@ -278,7 +278,7 @@ pub fn is_panic_runtime(names: &Names<'_>, krate: usize) -> bool {
     runtime_attr(root.text, &root.outline)
 }
 
-fn runtime_attr(text: &str, outline: &blaze_zir::file_items::Outline<'_>) -> bool {
+fn runtime_attr(text: &str, outline: &blaze_zir::file_items::Outline) -> bool {
     outline.file_attrs().iter().any(|a| {
         if !a.inner {
             return false;

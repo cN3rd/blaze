@@ -381,8 +381,8 @@ where
     A: Allocator,
     B: Allocator,
 {
-    let mut stack = guard(Vec::with_capacity(32), alloc);
-    let stack = &mut stack.0;
+    let mut stack = Vec::with_capacity(32);
+    let stack = &mut stack;
     stack.push(FmtOp::Ty(root));
     let mut expanded = 0usize;
 
@@ -814,12 +814,12 @@ fn has_infer_hole<A: Allocator + Copy>(tys: PTys<'_>, root: PTy, alloc: A) -> Op
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
     let mut stack = { let alloc = scratch;
-        let mut stack = guard(Vec::with_capacity(16), alloc);
-        stack.0.push(root);
+        let mut stack = Vec::with_capacity(16);
+        stack.push(root);
         stack
     };
     let mut steps = 0usize;
-    while let Some(ty) = stack.0.pop() {
+    while let Some(ty) = stack.pop() {
         steps += 1;
         if steps > MOST_WALK_STEPS {
             return None;
@@ -829,7 +829,7 @@ fn has_infer_hole<A: Allocator + Copy>(tys: PTys<'_>, root: PTy, alloc: A) -> Op
             return Some(true);
         }
         { let alloc = scratch;
-            type_children_into(tys, node, &mut stack.0, alloc).ok()?;
+            type_children_into(tys, node, &mut stack, alloc).ok()?;
         }
     }
     Some(false)
@@ -1030,8 +1030,8 @@ fn ident_matches_tail(text: &str, ident: &str) -> bool {
 
 /// Marks `root_pat` and all of its descendant pattern IDs in `marked` iteratively.
 fn mark_pat_tree(body: &BodyView<'_>, root_pat: PatId, marked: &mut [bool], alloc: Alloc<'_>) {
-    let mut stack = guard(Vec::with_capacity(16), alloc);
-    let stack = &mut stack.0;
+    let mut stack = Vec::with_capacity(16);
+    let stack = &mut stack;
     stack.push(root_pat);
     let mut steps = 0usize;
     while let Some(pid) = stack.pop() {
@@ -1151,11 +1151,11 @@ where
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
     let mut synthetic_expr = { let alloc = scratch;
-        let mut flags = guard(Vec::new(), alloc);
-        flags.0.resize(body_view.exprs.len(), false);
+        let mut flags = Vec::new();
+        flags.resize(body_view.exprs.len(), false);
         flags
     };
-    let synthetic_expr = synthetic_expr.0.as_mut_slice();
+    let synthetic_expr = synthetic_expr.as_mut_slice();
 
     // 2. Try propagation (`?`) sites: detect `Match { scrutinee: Call(TryTraitBranch, [inner]), arms }`.
     for (idx, expr) in body_view.exprs.iter().enumerate() {
@@ -1214,11 +1214,11 @@ where
     // 3. Binding hints: locals, match arms (including narrowed union residuals), if-let, closure params.
     if opts.bindings {
         let mut skip_pat = { let alloc = scratch;
-            let mut flags = guard(Vec::new(), alloc);
-            flags.0.resize(body_view.pats.len(), false);
+            let mut flags = Vec::new();
+            flags.resize(body_view.pats.len(), false);
             flags
         };
-        let skip_pat = skip_pat.0.as_mut_slice();
+        let skip_pat = skip_pat.as_mut_slice();
 
         // Skip fn parameters (always explicitly typed in Rust signatures).
         for &p in body_view.params {
@@ -1440,8 +1440,8 @@ where
 }
 
 fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [bool], alloc: Alloc<'_>) {
-    let mut stack = guard(Vec::with_capacity(8), alloc);
-    let stack = &mut stack.0;
+    let mut stack = Vec::with_capacity(8);
+    let stack = &mut stack;
     stack.push(root);
     let mut steps = 0usize;
     while let Some(eid) = stack.pop() {
@@ -1938,7 +1938,7 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
     // Collect every function and impl method in crate 0, sorted by source offset.
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
-    let mut candidates = guard(Vec::new(), scratch);
+    let mut candidates = Vec::new();
     for (lib_key, _, _) in names.items(0) {
         let Some(kind) = NamesSource::kind_of_item(&names, lib_key) else { continue };
         match kind {
@@ -1950,7 +1950,7 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
                     Some((At::File(_) | At::Expansion(_), _)) | None => source.find(it.text).unwrap_or(0),
                 };
                 { 
-                    candidates.0.push(FnCandidate::Free {
+                    candidates.push(FnCandidate::Free {
                         lib: lib_key,
                         name,
                         text: it.text,
@@ -1980,7 +1980,7 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
                         .unwrap_or(0);
                     search_from = rel.saturating_add(member.text.len());
                     { 
-                        candidates.0.push(FnCandidate::Member {
+                        candidates.push(FnCandidate::Member {
                             container_lib: lib_key,
                             container_name,
                             member_name: m_name,
@@ -1997,14 +1997,14 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
         }
     }
 
-    candidates.0.as_mut_slice().sort_by_key(FnCandidate::byte_start);
+    candidates.as_mut_slice().sort_by_key(FnCandidate::byte_start);
 
     let mut items: SharedVec<InspectedItem<A>, A> = SharedVec::new_in(alloc);
     let mut matched_any = false;
     let mut skipped: u32 = 0;
     let mut first_failure: Option<OwnString<Alloc<'static>>> = None;
 
-    for cand in candidates.0.iter() {
+    for cand in candidates.iter() {
         if !cand.matches_filter(filter_item) {
             continue;
         }
@@ -2017,11 +2017,11 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
         let lowered_res = match cand {
             FnCandidate::Free { lib, .. } => {
                 lower_with_consts(&names, prepared, &mut front, &mut store, &mut buckets, &mut consts, |k, s| {
-                    lower_fn(&names, prepared, k, s, *lib)
+                    lower_fn(&names, prepared, k, s, lib)
                 })
             }
             FnCandidate::Member { container_lib, member_name, .. } => {
-                let container_ck = checker_of(*container_lib);
+                let container_ck = checker_of(container_lib);
                 match front.keys.member(container_ck, MemberKind::Fn, member_name) {
                     Ok(member_ck) => {
                         lower_with_consts(&names, prepared, &mut front, &mut store, &mut buckets, &mut consts, |k, s| {

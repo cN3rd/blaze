@@ -99,12 +99,12 @@ mod view_infer;
 /// columns, so reading a field never copies the other fields' regions into its frame.
 pub type AdtFieldRegions = Arc<FieldRegions, Alloc<'static>>;
 pub struct FieldRegions {
-    pub at: Covariant<'static, Vec<(u32, u32)>>,
-    pub list: Covariant<'static, Vec<FieldRegion>>,
+    pub at: Vec<(u32, u32)>,
+    pub list: Vec<FieldRegion>,
 }
 
 impl FieldRegions {
-    pub(crate) fn new(at: Covariant<'static, Vec<(u32, u32)>>, list: Covariant<'static, Vec<FieldRegion>>, alloc: Alloc<'static>) -> AdtFieldRegions {
+    pub(crate) fn new(at: Vec<(u32, u32)>, list: Vec<FieldRegion>, alloc: Alloc<'static>) -> AdtFieldRegions {
         Arc::new_in(FieldRegions { at, list }, alloc)
     }
 
@@ -489,9 +489,9 @@ fn stricter_reason(form: blaze_borrow::lower::Form) -> Option<(&'static str, &'s
 
 /// What one body's move and borrow check gave.
 #[derive(Debug)]
-pub struct BorrowVerdict<'a> {
+pub struct BorrowVerdict {
     /// The findings, sorted by range then code, each once.
-    pub findings: Covariant<'a, Vec<BorrowDiagnostic>>,
+    pub findings: Vec<BorrowDiagnostic>,
     /// The one reason the body was not checked; `None` only for a body lowered and checked to
     /// its end (its findings then whole).
     pub refused: Option<BorrowRefused>,
@@ -586,54 +586,54 @@ enum InstCopyEntry {
 /// The facts of one body, gathered before it is lowered (blaze-borrow's [`Facts`]): every
 /// table sorted by checker key, looked up by binary search.
 pub struct BorrowFacts<'a> {
-    adts: Covariant<'a, Vec<(u128, AdtFacts)>>,
+    adts: Vec<(u128, AdtFacts)>,
     /// Per (ADT, variant): where its field names start in `fields`, and how many.
-    variants: Covariant<'a, Vec<(u128, u32, u32, u32)>>,
-    fields: Covariant<'a, Vec<tc::Name>>,
+    variants: Vec<(u128, u32, u32, u32)>,
+    fields: Vec<tc::Name>,
     /// Beside `fields`: the type parameter each field is declared as, when its declared type
     /// is a bare one (blaze-borrow `Facts::field_param`).
-    field_params: Covariant<'a, Vec<Option<u32>>>,
+    field_params: Vec<Option<u32>>,
     /// Beside `fields`: how each field's declared type begins ([`field_lead`]), what a pattern
     /// that peels references under the field peels (blaze-borrow `Facts::field_lead`).
-    field_leads: Covariant<'a, Vec<FieldLead>>,
+    field_leads: Vec<FieldLead>,
     /// Frozen field region columns by ADT, addressed by variant and field in constant time.
     field_regions: Covariant<'a, Map<tc::ItemKey, RegionFields>>,
     /// Per-body suppressed field indices referenced by [`RegionFields::suppressed`].
-    suppressed_field_regions: Covariant<'a, Vec<u32>>,
+    suppressed_field_regions: Vec<u32>,
     /// Per ADT whose one `Copy` impl was read, sorted by checker key: where its arguments'
     /// needs are in `copy_need` (borrow_fields.rs `copy_args_of`; `Facts::copy_args`).
-    copy_args: Covariant<'a, Vec<(u128, u32, u32)>>,
-    copy_need: Covariant<'a, Vec<bool>>,
+    copy_args: Vec<(u128, u32, u32)>,
+    copy_need: Vec<bool>,
     /// Instantiated body `PTy`s (sorted by `PTy::0`) whose `Copy` impl was resolved by
     /// `borrow_fields::InstDropEval` when `copy_args` returned `None` (e.g. conditional `Copy`
     /// impls with associated-type projection bounds or extra outlives obligations), for
     /// `Facts::inst_is_copy`.
-    inst_copy: Covariant<'a, Vec<(u32, InstCopyEntry)>>,
-    inst_copy_outlives: Covariant<'a, Vec<blaze_typeck::borrow_air::CopyOutlives>>,
+    inst_copy: Vec<(u32, InstCopyEntry)>,
+    inst_copy_outlives: Vec<blaze_typeck::borrow_air::CopyOutlives>,
     /// Per ADT whose structural drop summary was read, sorted by checker key: where its
     /// arguments' drop flags are in `drop_need` (borrow_fields.rs `drop_facts_of`; `Facts::drop_args`).
-    drop_args: Covariant<'a, Vec<(u128, u32, u32)>>,
-    drop_need: Covariant<'a, Vec<bool>>,
+    drop_args: Vec<(u128, u32, u32)>,
+    drop_need: Vec<bool>,
     /// Instantiated body `PTy`s (sorted by `PTy::0`) whose structural drop glue was resolved by
     /// `borrow_fields::InstDropEval` (normalizing `PNode::Alias` fields), for `Facts::inst_needs_drop`.
-    inst_drop: Covariant<'a, Vec<(u32, bool)>>,
+    inst_drop: Vec<(u32, bool)>,
     /// Per ADT whose strict-drop summary was read (RFC 1327 `#[may_dangle]`), sorted by checker
     /// key: where its arguments' strict flags are in `drop_strict_need` (`Facts::drop_strict`).
-    drop_strict: Covariant<'a, Vec<(u128, u32, u32)>>,
-    drop_strict_need: Covariant<'a, Vec<bool>>,
+    drop_strict: Vec<(u128, u32, u32)>,
+    drop_strict_need: Vec<bool>,
     /// Per ADT whose per-lifetime drop-liveness summary was read, sorted by checker key: where
     /// its lifetime flags are in `drop_lt_need` (`Facts::drop_lifetimes`).
-    drop_lifetimes: Covariant<'a, Vec<(u128, u32, u32)>>,
-    drop_lt_need: Covariant<'a, Vec<bool>>,
+    drop_lifetimes: Vec<(u128, u32, u32)>,
+    drop_lt_need: Vec<bool>,
     /// The body owner's type parameters bounded by `Copy` in its clauses (own and inherited:
     /// `Preds::clauses`), sorted, each once (`Facts::param_copy`).
-    param_copy: Covariant<'a, Vec<u32>>,
+    param_copy: Vec<u32>,
     /// `PNode::Alias` types in this body bounded by `Copy` (via their associated type's own
     /// trait bounds or the body owner's `where` clauses), sorted by `PTy::0` (`Facts::alias_copy`).
-    alias_copy: Covariant<'a, Vec<u32>>,
+    alias_copy: Vec<u32>,
     /// Per callee with a made head, sorted. Its signature regions are NOT here: the lowering
     /// reads them from the head records ([`BorrowFacts::read_by`], D148), each in place.
-    callees: Covariant<'a, Vec<(u128, CalleeFacts)>>,
+    callees: Vec<(u128, CalleeFacts)>,
     /// Each head's declared type-outlives bounds and their read rows (front2 call_generics.rs):
     /// a call of a head that writes lifetimes, with lifetime-carrying generic arguments, is
     /// related through them (blaze-borrow generic_call.rs, pieces BR3 and BR4).
@@ -643,27 +643,27 @@ pub struct BorrowFacts<'a> {
     ties: ties::TiesTable<'a>,
     /// The generic shape of each callee head whose signature was read (blaze-borrow
     /// `read_shape`): a call whose type arguments carry origins is related through it.
-    shapes: Covariant<'a, Vec<(u128, blaze_typeck::borrow_air::ShapeBuf<Alloc<'a>>)>>,
+    shapes: Vec<(u128, blaze_typeck::borrow_air::ShapeBuf<Alloc<'a>>)>,
     /// Each head whose lifetime part was read but whose generic shape was not, and why, sorted
     /// by checker key: what a `CallWritesLifetimes { lacks: Shape }` refusal is worded with.
-    shape_refused: Covariant<'a, Vec<(u128, ShapeRefusal)>>,
+    shape_refused: Vec<(u128, ShapeRefusal)>,
     /// Each trait that is the principal of a trait object of the body's types, sorted, and
     /// whether it declares a lifetime: its head record's lifetime count (`None`: unread), its
     /// row filed once with the ties' (borrows_ties.rs `trait_count`).
-    object_traits: Covariant<'a, Vec<(u128, Option<bool>)>>,
+    object_traits: Vec<(u128, Option<bool>)>,
     /// Each trait an `ExTrait` node of the body's types or of the heads' columns names, sorted,
     /// and how many lifetime parameters it declares, from the one region counter (types.rs
     /// `HeadsArity`, `Arity::trait_lifetimes`; `None`: not known), for blaze-borrow
     /// `Facts::trait_lifetimes` (the one call rule). The read: the names source files the
     /// trait's `Item` cell as it answers (tables/view.rs `declared_lifetimes`, D155).
-    trait_counts: Covariant<'a, Vec<(u128, Option<u32>)>>,
+    trait_counts: Vec<(u128, Option<u32>)>,
     /// Sorted checker keys of gathered traits marked `auto trait` (`TraitFlags::AUTO`), for
     /// `blaze_typeck::borrow_air::Facts::is_auto_trait`.
-    auto_traits: Covariant<'a, Vec<u128>>,
+    auto_traits: Vec<u128>,
     /// Each `<_ as trait_>::name` of those types, sorted, and its lifetime count (the trait's
     /// plus the associated type's own, `Arity::alias_lifetimes`), for `Facts::alias_lifetimes`;
     /// its reads the trait's `Item` and `Members` cells, filed by the names source likewise.
-    alias_counts: Covariant<'a, Vec<(u128, tc::Name, Option<u32>)>>,
+    alias_counts: Vec<(u128, tc::Name, Option<u32>)>,
     /// Whether a fn-pointer type's bound lifetimes are read as bound (`Facts::fn_binders`);
     /// `false` only under the control `FactsPlant::FnBindersFree`.
     fn_binders: bool,
@@ -672,25 +672,25 @@ pub struct BorrowFacts<'a> {
     /// `Facts::adt_variances`: per ADT where its run is in `variance_list`. An ADT with no row
     /// (its facts refused) is taken invariant by the lowering, which records that stricter
     /// step (`Unified::VarianceUnknown`).
-    variance_at: Covariant<'a, Vec<(u128, u32, u32)>>,
-    variance_list: Covariant<'a, Vec<blaze_typeck::borrow_air::Variance>>,
+    variance_at: Vec<(u128, u32, u32)>,
+    variance_list: Vec<blaze_typeck::borrow_air::Variance>,
     /// The body's owner and its callees, sorted: the fns whose heads were asked.
-    items: Covariant<'a, Vec<u128>>,
+    items: Vec<u128>,
     /// Each ADT whose `Copy` or `Drop` answer was not known (the census takes it as `false`;
     /// the command refuses the body: [`BorrowRefused::FactUnknown`]).
-    unknown: Covariant<'a, Vec<(u128, &'static str)>>,
+    unknown: Vec<(u128, &'static str)>,
     /// Why each of `unknown` was not known, in its order.
-    unknown_why: Covariant<'a, Vec<ImplsUnknown>>,
+    unknown_why: Vec<ImplsUnknown>,
     /// The first fact the gathering could not read ([`FactUnread`]): the gathering goes on past
     /// it, so every read row is still filed (rule 21: the refusal is keyed by what it read),
     /// and the command refuses the body by it ([`BorrowRefused::FactUnread`]).
     unread: Option<FactUnread>,
     /// Each ADT of the body's types whose row the store could not make, and why, sorted by
     /// checker key (borrows_unmade.rs; the lowering refuses such an ADT as `UnknownAdt`).
-    unmade: Covariant<'a, Vec<(u128, AdtUnmade)>>,
+    unmade: Vec<(u128, AdtUnmade)>,
     /// One read row per ADT and per head the facts were taken of (front2 borrow_reads.rs),
     /// for the body's read list (rule 21).
-    reads: Covariant<'a, Vec<Read>>,
+    reads: Vec<Read>,
     /// The bounds the owner's signature types and its impl's header types imply (RFC 1214;
     /// [`owner_implied`]), in the owner's numbering: `T: 'r` and `'long: 'short`.
     implied: super::adt_outlives::OutlivesBuf<'a>,
@@ -713,17 +713,17 @@ pub struct BorrowFacts<'a> {
     pointee: Option<tc::ItemKey>,
     try_as_dyn: Option<tc::ItemKey>,
     /// Unique `Deref` impl per ADT, sorted by ADT key (`Facts::deref_impl`).
-    deref_impls: Covariant<'a, Vec<(u128, tc::ItemKey)>>,
+    deref_impls: Vec<(u128, tc::ItemKey)>,
     /// `(trait_key, assoc_name, assoc_item)` sorted by `(trait_key, assoc_name)` (`Facts::assoc_item`).
-    assoc_items: Covariant<'a, Vec<(u128, tc::Name, tc::ItemKey)>>,
+    assoc_items: Vec<(u128, tc::Name, tc::ItemKey)>,
     /// RPITIT opaques sorted by opaque key (`Facts::rpitit_opaque`).
-    rpitit_opaques: Covariant<'a, Vec<(u128, blaze_typeck::borrow_air::RpititOpaque)>>,
+    rpitit_opaques: Vec<(u128, blaze_typeck::borrow_air::RpititOpaque)>,
     /// Trait-impl methods overriding RPITIT fns, sorted by `(imp, fn_name)` (`Facts::impl_fn`).
-    impl_fns: Covariant<'a, Vec<(u128, tc::Name, tc::ItemKey)>>,
+    impl_fns: Vec<(u128, tc::Name, tc::ItemKey)>,
     /// Enclosing trait impl of `owner` and its `Self`-supertrait impls (when unique for `SelfTy`).
-    owner_trait_impls: Covariant<'a, Vec<blaze_typeck::borrow_air::OwnerTraitImpl>>,
+    owner_trait_impls: Vec<blaze_typeck::borrow_air::OwnerTraitImpl>,
     /// Declared or auto-inferred partial-borrow `FieldView`s per `(callee_key, param_idx)`, sorted.
-    callee_param_views: Covariant<'a, Vec<(u128, u16, tc::FieldView)>>,
+    callee_param_views: Vec<(u128, u16, tc::FieldView)>,
 }
 
 /// The facts the lowering asks: a body's gathered [`BorrowFacts`] with the head records' region
@@ -1376,7 +1376,7 @@ fn auto_copy_of<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     langs: BorrowLangs,
     root: tc::ItemKey,
-    need: &mut Covariant<'a, Vec<bool>>,
+    need: &mut Vec<bool>,
     alloc: Alloc<'a>,
 ) -> Result<(bool, Option<(u32, u32)>), FactUnread> {
     let generics = r.store.adts.get(&root).ok_or(FactUnread::Unmade { item: root, why: AdtUnmade::NoRow, what: "an auto-`Copy` struct's row" })?.generics;
@@ -1404,7 +1404,7 @@ fn auto_copy_walk<'n, 'a, S: NamesSource<'n>>(
     langs: BorrowLangs,
     root: tc::ItemKey,
     start: usize,
-    need: &mut Covariant<'a, Vec<bool>>,
+    need: &mut Vec<bool>,
     alloc: Alloc<'a>,
 ) -> Result<bool, FactUnread> {
     use tc::PNode as N;
@@ -1412,7 +1412,7 @@ fn auto_copy_walk<'n, 'a, S: NamesSource<'n>>(
     let table = |error| FactUnread::Table { item: Some(root), what: WHAT, error };
     let mut stack = Covariant::new(Vec::<(tc::PTy, Option<usize>)>::new(), alloc);
     let mut envs = Covariant::new(Vec::<(Option<usize>, tc::List)>::new(), alloc);
-    let mut nested_need: Covariant<'a, Vec<bool>> = Covariant::new(Vec::new(), alloc);
+    let mut nested_need: Vec<bool> = Covariant::new(Vec::new(), alloc);
     if let Some(row) = r.store.adts.get(&root) {
         for f in row.fields.iter() {
             stack.push((f.ty, None));
@@ -1670,11 +1670,11 @@ struct GatherCtx<'b, 'c> {
     plant: FactsPlant,
 }
 
-struct GatherWork<'a> {
-    items: Covariant<'a, Vec<u128>>,
-    opaques: Covariant<'a, Vec<u128>>,
-    traits: Covariant<'a, Vec<u128>>,
-    selected: Covariant<'a, Vec<(u128, Option<tc::Name>)>>,
+struct GatherWork {
+    items: Vec<u128>,
+    opaques: Vec<u128>,
+    traits: Vec<u128>,
+    selected: Vec<(u128, Option<tc::Name>)>,
 }
 
 impl<'a> GatherWork<'a> {
@@ -1892,8 +1892,8 @@ fn ensure_trait_members<'n, S: NamesSource<'n>>(
 // Reuse scratch across the walk. File one read for each inspected trait,
 // including an absent definition, even if another path reaches it later.
 struct CopySupers<'a> {
-    direct: Covariant<'a, Vec<u128>>,
-    outlives: Covariant<'a, Vec<tc::regions::Region>>,
+    direct: Vec<u128>,
+    outlives: Vec<tc::regions::Region>,
     recorded: Covariant<'a, Set<tc::ItemKey>>,
 }
 
@@ -1931,7 +1931,7 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
     langs: BorrowLangs,
     g: &mut BorrowFacts<'a>,
     alloc: Alloc<'a>,
-) -> Covariant<'a, Vec<(u32, tc::regions::Region)>> {
+) -> Vec<(u32, tc::regions::Region)> {
     let mut param_outlives = Covariant::new(Vec::<(u32, tc::regions::Region)>::new(), alloc);
     let mut lt_pool = Covariant::new(Vec::<Option<tc::regions::Region>>::new(), alloc);
     let mut param_traits = Covariant::new(Vec::<(u32, tc::ItemKey, usize, usize)>::new(), alloc);
@@ -2177,7 +2177,7 @@ impl MethodViews {
 /// A nested async witness must never wait for another worker's pending view.
 pub(super) struct LocalMethodViews {
     local: blaze_hash::HashMap<tc::ItemKey, Summary, Alloc<'static>>,
-    active: Covariant<'static, Vec<tc::ItemKey>>,
+    active: Vec<tc::ItemKey>,
     #[cfg(test)]
     checks: usize,
 }
@@ -2382,7 +2382,7 @@ impl super::body_host::BodySources for ViewSources<'_> {
     fn seen(&self, krate: usize) -> Option<blaze_expand::seen::SeenRoot<'_>> {
         self.inner.seen(krate)
     }
-    fn shown_file<'a>(&self, krate: usize, path: &str, alloc: Alloc<'a>) -> Option<Covariant<'a, blaze_own::cap::String>> {
+    fn shown_file<'a>(&self, krate: usize, path: &str, alloc: Alloc<'a>) -> Option<blaze_own::cap::String> {
         self.observed.set(true);
         self.inner.shown_file(krate, path, alloc)
     }
@@ -2394,7 +2394,7 @@ impl super::body_host::BodySources for ViewSources<'_> {
         self.observed.set(true);
         self.inner.run_proc_macro(krate, def, call, alloc)
     }
-    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads<'_>, span: core::ops::Range<usize>, alloc: Alloc<'_>) -> u32 {
+    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads, span: core::ops::Range<usize>, alloc: Alloc<'_>) -> u32 {
         self.observed.set(true);
         self.inner.file_left_reads(krate, call, reads, span, alloc)
     }
@@ -2604,7 +2604,7 @@ fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method
 
 fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>, owner: tc::ItemKey, items: &[u128],
-    out: &mut Covariant<'a, Vec<(u128, u16, tc::FieldView)>>,
+    out: &mut Vec<(u128, u16, tc::FieldView)>,
     alloc: Alloc<'a>,
 ) -> Result<(), FactUnread> {
     const MAX_METHODS: usize = 32;
@@ -3276,7 +3276,7 @@ fn collect_body_adts<'n, 'a, S: NamesSource<'n>>(
     g: &BorrowFacts<'a>,
     work: &GatherWork<'a>,
     alloc: Alloc<'a>,
-) -> Covariant<'a, Vec<u128>> {
+) -> Vec<u128> {
     let mut adts = Covariant::new(Vec::<u128>::new(), alloc);
     for n in c.types.view().nodes() {
         if let tc::PNode::Adt(k, _) = n {
@@ -3827,7 +3827,7 @@ fn count_node(node: tc::PNode, g: &mut BorrowFacts<'_>) {
 // Queue roots from reachable heads only. Store ids and body ids belong to
 // different tables, so the visited set covers just the store.
 struct TypeWalk<'a> {
-    stack: Covariant<'a, Vec<tc::PTy>>,
+    stack: Vec<tc::PTy>,
     seen: Covariant<'a, Set<u32>>,
 }
 
@@ -4645,7 +4645,7 @@ impl RegionFacts for CallRegions<'_> {
 /// The report owns every linear plan and releases both of its columns.
 pub(super) struct CallArguments<'a> {
     report: Covariant<'a, tc::CheckExtrasReport>,
-    specs: Covariant<'a, Vec<tc::CallArgSpec>>,
+    specs: Vec<tc::CallArgSpec>,
 }
 
 impl CallArguments<'static> {
@@ -4747,7 +4747,7 @@ pub(super) fn call_arguments<'a>(
         let end = head.fn_sig(head.output, store.tys.view()).explicit_input_count();
         let names = head.input_names.as_slice().get(receiver..end).ok_or_else(bad)?;
         let start = calls.specs.len();
-        calls.specs.extend_in(ids.iter().map(|&expr| tc::CallArgSpec { expr, label: None, span_start: None }));
+        calls.specs.extend(ids.iter().map(|&expr| tc::CallArgSpec { expr, label: None, span_start: None }));
         let specs = calls.specs.as_mut_slice().get_mut(start..).ok_or_else(bad)?;
         for &(_, input, spec) in group {
             let source = input.checked_sub(receiver).ok_or_else(bad)?;
@@ -4810,7 +4810,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     body: &Body<'n>,
     done: &tc::Checked<'_>,
-    reads: &mut Covariant<'a, Vec<Read>>,
+    reads: &mut Vec<Read>,
     interiors: &mut AsyncInteriors<'a>,
     inspection: Inspection<'_, '_>,
     plant: FactsPlant,
@@ -5279,7 +5279,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 }
 
 fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
-    r: &mut Records<'_, 'n, S>, body: &Body<'n>, done: &tc::Checked<'_>, reads: &mut Covariant<'a, Vec<Read>>,
+    r: &mut Records<'_, 'n, S>, body: &Body<'n>, done: &tc::Checked<'_>, reads: &mut Vec<Read>,
     inspection: Inspection<'_, '_>, plant: FactsPlant, alloc: Alloc<'a>,
 ) -> (BorrowVerdict<'a>, Decision<'a>) {
     // Both the fresh and cached check callbacks supply the projected pair
@@ -5345,7 +5345,7 @@ pub fn lower_and_encode_air<'a>(
     subst: &mut blaze_build::Subst<'_, '_>,
     adts: &dyn blaze_build::Adts,
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, Vec<u8>>, blaze_build::BuildError> {
+) -> Result<Vec<u8>, blaze_build::BuildError> {
     use tc::typed_body::encode_air_record;
     use blaze_own::{DropWith, LinearGuard};
 

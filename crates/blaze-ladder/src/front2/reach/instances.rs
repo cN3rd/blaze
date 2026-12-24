@@ -81,7 +81,7 @@ struct Met {
     /// builder's question, queued from [`AMBIENT`]).
     f: ItemKey,
     /// Its name, to find each answering impl's fn of that name (read for this round only).
-    name: Covariant<'static, String>,
+    name: String,
     how: u8,
 }
 
@@ -89,7 +89,7 @@ struct Met {
 /// shape whose lowered header is an impl of the trait.
 enum AtParam {
     Gap,
-    Lowered(Covariant<'static, CapVec<Shape>>),
+    Lowered(CapVec<Shape>),
 }
 
 /// The unsizing coercions to a `dyn` the walk met: the shapes coerced, and the principals of the
@@ -102,7 +102,7 @@ pub(super) struct Coerced {
     /// The principal of every `dyn` the read bodies' types hold: the tables whose slots are
     /// asked as at an instance when a coercion could not be read (`open_all`).
     named: HashMap<ItemKey, (), Global>,
-    open: Covariant<'static, CapVec<ItemKey>>,
+    open: CapVec<ItemKey>,
     /// A coercion that could not be read (a type the record does not hold, the step bound):
     /// every trait fn met on `dyn` is asked as at an instance.
     open_all: bool,
@@ -134,8 +134,8 @@ impl Coerced {
         let kinds = c.adjusts.column::<1>();
         let tys = c.adjusts.column::<2>();
         let alloc = Alloc::global();
-        let mut pairs = guard(CapVec::new(), alloc);
-        let pairs = &mut pairs.0;
+        let mut pairs = CapVec::new();
+        let pairs = &mut pairs;
         let mut previous = None;
         for ((&expr, &ty), kind) in exprs.iter().zip(tys).zip(kinds) {
             let prior = previous.replace((expr, ty));
@@ -233,10 +233,10 @@ pub(super) struct Instances {
     first_read: bool,
     /// The impl index by trait: the shapes of its filed buckets, sorted; made from
     /// `by_trait_of` filed buckets ([`super::super::buckets::Buckets::trait_buckets`]).
-    by_trait: Covariant<'static, Map<ItemKey, Covariant<'static, CapVec<Shape>>>>,
+    by_trait: Map<ItemKey, CapVec<Shape>>,
     by_trait_of: Option<usize>,
     /// The shapes holding an impl whose trait path was not read, sorted.
-    unread_shapes: Covariant<'static, CapVec<Shape>>,
+    unread_shapes: CapVec<Shape>,
     at_param: Covariant<'static, Map<ItemKey, AtParam>>,
     coerced: Coerced,
     /// The slots of the tables the coercions make (slots.rs).
@@ -346,39 +346,39 @@ impl Instances {
         }
         // The traits whose fns met on `dyn` alone are asked as at an instance (made only when
         // such a fn is met: the closure makes trait heads).
-        let mut open = guard(CapVec::new(), alloc);
+        let mut open = CapVec::new();
         let object_only = fns.iter().any(|m| m.how & (AT_INSTANCE | BY_BUILDER) == 0);
         let open_all = object_only && (self.coerced.open_all || inits.open_all || {
             {
-                let mut principals = guard(CapVec::new(), alloc);
-                principals.0.extend_from_slice(self.coerced.open.as_slice());
-                principals.0.extend_from_slice(inits.open.as_slice());
-                principals.0.sort_unstable();
-                dedup_sorted(&mut principals.0);
-                !supertrait_closure(r, principals.0.as_slice(), &mut open.0, alloc)
+                let mut principals = CapVec::new();
+                principals.extend_from_slice(self.coerced.open.as_slice());
+                principals.extend_from_slice(inits.open.as_slice());
+                principals.sort_unstable();
+                dedup_sorted(&mut principals);
+                !supertrait_closure(r, principals.as_slice(), &mut open, alloc)
             }
         });
-        open.0.sort_unstable();
-        let mut coerced = guard(CapVec::new(), alloc);
-        coerced.0.extend(self.coerced.shapes.iter().copied());
-        coerced.0.extend(inits.shapes.iter().copied());
-        coerced.0.sort_unstable();
-        dedup_sorted(&mut coerced.0);
-        let mut met_sorted = guard(CapVec::new(), alloc);
-        let mut shapes = guard(CapVec::new(), alloc);
-        let shapes = &mut shapes.0;
+        open.sort_unstable();
+        let mut coerced = CapVec::new();
+        coerced.extend(self.coerced.shapes.iter().copied());
+        coerced.extend(inits.shapes.iter().copied());
+        coerced.sort_unstable();
+        dedup_sorted(&mut coerced);
+        let mut met_sorted = CapVec::new();
+        let mut shapes = CapVec::new();
+        let shapes = &mut shapes;
         let before = queue.len();
         for m in fns.iter() {
-            let wide = m.how & (AT_INSTANCE | BY_BUILDER) != 0 || open_all || open.0.binary_search(&m.trait_).is_ok();
+            let wide = m.how & (AT_INSTANCE | BY_BUILDER) != 0 || open_all || open.binary_search(&m.trait_).is_ok();
             shapes.clear();
             if wide {
                 shapes.push(Shape::Param);
                 if self.every_met_shape(r, m.trait_) {
-                    if met_sorted.0.is_empty() {
-                        met_sorted.0.extend(self.shapes.iter().copied());
-                        met_sorted.0.sort_unstable();
+                    if met_sorted.is_empty() {
+                        met_sorted.extend(self.shapes.iter().copied());
+                        met_sorted.sort_unstable();
                     }
-                    shapes.extend_from_slice(met_sorted.0.as_slice());
+                    shapes.extend_from_slice(met_sorted.as_slice());
                 } else {
                     let met = &self.shapes;
                     let filed: &[Shape] = (*self.by_trait).get(&m.trait_).map_or(&[], |v| v.as_slice());
@@ -389,7 +389,7 @@ impl Instances {
                     shapes.extend(filed.iter().chain(self.unread_shapes.iter()).chain(lowered.iter()).copied().filter(|s| met.contains(s)));
                 }
             } else if m.how & AT_OBJECT != 0 {
-                shapes.extend_from_slice(coerced.0.as_slice());
+                shapes.extend_from_slice(coerced.as_slice());
             } else {
                 // A slot fn no call names: the shapes coerced to a principal whose table holds it.
                 shapes.extend_from_slice(self.tables.shapes_of(m.f));
@@ -486,7 +486,7 @@ impl Instances {
     }
 
     /// The trait fns to ask about this round, each once, sorted by key, with how each was met.
-    fn met(&mut self, r: &mut Records<'_, '_>, census: &mut Census<'_>, needs: &BackNeeds, inits: &Coerced) -> Covariant<'static, CapVec<Met>> {
+    fn met(&mut self, r: &mut Records<'_, '_>, census: &mut Census<'_>, needs: &BackNeeds, inits: &Coerced) -> CapVec<Met> {
         let alloc = Alloc::global();
         let mut fns: Vec<Met, Global> = Vec::new_in(Global);
         for (k, outcome) in census.fns.iter() {
@@ -545,7 +545,7 @@ impl Instances {
         self.tables.add(r, [&self.coerced, inits], &mut fns);
         fns.sort_unstable_by_key(|m| m.f);
         {
-            let mut out: Covariant<'static, CapVec<Met>> = Covariant::new(CapVec::with_capacity(fns.len()), alloc);
+            let mut out: CapVec<Met> = Covariant::new(CapVec::with_capacity(fns.len()), alloc);
             for m in fns {
                 match out.last_mut() {
                     Some(last) if last.f == m.f => last.how |= m.how,
@@ -568,15 +568,15 @@ impl Instances {
                 None => AtParam::Gap,
                 Some(_) => {
                     {
-                        let mut ks = guard(CapVec::new(), alloc);
+                        let mut ks = CapVec::new();
                         if let Some(b) = r.buckets.as_ref() {
-                            ks.0.extend(b.shapeless_unread().into_items());
+                            ks.extend(b.shapeless_unread().into_items());
                             // Narrowed as the `(trait_, Param)` question just answered was.
-                            ks.0.extend_from_slice(&b.negative_of(trait_, Shape::Param, b.home_of(trait_, Shape::Param)));
+                            ks.extend_from_slice(&b.negative_of(trait_, Shape::Param, b.home_of(trait_, Shape::Param)));
                         }
                         let view = r.store.tys.view();
                         let mut lowered = Covariant::new(CapVec::new(), alloc);
-                        for &k in ks.0.iter() {
+                        for &k in ks.iter() {
                             if let Some(h) = r.store.impls.get(&checker_of(k)) {
                                 if h.trait_ == Some(trait_) {
                                     if let Some(s) = shape_of(view, h.self_ty) {
@@ -603,7 +603,7 @@ impl Instances {
         let filed = b.trait_buckets();
         if self.by_trait_of != Some(filed) {
             self.by_trait.clear();
-            let by_trait = &mut *self.by_trait;
+            let by_trait = &mut self.by_trait;
             b.each_trait_bucket(|t, s| {
                 match by_trait.get_mut(&t) {
                     Some(v) => v.push(s),
@@ -631,8 +631,8 @@ impl Instances {
 /// work list); whether it is whole (each trait's head made, within [`MOST_SUPERTRAITS`]).
 fn supertrait_closure(r: &mut Records<'_, '_>, principals: &[ItemKey], out: &mut CapVec<ItemKey>, alloc: Alloc<'_>) -> bool
 {
-    let mut stack = guard(CapVec::new(), alloc);
-    let stack = &mut stack.0;
+    let mut stack = CapVec::new();
+    let stack = &mut stack;
     stack.extend_from_slice(principals);
     while let Some(t) = stack.pop() {
         if out.contains(&t) {
@@ -651,7 +651,7 @@ fn supertrait_closure(r: &mut Records<'_, '_>, principals: &[ItemKey], out: &mut
         let Some(def) = r.store.trait_defs.probe(t).loaded() else { return false };
         for c in def.supertraits.iter() {
             match c {
-                tc::PClause::Trait { trait_, .. } | tc::PClause::Projection { trait_, .. } => stack.push(*trait_),
+                tc::PClause::Trait { trait_, .. } | tc::PClause::Projection { trait_, .. } => stack.push(trait_),
                 tc::PClause::Const { .. } | tc::PClause::ForFields { .. } | tc::PClause::TypeOutlives { .. } | tc::PClause::RegionOutlives { .. } | tc::PClause::RowLacks { .. } => {}
             }
         }

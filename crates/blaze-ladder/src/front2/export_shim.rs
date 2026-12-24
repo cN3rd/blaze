@@ -43,44 +43,44 @@ use super::keys::Keys;
 use super::reach::Reached;
 use super::source::NamesSource;
 
-fn own_str<'a>(s: &str, alloc: Alloc<'a>) -> Covariant<'a, String> {
+fn own_str<'a>(s: &str, alloc: Alloc<'a>) -> String {
     Covariant::new(String::from(s), alloc)
 }
 
-fn shown_lib<'n, 'a, S: NamesSource<'n>>(names: S, key: LibKey, alloc: Alloc<'a>) -> Covariant<'a, String> {
+fn shown_lib<'n, 'a, S: NamesSource<'n>>(names: S, key: LibKey, alloc: Alloc<'a>) -> String {
     crate::guarded::format_covariant(alloc, format_args!("{}", super::item_shown::ItemShown::of_lib(names, key)))
 }
 
 /// Formats `why` into `alloc` without naming ambient `std::string::ToString`.
-pub(crate) fn format_refused<'a>(why: &ExportRefused<'_>, alloc: Alloc<'a>) -> Covariant<'a, String> {
+pub(crate) fn format_refused<'a>(why: &ExportRefused<'_>, alloc: Alloc<'a>) -> String {
     crate::guarded::format_covariant(alloc, format_args!("{why}"))
 }
 
 /// A foreign-block fn declaration eligible for same-program Rust export binding.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Declared<'a> {
+pub struct Declared {
     pub lib: LibKey,
-    pub symbol: Covariant<'a, String>,
+    pub symbol: String,
     pub params: usize,
     pub c_variadic: bool,
 }
 
 /// Why a same-program export binding failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ExportRefused<'a> {
+pub enum ExportRefused {
     /// Two or more strong Rust definitions in the program's link closure export `symbol`:
     /// `first` and `second` are the two smallest by key (walk-order independent).
-    DefinedTwice { symbol: Covariant<'a, String>, first: Covariant<'a, String>, second: Covariant<'a, String> },
+    DefinedTwice { symbol: String, first: String, second: String },
     /// The declaration's or a candidate definition's attributes did not read.
-    Attrs { symbol: Covariant<'a, String> },
+    Attrs { symbol: String },
     /// The definition's key collides with another item in the key map.
-    KeyClash { symbol: Covariant<'a, String> },
+    KeyClash { symbol: String },
     /// The declaration's place (and thus its block's ABI) is not in the names library.
-    Unplaced { symbol: Covariant<'a, String> },
+    Unplaced { symbol: String },
     /// The program's roots did not form a link closure (`NamesSource::linked`).
-    Roots { symbol: Covariant<'a, String> },
+    Roots { symbol: String },
     /// The names source could not supply one of the crates searched for the definition.
-    Unread { symbol: Covariant<'a, String>, krate: usize },
+    Unread { symbol: String, krate: usize },
 }
 
 impl ExportRefused<'_> {
@@ -121,9 +121,9 @@ fn declared_identifier<'b>(v: &blaze_zir::body::ZirBodyView<'b>) -> Option<&'b s
 
 /// Reads the `#[link_name = "..."]` override on a declaration, when present, or detects
 /// `#[rustc_intrinsic]` (which is handled by `intrinsic_rule`, never exported-symbol binding).
-enum DeclAttrs<'a> {
+enum DeclAttrs {
     Intrinsic,
-    LinkName(Covariant<'a, String>),
+    LinkName(String),
     Plain,
 }
 
@@ -340,7 +340,7 @@ pub fn linked_crates<'n, 'a, S: NamesSource<'n>>(
     roots: &[usize],
     symbol: &str,
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, Vec<usize>>, ExportRefused<'a>> {
+) -> Result<Vec<usize>, ExportRefused<'a>> {
     let linked = match names.linked(roots, alloc) {
         Some(Ok(linked)) => linked,
         Some(Err(_)) => return Err(ExportRefused::Roots { symbol: own_str(symbol, alloc) }),

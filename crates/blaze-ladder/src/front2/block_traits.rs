@@ -98,8 +98,8 @@ pub struct BlockTraits {
     /// A block with no entry of its own; `None`: the module's.
     default: Option<At>,
     /// Sorted by block (`ScopeId`).
-    scopes: Covariant<'static, Vec<(u32, At)>>,
-    keys: Covariant<'static, Vec<ItemKey>>,
+    scopes: Vec<(u32, At)>,
+    keys: Vec<ItemKey>,
 }
 
 impl BlockTraits {
@@ -132,10 +132,10 @@ impl BlockTraits {
             let mut keys = Covariant::new(Vec::new(), alloc);
             let mut scopes = Covariant::new(Vec::with_capacity(self.scopes.len()), alloc);
             // Old range to new, for each distinct range met.
-            let mut moved = guard(Vec::<(usize, usize, usize, usize)>::new(), alloc);
+            let mut moved = Vec::<(usize, usize, usize, usize)>::new();
             let mut redo = |at: At, keys: &mut Vec<ItemKey>| -> At {
                 let At::Traits { start, end } = at else { return at };
-                if let Some(&(_, _, s, e)) = moved.0.iter().find(|m| m.0 == start && m.1 == end) {
+                if let Some(&(_, _, s, e)) = moved.iter().find(|m| m.0 == start && m.1 == end) {
                     return At::Traits { start: s, end: e };
                 }
                 let s = keys.len();
@@ -148,7 +148,7 @@ impl BlockTraits {
                     }
                 }
                 let e = keys.len();
-                moved.0.push((start, end, s, e));
+                moved.push((start, end, s, e));
                 At::Traits { start: s, end: e }
             };
             let default = self.default.map(|d| redo(d, &mut keys));
@@ -428,7 +428,7 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
     // Each block's own rows, read once: `own[s]` is its range in `own_keys` and its refusal.
     let blocks = b.parents.len();
     let mut own_keys = Covariant::new(Vec::new(), alloc);
-    let mut own = guard(Vec::with_capacity(blocks), alloc);
+    let mut own = Vec::with_capacity(blocks);
     for s in (0..=u32::MAX).take(blocks) {
         let start = own_keys.len();
         let mut refused = None;
@@ -437,22 +437,22 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
                 refused = refused.or(Some(g));
             }
         }
-        own.0.push((start, own_keys.len(), refused));
+        own.push((start, own_keys.len(), refused));
     }
     // Each block's answer: `None` is the default's. A block that adds nothing answers as its
     // parent does.
-    let mut answer = guard(Vec::with_capacity(blocks), alloc);
+    let mut answer = Vec::with_capacity(blocks);
     let mut list = Covariant::new(Vec::new(), alloc);
-    for (s, (&(start, end, refused), &parent)) in (0..=u32::MAX).zip(own.0.iter().zip(b.parents.iter())) {
+    for (s, (&(start, end, refused), &parent)) in (0..=u32::MAX).zip(own.iter().zip(b.parents.iter())) {
         if start == end && refused.is_none() {
             match parent {
                 None => {
-                    answer.0.push(None);
+                    answer.push(None);
                     continue;
                 }
                 Some(p) if p < s => {
-                    if let Some(&a) = usize::try_from(p).ok().and_then(|i| answer.0.as_slice().get(i)) {
-                        answer.0.push(a);
+                    if let Some(&a) = usize::try_from(p).ok().and_then(|i| answer.as_slice().get(i)) {
+                        answer.push(a);
                         continue;
                     }
                 }
@@ -465,7 +465,7 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
         let mut here = Some(s);
         for _ in 0..=blocks {
             let Some(h) = here else { break };
-            let Some(&(a, e, r)) = usize::try_from(h).ok().and_then(|i| own.0.as_slice().get(i)) else { break };
+            let Some(&(a, e, r)) = usize::try_from(h).ok().and_then(|i| own.as_slice().get(i)) else { break };
             let Some(keys) = own_keys.as_slice().get(a..e) else { break };
             list.extend_from_slice(keys);
             if refused.is_none() {
@@ -481,9 +481,9 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
                 if list.as_slice() == base.as_slice() { None } else { Some(keep_list(&mut out.keys, &mut last, list.as_slice())) }
             }
         };
-        answer.0.push(a);
+        answer.push(a);
     }
-    for (s, a) in (0..=u32::MAX).zip(answer.0.iter()) {
+    for (s, a) in (0..=u32::MAX).zip(answer.iter()) {
         if let Some(a) = *a {
             if Some(a) != out.default {
                 out.scopes.push((s, a));

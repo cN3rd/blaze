@@ -349,7 +349,7 @@ fn register_owner<'n, N: NamesSource<'n>>(names: N, keys: &Keys, key: ItemKey, o
 pub fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
     names: N, keys: &Keys, store: &Store<'n>, frozen: &FrozenHead<'_>,
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>, alloc: Alloc<'static>, out: Alloc<'a>,
-) -> Result<Covariant<'a, Vec<(HeadAt, Head<'n>)>>, FreezeError> {
+) -> Result<Vec<(HeadAt, Head<'n>)>, FreezeError> {
     let boxed = import_with_opaque_origins_boxed(names, keys, store, frozen, text_of, alloc, out)?;
     { 
         let mut heads = Covariant::new(Vec::with_capacity(boxed.len()), out);
@@ -365,7 +365,7 @@ pub fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
 pub fn import_with_opaque_origins_boxed<'n, 'a, N: NamesSource<'n>>(
     names: N, keys: &Keys, store: &Store<'n>, frozen: &FrozenHead<'_>,
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>, alloc: Alloc<'static>, out: Alloc<'a>,
-) -> Result<Covariant<'a, Vec<(HeadAt, blaze_own::Box<Head<'n>, Alloc<'static>>)>>, FreezeError> {
+) -> Result<Vec<(HeadAt, blaze_own::Box<Head<'n>, Alloc<'static>>)>, FreezeError> {
     import_with_opaque_origins_boxed_verified(
         names,
         keys,
@@ -386,7 +386,7 @@ pub fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>,
     verify_text: &mut dyn FnMut(ItemKey, u32, Option<u32>, [u8; 32], &'n str) -> bool,
     alloc: Alloc<'static>, out: Alloc<'a>,
-) -> Result<Covariant<'a, Vec<(HeadAt, blaze_own::Box<Head<'n>, Alloc<'static>>)>>, FreezeError> {
+) -> Result<Vec<(HeadAt, blaze_own::Box<Head<'n>, Alloc<'static>>)>, FreezeError> {
     let want = frozen.want();
     let entries = frozen.heads();
     let mut heads = Covariant::new(Vec::new(), out);
@@ -515,7 +515,7 @@ fn verify_opaque_origins<'n, N: NamesSource<'n>>(
 ///
 /// A trait's associated types' item bounds (filed in `Store::preds` under each type's key) are
 /// no head of their own kind yet (`HeadAt`), so not listed.
-pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc: Alloc<'a>) -> Covariant<'a, Vec<HeadAt>> {
+pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc: Alloc<'a>) -> Vec<HeadAt> {
     {
         let mut out = Covariant::new(Vec::new(), alloc);
         // The owner keys are sorted (singletons or the sorted trait members below).

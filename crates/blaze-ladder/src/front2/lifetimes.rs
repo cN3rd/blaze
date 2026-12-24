@@ -426,17 +426,17 @@ struct Reader<'c, 'n, S> {
     /// an item of its name).
     module: LibKey,
     marks: Option<blaze_scope::crate_roots::TextMarks<'n>>,
-    params: Covariant<'static, CapVec<Name>>,
+    params: CapVec<Name>,
     /// Each lifetime in scope: its name's hash and its `Named` index.
-    scope: Covariant<'static, CapVec<(u64, u32)>>,
+    scope: CapVec<(u64, u32)>,
     /// The next `Named` index.
     named: u32,
     /// What `Self` is, one region per position; `None` where there is no `Self` type.
-    self_regions: Option<Covariant<'static, CapVec<Region>>>,
+    self_regions: Option<CapVec<Region>>,
     anon: u32,
     hidden: u32,
     /// The distinct lifetimes the parameters write, elided or not.
-    used: Covariant<'static, CapVec<Region>>,
+    used: CapVec<Region>,
     /// A parameter may write a lifetime where no position is: `used` is not all of them.
     outside: bool,
     alloc: Mem,
@@ -913,14 +913,14 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
     }
 
     /// Whether every type in `todo`, and all they are made of, writes no lifetime and hides none.
-    fn quiet_all(&mut self, v: &ZirBodyView<'_>, todo: Covariant<'static, CapVec<lf::TypeId>>) -> Result<bool, LifeRefusal> {
+    fn quiet_all(&mut self, v: &ZirBodyView<'_>, todo: CapVec<lf::TypeId>) -> Result<bool, LifeRefusal> {
         self.quiet_all_bound(v, &[], todo, 0)
     }
 
     /// [`Self::quiet_all`] carrying `bound` lifetime hashes from enclosing `for<..>` binders so
     /// bound lifetimes nested inside type arguments (e.g. `for<'a> Tr<&'a u8>`) are recognized as
     /// bound rather than free input lifetimes.
-    fn quiet_all_bound(&mut self, v: &ZirBodyView<'_>, bound: &[u64], todo: Covariant<'static, CapVec<lf::TypeId>>, alias_depth: u8) -> Result<bool, LifeRefusal> {
+    fn quiet_all_bound(&mut self, v: &ZirBodyView<'_>, bound: &[u64], todo: CapVec<lf::TypeId>, alias_depth: u8) -> Result<bool, LifeRefusal> {
         let mut bound_stack = Covariant::new({  CapVec::<u64>::with_capacity(bound.len()) }, self.alloc);
         {  bound_stack.extend_from_slice(bound); }
         let mut work = Covariant::new({  CapVec::<QuietWork>::with_capacity(todo.len()) }, self.alloc);
@@ -1446,7 +1446,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         found_key: LibKey,
         mode: Elide,
         at: Range,
-    ) -> Result<Covariant<'static, CapVec<Option<Region>>>, LifeRefusal> {
+    ) -> Result<CapVec<Option<Region>>, LifeRefusal> {
         let alloc = self.alloc;
         let (_, _, segs, pat) = super::types::path_texts_of(v, path, true).map_err(|_| LifeRefusal::Form)?;
         let mut root_args = Covariant::new(CapVec::<Option<Region>>::new(), alloc);
@@ -2077,7 +2077,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         bound: &[u64],
         alias_map: Option<(&[u64], &[Option<Region>])>,
         at: Range,
-        todo: Covariant<'static, CapVec<(lf::TypeId, bool)>>,
+        todo: CapVec<(lf::TypeId, bool)>,
         depth: u8,
     ) -> Result<bool, LifeRefusal> {
         let mut bound_stack = Covariant::new({  CapVec::<u64>::with_capacity(bound.len()) }, self.alloc);

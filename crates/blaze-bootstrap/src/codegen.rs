@@ -271,7 +271,7 @@ impl BootstrapDeclares<'_, '_> {
         };
         let mut taken = LinearGuard::new(
             cap::Vec::from_iter(core::iter::repeat_n(false, self.program.functions.len())),
-            move |v| v.drop_with(alloc),
+            move |v| drop(v),
         );
         for data in self.program.statics.iter() {
             for word in data.words.iter() {
@@ -2033,7 +2033,7 @@ pub fn emit_and_link<'a, R: ExportRunner>(
         producer: Some("blaze-bootstrap 0.0.0"),
     };
 
-    let mut out_bytes = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut out_bytes = LinearGuard::new(cap::Vec::<u8>::new(), move |v| drop(v));
     if trace {
         progress("blaze-bootstrap: phase=link\n")?;
     }

@@ -72,9 +72,9 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
     let mut current = None;
     let mut digest = || {
         let home = names.crate_of(owner).ok_or(At("code_id_of missing defining crate", owner))?;
-        let mut roots = guard(Vec::new(), alloc);
+        let mut roots = Vec::new();
         let roots_alloc = Allocation("code_id_of cannot allocate roots", Some(owner));
-        roots.0.push(home);
+        roots.push(home);
         for &dependency in dependencies {
             if dependency.0 == 0 {
                 return Err(InvalidDependency(dependency));
@@ -85,13 +85,13 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
             };
             let lib = keys.library_in(names, defining).ok_or(InvalidDependency(dependency))?;
             let krate = names.crate_of(lib).ok_or(At("code_id_of missing argument crate", lib))?;
-            roots.0.push(krate);
+            roots.push(krate);
         }
         // Include the entire nameable dependency set, including proc macros and
         // sysroot units accessible via an anonymous or macro-written extern crate.
         let linked = super::linked::Linked::closure(
             names.crate_count(),
-            roots.0.as_slice(),
+            roots.as_slice(),
             alloc,
             |at, link| -> Result<(), DigestError> {
                 current = Some(at);
@@ -108,18 +108,18 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
             },
             |_| Ok(false),
         )?.map_err(DigestError::Roots)?;
-        let mut crates = guard(Vec::new(), alloc);
+        let mut crates = Vec::new();
         let mut deferred = DeferredReads::new(*inputs.allocator());
         for krate in linked.crates() {
             current = Some(krate);
             let unit = inputs.get(&krate).ok_or(Unit("code_id_of missing linked unit"))?;
             deferred.merge(&unit.reads).ok_or(Allocation("code_id_of cannot merge deferred reads", None))?;
             let key = names.crate_key(krate).ok_or(Unit("code_id_of missing linked crate key"))?;
-            crates.0.push((key.0, unit.digest));
+            crates.push((key.0, unit.digest));
         }
         deferred.complete().ok_or(At("code_id_of could not close the linked macros' deferred reads", owner))?;
         let key = names.crate_key(home).ok_or(At("code_id_of missing defining crate key", owner))?;
-        blaze_consteval::code_id::closure(item, definition, key.0, crates.0.as_mut_slice(), alloc)
+        blaze_consteval::code_id::closure(item, definition, key.0, crates.as_mut_slice(), alloc)
             .ok_or(At("code_id_of invalid closure or insufficient scratch", owner))
     };
     digest().map_err(|error| {
@@ -227,7 +227,7 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
 
     // Expansion-written members use their container's call site, just like
     // the enclosing body's macro host.
-    let mut rows = guard(Vec::new(), alloc);
+    let mut rows = Vec::new();
     for &CodeBody { owner, module, key, text } in bodies.iter() {
         use blaze_consteval::code_id::MacroInput;
         use blaze_expand::{ExpandCx, IncludeAs, Included};
@@ -266,10 +266,10 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
             }
         }
         {
-            rows.0.push((key.0, digest.finish()));
+            rows.push((key.0, digest.finish()));
         }
     }
-    inputs.expansions(rows.0.as_mut_slice(), alloc)
+    inputs.expansions(rows.as_mut_slice(), alloc)
         .ok_or(Unit("code_id_of invalid body read digests or insufficient scratch"))?;
     let digest = inputs.finish().ok_or(Unit("code_id_of empty unit or zero input digest"))?;
     Ok(UnitInputs { digest, reads: deferred, deps })
@@ -533,12 +533,12 @@ fn compute_closure_id<P: CodeGraphProvider>(
     alloc: Alloc<'_>,
 ) -> Result<[u8; 32], CodeIdError> {
     let mut visited = guard(Set::new(), alloc);
-    let mut worklist = guard(Vec::new(), alloc);
-    let mut reached = guard(Vec::new(), alloc);
+    let mut worklist = Vec::new();
+    let mut reached = Vec::new();
 
-    enqueue_symbol(root_symbol, max_nodes, &mut visited.0, &mut worklist.0, alloc)?;
+    enqueue_symbol(root_symbol, max_nodes, &mut visited.0, &mut worklist, alloc)?;
 
-    while let Some(sym) = worklist.0.pop() {
+    while let Some(sym) = worklist.pop() {
         if provider.is_active_const(sym) {
             return Err(CodeIdError::SelfCycle { node: sym });
         }
@@ -559,7 +559,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
                 });
             };
             for &target in targets {
-                enqueue_symbol(target, max_nodes, &mut visited.0, &mut worklist.0, alloc)?;
+                enqueue_symbol(target, max_nodes, &mut visited.0, &mut worklist, alloc)?;
             }
         }
         for ffi in node.ffi_calls {
@@ -571,26 +571,26 @@ fn compute_closure_id<P: CodeGraphProvider>(
             }
         }
         for &callee in node.direct_callees {
-            enqueue_symbol(callee, max_nodes, &mut visited.0, &mut worklist.0, alloc)?;
+            enqueue_symbol(callee, max_nodes, &mut visited.0, &mut worklist, alloc)?;
         }
-        reached.0.push(node);
+        reached.push(node);
     }
 
-    reached.0.sort_unstable_by_key(|node| node.canonical_symbol);
+    reached.sort_unstable_by_key(|node| node.canonical_symbol);
 
     let mut h = Hasher::new(CODE_ID_CLOSURE_DOMAIN);
     hash_build_env(&mut h, env);
     h.update(&root_symbol);
-    h.update(&blaze_own::Int::widen_to::<u64>(reached.0.len()).to_le_bytes());
+    h.update(&blaze_own::Int::widen_to::<u64>(reached.len()).to_le_bytes());
 
-    let mut edges = guard(Vec::new(), alloc);
-    let mut dyn_traits = guard(Vec::new(), alloc);
-    let mut ffis = guard(Vec::new(), alloc);
-    let edges = &mut edges.0;
-    let dyn_traits = &mut dyn_traits.0;
-    let ffis = &mut ffis.0;
+    let mut edges = Vec::new();
+    let mut dyn_traits = Vec::new();
+    let mut ffis = Vec::new();
+    let edges = &mut edges;
+    let dyn_traits = &mut dyn_traits;
+    let ffis = &mut ffis;
 
-    for node in reached.0.iter() {
+    for node in reached.iter() {
         h.update(&node.canonical_symbol);
         h.update(&node.local_digest);
 

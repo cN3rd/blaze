@@ -38,8 +38,8 @@ pub struct AffinityScheduler<'a, J> {
     active_workers: usize,
     per_worker_cap: usize,
     steal_low_water: usize,
-    worker_in_flight: Covariant<'a, Vec<usize>>,
-    worker_queues: Covariant<'a, Vec<Covariant<'a, VecDeque<(ItemKey, J)>>>>,
+    worker_in_flight: Vec<usize>,
+    worker_queues: Vec<VecDeque<(ItemKey, J)>>,
     in_flight: usize,
     queued: usize,
     steals: u64,
@@ -151,7 +151,7 @@ impl<'a, J> AffinityScheduler<'a, J> {
             self.in_flight += 1;
             return Some((home, job));
         }
-        let alloc = self.worker_queues.get().1;
+        let alloc = self.worker_queues.1;
         let queue = self.worker_queues.as_mut_slice().get_mut(home)?;
         queue.push_back((tabled, job), alloc);
         self.queued += 1;

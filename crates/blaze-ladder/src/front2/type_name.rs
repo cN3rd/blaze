@@ -167,12 +167,12 @@ fn write_item_path<'a, 'n: 'a, S: NamesSource<'n>>(
     alloc: Alloc<'_>,
 ) -> bool {
     let tys = store.tys.view();
-    let mut buf = guard(String::new(), alloc);
-    let mut stack = guard(Vec::new(), alloc);
-    let mut seq = guard(Vec::new(), alloc);
-    let buf = &mut buf.0;
-    let stack = &mut stack.0;
-    let seq = &mut seq.0;
+    let mut buf = String::new();
+    let mut stack = Vec::new();
+    let mut seq = Vec::new();
+    let buf = &mut buf;
+    let stack = &mut stack;
+    let seq = &mut seq;
     stack.push(Piece::Path(item));
 
     let mut steps = 0usize;

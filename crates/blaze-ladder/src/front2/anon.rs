@@ -95,7 +95,7 @@ pub(super) fn compose_edits(
     first: &[TextEdit],
     second: &[TextEdit],
     alloc: Alloc<'static>,
-) -> Option<Covariant<'static, CapVec<TextEdit>>> {
+) -> Option<CapVec<TextEdit>> {
     let mut merged = {
         Covariant::new(CapVec::with_capacity(first.len().checked_add(second.len())?), alloc)
     };
@@ -181,9 +181,9 @@ pub struct HeadOwner {
 #[derive(Clone)]
 struct HeadOwned {
     owner: HeadOwner,
-    exp_text: Option<Covariant<'static, CapString>>,
-    edits: Covariant<'static, CapVec<TextEdit>>,
-    member: Covariant<'static, CapString>,
+    exp_text: Option<CapString>,
+    edits: CapVec<TextEdit>,
+    member: CapString,
 }
 
 impl core::fmt::Debug for HeadOwned {
@@ -237,9 +237,9 @@ pub struct Ask {
 
 #[derive(Clone)]
 struct ShadowedParams {
-    member: Covariant<'static, CapString>,
-    params: Covariant<'static, CapVec<(Name, u32)>>,
-    consts: Covariant<'static, CapVec<(u32, tc::PTy)>>,
+    member: CapString,
+    params: CapVec<(Name, u32)>,
+    consts: CapVec<(u32, tc::PTy)>,
 }
 
 impl core::fmt::Debug for ShadowedParams {
@@ -254,8 +254,8 @@ impl core::fmt::Debug for ShadowedParams {
 
 #[derive(Clone)]
 struct Marked {
-    member: Covariant<'static, CapString>,
-    rows: Covariant<'static, CapVec<(u32, TextMark)>>,
+    member: CapString,
+    rows: CapVec<(u32, TextMark)>,
 }
 
 impl core::fmt::Debug for Marked {
@@ -515,7 +515,7 @@ impl Ask {
         owner: HeadOwner,
         exp_text: Option<&str>,
         site: Option<HeadSite<'_>>,
-        edits: Covariant<'static, CapVec<TextEdit>>,
+        edits: CapVec<TextEdit>,
         alloc: Alloc<'static>,
     ) -> Self {
         let mut hash = blaze_ids::Hasher::new("blaze-ladder head item anonymous constant 1");
@@ -589,9 +589,9 @@ impl Ask {
         }
     }
 
-    pub(super) fn carry_marks(mut self, rows: Covariant<'static, CapVec<(u32, TextMark)>>) -> Self {
+    pub(super) fn carry_marks(mut self, rows: CapVec<(u32, TextMark)>) -> Self {
         if !rows.is_empty() {
-            let alloc = rows.get().1;
+            let alloc = rows.1;
             let mut hash = blaze_ids::Hasher::new("blaze-ladder marked anonymous constant 1");
             hash.part(self.member_name().as_bytes());
             for &(offset, mark) in &rows {
@@ -691,20 +691,20 @@ pub(super) fn file_parts_marks<'n>(
     alloc: Alloc<'_>,
 ) -> Result<(), ColumnError> {
     let Some(marks) = marks else { return Ok(()) };
-    let mut rows = guard(CapVec::new(), alloc);
+    let mut rows = CapVec::new();
     for &(prefix, part) in parts {
         let prefix_u32 = u32::try_from(prefix).map_err(|_| ColumnError::TooLarge { at: prefix })?;
         let Ok(slice_marks) = blaze_zir::body::mark_site::ItemMarks::of(part, marks) else { continue };
         for (offset, mark) in slice_marks.marked() {
             let at = prefix_u32.checked_add(offset).ok_or(ColumnError::TooLarge { at: usize::MAX })?;
-            rows.0.push((at, mark));
+            rows.push((at, mark));
         }
     }
-    if rows.0.is_empty() {
+    if rows.is_empty() {
         return Ok(());
     }
-    rows.0.sort_unstable_by_key(|&(at, _)| at);
-    let bytes = { Covariant::new(blaze_zir::body::mark_site::column_of_copy(decl, rows.0.as_slice(), alloc)?, alloc) };
+    rows.sort_unstable_by_key(|&(at, _)| at);
+    let bytes = { Covariant::new(blaze_zir::body::mark_site::column_of_copy(decl, rows.as_slice(), alloc)?, alloc) };
     let frame = *columns.allocator();
     let (column, _) = OriginsRef::open(frame.alloc_slice_copy(&bytes))?;
     columns.insert(item, TextMarks { text: decl, column });
@@ -722,15 +722,15 @@ fn file_marks<'n>(
     alloc: Alloc<'_>,
 ) -> Result<(), ColumnError> {
     let rows = {
-        let mut rows = guard(CapVec::with_capacity(marked.rows.len()), alloc);
+        let mut rows = CapVec::with_capacity(marked.rows.len());
         for &(offset, mark) in marked.rows.iter() {
             let at = usize::try_from(offset).ok().and_then(|n| prefix.checked_add(n))
                 .ok_or(ColumnError::TooLarge { at: usize::MAX })?;
-            rows.0.push((u32::try_from(at).map_err(|_| ColumnError::TooLarge { at })?, mark));
+            rows.push((u32::try_from(at).map_err(|_| ColumnError::TooLarge { at })?, mark));
         }
         rows
     };
-    let bytes = { Covariant::new(blaze_zir::body::mark_site::column_of_copy(text, rows.0.as_slice(), alloc)?, alloc) };
+    let bytes = { Covariant::new(blaze_zir::body::mark_site::column_of_copy(text, rows.as_slice(), alloc)?, alloc) };
     let frame = *columns.allocator();
     let (column, _) = OriginsRef::open(frame.alloc_slice_copy(&bytes))?;
     columns.insert(item, TextMarks { text, column });
@@ -756,7 +756,7 @@ pub fn self_value_typed<H: super::types::Heads + ?Sized>(
     self_node: PNode,
     marks: Option<TextMarks<'_>>,
     head_owner: Option<(HeadOwner, Option<&str>, Option<HeadSite<'_>>)>,
-    edits: Option<Covariant<'static, CapVec<TextEdit>>>,
+    edits: Option<CapVec<TextEdit>>,
     r: blaze_surface::Range,
 ) -> Result<(u128, Option<PNode>), Why> {
     let source = text.trim();
@@ -809,7 +809,7 @@ pub(super) fn head_marks_with_edits(
     edits: &[TextEdit],
     alloc: Alloc<'static>,
     r: blaze_surface::Range,
-) -> Result<Option<Covariant<'static, CapVec<(u32, TextMark)>>>, Why> {
+) -> Result<Option<CapVec<(u32, TextMark)>>, Why> {
     let Ok(item) = blaze_zir::body::mark_site::ItemMarks::of(orig, marks) else { return Ok(None) };
     let mut rows = Covariant::new(CapVec::new(), alloc);
     if edits.is_empty() {
@@ -825,7 +825,7 @@ pub(super) fn head_marks_with_edits(
     let at = |i: usize| u32::try_from(i).map_err(|_| off("past 4 GiB"));
     let mut marked = item.marked().peekable();
     // Copies `orig[from..to]`, found at `asked[out..]`, with its marks.
-    let mut copy = |from: usize, to: usize, out: usize, rows: &mut Covariant<'static, CapVec<(u32, TextMark)>>| -> Result<usize, Why> {
+    let mut copy = |from: usize, to: usize, out: usize, rows: &mut CapVec<(u32, TextMark)>| -> Result<usize, Why> {
         let seg = orig.get(from..to).ok_or_else(|| off("a leaf off a char boundary"))?;
         if !asked.get(out..).is_some_and(|rest| rest.starts_with(seg)) {
             return Err(off("the text between two leaves is not copied"));

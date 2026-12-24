@@ -475,9 +475,9 @@ impl From<blaze_zir::body::BadRow> for ScopeRefused {
 /// A body's scope table: per lowered scope (by `ScopeId`), where its names are read, and the
 /// hand block of the body's scan it is (`None` for the outermost scope and a block an
 /// expansion wrote).
-pub struct ScopeTable<'a> {
-    pub scopes: Covariant<'a, Vec<ScopeAt>>,
-    pub hand_blocks: Covariant<'a, Vec<Option<u32>>>,
+pub struct ScopeTable {
+    pub scopes: Vec<ScopeAt>,
+    pub hand_blocks: Vec<Option<u32>>,
 }
 
 impl ScopeTable<'_> {
@@ -494,7 +494,7 @@ impl ScopeTable<'_> {
 pub(super) struct Expanded<'a> {
     pub(super) blocks: ExpansionBlocks<'a>,
     pub(super) call: Option<LibKey>,
-    pub(super) modules: Covariant<'a, Vec<Option<LibKey>>>,
+    pub(super) modules: Vec<Option<LibKey>>,
 }
 
 /// A body's expansions as [`expanded`] reads them: each one's text and where its call stands.
@@ -543,23 +543,23 @@ pub(super) struct HandBlocks<'a> {
 }
 
 /// Owned counterpart of [`HandBlocks`] returned by `Locals::body_block_modules`.
-pub enum OwnedHandBlocks<'a> {
+pub enum OwnedHandBlocks {
     /// Module keys in the names library's block order.
     Library {
         body: LibKey,
-        modules: Covariant<'a, Vec<Option<LibKey>>>,
+        modules: Vec<Option<LibKey>>,
         head_module: Option<LibKey>,
     },
     /// Synthetic constants map their blocks and direct calls to the enclosing item.
     Mapped {
-        modules: Covariant<'a, Vec<Option<LibKey>>>,
-        call_keys: Covariant<'a, Vec<(u32, LibKey)>>,
+        modules: Vec<Option<LibKey>>,
+        call_keys: Vec<(u32, LibKey)>,
     },
 }
 
 impl<'a> OwnedHandBlocks<'a> {
     /// Import the names library's block keys once, before any scope lookups.
-    pub(super) fn library(krate: CrateItemKey, body: LibKey, nested: &Nested<'_>, alloc: Alloc<'a>) -> Self {
+    pub(super) fn library(krate: CrateItemKey, body: LibKey, nested: &Nested, alloc: Alloc<'a>) -> Self {
         // Only nested items and statement calls can introduce a block module.
         // Keep the block ordinals but avoid the library's scratch tables when both are absent.
         let modules = {
@@ -598,7 +598,7 @@ impl<'a> OwnedHandBlocks<'a> {
 /// module under that key. The module doc's "The identities" states the keys.
 pub(super) fn expanded<'a, E: ExpansionTexts + ?Sized>(
     krate: CrateItemKey,
-    nested: &Nested<'_>,
+    nested: &Nested,
     hand: Option<HandBlocks<'_>>,
     texts: &E,
     j: u32,
@@ -632,7 +632,7 @@ pub(super) fn expanded<'a, E: ExpansionTexts + ?Sized>(
         },
     };
     let written = call.filter(|_| blocks.ordinals.iter().any(Option::is_some));
-    let modules: Covariant<'a, Vec<Option<LibKey>>> = if let Some(k) = written {
+    let modules: Vec<Option<LibKey>> = if let Some(k) = written {
         let block_count = blocks.nested.blocks.len();
         let mut modules = Covariant::new({ Vec::with_capacity(block_count.min(4096)) }, alloc);
         modules.resize(block_count, None);
@@ -660,7 +660,7 @@ pub(super) fn expanded<'a, E: ExpansionTexts + ?Sized>(
 /// call node starts at its first outer attribute or at its path, and the scan's call at its
 /// statement's start or its path: each is one of THIS call's own anchors, which no other
 /// call shares.
-pub(super) fn statement_call(nested: &Nested<'_>, start: u32) -> Option<(u32, u32)> {
+pub(super) fn statement_call(nested: &Nested, start: u32) -> Option<(u32, u32)> {
     let i = nested.calls.iter().position(|c| c.range.start == start || c.path.start == start)?;
     let block = nested.calls.get(i)?.block;
     let prefix = nested.calls.get(..i)?;
@@ -670,7 +670,7 @@ pub(super) fn statement_call(nested: &Nested<'_>, start: u32) -> Option<(u32, u3
 
 /// The top-level unbraced call of `nested.head_calls` that starts at `start`: its ordinal in
 /// [`blaze_scope::blocks::HEAD_BLOCK_MODULE`].
-pub(super) fn head_call(nested: &Nested<'_>, start: u32) -> Option<u32> {
+pub(super) fn head_call(nested: &Nested, start: u32) -> Option<u32> {
     let i = nested.head_calls.iter().position(|c| c.range.start == start || c.path.start == start)?;
     u32::try_from(i).ok()
 }
@@ -683,7 +683,7 @@ pub fn build<'a>(
     krate: CrateItemKey,
     body_module: LibKey,
     view: &ZirBodyView<'_>,
-    nested: &Nested<'_>,
+    nested: &Nested,
     hand: Option<HandBlocks<'_>>,
     planted: Planted,
     alloc: Alloc<'a>,

@@ -71,7 +71,7 @@ impl<T> Iterator for FixtureIter<T> {
 
 impl<T> Drop for FixtureIter<T> {
     fn drop(&mut self) {
-        replace_linear(&mut self.0, cap::Vec::new()).drop_with(heap());
+        drop(replace_linear(&mut self.0, cap::Vec::new()));
     }
 }
 
@@ -435,10 +435,10 @@ struct LitTable {
 impl Drop for LitTable {
     fn drop(&mut self) {
         let alloc = heap();
-        replace_linear(&mut self.exprs.0, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.exprs.1, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.pats.0, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.pats.1, cap::Vec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.exprs.0, cap::Vec::new()));
+        drop(replace_linear(&mut self.exprs.1, cap::Vec::new()));
+        drop(replace_linear(&mut self.pats.0, cap::Vec::new()));
+        drop(replace_linear(&mut self.pats.1, cap::Vec::new()));
     }
 }
 
@@ -497,8 +497,8 @@ struct AdtRow {
 
 impl Drop for AdtRow {
     fn drop(&mut self) {
-        replace_linear(&mut self.variants, cap::Vec::new()).drop_with(heap());
-        replace_linear(&mut self.fields, cap::Vec::new()).drop_with(heap());
+        drop(replace_linear(&mut self.variants, cap::Vec::new()));
+        drop(replace_linear(&mut self.fields, cap::Vec::new()));
     }
 }
 
@@ -539,26 +539,26 @@ struct WorldTables {
 impl Drop for WorldTables {
     fn drop(&mut self) {
         let alloc = heap();
-        replace_linear(&mut self.names, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.adt_names, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.adts, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.reprs, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.packed, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.discs, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.kinds, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.texts, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.bodies, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.store, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.lowered, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.drop_impls, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.resolves, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.statics, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.cells, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.name_texts, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.const_unstable, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.allow_const_fn_unstable, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.crate_features, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.failures, cap::Vec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.names, cap::Vec::new()));
+        drop(replace_linear(&mut self.adt_names, cap::Vec::new()));
+        drop(replace_linear(&mut self.adts, cap::Vec::new()));
+        drop(replace_linear(&mut self.reprs, cap::Vec::new()));
+        drop(replace_linear(&mut self.packed, cap::Vec::new()));
+        drop(replace_linear(&mut self.discs, cap::Vec::new()));
+        drop(replace_linear(&mut self.kinds, cap::Vec::new()));
+        drop(replace_linear(&mut self.texts, cap::Vec::new()));
+        drop(replace_linear(&mut self.bodies, cap::Vec::new()));
+        drop(replace_linear(&mut self.store, cap::Vec::new()));
+        drop(replace_linear(&mut self.lowered, cap::Vec::new()));
+        drop(replace_linear(&mut self.drop_impls, cap::Vec::new()));
+        drop(replace_linear(&mut self.resolves, cap::Vec::new()));
+        drop(replace_linear(&mut self.statics, cap::Vec::new()));
+        drop(replace_linear(&mut self.cells, cap::Vec::new()));
+        drop(replace_linear(&mut self.name_texts, cap::Vec::new()));
+        drop(replace_linear(&mut self.const_unstable, cap::Vec::new()));
+        drop(replace_linear(&mut self.allow_const_fn_unstable, cap::Vec::new()));
+        drop(replace_linear(&mut self.crate_features, cap::Vec::new()));
+        drop(replace_linear(&mut self.failures, cap::Vec::new()));
     }
 }
 

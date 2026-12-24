@@ -150,10 +150,10 @@ pub fn through_use<'n, S: NamesSource<'n>>(
         }
     }
     let dollar = if row.abs { None } else { dollar_of(row.path.first().copied(), row.first_mark) };
-    let mut through = guard(Vec::new(), body.alloc);
-    through.0.extend_from_slice(row.path);
-    through.0.extend_from_slice(rest);
-    let target = match resolver.path_with(at_module, dollar, row.abs, through.0.as_slice(), ns) {
+    let mut through = Vec::new();
+    through.extend_from_slice(row.path);
+    through.extend_from_slice(rest);
+    let target = match resolver.path_with(at_module, dollar, row.abs, through.as_slice(), ns) {
         Ok(t) => t,
         Err(ResolveError::Path(_)) => return Err(Why::Unsupported(NAMED_TYPE_TARGET, r)),
         Err(e @ ResolveError::NoText { .. }) => return Err(Why::Resolve(e, r)),

@@ -205,7 +205,7 @@ pub const MOST_CELLS: usize = 1 << 20;
 /// differs per group is only how a body's NEED becomes a cell (head.rs `cell_of` through that
 /// group's names): a body reads the table through a [`TableView`] of its own names.
 pub struct FrozenTable<'a> {
-    cells: Covariant<'a, Vec<OwnedHead<'a>>>,
+    cells: Vec<OwnedHead<'a>>,
 }
 
 // SAFETY: the table is read by every worker of a request at once (blaze-cli engine_seeds.rs

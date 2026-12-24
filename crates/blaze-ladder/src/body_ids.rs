@@ -507,12 +507,12 @@ struct EdgeEntry {
 /// arenas so [`Walk::begin_from_cached_edges`] expands unchanged rows in `O(deg)` without
 /// decoding bodies or invoking [`Make::verify_keyed`].
 pub struct WalkEdgeCache<'a> {
-    entries: Covariant<'a, CapVec<EdgeEntry>>,
-    callee_rows: Covariant<'a, CapVec<(ItemKey, u32, u32)>>,
-    name_arena: Covariant<'a, CapVec<u8>>,
-    statics: Covariant<'a, CapVec<ItemKey>>,
-    vtables: Covariant<'a, CapVec<Symbol>>,
-    thread_locals: Covariant<'a, CapVec<ItemKey>>,
+    entries: CapVec<EdgeEntry>,
+    callee_rows: CapVec<(ItemKey, u32, u32)>,
+    name_arena: CapVec<u8>,
+    statics: CapVec<ItemKey>,
+    vtables: CapVec<Symbol>,
+    thread_locals: CapVec<ItemKey>,
     index: Covariant<'a, Map<([u8; 32], [u8; 32]), u32>>,
 }
 
@@ -635,7 +635,7 @@ impl<'a> WalkEdgeCache<'a> {
             total_name_bytes = next;
         }
 
-        let alloc = self.entries.get().1;
+        let alloc = self.entries.1;
         for &(tabled, name) in sorted_callees.iter() {
             let at = u32::try_from(self.name_arena.len())
                 .map_err(|_| EntryError::Truncated { what: "WalkEdgeCache name offset" })?;
@@ -663,7 +663,7 @@ impl<'a> WalkEdgeCache<'a> {
 
     /// Encodes the entire edge cache into a deterministic `BLZCEG01` byte image (entries sorted
     /// ascending by `(symbol, content_digest)`, Rule 25).
-    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Result<Covariant<'b, CapVec<u8>>, EntryError> {
+    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Result<CapVec<u8>, EntryError> {
         let mut order = {
             let mut order = Covariant::new(CapVec::with_capacity(self.entries.len()), alloc);
             order.extend(0..self.entries.len());
@@ -1059,11 +1059,11 @@ pub fn each_item(name: &[u8], mut each: impl FnMut(ItemKey)) -> Result<(), NameE
 
 /// The instances one entry declares, copied out of its bytes: (tabled fn, name) rows over one
 /// text; and the statics and thread-locals it declares, by item key.
-pub struct DeclaredList<'a> {
-    rows: Covariant<'a, CapVec<(ItemKey, usize, usize)>>,
-    text: Covariant<'a, CapVec<u8>>,
-    statics: Covariant<'a, CapVec<ItemKey>>,
-    thread_locals: Covariant<'a, CapVec<ItemKey>>,
+pub struct DeclaredList {
+    rows: CapVec<(ItemKey, usize, usize)>,
+    text: CapVec<u8>,
+    statics: CapVec<ItemKey>,
+    thread_locals: CapVec<ItemKey>,
 }
 
 impl<'a> DeclaredList<'a> {
@@ -1647,14 +1647,14 @@ blaze_own::soa! {
 pub struct Walk<'a> {
     alloc: Alloc<'a>,
     rows: WalkRows<Alloc<'a>>,
-    depth_nodes: Covariant<'a, CapVec<DepthNode>>,
-    arena: Covariant<'a, CapVec<u8>>,
+    depth_nodes: CapVec<DepthNode>,
+    arena: CapVec<u8>,
     /// The declared rows of every row done, in each entry's order.
-    edges: Covariant<'a, CapVec<u32>>,
+    edges: CapVec<u32>,
     /// Open addressing over `rows.symbols()` by a symbol's first eight bytes (a symbol is a content
     /// digest: its bytes are the hash, so the table has no seed); 0 is empty, else the row + 1.
     /// A power of two long, at most half full.
-    slots: Covariant<'a, CapVec<u32>>,
+    slots: CapVec<u32>,
     /// The deepest an item may instantiate itself down one declarer chain: rustc's
     /// `recursion_limit` ([`DEFAULT_RECURSION_LIMIT`] until [`Walk::set_recursion_limit`]).
     recursion_limit: u32,
@@ -1691,11 +1691,11 @@ pub type EntryBuffer<'a> = Covariant<'a, CapVec<u8>>;
 /// by every step, so a step allocates nothing once they have grown.
 pub struct Scratch<'a> {
     /// The instance name of the row being done (copied out of the walk's arena).
-    name: Covariant<'a, CapVec<u8>>,
+    name: CapVec<u8>,
     /// The entry the maker made in the last step; empty when that step made nothing.
     made: EntryBuffer<'a>,
-    facts: Covariant<'a, CapVec<Read>>,
-    items: Covariant<'a, CapVec<ItemKey>>,
+    facts: CapVec<Read>,
+    items: CapVec<ItemKey>,
     declared: DeclaredList<'a>,
 }
 

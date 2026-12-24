@@ -1226,7 +1226,7 @@ pub const MOST_ERRORS: usize = 64;
 pub struct Log<'n> {
     /// Each crate's name, by index: what an error names.
     crate_names: &'n [&'n str],
-    errors: RefCell<Covariant<'n, Vec<SourceError<'n>>>>,
+    errors: RefCell<Vec<SourceError<'n>>>,
     dropped: Cell<u32>,
 }
 
@@ -1259,7 +1259,7 @@ impl<'n> Log<'n> {
 
     /// The errors kept, in the order met.
     pub fn errors(&self) -> Ref<'_, Vec<SourceError<'n>>> {
-        fn entries<'r, 'src>(errors: &'r Covariant<'src, Vec<SourceError<'src>>>) -> &'r Vec<SourceError<'src>> {
+        fn entries<'r, 'src>(errors: &'r Vec<SourceError<'src>>) -> &'r Vec<SourceError<'src>> {
             errors
         }
         Ref::map(self.errors.borrow(), entries)

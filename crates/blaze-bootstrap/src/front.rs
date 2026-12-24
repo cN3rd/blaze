@@ -711,8 +711,8 @@ impl Cfg for CrateCfg<'_> {
 
 /// One source text and the modules the names pass assigned to its blocks.
 /// In an expansion the wrapper block is the caller's fragment.
-struct BlockText<'n, M = Buffer<'n, Option<ScopeItemKey>>> {
-    nested: Nested<'n>,
+struct BlockText<M = Buffer<'n, Option<ScopeItemKey>>> {
+    nested: Nested,
     modules: M,
     head: Option<ScopeItemKey>,
 }
@@ -5624,7 +5624,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
             format_args!("expansion in {:?} at {range:?} (column): {why:?}", owner.name), alloc,
         )))?;
         let stored = self.bump.alloc_slice_copy(&bytes);
-        bytes.drop_with(alloc);
+        drop(bytes);
         let (column, _) = OriginsRef::open(stored).map_err(|why| BootstrapError::Front(fmt_msg(
             format_args!("expansion in {:?} at {range:?} (decode): {why:?}", owner.name), alloc,
         )))?;

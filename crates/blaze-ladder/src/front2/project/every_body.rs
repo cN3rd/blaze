@@ -76,7 +76,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// Every body of the program's own crate, each checked once by `check` (the world's
     /// [`ProjectWorld::check`], or `check_borrows`: the strategy is the caller's, rule 78), in
     /// the module doc's order. The list and what it holds live in `alloc`.
-    pub fn each_body<'a, T>(&mut self, alloc: Alloc<'a>, check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T) -> Covariant<'a, Vec<Reached<'n, T>>> {
+    pub fn each_body<'a, T>(&mut self, alloc: Alloc<'a>, check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T) -> Vec<Reached<'n, T>> {
         let listed = list_bodies(self.front.names, alloc);
         self.each_from(&listed, alloc, check)
     }
@@ -84,16 +84,16 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// [`ProjectWorld::each_body`]'s work list from `roots` instead of every listed body: each
     /// root checked, then each fn a checked body declares, at any depth. The command's check of
     /// one outline entry asks this with the entry's one root (blaze-cli body_types/covered.rs).
-    pub fn each_from<'a, T>(&mut self, roots: &[Listed<'n>], alloc: Alloc<'a>, mut check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T) -> Covariant<'a, Vec<Reached<'n, T>>> {
+    pub fn each_from<'a, T>(&mut self, roots: &[Listed<'n>], alloc: Alloc<'a>, mut check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T) -> Vec<Reached<'n, T>> {
         let mut work = {
-            let mut work = guard(Vec::with_capacity(roots.len()), alloc);
-            work.0.extend(roots.iter().map(|&listed| (listed, None)));
+            let mut work = Vec::with_capacity(roots.len());
+            work.extend(roots.iter().map(|&listed| (listed, None)));
             work
         };
-        let mut out = { Covariant::new(Vec::with_capacity(work.0.len()), alloc) };
+        let mut out = { Covariant::new(Vec::with_capacity(work.len()), alloc) };
         // A queue over `work`: each body checked appends its local fns after the rest.
         let mut next = 0usize;
-        while let Some(&(l, within)) = work.0.get(next) {
+        while let Some(&(l, within)) = work.get(next) {
             next += 1;
             let got = check(self, l.body);
             out.push(Reached { listed: l, within, got });
@@ -124,7 +124,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                     (Some(outer), Some(head)) => self.front.names.own_file(outer.file).and_then(|file| offset_in(file, head.text)).map(|start| BodyAt { file: outer.file, start }),
                     (None, _) | (Some(_), None) => None,
                 };
-                work.0.push((Listed { body: BodyRef::Free(row.key), at, entry: None }, Some((l.body, row.name))));
+                work.push((Listed { body: BodyRef::Free(row.key), at, entry: None }, Some((l.body, row.name))));
             }
         }
         out

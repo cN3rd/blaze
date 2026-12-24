@@ -1164,10 +1164,10 @@ pub struct EncodeScratch<'b> {
     terms: RecordBytes<'b>,
     body: RecordBytes<'b>,
     seen: Guarded<'b, Map<PTy, u32>>,
-    stack: Guarded<'b, CapVec<(PTy, bool)>>,
-    kids: Guarded<'b, CapVec<PTy>>,
-    zero_ranges: Guarded<'b, CapVec<(usize, usize)>>,
-    erased_skip_ranges: Guarded<'b, CapVec<(usize, usize)>>,
+    stack: CapVec<(PTy, bool)>,
+    kids: CapVec<PTy>,
+    zero_ranges: CapVec<(usize, usize)>,
+    erased_skip_ranges: CapVec<(usize, usize)>,
 }
 
 impl<'b> EncodeScratch<'b> {
@@ -1176,10 +1176,10 @@ impl<'b> EncodeScratch<'b> {
             terms: RecordBytes::new_in(alloc),
             body: RecordBytes::new_in(alloc),
             seen: guard(Map::new(), alloc),
-            stack: guard(CapVec::new(), alloc),
-            kids: guard(CapVec::new(), alloc),
-            zero_ranges: guard(CapVec::new(), alloc),
-            erased_skip_ranges: guard(CapVec::new(), alloc),
+            stack: CapVec::new(),
+            kids: CapVec::new(),
+            zero_ranges: CapVec::new(),
+            erased_skip_ranges: CapVec::new(),
         }
     }
 
@@ -3123,7 +3123,7 @@ pub fn decode_retaining<'n>(bytes: &[u8], text: Option<&'n str>, tys: &PortableT
 /// <= 16 list items) avoids both `blaze_mem::frame::task` setup and heap scratch allocations.
 enum SmallPTys<'s, const N: usize> {
     Inline { len: usize, buf: [PTy; N] },
-    Heap(Guarded<'s, CapVec<PTy>>),
+    Heap(CapVec<PTy>),
 }
 
 impl<'s, const N: usize> SmallPTys<'s, N> {
@@ -3166,9 +3166,9 @@ impl<'s, const N: usize> SmallPTys<'s, N> {
                 let needed = len.saturating_add(additional);
                 if needed > N {
                     {
-                        let mut v = guard(CapVec::with_capacity(needed), alloc);
+                        let mut v = CapVec::with_capacity(needed);
                         if let Some(s) = buf.get(..*len) {
-                            v.0.extend_from_slice(s);
+                            v.extend_from_slice(s);
                         }
                         *self = Self::Heap(v);
                     }
@@ -3187,9 +3187,9 @@ impl<'s, const N: usize> SmallPTys<'s, N> {
                     return;
                 }
                 {
-                    let mut v = guard(CapVec::with_capacity(N.saturating_mul(2).max(8)), alloc);
-                    v.0.extend_from_slice(buf.as_slice());
-                    v.0.push(value);
+                    let mut v = CapVec::with_capacity(N.saturating_mul(2).max(8));
+                    v.extend_from_slice(buf.as_slice());
+                    v.push(value);
                     *self = Self::Heap(v);
                 }
             }
@@ -3224,7 +3224,7 @@ fn decode_retaining_body<'n, 's>(
         tys,
         locals: SmallPTys::new(),
         scratch: SmallPTys::new(),
-        origins: guard(CapVec::new(), alloc),
+        origins: CapVec::new(),
         alloc,
         scratch_alloc,
     };
@@ -3329,7 +3329,7 @@ struct In<'r, 't, 'a, 's> {
     /// `scratch_alloc` for larger records).
     locals: SmallPTys<'s, INLINE_DECODE_TERMS>,
     scratch: SmallPTys<'s, INLINE_DECODE_SCRATCH>,
-    origins: Guarded<'static, CapVec<(ItemKey, OpaqueOrigin)>>,
+    origins: CapVec<(ItemKey, OpaqueOrigin)>,
     alloc: Mem,
     scratch_alloc: Alloc<'s>,
 }
@@ -3861,12 +3861,12 @@ impl<'r> In<'r, '_, '_, '_> {
         let alloc = self.scratch_alloc;
         {
             let capacity = self.accept(usize::try_from(n).map_err(|_| E::TooBig { what: "a record's field names" }))?.min(INITIAL_ROWS);
-            let mut names = guard(CapVec::with_capacity(capacity), alloc);
+            let mut names = CapVec::with_capacity(capacity);
             for _ in 0..n {
-                names.0.push(self.name("a record's field name")?);
+                names.push(self.name("a record's field name")?);
             }
             if n > 0 || schema == blaze_typeck::RecordSchema::EMPTY {
-                self.accept(self.tys.register_record_schema_shared(schema, names.0.as_slice()).map_err(E::table))?;
+                self.accept(self.tys.register_record_schema_shared(schema, names.as_slice()).map_err(E::table))?;
             }
         }
         Some(())
@@ -4130,11 +4130,11 @@ impl<'r> In<'r, '_, '_, '_> {
         } else {
             let alloc = self.alloc;
             {
-                let mut slots = guard(CapVec::with_capacity(n.min(INITIAL_ROWS)), alloc);
+                let mut slots = CapVec::with_capacity(n.min(INITIAL_ROWS));
                 for _ in 0..n {
-                    slots.0.push(self.rregion()?);
+                    slots.push(self.rregion()?);
                 }
-                self.accept(RegionCol::lay(&self.tys.view(), ty, arity, slots.0.as_slice(), alloc).map_err(|error| E::regions(what, error)))
+                self.accept(RegionCol::lay(&self.tys.view(), ty, arity, slots.as_slice(), alloc).map_err(|error| E::regions(what, error)))
             }
         }
     }
@@ -5229,11 +5229,11 @@ fn note_alias(v: &mut CapVec<(ItemKey, Name, u32)>, trait_: ItemKey, name: Name,
 /// [`RegionCol::lay`] asks at open. A node not in it is `Count::NotKnown`, so a column over a
 /// type the record did not count is refused, never laid by a guess.
 struct ArityTable {
-    adts: Covariant<'static, CapVec<(ItemKey, u32)>>,
-    opaques: Covariant<'static, CapVec<(ItemKey, u32)>>,
-    aliases: Covariant<'static, CapVec<(ItemKey, Name, u32)>>,
+    adts: CapVec<(ItemKey, u32)>,
+    opaques: CapVec<(ItemKey, u32)>,
+    aliases: CapVec<(ItemKey, Name, u32)>,
     /// Each trait under a clause's or an object's column (`ExTrait`): its lifetime count.
-    traits: Covariant<'static, CapVec<(ItemKey, u32)>>,
+    traits: CapVec<(ItemKey, u32)>,
 }
 
 impl PartialEq for ArityTable {
@@ -7022,10 +7022,10 @@ fn decode_adt_head_view<'m>(bytes: &'m [u8], owner: ItemKey) -> Result<(AdtHeadV
             let mut keys = {
                 let keys = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(rows)
                     .map_err(|cause| E::table(tc::CheckError::Limit(tc::Limit::Allocation(blaze_own::AllocFailure::from(cause)))))?;
-                guard(keys, alloc)
+                keys
             };
-            keys.0.resize(rows, [0u8; 16]);
-            duplicate(&mut keys.0)
+            keys.resize(rows, [0u8; 16]);
+            duplicate(&mut keys)
         })?
     };
     if has_duplicate {

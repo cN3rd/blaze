@@ -253,7 +253,7 @@ impl<'id> ToolchainImageBuilder<'id> {
     /// a whole-image BLAKE3 checksum trailer.
     ///
     /// Rejects duplicate `(EntryKind, ItemKey)` keys with [`ToolchainImageError::DuplicateEntry`].
-    pub fn try_encode<'a>(&self, alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<u8>>, ToolchainImageError>
+    pub fn try_encode<'a>(&self, alloc: Alloc<'a>) -> Result<Vec<u8>, ToolchainImageError>
 {
         let entry_count = u32::try_from(self.entries.len())
             .map_err(|_| ToolchainImageError::SizeOverflow { what: "entry count" })?;
@@ -263,12 +263,12 @@ impl<'id> ToolchainImageBuilder<'id> {
         let count_usize = self.entries.len();
 
         // Build deterministic sorted permutation of staged entries without mutating `self`.
-        let mut order = guard(<CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count_usize).map_err(blaze_own::AllocFailure::from).map_err(ToolchainImageError::Alloc)?, alloc);
+        let mut order = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count_usize).map_err(blaze_own::AllocFailure::from).map_err(ToolchainImageError::Alloc)?;
         for idx in 0..entry_count {
-            order.0.push(idx);
+            order.push(idx);
         }
         let staged = self.entries.as_slice();
-        order.0.as_mut_slice().sort_unstable_by(|&a, &b| {
+        order.as_mut_slice().sort_unstable_by(|&a, &b| {
             let ea = usize::try_from(a).ok().and_then(|i| staged.get(i));
             let eb = usize::try_from(b).ok().and_then(|i| staged.get(i));
             match (ea, eb) {
@@ -280,7 +280,7 @@ impl<'id> ToolchainImageBuilder<'id> {
         // Reject duplicates and compute exact payload slab length.
         let mut prev_key: Option<(EntryKind, ItemKey)> = None;
         let mut payload_len_u32: u32 = 0;
-        for &idx in order.0.as_slice() {
+        for &idx in order.as_slice() {
             let idx_usize = usize::try_from(idx)
                 .map_err(|_| ToolchainImageError::SizeOverflow { what: "entry index" })?;
             let entry = staged
@@ -333,7 +333,7 @@ impl<'id> ToolchainImageBuilder<'id> {
         // 2. Sorted 64-byte directory rows.
         let mut running_offset: u32 = 0;
         let zero_pad_7 = [0u8; 7];
-        for &idx in order.0.as_slice() {
+        for &idx in order.as_slice() {
             let idx_usize = usize::try_from(idx)
                 .map_err(|_| ToolchainImageError::SizeOverflow { what: "entry index" })?;
             let entry = staged
@@ -357,7 +357,7 @@ impl<'id> ToolchainImageBuilder<'id> {
 
         // 3. Flat payload slab in sorted directory order.
         let staged_payloads = self.payloads.as_slice();
-        for &idx in order.0.as_slice() {
+        for &idx in order.as_slice() {
             let idx_usize = usize::try_from(idx)
                 .map_err(|_| ToolchainImageError::SizeOverflow { what: "entry index" })?;
             let entry = staged
@@ -401,8 +401,8 @@ impl<'id> ToolchainImageBuilder<'id> {
         let Self { entries, payloads, brand: _ } = self;
         let erased = Erased::new(alloc.alloc());
         let alloc = erased.handle();
-        let _payloads = guard(payloads, alloc);
-        entries.drop_with(alloc);
+        let _payloads = payloads;
+        drop(entries);
     }
 }
 

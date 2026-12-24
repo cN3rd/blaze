@@ -598,7 +598,7 @@ const MOST_HELD_COROUTINES: usize = 4096;
 /// A closure whose owner did not check has no row: the builder refuses it, naming it.
 pub struct ClosureTable {
     tys: PortableTys<'static>,
-    rows: Covariant<'static, CapVec<(ItemKey, u32, Result<(blaze_build::FnTrait, PTy, PTy), BuildError>)>>,
+    rows: CapVec<(ItemKey, u32, Result<(blaze_build::FnTrait, PTy, PTy), BuildError>)>,
 }
 
 impl ClosureTable {
@@ -1649,19 +1649,19 @@ fn static_image<P: FrontEnd>(
     refused: Option<&mut Vec<(Box<str>, Box<str>), Global>>,
 ) -> Result<(Option<StaticImage<Global>>, Option<TlsVars>), RunError> {
     let alloc = Alloc::global();
-    let mut keys = guard(CapVec::new(), alloc);
+    let mut keys = CapVec::new();
     // `eval_consts`'s records (a front's tabled statics; front2 tables none) and the front end's own
     // (front2's, `static_records`): never both for one front.
     for (key, _) in values.iter().chain(program.static_records()) {
         if program.static_item(*key).is_some_and(|s| s.thread_local) {
-            keys.0.push(*key);
+            keys.push(*key);
         }
     }
     // A key with two records stays twice in neither list: `image_parts` refuses it by name.
-    keys.0.sort_unstable();
-    dedup_sorted(&mut keys.0);
+    keys.sort_unstable();
+    dedup_sorted(&mut keys);
     let mut vars = TlsVars::new();
-    for &key in keys.0.iter() {
+    for &key in keys.iter() {
         vars.index_of(key)?;
     }
     let parts = match vars.is_empty() {
@@ -1689,15 +1689,15 @@ fn static_image<P: FrontEnd>(
         let shown = |k: ItemKey| program.item_named(k).unwrap_or_else(|| format!("{:#x}", k.0).into_boxed_str());
         for _ in 0..=plain.len() {
             let mut placed = {
-                let mut placed = guard(CapVec::with_capacity(plain.len()), alloc);
-                placed.0.extend(plain.iter().map(|p| p.0));
+                let mut placed = CapVec::with_capacity(plain.len());
+                placed.extend(plain.iter().map(|p| p.0));
                 placed
             };
-            placed.0.sort_unstable();
+            placed.sort_unstable();
             let before = plain.len();
             plain.retain(|(key, record)| {
                 let dangling = record.allocs.iter().flat_map(|a| a.relocs.iter()).find_map(|r| match r.target {
-                    DataTarget::Static(t) if placed.0.binary_search(&t).is_err() => Some(t),
+                    DataTarget::Static(t) if placed.binary_search(&t).is_err() => Some(t),
                     DataTarget::Static(_) | DataTarget::Local(_) | DataTarget::Fn(_) | DataTarget::Vtable(_) => None,
                 });
                 match dangling {
@@ -2285,11 +2285,11 @@ fn build_vtable_in_tables<P: FrontEnd>(
 ) -> Result<u32, RunError> {
     let fail = |why| RunError::Vtable { function: caller_name(), principal: want.principal, why };
     let full = || fail(VtableFail::Build(BuildError::Malformed { what: "the ground table is full" }));
-    let mut stack = guard(CapVec::new(), alloc);
-    stack.0.push(want);
-    while let Some(&t) = stack.0.last() {
+    let mut stack = CapVec::new();
+    stack.push(want);
+    while let Some(&t) = stack.last() {
         if tables.refs.contains(&t) {
-            stack.0.pop();
+            stack.pop();
             continue;
         }
         let shape = Shape::of(t.principal, |k| program.object_trait(k), alloc).map_err(|e| fail(VtableFail::Shape(e)))?;
@@ -2309,15 +2309,15 @@ fn build_vtable_in_tables<P: FrontEnd>(
         };
         let glue_item = glue.map(|g| g.item);
         let args = ground.view().list(t.args).map_err(|_| full())?;
-        let targs = guard({ <[_]>::to_vec(args) }, alloc);
+        let targs = { <[_]>::to_vec(args) };
         let witness = t.slot_mask.map(|mask| (mask, layout));
-        let table = Vtable::build(&shape, t.concrete, &targs.0, size, align, glue, witness, ground, adts, alloc, Global)
+        let table = Vtable::build(&shape, t.concrete, &targs, size, align, glue, witness, ground, adts, alloc, Global)
             .map_err(|e| fail(VtableFail::Build(e)))?;
         let mut pushed_super = false;
         for &(_, to) in table.relocs.iter() {
             if let VtableTarget::Super(sup) = to {
-                if !tables.refs.contains(&sup) && !stack.0.contains(&sup) {
-                    stack.0.push(sup);
+                if !tables.refs.contains(&sup) && !stack.contains(&sup) {
+                    stack.push(sup);
                     pushed_super = true;
                 }
             }
@@ -2374,7 +2374,7 @@ fn build_vtable_in_tables<P: FrontEnd>(
         }
         tables.refs.push(t);
         tables.images.push(VtableImage { bytes: table.bytes, words });
-        stack.0.pop();
+        stack.pop();
     }
     match tables.refs.iter().position(|r| *r == want) {
         Some(n) => u32::try_from(n).map_err(|_| RunError::TooManyInstances),
@@ -2750,7 +2750,7 @@ struct BuildState<'a, 'c, P: FrontEnd> {
     image: Option<StaticImage<Global>>,
     tls_vars: Option<TlsVars>,
     tls_rows: u32,
-    foreign_static_fns: Covariant<'static, Map<InstanceKey, Covariant<'static, CapString>>>,
+    foreign_static_fns: Map<InstanceKey, CapString>,
     static_vtables: GlobalSlots<(VtableKey, u32)>,
     bodies: Vec<Body, Global>,
     args: Vec<PTy, Global>,
@@ -2796,7 +2796,7 @@ fn finish_code_record<'d>(
     func: blaze_lir::Verified<'_>,
     names: &crate::code_records::InstanceNames<'_>,
     routines: crate::front2::builtins_shim::Routines<'d>,
-    reaches: &'d [(ItemKey, Covariant<'static, CapVec<u8>>)],
+    reaches: &'d [(ItemKey, CapVec<u8>)],
     built_vtables: &[VtableRef],
     ground: &mut PortableTys<'_>,
     alloc: Alloc<'static>,
@@ -2874,17 +2874,17 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         let keyer = FrontAdts(program, self.entry.unwrap_or(0), &self.consts, &self.langs, &self.checked_bodies);
         // A survey seeds every non-generic fn with a checked body, by key (the program's order,
         // never the asking's); a generic one is met at the instances built bodies call it at.
-        let mut seeds = guard(CapVec::new(), self.alloc);
+        let mut seeds = CapVec::new();
         { 
             for c in 0..program.fn_count() {
                 let row = program.function(c).ok_or_else(|| missing_row(c))?;
                 if Some(c) != self.entry && row.body.is_some() && matches!(self.checked_bodies.checked.get(c), Some(Some(_))) && !is_generic_fn(program, c)? {
-                    seeds.0.push((row.key, c));
+                    seeds.push((row.key, c));
                 }
             }
         }
-        seeds.0.sort_unstable_by_key(|s| s.0);
-        for &(item, c) in seeds.0.iter() {
+        seeds.sort_unstable_by_key(|s| s.0);
+        for &(item, c) in seeds.iter() {
             let instance = Instance { item, args: List::EMPTY };
             let key = match instance_key_with(program, self.checked_bodies.checked, &self.clones, program.code_of(c).ok_or_else(|| missing_row(c))?, c, instance, &mut self.ground, &keyer, self.alloc) {
                 Ok(k) => k,
@@ -2978,24 +2978,24 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         // Each vtable a static points at (`ImageTarget::Vtable`): built into `tables` (reaching its
         // method and drop-glue instances into `reached`) so placement can write its address into the
         // static image.
-        let mut keys_todo = guard(CapVec::new(), self.alloc);
+        let mut keys_todo = CapVec::new();
         if let Some(image) = self.image.as_ref() {
             for reloc in &image.relocs {
                 if let ImageTarget::Vtable(key) = reloc.target {
-                    if !keys_todo.0.contains(&key) {
-                        {  keys_todo.0.push(key) };
+                    if !keys_todo.contains(&key) {
+                        {  keys_todo.push(key) };
                     }
                 }
             }
         }
-        keys_todo.0.sort_unstable();
+        keys_todo.sort_unstable();
         let checked = self.checked_bodies.checked;
         let clones = &self.clones;
         let alloc = self.alloc;
         let key_of = |program: &P, c: usize, instance: Instance, ground: &mut PortableTys<'_>, facts: &dyn LayoutFacts| {
             instance_key_with(program, checked, clones, program.code_of(c).ok_or_else(|| missing_row(c))?, c, instance, ground, facts, alloc)
         };
-        for &key in keys_todo.0.iter() {
+        for &key in keys_todo.iter() {
             let want = if self.program.evaluates_at_args() {
                 self.program.const_vtable_ref(key, &mut self.ground, alloc)
             } else {
@@ -3123,18 +3123,18 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         }
         if !self.const_needs.is_empty() {
             let named = self.program.function(i).ok_or_else(|| missing_row(i))?.named();
-            let mut need_tys = guard(CapVec::new(), self.alloc);
+            let mut need_tys = CapVec::new();
             { 
                 for (_, a) in self.const_needs.iter() {
-                    need_tys.0.extend_from_slice(a);
+                    need_tys.extend_from_slice(a);
                 }
             }
-            need_tys.0.sort_unstable();
-            dedup_sorted(&mut need_tys.0);
+            need_tys.sort_unstable();
+            dedup_sorted(&mut need_tys);
             let mut laid_for_const = None;
-            if !need_tys.0.is_empty() {
+            if !need_tys.is_empty() {
                 let facts = FrontAdts(&*self.program, i, &self.consts, &self.langs, &self.checked_bodies);
-                let coro_roots = match crate::front2::coroutine_needs::referenced_coroutines(&mut self.ground, &need_tys.0, &facts, self.alloc) {
+                let coro_roots = match crate::front2::coroutine_needs::referenced_coroutines(&mut self.ground, &need_tys, &facts, self.alloc) {
                     Ok(roots) => roots,
                     Err(error) => {
                         filed(&mut self.survey, RunError::Build { function: named, error, range: None })?;
@@ -3204,18 +3204,18 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
                 Ok(false)
             }
             Verdict::Holds => {
-                let mut declared = guard(CapVec::new(), self.alloc);
+                let mut declared = CapVec::new();
                 entry
                     .each_declared(
                         |d| {
                             let (item, args) = crate::symbols::decode_instance(d.name, &mut self.ground, self.alloc).map_err(CodeRecordError::Symbol)?;
-                            {  declared.0.push((d.tabled, Instance { item, args })) };
+                            {  declared.push((d.tabled, Instance { item, args })) };
                             Ok(())
                         },
                         CodeRecordError::Entry,
                     )
                     .map_err(fail)?;
-                for &(tabled, callee) in declared.0.iter() {
+                for &(tabled, callee) in declared.iter() {
                     let c = program.fn_index(tabled).ok_or_else(|| fail(CodeRecordError::NoTabledFn { tabled }))?;
                     // A builtin clone's key holds its `Self: Copy`, asked in this fn's world.
                     if let Some(Err(e)) = self.clones.owner(program, &world, i, callee, &mut self.ground, self.alloc) {
@@ -3338,7 +3338,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
 
     #[inline(never)]
     fn pull_coro_constants(&mut self, missing: &[(ItemKey, List)]) -> Result<Option<ItemKey>, RunError> {
-        let mut owner_args_buf = guard(CapVec::new(), self.alloc);
+        let mut owner_args_buf = CapVec::new();
         for &(owner, owner_args_list) in missing {
             let Some(ci) = self.program.fn_index(owner) else {
                 return Ok(Some(owner));
@@ -3347,31 +3347,31 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
             let (Some((obody, _)), Some(odone)) = (owner_row.body, self.checked_bodies.checked.get(ci).and_then(Option::as_ref)) else {
                 continue;
             };
-            owner_args_buf.0.clear();
+            owner_args_buf.clear();
             let args = self.ground
                 .view()
                 .list(owner_args_list)
                 .map_err(|_| RunError::Build { function: owner_row.named(), error: BuildError::Malformed { what: "a coroutine owner's arguments past the ground table" }, range: None })?;
-            {  owner_args_buf.0.extend_from_slice(args) };
+            {  owner_args_buf.extend_from_slice(args) };
             let oview = obody.view(self.program.body_types(ci));
             let ofacts = FrontAdts(&*self.program, ci, &self.consts, &self.langs, &self.checked_bodies);
-            crate::front2::const_at::needs_of(&oview, odone, &owner_args_buf.0, &mut self.ground, &ofacts, self.alloc, &mut self.const_needs)
+            crate::front2::const_at::needs_of(&oview, odone, &owner_args_buf, &mut self.ground, &ofacts, self.alloc, &mut self.const_needs)
                 .map_err(|error| RunError::Build { function: owner_row.named(), error, range: None })?;
             if self.const_needs.is_empty() {
                 continue;
             }
-            let mut need_tys = guard(CapVec::new(), self.alloc);
+            let mut need_tys = CapVec::new();
             { 
                 for (_, a) in self.const_needs.iter() {
-                    need_tys.0.extend_from_slice(a);
+                    need_tys.extend_from_slice(a);
                 }
             }
-            need_tys.0.sort_unstable();
-            dedup_sorted(&mut need_tys.0);
+            need_tys.sort_unstable();
+            dedup_sorted(&mut need_tys);
             let mut laid_for_const = None;
-            if !need_tys.0.is_empty() {
+            if !need_tys.is_empty() {
                 let ofacts = FrontAdts(&*self.program, ci, &self.consts, &self.langs, &self.checked_bodies);
-                let coro_roots = crate::front2::coroutine_needs::referenced_coroutines(&mut self.ground, &need_tys.0, &ofacts, self.alloc)
+                let coro_roots = crate::front2::coroutine_needs::referenced_coroutines(&mut self.ground, &need_tys, &ofacts, self.alloc)
                     .map_err(|error| RunError::Build { function: owner_row.named(), error, range: None })?;
                 if !coro_roots.is_empty() {
                     match lay_states::lay_only(&*self.program, &self.consts, &self.langs, &mut self.checked_bodies, &self.query_cache, &mut self.ground, &mut self.layouts, ci, &coro_roots, self.alloc)? {
@@ -3784,8 +3784,8 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         let fail = |error| RunError::CodeRecord { function: name(), error };
         let sym = |e| fail(CodeRecordError::Symbol(e));
         // Each instance the record reaches by slot: its tabled fn and its name.
-        let mut reaches = guard(CapVec::new(), alloc);
-        let name_of = |n: u32, reaches: &mut CapVec<(ItemKey, Covariant<'static, CapVec<u8>>)>| -> Result<blaze_code::record::Symbol, RunError> {
+        let mut reaches = CapVec::new();
+        let name_of = |n: u32, reaches: &mut CapVec<(ItemKey, CapVec<u8>)>| -> Result<blaze_code::record::Symbol, RunError> {
             let slot = usize::try_from(n).map_err(|_| RunError::Place(PlaceError::NoEntry { slot: n }))?;
             let callee = self.reached.instances.get(slot).ok_or(RunError::Place(PlaceError::NoEntry { slot: n }))?;
             let row = self.reached.tabled_at(slot)?;
@@ -3801,7 +3801,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         let mut funcs = { Covariant::new(CapVec::with_capacity(out.targets.len()), alloc) };
         for target in out.targets.iter() {
             let callee = match target {
-                Target::Slot(n) => Callee::Symbol(name_of(*n, &mut reaches.0)?),
+                Target::Slot(n) => Callee::Symbol(name_of(*n, &mut reaches)?),
                 Target::Symbol(c_name) => Callee::C(&**c_name),
                 // A stub's words (crate::stub) are in a stub's own body only, never a built one's.
                 Target::Stops | Target::Stop => {
@@ -3812,9 +3812,9 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         }
         // The methods and drop glue of each vtable the body names, and of the tables above
         // it, by a work list.
-        let mut todo = guard({ <[_]>::to_vec(&out.table_of) }, alloc);
+        let mut todo = { <[_]>::to_vec(&out.table_of) };
         let mut seen = guard(Set::new(), alloc);
-        while let Some(t) = todo.0.pop() {
+        while let Some(t) = todo.pop() {
             if !({ seen.0.insert(t, alloc) }) {
                 continue;
             }
@@ -3823,25 +3823,25 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
             for &(_, word) in image.words.iter() {
                 match word {
                     VtableWord::Slot(n) => {
-                        name_of(n, &mut reaches.0)?;
+                        name_of(n, &mut reaches)?;
                     }
-                    VtableWord::Table(above) => { todo.0.push(above) },
+                    VtableWord::Table(above) => { todo.push(above) },
                 }
             }
         }
-        let mut vtables = guard({ CapVec::with_capacity(built.vtables.len()) }, alloc);
+        let mut vtables = { CapVec::with_capacity(built.vtables.len()) };
         for &table in built.vtables.iter() {
             let symbol = vtable_symbol(table, self.ground.view(), alloc).map_err(sym)?;
-            vtables.0.push(symbol);
+            vtables.push(symbol);
         }
         // The soft-float routines after the instance's own references, as run/make_one.rs
         // binds them: `make_entry` declares those the emitter says the record calls.
         let routines = { self.bound.bind(&mut funcs) }.map_err(fail)?;
-        let mut c_statics = guard(CapVec::new(), alloc);
+        let mut c_statics = CapVec::new();
         for &s in built.statics.iter() {
             if let Some(c) = program.foreign_static(s) {
                 let weak = program.static_item(s).is_some_and(|st| st.extern_weak);
-                c_statics.0.push(crate::code_records::ForeignStatic { item: s, name: c, weak });
+                c_statics.push(crate::code_records::ForeignStatic { item: s, name: c, weak });
             }
         }
         if run.seen.is_none() {
@@ -3852,8 +3852,8 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
                 run.reads.ask_resolve(called, resolved, self.ground.view(), alloc);
             }
         }
-        let names = InstanceNames { funcs: &funcs, statics: &built.statics, c_statics: &c_statics.0, vtables: &vtables.0, tls: &built.thread_locals };
-        finish_code_record(run, parts, key, &name, built.func.verified(), &names, routines, &reaches.0, &built.vtables, &mut self.ground, alloc)
+        let names = InstanceNames { funcs: &funcs, statics: &built.statics, c_statics: &c_statics, vtables: &vtables, tls: &built.thread_locals };
+        finish_code_record(run, parts, key, &name, built.func.verified(), &names, routines, &reaches, &built.vtables, &mut self.ground, alloc)
     }
 
     #[inline(never)]
@@ -4350,7 +4350,7 @@ fn build_from<P: FrontEnd>(
 fn static_fn_slots(
     image: &StaticImage<Global>,
     by_key: &Map<InstanceKey, u32>,
-    foreign_fns: &Map<InstanceKey, Covariant<'_, CapString>>,
+    foreign_fns: &Map<InstanceKey, CapString>,
     stubs: &mut Stubs,
     bodies: &mut Vec<Body, Global>,
 ) -> Result<GlobalSlots<(InstanceKey, place::StaticFnPlace)>, RunError> {

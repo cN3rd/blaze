@@ -44,7 +44,7 @@ pub struct OwnedLits<'a> {
 
 impl Drop for OwnedLits<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.text, String::new()).drop_with(self.alloc);
+        drop(blaze_own::replace_linear(&mut self.text, String::new()));
         self.expr_ids.clear(); self.expr_ids.shrink_to_fit();
         self.expr_ranges.clear(); self.expr_ranges.shrink_to_fit();
         self.pat_ids.clear(); self.pat_ids.shrink_to_fit();
@@ -171,7 +171,7 @@ impl<'a> CheckedBodyEntry<'a> {
         // bytes survive in the body arena, including for sparse literal tables.
         let rows = { OwnedLits::from_body(&zir, &tc_body, scratch) }?;
         let mut lits = OwnedLits::empty(alloc);
-        blaze_own::replace_linear(&mut lits.text, String::from(rows.text.as_str())).drop_with(alloc);
+        drop(blaze_own::replace_linear(&mut lits.text, String::from(rows.text.as_str())));
         lits.expr_ids.reserve_exact(rows.expr_ids.len());
         lits.expr_ids.extend_from_slice(&rows.expr_ids);
         lits.expr_ranges.reserve_exact(rows.expr_ranges.len());

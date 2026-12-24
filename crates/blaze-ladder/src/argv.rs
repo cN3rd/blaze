@@ -47,9 +47,9 @@ pub struct Argv<'a> {
     buffers: RefCell<Buffers<'a>>,
 }
 
-struct Buffers<'a> {
-    text: Covariant<'a, Vec<u8>>,
-    pointers: Covariant<'a, Vec<*const u8>>,
+struct Buffers {
+    text: Vec<u8>,
+    pointers: Vec<*const u8>,
 }
 
 /// C's `argc` and `argv` of an [`Argv`]: two machine words, as an entry is called with them.
@@ -168,7 +168,7 @@ impl<'a> Argv<'a> {
         let mut storage = match self.buffers.try_borrow_mut() {
             Ok(mut buffers) => {
                 self.refill(&mut buffers);
-                CStorage::Reused(RefMut::map(buffers, |b| &mut *b.pointers))
+                CStorage::Reused(RefMut::map(buffers, |b| &mut b.pointers))
             }
             Err(_) => {
                 let mut buffers = Buffers {

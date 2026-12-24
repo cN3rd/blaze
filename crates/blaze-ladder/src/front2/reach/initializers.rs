@@ -59,7 +59,7 @@ use crate::guarded::{Covariant, guard};
 /// The statics and constants whose initializers one walk has read.
 pub(super) struct Initializers {
     /// Every static and constant noted, sorted: each initializer read once (rule 77).
-    seen: Covariant<'static, CapVec<ItemKey>>,
+    seen: CapVec<ItemKey>,
     /// How many of the census's bodies were read for names already.
     bodies_read: usize,
     firsts_read: bool,
@@ -108,8 +108,8 @@ impl Initializers {
         B: core::ops::Deref<Target = [(Body<'n>, Checked<'static>)]> + Extend<(Body<'n>, Checked<'static>)>,
     {
         let alloc = Alloc::global();
-        let mut todo = guard(CapVec::new(), alloc);
-        let todo = &mut todo.0;
+        let mut todo = CapVec::new();
+        let todo = &mut todo;
         if !self.firsts_read {
             self.firsts_read = true;
             for c in firsts {
@@ -162,10 +162,10 @@ impl Initializers {
             let c = checked;
             self.coerced.read(&c);
             {
-                let mut more = guard(CapVec::new(), alloc);
-                self.note(k, &c, &mut more.0);
-                more.0.sort_unstable_by(|a, b| b.1.cmp(&a.1));
-                todo.extend_from_slice(more.0.as_slice());
+                let mut more = CapVec::new();
+                self.note(k, &c, &mut more);
+                more.sort_unstable_by(|a, b| b.1.cmp(&a.1));
+                todo.extend_from_slice(more.as_slice());
             }
             // The body-owner rule (module docs): an initializer that writes a closure is its
             // closures' owner row.

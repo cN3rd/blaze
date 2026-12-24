@@ -66,11 +66,11 @@ use crate::guarded::{Covariant, dedup_sorted, guard};
 pub const MOST_DEFINES: u32 = 256;
 
 /// One defining body's filed facts, their types in [`HiddenTable`]'s table.
-struct Row<'a> {
+struct Row {
     /// Each opaque it defines and its hidden type (`Checked::hidden`, copied).
-    hidden: Covariant<'a, CapVec<(ItemKey, PTy)>>,
+    hidden: CapVec<(ItemKey, PTy)>,
     /// Each block or async closure's call future, by its owner-relative coroutine ordinal.
-    coroutines: Covariant<'a, CapVec<(u32, PTy, FiledInterior)>>,
+    coroutines: CapVec<(u32, PTy, FiledInterior)>,
 }
 
 /// What a filed coroutine row's interior is.
@@ -133,9 +133,9 @@ pub struct HiddenTable<'a> {
     /// Memo of each crate's `#[define_opaque(..)]` defining fns for TAIT reveal.
     pub(super) definers: super::tait::Definers<'a>,
     /// The opaques the running check reads the hidden type of (its own leak list, sorted).
-    leaking: Covariant<'a, CapVec<ItemKey>>,
+    leaking: CapVec<ItemKey>,
     /// The defining fns on the work list while [`define`] runs.
-    defining: Covariant<'a, CapVec<ItemKey>>,
+    defining: CapVec<ItemKey>,
     /// The opaque a body checked by the work list stopped on, not filed yet.
     wanted: Option<ItemKey>,
     /// The cycle a body checked by the work list stopped on (`opaque`, the body asking): the
@@ -403,8 +403,8 @@ impl<'a> HiddenTable<'a> {
     /// set in the same order even when their tables interned its elements differently.
     fn exact_tuple(&mut self, owner: ItemKey, parts: &[InteriorPart], tys: &[PTy], alloc: Alloc<'_>) -> Result<PTy, HiddenFail> {
         let full = || HiddenFail::Copy { owner, why: "the hidden types' table is full" };
-        let mut elems = guard(CapVec::with_capacity(parts.len()), alloc);
-        let elems = &mut elems.0;
+        let mut elems = CapVec::with_capacity(parts.len());
+        let elems = &mut elems;
         for (p, &t) in parts.iter().zip(tys) {
             elems.push(match p.wrap {
                 Some(m) => self.tys.intern(PNode::Ref(m, t)).map_err(|_| full())?,
@@ -413,8 +413,8 @@ impl<'a> HiddenTable<'a> {
         }
         if elems.len() > 1 {
             let types = self.tys.view();
-            let mut ordered = guard(CapVec::with_capacity(elems.len()), alloc);
-            let ordered = &mut ordered.0;
+            let mut ordered = CapVec::with_capacity(elems.len());
+            let ordered = &mut ordered;
             for &ty in elems.iter() {
                 let digest = Hidden { ty, types }.answer_digest(self.alloc).map_err(HiddenFail::Coroutine)?;
                 ordered.push((digest, ty));
@@ -687,9 +687,9 @@ fn define_with<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: ItemK
 
 fn define_work<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: ItemKey, allow_alias: bool) -> Result<(), MakeFail> {
     let alloc = r.store.hidden.alloc;
-    let mut stack = guard(CapVec::new(), alloc);
-    stack.0.push(opaque);
-    run(r, &mut stack.0, allow_alias)
+    let mut stack = CapVec::new();
+    stack.push(opaque);
+    run(r, &mut stack, allow_alias)
 }
 
 fn definer_of<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, opaque: ItemKey, allow_alias: bool) -> Result<(ItemKey, ItemKey), HiddenFail> {
@@ -838,15 +838,15 @@ fn copy_reached<'a>(
     from: PTys<'_>, roots: &[PTy], out: &mut PortableTys<'a>,
     body: &tc::BodyView<'_>, head: &super::heads::FnHead<'_>,
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, CapVec<PTy>>, &'static str> {
+) -> Result<CapVec<PTy>, &'static str> {
     const PAST: &str = "a type past its record's table";
     const FULL: &str = "the hidden types' table is full";
     let n = from.len();
-    let mut seen = guard(CapVec::with_capacity(n), alloc);
-    seen.0.resize(n, false);
-    let seen = &mut seen.0;
-    let mut work = guard(<[_]>::to_vec(roots), alloc);
-    let work = &mut work.0;
+    let mut seen = CapVec::with_capacity(n);
+    seen.resize(n, false);
+    let seen = &mut seen;
+    let mut work = <[_]>::to_vec(roots);
+    let work = &mut work;
     while let Some(t) = work.pop() {
         let at = usize::try_from(t.0).map_err(|_| PAST)?;
         let visited = seen.get_mut(at).ok_or(PAST)?;
@@ -860,14 +860,14 @@ fn copy_reached<'a>(
             super::types::type_children_into(from, node, work, alloc).map_err(|_| PAST)?;
         }
     }
-    let mut mapped = guard(CapVec::with_capacity(n), alloc);
-    mapped.0.resize(n, None);
-    let mapped = &mut mapped.0;
-    let mut kids = guard(CapVec::new(), alloc);
-    let kids = &mut kids.0;
+    let mut mapped = CapVec::with_capacity(n);
+    mapped.resize(n, None);
+    let mapped = &mut mapped;
+    let mut kids = CapVec::new();
+    let kids = &mut kids;
     let generics = head.parent.checked_add(head.own).ok_or(FULL)?;
-    let mut params = guard(CapVec::with_capacity(usize::try_from(generics).map_err(|_| FULL)?.min(4096)), alloc);
-    let params = &mut params.0;
+    let mut params = CapVec::with_capacity(usize::try_from(generics).map_err(|_| FULL)?.min(4096));
+    let params = &mut params;
     for i in 0..generics {
         let is_const = head.consts.iter().any(|&(index, _)| index == i);
         let param = if is_const { PNode::ConstParam(i) } else { PNode::Param(i) };

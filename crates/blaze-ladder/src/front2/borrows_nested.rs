@@ -96,9 +96,9 @@ impl<'f, 'a> NestedFacts<'f, 'a> {
 /// is mapped through blaze-borrow `requirement` into this table, which the making flow's
 /// lowering emits at the closure expression (`Facts::closure_requirements`). A result that maps
 /// to none (the environment's reference, the closure's signature) stays `NestedOutlives`.
-pub struct Requirements<'a> {
-    closures: Covariant<'a, Vec<tc::ExprId>>,
-    needs: Covariant<'a, Vec<Requirement>>,
+pub struct Requirements {
+    closures: Vec<tc::ExprId>,
+    needs: Vec<Requirement>,
 }
 
 impl<'a> Requirements<'a> {
@@ -142,24 +142,24 @@ fn run_of(closures: &[tc::ExprId], closure: tc::ExprId) -> (usize, usize) {
 /// every maker is lowered with the requirements of what it makes (lane B14: async blocks in the
 /// one mechanism of closures, rule 30; a closure inside an async block, or an async block inside
 /// a closure, either way).
-pub fn nested_inner_first<'a>(view: &tc::BodyView<'_>, alloc: Alloc<'a>) -> Covariant<'a, Vec<FlowOf>> {
+pub fn nested_inner_first<'a>(view: &tc::BodyView<'_>, alloc: Alloc<'a>) -> Vec<FlowOf> {
     // Span length is normally enough, but macro expansion can give two nested expressions
     // overlapping ranges.  The owner must still be lowered after every body it contains, so
     // order by strict containment depth first and use length only as the stable tie-breaker.
-    let mut out = guard(Vec::new(), alloc);
+    let mut out = Vec::new();
     for (i, x) in (0u32..=u32::MAX).zip(view.exprs.iter()) {
         let e = tc::ExprId(i);
         if matches!(x, tc::Expr::Closure { .. })
             || (matches!(x, tc::Expr::AsyncBlock { .. }) && FlowOf::AsyncBlock(e).is_nested(view))
         {
             let range = view.expr_ranges.get(e.ix()).copied().unwrap_or_default();
-            out.0.push((range.start, range.end, range.end.saturating_sub(range.start), e));
+            out.push((range.start, range.end, range.end.saturating_sub(range.start), e));
         }
     }
     {
-        order_nested(&mut out.0, alloc);
-        let mut flows = Covariant::new(Vec::with_capacity(out.0.len()), alloc);
-        for &(_, _, _, e) in out.0.iter() {
+        order_nested(&mut out, alloc);
+        let mut flows = Covariant::new(Vec::with_capacity(out.len()), alloc);
+        for &(_, _, _, e) in out.iter() {
             flows.push(if matches!(view.exprs.get(e.ix()), Some(tc::Expr::AsyncBlock { .. })) {
                 FlowOf::AsyncBlock(e)
             } else {
@@ -196,8 +196,8 @@ fn order_nested(rows: &mut [(u32, u32, u32, tc::ExprId)], alloc: Alloc<'_>) {
     // is no larger. Query the Fenwick tree before inserting an entire equal-span
     // group so identical macro ranges never count each other as containers.
     rows.sort_unstable_by_key(|row| (row.0, row.1));
-    let mut counts = guard(Vec::new(), alloc);
-    counts.0.resize(blaze_own::blaze_int::idx(ranks), 0u32);
+    let mut counts = Vec::new();
+    counts.resize(blaze_own::blaze_int::idx(ranks), 0u32);
     let mut remaining = &mut *rows;
     while let Some(&(start, end_rank, _, _)) = remaining.first() {
         let len = remaining.iter().take_while(|row| (row.0, row.1) == (start, end_rank)).count();
@@ -207,13 +207,13 @@ fn order_nested(rows: &mut [(u32, u32, u32, tc::ExprId)], alloc: Alloc<'_>) {
         let mut depth = 0;
         let mut i = rank;
         while i != 0 {
-            let Some(&count) = counts.0.as_slice().get(i - 1) else { return };
+            let Some(&count) = counts.as_slice().get(i - 1) else { return };
             depth += count;
             i &= i - 1;
         }
         let Ok(group_len) = u32::try_from(group.len()) else { return };
         i = rank;
-        while let Some(count) = counts.0.as_mut_slice().get_mut(i - 1) {
+        while let Some(count) = counts.as_mut_slice().get_mut(i - 1) {
             *count += group_len;
             i += i & i.wrapping_neg();
         }
@@ -654,8 +654,8 @@ pub fn classify_closure_env_use<'a>(
         };
         // Verify EVERY clause on `Param(param_idx)` in `callee_key` (including inherited
         // impl/trait clauses): none may require `Fn` or `FnMut`, directly or via supertraits.
-        let mut visited = guard(Vec::new(), alloc);
-        let mut stack = guard(Vec::new(), alloc);
+        let mut visited = Vec::new();
+        let mut stack = Vec::new();
         for clause in preds.clauses.iter() {
             let tc::PClause::Trait { trait_: other_trait, args: other_args } = *clause else {
                 continue;
@@ -675,24 +675,24 @@ pub fn classify_closure_env_use<'a>(
             if is_fn_once(other_trait) || facts.trait_relates_nothing(other_trait) || facts.is_auto_trait(other_trait) {
                 continue;
             }
-            visited.0.clear();
-            stack.0.clear();
-            stack.0.push(other_trait);
-            while let Some(t) = stack.0.pop() {
+            visited.clear();
+            stack.clear();
+            stack.push(other_trait);
+            while let Some(t) = stack.pop() {
                 if is_fn_or_mut(t) {
                     return ClosureEnvUse::FnOrFnMut;
                 }
                 if is_fn_once(t) || facts.trait_relates_nothing(t) || facts.is_auto_trait(t) {
                     continue;
                 }
-                if visited.0.contains(&t) {
+                if visited.contains(&t) {
                     continue;
                 }
-                if visited.0.len() >= 64 {
+                if visited.len() >= 64 {
                     return ClosureEnvUse::Unknown;
                 }
                 {
-                    visited.0.push(t);
+                    visited.push(t);
                 }
                 let Some(def) = store.trait_defs.probe(t).loaded() else {
                     return ClosureEnvUse::Unknown;
@@ -700,7 +700,7 @@ pub fn classify_closure_env_use<'a>(
                 for sc in def.supertraits.iter() {
                     if let tc::PClause::Trait { trait_: sup, args: sargs } = *sc {
                         if tys.list(sargs).ok().and_then(|l| l.first().copied()).is_some_and(|f| matches!(tys.node(f), Ok(tc::PNode::Param(0)))) {
-                            stack.0.push(sup);
+                            stack.push(sup);
                         }
                     }
                 }
@@ -723,8 +723,8 @@ pub fn classify_closure_env_use<'a>(
                 if let Some(dyn_ty) = peel_to_dyn(tys, ty, facts) {
                     if let Ok(tc::PNode::Dynamic(preds_list)) = tys.node(dyn_ty) {
                         if let Ok(preds) = tys.list(preds_list) {
-                            let mut visited = guard(Vec::new(), alloc);
-                            let mut stack = guard(Vec::new(), alloc);
+                            let mut visited = Vec::new();
+                            let mut stack = Vec::new();
                             let mut saw_fn_once = false;
                             let store_tys = store.tys.view();
                             for &p in preds {
@@ -739,10 +739,10 @@ pub fn classify_closure_env_use<'a>(
                                     if !allow_supertraits {
                                         continue;
                                     }
-                                    visited.0.clear();
-                                    stack.0.clear();
-                                    stack.0.push(tr);
-                                    while let Some(t) = stack.0.pop() {
+                                    visited.clear();
+                                    stack.clear();
+                                    stack.push(tr);
+                                    while let Some(t) = stack.pop() {
                                         if is_fn_or_mut(t) {
                                             return ClosureEnvUse::FnOrFnMut;
                                         }
@@ -750,14 +750,14 @@ pub fn classify_closure_env_use<'a>(
                                             saw_fn_once = true;
                                             continue;
                                         }
-                                        if facts.trait_relates_nothing(t) || facts.is_auto_trait(t) || visited.0.contains(&t) {
+                                        if facts.trait_relates_nothing(t) || facts.is_auto_trait(t) || visited.contains(&t) {
                                             continue;
                                         }
-                                        if visited.0.len() >= 64 {
+                                        if visited.len() >= 64 {
                                             return ClosureEnvUse::Unknown;
                                         }
                                         {
-                                            visited.0.push(t);
+                                            visited.push(t);
                                         }
                                         let Some(def) = store.trait_defs.probe(t).loaded() else {
                                             return ClosureEnvUse::Unknown;
@@ -765,7 +765,7 @@ pub fn classify_closure_env_use<'a>(
                                         for sc in def.supertraits.iter() {
                                             if let tc::PClause::Trait { trait_: sup, args: sargs } = *sc {
                                                 if store_tys.list(sargs).ok().and_then(|l| l.first().copied()).is_some_and(|f| matches!(store_tys.node(f), Ok(tc::PNode::Param(0)))) {
-                                                    stack.0.push(sup);
+                                                    stack.push(sup);
                                                 }
                                             }
                                         }
@@ -850,7 +850,7 @@ pub(crate) fn apply_closure_env<'a>(
     env_caps: &[tc::CaptureKind],
     usage: ClosureEnvUse,
     externals: &mut [(Origin, External)],
-    forbid_env_escape: &mut Covariant<'a, Vec<Origin>>,
+    forbid_env_escape: &mut Vec<Origin>,
     alloc: Alloc<'a>,
 ) -> bool {
     if env_caps.is_empty() {
@@ -858,8 +858,8 @@ pub(crate) fn apply_closure_env<'a>(
     }
     let mut env_idx = 0usize;
     let mut next_cap = 0u32;
-    let mut promotions = guard(Vec::new(), alloc);
-    let mut forbidden = guard(Vec::new(), alloc);
+    let mut promotions = Vec::new();
+    let mut forbidden = Vec::new();
     for (idx, &(orig, ext)) in externals.iter().enumerate() {
         match ext {
             External::Capture(pos) => {
@@ -884,13 +884,13 @@ pub(crate) fn apply_closure_env<'a>(
                         };
                         next_cap = next;
                         match usage {
-                            ClosureEnvUse::FnOnceOnly => promotions.0.push((idx, pos)),
-                            ClosureEnvUse::FnOrFnMut => forbidden.0.push(orig),
+                            ClosureEnvUse::FnOnceOnly => promotions.push((idx, pos)),
+                            ClosureEnvUse::FnOrFnMut => forbidden.push(orig),
                             ClosureEnvUse::Unknown => {}
                         }
                     }
                     tc::CaptureKind::ByValue => {
-                        forbidden.0.push(orig);
+                        forbidden.push(orig);
                     }
                     tc::CaptureKind::ByRef => return false,
                 }
@@ -902,12 +902,12 @@ pub(crate) fn apply_closure_env<'a>(
     if env_idx != env_caps.len() {
         return false;
     }
-    for &(idx, pos) in promotions.0.iter() {
+    for &(idx, pos) in promotions.iter() {
         let Some(entry) = externals.get_mut(idx) else { return false };
         entry.1 = External::Capture(pos);
     }
     { 
-        forbid_env_escape.extend_from_slice(&forbidden.0);
+        forbid_env_escape.extend_from_slice(&forbidden);
     }
     true
 }
@@ -920,7 +920,7 @@ pub fn prepare_closure_env<'a>(
     done: &tc::Checked<'_>,
     usage: ClosureEnvUse,
     externals: &mut [(Origin, External)],
-    forbid_env_escape: &mut Covariant<'a, Vec<Origin>>,
+    forbid_env_escape: &mut Vec<Origin>,
     alloc: Alloc<'a>,
 ) {
     let Some(row) = done.closures.column::<0>().iter().position(|&c| c == closure) else {
@@ -932,13 +932,13 @@ pub fn prepare_closure_env<'a>(
     if kind == tc::ClosureKind::FnOnce {
         return;
     }
-    let mut env_caps = guard(Vec::new(), alloc);
+    let mut env_caps = Vec::new();
     for f in done.env_fields_by::<tc::Places>(closure) {
         if matches!(f.how, tc::CaptureKind::ByValue | tc::CaptureKind::ByMutRef) {
-            env_caps.0.push(f.how);
+            env_caps.push(f.how);
         }
     }
-    let _ = apply_closure_env(&env_caps.0, usage, externals, forbid_env_escape, alloc);
+    let _ = apply_closure_env(&env_caps, usage, externals, forbid_env_escape, alloc);
 }
 
 /// Whether an outlives result `from: into` of a closure's flow is an illegal escape of a
@@ -971,18 +971,18 @@ pub fn env_escapes_closure<'a>(
     if !forbid_env_escape.contains(&from) || end(from) != Some(External::Env) || !owner_names(end(into)) {
         return false;
     }
-    let mut reached = guard(Vec::new(), alloc);
+    let mut reached = Vec::new();
     {
-        reached.0.push(from);
+        reached.push(from);
         let mut i = 0usize;
-        while let Some(&cur) = reached.0.as_slice().get(i) {
+        while let Some(&cur) = reached.as_slice().get(i) {
             i += 1;
             for &(a, b) in known {
-                if a == cur && !reached.0.contains(&b) {
+                if a == cur && !reached.contains(&b) {
                     if owner_names(end(b)) {
                         return false;
                     }
-                    reached.0.push(b);
+                    reached.push(b);
                 }
             }
         }
@@ -1037,10 +1037,10 @@ fn non_local_bound(
     // Intern only edge endpoints and the root. Prepending in reverse preserves the original
     // edge order even for sparse origin numbers, parallel edges and cycles.
     let mut ids = guard(blaze_hash::cap::OrderSet::new(), alloc);
-    let mut vertices = guard(Vec::new(), alloc);
-    let mut edges = guard(Vec::new(), alloc);
+    let mut vertices = Vec::new();
+    let mut edges = Vec::new();
     let root = ids.0.insert_full(late, alloc).0;
-    vertices.0.push(Vertex::default());
+    vertices.push(Vertex::default());
     for &(a, b) in known.iter().rev() {
         let (source, target) = match direction {
             BoundDirection::Upper => (b, a),
@@ -1048,72 +1048,72 @@ fn non_local_bound(
         };
         let from = ids.0.insert_full(source, alloc).0;
         let to = ids.0.insert_full(target, alloc).0;
-        vertices.0.resize(ids.0.len(), Vertex::default());
-        let index = edges.0.len();
-        let next_out = vertices.0.as_mut_slice().get_mut(from)?.outgoing.replace(index);
-        let next_in = vertices.0.as_mut_slice().get_mut(to)?.incoming.replace(index);
-        edges.0.push(Edge { from, to, next_out, next_in });
+        vertices.resize(ids.0.len(), Vertex::default());
+        let index = edges.len();
+        let next_out = vertices.as_mut_slice().get_mut(from)?.outgoing.replace(index);
+        let next_in = vertices.as_mut_slice().get_mut(to)?.incoming.replace(index);
+        edges.push(Edge { from, to, next_out, next_in });
     }
     // The first external for an origin wins, even when it is local.
     for &(origin, external) in externals.iter().rev() {
         if let Some(i) = ids.0.get_index_of(&origin) {
-            vertices.0.as_mut_slice().get_mut(i)?.need = owner_need_of(external);
+            vertices.as_mut_slice().get_mut(i)?.need = owner_need_of(external);
         }
     }
 
     // Keep candidates in BFS order for the final representative choice. Static wins outright
     // for lower bounds, and is the upper bound only when no non-static owner is reachable.
-    let mut queue = guard(Vec::new(), alloc);
-    let mut candidates = guard(Vec::new(), alloc);
-    vertices.0.as_mut_slice().get_mut(root)?.reached = true;
-    queue.0.push(root);
+    let mut queue = Vec::new();
+    let mut candidates = Vec::new();
+    vertices.as_mut_slice().get_mut(root)?.reached = true;
+    queue.push(root);
     let mut cursor = 0;
-    while let Some(&u) = queue.0.as_slice().get(cursor) {
-        let vertex = vertices.0.as_slice().get(u)?;
+    while let Some(&u) = queue.as_slice().get(cursor) {
+        let vertex = vertices.as_slice().get(u)?;
         cursor += 1;
         if let Some(need) = vertex.need {
             if need != Need::Static {
-                candidates.0.push((u, need));
+                candidates.push((u, need));
             } else if direction == BoundDirection::Lower {
                 return Some(Need::Static);
             }
         }
         let mut next = vertex.outgoing;
         while let Some(i) = next {
-            let edge = edges.0.as_slice().get(i)?;
+            let edge = edges.as_slice().get(i)?;
             next = edge.next_out;
-            let target = vertices.0.as_mut_slice().get_mut(edge.to)?;
+            let target = vertices.as_mut_slice().get_mut(edge.to)?;
             if !target.reached {
                 target.reached = true;
-                queue.0.push(edge.to);
+                queue.push(edge.to);
             }
         }
     }
-    if candidates.0.is_empty() {
+    if candidates.is_empty() {
         return (direction == BoundDirection::Upper).then_some(Need::Static);
     }
-    if candidates.0.len() == 1 {
-        return Some(candidates.0.first()?.1);
+    if candidates.len() == 1 {
+        return Some(candidates.first()?.1);
     }
 
     // Iterative Kosaraju, restricted to the rooted subgraph. A frame remembers the next edge
     // so returning from a child never restarts its parent's adjacency list.
-    let mut frames = guard(Vec::new(), alloc);
-    let mut finished = guard(Vec::new(), alloc);
-    let root_vertex = vertices.0.as_mut_slice().get_mut(root)?;
+    let mut frames = Vec::new();
+    let mut finished = Vec::new();
+    let root_vertex = vertices.as_mut_slice().get_mut(root)?;
     root_vertex.visited = true;
-    frames.0.push((root, root_vertex.outgoing));
-    while let Some((u, next)) = frames.0.pop() {
+    frames.push((root, root_vertex.outgoing));
+    while let Some((u, next)) = frames.pop() {
         if let Some(i) = next {
-            let edge = edges.0.as_slice().get(i)?;
-            frames.0.push((u, edge.next_out));
-            let target = vertices.0.as_mut_slice().get_mut(edge.to)?;
+            let edge = edges.as_slice().get(i)?;
+            frames.push((u, edge.next_out));
+            let target = vertices.as_mut_slice().get_mut(edge.to)?;
             if !target.visited {
                 target.visited = true;
-                frames.0.push((edge.to, target.outgoing));
+                frames.push((edge.to, target.outgoing));
             }
         } else {
-            finished.0.push(u);
+            finished.push(u);
         }
     }
 
@@ -1124,33 +1124,33 @@ fn non_local_bound(
         dominated: bool,
         has_candidate: bool,
     }
-    let mut components = guard(Vec::<Component>::new(), alloc);
-    queue.0.clear();
-    while let Some(start) = finished.0.pop() {
-        let start_vertex = vertices.0.as_mut_slice().get_mut(start)?;
+    let mut components = Vec::<Component>::new();
+    queue.clear();
+    while let Some(start) = finished.pop() {
+        let start_vertex = vertices.as_mut_slice().get_mut(start)?;
         if start_vertex.component.is_none() {
-            let id = components.0.len();
+            let id = components.len();
             let mut component = Component { dominated: false, has_candidate: false };
             start_vertex.component = Some(id);
-            queue.0.push(start);
-            while let Some(u) = queue.0.pop() {
-                let vertex = vertices.0.as_slice().get(u)?;
+            queue.push(start);
+            while let Some(u) = queue.pop() {
+                let vertex = vertices.as_slice().get(u)?;
                 if let Some(need) = vertex.need {
                     component.has_candidate |= need != Need::Static;
                 }
                 let mut next = vertex.incoming;
                 while let Some(i) = next {
-                    let edge = edges.0.as_slice().get(i)?;
+                    let edge = edges.as_slice().get(i)?;
                     next = edge.next_in;
-                    let pred = vertices.0.as_mut_slice().get_mut(edge.from)?;
+                    let pred = vertices.as_mut_slice().get_mut(edge.from)?;
                     if pred.reached {
                         match pred.component {
                             None => {
                                 pred.component = Some(id);
-                                queue.0.push(edge.from);
+                                queue.push(edge.from);
                             }
                             Some(other) if other != id => {
-                                let prior = components.0.as_slice().get(other)?;
+                                let prior = components.as_slice().get(other)?;
                                 component.dominated |= prior.dominated || prior.has_candidate;
                             }
                             Some(_) => {}
@@ -1158,14 +1158,14 @@ fn non_local_bound(
                     }
                 }
             }
-            components.0.push(component);
+            components.push(component);
         }
     }
 
     let mut first = None;
-    for &(u, need) in candidates.0.iter() {
-        let id = vertices.0.as_slice().get(u)?.component?;
-        if !components.0.as_slice().get(id)?.dominated {
+    for &(u, need) in candidates.iter() {
+        let id = vertices.as_slice().get(u)?.component?;
+        if !components.as_slice().get(id)?.dominated {
             if let Some((first_id, first_need)) = first {
                 if first_id != id && first_need != need {
                     return None;

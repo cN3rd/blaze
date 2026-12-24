@@ -462,8 +462,8 @@ impl BindingSeenEntry {
 }
 
 struct BindingSeenState<'a> {
-    entries: Covariant<'a, Vec<BindingSeenEntry>>,
-    names: Covariant<'a, Vec<u8>>,
+    entries: Vec<BindingSeenEntry>,
+    names: Vec<u8>,
     buckets: Covariant<'a, Map<u64, u32>>,
 }
 
@@ -573,7 +573,7 @@ impl<'a> BindingSeenFilter<'a> {
             }
         }
         let prev_head = state.buckets.get().0.get(&hash).copied().unwrap_or(u32::MAX);
-        { let alloc = state.names.get().1;
+        { let alloc = state.names.1;
             state.names.extend_from_slice(name_bytes);
             state.entries.push(BindingSeenEntry {
                 hash,
@@ -717,7 +717,7 @@ enum BindingCache<'a> {
 /// Slice projection helper for `core::cell::Ref::map` with late-bound `'a` so bootstrap builds
 /// with pre-fix `blaze` binaries discharge `'a: 'r` cleanly alongside the `blaze-borrow` fix.
 #[inline]
-fn reads_as_slice<'r, 'a, T>(v: &'r Covariant<'a, Vec<T>>) -> &'r [T] {
+fn reads_as_slice<'r, 'a, T>(v: &'r Vec<T>) -> &'r [T] {
     v.as_slice()
 }
 
@@ -782,7 +782,7 @@ impl PlacedKeys<'_> {
 /// The dense canonical index lives through all of an entry's item transfers.
 pub struct Recorder<'a> {
     alloc: Alloc<'a>,
-    reads: RefCell<Covariant<'a, Vec<TableRead>>>,
+    reads: RefCell<Vec<TableRead>>,
     scratch: RefCell<Scratch<'a>>,
     /// Offsets into the dense canonical key array.
     transferred_start: usize,
@@ -823,7 +823,7 @@ pub struct Recorder<'a> {
     bloom_masks: RefCell<Covariant<'a, Map<ItemKey, u128>>>,
     blooms_dirty: Cell<bool>,
     /// Sorted emission buffer, retained across [`Recorder::clear_mod_blooms`] resets.
-    mod_blooms: RefCell<Covariant<'a, Vec<(ItemKey, u128)>>>,
+    mod_blooms: RefCell<Vec<(ItemKey, u128)>>,
     /// Distinct crate prefixes (`[u8; 8]`) observed from semantic (non-speculative) `TableRead`s
     /// before any `FrozenCrate` widening, used for exact semantic unused-dependency detection.
     semantic_deps: RefCell<Covariant<'a, Set<[u8; 8]>>>,
@@ -910,8 +910,8 @@ impl<'a> Recorder<'a> {
     }
 
     /// Append this recorder's foreign semantic dependencies and canonicalize the union.
-    pub fn collect_semantic_deps(&self, own: [u8; 8], out: &mut Covariant<'_, Vec<[u8; 8]>>) {
-        let alloc = out.get().1;
+    pub fn collect_semantic_deps(&self, own: [u8; 8], out: &mut Vec<[u8; 8]>) {
+        let alloc = out.1;
         self.append_semantic_deps(own, &mut ExtendScratch(out, alloc));
         out.sort_unstable();
         dedup_sorted(out);
@@ -948,7 +948,7 @@ impl<'a> Recorder<'a> {
     /// sorted strictly ascending by module [`ItemKey`] (Rule 25). Drop the view
     /// before asking for an updated projection after further reads.
     pub fn mod_blooms(&self) -> core::cell::Ref<'_, [(ItemKey, u128)]> {
-        fn slice<'r>(blooms: &'r Covariant<'_, Vec<(ItemKey, u128)>>) -> &'r [(ItemKey, u128)] {
+        fn slice<'r>(blooms: &'r Vec<(ItemKey, u128)>) -> &'r [(ItemKey, u128)] {
             blooms.as_slice()
         }
         self.refresh_mod_blooms();
@@ -1022,7 +1022,7 @@ impl<'a> Recorder<'a> {
 
     /// Transfer just this item's first reads. The entry's uniqueness index and binding
     /// memo live through its last item. A failed item leaves its entire pending prefix here.
-    pub(super) fn take_item(&mut self) -> Result<(Covariant<'a, Vec<TableRead>>, ReadTally), ReadsFull> {
+    pub(super) fn take_item(&mut self) -> Result<(Vec<TableRead>, ReadTally), ReadsFull> {
         self.check_bound()?;
         let tally = self.tally();
         self.transferred_start = self.pending_start;
@@ -1039,7 +1039,7 @@ impl<'a> Recorder<'a> {
 
     /// Return a transferred item's list after placement, reusing its slots for the next
     /// item's new cells. Dropping a non-top buffer would leave it in the entry's bump frame.
-    pub fn reuse_item_buffer(&mut self, mut batch: Covariant<'a, Vec<TableRead>>) {
+    pub fn reuse_item_buffer(&mut self, mut batch: Vec<TableRead>) {
         let pending = self.reads.get_mut();
         if pending.is_empty() && pending.capacity() < batch.capacity() {
             batch.clear();
@@ -1083,13 +1083,13 @@ impl<'a> Recorder<'a> {
     }
 
     /// The task's reads, sorted and each once: the one sort of the task (rule 25).
-    pub fn finish(self) -> Result<Covariant<'a, Vec<TableRead>>, ReadsFull> {
+    pub fn finish(self) -> Result<Vec<TableRead>, ReadsFull> {
         self.finish_tallied().map(|(reads, _)| reads)
     }
 
     /// [`Recorder::finish`] with what was offered, kept and compared ([`ReadTally`]). The list
     /// holds each read once already (`seen`), so the sort is of the distinct reads alone.
-    pub fn finish_tallied(self) -> Result<(Covariant<'a, Vec<TableRead>>, ReadTally), ReadsFull> {
+    pub fn finish_tallied(self) -> Result<(Vec<TableRead>, ReadTally), ReadsFull> {
         let (mut reads, mut tally) = self.distinct()?;
         let compares = Cell::new(0u64);
         reads.sort_unstable_by(|a, b| {
@@ -1101,7 +1101,7 @@ impl<'a> Recorder<'a> {
     }
 
     /// For consumers that canonicalize the placed IDs. Insertion order, each key once.
-    pub fn distinct(self) -> Result<(Covariant<'a, Vec<TableRead>>, ReadTally), ReadsFull> {
+    pub fn distinct(self) -> Result<(Vec<TableRead>, ReadTally), ReadsFull> {
         let tally = self.tally();
         self.check_bound()?;
         Ok((self.reads.into_inner(), tally))
@@ -1477,7 +1477,7 @@ impl Recorder<'_> {
     fn insert(
         &self,
         scratch: &mut BodyReadScratch<'_>,
-        reads: &mut Covariant<'_, Vec<TableRead>>,
+        reads: &mut Vec<TableRead>,
         read: TableRead,
         cell: Option<PlacedCell>,
     ) -> bool {

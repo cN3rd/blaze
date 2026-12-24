@@ -52,15 +52,15 @@ const DOMAIN: &str = "blaze-ladder front2 borrow trait ties read v3";
 const TRAIT_DOMAIN: &str = "blaze-ladder front2 borrow tie trait lifetimes read v3";
 
 /// Every fn's rows, sorted by checker key, and the rows read for them.
-pub(super) struct TiesTable<'a> {
+pub(super) struct TiesTable {
     /// `(fn, first row, end)` into `ties`.
-    index: Covariant<'a, Vec<(u128, usize, usize)>>,
-    ties: Covariant<'a, Vec<Tie>>,
+    index: Vec<(u128, usize, usize)>,
+    ties: Vec<Tie>,
     /// Every row's regions; a [`Tie`]'s `lo..hi` index here.
-    regions: Covariant<'a, Vec<Region>>,
-    reads: Covariant<'a, Vec<Read>>,
+    regions: Vec<Region>,
+    reads: Vec<Read>,
     /// The traits whose lifetime-count row is filed.
-    traits: Covariant<'a, Vec<u128>>,
+    traits: Vec<u128>,
 }
 
 impl<'a> TiesTable<'a> {

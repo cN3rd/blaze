@@ -50,9 +50,9 @@ impl core::fmt::Display for DeclaredNamesError {
 impl std::error::Error for DeclaredNamesError {}
 
 /// What one built instance names, by symbol (the module doc).
-pub struct DeclaredNames<'a> {
-    rows: Covariant<'a, Vec<Row>>,
-    text: Covariant<'a, Vec<u8>>,
+pub struct DeclaredNames {
+    rows: Vec<Row>,
+    text: Vec<u8>,
     sorted: bool,
 }
 

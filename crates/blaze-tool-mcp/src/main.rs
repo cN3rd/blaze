@@ -194,10 +194,10 @@ fn run_over_reader(
     let mut owns_workspace = false;
     let outcome: Result<Status, CliError> = BrandedAlloc::scope(raw_alloc, |brand_alloc| { let alloc = raw_alloc;
         let mut core = McpCore::new();
-        let session = blaze_own::cap::String::from(session_rel.0.as_str());
+        let session = blaze_own::cap::String::from(session_rel.as_str());
         let mut repl = LinearGuard::new(
             ReplDriver::new(guarded::guard(session, raw_alloc), raw_alloc),
-            |r: ReplDriver<'_, '_>| {
+            |r: ReplDriver<'_>| {
                 owns_workspace = r.owns_workspace();
                 r.free(brand_alloc);
             },
@@ -309,7 +309,7 @@ fn run_over_reader(
     if owns_workspace {
         // Reject links anywhere in the session path after evaluation.
         let root = fs.root();
-        let path = Path::new(session_rel.0.as_str())?;
+        let path = Path::new(session_rel.as_str())?;
         if root.entries_confined(cx, &path)?.is_none() {
             return outcome;
         }

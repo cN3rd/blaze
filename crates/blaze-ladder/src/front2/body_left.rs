@@ -62,7 +62,7 @@ pub fn body_place<'p, 'n: 'p, S: NamesSource<'n>>(
 
 /// Files decision D111's findings of a body's calls (`calls`, over the body's read list
 /// `reads`), each at its place in `body`: see the module's doc. Returns how many were filed.
-pub fn file_body_left_reads(sources: &dyn BodySources, krate: usize, body: Option<BodyPlace<'_>>, calls: &[CallReads<'_>], reads: &Reads<'_>, alloc: Alloc<'_>) -> u32 {
+pub fn file_body_left_reads(sources: &dyn BodySources, krate: usize, body: Option<BodyPlace<'_>>, calls: &[CallReads], reads: &Reads, alloc: Alloc<'_>) -> u32 {
     let mut filed = 0u32;
     for c in calls {
         let (from, at) = match body {
@@ -93,7 +93,7 @@ pub fn file_body_left_reads(sources: &dyn BodySources, krate: usize, body: Optio
 /// nothing to tell.
 pub fn file_body_left_includes<'p>(
     sources: &dyn BodySources, krate: usize, body: Option<BodyPlace<'_>>, calling: impl Fn() -> Option<&'p str>,
-    included: &blaze_hash::cap::Map<u32, (&str, u32)>, calls: &[CallReads<'_>], reads: &Reads<'_>,
+    included: &blaze_hash::cap::Map<u32, (&str, u32)>, calls: &[CallReads], reads: &Reads,
     alloc: Alloc<'_>,
 ) -> u32 {
     use blaze_expand::ReadKind;

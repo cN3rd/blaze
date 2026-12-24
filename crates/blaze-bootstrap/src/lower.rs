@@ -4084,7 +4084,7 @@ fn decimal_bits(text: &[u8], single: bool, alloc: Alloc<'_>) -> Option<u64> {
     let (fraction, max_exp) = if single { (23u32, 127i32) } else { (52u32, 1023i32) };
     let min_exp = 1 - max_exp;
     let infinity = u64::try_from(max_exp * 2 + 1).ok()? << fraction;
-    let mut digits = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut digits = LinearGuard::new(cap::Vec::<u8>::new(), move |v| drop(v));
     let mut point = 0i64;
     let mut dot = false;
     let mut saw_digit = false;

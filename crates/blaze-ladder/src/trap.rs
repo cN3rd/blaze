@@ -504,7 +504,7 @@ type TrapText = LinearGuard<(String, SharedAlloc<'static>), fn((String, SharedAl
 
 fn trap_text(alloc: SharedAlloc<'static>) -> TrapText {
     fn release(#[blaze::consumes] (text, alloc): (String, SharedAlloc<'static>)) {
-        text.drop_with(Alloc::from(alloc));
+        drop(text);
     }
 
     LinearGuard::new((String::new(), alloc), release as fn((String, SharedAlloc<'static>)))

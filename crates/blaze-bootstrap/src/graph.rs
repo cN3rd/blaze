@@ -259,9 +259,9 @@ fn cycle_error<'a>(graph: &UnitGraph<'_>, alloc: Alloc<'a>) -> BootstrapError<'a
     // path or already blocked. Reaching either blocks the entire active path.
     let mut resolved = LinearGuard::new(
         cap::Vec::<Option<bool>>::from_iter(core::iter::repeat_n(None, graph.units.len())),
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
-    let mut path = LinearGuard::new(cap::Vec::<(usize, usize)>::new(), move |v| v.drop_with(alloc));
+    let mut path = LinearGuard::new(cap::Vec::<(usize, usize)>::new(), move |v| drop(v));
     let invalid = |i: usize| BootstrapError::UnitGraph(fmt_msg(
         format_args!("unknown unit u{i} while identifying a cycle"), alloc,
     ));
@@ -319,7 +319,7 @@ pub fn select_target_bin<'a>(
     bin: Option<&str>,
     alloc: Alloc<'a>,
 ) -> Result<UnitId, BootstrapError<'a>> {
-    let mut matches = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+    let mut matches = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
     for (idx, unit) in graph.units.iter().enumerate() {
         if unit.for_host {
             continue;
