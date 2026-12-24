@@ -463,8 +463,8 @@ impl SnapshotTyped<'_> {
 pub(crate) struct StoreTyped<'h> {
     from: TypedFrom<'h>,
     ids: crate::run_ids::ReadableRunIds<'h>,
-    kept_program: Scratch<'static, blaze_cas::Key>,
-    kept_toolchain: Scratch<'static, blaze_cas::Key>,
+    kept_program: Scratch<blaze_cas::Key>,
+    kept_toolchain: Scratch<blaze_cas::Key>,
     persist_error: Option<blaze_cas::plain::LentError>,
 }
 
@@ -782,7 +782,7 @@ pub(crate) mod tests {
 
     /// Minimal valid `CheckedRecord` raw bytes with 2 type nodes (`Bool`, `Uint(U8)`) and
     /// `expr_count` `ExprTy` rows alternating between `PTy(0)` and `PTy(1)`.
-    pub(crate) fn sample_checked_bytes(expr_count: u32, alloc: blaze_own::Alloc<'static>) -> GuardedVec<'static, u8> {
+    pub(crate) fn sample_checked_bytes(expr_count: u32, alloc: blaze_own::Alloc<'static>) -> GuardedVec<u8> {
         use blaze_typeck::checked_record::{CHECKED_RECORD_MAGIC, COL_ALIGN, COLS, Col, HEADER_LEN};
         let mut raw = GuardedVec::new_in(alloc);
         raw.extend_from_slice(&CHECKED_RECORD_MAGIC);
@@ -907,7 +907,7 @@ pub(crate) mod tests {
             _check: Name,
             _tool: blaze_drive::Tool,
             _known: Option<(blaze_ids::ContentId, Name)>,
-            _out: &mut crate::run_ids::BodyScratch<'_>,
+            _out: &mut crate::run_ids::BodyScratch,
         ) -> Result<Option<crate::run_ids::BodyFacts>, crate::run_ids::RunIdsError<'static>> {
             Ok(None)
         }

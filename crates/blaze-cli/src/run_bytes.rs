@@ -93,7 +93,7 @@ pub(crate) struct RawRecordForm;
 
 #[cfg(test)]
 impl blaze_ladder::body_ids::Form for RawRecordForm {
-    fn declared(&self, entry: &[u8], out: &mut blaze_ladder::body_ids::DeclaredList<'_>) -> Result<(), EntryError> {
+    fn declared(&self, entry: &[u8], out: &mut blaze_ladder::body_ids::DeclaredList) -> Result<(), EntryError> {
         let view = blaze_tier::record::read(entry).map_err(EntryError::Record)?;
         for i in 0..view.declared_count() {
             let row = view.declared(i);
@@ -135,7 +135,7 @@ impl<'e> DecodedEntry<'e> {
         self.bytes
     }
 
-    pub(crate) fn declared(self, front: &impl Front, out: &mut blaze_ladder::body_ids::DeclaredList<'_>) -> Result<(), EntryError> {
+    pub(crate) fn declared(self, front: &impl Front, out: &mut blaze_ladder::body_ids::DeclaredList) -> Result<(), EntryError> {
         match self.view {
             Some(view) => view.append_declared(out),
             None => front.form().declared(self.bytes, out),
@@ -222,7 +222,7 @@ pub(crate) fn admit_code<'s, F: Front>(
 
 struct Siblings<'a> {
     symbols: ByHashSet<[u8; 32], Alloc<'a>>,
-    records: ByHash<[u8; 32], Scratch<'a, u8>, Alloc<'a>>,
+    records: ByHash<[u8; 32], Scratch<u8>, Alloc<'a>>,
 }
 
 /// One decode per containing entry, even when a group names every vtable it carries.
@@ -505,8 +505,8 @@ impl Folder for Chosen<'_, '_> {
 pub(crate) struct RunBytes<'a> {
     sent: Guarded<'a, Set<[u8; 32], BuildKeyHasher>>,
     /// Queued since the last [`Folder::begin`]: each id and the end of its bytes in `bytes`.
-    queued: Scratch<'a, ([u8; 32], usize)>,
-    bytes: Scratch<'a, u8>,
+    queued: Scratch<([u8; 32], usize)>,
+    bytes: Scratch<u8>,
     /// How many of `queued` the one writer took: the rest are dropped as not sent at `begin`.
     taken: usize,
     codes: Guarded<'a, Map<[u8; 32], CodeKey, BuildKeyHasher>>,

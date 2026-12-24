@@ -2380,14 +2380,14 @@ pub(crate) struct NamesQueue<'j, 'a> {
     slots: &'j crate::engine_scripts::PoolSlots,
     columns: Option<WorldColumns<'j>>,
     walk: ProducerWalk<'j>,
-    mapped: crate::guarded::Scratch<'j, Option<(Input, Mapped<'j>)>>,
+    mapped: crate::guarded::Scratch<Option<(Input, Mapped<'j>)>>,
     /// Short-lived snapshot of the current uncommitted shared arena, keyed by `store.commits()`:
     /// dropped as soon as a commit advances so `Arc<Arena>` frees without pinning `kept_arenas`.
     uncommitted_snap: Option<(u32, crate::store::SharedSnapshot)>,
-    uncommitted_mapped: crate::guarded::Scratch<'j, Option<(Input, UncommittedMapped<'j>)>>,
+    uncommitted_mapped: crate::guarded::Scratch<Option<(Input, UncommittedMapped<'j>)>>,
     /// Exports digests already computed on the producing crate's worker (`finish`), indexed by
     /// crate index `at`, so downstream crates skip re-hashing `exports_digest`.
-    early_digests: crate::guarded::Scratch<'j, Option<(Key, ContentId)>>,
+    early_digests: crate::guarded::Scratch<Option<(Key, ContentId)>>,
     /// Stage-scoped compiled declarative macro cache + Wave-0 pre-parsed outline cache shared
     /// across all `Names` jobs in this run.
     shared_prepares: Option<crate::names::SharedPrepares>,
@@ -2401,12 +2401,12 @@ pub(crate) struct NamesQueue<'j, 'a> {
     order: BTreeMap<(bool, core::cmp::Reverse<u32>, u16, Name), EngineTask, &'j Frame>,
     waiting: Heap4<WaitingName<'j, 'a>, &'j Frame>,
     running: BTreeMap<Name, RunningName<'j, 'a>, &'j Frame>,
-    ended: crate::guarded::Scratch<'j, bstd::task::Task<'j, ()>>,
+    ended: crate::guarded::Scratch<bstd::task::Task<'j, ()>>,
     answered: BTreeMap<Name, (EngineTask, TimedName<'a>), &'j Frame>,
     scratch: BTreeMap<u16, blaze_scope::GuardedVec<'j, (u64, Name)>, &'j Frame>,
     /// Each admitted task's producers, (the task, a producer), handed to the times as tasks
     /// are filed ([`NamesQueue::finish`]).
-    edges: crate::guarded::Scratch<'j, (Name, Name)>,
+    edges: crate::guarded::Scratch<(Name, Name)>,
     // Drop after all queue entries that borrow the reader's arena.
     reader: Option<crate::names::QueueReader>,
 }
@@ -3588,9 +3588,9 @@ struct NeedFile<'p> {
 /// module file a macro wrote (`cfg_if!`'s `mod unix;`, `mod $n;`), a data file of a computed
 /// path. At most `cap` ([`crate::engine_check::FOUND_CAP`], rule 18): past it
 /// [`EngineCheckError::FoundTooMany`] names the crate, the count and the first and last file.
-fn unoutlined<'p>(task: Name, krate: &str, resolved: &'p Resolved, outlined: &[Outlined<'_>], cap: usize, heap: SharedAlloc<'static>) -> Result<blaze_run::guarded::GuardedVec<'static, NeedFile<'p>>, EngineCheckError> {
+fn unoutlined<'p>(task: Name, krate: &str, resolved: &'p Resolved, outlined: &[Outlined<'_>], cap: usize, heap: SharedAlloc<'static>) -> Result<blaze_run::guarded::GuardedVec<NeedFile<'p>>, EngineCheckError> {
     let (files, _, data) = resolved.checkout_reads();
-    let mut needed: blaze_run::guarded::GuardedVec<'static, NeedFile<'p>> = blaze_run::guarded::GuardedVec::new_in(heap.local());
+    let mut needed: blaze_run::guarded::GuardedVec<NeedFile<'p>> = blaze_run::guarded::GuardedVec::new_in(heap.local());
     let mut count = 0u32;
     let mut last = None;
     let modules = files.iter().map(|path| (Name::new(Kind::Surface, Name::file(path.as_bytes()).subject), path.as_str()));
@@ -3940,13 +3940,13 @@ fn diff_names_cell_masks(
 ///   or a `FAILED_CALL` finding).
 /// - `expr_modules`: sorted, deduplicated module keys whose own scope (or an ancestor's) shadows
 ///   any `STD_EXPR_MACROS` macro when `!expr_all`.
-struct ShadowedNames<'a> {
+struct ShadowedNames {
     test: bool,
     expr_all: bool,
-    expr_modules: crate::guarded::Scratch<'a, blaze_id::ItemKey>,
+    expr_modules: crate::guarded::Scratch<blaze_id::ItemKey>,
 }
 
-impl ShadowedNames<'_> {
+impl ShadowedNames {
     fn any_expr(&self) -> bool {
         self.expr_all || !self.expr_modules.is_empty()
     }
@@ -3965,7 +3965,7 @@ impl ShadowedNames<'_> {
 struct ShadowedItemsMap<'a> {
     items: blaze_scope::items_record::ItemsRecord<'a>,
     /// Sorted `(checkout_relative_path, file_index)` rows for `0..items.files()`.
-    files: crate::guarded::Scratch<'a, (&'a str, u32)>,
+    files: crate::guarded::Scratch<(&'a str, u32)>,
 }
 
 impl<'a> ShadowedItemsMap<'a> {
@@ -4003,7 +4003,7 @@ impl<'a> ShadowedItemsMap<'a> {
     fn shadowed_outlines_for_path(
         &self,
         file_path: &[u8],
-        shadowed: &ShadowedNames<'_>,
+        shadowed: &ShadowedNames,
         out: &mut blaze_own::cap::Vec<blaze_surface::ItemIndex>
     ) -> Option<bool> {
         out.clear();
@@ -4048,7 +4048,7 @@ impl<'a> ShadowedItemsMap<'a> {
 /// textual/import/glob/prelude shadowing is scoped to the shadowed module(s) and their descendants
 /// in the module tree (`names.chain(module)`), so unrelated modules like `main.rs` record zero
 /// `definition_cell` reads.
-fn shadowed_in_names<'b>(pool: NamesPool<'_>, names_bytes: &[u8], dep_exports: &[Verified<'_>], bump: blaze_own::Bump<'b>) -> Result<ShadowedNames<'b>, bstd::task::TaskError> {
+fn shadowed_in_names<'b>(pool: NamesPool<'_>, names_bytes: &[u8], dep_exports: &[Verified<'_>], bump: blaze_own::Bump<'b>) -> Result<ShadowedNames, bstd::task::TaskError> {
     let alloc = bump.alloc();
     let empty = || ShadowedNames { test: false, expr_all: false, expr_modules: { crate::guarded::Scratch::new(alloc) } };
     if names_bytes.is_empty() {
@@ -5378,7 +5378,7 @@ mod proc_macro_reads_tests {
     };
     use blaze_world::crate_list::{HEADER_LEN, NONE, ROW, VERSION};
 
-    fn encode_test_list<'a>(alloc: blaze_own::Alloc<'a>) -> crate::guarded::Scratch<'a, u8> {
+    fn encode_test_list<'a>(alloc: blaze_own::Alloc<'a>) -> crate::guarded::Scratch<u8> {
         let mut str_heap = crate::guarded::Scratch::new(alloc);
         let mut put_str = |s: &str| -> [u8; 8] {
             let off = u32::try_from(str_heap.len()).unwrap();

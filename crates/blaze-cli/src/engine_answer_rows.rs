@@ -483,7 +483,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
                 out.extend(readers.iter().copied());
             }
             Counters::add(&self.counters.readers, len64(out.len()));
-            Ok(out.into_inner().dismiss().0)
+            Ok(out.into_inner())
         }
 
         fn file_tasks(&self, file: Name, alloc: Alloc<'_>) -> Result<CapVec<Name>, LastError> {
@@ -491,26 +491,26 @@ use core::sync::atomic::{AtomicU64, Ordering};
             if let Some(names) = self.kept.answer.by_file.get(&file) {
                 out.extend(names.iter().copied());
             }
-            Ok(out.into_inner().dismiss().0)
+            Ok(out.into_inner())
         }
 
         fn owed(&self, alloc: Alloc<'_>) -> Result<CapVec<Planned>, LastError> {
             let mut out = crate::guarded::Scratch::new(alloc);
             out.extend(self.kept.answer.owed_tasks.values().copied());
-            Ok(out.into_inner().dismiss().0)
+            Ok(out.into_inner())
         }
 
         fn owed_cells(&self, alloc: Alloc<'_>) -> Result<CapVec<(CellId, Serial)>, LastError> {
             let mut out = crate::guarded::Scratch::new(alloc);
             out.extend(self.kept.answer.owed_cells.iter().map(|(id, at)| (*id, Serial(at.0))));
-            Ok(out.into_inner().dismiss().0)
+            Ok(out.into_inner())
         }
 
         fn with_findings(&self, alloc: Alloc<'_>) -> Result<CapVec<(Name, u32)>, LastError> {
             let answer = &self.kept.answer;
             let mut out = crate::guarded::Scratch::new(alloc);
             out.extend(answer.with_findings.iter().map(|name| (*name, answer.rows.get(name).map_or(0, |row| row.findings))));
-            Ok(out.into_inner().dismiss().0)
+            Ok(out.into_inner())
         }
 
         fn touched(&self) -> Touched {

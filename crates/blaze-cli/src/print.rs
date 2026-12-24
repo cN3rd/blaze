@@ -56,29 +56,29 @@ pub struct Shown<'f> {
     /// The caller consumes stdout and status alone. Other callers (including fixes)
     /// receive the placed listing even on a certificate hit.
     pub(crate) output_only: bool,
-    pub(crate) replay_fixes: GuardedVec<'f, &'f str>,
+    pub(crate) replay_fixes: GuardedVec<&'f str>,
     /// The request's findings, placed in today's text, with their ids and fixes.
-    pub listed: GuardedVec<'f, Listed<'f>>,
+    pub listed: GuardedVec<Listed<'f>>,
     /// The ids of the findings printed with a fix: the plain closing line's command.
-    pub fixes: GuardedVec<'f, Id>,
+    pub fixes: GuardedVec<Id>,
     /// The checkout's absolute path: a frame's header links to `root/path`.
     root: &'f str,
     /// The files drawn in, by their name's subject: one count a file, whichever stage found it.
-    files: GuardedVec<'f, blaze_ids::ContentId>,
+    files: GuardedVec<blaze_ids::ContentId>,
     /// How many bodies said their types were not checked (body_types.rs): the types stage then
     /// did not run, whatever else was found (main.rs `close`).
     pub types_unchecked: u32,
     /// Each item the check could not check, with its cause (not_checked/items.rs `keep`): the
     /// cause lines, the summary line and the exit status (main.rs `close`). Its words are the
     /// listed finding's, borrowed: a row here is three borrows, nothing copied.
-    pub unchecked: GuardedVec<'f, crate::not_checked::items::Unchecked<'f>>,
+    pub unchecked: GuardedVec<crate::not_checked::items::Unchecked<'f>>,
     /// How many bodies said their moves and borrows were not checked (body_types.rs
     /// `BORROWS_NOT_CHECKED`): with `BORROWS_ARE_ERRORS`, the borrows stage then did not run.
     pub borrows_unchecked: u32,
     /// Each task not run because an input it reads could not be made (work.rs `NOT_RUN`), with
     /// its cause (not_checked/tasks.rs `keep`): one line a cause and the exit status (main.rs
     /// `close`); never drawn or counted one by one.
-    pub not_run: GuardedVec<'f, crate::not_checked::tasks::NotRun<'f>>,
+    pub not_run: GuardedVec<crate::not_checked::tasks::NotRun<'f>>,
     /// The command's lint step (lints.rs `lints_of`): a lint finding's level is its levels' at
     /// print time (rule 81), never stored. `Step::Rust` until the command sets it.
     pub lints: blaze_lint::Step,
@@ -207,7 +207,7 @@ pub fn area_of(finding: &Print<'_>) -> Area {
 /// its bytes from that start (the finding's own `start..end`, or its token place's bytes today:
 /// [`Place::Tokens`]), `grammar` the file's outline when it is Rust, `read` the text's digest.
 #[expect(clippy::too_many_arguments, reason = "one finding's facts, each a different one")]
-fn placed_in<'f>(path: &'f str, text: &str, read: blaze_ids::ContentId, grammar: Option<&blaze_zir::file_items::Outline<'_>>, place: u32, range: (u32, u32), message: &'f [u8], finding: &Print<'_>, frame: &'f Frame, scratch: &Frame) -> Result<Listed<'f>, CliError> {
+fn placed_in<'f>(path: &'f str, text: &str, read: blaze_ids::ContentId, grammar: Option<&blaze_zir::file_items::Outline>, place: u32, range: (u32, u32), message: &'f [u8], finding: &Print<'_>, frame: &'f Frame, scratch: &Frame) -> Result<Listed<'f>, CliError> {
     let area = area_of(finding);
     let code = code_of(area, finding.rule);
     let len = u32::try_from(text.len()).map_err(|_| CliError::Text { what: "finding source exceeds 32-bit offsets" })?;
@@ -376,22 +376,22 @@ fn lex_each_place() -> bool {
 
 /// One edition's facts of a file being placed ([`list_observing`]), each made once, in the
 /// file's frame, the first time one of the file's findings needs it.
-struct OfEdition<'o, 'v> {
+struct OfEdition {
     /// The file's outline in this edition; none when it is `fix::ITEM_GRAMMAR`'s and the file
     /// has its `grammar`, which is that outline.
-    outline: Option<blaze_zir::file_items::Outline<'o>>,
+    outline: Option<blaze_zir::file_items::Outline>,
     /// Each item's (chain, order in the outline), sorted: made when the file holds more
     /// than one finding, so an item's chain is hashed once a file, not once a finding. The first
     /// of a chain in the outline's order is what `work::item_by_chain` finds.
-    chains: Option<GuardedVec<'v, (u64, usize)>>,
+    chains: Option<GuardedVec<(u64, usize)>>,
     /// The file's tokens in this edition (parser `file_tokens`): each key token's and each plain
     /// comment's (start, length) from the file's start.
-    tokens: Option<(GuardedVec<'v, (u32, u32)>, GuardedVec<'v, (u32, u32)>)>,
+    tokens: Option<(GuardedVec<(u32, u32)>, GuardedVec<(u32, u32)>)>,
 }
 
 /// The range today of the item whose chain is `chain` in `outline` (`work::item_by_chain`),
 /// from the file's chain table when `many` findings ask, made once.
-fn item_range<'v>(outline: &blaze_zir::file_items::Outline<'_>, chains: &mut Option<GuardedVec<'v, (u64, usize)>>, text: &str, chain: u64, many: bool, file: &'v Frame) -> Option<blaze_surface::Range> {
+fn item_range<'v>(outline: &blaze_zir::file_items::Outline, chains: &mut Option<GuardedVec<(u64, usize)>>, text: &str, chain: u64, many: bool, file: &'v Frame) -> Option<blaze_surface::Range> {
     if !many {
         return crate::work::item_by_chain(outline, text, chain);
     }
@@ -584,7 +584,7 @@ pub(crate) fn adds_to_lists(finding: &Print<'_>) -> bool {
 /// listed, `fix::lengths`), and its fix where one is certain: today, the toolchain's crate
 /// named again in a manifest, its line deleted. A file at a time, whatever the order they came
 /// in: its text is read once and its outline made once for all its findings, in `scratch`.
-pub(crate) fn list_observing<'f>(cx: &Cx, root: &Dir<ReadWrite>, prints: &[Print<'_>], wanted: &[Wanted<'f>], scratch: &mut Scratch, frame: &'f Frame, into: &mut GuardedVec<'f, Listed<'f>>, observe: impl Fn(&str, &[u8]) -> Result<(), CliError>) -> Result<(), CliError> {
+pub(crate) fn list_observing<'f>(cx: &Cx, root: &Dir<ReadWrite>, prints: &[Print<'_>], wanted: &[Wanted<'f>], scratch: &mut Scratch, frame: &'f Frame, into: &mut GuardedVec<Listed<'f>>, observe: impl Fn(&str, &[u8]) -> Result<(), CliError>) -> Result<(), CliError> {
     list_some(cx, root, prints, wanted, scratch, frame, into, observe, |_| true)
 }
 
@@ -598,7 +598,7 @@ fn no_room() -> CliError {
 /// no id shown, no file read). What a file's stored section (engine_lines.rs BER2) stands in
 /// for is never read: its ids come from the section.
 #[expect(clippy::too_many_arguments, reason = "the listing's inputs, each a different one")]
-pub(crate) fn list_some<'f>(cx: &Cx, root: &Dir<ReadWrite>, prints: &[Print<'_>], wanted: &[Wanted<'f>], scratch: &mut Scratch, frame: &'f Frame, into: &mut GuardedVec<'f, Listed<'f>>, observe: impl Fn(&str, &[u8]) -> Result<(), CliError>, only: impl Fn(Option<&str>) -> bool) -> Result<(), CliError> {
+pub(crate) fn list_some<'f>(cx: &Cx, root: &Dir<ReadWrite>, prints: &[Print<'_>], wanted: &[Wanted<'f>], scratch: &mut Scratch, frame: &'f Frame, into: &mut GuardedVec<Listed<'f>>, observe: impl Fn(&str, &[u8]) -> Result<(), CliError>, only: impl Fn(Option<&str>) -> bool) -> Result<(), CliError> {
     let first = into.len();
     into.try_reserve(prints.len()).map_err(|_| no_room())?;
     let no_text = crate::fix::text_id(&[]);
@@ -660,7 +660,7 @@ pub(crate) fn place_listed<'f>(cx: &Cx, root: &Dir<ReadWrite>, prints: &[Print<'
             // The outline a chain is looked up in is its crate's edition's, and a token place is
             // made bytes from the file's tokens in that edition: each made once for each edition
             // the file's findings name (one, but for a file two crates share), in the file's frame.
-            let mut of_edition: [Option<OfEdition<'_, '_>>; 4] = core::array::from_fn(|_| None);
+            let mut of_edition: [Option<OfEdition>; 4] = core::array::from_fn(|_| None);
             // More than one finding in the file: its chains are hashed once, into a table.
             let many = run.len() > 1;
             for &i in run {
@@ -1047,7 +1047,7 @@ fn drawing<'a>(
         secondary: if secondary.is_some() { &others } else { &[] },
         fix: if fix.is_some() { &edits } else { &[] },
     };
-    let sources = [Source { shown: path, absolute: absolute.0.as_str(), text, first_line: 0 }];
+    let sources = [Source { shown: path, absolute: absolute.as_str(), text, first_line: 0 }];
     let ids = [id];
     let input = Input { findings: core::slice::from_ref(&finding), sources: &sources, link: LINK_FILE, fixes: Fixes::Command, ids: &ids };
     let mut drawn = guard(String::new(), alloc);

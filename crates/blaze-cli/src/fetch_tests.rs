@@ -108,7 +108,7 @@ fn store(io: &Io, cx: &Cx) -> Dir<ReadWrite> {
 
 /// The record at `unit`'s key in `dir` (the sources store, or a checkout's old folder), if
 /// one is there.
-fn held_bytes(cx: &Cx, dir: &Dir<ReadWrite>, unit: &Unit<'_, '_>) -> Option<GuardedVec<'static, u8>> {
+fn held_bytes(cx: &Cx, dir: &Dir<ReadWrite>, unit: &Unit<'_, '_>) -> Option<GuardedVec<u8>> {
     let path = record_path(&unit.key()).expect("a record's path");
     dir.stat(cx, &path).expect("stat")?;
     let mut bytes = Bytes::new_in(cx.frame(), "a source record, compared");
@@ -307,7 +307,7 @@ fn a_second_worktree_fetches_and_adopts_nothing() {
     assert!(answered_held(&did, subject), "worktree two answers `c` from the home's store, with no place left to adopt or fetch it from");
 }
 
-fn git_pack_and_idx_of(objects: &[(blaze_git_fetch::Kind, &[u8])]) -> (GuardedVec<'static, u8>, GuardedVec<'static, u8>) {
+fn git_pack_and_idx_of(objects: &[(blaze_git_fetch::Kind, &[u8])]) -> (GuardedVec<u8>, GuardedVec<u8>) {
     let mut pack = GuardedVec::new_in(Alloc::global());
     pack.extend_from_slice(b"PACK");
     pack.extend_from_slice(&2u32.to_be_bytes());
@@ -371,7 +371,7 @@ fn git_loose_of(kind: blaze_git_fetch::Kind, body: &[u8]) -> OwnVec<u8, Alloc<'s
     z
 }
 
-fn git_tree_of(entries: &mut [(&str, u32, blaze_git_fetch::Oid)]) -> GuardedVec<'static, u8> {
+fn git_tree_of(entries: &mut [(&str, u32, blaze_git_fetch::Oid)]) -> GuardedVec<u8> {
     entries.sort_by(|a, b| a.0.cmp(b.0));
     let mut out = GuardedVec::new_in(Alloc::global());
     for (name, mode, oid) in entries.iter() {
@@ -1497,13 +1497,13 @@ fn private_sparse_registry_crate_fetch_attaches_auth_and_reports_401_redacted() 
 
     struct AuthSpyIo<'a> {
         alloc: Alloc<'a>,
-        archive: GuardedVec<'a, u8>,
+        archive: GuardedVec<u8>,
         expected_tok: OwnString<Alloc<'a>>,
-        store: BTreeMap<ContentId, GuardedVec<'a, u8>, Alloc<'a>>,
+        store: BTreeMap<ContentId, GuardedVec<u8>, Alloc<'a>>,
         in_flight: blaze_own::VecDeque<(Ask, Option<OwnString<Alloc<'a>>>), Alloc<'a>>,
-        seen_urls: GuardedVec<'a, OwnString<Alloc<'a>>>,
-        seen_auths: GuardedVec<'a, Option<OwnString<Alloc<'a>>>>,
-        last: Option<GuardedVec<'a, u8>>,
+        seen_urls: GuardedVec<OwnString<Alloc<'a>>>,
+        seen_auths: GuardedVec<Option<OwnString<Alloc<'a>>>>,
+        last: Option<GuardedVec<u8>>,
     }
 
     impl FetchIo for AuthSpyIo<'_> {

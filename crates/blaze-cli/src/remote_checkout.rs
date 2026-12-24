@@ -148,23 +148,23 @@ impl fmt::Display for RemoteCheckoutError {
 impl core::error::Error for RemoteCheckoutError {}
 
 /// Pure path helper returning `.blaze/remote-checkouts/<40-hex>` in `alloc`.
-pub(crate) fn checkout_rel_dir<'a>(sha_hex: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
+pub(crate) fn checkout_rel_dir<'a>(sha_hex: &str, alloc: Alloc<'a>) -> CapString {
     format_scratch(alloc, format_args!("{REMOTE_CHECKOUTS}/{sha_hex}"))
 }
 
 /// Pure path helper returning `.blaze/remote-checkouts/.stage-<40-hex>-<pid>-<seq>` in `alloc`.
-pub(crate) fn stage_rel_dir<'a>(sha_hex: &str, pid: u32, seq: u64, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
+pub(crate) fn stage_rel_dir<'a>(sha_hex: &str, pid: u32, seq: u64, alloc: Alloc<'a>) -> CapString {
     format_scratch(alloc, format_args!("{REMOTE_CHECKOUTS}/.stage-{sha_hex}-{pid}-{seq}"))
 }
 
 /// Returns the leaf directory name `.stage-<sha_hex>-<pid>-<seq>` beneath [`REMOTE_CHECKOUTS`].
-fn stage_leaf_name<'a>(sha_hex: &str, pid: u32, seq: u64, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
+fn stage_leaf_name<'a>(sha_hex: &str, pid: u32, seq: u64, alloc: Alloc<'a>) -> CapString {
     format_scratch(alloc, format_args!(".stage-{sha_hex}-{pid}-{seq}"))
 }
 
 
 fn owned_str(text: &str, alloc: Alloc<'static>) -> CapString {
-    Covariant::new(str::to_owned(text), alloc)
+    str::to_owned(text)
 }
 
 fn format_owned(args: fmt::Arguments<'_>, alloc: Alloc<'static>) -> CapString {
@@ -414,7 +414,7 @@ pub(crate) fn prepare_inner<'f>(
     let anchor = format_owned(format_args!("pack-{sha_hex}"), alloc);
     let checkout_rel = checkout_rel_dir(anchor.as_str(), alloc);
     ensure_dir_chain(cx, &checkouts_dir, anchor.as_str(), alloc)?;
-    let mut located = open_located(cx, fs, home, checkout_rel.0.as_str(), alloc, frame)?;
+    let mut located = open_located(cx, fs, home, checkout_rel.as_str(), alloc, frame)?;
     located.source_tree = Some(std::sync::Arc::new(tree));
     Ok(located)
 }
@@ -855,7 +855,7 @@ fn prepare_crate_checkout<'f>(
         )?;
     }
 
-    open_located(cx, fs, home, checkout_rel.0.as_str(), alloc, frame)
+    open_located(cx, fs, home, checkout_rel.as_str(), alloc, frame)
 }
 
 /// Maps a [`RemoteResolveError`] to [`RemoteCheckoutError::Http`] (when HTTP-caused) or
@@ -913,12 +913,12 @@ fn has_complete_crate_checkout(
         return Ok(false);
     }
     let sentinel_rel = format_scratch(alloc, format_args!("{leaf}/{COMPLETE_SENTINEL}"));
-    let sentinel_path = make_path(sentinel_rel.0.as_str(), alloc)?;
+    let sentinel_path = make_path(sentinel_rel.as_str(), alloc)?;
     match checkouts_dir.stat(cx, &sentinel_path) {
         Ok(Some(meta)) => Ok(!meta.dir),
         Ok(None) => Ok(false),
         Err(error) if matches!(error.kind, FsKind::NotFound | FsKind::NotADirectory) => Ok(false),
-        Err(error) => Err(RemoteCheckoutError::Fs { path: owned_str(sentinel_rel.0.as_str(), alloc), error }),
+        Err(error) => Err(RemoteCheckoutError::Fs { path: owned_str(sentinel_rel.as_str(), alloc), error }),
     }
 }
 
@@ -961,14 +961,14 @@ fn materialize_tarball(
     let pid = if cx.is_simulated() { 0 } else { std::process::id() };
     let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
     let stage_leaf = stage_leaf_name(sha_hex, pid, seq, alloc);
-    let stage_leaf_path = make_path(stage_leaf.0.as_str(), alloc)?;
+    let stage_leaf_path = make_path(stage_leaf.as_str(), alloc)?;
     let stage_rel = stage_rel_dir(sha_hex, pid, seq, alloc);
     let sentinel_path = make_path(COMPLETE_SENTINEL, alloc)?;
     let final_leaf_path = make_path(sha_hex, alloc)?;
 
     checkouts_dir
         .make_dir(cx, &stage_leaf_path, Durable::No)
-        .map_err(|error| RemoteCheckoutError::Fs { path: owned_str(stage_rel.0.as_str(), alloc), error })?;
+        .map_err(|error| RemoteCheckoutError::Fs { path: owned_str(stage_rel.as_str(), alloc), error })?;
 
     let discard = |result: Result<(), RemoteCheckoutError>| {
         // Each archive path byte can create at most one entry. Include the stage root
@@ -982,7 +982,7 @@ fn materialize_tarball(
         match checkouts_dir.remove_dir_all_unsynced(cx, &stage_leaf_path, RemoveAllOpts { limits, frame }, Unsynced::No) {
             Ok(_) => result,
             Err(error) => Err(RemoteCheckoutError::Cleanup {
-                path: owned_str(stage_rel.0.as_str(), alloc),
+                path: owned_str(stage_rel.as_str(), alloc),
                 cause: match result {
                     Ok(()) => owned_str("another checkout was published first", alloc),
                     Err(cause) => format_owned(format_args!("{cause}"), alloc),
@@ -1013,7 +1013,7 @@ fn materialize_tarball(
     if let Err(error) = stage_dir.publish_unsynced(
         cx,
         &sentinel_path,
-        Content::bytes(sentinel_body.0.as_bytes()),
+        Content::bytes(sentinel_body.as_bytes()),
         Unsynced::No,
     ) {
         let full = format_covariant(alloc, format_args!("{}/{COMPLETE_SENTINEL}", stage_rel.0.as_str()));
@@ -1141,7 +1141,7 @@ struct StageUnpacker<'a> {
     alloc: Alloc<'static>,
     pending_path: Option<Guarded<'static, CapString>>,
     pending_exec: bool,
-    buf: Scratch<'static, u8>,
+    buf: Scratch<u8>,
 }
 
 impl<'a> StageUnpacker<'a> {
@@ -1216,7 +1216,7 @@ impl<'a> StageUnpacker<'a> {
         #[cfg(unix)]
         if !self.cx.is_simulated() {
             let abs_link = format_scratch(self.alloc, format_args!("{}/{rel_path}", self.abs_stage_dir));
-            std::os::unix::fs::symlink(target, abs_link.0.as_str()).map_err(|io_err| {
+            std::os::unix::fs::symlink(target, abs_link.as_str()).map_err(|io_err| {
                 RemoteCheckoutError::Unpack {
                     sha: owned_str(self.sha_hex, self.alloc),
                     url: owned_str(self.url, self.alloc),
@@ -1259,7 +1259,7 @@ impl<'a> StageUnpacker<'a> {
             #[cfg(unix)]
             {
                 let abs_file = format_scratch(self.alloc, format_args!("{}/{}", self.abs_stage_dir, rel_path.0.as_str()));
-                chmod_executable(abs_file.0.as_str(), self.sha_hex, self.url, self.alloc)?;
+                chmod_executable(abs_file.as_str(), self.sha_hex, self.url, self.alloc)?;
             }
         }
         Ok(())

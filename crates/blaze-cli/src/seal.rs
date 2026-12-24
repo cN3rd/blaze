@@ -6,6 +6,6 @@ use bstd::mem::Frame;
 
 use crate::CliError;
 
-pub(crate) fn seal<'f>(last: &[u8], leaves: &[u8], frame: &'f Frame) -> Result<GuardedVec<'f, u8>, CliError> {
+pub(crate) fn seal<'f>(last: &[u8], leaves: &[u8], frame: &'f Frame) -> Result<GuardedVec<u8>, CliError> {
     blaze_cli_core::seal::seal(last, leaves, frame).map_err(|err| CliError::Text { what: err.summary() })
 }

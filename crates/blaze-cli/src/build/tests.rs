@@ -467,7 +467,7 @@ fn materialize_positionless_patches_line_and_column_slots() {
     assert_eq!(&mat10.relro()[4..8], &9u32.to_le_bytes());
 }
 
-fn writable_datum(alloc: Alloc<'_>, fill: u8, func_target: Target) -> crate::guarded::Scratch<'_, u8> {
+fn writable_datum(alloc: Alloc<'_>, fill: u8, func_target: Target) -> crate::guarded::Scratch<u8> {
     let mut d = Datum::new_in(DatumPlace::Writable, 3, alloc);
     {
         d.bytes.extend_from_slice(&[fill; 16]);
@@ -1669,7 +1669,7 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
         let cap = 6usize;
         let low_water = 2usize;
 
-        let mut sched: blaze_ladder::run::closure::AffinityScheduler<'_, usize> =
+        let mut sched: blaze_ladder::run::closure::AffinityScheduler<usize> =
             blaze_ladder::run::closure::AffinityScheduler::new_in(workers, cap, low_water, alloc);
         let (mut running, mut completed) = {
             let mut running = crate::guarded::Scratch::with_capacity(workers, alloc);
@@ -1755,7 +1755,7 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
     let run_giant_scenario = |steal: bool| -> (usize, usize) {
         let workers = 8usize;
         let total = 64usize;
-        let mut sched: blaze_ladder::run::closure::AffinityScheduler<'_, (usize, usize)> =
+        let mut sched: blaze_ladder::run::closure::AffinityScheduler<(usize, usize)> =
             blaze_ladder::run::closure::AffinityScheduler::new_in(workers, 4, 2, alloc);
         if !steal {
             sched.disable_stealing_for_test();
@@ -2223,14 +2223,14 @@ fn run_lir_stub_write_before_publish_dst(alloc: Alloc<'static>) {
         dst_result(alloc, open(sim, cfg, alloc), "open store")
     };
 
-    let stub_for = |seed: u64, id: u32| -> crate::guarded::Scratch<'static, u8> {
+    let stub_for = |seed: u64, id: u32| -> crate::guarded::Scratch<u8> {
         let mut out = crate::guarded::Scratch::with_capacity(32, alloc);
         out.extend_from_slice(LIR_STUB_MAGIC);
         out.extend_from_slice(&seed.to_le_bytes());
         out.extend_from_slice(&id.to_le_bytes());
         out
     };
-    let lir_for = |seed: u64, id: u32| -> crate::guarded::Scratch<'static, u8> {
+    let lir_for = |seed: u64, id: u32| -> crate::guarded::Scratch<u8> {
         let mut out = crate::guarded::Scratch::with_capacity(48, alloc);
         out.extend_from_slice(b"BLZLIR02");
         out.extend_from_slice(&seed.to_le_bytes());
@@ -2992,14 +2992,14 @@ fn run_export_walk_concurrent_gc_dst(alloc: Alloc<'static>) {
         dst_result(alloc, open(SharedSim(std::rc::Rc::clone(sim)), cfg, alloc), "open store")
     };
 
-    let stub_for = |id: u32| -> crate::guarded::Scratch<'static, u8> {
+    let stub_for = |id: u32| -> crate::guarded::Scratch<u8> {
         let mut out = crate::guarded::Scratch::with_capacity(32, alloc);
         out.extend_from_slice(LIR_STUB_MAGIC);
         out.extend_from_slice(&id.to_le_bytes());
         out.extend_from_slice(b"export-walk-stub");
         out
     };
-    let lir_for = |id: u32| -> crate::guarded::Scratch<'static, u8> {
+    let lir_for = |id: u32| -> crate::guarded::Scratch<u8> {
         let mut out = crate::guarded::Scratch::with_capacity(64, alloc);
         out.extend_from_slice(b"BLZLIR02");
         out.extend_from_slice(&id.to_le_bytes());
@@ -3327,7 +3327,7 @@ fn write_export_outputs_overlapped_and_delta_stage1_early_bailout_skips_binary_r
         blaze_export::export_records_with_slots(&prog_a, Platform::MacosArm64, &mut exe_out, alloc)
     }, "export with slots");
     let slot_bytes = must_ok({ must_some(slot_table, "slot table").encode(alloc) }, "encode BLZSLT01");
-    let slot_bytes = blaze_ladder::Covariant::new(slot_bytes, alloc);
+    let slot_bytes = slot_bytes;
 
     // `prog_b` changes `Panic::Abort` -> `Panic::Unwind` so `records_delta_inputs_digest` differs.
     let prog_b = RecordsProgramIn { panic: Panic::Unwind, ..prog_a };

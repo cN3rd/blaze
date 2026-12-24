@@ -611,7 +611,7 @@ pub(crate) fn launch_env<'e>(
     store: &'e str,
     entry: &'e str,
     grants: Option<&'e str>,
-    out: &mut blaze_run::guarded::GuardedVec<'_, (&'e str, &'e str)>,
+    out: &mut blaze_run::guarded::GuardedVec<(&'e str, &'e str)>,
 ) {
     // BLAZE_LAUNCH_NATIVE, BLAZE_LAUNCH_IMAGE, BLAZE_LAUNCH_IMAGE_DIGEST and BLAZE_LAUNCH_TELEMETRY
     // are the parent's word alone: one of the command's own is never passed on.
@@ -798,7 +798,7 @@ pub(crate) trait Start {
     fn special(&self, symbol: &CodeSymbol, builder: &Builder, store: &mut dyn CodeStore, alloc: Alloc<'_>) -> Result<Option<SpecialMade>, ParentError>;
 }
 
-impl Start for Roots<'_> {
+impl Start for Roots {
     fn head(&self) -> StartHead {
         Roots::head(self)
     }
@@ -1333,7 +1333,7 @@ impl Make for VerifiedRunMaker<'_> {
 }
 
 impl<'h, 'r> Front for CommandFront<'h, '_, 'r> {
-    type Start = Roots<'r>;
+    type Start = Roots;
     type Ids = ReadableRunIds<'h>;
     type Maker = VerifiedRunMaker<'h>;
 
@@ -1350,7 +1350,7 @@ impl<'h, 'r> Front for CommandFront<'h, '_, 'r> {
         ));
     }
 
-    fn start(&mut self) -> Result<Roots<'r>, ParentError> {
+    fn start(&mut self) -> Result<Roots, ParentError> {
         let names = self.names()?;
         self.watch.see(Step::Began(Stage::Roots));
         special::run_roots(names.records, names.lang_crates, self.builder.settings.panic, self.exports, names.frame, self.heap.alloc(), self.alloc).map_err(ParentError::Roots)
@@ -1360,7 +1360,7 @@ impl<'h, 'r> Front for CommandFront<'h, '_, 'r> {
         (self.ids)()
     }
 
-    fn maker(&mut self, start: &Roots<'r>, ids: &ReadableRunIds<'h>) -> Result<VerifiedRunMaker<'h>, ParentError> {
+    fn maker(&mut self, start: &Roots, ids: &ReadableRunIds<'h>) -> Result<VerifiedRunMaker<'h>, ParentError> {
         let (names, crates) = self.names_and_crates()?;
         let tables = self.heap.alloc();
         let shared = self.heap.shared();
@@ -1556,12 +1556,12 @@ impl Publication for CommandFront<'_, '_, '_> {
     fn for_verified_publication(
         &mut self, symbol: [u8; 32], record: VerifiedRecordBytes<'_>, no_personality: bool, values: &mut CapVec<u8>,
     ) -> Result<bool, ParentError> {
-        let alloc = values.get().1;
+        let alloc = values.1;
         verified_publication(symbol, record, no_personality, values, || self.names(), alloc)
     }
 
     fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut CapVec<u8>) -> Result<bool, ParentError> {
-        let alloc = values.get().1;
+        let alloc = values.1;
         record_publication(symbol, record, no_personality, values, || self.names(), alloc)
     }
 }
@@ -1983,22 +1983,22 @@ struct Heavy<I, M> {
 struct Started<'a, S, I, M> {
     start: S,
     walk: Walk<'a>,
-    scratch: Scratch<'a>,
+    scratch: Scratch,
     /// A special record's declared rows, reused.
-    list: DeclaredList<'a>,
+    list: DeclaredList,
     heavy: Option<Heavy<I, M>>,
 }
 
 /// Owned variant of [`start_list::Group`] used by [`Lazy::collect_unchanged_workspace_groups`]
 /// when overlaying unchanged workspace functions into a `BZEX01` boot image on `Held::Other`.
-pub(crate) struct OwnedGroup<'a> {
+pub(crate) struct OwnedGroup {
     pub data: CapVec<Datum>,
     pub named: CapVec<Symbol>,
     pub values: CapVec<u8>,
     pub code: Row,
 }
 
-impl<'a> OwnedGroup<'a> {
+impl<'a> OwnedGroup {
     pub(crate) fn as_group(&self) -> start_list::Group<'_> {
         start_list::Group {
             data: self.data.as_slice(),
@@ -2027,7 +2027,7 @@ pub(crate) struct Lazy<'r, 'a, F: Front, D: Folder> {
     declares: CapVec<Symbol>,
     /// The rows stepped walking forward from the roots to reach a callee no placed row led to
     /// (answer (c)): not handed to the program yet, so each is served when the program asks.
-    ahead: CapVec<Ahead<'a>>,
+    ahead: CapVec<Ahead>,
     /// The statics told (or being told in the answer at hand), by symbol: each is sent
     /// once a run, with the first record that reaches it.
     told: Set<[u8; 32], BuildKeyHasher, Alloc<'a>>,
@@ -2260,7 +2260,7 @@ fn begin_walk_for_pool<'w, 'a, F: Front>(
     store: &mut dyn CodeStore,
     builder: &Builder,
     maker: &mut F::Maker,
-    scratch: &mut body_ids::Scratch<'a>,
+    scratch: &mut body_ids::Scratch,
     shared: blaze_own::SharedAlloc<'static>,
 ) -> Result<(body_ids::Begun<'w>, crate::code_pool::WorkerVerify), body_ids::WalkError<RunError>> {
     if let Some((verified, shared_front)) = front.deferred_verify_parts(maker) {
@@ -2304,8 +2304,8 @@ fn begin_walk_for_pool<'w, 'a, F: Front>(
 
 /// A paused wave keeps its original PGO ordering and deeper-hop fanout.
 /// Walk rows are stable, but their current state is checked on each visit.
-pub(crate) struct WaveTail<'a> {
-    callees: CapScratch<'a, (usize, [u8; 32], ItemKey, u64)>,
+pub(crate) struct WaveTail {
+    callees: CapScratch<(usize, [u8; 32], ItemKey, u64)>,
     cursor: usize,
     cold_begun: usize,
 }
@@ -2411,12 +2411,12 @@ enum Stepped {
 
 /// A row stepped ahead of its first call, as [`step`] answered it (finding 16): found, by its
 /// key; or made, with its entry kept (the scratch's bytes are the next step's).
-enum Ahead<'a> {
+enum Ahead {
     Found { row: WalkRow, key: CodeKey },
     Made { row: WalkRow, made: Made, entry: CapVec<u8> },
 }
 
-impl Ahead<'_> {
+impl Ahead {
     fn row(&self) -> WalkRow {
         match self {
             Ahead::Found { row, .. } | Ahead::Made { row, .. } => *row,
@@ -2426,7 +2426,7 @@ impl Ahead<'_> {
 
 /// A row served at its first call ([`serve`]): found by its key, made now (its entry the
 /// scratch's), or made ahead (its entry kept).
-enum Served<'a> {
+enum Served {
     Found(CodeKey),
     MadeNow(Made),
     MadeAhead(Made, CapVec<u8>),
@@ -2443,28 +2443,28 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
             builder,
             alloc,
             started: None,
-            placed: Covariant::new(CapVec::new(), alloc),
-            declares: Covariant::new(CapVec::new(), alloc),
-            ahead: Covariant::new(CapVec::new(), alloc),
+            placed: CapVec::new(),
+            declares: CapVec::new(),
+            ahead: CapVec::new(),
             told: Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
-            data: Covariant::new(CapVec::new(), alloc),
-            statics: Covariant::new(CapVec::new(), alloc),
-            named: Covariant::new(CapVec::new(), alloc),
+            data: CapVec::new(),
+            statics: CapVec::new(),
+            named: CapVec::new(),
             tally: Tally::default(),
             built: Built::No,
             codes: Codes::Serial,
-            in_flight: Covariant::new(CapVec::new(), alloc),
+            in_flight: CapVec::new(),
             next_flight_seq: 0,
-            unknown_probes: Covariant::new(CapVec::new(), alloc),
-            settled_unknown: Covariant::new(CapVec::new(), alloc),
+            unknown_probes: CapVec::new(),
+            settled_unknown: CapVec::new(),
             last_asked: None,
-            held_errors: Covariant::new(CapVec::new(), alloc),
+            held_errors: CapVec::new(),
             walked: 0,
-            readying: Covariant::new(CapVec::new(), alloc),
-            opt_buf: Covariant::new(CapVec::new(), alloc),
+            readying: CapVec::new(),
+            opt_buf: CapVec::new(),
             last_start_record: None,
-            last_start_values: Covariant::new(CapVec::new(), alloc),
-            last_start_named: Covariant::new(CapVec::new(), alloc),
+            last_start_values: CapVec::new(),
+            last_start_named: CapVec::new(),
             top_compile: None,
             last_served_row: None,
             speculative_begun: 0,
@@ -3393,7 +3393,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         let kept = match stepped {
             Stepped::Found(key) => Ahead::Found { row: WalkRow(row), key },
             Stepped::Made(made) => {
-                let kept = {  Covariant::new(<[_]>::to_vec(entry), self.alloc) };
+                let kept = {  <[_]>::to_vec(entry) };
                 Ahead::Made { row: WalkRow(row), made, entry: kept }
             }
         };
@@ -3602,7 +3602,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         let kept = match stepped {
             Stepped::Found(key) => Ahead::Found { row: WalkRow(row), key },
             Stepped::Made(made) => {
-                let kept = {  Covariant::new(<[_]>::to_vec(entry), self.alloc) };
+                let kept = {  <[_]>::to_vec(entry) };
                 Ahead::Made { row: WalkRow(row), made, entry: kept }
             }
         };
@@ -3753,8 +3753,8 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         already_placed: &[([u8; 32], Runnable, CodeKey)],
         available_statics_in: &[[u8; 32]],
         alloc: Alloc<'g>,
-    ) -> Result<CapVec<(OwnedGroup<'g>, Runnable)>, ParentError> {
-        let mut out: CapVec<(OwnedGroup<'g>, Runnable)> = Covariant::new(CapVec::new(), alloc);
+    ) -> Result<CapVec<(OwnedGroup, Runnable)>, ParentError> {
+        let mut out: CapVec<(OwnedGroup, Runnable)> = CapVec::new();
         if symbols.is_empty() {
             return Ok(out);
         }
@@ -3765,7 +3765,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
 
         let mut placed_set: Set<[u8; 32], BuildKeyHasher, Alloc<'g>> =
             Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: Some(already_placed.len()) });
-        let mut placed_sorted: CapVec<([u8; 32], Runnable, CodeKey)> = { Covariant::new(CapVec::with_capacity(already_placed.len()), alloc) };
+        let mut placed_sorted: CapVec<([u8; 32], Runnable, CodeKey)> = { CapVec::with_capacity(already_placed.len()) };
         for &(sym, proof, key) in already_placed {
             placed_set.insert(sym);
             {  placed_sorted.push((sym, proof, key)) };
@@ -3889,14 +3889,14 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                 let decoded = DecodedEntry::read(front, &**store, under, entry).map_err(unread)?;
                 let record = decoded.record(front).map_err(unread)?;
                 let rec_id = RecordId(blaze_blake3::hash(record));
-                let mut values: CapVec<u8> = Covariant::new(CapVec::new(), alloc);
+                let mut values: CapVec<u8> = CapVec::new();
                 if let Err(why) = prepare_publication(front, personality, Some(tabled), sym.0, record, decoded.proof(), &mut values) {
                     {  held_errors.push((sym.0, why)) };
                     continue;
                 }
-                let mut named: CapVec<Symbol> = Covariant::new(CapVec::new(), alloc);
+                let mut named: CapVec<Symbol> = CapVec::new();
                 decoded.statics_named(front, &mut named).map_err(unread)?;
-                let mut data: CapVec<Datum> = Covariant::new(CapVec::new(), alloc);
+                let mut data: CapVec<Datum> = CapVec::new();
                 let mut new_statics = Covariant::new(blaze_hash::cap::Set::with_hasher(BuildKeyHasher::default()), alloc);
                 decoded.each_vtable(front, sym.0, &mut |vtable, vbytes| {
                     if !avail_statics.contains(&vtable.0) {
@@ -3910,7 +3910,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     folder.kept(datum.record, Kept::Vtable { under }, &mut **store)?;
                 }
                 // Resolve any newly reached static/thread-local dependencies from CAS (never making).
-                let mut static_work: CapVec<usize> = Covariant::new(CapVec::new(), alloc);
+                let mut static_work: CapVec<usize> = CapVec::new();
                 for &d in started.walk.declared(row) {
                     let Ok(idx) = usize::try_from(d) else { continue };
                     if matches!(started.walk.kind(idx), RowKind::Static | RowKind::ThreadLocal)
@@ -4046,7 +4046,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
 
     /// Marks overlaid unchanged-workspace groups as already loaded into the child via `BZEX01`,
     /// keeping `self.folder`, `self.placed`, `self.told`, `self.ahead`, and `self.tally` in sync.
-    pub(crate) fn note_boot_image_overlay_loaded(&mut self, groups: &[(OwnedGroup<'_>, Runnable)]) {
+    pub(crate) fn note_boot_image_overlay_loaded(&mut self, groups: &[(OwnedGroup, Runnable)]) {
         let mut rows = 0usize;
         for (group, proof) in groups {
             let code = group.code;
@@ -4449,7 +4449,7 @@ fn begin_row_pooled<'a, F: Front>(
     started: &mut Started<'a, F::Start, F::Ids, F::Maker>,
     store: &mut dyn CodeStore,
     builder: &Builder,
-    ahead: &mut CapVec<Ahead<'a>>,
+    ahead: &mut CapVec<Ahead>,
     in_flight: &mut CapVec<InFlight>,
     next_flight_seq: &mut u64,
     top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
@@ -4499,7 +4499,7 @@ fn begin_row_pooled<'a, F: Front>(
             };
             say_how(&span, front, stepped);
             if keep_ahead {
-                { let alloc = ahead.get().1; ahead.push(ahead_of_step(row, stepped, &started.scratch, alloc)) };
+                { let alloc = ahead.1; ahead.push(ahead_of_step(row, stepped, &started.scratch, alloc)) };
             }
             Ok(None)
         }
@@ -4633,11 +4633,11 @@ fn say_how<F: Front>(span: &Cx, front: &F, stepped: Stepped) {
 
 /// The row `row` as [`step`] answered it, kept to be served at its own first call ([`Ahead`]):
 /// a made entry copied out of the scratch (the next step's).
-fn ahead_of_step<'a>(row: usize, stepped: Stepped, scratch: &Scratch<'_>, alloc: Alloc<'a>) -> Ahead<'a> {
+fn ahead_of_step<'a>(row: usize, stepped: Stepped, scratch: &Scratch, alloc: Alloc<'a>) -> Ahead {
     match stepped {
         Stepped::Found(key) => Ahead::Found { row: WalkRow(row), key },
         Stepped::Made(made) => {
-            let entry = { Covariant::new(<[_]>::to_vec(scratch.made()), alloc) };
+            let entry = { <[_]>::to_vec(scratch.made()) };
             Ahead::Made { row: WalkRow(row), made, entry }
         }
     }
@@ -4655,11 +4655,11 @@ fn serve<'a, F: Front>(
     store: &mut dyn CodeStore,
     builder: &Builder,
     codes: Codes,
-    ahead: &mut CapVec<Ahead<'a>>,
+    ahead: &mut CapVec<Ahead>,
     top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
     row: usize,
     twice: impl FnOnce() -> ParentError,
-) -> Result<Served<'a>, ParentError> {
+) -> Result<Served, ParentError> {
     if started.walk.how(row) == How::Waiting {
         if codes == Codes::Pooled {
             return Err(ParentError::NotReady { symbol: started.walk.symbol(row).0 });
@@ -4694,7 +4694,7 @@ fn ready<'a, F: Front>(
     in_flight: &mut CapVec<InFlight>,
     last_asked: &mut Option<[u8; 32]>,
     next_flight_seq: &mut u64,
-    ahead: &mut CapVec<Ahead<'a>>,
+    ahead: &mut CapVec<Ahead>,
     top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
     told: &Set<[u8; 32], BuildKeyHasher, Alloc<'a>>,
     readying: &mut CapVec<usize>,
@@ -4711,7 +4711,7 @@ fn ready<'a, F: Front>(
             How::Waiting => {
                 let cleared = clear(front, started, at)?;
                 match step(cx, front, started, store, builder, Codes::Pooled, Some((in_flight, last_asked, next_flight_seq)), top_compile, cleared)? {
-                    Took::Stepped(stepped) => { let alloc = ahead.get().1; ahead.push(ahead_of_step(at, stepped, &started.scratch, alloc)) },
+                    Took::Stepped(stepped) => { let alloc = ahead.1; ahead.push(ahead_of_step(at, stepped, &started.scratch, alloc)) },
                     Took::Begun => return Ok(false),
                 }
             }
@@ -4733,7 +4733,7 @@ fn ready<'a, F: Front>(
 
 /// The entry `served` answered: the store's under its key, the scratch's (made now), or the one
 /// kept (made ahead). `symbol` names a refusal.
-fn entry_of<'e>(served: &'e Served<'_>, store: &'e dyn CodeStore, scratch: &'e Scratch<'_>, symbol: [u8; 32]) -> Result<&'e [u8], ParentError> {
+fn entry_of<'e>(served: &'e Served, store: &'e dyn CodeStore, scratch: &'e Scratch, symbol: [u8; 32]) -> Result<&'e [u8], ParentError> {
     match served {
         Served::Found(key) => store.get(*key).map_err(|why| ParentError::Store { symbol, why })?.ok_or_else(|| ParentError::NotStored { symbol }),
         // The made entry; an unkeyed one is not put, so these bytes are its only copy.
@@ -4761,7 +4761,7 @@ fn callees(walk: &Walk<'_>, row: usize, declares: &mut CapVec<Symbol>, told: &mu
     }
 }
 
-fn count(tally: &mut Tally, served: &Served<'_>) {
+fn count(tally: &mut Tally, served: &Served) {
     tally.reached += 1;
     match served {
         Served::Found(_) => tally.found += 1,
@@ -4772,7 +4772,7 @@ fn count(tally: &mut Tally, served: &Served<'_>) {
 
 /// The key of `served`'s row in the next start list: its key, or, for an unkeyed instance, its
 /// entry's content key.
-fn listed_key(served: &Served<'_>, entry: &[u8]) -> CodeKey {
+fn listed_key(served: &Served, entry: &[u8]) -> CodeKey {
     match served {
         Served::Found(key) | Served::MadeNow(Made::Put(key)) | Served::MadeAhead(Made::Put(key), _) => *key,
         Served::MadeNow(Made::Unkeyed(_)) | Served::MadeAhead(Made::Unkeyed(_), _) => content_key(entry),
@@ -4781,7 +4781,7 @@ fn listed_key(served: &Served<'_>, entry: &[u8]) -> CodeKey {
 
 /// The key `served`'s entry is stored under (found, or made and put: its content key); `None`
 /// for an unkeyed instance's, never put. What a datum it carries is kept by ([`Folder::kept`]).
-fn stored(served: &Served<'_>) -> Option<CodeKey> {
+fn stored(served: &Served) -> Option<CodeKey> {
     match served {
         Served::Found(key) | Served::MadeNow(Made::Put(key)) | Served::MadeAhead(Made::Put(key), _) => Some(*key),
         Served::MadeNow(Made::Unkeyed(_)) | Served::MadeAhead(Made::Unkeyed(_), _) => None,
@@ -4825,7 +4825,7 @@ pub(crate) fn opt_publication_verified<'b>(
 impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
     #[cfg(test)]
     fn resolve(&mut self, symbol: &Symbol) -> Result<Resolved<'_>, ParentError> {
-        let mut values = Covariant::new(CapVec::new(), self.alloc);
+        let mut values = CapVec::new();
         let answer = self.publication(symbol, &mut values)?;
         assert!(values.is_empty(), "the position-free model expected a plain publication");
         Ok(answer)
@@ -5013,7 +5013,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
         // unkeyed entry made into scratch must be saved.
         let served = match served {
             Served::MadeNow(Made::Put(key)) if !statics.is_empty() => Served::Found(key),
-            Served::MadeNow(made) if !statics.is_empty() => Served::MadeAhead(made, Covariant::new({  <[_]>::to_vec(entry) }, *alloc)),
+            Served::MadeNow(made) if !statics.is_empty() => Served::MadeAhead(made, {  <[_]>::to_vec(entry) }),
             served => served,
         };
         for datum in data.iter() {
@@ -5328,7 +5328,7 @@ pub(crate) fn ahead_of_closed<'b, F: Front, D: Folder, A: Allocator>(
     Ok(head)
 }
 
-struct OptOverride<'a> {
+struct OptOverride {
     record: RecordId,
     values: CapVec<u8>,
     named: CapVec<Symbol>,
@@ -5347,7 +5347,7 @@ fn place_groups<'b, F: Front, D: Folder, A: Allocator>(
     let mut admitted: ByHash<[u8; 32], CodeKey, Alloc<'_>> = ByHash::new_in(alloc);
     let mut data_at: ByHash<[u8; 32], usize, Alloc<'_>> = ByHash::new_in(alloc);
     let first = kept.len();
-    let mut baselines = Covariant::new(CapVec::new(), alloc);
+    let mut baselines = CapVec::new();
     let mut vtables = VtableCache::new(alloc);
     // Admit whole baseline groups in start-list order. A datum can stand for this group
     // and its successors only. A rejected group contributes neither bytes nor names.
@@ -5403,7 +5403,7 @@ fn place_groups<'b, F: Front, D: Folder, A: Allocator>(
         opt_buf.clear();
         let mut opt_override = None;
         if let Some(proof) = front.opt_record_for(code.symbol, code.key, &baseline, opt_buf)? {
-            let mut named = Covariant::new(CapVec::new(), alloc);
+            let mut named = CapVec::new();
             let candidate = opt_publication_verified(
                 proof,
                 |target| admitted.contains_key(&target.0) || needs.published_record(&target.0).is_some(),
@@ -5421,7 +5421,7 @@ fn place_groups<'b, F: Front, D: Folder, A: Allocator>(
                 if view.named().any(|target| target.0 == descriptor) {
                     {  named.push(Symbol(descriptor)) };
                 }
-                let mut values = Covariant::new(CapVec::new(), alloc);
+                let mut values = CapVec::new();
                 if opt_view.position_slots() != 0 {
                     front.for_verified_publication(code.symbol.0, opt_view.verified_bytes(), false, &mut values)?;
                 }
@@ -5435,12 +5435,12 @@ fn place_groups<'b, F: Front, D: Folder, A: Allocator>(
             }
         }
         if let (None, Baseline::Inline { key, bytes }) = (&opt_override, prepared) {
-            folder.note_preloaded(code.record, Some(*key));
-            let record = folder.file_keyed(Some(*key), bytes)?;
+            folder.note_preloaded(code.record, Some(key));
+            let record = folder.file_keyed(Some(key), bytes)?;
             if record != code.record {
                 return Err(ParentError::Store {
                     symbol: code.symbol.0,
-                    why: StoreError::Failed { key: *key, what: "filed record differs from admitted baseline" },
+                    why: StoreError::Failed { key: key, what: "filed record differs from admitted baseline" },
                 });
             }
         }
@@ -5485,7 +5485,7 @@ impl Met {
 /// A batch of static/vtable datums sent on the wire for an unsolicited speculative publish that
 /// has not yet been emitted into `Needs::first`. Pulled in automatically (in wire topological
 /// order) if any actually-executed function names one of its statics (Rule 74/76).
-struct SpecBatch<'a> {
+struct SpecBatch {
     owner: [u8; 32],
     data: CapVec<Datum>,
     named: CapVec<Symbol>,
@@ -5494,7 +5494,7 @@ struct SpecBatch<'a> {
 /// Deferred unsolicited publication. Execution promotes it during the walk.
 /// At exit, an optimized caller can also require its baseline proof without
 /// making the callee an execution observation.
-struct SpecGroup<'a> {
+struct SpecGroup {
     row: Row,
     named: CapVec<Symbol>,
 }
@@ -5585,11 +5585,11 @@ pub(crate) struct Needs<'a> {
     /// `start_list`.
     first_sent: Set<[u8; 32], BuildKeyHasher, Alloc<'a>>,
     /// Wire datum batches sent for speculative publishes, indexed by wire order.
-    spec_batches: CapVec<SpecBatch<'a>>,
+    spec_batches: CapVec<SpecBatch>,
     /// Maps each static symbol sent in a speculative batch to its `spec_batches` index.
     spec_datum_batch: ByHash<[u8; 32], usize, Alloc<'a>>,
     /// Unsolicited speculative publishes not yet proven executed by the child.
-    speculated: ByHash<[u8; 32], SpecGroup<'a>, Alloc<'a>>,
+    speculated: ByHash<[u8; 32], SpecGroup, Alloc<'a>>,
     /// The records published, by id: every static each names was on the child before
     /// it, so publishing one again needs nothing more.
     cleared: Set<[u8; 32], BuildKeyHasher, Alloc<'a>>,
@@ -5651,7 +5651,7 @@ impl<'a> Needs<'a> {
     /// Traps arrive before workers finish. Filter failed probes at exit and
     /// fill any remaining space with inherited startup rows in list order.
     /// A large closed prefix must never crowd out this run's actual demands.
-    pub(crate) fn confirmed_demand(&self) -> CapScratch<'a, [u8; 32]> {
+    pub(crate) fn confirmed_demand(&self) -> CapScratch<[u8; 32]> {
         let executed = self.demand_order.iter().filter(|s| self.is_executed(s)).copied();
         let inherited = self.first.groups().take(self.placed).map(|g| g.code.symbol.0)
             .filter(|s| !self.demand_seen.contains_key(s));
@@ -5665,26 +5665,26 @@ impl<'a> Needs<'a> {
     pub(crate) fn new(alloc: Alloc<'a>) -> Needs<'a> {
         Needs {
             replay: None,
-            demand_order: Covariant::new(CapVec::new(), alloc),
+            demand_order: CapVec::new(),
             demand_seen: ByHash::new_in(alloc),
             met: ByHash::new_in(alloc),
-            slots: Covariant::new(CapVec::new(), alloc),
-            pairs: Covariant::new(CapVec::new(), alloc),
+            slots: CapVec::new(),
+            pairs: CapVec::new(),
             first: start_list::Rows::new_in(alloc),
             sent: Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
             first_sent: Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
-            spec_batches: Covariant::new(CapVec::new(), alloc),
+            spec_batches: CapVec::new(),
             spec_datum_batch: ByHash::new_in(alloc),
             speculated: ByHash::new_in(alloc),
             cleared: Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
             positioned: ByHash::new_in(alloc),
-            batch: Covariant::new(CapVec::new(), alloc),
+            batch: CapVec::new(),
             next_id: 0,
             published: false,
             closed: false,
-            group_data: Covariant::new(CapVec::new(), alloc),
-            group_named: Covariant::new(CapVec::new(), alloc),
-            group_slots: Covariant::new(CapVec::new(), alloc),
+            group_data: CapVec::new(),
+            group_named: CapVec::new(),
+            group_slots: CapVec::new(),
             alloc,
             placed: 0,
             placed_data: 0,
@@ -5951,7 +5951,7 @@ impl<'a> Needs<'a> {
             self.send_one(rec, bytes, out)?;
         }
         if !values.is_empty() {
-            self.positioned.insert(record.0, {  Covariant::new(<[_]>::to_vec(values), self.alloc) });
+            self.positioned.insert(record.0, {  <[_]>::to_vec(values) });
         }
         let slot = self.slot_of(symbol)?;
         for &each in declares {
@@ -6043,7 +6043,7 @@ impl<'a> Needs<'a> {
     /// may stand on that group's statics), and nothing fails.
     fn first_answer(&mut self, row: Row, named: &[Symbol]) -> Result<(), ParentError> {
         self.answered += 1;
-        let direct_data = core::mem::replace(&mut self.batch, Covariant::new(CapVec::new(), self.alloc));
+        let direct_data = core::mem::replace(&mut self.batch, CapVec::new());
         let res = self.record_first_answer_with_deps(row, direct_data.as_slice(), named);
         self.batch = direct_data;
         res
@@ -6060,10 +6060,10 @@ impl<'a> Needs<'a> {
         if self.closed {
             return Ok(());
         }
-        let mut pull_batches: CapVec<usize> = Covariant::new(CapVec::new(), self.alloc);
+        let mut pull_batches: CapVec<usize> = CapVec::new();
         if !self.spec_datum_batch.is_empty() {
             let mut visited = Set::new(SetOpts { hasher: blaze_hash::FixedState, alloc: self.alloc, capacity: None });
-            let mut work: CapVec<Symbol> = {  Covariant::new(CapVec::with_capacity(direct_named.len()), self.alloc) };
+            let mut work: CapVec<Symbol> = {  CapVec::with_capacity(direct_named.len()) };
             {  work.extend_from_slice(direct_named) };
             let mut wi = 0usize;
             while wi < work.len() {
@@ -6086,7 +6086,7 @@ impl<'a> Needs<'a> {
         }
         let values: &[u8] = self.positioned.get(&row.record.0).map_or(&[], |values| values.as_slice());
         if pull_batches.is_empty() {
-            let mut filtered_data: CapVec<Datum> = {  Covariant::new(CapVec::with_capacity(direct_data.len()), self.alloc) };
+            let mut filtered_data: CapVec<Datum> = {  CapVec::with_capacity(direct_data.len()) };
             for &datum in direct_data {
                 if !self.first_sent.contains(&datum.symbol.0) {
                     {  filtered_data.push(datum) };
@@ -6108,10 +6108,10 @@ impl<'a> Needs<'a> {
                 .push_answer(filtered_data.as_slice(), direct_named, values, row)
                 .map_err(ParentError::StartList);
         }
-        let mut combined_data: CapVec<Datum> = Covariant::new(CapVec::new(), self.alloc);
+        let mut combined_data: CapVec<Datum> = CapVec::new();
         let mut seen_in_batch: Set<[u8; 32], BuildKeyHasher, Alloc<'_>> =
             Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc: self.alloc, capacity: None });
-        let mut combined_named: CapVec<Symbol> = {  Covariant::new(CapVec::with_capacity(direct_named.len()), self.alloc) };
+        let mut combined_named: CapVec<Symbol> = {  CapVec::with_capacity(direct_named.len()) };
         {  combined_named.extend_from_slice(direct_named) };
         for &batch_idx in pull_batches.iter() {
             let batch = self.spec_batches.as_slice().get(batch_idx)
@@ -6252,7 +6252,7 @@ impl<'a> Needs<'a> {
     fn place_ahead_with_records<A: Allocator>(
         &mut self,
         groups: &[TodayGroup<'_>],
-        record_overrides: &[Option<OptOverride<'_>>],
+        record_overrides: &[Option<OptOverride>],
         out: &mut std::vec::Vec<u8, A>,
     ) -> Result<(), ParentError> {
         self.group_slots.clear();
@@ -6264,7 +6264,7 @@ impl<'a> Needs<'a> {
             {  self.group_slots.push(slot) };
         }
         self.declare(out)?;
-        let slots = core::mem::replace(&mut self.group_slots, Covariant::new(CapVec::new(), self.alloc));
+        let slots = core::mem::replace(&mut self.group_slots, CapVec::new());
         for (i, (group, slot)) in groups.iter().zip(slots.iter().copied()).enumerate() {
             let (view, row) = (group.view(), group.code());
             let override_entry = record_overrides.get(i).and_then(Option::as_ref);
@@ -6276,7 +6276,7 @@ impl<'a> Needs<'a> {
             // A positioned group: keep canonical `-O0` values under `row.record.0` for `first_answer`,
             // and store opt's own resolved position values under `record.0` when overridden.
             if view.values().next().is_some() {
-                let mut values: CapVec<u8> = Covariant::new(CapVec::new(), self.alloc);
+                let mut values: CapVec<u8> = CapVec::new();
                 for chunk in view.values() {
                     {  values.extend_from_slice(chunk) };
                 }
@@ -6287,13 +6287,13 @@ impl<'a> Needs<'a> {
             }
             if let Some(opt) = override_entry {
                 if opt.record != row.record && !opt.values.is_empty() {
-                    self.positioned.insert(opt.record.0, {  Covariant::new(<[_]>::to_vec(opt.values.as_slice()), self.alloc) });
+                    self.positioned.insert(opt.record.0, {  <[_]>::to_vec(opt.values.as_slice()) });
                     self.placed_positioned += 1;
                 }
             }
             // The group's two lists out of `self` while the one writer borrows it, then back.
-            let data = core::mem::replace(&mut self.group_data, Covariant::new(CapVec::new(), self.alloc));
-            let named = core::mem::replace(&mut self.group_named, Covariant::new(CapVec::new(), self.alloc));
+            let data = core::mem::replace(&mut self.group_data, CapVec::new());
+            let named = core::mem::replace(&mut self.group_named, CapVec::new());
             let wire_named = override_entry.map_or(named.as_slice(), |opt| opt.named.as_slice());
             let placed = self.publish(slot, record, Stands::Answered { named: wire_named, data: data.as_slice() }, out).and_then(|()| self.first_answer(row, named.as_slice()));
             self.placed += 1;
@@ -6373,7 +6373,7 @@ impl<'a> Needs<'a> {
             {
                 return Err(ParentError::BootGroups { what: "group references an absent static" });
             }
-            let mut values = Covariant::new(CapVec::new(), self.alloc);
+            let mut values = CapVec::new();
             for chunk in chunks {
                 {  values.extend_from_slice(chunk) };
             }
@@ -6381,7 +6381,7 @@ impl<'a> Needs<'a> {
                 self.positioned.insert(row.record.0, values);
                 self.placed_positioned += 1;
             }
-            let named = core::mem::replace(&mut self.group_named, Covariant::new(CapVec::new(), self.alloc));
+            let named = core::mem::replace(&mut self.group_named, CapVec::new());
             let res = self.first_answer(row, named.as_slice());
             self.group_named = named;
             res?;
@@ -6469,7 +6469,7 @@ impl<'a> Needs<'a> {
             }
             Some(Met::Unknown { .. }) => self.failed(need, out).map(|()| true),
             Some(Met::Declared(_)) | None => {
-                let mut values = Covariant::new(CapVec::new(), self.alloc);
+                let mut values = CapVec::new();
                 let mut needs_native = false;
                 match resolve.publication_with_native(&symbol, &mut values, &mut needs_native)? {
                     Resolved::Waiting => Ok(false),
@@ -6496,7 +6496,7 @@ impl<'a> Needs<'a> {
                         if list_record != record && !resolve.last_start_list_values().is_empty() {
                             self.positioned.insert(
                                 list_record.0,
-                                {  Covariant::new(<[_]>::to_vec(resolve.last_start_list_values()), self.alloc) },
+                                {  <[_]>::to_vec(resolve.last_start_list_values()) },
                             );
                         }
                         let row = Row { symbol, key, record: list_record };
@@ -6527,7 +6527,7 @@ impl<'a> Needs<'a> {
         match self.met.get(&symbol.0).copied() {
             Some(Met::Published { .. } | Met::Unknown { .. }) => Ok(false),
             Some(Met::Declared(_)) | None => {
-                let mut values = Covariant::new(CapVec::new(), self.alloc);
+                let mut values = CapVec::new();
                 let mut needs_native = false;
                 match resolve.try_unsolicited_with_native(&symbol, &mut values, &mut needs_native)? {
                     Resolved::Waiting | Resolved::Unknown => Ok(false),
@@ -6549,21 +6549,21 @@ impl<'a> Needs<'a> {
                         if list_record != record && !resolve.last_start_list_values().is_empty() {
                             self.positioned.insert(
                                 list_record.0,
-                                {  Covariant::new(<[_]>::to_vec(resolve.last_start_list_values()), self.alloc) },
+                                {  <[_]>::to_vec(resolve.last_start_list_values()) },
                             );
                         }
                         let list_named = resolve.last_start_list_named().unwrap_or(self.group_named.as_slice());
-                        let mut spec_named = {  Covariant::new(<[_]>::to_vec(list_named), self.alloc) };
+                        let mut spec_named = {  <[_]>::to_vec(list_named) };
                         if !self.batch.is_empty() {
                             let batch_idx = self.spec_batches.len();
-                            let batch_data = {  Covariant::new(<[_]>::to_vec(self.batch.as_slice()), self.alloc) };
+                            let batch_data = {  <[_]>::to_vec(self.batch.as_slice()) };
                             // An optimized publication may carry a datum absent from
                             // the baseline's names. Retaining its owner must pull the
                             // batch even when that datum is its only dependency.
                             {  spec_named.extend(batch_data.iter().map(|datum| datum.symbol)) };
                             spec_named.sort_unstable();
                             crate::guarded::dedup_sorted(&mut spec_named);
-                            let batch_named = {  Covariant::new(<[_]>::to_vec(spec_named.as_slice()), self.alloc) };
+                            let batch_named = {  <[_]>::to_vec(spec_named.as_slice()) };
                             for &datum in batch_data.iter() {
                                 self.spec_datum_batch.insert(datum.symbol.0, batch_idx);
                             }
@@ -6621,7 +6621,7 @@ impl<'a> Needs<'a> {
     }
 
     fn record_first_answer_named(&mut self, row: Row) -> Result<(), ParentError> {
-        let named_buf = core::mem::replace(&mut self.group_named, Covariant::new(CapVec::new(), self.alloc));
+        let named_buf = core::mem::replace(&mut self.group_named, CapVec::new());
         let res = self.first_answer(row, named_buf.as_slice());
         self.group_named = named_buf;
         res
@@ -6687,7 +6687,7 @@ pub(crate) fn compile_osr_variant_in<'a>(
     }
     let loop_hdr = fast_view.loop_header(hdr_idx);
     let live_range = fast_view.live_of(loop_hdr);
-    let mut live_keys: CapVec<LiveKey> = { Covariant::new(CapVec::with_capacity(live_range.len()), alloc) };
+    let mut live_keys: CapVec<LiveKey> = { CapVec::with_capacity(live_range.len()) };
     for row in live_range {
         {  live_keys.push(LiveKey(fast_view.live(row).value)) };
     }
@@ -6701,7 +6701,7 @@ pub(crate) fn compile_osr_variant_in<'a>(
     let variant_func = entry_variant(verified_base.view(), hdr_block, live_keys.as_slice(), alloc).ok()?;
     let verified_variant = blaze_lir::verify::verify_in(variant_func.view(), alloc).ok()?;
 
-    let mut funcs: CapVec<Callee<'_>> = { Covariant::new(CapVec::with_capacity(built.funcs.len()), alloc) };
+    let mut funcs: CapVec<Callee<'_>> = { CapVec::with_capacity(built.funcs.len()) };
     for callee in built.funcs.iter() {
         match *callee {
             BuiltCallee::Symbol(sym) => {  funcs.push(Callee::Symbol(sym)) },
@@ -6713,7 +6713,7 @@ pub(crate) fn compile_osr_variant_in<'a>(
             }
         }
     }
-    let mut c_statics: CapVec<ForeignStatic<'_>> = { Covariant::new(CapVec::with_capacity(built.c_statics.len()), alloc) };
+    let mut c_statics: CapVec<ForeignStatic<'_>> = { CapVec::with_capacity(built.c_statics.len()) };
     for cs in built.c_statics.iter() {
         let st = usize::try_from(cs.start).ok()?;
         let end = st.checked_add(usize::try_from(cs.len).ok()?)?;

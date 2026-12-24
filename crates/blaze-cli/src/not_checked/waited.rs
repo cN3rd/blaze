@@ -74,9 +74,9 @@ pub(crate) struct Group<'f> {
     /// The task whose chain of waits ends here: it failed on its own, or was not filed.
     pub(crate) cause: Name,
     /// The waiting crates, by name, each once.
-    pub(crate) crates: Scratch<'f, &'f str>,
+    pub(crate) crates: Scratch<&'f str>,
     /// The files of the waiting items, each once, in index order.
-    pub(crate) files: Scratch<'f, u32>,
+    pub(crate) files: Scratch<u32>,
     /// The waiting tasks of an item in a file.
     pub(crate) items: u32,
     /// Every waiting task.
@@ -86,7 +86,7 @@ pub(crate) struct Group<'f> {
 /// The waits grouped by the cause their chain ends at, in cause order. A task waiting twice (two
 /// configurations of one name) counts once. A ring of waits is a typed refusal (rule 3): no
 /// cause can be named.
-pub(crate) fn groups<'f>(waits: &mut blaze_own::cap::Vec<Wait<'f>>, frame: &'f Frame) -> Result<Scratch<'f, Group<'f>>, CliError> {
+pub(crate) fn groups<'f>(waits: &mut blaze_own::cap::Vec<Wait<'f>>, frame: &'f Frame) -> Result<Scratch<Group<'f>>, CliError> {
     waits.sort_unstable();
     crate::guarded::dedup_sorted_by_key(waits, |wait| wait.name);
     let waits = waits.as_slice();

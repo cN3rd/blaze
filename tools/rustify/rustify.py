@@ -2573,7 +2573,9 @@ def own_teardown_edits(diagnostics):
                 if fn is not None and fn.text.decode().split("::")[-1].split("<")[0] == required[1] and args.named_child_count >= 1 \
                         and (required[1] != "new" or fn.text.decode().split("::")[0].split("<")[0] in GUARD_TYPES or fn.text.decode().split("::")[-2:-1] in ([t] for t in GUARD_TYPES)):
                     first = args.named_children[0]
-                    if first.start_byte <= span["byte_start"] and span["byte_end"] <= first.end_byte and (path, call.start_byte) not in seen:
+                    # The span must be the guarded value itself, not an expression inside it (a
+                    # field of a struct literal whose own teardown is still needed).
+                    if first.start_byte == span["byte_start"] and span["byte_end"] == first.end_byte and (path, call.start_byte) not in seen:
                         seen.add((path, call.start_byte))
                         edits.setdefault(path, []).append((call.start_byte, call.end_byte, source[first.start_byte:first.end_byte].decode()))
                 continue

@@ -42,7 +42,7 @@ fn scope(bytes: &[u8], name: Name, source: ContentId) -> Result<(ContentId, &[u8
     Ok((record.out, record.payload, directory))
 }
 
-fn children(directory: &Directory<'_>, alloc: SharedAlloc<'static>) -> Result<GuardedVec<'static, ContentId>, CliError> {
+fn children(directory: &Directory<'_>, alloc: SharedAlloc<'static>) -> Result<GuardedVec<ContentId>, CliError> {
     let mut keys = GuardedVec::with_capacity_in(directory.len(), alloc.local());
     for at in 0..directory.len() {
         let child = directory.entry_at(at).map_err(|_| CliError::Text { what: "invalid global Names expansion entry" })?;

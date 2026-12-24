@@ -461,7 +461,7 @@ pub(crate) fn seal_part_source_with_dep_probes<'s>(
 /// `graph_source`: [`parts`] without the graph, for a reader of the crate list's macro table
 /// (crate_list.rs version 6, engine_units.rs `read_back`: no graph decoded under a standing
 /// graph). Sorted by subject, each once.
-pub(crate) fn parts_of_subjects<'s>(graph_source: ContentId, subjects: impl Iterator<Item = ContentId>, alloc: Alloc<'s>) -> crate::guarded::Scratch<'s, (Name, ContentId)> {
+pub(crate) fn parts_of_subjects<'s>(graph_source: ContentId, subjects: impl Iterator<Item = ContentId>, alloc: Alloc<'s>) -> crate::guarded::Scratch<(Name, ContentId)> {
     let coarse_graph = CoarseDigest::new(graph_source);
     let mut parts = { crate::guarded::Scratch::new(alloc) };
     scope(|snap| {

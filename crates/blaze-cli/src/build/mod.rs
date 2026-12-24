@@ -701,7 +701,7 @@ fn load_export_pgo<'m, D: blaze_core::Driver>(
     lent: &'m blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     build_shape: blaze_ids::ContentId,
     prefetched_ext_pgo: Option<&[u8]>,
-    dep_typed_program: &mut crate::guarded::Scratch<'_, blaze_cas::Key>,
+    dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
     heap: &'static blaze_own::Heap,
 ) -> Result<Option<ResolvedBpg1<'m, 'static>>, CliError> {
     let pgo_ptr_key = crate::pgo_store::pgo_ptr_key(build_shape);
@@ -1944,20 +1944,20 @@ fn print_summary(
     );
     {
         if summary.stubs > 0 {
-            format_into(&mut summary_line.0, format_args!(", {} stubs", summary.stubs), alloc);
+            format_into(&mut summary_line, format_args!(", {} stubs", summary.stubs), alloc);
         }
-        format_into(&mut summary_line.0, format_args!(", {} data", summary.data_count), alloc);
+        format_into(&mut summary_line, format_args!(", {} data", summary.data_count), alloc);
         if summary.tls_count > 0 {
-            format_into(&mut summary_line.0, format_args!(", {} tls", summary.tls_count), alloc);
+            format_into(&mut summary_line, format_args!(", {} tls", summary.tls_count), alloc);
         }
         if let DeltaLinkReport::Patched { patched_fns, total_fns, touched_pages, relocated_fns } = summary.delta_report {
             format_into(
-                &mut summary_line.0,
+                &mut summary_line,
                 format_args!(", patched {patched_fns}/{total_fns} functions, {relocated_fns} relocated functions, {touched_pages} pages re-signed"),
                 alloc,
             );
         }
-        format_into(&mut summary_line.0, format_args!(", {wall_ms} ms)"), alloc);
+        format_into(&mut summary_line, format_args!(", {wall_ms} ms)"), alloc);
     }
     out.line(cx, format_args!("{}", summary_line.0.as_str()))?;
     if stats {

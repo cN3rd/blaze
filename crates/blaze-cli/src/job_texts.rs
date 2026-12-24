@@ -214,7 +214,7 @@ pub(crate) struct JobTexts<'n> {
     /// module text: not UTF-8, or the file system's error), with its cause, in the order asked.
     /// A read of the file all the same: the job's answer, a failure too, lists it as a read
     /// file (names/scope.rs), so the file's next content asks the job again.
-    pub(crate) unread: RefCell<crate::guarded::Scratch<'n, Unread<'n>>>,
+    pub(crate) unread: RefCell<crate::guarded::Scratch<Unread<'n>>>,
     /// Each checkout path read as DATA (`include_str!`, `include_bytes!`; tree 0, after `/0/`),
     /// with the checkout file whose call read it, in the order asked: no module, so never in
     /// `read` (a reader wants its bytes' digest, never its `Surface`: data_include.rs). Each

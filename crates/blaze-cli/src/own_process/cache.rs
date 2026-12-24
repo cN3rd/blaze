@@ -292,7 +292,7 @@ pub(super) struct OptInlinedDep {
     pub(super) callee_lir_digest: [u8; 32],
 }
 
-pub(super) fn encode_opt_inlined_deps_in<'a>(deps: &[OptInlinedDep], alloc: Alloc<'a>) -> Option<Scratch<'a, u8>> {
+pub(super) fn encode_opt_inlined_deps_in<'a>(deps: &[OptInlinedDep], alloc: Alloc<'a>) -> Option<Scratch<u8>> {
     if deps.is_empty() || deps.len() > MAX_OPT_INLINED_DEPS {
         return None;
     }
@@ -311,7 +311,7 @@ pub(super) fn encode_opt_inlined_deps_in<'a>(deps: &[OptInlinedDep], alloc: Allo
     }
 }
 
-pub(super) fn decode_opt_inlined_deps_in<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<Scratch<'a, OptInlinedDep>> {
+pub(super) fn decode_opt_inlined_deps_in<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<Scratch<OptInlinedDep>> {
     if bytes.len() < 8 || bytes[0..4] != OPT_INLINED_DEPS_MAGIC {
         return None;
     }
@@ -679,7 +679,7 @@ pub(crate) fn scan_exit_image<'f, 'r, 'a, 'm: 'f, 's, F: Front, D: Driver>(
     roots: &mut CapVec<(CasKey, CasKey)>,
     overrides: &mut ByHash<[u8; 32], OptOverride<'f>, Alloc<'s>>,
 ) -> Result<bool, ParentError> {
-    let alloc = roots.get().1;
+    let alloc = roots.1;
     let mut rows = ByHash::new_in(alloc);
     let mut probes = { Scratch::new(alloc) };
     for group in needs.first().groups() {
@@ -688,7 +688,7 @@ pub(crate) fn scan_exit_image<'f, 'r, 'a, 'm: 'f, 's, F: Front, D: Driver>(
     }
     resolve_image_opt_override(
         lazy, probes.iter().copied(), &mut rows, Some(needs),
-        ImageOptScan { frame, scratch: &mut Covariant::new(CapVec::new(), alloc), roots, overrides },
+        ImageOptScan { frame, scratch: &mut CapVec::new(), roots, overrides },
     )
 }
 
@@ -702,11 +702,11 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
     scan: ImageOptScan<'_, 'f, '_>,
 ) -> Result<bool, ParentError> {
     let ImageOptScan { frame, scratch, roots, overrides } = scan;
-    let alloc = roots.get().1;
+    let alloc = roots.1;
     let mut complete = true;
     let mut pending = { Scratch::new(alloc) };
     pending.extend(probes);
-    let mut selected = Covariant::new(CapVec::new(), alloc);
+    let mut selected = CapVec::new();
     let mut required = { Scratch::new(alloc) };
     let mut next = 0;
     while next < pending.len() {

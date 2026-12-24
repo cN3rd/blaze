@@ -177,7 +177,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
             let wire = LinearGuard::new(
                 encode_iblt_message(&msg, alloc)
                     .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?,
-                move |v: blaze_own::cap::Vec<u8>| v.drop_with(alloc),
+                move |v: blaze_own::cap::Vec<u8>| drop(v),
             );
             return out_buf.try_extend_from_slice(wire.as_slice())
                 .map_err(|_| RemoteCasClientError::AllocFailure);
@@ -212,7 +212,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
         let resp = LinearGuard::new(
             encode_pull_batch_resp(items.as_slice(), MAX_BATCH_PAYLOAD_BYTES, alloc)
                 .map_err(RemoteCasClientError::Cas)?,
-            move |v: blaze_own::cap::Vec<u8>| v.drop_with(alloc),
+            move |v: blaze_own::cap::Vec<u8>| drop(v),
         );
         out_buf.try_extend_from_slice(resp.as_slice())
             .map_err(|_| RemoteCasClientError::AllocFailure)
@@ -345,7 +345,7 @@ fn logged_in_attaches_bearer_auth_on_ribbon_and_iblt_without_leaking_secret() {
             let filter = must_ok(RibbonFilter::from_keys(&[remote_key], alloc), "ribbon");
             let wire = must_ok(filter.encode(alloc), "encode ribbon");
             let copied = wire.as_slice().to_vec();
-            wire.drop_with(alloc);
+            drop(wire);
             filter.free(alloc);
             copied
         };

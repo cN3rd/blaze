@@ -764,7 +764,7 @@ fn image_rows<'a, T: Copy + Send>(
     alloc: Alloc<'a>,
     workers: Option<&Workers<'_>>,
     row: impl Fn(usize, &mut (&mut CapVec<u8>, Alloc<'_>)) -> Result<T, BootImageError> + Sync,
-) -> Result<Scratch<'a, T>, BootImageError> {
+) -> Result<Scratch<T>, BootImageError> {
     let mut rows = { Scratch::with_capacity(count, alloc) };
     if let Some((par, heap)) = workers {
         let target = par.workers().saturating_mul(4);
@@ -774,7 +774,7 @@ fn image_rows<'a, T: Copy + Send>(
             // Only the shared allocator may cross the worker boundary.
             let shared = *heap;
             let mut chunk = { 
-                LinearGuard::new(CapVec::<T>::with_capacity(hi - lo), move |v| v.drop_with(shared.local()))
+                LinearGuard::new(CapVec::<T>::with_capacity(hi - lo), move |v| drop(v))
             };
             { 
                 for i in lo..hi {
@@ -1962,7 +1962,7 @@ pub(crate) fn standing(
 pub(crate) fn filter_standing_groups<'b, 'a>(
     groups: impl Iterator<Item = TodayGroup<'b>>,
     alloc: Alloc<'a>,
-) -> Scratch<'a, TodayGroup<'b>> {
+) -> Scratch<TodayGroup<'b>> {
     let mut available = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
     let mut kept = { Scratch::new(alloc) };
     for group in groups {
@@ -1978,14 +1978,14 @@ pub(crate) fn filter_standing_groups<'b, 'a>(
 }
 
 // Code borrows the store. Vtables are lent only for the admission callback.
-struct StagedGroup<'a, 's> {
+struct StagedGroup<'s> {
     symbol: [u8; 32],
     record_id: [u8; 32],
     code_bytes: &'s [u8],
     entry: &'s [u8],
     proof: Option<blaze_tier::record::VerifiedRecordBytes<'s>>,
-    values: Scratch<'a, u8>,
-    datums: Scratch<'a, ([u8; 32], Scratch<'a, u8>)>,
+    values: Scratch<u8>,
+    datums: Scratch<([u8; 32], Scratch<u8>)>,
     names_tls_desc: bool,
     slot_flags: u32,
 }
@@ -2688,7 +2688,7 @@ mod tests {
         encoded(&seal(rec).expect("sealed code record"), alloc)
     }
 
-    fn make_test_datum<'a>(alloc: Alloc<'a>, place: DatumPlace, fn_sym: [u8; 32]) -> Scratch<'a, u8> {
+    fn make_test_datum<'a>(alloc: Alloc<'a>, place: DatumPlace, fn_sym: [u8; 32]) -> Scratch<u8> {
         let mut d = CodeDatum::new_in(place, 3, alloc);
         match place {
             DatumPlace::Zeroed { .. } => {}

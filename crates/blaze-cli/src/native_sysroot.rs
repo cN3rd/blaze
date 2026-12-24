@@ -182,7 +182,7 @@ pub(crate) fn encode_expansions_v2<'a>(
     expansions: &blaze_own::cap::BTreeMap<LibKey, &str>,
     origins: &blaze_own::cap::BTreeMap<LibKey, &[u8]>,
     alloc: Alloc<'a>,
-) -> Option<crate::guarded::Scratch<'a, u8>> {
+) -> Option<crate::guarded::Scratch<u8>> {
     let count = u32::try_from(expansions.len()).ok()?;
     let table_len = expansions.len().checked_mul(EXPANSIONS_V2_ROW)?.checked_add(EXPANSIONS_V2_HEADER)?;
     let mut cursor = u32::try_from(table_len).ok()?;
@@ -290,7 +290,7 @@ struct V2CallRow<'a> {
 fn parse_expansions_v2_rows<'a, 'b>(
     bytes: &'a [u8],
     alloc: Alloc<'b>,
-) -> Option<crate::guarded::Scratch<'b, V2CallRow<'a>>> {
+) -> Option<crate::guarded::Scratch<V2CallRow<'a>>> {
     {
         validate_expansions_v2(bytes).ok()?;
         let count = usize::try_from(u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]])).ok()?;
@@ -669,7 +669,7 @@ fn encode_sysroot_meta<'a>(
     unresolved: u32,
     handed_deps: &[(CrateItemKey, ContentId)],
     alloc: Alloc<'a>,
-) -> Result<crate::guarded::Scratch<'a, u8>, &'static str> {
+) -> Result<crate::guarded::Scratch<u8>, &'static str> {
     {
         let count = u32::try_from(handed_deps.len()).map_err(|_| "sysroot dependency count exceeds u32")?;
         let len = handed_deps.len().checked_mul(SYSROOT_META_ROW).and_then(|n| n.checked_add(SYSROOT_META_HEADER))
@@ -1893,7 +1893,7 @@ impl Par for SysrootPar<'_> {
         edition: blaze_surface::Edition,
         defaults: blaze_zir::Extensions,
         alloc: Alloc<'a>,
-        out: &mut blaze_scope::GuardedVec<'a, blaze_zir::file_items::Outline<'a>>,
+        out: &mut blaze_scope::GuardedVec<'a, blaze_zir::file_items::Outline>,
     ) -> Result<(), blaze_scope::resolve::NamesError<'a>> {
         let par_workers = usize::try_from(self.workers.get().min(self.cx.workers())).unwrap_or(1);
         if files.len() < 2 || par_workers <= 1 {
@@ -1922,7 +1922,7 @@ impl Par for SysrootPar<'_> {
                 "native sysroot: outline module file",
                 64 << 10,
                 move |_| {
-                    let mut local: OwnVec<(usize, SharedOutline<'static>), SharedAlloc<'static>> =
+                    let mut local: OwnVec<(usize, SharedOutline), SharedAlloc<'static>> =
                         OwnVec::new_in(heap);
                     loop {
                         let idx = next_ref.fetch_add(1, Ordering::Relaxed);

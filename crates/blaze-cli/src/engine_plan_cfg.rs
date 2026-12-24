@@ -24,7 +24,7 @@ impl From<CutError> for crate::engine_check::EngineCheckError {
 
 /// A data file or failed outline has no parts to plan. A planned file must
 /// supply both a verified items record and a recognized edition.
-pub(crate) fn file_cuts<'g>(one: &Outlined<'_>, g: Alloc<'g>) -> Result<Option<FileCuts<'g>>, CutError> {
+pub(crate) fn file_cuts<'g>(one: &Outlined<'_>, g: Alloc<'g>) -> Result<Option<FileCuts>, CutError> {
     let Ok(record) = &one.made else { return Ok(None) };
     let planned = record.parts.iter().any(|part| matches!((part.name.kind, part.locate), (Kind::BodyCheck, Locate::Source(_)) | (_, Locate::File { .. })));
     if !planned {
@@ -41,14 +41,14 @@ pub(crate) fn file_cuts<'g>(one: &Outlined<'_>, g: Alloc<'g>) -> Result<Option<F
 
 /// The cut of the body `part` of the outline whose cuts are `cuts` ([`file_cuts`]):
 /// [`Cut::HOLDS`] for a file with none.
-pub(crate) fn part_cut(cuts: Option<&FileCuts<'_>>, part: &blaze_drive::record::Part) -> Cut {
+pub(crate) fn part_cut(cuts: Option<&FileCuts>, part: &blaze_drive::record::Part) -> Cut {
     cuts.map_or(Cut::HOLDS, |cuts| cuts.of(part.place))
 }
 
 /// The cumulative cfg-attribute digest of the body `part` of the outline whose cuts are `cuts`
 /// ([`file_cuts`]): `None` when neither the file, any enclosing ancestor, nor the entry has a
 /// `#[cfg]` / `#[cfg_attr]`.
-pub(crate) fn part_cfg(cuts: Option<&FileCuts<'_>>, part: &blaze_drive::record::Part) -> Option<ContentId> {
+pub(crate) fn part_cfg(cuts: Option<&FileCuts>, part: &blaze_drive::record::Part) -> Option<ContentId> {
     cuts.and_then(|cuts| cuts.cfg_of(part.place))
 }
 
@@ -57,7 +57,7 @@ pub(crate) fn part_cfg(cuts: Option<&FileCuts<'_>>, part: &blaze_drive::record::
 /// `groups`), so no unvisited file's outline payload is read or lexed (rule 77).
 pub(crate) struct PlanCuts<'o, 'h, 'g> {
     outlined: &'o [Outlined<'h>],
-    files: Scratch<'g, core::cell::OnceCell<Result<Option<FileCuts<'g>>, CutError>>>,
+    files: Scratch<core::cell::OnceCell<Result<Option<FileCuts>, CutError>>>,
     alloc: Alloc<'g>,
 }
 
@@ -74,7 +74,7 @@ impl<'o, 'h, 'g> PlanCuts<'o, 'h, 'g> {
 
     /// The cuts of the outline at `at` in the slice they were made from; `None` for one with
     /// none ([`file_cuts`]).
-    pub(crate) fn file(&self, at: usize) -> Result<Option<&FileCuts<'g>>, CutError> {
+    pub(crate) fn file(&self, at: usize) -> Result<Option<&FileCuts>, CutError> {
         let Some(slot) = self.files.get(at) else { return Ok(None) };
         let Some(one) = self.outlined.get(at) else { return Ok(None) };
         match slot.get_or_init(|| file_cuts(one, self.alloc)) {

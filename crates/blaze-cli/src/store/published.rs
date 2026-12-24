@@ -1318,7 +1318,7 @@ mod tests {
         head_key: CasKey,
         postings_key: CasKey,
         alloc: blaze_own::Alloc<'a>,
-    ) -> Scratch<'a, u8> {
+    ) -> Scratch<u8> {
         {
             let mut out = Scratch::with_capacity(super::SUITE_STATE_HEADER_LEN, alloc);
             out.extend_from_slice(&super::SUITE_STATE_MAGIC);

@@ -1075,7 +1075,7 @@ fn serve(
     mut codes: Option<&mut ErrorCodes>,
 ) -> Result<Status, CliError> {
     let request = request_frame()?;
-    let mut raw_packages: GuardedVec<'_, &str> = GuardedVec::new_in(request.arena().alloc());
+    let mut raw_packages: GuardedVec<&str> = GuardedVec::new_in(request.arena().alloc());
     let mut flags = crate::parse_flags_in(args, &request, |pkg| raw_packages.push(pkg))?;
     let check_packages: &[&str] = raw_packages.as_slice();
     if flags.multi_target_count() > 1 {
@@ -1238,7 +1238,7 @@ fn serve_target(
                 // listed findings are in the request's frame, which outlives both.
                 Some((start, end)) => {
                     let cap = (end - start).max(1);
-                    let mut selectors: GuardedVec<'_, &str> = GuardedVec::with_capacity_in(cap, frame.arena().alloc());
+                    let mut selectors: GuardedVec<&str> = GuardedVec::with_capacity_in(cap, frame.arena().alloc());
                     selectors.extend((start..end).filter_map(|at| args.get(at)));
                     if selectors.is_empty() {
                         selectors.push("all");
@@ -3646,7 +3646,7 @@ fn copy_named_cas_root(
         return Err(CliError::Text { what: "a named CAS root record is not whole 32-byte keys" });
     }
     let count = held.bytes.len() / 32;
-    let mut keys: GuardedVec<'_, blaze_cas::Key> = GuardedVec::with_capacity_in(count, frame.arena().alloc());
+    let mut keys: GuardedVec<blaze_cas::Key> = GuardedVec::with_capacity_in(count, frame.arena().alloc());
     for chunk in held.bytes.chunks_exact(32) {
         let mut raw = [0u8; 32];
         raw.copy_from_slice(chunk);
@@ -4039,9 +4039,9 @@ fn selection_leaf(leaves: &sweep::Leaves<'_>, kind: sweep::LeafKind, path: &str)
     None
 }
 
-struct SelectionGraph<'m, 'f> {
+struct SelectionGraph<'m> {
     graph: &'m [u8],
-    members: GuardedVec<'f, (&'m str, &'m str)>,
+    members: GuardedVec<(&'m str, &'m str)>,
     leaves: sweep::Leaves<'m>,
 }
 
@@ -4064,7 +4064,7 @@ impl<'a> SelectionProbe<'a> {
         name: &str,
         alloc: SharedAlloc<'_>,
         frame: &'f Frame,
-    ) -> Result<Option<SelectionGraph<'m, 'f>>, CliError> {
+    ) -> Result<Option<SelectionGraph<'m>>, CliError> {
         let Some(pointer) = crate::engine_answer::load_pointer_from_lent(&opened.lent, name)? else { return Ok(None) };
         let pointer = match pointer {
             Ok(pointer) => pointer,
@@ -4209,12 +4209,12 @@ fn all_member_packages_from_graph<'f, D: blaze_core::Driver, S: crate::store::Sh
 }
 
 /// One match per distinct target name, with diagnostics in command-line order.
-struct TargetNames<'a, 'f> {
+struct TargetNames<'a> {
     asked: &'a [&'a str],
-    hits: GuardedVec<'f, (&'a str, bool)>,
+    hits: GuardedVec<(&'a str, bool)>,
 }
 
-impl<'a, 'f> TargetNames<'a, 'f> {
+impl<'a, 'f> TargetNames<'a> {
     fn new(asked: &'a [&'a str], frame: &'f Frame) -> Self {
         let mut hits = GuardedVec::with_capacity_in(asked.len(), frame.arena().alloc());
         hits.extend(asked.iter().map(|&name| (name, false)));
@@ -4264,7 +4264,7 @@ fn try_test_selection_from_stored<'f>(
     }
     let probe = SelectionProbe::new(cx, root, clock, frame);
     // Prepare sorted, deduplicated candidate package list for `-p` or `RootPackage`.
-    let mut asked_pkgs: GuardedVec<'f, &'f str> = GuardedVec::new_in(frame.arena().alloc());
+    let mut asked_pkgs: GuardedVec<&'f str> = GuardedVec::new_in(frame.arena().alloc());
     if let FastTestSelection::RootPackage(pkg) = fast {
         asked_pkgs.push(*pkg);
     } else {
@@ -4277,7 +4277,7 @@ fn try_test_selection_from_stored<'f>(
     // Try scoped root first (when known), then whole-workspace root. Track which candidate is the
     // whole-workspace root so a cached scoped `CrateList`'s member count is never mistaken for the
     // workspace total (which would silently widen `-p <pkg>` to `CheckScope::Whole`).
-    let mut candidates: GuardedVec<'f, (bstd::mem::String<&'f Frame>, bool)> = GuardedVec::new_in(frame.arena().alloc());
+    let mut candidates: GuardedVec<(bstd::mem::String<&'f Frame>, bool)> = GuardedVec::new_in(frame.arena().alloc());
     if !asked_pkgs.is_empty() {
         let scope = CheckScope::Test { packages: asked_pkgs.as_slice(), bin: None, bin_roots: &[] };
         candidates.push((crate::engine_answer::scoped_root_name(checkout, scope, frame), false));
@@ -4293,7 +4293,7 @@ fn try_test_selection_from_stored<'f>(
         if total_members == 0 {
             continue;
         }
-        let mut selected: GuardedVec<'f, (&'f str, &str)> = GuardedVec::new_in(frame.arena().alloc());
+        let mut selected: GuardedVec<(&'f str, &str)> = GuardedVec::new_in(frame.arena().alloc());
         if !asked_pkgs.is_empty() {
             let mut all_found = true;
             for &pkg in asked_pkgs.iter() {
@@ -4455,7 +4455,7 @@ fn try_test_target_selection_from_stored<'f>(
         }
 
         // Resolve candidate packages with the same precedence as `run_package::test_selection`.
-        let mut selected: GuardedVec<'_, (&str, &str)> = GuardedVec::new_in(frame.arena().alloc());
+        let mut selected: GuardedVec<(&str, &str)> = GuardedVec::new_in(frame.arena().alloc());
         let mut need_all_manifests = false;
         if !select.test_packages.is_empty() {
             for &pkg in select.test_packages {
@@ -4493,7 +4493,7 @@ fn try_test_target_selection_from_stored<'f>(
         let mut matched_lib = false;
         let mut matched_tests = TargetNames::new(filter.tests, frame);
         let mut matched_bins = TargetNames::new(filter.bins, frame);
-        let mut matched_pkgs: GuardedVec<'_, (&str, &str)> = GuardedVec::with_capacity_in(units.len(), frame.arena().alloc());
+        let mut matched_pkgs: GuardedVec<(&str, &str)> = GuardedVec::with_capacity_in(units.len(), frame.arena().alloc());
         let mut matched_roots: Vec<&'f str, &'f Frame> = Vec::with_capacity_in(units.len(), frame);
 
         for unit in units.iter() {
@@ -4625,7 +4625,7 @@ fn resolve_test_target_selection<'f>(
                             }
                             Need::Listing(dir) => {
                                 let listing = crate::sweep::list_dir(&cx, root, dir.as_str(), frame)?;
-                                let entries: Option<GuardedVec<'_, Entry<'_>>> = listing.as_ref().map(|listing| {
+                                let entries: Option<GuardedVec<Entry<'_>>> = listing.as_ref().map(|listing| {
                                     let mut entries = GuardedVec::with_capacity_in(listing.len(), frame.arena().alloc());
                                     entries.extend(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }));
                                     entries
@@ -5616,13 +5616,13 @@ pub(crate) struct Checked {
     /// The tasks the engine entered.
     pub(crate) entered: u32,
     /// Each phase run: its tasks planned and entered.
-    pub(crate) phases: GuardedVec<'static, (Phase, u32, u32)>,
+    pub(crate) phases: GuardedVec<(Phase, u32, u32)>,
     /// The records put to the store, every phase's.
     pub(crate) puts: u32,
     /// Each stage's entries and how many came out the same bytes.
     pub(crate) stages: [blaze_engine::StageCount; blaze_engine::STAGES],
     /// Why tasks were entered, grouped, the most first (the profile's table, whole).
-    pub(crate) because: GuardedVec<'static, (Because, u32)>,
+    pub(crate) because: GuardedVec<(Because, u32)>,
     /// Each body's note in name order, and the bodies checked with no finding
     /// (engine_bodies.rs `notes`).
     pub(crate) bodies: (std::vec::Vec<std::string::String, std::alloc::Global>, u32),
@@ -6343,7 +6343,7 @@ struct CheckedSetup<'f, 'h> {
     elided_macros: std::vec::Vec<blaze_ids::ContentId, std::alloc::Global>,
     laid: Option<blaze_own::Box<crate::units::Laid<'f>, blaze_own::Alloc<'static>>>,
     standing_lock: Option<crate::fetch::Lockfile<'f>>,
-    standing_members: Option<GuardedVec<'f, crate::graph::CheckoutDir>>,
+    standing_members: Option<GuardedVec<crate::graph::CheckoutDir>>,
     rows: Rows<'f>,
     discovered: crate::engine_units::Discovered<'f>,
     outlined: SVec<'h, Outlined<'h>>,
@@ -6469,7 +6469,7 @@ fn open_fallback_base<'m, 'f: 'm, 'a, D: blaze_core::Driver, S: crate::store::Sh
         None => whole_root,
     };
     let scoped_prefix = blaze_own::text::format(frame, core::format_args!("{base_root}.s."));
-    let mut scoped_names: GuardedVec<'f, bstd::mem::String<&'f Frame>> = GuardedVec::new_in(frame.arena().alloc());
+    let mut scoped_names: GuardedVec<bstd::mem::String<&'f Frame>> = GuardedVec::new_in(frame.arena().alloc());
     for (name, _) in lent.roots() {
         let name_str = name.as_str();
         if name_str == answer_root {
@@ -7728,8 +7728,8 @@ fn checking<'f, 's: 'f>(
             // The phase path's setup (or a ready request under a test's `ready_lays_out` plant).
             #[cfg(test)]
             stack_probe::at("checking: the setup");
-            let mut today_slots: GuardedVec<'_, (&str, sweep::Probed)> = GuardedVec::new_in(frame.arena().alloc());
-            let mut dirty_slots: Option<GuardedVec<'_, &str>> = None;
+            let mut today_slots: GuardedVec<(&str, sweep::Probed)> = GuardedVec::new_in(frame.arena().alloc());
+            let mut dirty_slots: Option<GuardedVec<&str>> = None;
             if let Some(followed) = followed_kept.as_ref() {
                 let track_dirty = base == crate::engine_ready_edit::StoredBase::Own;
                 let mut dirty = track_dirty.then(|| GuardedVec::new_in(frame.arena().alloc()));
@@ -8406,7 +8406,7 @@ fn checking<'f, 's: 'f>(
     // held in `opened.lent` BEFORE `Stage::Heads` runs or any findings are printed, so a
     // stale/evicted names record triggers `StoredRecovery` cleanly instead of failing 381+ heads
     // with `NoText` and crashing `save()`.
-    let mut restored_scopes: GuardedVec<'_, (Name, blaze_drive::Key)> = GuardedVec::new_in(heap.alloc());
+    let mut restored_scopes: GuardedVec<(Name, blaze_drive::Key)> = GuardedVec::new_in(heap.alloc());
     if ready_woken.is_none() {
         own_frame(|| -> Result<(), CliError> {
             for task in planned.iter().filter(|one| matches!(one.phase.stage, Stage::Scripts | Stage::Names)) {
@@ -8552,7 +8552,7 @@ fn checking<'f, 's: 'f>(
             if let (Some(last), Some(stage), Some(graph)) = (stored.as_ref(), names.as_ref(), graph) {
                 let g = heap.alloc();
                 // As `groups` makes it under `StandingMembers`: the wake's outlines and the owed bodies' files.
-                let mut moved: GuardedVec<'static, Name> = GuardedVec::new_in(g);
+                let mut moved: GuardedVec<Name> = GuardedVec::new_in(g);
                 moved.extend(woken.iter().copied().filter(|name| name.kind == Kind::FileItems));
                 moved.extend(entering_tasks.iter().filter(|task| task.planned.name.kind == Kind::BodyCheck).map(|task| task.planned.file));
                 moved.sort_unstable();
@@ -10015,7 +10015,7 @@ fn lines_of<'a, 'f>(
     let mut unused_dep_keys: SVec<'a, blaze_drive::Key> = SVec::new_in(alloc);
     let mut carry_standing_unused = false;
     if laid.is_some() || semantic_entered || last_lines.is_none() {
-        let mut skipped_roots: GuardedVec<'_, &str> = GuardedVec::with_capacity_in(skipped.targets.len(), frame.arena().alloc());
+        let mut skipped_roots: GuardedVec<&str> = GuardedVec::with_capacity_in(skipped.targets.len(), frame.arena().alloc());
         for target in skipped.targets.iter() {
             if let Ok(at) = outlined.binary_search_by(|one| one.name.cmp(&target.root)) {
                 if let Some(one) = outlined.get(at) {
@@ -10447,14 +10447,14 @@ struct Drive<'d, 'f, 'r, 's, 'w> {
     buffers: &'d mut SVec<'r, Buffer<'r>>,
     times: &'d mut crate::engine_times::Times<'r>,
     ledger: &'d mut crate::engine_store::Ledger,
-    ran: &'d mut GuardedVec<'static, (Phase, u32, u32)>,
+    ran: &'d mut GuardedVec<(Phase, u32, u32)>,
     phase_times: &'d mut std::vec::Vec<crate::engine_times::PhaseTime, std::alloc::Global>,
     seed_counts: &'d mut crate::engine_seeds::SeedCounts,
     phase_mem: &'d mut crate::engine_phase_mem::PhaseLedger,
     /// A test's planted heap leak (rule 23's control, engine_phase_mem.rs `with_planted_leak`):
     /// kept to the command's end, as a stage that broke the rule would keep it.
     #[cfg(test)]
-    planted_kept: &'d mut GuardedVec<'static, Scratch<'static, u8>>,
+    planted_kept: &'d mut GuardedVec<Scratch<u8>>,
     /// Records put by every phase.
     puts: u32,
     /// Scripts and Names run through the pipeline (engine_scripts.rs `Pipeline`).
@@ -10515,7 +10515,7 @@ fn eager_rank_mask<'f>(
     reach: Option<&crate::engine_body_plan::Reach>,
     eager_bodies: Option<&ScopedUnits>,
     frame: &'f Frame,
-) -> Option<GuardedVec<'f, bool>> {
+) -> Option<GuardedVec<bool>> {
     let (Some(list), Some(reach), Some(eager_bodies)) = (list, reach, eager_bodies) else {
         return None;
     };
@@ -10743,7 +10743,7 @@ fn prune_lazy_demand_heads(
 
     // Collect every Rust dependency alias name referencing each crate (`deps_named` captures
     // Cargo renames like `bstd = { package = "blaze-std" }` plus hyphen-to-underscore forms).
-    let mut raw_aliases: GuardedVec<'_, (usize, &str)> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut raw_aliases: GuardedVec<(usize, &str)> = GuardedVec::new_in(scratch.arena().alloc());
     for r in 0..crate_count {
         if ctx.scoped.map_or(false, |s| !s.allows(r)) {
             continue;
@@ -10764,9 +10764,9 @@ fn prune_lazy_demand_heads(
     }
     raw_aliases.sort_unstable();
     raw_aliases.dedup();
-    let mut crate_aliases: GuardedVec<'_, &[&str]> =
+    let mut crate_aliases: GuardedVec<&[&str]> =
         { let alloc = scratch.arena().alloc(); GuardedVec::from_elem(&[], crate_count, alloc) };
-    let mut tmp_aliases: GuardedVec<'_, &str> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut tmp_aliases: GuardedVec<&str> = GuardedVec::new_in(scratch.arena().alloc());
     for group in crate::adjacent_runs(&raw_aliases, |a, b| a.0 == b.0) {
         let Some(first) = group.first() else { continue };
         let c = first.0;
@@ -10779,10 +10779,10 @@ fn prune_lazy_demand_heads(
 
     // Map each outlined Rust file to its owning scoped workspace member crate via BFS over
     // `Locate::File` child module edges starting from each scoped member crate root.
-    let mut owner_crate: GuardedVec<'_, Option<usize>> =
+    let mut owner_crate: GuardedVec<Option<usize>> =
         { let alloc = scratch.arena().alloc(); GuardedVec::from_elem(None, outlined_count, alloc) };
     let mut is_crate_root_file = { let alloc = scratch.arena().alloc(); GuardedVec::from_elem(false, outlined_count, alloc) };
-    let mut bfs_queue: GuardedVec<'_, usize> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut bfs_queue: GuardedVec<usize> = GuardedVec::new_in(scratch.arena().alloc());
     // The lazy graph gives a file one crate ID. Reuse an identical root and
     // alias set, but keep all heads if a file has two resolution contexts.
     for r in 0..crate_count {
@@ -10836,11 +10836,11 @@ fn prune_lazy_demand_heads(
     }
 
     let entry_file_name = Name::file(entry_root.as_bytes());
-    let mut inputs: GuardedVec<'_, blaze_lazy_demand::OutlinedModuleInput<'_>> =
+    let mut inputs: GuardedVec<blaze_lazy_demand::OutlinedModuleInput<'_>> =
         GuardedVec::with_capacity_in(outlined_count, scratch.arena().alloc());
-    let mut input_to_outlined: GuardedVec<'_, usize> =
+    let mut input_to_outlined: GuardedVec<usize> =
         GuardedVec::with_capacity_in(outlined_count, scratch.arena().alloc());
-    let mut tmp_children: GuardedVec<'_, Name> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut tmp_children: GuardedVec<Name> = GuardedVec::new_in(scratch.arena().alloc());
 
     for (idx, one) in ctx.outlined.iter().enumerate() {
         if crate::data_include::is_data(one.edition)
@@ -10932,7 +10932,7 @@ fn entry_tasks<'f>(
     entry_items: &[&str],
     frame: &'f Frame,
     heap: &'static blaze_own::Heap,
-) -> Option<(GuardedVec<'f, Name>, GuardedVec<'f, Name>)> {
+) -> Option<(GuardedVec<Name>, GuardedVec<Name>)> {
     let scratch = match Frame::new(bstd::mem::Tag::Query) {
         Ok(frame) => frame,
         Err(error) => {
@@ -11129,8 +11129,8 @@ fn lookup_sorted_cursor(table: &[(Name, u32)], cursor: &mut usize, name: Name) -
 
 /// Reverse edges for propagating a D161 hold through members sharing an active signature.
 struct ReadersByCrate {
-    offsets: Scratch<'static, usize>,
-    readers: Scratch<'static, usize>,
+    offsets: Scratch<usize>,
+    readers: Scratch<usize>,
 }
 
 impl ReadersByCrate {
@@ -11177,30 +11177,30 @@ impl ReadersByCrate {
 struct ScopeIndex {
     consumers: ReadersByCrate,
     files: ReadersByCrate,
-    scope_names: Scratch<'static, Name>,
-    impl_names: Scratch<'static, Name>,
-    checkout_roots: Scratch<'static, Option<Name>>,
-    is_member: Scratch<'static, bool>,
-    is_scoped_member: Scratch<'static, bool>,
-    scope_by_name: Scratch<'static, (Name, u32)>,
-    impl_by_name: Scratch<'static, (Name, u32)>,
-    closure_valid: Scratch<'static, bool>,
-    closure_off: Scratch<'static, u32>,
-    closure_crates: Scratch<'static, u32>,
+    scope_names: Scratch<Name>,
+    impl_names: Scratch<Name>,
+    checkout_roots: Scratch<Option<Name>>,
+    is_member: Scratch<bool>,
+    is_scoped_member: Scratch<bool>,
+    scope_by_name: Scratch<(Name, u32)>,
+    impl_by_name: Scratch<(Name, u32)>,
+    closure_valid: Scratch<bool>,
+    closure_off: Scratch<u32>,
+    closure_crates: Scratch<u32>,
     /// Sorted by `Signature` `Name`; second element is the resolved index into `file_members_index`
     /// (or `u32::MAX` if no scoped member reaches the signature's file).
-    sig_to_file: Scratch<'static, (Name, u32)>,
+    sig_to_file: Scratch<(Name, u32)>,
     /// Sorted by `BodyCheck` `Name`; second element is the resolved index into `file_members_index`
     /// (or `u32::MAX` if no scoped member reaches the body's file).
-    body_to_file: Scratch<'static, (Name, u32)>,
-    file_members_index: Scratch<'static, (Name, u32, u32)>,
-    file_members_flat: Scratch<'static, u32>,
+    body_to_file: Scratch<(Name, u32)>,
+    file_members_index: Scratch<(Name, u32, u32)>,
+    file_members_flat: Scratch<u32>,
     // Alias groups share one range of slots per physical path. Expanding a
     // range consumes it, even when many names or crates hold the same file.
-    slot_aliases: Scratch<'static, (Name, usize)>,
-    alias_groups: Scratch<'static, Option<core::ops::Range<usize>>>,
-    alias_slots: Scratch<'static, Name>,
-    member_held_scanned: Scratch<'static, bool>,
+    slot_aliases: Scratch<(Name, usize)>,
+    alias_groups: Scratch<Option<core::ops::Range<usize>>>,
+    alias_slots: Scratch<Name>,
+    member_held_scanned: Scratch<bool>,
     held_files: blaze_hash::HashSet<Name, blaze_own::Alloc<'static>>,
 }
 
@@ -11341,7 +11341,7 @@ impl ScopeIndex {
         crate_count: usize,
         mut row: impl FnMut(usize, &mut CapVec<u32>) -> Result<ScopeRow, CliError>,
         tasks: impl Iterator<Item = (Name, Name)>,
-        pairs: &mut GuardedVec<'_, (Name, u32)>,
+        pairs: &mut GuardedVec<(Name, u32)>,
         alloc: blaze_own::Alloc<'static>,
     ) -> Result<Self, CliError> {
         {
@@ -12440,7 +12440,7 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     let units = crate::engine_body_plan::found_units(list, rq.scoped, heap.alloc());
     // Every checkout crate in the list (workspace members and non-member checkout path packages):
     // both read files from tree 0 and may find macro-written modules or computed data includes.
-    let mut checkout_units: GuardedVec<'_, (Name, bool, Name, bool)> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut checkout_units: GuardedVec<(Name, bool, Name, bool)> = GuardedVec::new_in(scratch.arena().alloc());
     for &(root, test, unit) in units.iter() {
         checkout_units.push((root, test, unit, false));
     }
@@ -12495,13 +12495,13 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     }
     // Each new file's one outline, with its probe, its finder's root and whether its finder is
     // external: two finders' (the non-test and test units of one root) must be equal.
-    let mut fresh: GuardedVec<'_, (&Outlined<'static>, &(SVec<'static, u8>, sweep::Probed, bool), Name, bool)> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut fresh: GuardedVec<(&Outlined<'static>, &(SVec<'static, u8>, sweep::Probed, bool), Name, bool)> = GuardedVec::new_in(scratch.arena().alloc());
     for one in by.iter() {
         let Some((root, _, external)) = unit_of(one.unit) else { continue };
         fresh.extend(one.outlined.iter().zip(one.probes.iter()).map(|(outline, probe)| (outline, probe, root, external)));
     }
     fresh.sort_unstable_by_key(|(outline, _, root, external)| (outline.name, *root, crate::data_include::is_data(outline.edition), *external));
-    let mut news: GuardedVec<'_, (&Outlined<'static>, &(SVec<'static, u8>, sweep::Probed, bool), Name, bool)> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut news: GuardedVec<(&Outlined<'static>, &(SVec<'static, u8>, sweep::Probed, bool), Name, bool)> = GuardedVec::new_in(scratch.arena().alloc());
     for one in fresh.iter().copied() {
         if let Some(last) = news.last().copied() {
             if last.0.name == one.0.name {
@@ -12566,8 +12566,8 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
         }
     }
     let mut upgraded: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
-    let mut wave: GuardedVec<'_, Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
-    let mut pending_data: GuardedVec<'_, Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut wave: GuardedVec<Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut pending_data: GuardedVec<Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
     for (outline, probe, root, external) in news.iter().copied() {
         let copy = outline_copy(outline, alloc)?;
         if let Ok(record) = &copy.made {
@@ -12594,7 +12594,7 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
         }
     }
     while !wave.is_empty() {
-        let mut next: GuardedVec<'_, Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
+        let mut next: GuardedVec<Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
         for want in wave.iter() {
             let (one, probed) = outline_one(cx, rq.root, &rq.handles.stamps, want, None, rq.handles.plants.lints, alloc).map_err(|stopped| stopped.of(want))?;
             if let Ok(record) = &one.made {
@@ -12641,7 +12641,7 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
         new_places.get(&file).map(|&(place, _)| place).or_else(|| prior_places.get(&file).copied())
     };
     // Each found file's place now, sorted: its place but for the flags, which are the names'.
-    let mut found_now: GuardedVec<'_, (Name, FilePlace)> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut found_now: GuardedVec<(Name, FilePlace)> = GuardedVec::new_in(scratch.arena().alloc());
     for (file, (root, flags)) in masks.iter() {
         let place = place_of(*file).ok_or(EngineCheckError::MissingEntry { task: *file, table: Table::FoundServed, key: *file })?;
         found_now.push((*file, FilePlace { unit: *root, edition: place.edition, flags: (place.flags & !PLACE_FOUND) | *flags }));
@@ -12649,7 +12649,7 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     let edges = crate::engine_body_plan::found_edges(&units, &found_now, heap.alloc());
     // The affected files: the parts' closure of the found files then and now.
     let mut affected: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
-    let mut stack: GuardedVec<'_, Name> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut stack: GuardedVec<Name> = GuardedVec::new_in(scratch.arena().alloc());
     stack.extend(old.iter().map(|(file, _)| *file));
     stack.extend(masks.keys().copied());
     stack.extend(new_places.keys().copied());
@@ -12693,8 +12693,8 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     let reach = rq.bodies.plan_reach(cx, &mut *store, rq.graph, Some(list), rq.scoped, &merged, &edges, crate::engine_bodies::ReachFrom::Walk, heap.alloc())?;
     // The merged outlines are already in name order. A replacement's owner
     // supersedes the walk's (e.g. an external data read upgraded to member Rust).
-    let mut external_now: GuardedVec<'_, Name> = GuardedVec::new_in(scratch.arena().alloc());
-    let mut skipped_now: GuardedVec<'_, Name> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut external_now: GuardedVec<Name> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut skipped_now: GuardedVec<Name> = GuardedVec::new_in(scratch.arena().alloc());
     for one in merged.iter() {
         let file = one.name;
         let external = match new_places.get(&file) {
@@ -12805,7 +12805,7 @@ fn serve_found<'d, 'f: 'm, 'r, 's, 'w, 'm>(
     }
     // 4. Each affected file in name order: dropped, filed, or planned again.
     let tasks = Tasks { outlined: &served.outlined };
-    let mut filed: GuardedVec<'_, Task> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut filed: GuardedVec<Task> = GuardedVec::new_in(scratch.arena().alloc());
     let mut initial = GuardedVec::new_in(heap.alloc());
     for &(file, place) in served.places.iter() {
         let before = file_group(rq.planned, file);
@@ -12991,7 +12991,7 @@ where
         && !entered.is_empty()
         && matches!(phase.stage, Stage::Units | Stage::Outlines)
     {
-        let mut prefetch_keys: GuardedVec<'_, blaze_drive::Key> = GuardedVec::with_capacity_in(entered.len(), frame.arena().alloc());
+        let mut prefetch_keys: GuardedVec<blaze_drive::Key> = GuardedVec::with_capacity_in(entered.len(), frame.arena().alloc());
         for task in entered.iter() {
             prefetch_keys.push(task.key);
         }
@@ -13061,7 +13061,7 @@ fn lint_priors(
     if fresh || tasks.is_empty() {
         return Ok(());
     }
-    let mut pairs: GuardedVec<'_, (Name, blaze_drive::Key)> = GuardedVec::with_capacity_in(tasks.len(), cx.frame().arena().alloc());
+    let mut pairs: GuardedVec<(Name, blaze_drive::Key)> = GuardedVec::with_capacity_in(tasks.len(), cx.frame().arena().alloc());
     for task in tasks.iter() {
         let name = task.planned.name;
         let Some(key) = records.get(name)? else { continue };
@@ -13117,7 +13117,7 @@ fn lint_priors(
     let pairs_slice = pairs.as_slice();
     let snap_ref = &*snap;
     let span = cx.span("engine: decode lint priors");
-    let mut slots: GuardedVec<'_, Option<PriorOut>> = GuardedVec::with_capacity_in(pairs.len(), span.frame().arena().alloc());
+    let mut slots: GuardedVec<Option<PriorOut>> = GuardedVec::with_capacity_in(pairs.len(), span.frame().arena().alloc());
     for _ in 0..pairs.len() {
         slots.push(None);
     }
@@ -13279,7 +13279,7 @@ fn build_shelf_superseded<'f>(
     changes: &SMap<'_, Name, Option<blaze_drive::Key>>,
     entered_impl_bucket: bool,
     frame: &'f Frame,
-) -> GuardedVec<'f, Name> {
+) -> GuardedVec<Name> {
     let mut superseded = GuardedVec::new_in(frame.arena().alloc());
     if !entered_impl_bucket {
         return superseded;
@@ -14857,7 +14857,7 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
     {
         if let (Some(stage), Some(graph_in), Some(followed), Some(root_dir)) = (names_stage, graph, followed, last_root) {
             let g = heap.alloc();
-            let mut moved: GuardedVec<'static, Name> = GuardedVec::new_in(g);
+            let mut moved: GuardedVec<Name> = GuardedVec::new_in(g);
             moved.extend(woken.iter().copied().filter(|name| name.kind == Kind::FileItems));
             moved.extend(entering_tasks.iter().filter(|task| task.planned.name.kind == Kind::BodyCheck).map(|task| task.planned.file));
             moved.sort_unstable();
@@ -15545,7 +15545,7 @@ pub(crate) mod stack_probe {
 }
 
 #[cfg(test)]
-type UndefinedReads = (crate::guarded::Scratch<'static, (Name, CellId)>, u32, u32);
+type UndefinedReads = (crate::guarded::Scratch<(Name, CellId)>, u32, u32);
 
 /// The command tests inspect every read, including reads of standing tasks, and count every
 /// head row. Neither observation contributes to the command's findings, status or saved answer.
@@ -15806,7 +15806,7 @@ fn resolve_causal_label<'a, 'r>(
                 krate.0.push_str(crate_from_path(p));
             }
             let head = name.kind == Kind::Signature;
-            let mut item = blaze_ladder::Covariant::new(blaze_own::cap::String::new(), alloc);
+            let mut item = blaze_own::cap::String::new();
             let named = if head { heads.task_label(name, &mut item) } else { bodies.task_label(name, &mut item) };
             if named && !item.is_empty() {
                 if let Some(p) = path {
@@ -16355,7 +16355,7 @@ struct StandingUnitsReadBack<'f> {
     discovered: crate::engine_units::Discovered<'f>,
     rows: Rows<'f>,
     lock: crate::fetch::Lockfile<'f>,
-    members: GuardedVec<'f, crate::graph::CheckoutDir>,
+    members: GuardedVec<crate::graph::CheckoutDir>,
 }
 
 /// Longest present manifest directory in `manifest_dirs` (`""` for root `"Cargo.toml"`, or
@@ -16421,7 +16421,7 @@ fn standing_fetch<'f>(
 fn publish_standing_units<'f>(
     cx: &Cx,
     store: &mut dyn crate::store::Store<'_>,
-    mut records: Scratch<'f, crate::engine_units::Published<'f>>,
+    mut records: Scratch<crate::engine_units::Published<'f>>,
     graph: blaze_engine::Row<'_>,
     view: blaze_drive::record::WholeView<'_>,
     list: &[u8],
@@ -16506,7 +16506,7 @@ fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
     // its own stage, matching `units::lay` + `sweep::units_source`). Also collects present
     // manifest directories for reconstructing `PathKind::External` checkout dirs below.
     let mut standing_rows = Rows::new_in(frame);
-    let mut manifest_dirs: GuardedVec<'f, &'f str> = GuardedVec::new_in(frame.arena().alloc());
+    let mut manifest_dirs: GuardedVec<&'f str> = GuardedVec::new_in(frame.arena().alloc());
     let mut cargo_lock_path: Option<&'f str> = None;
     let mut has_home_listing = false;
     for leaf in followed.now.rows.iter() {
@@ -16699,7 +16699,7 @@ fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
     let Ok(lockfile) = crate::fetch::Lockfile::read(lock_slice, env.heap, frame) else {
         return Ok(None);
     };
-    let mut member_dirs: GuardedVec<'f, crate::graph::CheckoutDir> = GuardedVec::new_in(frame.arena().alloc());
+    let mut member_dirs: GuardedVec<crate::graph::CheckoutDir> = GuardedVec::new_in(frame.arena().alloc());
     manifest_dirs.sort_unstable();
     let mut member_ids = blaze_own::BTreeSet::new_in(frame);
     let mut path_packages = blaze_own::BTreeMap::new_in(frame);
@@ -16851,7 +16851,7 @@ fn try_read_back_units_without_graph<'f, 's, 'r, 'q>(
 /// Append previous member slots without claiming them. Only today's walk assigns
 /// ownership and decides whether these are Rust, data, external, or gone.
 fn seed_member_modules<'w>(
-    wave: &mut GuardedVec<'w, Want<'w>>,
+    wave: &mut GuardedVec<Want<'w>>,
     slots: &[(&str, sweep::Probed)],
     places: &SMap<'_, Name, blaze_engine::pages::FilePlace>,
     scratch: &'w Frame,
@@ -16921,10 +16921,10 @@ fn plan<'h, 'm>(
     // shadowed by an earlier `DATA_FILE` wave regardless of walk order.
     let mut seen_rust: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
     let mut seen_data: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
-    let mut wave: GuardedVec<'_, Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
-    let mut pending_external: GuardedVec<'_, Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
-    let mut external_found: GuardedVec<'_, Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
-    let mut pending_data: GuardedVec<'_, Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut wave: GuardedVec<Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut pending_external: GuardedVec<Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut external_found: GuardedVec<Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
+    let mut pending_data: GuardedVec<Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
     let mut selected_roots: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
     let mut skipped_roots: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
     let mut allowed_found_units: blaze_own::BTreeSet<Name, &Frame> = blaze_own::BTreeSet::new_in(&scratch);
@@ -17285,7 +17285,7 @@ fn plan<'h, 'm>(
         }
         // The iterator owns scope-borrowing task handles until it is dropped.
         drop(chunks);
-        let mut next: GuardedVec<'_, Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
+        let mut next: GuardedVec<Want<'_>> = GuardedVec::new_in(scratch.arena().alloc());
         for (at, (handle, want)) in handles.into_iter().zip(wave.iter()).enumerate() {
             let joined = match handle {
                 Ok(handle) => handle.join(cx).map(|one| one.map_err(|stopped| stopped.of(want))),
@@ -17660,8 +17660,8 @@ fn wants<'w>(
     only_roots: Option<&blaze_own::BTreeSet<Name, &'w Frame>>,
     seen_rust: &mut blaze_own::BTreeSet<Name, &'w Frame>,
     seen_data: &mut blaze_own::BTreeSet<Name, &'w Frame>,
-    rust_into: &mut GuardedVec<'w, Want<'w>>,
-    data_into: &mut GuardedVec<'w, Want<'w>>,
+    rust_into: &mut GuardedVec<Want<'w>>,
+    data_into: &mut GuardedVec<Want<'w>>,
     scratch: &'w Frame,
 ) -> Result<(), CliError> {
     // Record order is not guaranteed. A stable sort preserves the first path
@@ -17719,9 +17719,9 @@ fn found_wants<'w>(
     only_units: Option<&blaze_own::BTreeSet<Name, &'w Frame>>,
     seen_rust: &mut blaze_own::BTreeSet<Name, &'w Frame>,
     seen_data: &mut blaze_own::BTreeSet<Name, &'w Frame>,
-    rust_into: &mut GuardedVec<'w, Want<'w>>,
-    external_into: &mut GuardedVec<'w, Want<'w>>,
-    data_into: &mut GuardedVec<'w, Want<'w>>,
+    rust_into: &mut GuardedVec<Want<'w>>,
+    external_into: &mut GuardedVec<Want<'w>>,
+    data_into: &mut GuardedVec<Want<'w>>,
     scratch: &'w Frame,
 ) -> Result<(), CliError> {
     if found_last.is_empty() {
@@ -17918,7 +17918,7 @@ impl<'h> RegionWrites<'h> {
 
 fn outline_regions<'h>(
     edition: u8, flags: u8, text: &str, ranges: &[blaze_surface::Range],
-    outline: &blaze_zir::file_items::Outline<'_>, scratch: &Frame, alloc: SharedAlloc<'h>,
+    outline: &blaze_zir::file_items::Outline, scratch: &Frame, alloc: SharedAlloc<'h>,
 ) -> Option<RegionWrites<'h>> {
     if ranges.len() < 2 || !outline.file_attrs().is_empty() || !outline.own_flags().is_empty() {
         return None;
@@ -18048,7 +18048,7 @@ fn shift_u32_signed(value: u32, delta: i64) -> Option<u32> {
 fn outline_item_parts<A: core::alloc::Allocator + Copy>(
     job_name: Name,
     file: crate::signature::SignatureFile,
-    outline: &blaze_zir::file_items::Outline<'_>,
+    outline: &blaze_zir::file_items::Outline,
     text: &str,
     base: u32,
     parts: &mut Vec<blaze_drive::Part, A>,
@@ -18094,7 +18094,7 @@ fn record_from_clean_outline<'h>(
     edition: work::FileEdition,
     expect: blaze_ids::ContentId,
     text: &str,
-    outline: &blaze_zir::file_items::Outline<'_>,
+    outline: &blaze_zir::file_items::Outline,
     lints: Option<blaze_lint::RuleSet>,
     scratch: &Frame,
     alloc: SharedAlloc<'h>,
@@ -19045,7 +19045,7 @@ mod ready_notes_tests {
         let block_size = core::mem::size_of::<blaze_zir::nested::Block>();
         let count = (TASK_FRAME / block_size) + 4096;
         let erased = blaze_own::Erased::new(&frame);
-        let mut blocks: crate::guarded::Scratch<'_, blaze_zir::nested::Block> = { let alloc = erased.handle();
+        let mut blocks: crate::guarded::Scratch<blaze_zir::nested::Block> = { let alloc = erased.handle();
             let mut blocks = crate::guarded::Scratch::new(alloc);
             blocks.try_reserve(count).expect("outline frame must accept > 64 MiB of nested::Block");
             blocks
@@ -19570,7 +19570,7 @@ mod r4_tests {
         assert!(!parsed.uncertain);
         assert_eq!(header_types.as_slice(), &["Guard"]);
 
-        let mut captures: blaze_run::guarded::GuardedVec<'_, &str> = blaze_run::guarded::GuardedVec::new_in(frame.arena().alloc());
+        let mut captures: blaze_run::guarded::GuardedVec<&str> = blaze_run::guarded::GuardedVec::new_in(frame.arena().alloc());
         scan_format_captures("\"{CAFÉ:WIDTH$.PREC$} {{escaped}} {0}\"", &mut |id| captures.push(id));
         assert_eq!(captures.as_slice(), &["CAFÉ", "WIDTH", "PREC"]);
     }

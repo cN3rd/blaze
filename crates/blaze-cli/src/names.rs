@@ -1923,7 +1923,7 @@ pub struct Names<'f> {
     /// graph stood or was made. Set once by the request's setup ([`Names::keep_script_closures`])
     /// and folded into each lookup's source ([`Names::script_module_source`]), never into the
     /// crate list: the list holds only what the graph's key covers (rule 21).
-    script_closures: core::cell::OnceCell<blaze_run::guarded::GuardedVec<'static, (ContentId, ContentId)>>,
+    script_closures: core::cell::OnceCell<blaze_run::guarded::GuardedVec<(ContentId, ContentId)>>,
     /// The world, once a task needed it ([`Names::made_or_make`]); made with the list when the
     /// graph was made this request ([`world`]).
     world: core::cell::OnceCell<NamesWorld<'f>>,
@@ -1982,7 +1982,7 @@ impl<'f> Maker<'f> {
 pub(crate) struct NamesWorld<'f> {
     world: World<'f>,
     /// Each crate's word for `public`, in world order (the crate list's `PUBLIC` flag).
-    crate_public: crate::guarded::Scratch<'static, bool>,
+    crate_public: crate::guarded::Scratch<bool>,
     /// The command's heap (`FetchEnv::heap`): what the crate list's facts are worked out in
     /// ([`blaze_world::crate_list::ListFacts`]).
     heap: Alloc<'static>,
@@ -1999,7 +1999,7 @@ pub(crate) struct NamesWorld<'f> {
     graph: &'static blaze_unit_graph::UnitGraph<'static>,
     /// Where the world placed each locked package (proc_callers.rs): populated on the eager
     /// discovery path (`make_world`), empty on the lazy standing-list path (`make_world_from_list`).
-    placed: blaze_run::guarded::GuardedVec<'static, (LockId, blaze_world::Place<'static>)>,
+    placed: blaze_run::guarded::GuardedVec<(LockId, blaze_world::Place<'static>)>,
     /// On-demand pack opener when the world was made lazily from a standing `CrateList`
     /// (`make_world_from_list`); `None` when packs were opened eagerly into `world.texts.packs()`.
     lazy_trees: Option<&'static crate::body_types::SyncLazyTrees<'static>>,
@@ -2086,7 +2086,7 @@ impl<'f> NamesWorld<'f> {
     /// named it, its build-script unit, the side of the crates that read it), sorted by subject,
     /// each once. The runs a `Script` part can name (scripts.rs `Scripts::open`), no unit of the
     /// graph walked beyond them; the list's runs table is written from it.
-    pub(crate) fn script_runs<'s>(&self, alloc: Alloc<'s>) -> crate::guarded::Scratch<'s, (ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
+    pub(crate) fn script_runs<'s>(&self, alloc: Alloc<'s>) -> crate::guarded::Scratch<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
         collect_script_runs_with_links(
             self.graph,
             self.scripts.iter().filter_map(|(at, name)| {
@@ -2449,7 +2449,7 @@ impl Names<'_> {
     /// it, its build-script unit, the side of the crates that read it), sorted by subject, each
     /// once: the list's runs table ([`NamesWorld::script_runs`] wrote it). The runs a `Script`
     /// part can name (scripts.rs `Scripts::open`), no unit of the graph walked beyond them.
-    pub(crate) fn script_runs<'s>(&self, alloc: Alloc<'s>) -> crate::guarded::Scratch<'s, (ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
+    pub(crate) fn script_runs<'s>(&self, alloc: Alloc<'s>) -> crate::guarded::Scratch<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
         {
             let mut runs = crate::guarded::Scratch::new(alloc);
             runs.extend(self.list.runs().map(|run| (ContentId(run.subject), blaze_unit_graph::UnitId(run.unit), run.side)));
@@ -2542,7 +2542,7 @@ impl Names<'_> {
 
     /// Keeps the lock-closure digests of the build-script modules (`(subject, digest)`, sorted
     /// by subject), once a request: a second keep is a typed refusal, never a replace.
-    pub(crate) fn keep_script_closures(&self, digests: blaze_run::guarded::GuardedVec<'static, (ContentId, ContentId)>) -> Result<(), ScriptClosure> {
+    pub(crate) fn keep_script_closures(&self, digests: blaze_run::guarded::GuardedVec<(ContentId, ContentId)>) -> Result<(), ScriptClosure> {
         self.script_closures.set(digests).map_err(|_| ScriptClosure::KeptTwice)
     }
 
@@ -3120,7 +3120,7 @@ fn collect_script_runs_with_links<'s>(
     initial: impl IntoIterator<Item = (ContentId, blaze_unit_graph::UnitId, blaze_world::Side)>,
     heap: Alloc<'_>,
     alloc: Alloc<'s>,
-) -> crate::guarded::Scratch<'s, (ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
+) -> crate::guarded::Scratch<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
     {
         let mut runs = crate::guarded::Scratch::new(alloc);
         for (subject, script, side) in initial {

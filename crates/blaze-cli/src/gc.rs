@@ -1876,7 +1876,7 @@ pub(crate) struct RunsFile<'f> {
 /// model home the other.
 pub(crate) trait RunsFolder {
     /// The folder's files; `Gone` when the folder is not there.
-    fn files<'f>(&self, frame: &'f bstd::mem::Frame) -> Seen<blaze_run::guarded::GuardedVec<'f, RunsFile<'f>>>;
+    fn files<'f>(&self, frame: &'f bstd::mem::Frame) -> Seen<blaze_run::guarded::GuardedVec<RunsFile<'f>>>;
     fn stamp(&self, name: &str) -> Seen<Stamp>;
     /// The `pid=` line of the `.meta` `name` (`None`: it has none).
     fn read_pid(&self, name: &str) -> Seen<Option<u32>>;
@@ -1900,7 +1900,7 @@ impl RunsOnDisk<'_> {
 }
 
 impl RunsFolder for RunsOnDisk<'_> {
-    fn files<'f>(&self, frame: &'f bstd::mem::Frame) -> Seen<blaze_run::guarded::GuardedVec<'f, RunsFile<'f>>> {
+    fn files<'f>(&self, frame: &'f bstd::mem::Frame) -> Seen<blaze_run::guarded::GuardedVec<RunsFile<'f>>> {
         use bstd::fs::EntryKind;
         let Ok(root) = Path::new(RUNS_DIR) else { return Seen::Failed };
         let entries = match self.blaze_dir.entries(self.cx, &root) {

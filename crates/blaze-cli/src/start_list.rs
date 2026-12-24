@@ -421,9 +421,9 @@ struct Spans {
 /// groups (each part in one arena), so a group is whole by construction: there is no row of
 /// data or names without its code row to push.
 pub(crate) struct Rows<'a> {
-    data: crate::guarded::Scratch<'a, Datum>,
-    named: crate::guarded::Scratch<'a, Symbol>,
-    values: crate::guarded::Scratch<'a, u8>,
+    data: crate::guarded::Scratch<Datum>,
+    named: crate::guarded::Scratch<Symbol>,
+    values: crate::guarded::Scratch<u8>,
     groups: crate::guarded::Guarded<'a, blaze_own::cap::Vec<Spans>>,
     /// The rows the groups take in a list.
     rows: usize,

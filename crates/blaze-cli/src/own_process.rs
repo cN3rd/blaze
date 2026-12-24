@@ -335,7 +335,7 @@ fn hydrate_fleet_pgo<D: Driver>(
     bytes: &[u8],
     alloc: Alloc<'_>,
     stats: &mut FleetJumpStartStats,
-    warmed: &mut GuardedVec<'_, FleetBinding>,
+    warmed: &mut GuardedVec<FleetBinding>,
 ) -> Result<(), &'static str> {
     let mut records = { Scratch::new(alloc) };
     let verified = (|| {
@@ -1774,7 +1774,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         for binding in fleet_warmed.iter() {
             tier_table.bind_opt(brand_alloc, binding.ptr, binding.rec);
         }
-        let mut pre_opt_cas_keys = Covariant::new(CapVec::new(), alloc);
+        let mut pre_opt_cas_keys = CapVec::new();
         let shared = heap.shared();
         let startup_avail_cores = host.cores().get().min(bstd::int::idx(cx.workers()));
         let startup_jit_config =
@@ -1836,8 +1836,8 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             overrides.external_blzpgo_digest,
             sota_root,
         );
-        let mut startup_spec_jobs = Covariant::new(CapVec::new(), alloc);
-        let mut startup_ready_cached = Covariant::new(CapVec::new(), alloc);
+        let mut startup_spec_jobs = CapVec::new();
+        let mut startup_ready_cached = CapVec::new();
         let native_library = native.map(|send| send.library.0);
         let mut today_warm_key: Option<crate::boot_image::ImageKey> = None;
         let warm_identity = |geom| WarmImageIdentity {
@@ -1897,7 +1897,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                     // optimized code. Its epoch is advanced only at exit.
                     boot_build.first_omission = checkpoint.and_then(|meta| meta.first_omission);
                     let checkpoint = checkpoint.filter(|_| fleet_warmed.is_empty());
-                    let mut probes = Covariant::new(CapVec::new(), alloc);
+                    let mut probes = CapVec::new();
                     let mut previous = GuardedVec::new_in(alloc);
                     let mut base_keys = ByHash::new_in(alloc);
                     let direct = checkpoint.filter(|meta| {
@@ -1929,7 +1929,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         brand_alloc,
                     )? {
                         let mut pre_opt: ByHash<[u8; 32], OptOverride<'_>, Alloc<'_>> = ByHash::new_in(alloc);
-                        let mut val_scratch = Covariant::new(CapVec::new(), alloc);
+                        let mut val_scratch = CapVec::new();
                         let scan_complete = resolve_image_opt_override(
                             &mut lazy, probes.iter().map(|p| p.symbol_digest),
                             &mut base_keys, None,
@@ -2143,11 +2143,11 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             let mut overlay_hash = Hasher::new("blaze-cli warm boot overlay key 2");
                             for g in closed_groups.iter() {
                                 let v = g.view();
-                                let mut data = Covariant::new(CapVec::new(), alloc);
+                                let mut data = CapVec::new();
                                 data.extend(v.data());
-                                let mut named = Covariant::new(CapVec::new(), alloc);
+                                let mut named = CapVec::new();
                                 named.extend(v.named());
-                                let mut values = Covariant::new(CapVec::new(), alloc);
+                                let mut values = CapVec::new();
                                 for chunk in v.values() {
                                     values.extend_from_slice(chunk);
                                 }
@@ -2184,11 +2184,11 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                 base_keys.insert(code.symbol.0, code);
                             }
                             let mut pre_opt: ByHash<[u8; 32], OptOverride<'_>, Alloc<'_>> = ByHash::new_in(alloc);
-                            let mut val_scratch = Covariant::new(CapVec::new(), alloc);
+                            let mut val_scratch = CapVec::new();
                             // Only the verified overlay can supply code. Project the index
                             // onto that frontier to schedule changed and hot overrides.
                             let identity = warm_identity(geom);
-                            let mut probes = Covariant::new(CapVec::new(), alloc);
+                            let mut probes = CapVec::new();
                             let mut previous = GuardedVec::new_in(alloc);
                             for symbol in frontier.iter() {
                                 let Some(row) = base_keys.get(&symbol.0) else { continue };
@@ -2489,10 +2489,10 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     // 5. The loop, in the span that names its one exempt wait; today's list placed first.
     // Non-live, non-comptime runs opt into background tier-up (`TierUpDown::Enable` appended after
     // any `Down::Native`, `Down::Personality`, and start-list pre-placements).
-    let mut opt_cas_keys = Covariant::new(CapVec::new(), alloc);
-    let mut blzlir_cas_keys = Covariant::new(CapVec::new(), alloc);
-    let mut pending_typed_batches: GuardedVec<'static, WorkerTypedBatch> = GuardedVec::new_in(shared.local());
-    let mut pending_dep_air: GuardedVec<'static, DepBodyIrRecord> = GuardedVec::new_in(shared.local());
+    let mut opt_cas_keys = CapVec::new();
+    let mut blzlir_cas_keys = CapVec::new();
+    let mut pending_typed_batches: GuardedVec<WorkerTypedBatch> = GuardedVec::new_in(shared.local());
+    let mut pending_dep_air: GuardedVec<DepBodyIrRecord> = GuardedVec::new_in(shared.local());
     let mut hit_program_air = { Scratch::new(alloc) };
     drop(pre_front_span);
     let jit_loop_t0 = launch.clock.now().since_start();
@@ -3480,7 +3480,7 @@ enum Telemetry<'a> {
 fn explore_env<'e>(
     open: blaze_run::viewer::OpenExplore,
     telemetry: Telemetry<'e>,
-    vars: &mut GuardedVec<'_, (&'e str, &'e str)>,
+    vars: &mut GuardedVec<(&'e str, &'e str)>,
 ) -> Result<(), OwnError> {
     match (open, telemetry) {
         (_, Telemetry::On(path)) => {
@@ -3526,7 +3526,7 @@ fn start_env<'e>(
     grants: &'e [(&'e str, &'e str)],
     granted: &'e mut [u8; MOST_BYTES],
     frame: &Frame,
-    out: &mut GuardedVec<'_, (&'e str, &'e str)>,
+    out: &mut GuardedVec<(&'e str, &'e str)>,
 ) -> Result<(), OwnError> {
     let value = match form {
         EntryForm::Hosted => {
@@ -3555,7 +3555,7 @@ fn start_env<'e>(
 /// `Some`, stripping any inherited `__BLAZE_GRANTS` first so ambient environment values can
 /// never override explicit `--grant`/`--grants` flags or remote-checkout fail-closed `"1:"`.
 fn apply_blaze_grants<'e>(
-    vars: &mut GuardedVec<'_, (&'e str, &'e str)>,
+    vars: &mut GuardedVec<(&'e str, &'e str)>,
     grants_wire: Option<&'e str>,
 ) {
     let Some(wire) = grants_wire else {
@@ -3610,11 +3610,11 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
             machine,
             producer,
             blzlir_keys: RefCell::new(ByHash::new_in(alloc)),
-            captured_blzlir_keys: RefCell::new(Covariant::new(CapVec::new(), alloc)),
+            captured_blzlir_keys: RefCell::new(CapVec::new()),
             deferred_error: RefCell::default(),
             has_personality: Cell::new(false),
             loaded_opt_records: RefCell::new(ByHash::new_in(alloc)),
-            loaded_opt_keys: RefCell::new(Covariant::new(CapVec::new(), alloc)),
+            loaded_opt_keys: RefCell::new(CapVec::new()),
             loaded_opt_symbols: RefCell::new(ByHash::new_in(alloc)),
             opt_rejected_dependency: Cell::new(0),
             opt_rejected_target: Cell::new(0),
@@ -3630,7 +3630,7 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
         selected_deps: Option<&mut CapVec<([u8; 32], [u8; 32])>>,
         roots: &mut CapVec<(CasKey, CasKey)>,
     ) -> Result<Option<VerifiedRecordBytes<'l>>, ParentError> {
-        let alloc = roots.get().1;
+        let alloc = roots.1;
         match load_opt_cas_for_machine_with_deps(
             self.lent, symbol, key.0.0, self.isa, self.machine.features, self.producer(),
             baseline, selected_deps, roots, alloc,
@@ -4349,11 +4349,11 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
     fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
         self.index.drop_with(*alloc.alloc());
         self.cols.drop_with(*alloc.alloc());
-        self.promoted.drop_with(*alloc.alloc());
-        self.promoted_inlined.drop_with(*alloc.alloc());
+        drop(self.promoted);
+        drop(self.promoted_inlined);
         self.opt_bindings.drop_with(*alloc.alloc());
-        self.changed_rows.drop_with(*alloc.alloc());
-        self.heated_rows.drop_with(*alloc.alloc());
+        drop(self.changed_rows);
+        drop(self.heated_rows);
     }
 }
 
@@ -4480,7 +4480,7 @@ fn image_matches_opt<'a>(
 fn attach_image<'id>(
     view: &crate::boot_image::ImageView<'_>,
     build: &mut BootImageBuild,
-    groups: &mut Scratch<'_, start_list::TodayGroup<'_>>,
+    groups: &mut Scratch<start_list::TodayGroup<'_>>,
     needs: &mut Needs<'_>,
     tiers: &mut SymbolTierTable<'id, '_>,
     brand: &BrandedAlloc<'id, Alloc<'_>>,
@@ -4543,7 +4543,7 @@ struct PromotedOpt<'a, 't> {
     inlined_callees: &'a [[u8; 32]],
 }
 
-fn inlined_symbols<'a>(deps: &[([u8; 32], [u8; 32])], alloc: Alloc<'a>) -> Scratch<'a, [u8; 32]> {
+fn inlined_symbols<'a>(deps: &[([u8; 32], [u8; 32])], alloc: Alloc<'a>) -> Scratch<[u8; 32]> {
     let mut symbols = { Scratch::with_capacity(deps.len(), alloc) };
     symbols.extend(deps.iter().map(|&(sym, _)| sym));
     symbols
@@ -4766,8 +4766,8 @@ struct LiveTieredPool<'l, 's, 'p, 'n, 'h, 'b, 't> {
     wake: Option<blaze_own::Arc<WakePipe, SharedAlloc<'static>>>,
     pool: Option<TieredJitPool<'s, 'n, 't, crate::run_ids::Runnable, WorkerTypedBatch>>,
     cached_lir_pool: Option<CachedLirTierPool<'s, 't>>,
-    pending_typed: &'l mut GuardedVec<'static, WorkerTypedBatch>,
-    pending_dep_air: &'l mut GuardedVec<'static, DepBodyIrRecord>,
+    pending_typed: &'l mut GuardedVec<WorkerTypedBatch>,
+    pending_dep_air: &'l mut GuardedVec<DepBodyIrRecord>,
     next_row: usize,
 }
 
@@ -5129,7 +5129,7 @@ fn append_tier_up_ready(
     alloc: Alloc<'_>,
     out: &mut WireOut<Alloc<'_>>,
 ) -> Result<(), LoopError> {
-    let mut buf: Scratch<'_, u8> = { Scratch::new(alloc) };
+    let mut buf: Scratch<u8> = { Scratch::new(alloc) };
     let msg = TierUpDown::Ready(TierUpReady {
         slot,
         symbol: WireSymbol(symbol),
@@ -5151,7 +5151,7 @@ fn append_tier_up_skip(
     alloc: Alloc<'_>,
     out: &mut WireOut<Alloc<'_>>,
 ) -> Result<(), LoopError> {
-    let mut buf: Scratch<'_, u8> = { Scratch::new(alloc) };
+    let mut buf: Scratch<u8> = { Scratch::new(alloc) };
     let msg = TierUpDown::Skip { slot, symbol: WireSymbol(symbol) };
     msg.encode_into(*seq, &mut (&mut *buf, alloc)).map_err(ParentError::Wire).map_err(LoopError::Parent)?;
     *seq = seq.wrapping_add(1);
@@ -5233,7 +5233,7 @@ fn compile_osr_ready_payload<'r, 'a, 'm, F: Front, StoreD: Driver>(
 
     let (record_id, code_bytes) =
         run_parent::compile_osr_variant_in(fast_buf.as_slice(), blzlir_bytes, header, machine, alloc)?;
-    Some(PendingOsrReady { record_id, code_bytes, values: Covariant::new(CapVec::new(), alloc) })
+    Some(PendingOsrReady { record_id, code_bytes, values: CapVec::new() })
 }
 
 fn nanos_of(d: Duration) -> Nanos {
@@ -5823,9 +5823,9 @@ struct TieredRun<'s, 'r, 'a, 'm, 't, 'b, 'n, 'id, F: Front> {
     brand_alloc: &'s BrandedAlloc<'id, Alloc<'a>>,
     opt_cas_keys: &'s mut CapVec<(CasKey, CasKey)>,
     blzlir_cas_keys: &'s mut CapVec<CasKey>,
-    pending_typed_batches: &'s mut GuardedVec<'static, WorkerTypedBatch>,
-    pending_dep_air: &'s mut GuardedVec<'static, DepBodyIrRecord>,
-    hit_program_air: &'s mut Scratch<'a, CasKey>,
+    pending_typed_batches: &'s mut GuardedVec<WorkerTypedBatch>,
+    pending_dep_air: &'s mut GuardedVec<DepBodyIrRecord>,
+    hit_program_air: &'s mut Scratch<CasKey>,
     live_reload: Option<LiveDriver<'s>>,
     alloc: Alloc<'a>,
 }
@@ -6137,7 +6137,7 @@ fn persist_tier_up<'r, 'a, 'm, 't, 'id, F: Front, D: Driver>(
             return false;
         }
     };
-    let alloc = opt_cas_keys.get().1;
+    let alloc = opt_cas_keys.1;
     let first_binding = opt_cas_keys.len();
     table.save_opt(sym, || {
         save_opt_cas_with_inlined(
@@ -6254,7 +6254,7 @@ fn request_tier_up<'r, 'a, 'm, 't, 'id, F: Front, StoreD: Driver>(
     out_flush: &mut OutFlush,
     out: &mut WireOut<Alloc<'a>>,
     tier_up_seq: &mut u64,
-    out_effects: &mut GuardedVec<'a, JitEffect>,
+    out_effects: &mut GuardedVec<JitEffect>,
     alloc: Alloc<'a>,
 ) -> Result<(), LoopError>
 where
@@ -6303,8 +6303,8 @@ where
         }
         return Ok(());
     }
-    let mut values = Covariant::new(CapVec::new(), alloc);
-    let mut inlined = Covariant::new(CapVec::new(), alloc);
+    let mut values = CapVec::new();
+    let mut inlined = CapVec::new();
     if let Some((slot, prom)) = requested.zip(tier_table.promoted_of(&sym)) {
         let resolved = VerifiedPromotion::resolve(sym, prom, lazy, needs, &mut values, &mut inlined)
             .map_err(LoopError::Parent)?;
@@ -6326,7 +6326,7 @@ where
     let slot = requested.unwrap_or(published_slot);
     let (lent, isa, machine) = (front.lent, front.isa, front.machine);
     let first_binding = opt_cas_keys.len();
-    let mut inlined_deps = Covariant::new(CapVec::new(), alloc);
+    let mut inlined_deps = CapVec::new();
     let cached = front.cached_opt(
         sym, base_key, |s| needs.symbol_slot_key(s).map(|(_, k)| k.0.0), Some(&mut inlined_deps), opt_cas_keys,
     ).map_err(LoopError::Parent)?;
@@ -6401,7 +6401,7 @@ fn enqueue_speculative(
     pending: &mut PendingCompiles<'_>,
     sched: &mut JitScheduler<'_>,
     now: Nanos,
-    effects: &mut GuardedVec<'_, JitEffect>,
+    effects: &mut GuardedVec<JitEffect>,
     shared: SharedAlloc<'static>,
 ) -> Result<(), LoopError> {
     let run = TIERED_RUN_ID;
@@ -6463,7 +6463,7 @@ impl DemandTarget {
         symbol: RunSymbol,
         waiter: Option<Waiter>,
         now: Nanos,
-        effects: &mut GuardedVec<'_, JitEffect>,
+        effects: &mut GuardedVec<JitEffect>,
         shared: SharedAlloc<'static>,
     ) -> Result<(), LoopError> {
         let run = TIERED_RUN_ID;
@@ -6513,8 +6513,8 @@ struct TieredState<'a, 't> {
     pending_tier_up_jobs: ByHash<[u8; 32], TierUpDispatch<'t>, Alloc<'a>>,
     pending_osr_ready: ByHash<([u8; 32], u32), PendingOsrReady<'a>, Alloc<'a>>,
     settle_blocked: ByHash<[u8; 32], [u8; 32], Alloc<'a>>,
-    effects: GuardedVec<'a, JitEffect>,
-    follow_effects: GuardedVec<'a, JitEffect>,
+    effects: GuardedVec<JitEffect>,
+    follow_effects: GuardedVec<JitEffect>,
     new_spec_jobs: CapVec<(run_parent::PooledJob, u64)>,
     new_cached_ready: CapVec<[u8; 32]>,
 }
@@ -6841,8 +6841,8 @@ where
                     }
                     JitEffect::EmitTierUpReady { slot, symbol, .. } => {
                         if let Some(prom) = tier_table.promoted_of(&symbol.0).filter(|_| *open) {
-                            let mut val_scratch = Covariant::new(CapVec::new(), alloc);
-                            let mut inlined = Covariant::new(CapVec::new(), alloc);
+                            let mut val_scratch = CapVec::new();
+                            let mut inlined = CapVec::new();
                             out_flush.compact(out);
                             let resolved = VerifiedPromotion::resolve(
                                 symbol.0, prom, lazy, needs, &mut val_scratch, &mut inlined,
@@ -7011,8 +7011,8 @@ where
         settle_blocked: ByHash::new_in(alloc),
         effects: GuardedVec::new_in(alloc),
         follow_effects: GuardedVec::new_in(alloc),
-        new_spec_jobs: Covariant::new(CapVec::new(), alloc),
-        new_cached_ready: Covariant::new(CapVec::new(), alloc),
+        new_spec_jobs: CapVec::new(),
+        new_cached_ready: CapVec::new(),
     };
 
     state.out_flush.queue_ahead(ahead, out)?;
@@ -7074,7 +7074,7 @@ where
         }
         tier_table.overlay = Some(accepted);
     } else if promote && tier_table.has_pgo_weights() {
-        let mut raw = Covariant::new(CapVec::new(), alloc);
+        let mut raw = CapVec::new();
         tier_table.for_each(&mut |sym, weight| {
             raw.push((sym, weight));
         });
@@ -7901,8 +7901,8 @@ use core::num::NonZeroUsize;
         buf
     }
 
-    fn encode_tier_up<'a>(slot: Slot, sym: [u8; 32], id: u64, alloc: Alloc<'a>) -> Scratch<'a, u8> {
-        let mut buf: Scratch<'_, u8> = { Scratch::new(alloc) };
+    fn encode_tier_up<'a>(slot: Slot, sym: [u8; 32], id: u64, alloc: Alloc<'a>) -> Scratch<u8> {
+        let mut buf: Scratch<u8> = { Scratch::new(alloc) };
         TierUpUp::Request(TierUpRequest { slot, symbol: WireSymbol(sym) })
             .encode_into(id, &mut (&mut *buf, alloc))
             .must("encode TierUpUp::Request");
@@ -8066,7 +8066,7 @@ use core::num::NonZeroUsize;
     fn explore_opens_only_when_requested_and_refuses_without_telemetry() {
         use blaze_run::viewer::OpenExplore;
         let frame = Frame::new(bstd::mem::Tag::Other).must("a frame");
-        fn var<'a, 'f>(vars: &[(&str, &'a str)], name: &str, frame: &'f Frame) -> GuardedVec<'f, &'a str> {
+        fn var<'a, 'f>(vars: &[(&str, &'a str)], name: &str, frame: &'f Frame) -> GuardedVec<&'a str> {
             let mut out = GuardedVec::new_in(Alloc::of(frame));
             for &(n, v) in vars {
                 if n == name {
@@ -8200,7 +8200,7 @@ use core::num::NonZeroUsize;
         // Write new code, repeat the identical save, then change only the callee's base key.
         for (callee_base, expected) in [(2, 2), (2, 2), (3, 3)] {
             let epoch = load_sota_scan_epoch(&lent, Some(shape)).must("load epoch");
-            let mut opt_cas_keys = Covariant::new(CapVec::new(), alloc);
+            let mut opt_cas_keys = CapVec::new();
             let wrote = save_opt_cas_with_inlined(
                 &lent, [4; 32], [5; 32], isa, 1, LtoProducerId::for_tests(b"epoch"), &code, &[([6; 32], [7; 32])],
                 |_| Some([callee_base; 32]), &mut opt_cas_keys, alloc,
@@ -8341,7 +8341,7 @@ use core::num::NonZeroUsize;
         let m4_features = portable_features | ExportLtoMachine::SME | ExportLtoMachine::SME2;
         let OptLookup::Hit((hp, hr, hbytes)) = load_opt_cas_for_machine_with_deps(
             &lent, [0x66u8; 32], [0x77u8; 32], mac_isa, m4_features, producer,
-            |_| None, None, &mut Covariant::new(CapVec::new(), alloc), alloc,
+            |_| None, None, &mut CapVec::new(), alloc,
         ).must("load portable") else {
             panic!("expected portable hit");
         };
@@ -8631,7 +8631,7 @@ use core::num::NonZeroUsize;
         // - M_S declares nothing
         struct DstForm;
         impl Form for DstForm {
-            fn declared(&self, entry: &[u8], out: &mut DeclaredList<'_>) -> Result<(), EntryError> {
+            fn declared(&self, entry: &[u8], out: &mut DeclaredList) -> Result<(), EntryError> {
                 match sim_item(entry)? {
                     M_MAIN => {
                         out.push(ItemKey(M_A), &name_of(M_A));
@@ -8965,7 +8965,7 @@ use core::num::NonZeroUsize;
         let inlined = [([4; 32], [5; 32])];
         let ptr = opt_ptr_key_with_inlined([2; 32], [3; 32], isa, 1, producer, &inlined);
         let code = fleet_test_code_record(alloc);
-        let mut pairs = Covariant::new(CapVec::new(), alloc);
+        let mut pairs = CapVec::new();
         assert!(save_opt_cas_with_inlined(
             &source, [2; 32], [3; 32], isa, 1, producer, &code, &inlined,
             |_| Some([6; 32]), &mut pairs, alloc,
@@ -9002,7 +9002,7 @@ use core::num::NonZeroUsize;
         hydrate_fleet_pgo(
             &target, program, isa, reader.found(0).must("verified publication"), alloc, &mut stats, &mut warmed,
         ).must("hydrate fleet publication");
-        let mut used_keys = Covariant::new(CapVec::new(), alloc);
+        let mut used_keys = CapVec::new();
         assert!(matches!(load_opt_cas_for_machine_with_deps(
             &target, [2; 32], [3; 32], isa, 1, producer, |_| Some([7; 32]), None, &mut used_keys, alloc,
         ).must("changed inline callee"), OptLookup::RejectedDependency));
@@ -9138,7 +9138,7 @@ use core::num::NonZeroUsize;
 
         struct PushForm;
         impl Form for PushForm {
-            fn declared(&self, entry: &[u8], out: &mut DeclaredList<'_>) -> Result<(), EntryError> {
+            fn declared(&self, entry: &[u8], out: &mut DeclaredList) -> Result<(), EntryError> {
                 if sim_item(entry)? == M_MAIN {
                     out.push(ItemKey(M_HOT), &name_of(M_HOT));
                     out.push(ItemKey(M_WARM), &name_of(M_WARM));
@@ -9246,7 +9246,7 @@ use core::num::NonZeroUsize;
 
         struct ColdForm;
         impl Form for ColdForm {
-            fn declared(&self, entry: &[u8], out: &mut DeclaredList<'_>) -> Result<(), EntryError> {
+            fn declared(&self, entry: &[u8], out: &mut DeclaredList) -> Result<(), EntryError> {
                 let parent = sim_item(entry)?;
                 if matches!(parent, C_MAIN | C_D1_BASE | C_D2_0 | C_D3 | C_CACHED) {
                     for id in C_COLD..C_COLD + 3 {
@@ -9432,14 +9432,14 @@ use core::num::NonZeroUsize;
                 seed,
                 refuse_main: seed == 8,
                 shared,
-                in_flight: Covariant::new(CapVec::new(), alloc),
+                in_flight: CapVec::new(),
                 compile_counts: ByHash::new_in(alloc),
                 peak_in_flight: 0,
             };
 
             lazy.head().must("seed cold walk");
             let roots = ReachableRoots::new(lazy.start().must("start"));
-            let mut cached = Covariant::new(CapVec::new(), alloc);
+            let mut cached = CapVec::new();
             assert_eq!(lazy.prewarm_pgo_frontier(
                 None, &[], Some(&roots), 1,
                 shared, &mut sim_io.startup, &mut cached,
@@ -9685,8 +9685,8 @@ use core::num::NonZeroUsize;
         let bytes = fleet_test_code_record(alloc);
         let record_id = blaze_blake3::hash(&bytes);
         let code_bytes = read_record(&bytes).must("code").verified_bytes();
-        let mut values = Covariant::new(CapVec::new(), alloc);
-        let mut inlined = Covariant::new(CapVec::new(), alloc);
+        let mut values = CapVec::new();
+        let mut inlined = CapVec::new();
         let prom = PromotedOpt { record_id, code_bytes, inlined_callees: &[callee, callee] };
         let ready = VerifiedPromotion::resolve(caller, prom, &mut lazy, &needs, &mut values, &mut inlined)
             .must("resolve").must("declared callee");
@@ -9823,7 +9823,7 @@ use core::num::NonZeroUsize;
         let code_v1 = make_rec(0xd65f_03c0);
         let code_v2 = make_rec(0xd503_201f);
 
-        let mut rooted = Covariant::new(CapVec::new(), alloc);
+        let mut rooted = CapVec::new();
         match save_opt_cas_with_inlined(
             &lent,
             sym_caller,
@@ -9843,7 +9843,7 @@ use core::num::NonZeroUsize;
         assert_eq!(rooted.len(), 2, "must root both inlined code record and BZSI manifest");
 
         // Hit when callee `base_key` still equals `base_callee_v1`.
-        let mut load_roots = Covariant::new(CapVec::new(), alloc);
+        let mut load_roots = CapVec::new();
         let hit = match load_opt_cas_for_machine_with_deps(
             &lent,
             sym_caller,
@@ -9987,7 +9987,7 @@ use core::num::NonZeroUsize;
         const FACT: [u8; 32] = [0xee; 32];
         const DIGEST: [u8; 32] = [0xff; 32];
 
-        struct WarmPool<'a, 't> {
+        struct WarmPool<'t> {
             lowering: TierUpLoweringPolicy,
             machine: ExportLtoMachine,
             tier_local: blaze_mem::ArenaLocal<'t>,
@@ -9997,7 +9997,7 @@ use core::num::NonZeroUsize;
             lower_dispatches: usize,
         }
         impl<'r, 'a, 'm, 't, StoreD: Driver> TieredPool<'r, 'a, 'm, 't, SimFront, StoreD>
-            for WarmPool<'a, 't>
+            for WarmPool<'a>
         {
             fn runtime_lowering(&self) -> TierUpLoweringPolicy {
                 self.lowering
@@ -10091,7 +10091,7 @@ use core::num::NonZeroUsize;
             machine: target.machine,
             tier_local: tier_arena.local(),
             leaf_blzlir,
-            in_flight_tier_ups: Covariant::new(CapVec::new(), alloc),
+            in_flight_tier_ups: CapVec::new(),
             cached_dispatches: 0,
             lower_dispatches: 0,
         };
@@ -10384,7 +10384,7 @@ use core::num::NonZeroUsize;
             assert!(!image_matches_opt(&stale_view, &candidates, alloc, |_| unreachable!()).must("stale digest"));
             BrandedAlloc::scope(alloc, |branded| {
                 let mut tiers = LinearGuard::new(SymbolTierTable::new(), |t: SymbolTierTable<'_, '_>| t.drop_with(branded));
-                let mut probes = Covariant::new(CapVec::new(), alloc);
+                let mut probes = CapVec::new();
                 assert!(!plan_opt_probes(
                     Some(PrevWarmImage { identity: meta.identity, slots: &[] }),
                     CertMatch::Today, &mut probes, current, branded,
@@ -10545,7 +10545,7 @@ use core::num::NonZeroUsize;
         let needs = placed_needs([8; 32], &[start_list::Row {
             symbol: WireSymbol(sym_of(2)), key: CodeKey(ContentId([4; 32])), record: RecordId([5; 32]),
         }], alloc);
-        let mut cached = Covariant::new(CapVec::new(), alloc);
+        let mut cached = CapVec::new();
         let mut wave = ReachableWave::for_run(false, alloc).must("miss");
         // The wave owns the backlog. Even a single scheduler queue slot
         // suffices because dispatch only hands tickets to idle workers.
@@ -10662,7 +10662,7 @@ use core::num::NonZeroUsize;
         super::BrandedAlloc::scope(alloc, |branded| {
             let rows = [index.baseline([1; 32]).must("first"), index.baseline([2; 32]).must("second")];
             let prev = Some(super::PrevWarmImage { identity: id1, slots: &rows });
-            let mut probes = super::Covariant::new(super::CapVec::new(), alloc);
+            let mut probes = super::CapVec::new();
             assert!(!super::plan_opt_probes(prev, super::CertMatch::Today, &mut probes, id1, branded).must("direct"));
             for row in rows {
                 probes.push(super::CurrentSlotSpec {

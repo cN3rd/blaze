@@ -244,7 +244,7 @@ fn check_one_body<'n>(
     alloc: blaze_own::Alloc<'static>,
     stats: &mut Stats,
 ) -> Result<
-    (blaze_ladder::front2::project::BodyVerdict<'static>, blaze_ladder::front2::borrows::BorrowVerdict<'static>),
+    (blaze_ladder::front2::project::BodyVerdict<'static>, blaze_ladder::front2::borrows::BorrowVerdict),
     (blaze_typeck::ItemKey, blaze_typeck::checked_record::CheckedRecordError),
 > {
     let key = world.body_key(body).filter(|&key| !is_local(key));
@@ -293,7 +293,7 @@ fn report_verdicts<'n>(
     err: &Out,
     listed: blaze_ladder::front2::project_records::Listed<'n>,
     types: &blaze_ladder::front2::project::BodyVerdict<'static>,
-    borrows: &blaze_ladder::front2::borrows::BorrowVerdict<'static>,
+    borrows: &blaze_ladder::front2::borrows::BorrowVerdict,
     alloc: blaze_own::Alloc<'static>,
     stats: &mut Stats,
 ) -> Result<(), ErrorText> {

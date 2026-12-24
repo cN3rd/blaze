@@ -133,7 +133,7 @@ pub(crate) struct Checkpoint<'m> {
 }
 
 /// The record of a checkpoint extending `answer` at `places`: its key and bytes.
-pub(crate) fn encode<'f>(answer: Key, places: Stored<'_>, frame: &'f Frame) -> Result<(Key, crate::guarded::Scratch<'f, u8>), &'static str> {
+pub(crate) fn encode<'f>(answer: Key, places: Stored<'_>, frame: &'f Frame) -> Result<(Key, crate::guarded::Scratch<u8>), &'static str> {
     let places = places.bytes();
     let len = u32::try_from(places.len()).map_err(|_| "journal checkpoint exceeds the 32-bit length field")?;
     let capacity = HEADER.checked_add(places.len()).ok_or("journal checkpoint length overflow")?;

@@ -77,7 +77,7 @@ struct Sources {
 }
 
 struct Parsed {
-    outline: SharedOutline<'static>,
+    outline: SharedOutline,
     first_target: usize,
     last_target: usize,
 }
@@ -144,7 +144,7 @@ impl Inputs {
         Ok(n)
     }
 
-    fn outline<'a>(&self, text: &str, edition: crate::work::FileEdition, alloc: Alloc<'a>) -> Outline<'a> {
+    fn outline<'a>(&self, text: &str, edition: crate::work::FileEdition, alloc: Alloc<'a>) -> Outline {
         let key = (ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()), edition.byte());
         let slot = Arc::clone(
             self.outlines
@@ -195,7 +195,7 @@ pub(crate) fn active_stats() -> Option<MultiTargetStats> {
     active().map(|inputs| inputs.stats())
 }
 
-pub(crate) fn outline<'a>(text: &str, edition: crate::work::FileEdition, alloc: Alloc<'a>) -> Outline<'a> {
+pub(crate) fn outline<'a>(text: &str, edition: crate::work::FileEdition, alloc: Alloc<'a>) -> Outline {
     match active() {
         Some(inputs) => inputs.outline(text, edition, alloc),
         None => blaze_zir::file_items::outline_with_extensions(text, edition.syntax, blaze_zir::Bodies::Skipped, edition::Extensions::NONE, alloc),

@@ -425,7 +425,7 @@ impl<'b> TestsDeltaCache<'b> {
     pub(crate) fn encode<'a>(
         entries: &[(Key, blaze_id::CrateItemKey, &[u8])],
         alloc: Alloc<'a>,
-    ) -> Option<Scratch<'a, u8>> {
+    ) -> Option<Scratch<u8>> {
         let mut sorted = {
             let mut sorted = Scratch::with_capacity(entries.len(), alloc);
             sorted.extend_from_slice(entries);
@@ -694,11 +694,11 @@ fn encode<'f>(graph: Input, rows: &[(usize, Input)], frame: &'f Frame, scratch: 
 pub(crate) struct Program {
     graph: Input,
     list: CrateList<'static>,
-    crates: Scratch<'static, (usize, Input)>,
+    crates: Scratch<(usize, Input)>,
     /// The build-script row of each crate of `crates` that has one, by its index in `list`,
     /// sorted: what that crate's environment joins, made at its first `env!` ([`RunEnvs`]).
-    scripts: Scratch<'static, (usize, Input)>,
-    lang: Scratch<'static, usize>,
+    scripts: Scratch<(usize, Input)>,
+    lang: Scratch<usize>,
     /// The program's own crate, by its index in `list`.
     owner: usize,
 }
@@ -708,7 +708,7 @@ impl Program {
     /// first, then every other crate of its check scope, each by its key and its names row.
     /// Read from the one crate list this program already holds: the unit graph is not read
     /// again for it. `closed` is not a fact the image reads, and is `false` for every crate.
-    pub(crate) fn closure_in<'a>(&self, alloc: Alloc<'a>) -> Scratch<'a, crate::engine_seeds::CrateAt> {
+    pub(crate) fn closure_in<'a>(&self, alloc: Alloc<'a>) -> Scratch<crate::engine_seeds::CrateAt> {
         let at_of = |at: usize, names_at: Option<Key>| {
             let key = self.list.key(at);
             let mut prefix = [0u8; 8];
@@ -887,8 +887,8 @@ pub(crate) struct BinUnit<'m> {
 }
 
 pub(crate) struct TestInventory<'m> {
-    pub(crate) suites: Scratch<'static, (Found<'m>, TestUnit<'m>)>,
-    pub(crate) bins: Scratch<'static, (Found<'m>, BinUnit<'m>)>,
+    pub(crate) suites: Scratch<(Found<'m>, TestUnit<'m>)>,
+    pub(crate) bins: Scratch<(Found<'m>, BinUnit<'m>)>,
     walked: Option<CrateList<'static>>,
 }
 
@@ -1184,7 +1184,7 @@ fn test_map(
     names: &crate::names::Names<'_>,
     list: &CrateList<'_>,
     alloc: Alloc<'static>,
-) -> Result<Scratch<'static, u8>, RunNamesError> {
+) -> Result<Scratch<u8>, RunNamesError> {
     let world = names.made().ok_or_else(|| RunNamesError::WorldNotMade)?.world();
     let capacity = world.crate_of_unit.len().checked_mul(4)
         .ok_or_else(|| RunNamesError::TestMap { unit: world.crate_of_unit.len(), why: "unit map byte length overflows usize" })?;
@@ -1280,7 +1280,7 @@ pub(crate) fn found_tests_answered_cached<'s, 'f: 's, 'm: 's, 'c: 's>(
     prev_cache: Option<&'c [u8]>,
     heap: &'static blaze_own::Heap,
     frame: &'f Frame,
-) -> Result<(TestInventory<'s>, Option<Scratch<'static, u8>>), RunNamesError> {
+) -> Result<(TestInventory<'s>, Option<Scratch<u8>>), RunNamesError> {
     let (answer, list) = rows_of(cx, answered, store, facts, heap, frame)?;
     tests_of(cx, root, answer, list, store, facts, read, selected, bin, target_roots, prev_cache, heap, frame)
 }
@@ -1338,7 +1338,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
     prev_cache: Option<&'c [u8]>,
     heap: &'static blaze_own::Heap,
     frame: &'f Frame,
-) -> Result<(TestInventory<'s>, Option<Scratch<'static, u8>>), RunNamesError> {
+) -> Result<(TestInventory<'s>, Option<Scratch<u8>>), RunNamesError> {
     let graph = answer.graph;
     let bytes = crate::work::payload(cx, store, &graph, frame).map_err(stored)?;
     let erased = blaze_own::Erased::new(frame);
@@ -2037,7 +2037,7 @@ mod delta_tests {
 
     /// Builds a valid 67-byte `BZTS` record (64-byte header + 3-byte strings tail, intentionally
     /// non-16-byte-multiple so inter-entry 16-byte padding in `BZTI` is exercised).
-    fn make_bzts<'a>(ck: CrateItemKey, alloc: blaze_own::Alloc<'a>) -> Scratch<'a, u8> {
+    fn make_bzts<'a>(ck: CrateItemKey, alloc: blaze_own::Alloc<'a>) -> Scratch<u8> {
         let mut out = Scratch::with_capacity(67, alloc);
         out.extend_from_slice(b"BZTS");
         out.extend_from_slice(&1u32.to_le_bytes());

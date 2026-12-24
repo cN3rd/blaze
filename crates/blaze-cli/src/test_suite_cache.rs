@@ -110,7 +110,7 @@ fn audited_module_is<'a>(
     })
 }
 
-fn copy_bytes<'a>(bytes: &[u8], alloc: Alloc<'a>) -> CapScratch<'a, u8> {
+fn copy_bytes<'a>(bytes: &[u8], alloc: Alloc<'a>) -> CapScratch<u8> {
     let mut copy = CapScratch::with_capacity(bytes.len(), alloc);
     copy.extend_from_slice(bytes);
     copy
@@ -121,15 +121,15 @@ pub(crate) struct CachedEntered {
     pub symbol: FnName,
     pub code_key: [u8; 32],
     pub tabled: ItemKey,
-    pub name: CapScratch<'static, u8>,
+    pub name: CapScratch<u8>,
 }
 
 /// Cached static or vtable datum resolved once per suite.
 struct CachedDatum {
     record: RecordId,
-    bytes: CapScratch<'static, u8>,
-    declares: CapScratch<'static, Symbol>,
-    named: CapScratch<'static, Symbol>,
+    bytes: CapScratch<u8>,
+    declares: CapScratch<Symbol>,
+    named: CapScratch<Symbol>,
     entered: Option<CachedEntered>,
     unkeyed: bool,
     purity: Result<(), NotKept>,
@@ -140,9 +140,9 @@ struct CachedDatum {
 pub(crate) struct CachedPub {
     pub key: CodeKey,
     pub record: RecordId,
-    pub bytes: CapScratch<'static, u8>,
-    pub declares: CapScratch<'static, Symbol>,
-    pub named: CapScratch<'static, Symbol>,
+    pub bytes: CapScratch<u8>,
+    pub declares: CapScratch<Symbol>,
+    pub named: CapScratch<Symbol>,
     pub values: Vec<u8>,
     pub lands: bool,
     pub purity: Result<(), NotKept>,
@@ -379,7 +379,7 @@ pub(crate) enum EnsureCached {
 }
 
 enum StepRow {
-    Ready(Stepped, CapScratch<'static, u8>),
+    Ready(Stepped, CapScratch<u8>),
     Need(NeedCode),
 }
 
@@ -458,8 +458,8 @@ pub(crate) struct SuiteCache<'h> {
     make_watch: MakeWatch<'static>,
     shared_front: Option<blaze_ladder::front2::program::lazy::SharedLazyFrontHandle>,
     walk: Walk<'static>,
-    scratch: Scratch<'static>,
-    list: DeclaredList<'static>,
+    scratch: Scratch,
+    list: DeclaredList,
     maker: Option<SuiteSerialMaker<'h>>,
     verified_closed: Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>>,
     verified_workspace: Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>>,
@@ -475,12 +475,12 @@ pub(crate) struct SuiteCache<'h> {
     pubs: Map<[u8; 32], CachedPub, BuildKeyHasher, Alloc<'static>>,
     datums: Map<[u8; 32], CachedDatum, BuildKeyHasher, Alloc<'static>>,
     by_record: Map<[u8; 32], CachedRecord, BuildKeyHasher, Alloc<'static>>,
-    warm_order: CapScratch<'static, Symbol>,
+    warm_order: CapScratch<Symbol>,
     /// Rows currently being compiled on `CodePool` workers (`How::Making`), keyed by walk row.
     in_flight: Map<usize, InFlight, FixedState, Alloc<'static>>,
     /// Entry bytes for `How::Done(Stepped::Unkeyed(_))` rows finished by a worker before their
     /// `CachedPub` / `CachedDatum` has been finalized (unkeyed rows are not stored in CAS).
-    unkeyed_entries: Map<usize, CapScratch<'static, u8>, FixedState, Alloc<'static>>,
+    unkeyed_entries: Map<usize, CapScratch<u8>, FixedState, Alloc<'static>>,
     next_epoch: u64,
 }
 
@@ -600,7 +600,7 @@ impl<'h> SuiteCache<'h> {
 
     /// Roots a test's root instances into the shared walk (idempotent for already-rooted symbols).
     /// Returns the first root's symbol (the test function itself for harnessed tests), or zero.
-    pub(crate) fn root_test(&mut self, roots: &Roots<'_>) -> Result<[u8; 32], ParentError> {
+    pub(crate) fn root_test(&mut self, roots: &Roots) -> Result<[u8; 32], ParentError> {
         let fallback = roots.head().line.symbol.0;
         let mut first = [0u8; 32];
         for i in 0..roots.root_count() {
@@ -624,7 +624,7 @@ impl<'h> SuiteCache<'h> {
         symbol: Symbol,
         test_entry: [u8; 32],
         codes: Codes,
-        roots: &Roots<'_>,
+        roots: &Roots,
         ids: &ReadableRunIds<'h>,
         store: &mut dyn CodeStore,
         cx: &Cx,
@@ -646,7 +646,7 @@ impl<'h> SuiteCache<'h> {
                 .map_err(|why| ParentError::Store { symbol: symbol.0, why })?
                 .ok_or_else(|| ParentError::NotStored { symbol: symbol.0 })?;
             let record = entry_record(entry).map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
-            let mut values = Covariant::new(Vec::new(), self.tables);
+            let mut values = Vec::new();
             let lands = { let alloc = self.tables;
                 run_parent::record_publication(symbol.0, record, head.personality.is_none(), &mut values, || Ok(self.names), alloc)?
             };
@@ -714,7 +714,7 @@ impl<'h> SuiteCache<'h> {
         };
         let entry = entry_copy.as_slice();
         let record = entry_record(entry).map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
-        let mut values = Covariant::new(Vec::new(), self.tables);
+        let mut values = Vec::new();
         let lands = { let alloc = self.tables;
             run_parent::record_publication(symbol.0, record, head.personality.is_none(), &mut values, || Ok(self.names), alloc)?
         };
@@ -731,7 +731,7 @@ impl<'h> SuiteCache<'h> {
         let bytes = { let alloc = self.tables; copy_bytes(record, alloc) };
 
         let mut declares = { let alloc = self.tables; CapScratch::new(alloc) };
-        let mut static_work: CapScratch<'_, usize> = { CapScratch::new(alloc) };
+        let mut static_work: CapScratch<usize> = { CapScratch::new(alloc) };
         for &callee in self.walk.declared(row) {
             let callee = usize::try_from(callee).unwrap_or(0);
             match self.walk.kind(callee) {
@@ -753,7 +753,7 @@ impl<'h> SuiteCache<'h> {
             at: usize,
             sym: [u8; 32],
             stepped: Stepped,
-            entry: CapScratch<'static, u8>,
+            entry: CapScratch<u8>,
         }
         let mut staged = { CapScratch::new(alloc) };
         let mut seen_statics: Set<[u8; 32], FixedState, Alloc<'_>> = Set::new_in(alloc);
@@ -826,7 +826,7 @@ impl<'h> SuiteCache<'h> {
             };
             let s_unkeyed = s_unkeyed_step || s_entered.is_none();
             let (s_purity, s_purity_detail) = if s_unkeyed {
-                let detail = {  Covariant::new(str::to_owned("unkeyed static datum"), self.tables) };
+                let detail = {  str::to_owned("unkeyed static datum") };
                 (Err(NotKept::Untraced), Some(detail))
             } else {
                 match check_datum_purity_detail(s_datum) {
@@ -872,7 +872,7 @@ impl<'h> SuiteCache<'h> {
         };
         let unkeyed = unkeyed_step || entered.is_none();
         let (purity, purity_detail) = if unkeyed {
-            let detail = {  Covariant::new(str::to_owned("unkeyed code entry"), self.tables) };
+            let detail = {  str::to_owned("unkeyed code entry") };
             (Err(NotKept::Untraced), Some(detail))
         } else {
             let grant = self.std_purity_grant(tabled, ids)?;
@@ -963,7 +963,7 @@ impl<'h> SuiteCache<'h> {
         &self,
         symbol: [u8; 32],
         alloc: Alloc<'a>,
-    ) -> CapScratch<'a, (usize, [u8; 32], ItemKey)> {
+    ) -> CapScratch<(usize, [u8; 32], ItemKey)> {
         let mut callees = { CapScratch::new(alloc) };
         let Some(row) = self.walk.row_of(&CodeSymbol(symbol)) else { return callees };
         for &child in self.walk.declared(row) {
@@ -986,7 +986,7 @@ impl<'h> SuiteCache<'h> {
     pub(crate) fn try_begin_speculative(
         &mut self,
         row: usize,
-        roots: &Roots<'_>,
+        roots: &Roots,
         ids: &ReadableRunIds<'h>,
         store: &mut dyn CodeStore,
         cx: &Cx,
@@ -1020,7 +1020,7 @@ impl<'h> SuiteCache<'h> {
         &mut self,
         row: usize,
         codes: Codes,
-        roots: &Roots<'_>,
+        roots: &Roots,
         ids: &ReadableRunIds<'h>,
         store: &mut dyn CodeStore,
         cx: &Cx,
@@ -1116,7 +1116,7 @@ impl<'h> SuiteCache<'h> {
         &mut self,
         row: usize,
         codes: Codes,
-        roots: &Roots<'_>,
+        roots: &Roots,
         ids: &ReadableRunIds<'h>,
         store: &mut dyn CodeStore,
         watch: &dyn Watch,
@@ -1998,7 +1998,7 @@ fn encode_boot_frontier(
     }
 }
 
-fn decode_boot_frontier<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Option<CapScratch<'a, FrontierRow<'b>>> {
+fn decode_boot_frontier<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Option<CapScratch<FrontierRow<'b>>> {
     if bytes.len() < BOOT_FRONTIER_HEADER_LEN || bytes.get(0..8) != Some(BOOT_FRONTIER_MAGIC.as_slice()) {
         return None;
     }
@@ -2083,7 +2083,7 @@ pub(crate) enum ChildAnswer {
 pub(crate) struct ChildResolver<'r, 'c, 'h, 'a> {
     pub cache: &'r RefCell<SuiteCache<'h>>,
     pub child: &'r mut ChildSent<'a>,
-    pub roots: &'r Roots<'a>,
+    pub roots: &'r Roots,
     pub test_entry: [u8; 32],
     pub codes: Codes,
     pub ids: &'r ReadableRunIds<'h>,
@@ -2093,16 +2093,16 @@ pub(crate) struct ChildResolver<'r, 'c, 'h, 'a> {
     pub tally: &'r mut Tally,
     pub keep: &'r mut Result<(), NotKept>,
     pub keep_detail: &'r mut Option<String>,
-    pub entered_fns: &'r mut Vec<EnteredFn<'c>>,
+    pub entered_fns: &'r mut Vec<EnteredFn>,
     pub cache_alloc: Alloc<'c>,
     pub alloc: Alloc<'a>,
     pub requested: Option<ChildAnswer>,
     // Reusable scratch buffers backing `Resolved::Record` slices.
-    declares: CapScratch<'a, Symbol>,
-    data: CapScratch<'a, Datum>,
-    named: CapScratch<'a, Symbol>,
-    sent_records: CapScratch<'a, ([u8; 32], usize)>,
-    sent_bytes: CapScratch<'a, u8>,
+    declares: CapScratch<Symbol>,
+    data: CapScratch<Datum>,
+    named: CapScratch<Symbol>,
+    sent_records: CapScratch<([u8; 32], usize)>,
+    sent_bytes: CapScratch<u8>,
 }
 
 impl<'r, 'c, 'h, 'a> ChildResolver<'r, 'c, 'h, 'a> {
@@ -2110,7 +2110,7 @@ impl<'r, 'c, 'h, 'a> ChildResolver<'r, 'c, 'h, 'a> {
     pub(crate) fn new(
         cache: &'r RefCell<SuiteCache<'h>>,
         child: &'r mut ChildSent<'a>,
-        roots: &'r Roots<'a>,
+        roots: &'r Roots,
         test_entry: [u8; 32],
         codes: Codes,
         ids: &'r ReadableRunIds<'h>,
@@ -2120,7 +2120,7 @@ impl<'r, 'c, 'h, 'a> ChildResolver<'r, 'c, 'h, 'a> {
         tally: &'r mut Tally,
         keep: &'r mut Result<(), NotKept>,
         keep_detail: &'r mut Option<String>,
-        entered_fns: &'r mut Vec<EnteredFn<'c>>,
+        entered_fns: &'r mut Vec<EnteredFn>,
         cache_alloc: Alloc<'c>,
         alloc: Alloc<'a>,
     ) -> ChildResolver<'r, 'c, 'h, 'a> {
@@ -2153,7 +2153,7 @@ impl<'r, 'c, 'h, 'a> ChildResolver<'r, 'c, 'h, 'a> {
 impl Resolve for ChildResolver<'_, '_, '_, '_> {
     #[cfg(test)]
     fn resolve(&mut self, symbol: &Symbol) -> Result<Resolved<'_>, ParentError> {
-        let mut values = Covariant::new(Vec::new(), self.alloc);
+        let mut values = Vec::new();
         let mut needs_native = false;
         self.publication_with_native(symbol, &mut values, &mut needs_native)
     }
@@ -2244,7 +2244,7 @@ impl Resolve for ChildResolver<'_, '_, '_, '_> {
                     .as_ref().map(|detail| detail.as_str())
                     .or(datums_purity_detail)
                     .unwrap_or("unkeyed code entry");
-                *self.keep_detail = Some({  Covariant::new(str::to_owned(detail), cache.tables) });
+                *self.keep_detail = Some({  str::to_owned(detail) });
             } else if let Err(why) = combined_purity {
                 *self.keep = Err(why);
                 let detail = if entry.purity.is_err() {
@@ -2253,7 +2253,7 @@ impl Resolve for ChildResolver<'_, '_, '_, '_> {
                     datums_purity_detail
                 };
                 if let Some(detail) = detail {
-                    *self.keep_detail = Some({  Covariant::new(str::to_owned(detail), cache.tables) });
+                    *self.keep_detail = Some({  str::to_owned(detail) });
                 }
             } else {
                 { let alloc = self.cache_alloc;
@@ -2317,7 +2317,7 @@ fn preflight_entry_wire_bytes(
         Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc: scratch_alloc, capacity: None });
     let mut seen_records: Set<[u8; 32], BuildKeyHasher, Alloc<'_>> =
         Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc: scratch_alloc, capacity: None });
-    let mut work_named: CapScratch<'_, Symbol> = { let alloc = scratch_alloc; CapScratch::with_capacity(entry.named.len(), alloc) };
+    let mut work_named: CapScratch<Symbol> = { let alloc = scratch_alloc; CapScratch::with_capacity(entry.named.len(), alloc) };
     {  work_named.extend_from_slice(entry.named.as_slice()); }
 
     let mut total = 0usize;
@@ -2487,7 +2487,7 @@ mod preflight_tests {
             bytes: fn_bytes,
             declares: fn_declares,
             named: fn_named,
-            values: Covariant::new(Vec::new(), alloc),
+            values: Vec::new(),
             lands: false,
             purity: Ok(()),
             purity_detail: None,

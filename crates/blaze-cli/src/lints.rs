@@ -49,7 +49,7 @@ pub(crate) fn marks_for_file(text: &str) -> RootMarks {
 
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named; its one caller is the outline job")]
 pub(crate) fn parts_in<A: core::alloc::Allocator + Copy>(
-    outline: &blaze_zir::file_items::Outline<'_>,
+    outline: &blaze_zir::file_items::Outline,
     text: &str,
     path: &str,
     file: impl Into<lints::LintFile>,
@@ -64,7 +64,7 @@ pub(crate) fn parts_in<A: core::alloc::Allocator + Copy>(
 #[cfg(test)]
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named")]
 pub(crate) fn parts_with<K: UnitKey, A: core::alloc::Allocator + Copy>(
-    outline: &blaze_zir::file_items::Outline<'_>,
+    outline: &blaze_zir::file_items::Outline,
     text: &str,
     path: &str,
     file: ContentId,
@@ -78,7 +78,7 @@ pub(crate) fn parts_with<K: UnitKey, A: core::alloc::Allocator + Copy>(
 
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named")]
 pub(crate) fn parts_with_bindings<K: UnitKey>(
-    outline: &blaze_zir::file_items::Outline<'_>,
+    outline: &blaze_zir::file_items::Outline,
     text: &str,
     path: &str,
     file: ContentId,

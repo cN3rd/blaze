@@ -4160,7 +4160,7 @@ mod readiness_tests {
         fn encode_empty_with_macros<'a>(
             macros: &[[u8; 32]],
             alloc: blaze_own::Alloc<'a>,
-        ) -> crate::guarded::Scratch<'a, u8> {
+        ) -> crate::guarded::Scratch<u8> {
             let mut out = crate::guarded::Scratch::new(alloc);
             out.extend_from_slice(b"BZCL");
             out.extend_from_slice(&blaze_world::crate_list::VERSION.to_le_bytes());

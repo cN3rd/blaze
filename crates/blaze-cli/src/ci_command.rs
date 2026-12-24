@@ -370,7 +370,7 @@ fn collect_check_items<'f>(
     checked: &crate::engine_check::Checked,
     allow_incomplete: bool,
     frame: &'f Frame,
-) -> Result<(Scratch<'f, TodoItem<'f>>, Summary), CliError> {
+) -> Result<(Scratch<TodoItem<'f>>, Summary), CliError> {
     let mut items = { let alloc = frame.arena().alloc(); Scratch::new(alloc) };
     let mut summary = Summary::default();
 

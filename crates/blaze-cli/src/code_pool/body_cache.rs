@@ -222,7 +222,7 @@ pub(crate) enum DepBodyIrWriteback {
 /// directly so the worker can reuse its capacity across jobs.
 pub(crate) fn encode_built_lir_in<A: Allocator, B: Allocator>(
     built: &BuiltLir<A>,
-    declared: &DeclaredList<'_>,
+    declared: &DeclaredList,
     scratch: Alloc<'_>,
     out: &mut Vec<u8, B>,
 ) -> Option<()> {
@@ -477,7 +477,7 @@ struct DecodedBlzlirCallee<'a> {
 struct BlzlirBodies<'r, 'a> {
     root_id: BodyId,
     root: &'r BuiltLir<Alloc<'a>>,
-    callees: Scratch<'a, DecodedBlzlirCallee<'a>>,
+    callees: Scratch<DecodedBlzlirCallee<'a>>,
     by_id: Guarded<'a, CapMap<BodyId, usize>>,
 }
 
@@ -657,7 +657,7 @@ fn emit_opt_code_record_with_cache_in<'a>(
     machine: ExportLtoMachine,
     scratch: Alloc<'a>,
     is_stopped: &dyn Fn() -> bool,
-) -> Option<([u8; 32], EncodedRecord<'a>, Scratch<'a, ([u8; 32], [u8; 32])>)> {
+) -> Option<([u8; 32], EncodedRecord<'a>, Scratch<([u8; 32], [u8; 32])>)> {
     if is_stopped() {
         return None;
     }

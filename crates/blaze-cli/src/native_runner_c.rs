@@ -485,7 +485,7 @@ fn set_up<'e, 'w>(
             (setting, SdkKey::Digest(sha256), None)
         }
     };
-    let mut clang = Covariant::new(String::new(), alloc);
+    let mut clang = String::new();
     clang.push_str(setting.shelf.as_str());
     clang.push_str("/bin/clang");
     let real = std::fs::canonicalize(clang.as_str())
@@ -514,7 +514,7 @@ fn set_up<'e, 'w>(
     let real = real.to_str().ok_or_else(|| CTaskWhy::Setup {
         words: kept_parts(scratch, &[area, ": its real path is not UTF-8"]),
     })?;
-    let area = { Covariant::new(str::to_owned(real), alloc) };
+    let area = { str::to_owned(real) };
     let mut digest = Hasher::new("blaze-cli c tasks sdk root 1");
     digest.update(sdk_key.as_bytes());
     let sysroot = setting.sysroot;
@@ -538,7 +538,7 @@ struct OnCStore<'x, 'm, 'a> {
     cx: &'x Cx,
     failed: Option<CStoreError>,
     cc_cache: Option<OsCcCache>,
-    pending: Option<Guarded<'a, OrderMap<ContentId, Scratch<'a, u8>, BuildKeyHasher>>>,
+    pending: Option<Guarded<'a, OrderMap<ContentId, Scratch<u8>, BuildKeyHasher>>>,
 }
 
 enum CStoreError {
@@ -712,7 +712,7 @@ fn cc_cache_for(
 
 /// Where a crate's package files come from: either a fetched pack in the sources store, or a
 /// checkout directory walked and content-addressed before checking the built-record cache.
-enum PkgSource<'s, 'l, 'a> {
+enum PkgSource<'s, 'l> {
     Fetched {
         source: ContentId,
         files: [u8; 32],
@@ -723,7 +723,7 @@ enum PkgSource<'s, 'l, 'a> {
         /// Checkout-relative package directory (`""` for workspace root, e.g. `"vendor/dep"`).
         rel_dir: &'l str,
         /// Sorted file list and content-addressed BLAKE3 digest of the package folder.
-        walk: CheckoutWalk<'a>,
+        walk: CheckoutWalk,
     },
 }
 
@@ -861,9 +861,9 @@ pub(crate) fn built_for<'s, 'm: 's>(
     // Each read-only: granted read, never written (native_c.rs `Laid`).
     for dep in deps.iter() {
         let (host, name) = match &dep.source {
-            DepSource::Out { script } => (lay_dep_out(c, *script, dep.digest, scratch)?, "a `links` dependency's OUT_DIR"),
+            DepSource::Out { script } => (lay_dep_out(c, script, dep.digest, scratch)?, "a `links` dependency's OUT_DIR"),
             DepSource::FetchedTree { r: producer, files } => {
-                let (host, digest) = lay_package(&cx, c, list, *producer, *files, scratch)?;
+                let (host, digest) = lay_package(&cx, c, list, producer, files, scratch)?;
                 if digest != dep.digest {
                     return Err(CTaskWhy::Lay { words: kept(scratch, format_args!("{}: its package laid under another digest than it was keyed by", dep.guest)) });
                 }
@@ -1055,13 +1055,13 @@ pub(crate) struct Producers<'p> {
 
 /// One `links` dependency's tree a reader's requests name: its guest spelling, what names it
 /// in the built key, and where its files come from.
-struct DepTree<'d, 's, 'a> {
+struct DepTree<'d, 's> {
     guest: &'s str,
     digest: [u8; 32],
-    source: DepSource<'d, 's, 'a>,
+    source: DepSource<'d, 's>,
 }
 
-enum DepSource<'d, 's, 'a> {
+enum DepSource<'d, 's> {
     /// A producer's `OUT_DIR` (`<builds>/<name>-<config>/out`) as its C step left it: its built
     /// record's files (what its process tree made: configure's and make's headers among them).
     Out { script: ScriptIn<'d> },
@@ -1069,7 +1069,7 @@ enum DepSource<'d, 's, 'a> {
     FetchedTree { r: usize, files: [u8; 32] },
     /// The tree a checkout producer was served (`/deps/<links>` or `/deps/<links>/<rel_dir>`):
     /// hashed from disk and snapshotted atomically under `<work>/pkg/<hex>` on a miss.
-    CheckoutTree { host_dir: &'s str, walk: CheckoutWalk<'a> },
+    CheckoutTree { host_dir: &'s str, walk: CheckoutWalk },
 }
 
 /// Why no producer's `OUT_DIR` is found for a reader's spelling ([`dep_out`]).
@@ -1158,7 +1158,7 @@ fn dep_tree<'d, 's, 'a>(
     graph_links: &mut Option<GraphLinks<'a, 's>>,
     alloc: Alloc<'a>,
     scratch: &'s Frame,
-) -> Result<DepTree<'d, 's, 'a>, CTaskWhy<'s>> {
+) -> Result<DepTree<'d, 's>, CTaskWhy<'s>> {
     let lay = |what: fmt::Arguments<'_>| CTaskWhy::Lay { words: kept(scratch, what) };
     let Some(links) = guest.strip_prefix(DEPS_ROOT).and_then(|rest| rest.strip_prefix('/')) else {
         return match dep_out(out_dirs, guest) {
@@ -1363,9 +1363,9 @@ impl CheckoutLimits {
 }
 
 /// The sorted relative file list and content-addressed BLAKE3 digest of a checkout package folder.
-struct CheckoutWalk<'a> {
+struct CheckoutWalk {
     /// Relative `/`-separated file paths under the package root, sorted in ascending byte order.
-    files: Scratch<'a, String>,
+    files: Scratch<String>,
     /// Content-addressed BLAKE3 digest (`CHECKOUT_PKG_DOMAIN`) over sorted file entries.
     digest: ContentId,
     /// Limits used for the walk (reused when verifying during snapshot lay).
@@ -1518,7 +1518,7 @@ impl<'b> CheckoutHasher<'b> {
 /// `target`, and `.blaze`, refusing symlinks that escape `pkg_dir`, directory cycles, and
 /// invalid path components), sorts relative file paths, and computes a content-addressed BLAKE3
 /// digest over `(rel_path, executable, len, file_bytes)`.
-fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s Frame, alloc: Alloc<'a>) -> Result<CheckoutWalk<'a>, CTaskWhy<'s>>
+fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s Frame, alloc: Alloc<'a>) -> Result<CheckoutWalk, CTaskWhy<'s>>
 {
     let lay = |what: fmt::Arguments<'_>| CTaskWhy::Lay { words: kept(scratch, what) };
     let real_pkg = std::fs::canonicalize(pkg_dir).map_err(|e| lay(format_args!("{pkg_dir}: {e}")))?;
@@ -1527,11 +1527,11 @@ fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s
     }
     let real_pkg_str = real_pkg.to_str().ok_or_else(|| lay(format_args!("{pkg_dir}: its real path is not UTF-8")))?;
 
-    let mut worklist = Scratch::new(alloc);
-    worklist.push((Covariant::new(String::new(), alloc), 0usize));
+    let mut worklist = alloc;
+    worklist.push((String::new(), 0usize));
     let mut dirs_queued: usize = 1;
-    let mut files = Scratch::new(alloc);
-    let mut host_dir_buf = Covariant::new(String::new(), alloc);
+    let mut files = alloc;
+    let mut host_dir_buf = String::new();
 
     while let Some((rel_dir, depth)) = worklist.pop() {
         host_dir_buf.clear();
@@ -1555,7 +1555,7 @@ fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s
                 return Err(lay(format_args!("{}: invalid entry name `{name}`", host_dir_buf.as_str())));
             }
             let ft = entry.file_type().map_err(|e| lay(format_args!("{}/{name}: {e}", host_dir_buf.as_str())))?;
-            let mut rel_path = Covariant::new(String::with_capacity(rel_dir.len() + 1 + name.len()), alloc);
+            let mut rel_path = String::with_capacity(rel_dir.len() + 1 + name.len());
             if !rel_dir.is_empty() {
                 rel_path.push_str(rel_dir.as_str());
                 rel_path.push('/');
@@ -1653,7 +1653,7 @@ fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s
     let mut buf = Scratch::new(alloc);
     buf.resize(CHECKOUT_READ_CHUNK, 0);
     let mut hasher = CheckoutHasher::new(files.len(), buf.as_mut_slice(), limits.max_bytes);
-    let mut src_path = Covariant::new(String::new(), alloc);
+    let mut src_path = String::new();
     for rel in files.iter() {
         let rel_str = rel.as_str();
         src_path.clear();
@@ -1668,7 +1668,7 @@ fn walk_checkout_pkg<'a, 's>(pkg_dir: &str, limits: CheckoutLimits, scratch: &'s
 
 /// Populates staging folder `part_str` from `pkg_dir` using `walk.files`, re-hashing the exact
 /// bytes written to verify they still match `walk.digest` (rule 21, rule 80).
-fn populate_checkout_part<'s>(pkg_dir: &str, part_str: &str, walk: &CheckoutWalk<'_>, scratch: &'s Frame, alloc: Alloc<'_>) -> Result<(), CTaskWhy<'s>>
+fn populate_checkout_part<'s>(pkg_dir: &str, part_str: &str, walk: &CheckoutWalk, scratch: &'s Frame, alloc: Alloc<'_>) -> Result<(), CTaskWhy<'s>>
 {
     let lay = |what: fmt::Arguments<'_>| CTaskWhy::Lay { words: kept(scratch, what) };
     if walk.files.is_empty() {
@@ -1677,8 +1677,8 @@ fn populate_checkout_part<'s>(pkg_dir: &str, part_str: &str, walk: &CheckoutWalk
     let mut buf = Scratch::new(alloc);
     buf.resize(CHECKOUT_READ_CHUNK, 0);
     let mut verify = CheckoutHasher::new(walk.files.len(), buf.as_mut_slice(), walk.limits.max_bytes);
-    let mut src_path = Covariant::new(String::new(), alloc);
-    let mut dst_path = Covariant::new(String::new(), alloc);
+    let mut src_path = String::new();
+    let mut dst_path = String::new();
     for rel in walk.files.iter() {
         let rel_str = rel.as_str();
         validate_rel_path(rel_str).map_err(|why| lay(format_args!("checkout file `{rel_str}`: {why}")))?;
@@ -1707,7 +1707,7 @@ fn populate_checkout_part<'s>(pkg_dir: &str, part_str: &str, walk: &CheckoutWalk
 /// Lays an immutable snapshot of `walk` under `<work>/pkg/<hex>` (written to `<folder>.part-*`
 /// and atomically renamed into place, matching [`lay_package`]), returning its canonical path.
 /// Reuses `<work>/pkg/<hex>` idempotently when already present.
-fn lay_checkout_snapshot<'s>(work: &str, pkg_dir: &str, walk: &CheckoutWalk<'_>, alloc: Alloc<'_>, scratch: &'s Frame) -> Result<&'s str, CTaskWhy<'s>> {
+fn lay_checkout_snapshot<'s>(work: &str, pkg_dir: &str, walk: &CheckoutWalk, alloc: Alloc<'_>, scratch: &'s Frame) -> Result<&'s str, CTaskWhy<'s>> {
     let lay = |what: fmt::Arguments<'_>| CTaskWhy::Lay { words: kept(scratch, what) };
     let hex = crate::fetch::key_hex(&walk.digest);
     let hex = core::str::from_utf8(&hex).map_err(|_| lay(format_args!("a digest's hex is not text")))?;

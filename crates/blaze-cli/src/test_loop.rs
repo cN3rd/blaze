@@ -166,7 +166,7 @@ pub(crate) enum Event<'r, 'e> {
 /// What the driver is to do, in order. File, WriteHead and WritePostings carry
 /// blaze_run's encoded records intact to avoid copying them into a second buffer.
 #[derive(Debug)]
-pub(crate) enum Effect<'a> {
+pub(crate) enum Effect {
     /// Open the suite's records; answer [`Event::Opened`].
     Open { suite: SuiteId },
     /// Answer the head's asks now; answer [`Event::Moved`].
@@ -184,15 +184,15 @@ pub(crate) enum Effect<'a> {
     /// answer [`Event::Ended`] with `Exit::Killed`.
     Kill { suite: SuiteId, test: TestId },
     /// Write `bytes` (a result record) into `slot` of `address`; a slot is written once.
-    File { suite: SuiteId, test: TestId, address: Address, slot: Slot, bytes: GuardedVec<'a, u8>, output: Option<Scratch<'a, u8>> },
+    File { suite: SuiteId, test: TestId, address: Address, slot: Slot, bytes: GuardedVec<u8>, output: Option<Scratch<u8>> },
     /// File this `Flaky` finding (rule 81) on the test's item.
     Flaky { suite: SuiteId, finding: Finding },
     /// Print these bytes on the command's output.
-    Print { text: Scratch<'a, u8> },
+    Print { text: Scratch<u8> },
     /// Replace the suite's head record, after every `File` before it.
-    WriteHead { suite: SuiteId, bytes: GuardedVec<'a, u8> },
+    WriteHead { suite: SuiteId, bytes: GuardedVec<u8> },
     /// Replace the suite's postings record, after every `File` before it.
-    WritePostings { suite: SuiteId, bytes: GuardedVec<'a, u8> },
+    WritePostings { suite: SuiteId, bytes: GuardedVec<u8> },
     /// The request is answered.
     Done { status: Status },
 }
@@ -342,15 +342,15 @@ struct Current<'a, 'r> {
     /// Per-suite previous heads when running a shared inventory pool across suites.
     suite_heads: Option<&'r [Head<'r>]>,
     /// The tests record's rows, in row (path) order.
-    asked: Scratch<'a, Asked<'r>>,
+    asked: Scratch<Asked<'r>>,
     /// (test id, row), sorted by id.
-    by_id: Scratch<'a, (TestId, u32)>,
+    by_id: Scratch<(TestId, u32)>,
     head: Head<'r>,
     postings: Postings<'r>,
     plan: Plan<'a, 'r>,
-    changes: Scratch<'a, Change>,
-    pool: Scratch<'a, Ask>,
-    reads: Scratch<'a, (ReadName, ReadDigest)>,
+    changes: Scratch<Change>,
+    pool: Scratch<Ask>,
+    reads: Scratch<(ReadName, ReadDigest)>,
 }
 
 impl<'r> Current<'_, 'r> {
@@ -438,7 +438,7 @@ impl Event<'_, '_> {
 }
 
 /// Text into bytes in the loop's allocator.
-pub(crate) struct Text<'v, 'a>(pub(crate) &'v mut Scratch<'a, u8>, pub(crate) Alloc<'a>);
+pub(crate) struct Text<'v, 'a>(pub(crate) &'v mut Scratch<u8>, pub(crate) Alloc<'a>);
 
 struct Words<'v, 'a>(&'v mut Guarded<'a, String>);
 
@@ -504,17 +504,17 @@ pub(crate) struct TestLoop<'a, 'r> {
     current: Option<Current<'a, 'r>>,
     /// The finished live plan's (test, inventory ordinal) index. The ordinal orders package,
     /// target and path independently, including when one package name prefixes another.
-    inventory_rows: Option<Scratch<'a, (TestId, u32)>>,
-    entries: Scratch<'a, Entry<'r>>,
+    inventory_rows: Option<Scratch<(TestId, u32)>>,
+    entries: Scratch<Entry<'r>>,
     /// Per-entry owned detail strings for `Outcome::Passed { kept: Err(_), .. }` (indexed by
     /// entry index in `entries`), attached right before calling `report::summary_with`.
-    not_kept_details: Scratch<'a, (usize, Guarded<'a, String>)>,
-    details: Scratch<'a, (u32, Scratch<'a, u8>)>,
-    not_run: Scratch<'a, NotRun<'r>>,
+    not_kept_details: Scratch<(usize, Guarded<'a, String>)>,
+    details: Scratch<(u32, Scratch<u8>)>,
+    not_run: Scratch<NotRun<'r>>,
     /// The reason borrows the stopped child's instance only while it is printed into this
     /// request's frame. The report can then outlive every child, even when they finish early.
-    not_built: Scratch<'a, NotBuilt<'a, 'r>>,
-    flaky: Scratch<'a, Finding>,
+    not_built: Scratch<NotBuilt<'a, 'r>>,
+    flaky: Scratch<Finding>,
     filtered: u32,
     failed: u32,
     fail_fast_skipped: u32,
@@ -522,7 +522,7 @@ pub(crate) struct TestLoop<'a, 'r> {
     listed: (u32, u32),
     checked: Option<u32>,
     /// The plan's effects of one call, translated at once.
-    scratch: GuardedVec<'a, plan::Effect>,
+    scratch: GuardedVec<plan::Effect>,
     pub(crate) plant: Plant,
 }
 
@@ -558,7 +558,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     }
 
     /// Starts: opens the first suite (or, with none, waits for the check).
-    pub(crate) fn begin(&mut self, out: &mut Scratch<'a, Effect<'a>>) -> Result<(), LoopError> {
+    pub(crate) fn begin(&mut self, out: &mut Scratch<Effect>) -> Result<(), LoopError> {
         if self.phase != Phase::Idle {
             return Err(LoopError::OutOfTurn { got: "`begin`", waiting: self.phase.says() });
         }
@@ -570,14 +570,14 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     #[expect(clippy::too_many_arguments, reason = "inventory rows, suite heads, postings, and moved asks")]
     pub(crate) fn begin_inventory(
         &mut self,
-        asked: Scratch<'a, Asked<'r>>,
+        asked: Scratch<Asked<'r>>,
         owners: &'r [SuiteId],
         suite_heads: &'r [Head<'r>],
         postings: Postings<'r>,
         moved: &[Ask],
         filtered: u32,
         now: Nanos,
-        out: &mut Scratch<'a, Effect<'a>>,
+        out: &mut Scratch<Effect>,
     ) -> Result<(), LoopError> {
         if self.phase != Phase::Idle {
             return Err(LoopError::OutOfTurn { got: "`begin_inventory`", waiting: self.phase.says() });
@@ -619,7 +619,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         self.decide(moved, now, out)
     }
 
-    pub(crate) fn row_detail(&mut self, row: u32, text: Scratch<'a, u8>) {
+    pub(crate) fn row_detail(&mut self, row: u32, text: Scratch<u8>) {
         {  self.details.push((row, text)); }
     }
 
@@ -635,7 +635,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     }
 
     /// One event at the driver's clock `now`.
-    pub(crate) fn step(&mut self, event: Event<'r, '_>, now: Nanos, out: &mut Scratch<'a, Effect<'a>>) -> Result<(), LoopError> {
+    pub(crate) fn step(&mut self, event: Event<'r, '_>, now: Nanos, out: &mut Scratch<Effect>) -> Result<(), LoopError> {
         let out_of_turn = |phase: Phase| LoopError::OutOfTurn { got: event.says(), waiting: phase.says() };
         match (event, self.phase) {
             (Event::Checked { errors }, _) => {
@@ -681,7 +681,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     }
 
     /// Opens `suite`, or ends the suites when it is past the last.
-    fn open(&mut self, suite: SuiteId, out: &mut Scratch<'a, Effect<'a>>) -> Result<(), LoopError> {
+    fn open(&mut self, suite: SuiteId, out: &mut Scratch<Effect>) -> Result<(), LoopError> {
         if suite.0 >= self.config.suites {
             self.phase = Phase::Suites;
             return self.try_finish(out);
@@ -700,13 +700,13 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         head: Option<&'r [u8]>,
         postings: Option<&'r [u8]>,
         now: Nanos,
-        out: &mut Scratch<'a, Effect<'a>>,
+        out: &mut Scratch<Effect>,
     ) -> Result<(), LoopError> {
         let record = TestsRecord::open(tests).map_err(|error| LoopError::Tests { suite, error })?;
         if ids.len() != record.len() {
             return Err(LoopError::Ids { suite, ids: ids.len(), rows: record.len() });
         }
-        let mut asked: Scratch<'a, Asked<'r>> = { let alloc = self.alloc; Scratch::with_capacity(record.len(), alloc) };
+        let mut asked: Scratch<Asked<'r>> = { let alloc = self.alloc; Scratch::with_capacity(record.len(), alloc) };
         let mut by_id = { let alloc = self.alloc; Scratch::with_capacity(record.len(), alloc) };
         for (at, id) in ids.iter().enumerate() {
             let Some(row) = record.row(at).map_err(|error| LoopError::Tests { suite, error })? else {
@@ -766,7 +766,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     }
 
     /// `--list`: each test the filters let through, in path order; nothing runs.
-    fn list(&mut self, suite: SuiteId, asked: &[Asked<'r>], plan: &Plan<'_, '_>, out: &mut Scratch<'a, Effect<'a>>) -> Result<(), LoopError> {
+    fn list(&mut self, suite: SuiteId, asked: &[Asked<'r>], plan: &Plan<'_, '_>, out: &mut Scratch<Effect>) -> Result<(), LoopError> {
         let mut text = { let alloc = self.alloc; Scratch::new(alloc) };
         let mut sink = Text(&mut text, self.alloc);
         for one in asked {
@@ -792,11 +792,11 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     }
 
     /// Hands the plan the asked tests, the head's rows and what moved.
-    fn decide(&mut self, moved: &[Ask], now: Nanos, out: &mut Scratch<'a, Effect<'a>>) -> Result<(), LoopError> {
+    fn decide(&mut self, moved: &[Ask], now: Nanos, out: &mut Scratch<Effect>) -> Result<(), LoopError> {
         let plant = self.plant;
         let alloc = self.alloc;
         let current = current_of(&mut self.current, self.phase)?;
-        let mut kept: Scratch<'_, Kept> = { Scratch::new(alloc) };
+        let mut kept: Scratch<Kept> = { Scratch::new(alloc) };
         if let Some(heads) = current.suite_heads {
             for head in heads {
                 kept.extend(head.rows().map(|row| row.kept));
@@ -838,7 +838,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         // `Cached(Unchanged)` (rule 21).
         if !moved.is_empty() {
             let mut named = GuardedVec::new_in(alloc);
-            let mut unasked: Scratch<'_, TestId> = { Scratch::new(alloc) };
+            let mut unasked: Scratch<TestId> = { Scratch::new(alloc) };
             for ask in moved {
                 named.clear();
                 current.postings.tests_of(*ask, &mut named);
@@ -886,7 +886,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
 
     /// A run that could not be started: reported as not run, never as a pass; its kept pass,
     /// if any, is unsettled (its asks moved and no pass stands at their new answers).
-    fn cannot_run(&mut self, test: TestId, why: RefusalReason<'_>, now: Nanos, out: &mut Scratch<'a, Effect<'a>>) -> Result<(), LoopError> {
+    fn cannot_run(&mut self, test: TestId, why: RefusalReason<'_>, now: Nanos, out: &mut Scratch<Effect>) -> Result<(), LoopError> {
         let plant = self.plant;
         let current = current_of(&mut self.current, self.phase)?;
         let path = current.path_of(test)?;
@@ -925,7 +925,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     }
 
     /// Translates the plan's effects of one call. `ended` is the run whose end the plan judged.
-    fn apply(&mut self, ended: Option<&TestEnded<'_>>, out: &mut Scratch<'a, Effect<'a>>) -> Result<(), LoopError> {
+    fn apply(&mut self, ended: Option<&TestEnded<'_>>, out: &mut Scratch<Effect>) -> Result<(), LoopError> {
         let mut effects = core::mem::replace(&mut self.scratch, GuardedVec::new_in(self.alloc));
         let mut result = Ok(());
         for effect in effects.iter() {
@@ -939,7 +939,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         result
     }
 
-    fn one(&mut self, effect: plan::Effect, ended: Option<&TestEnded<'_>>, out: &mut Scratch<'a, Effect<'a>>) -> Result<(), LoopError> {
+    fn one(&mut self, effect: plan::Effect, ended: Option<&TestEnded<'_>>, out: &mut Scratch<Effect>) -> Result<(), LoopError> {
         let alloc = self.alloc;
         let run = self.config.run;
         let style = self.config.style;
@@ -1029,7 +1029,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
 
     /// After a step of the running suite: when every test has its outcome, the suite's records
     /// are written and the next suite is opened.
-    fn after_run_step(&mut self, out: &mut Scratch<'a, Effect<'a>>) -> Result<(), LoopError> {
+    fn after_run_step(&mut self, out: &mut Scratch<Effect>) -> Result<(), LoopError> {
         let done = matches!(&self.current, Some(current) if current.plan.done());
         if !done {
             return Ok(());
@@ -1126,8 +1126,8 @@ impl<'a, 'r> TestLoop<'a, 'r> {
 
     /// Builds a slice of [`Entry`] values with any recorded `not_kept_detail` strings attached
     /// (borrowing from `self.not_kept_details`).
-    fn report_entries<'s>(&'s self) -> Scratch<'a, Entry<'s>> {
-        let mut out: Scratch<'a, Entry<'s>> = { let alloc = self.alloc; Scratch::with_capacity(self.entries.len(), alloc) };
+    fn report_entries<'s>(&'s self) -> Scratch<Entry<'s>> {
+        let mut out: Scratch<Entry<'s>> = { let alloc = self.alloc; Scratch::with_capacity(self.entries.len(), alloc) };
         {  out.extend_from_slice(self.entries.as_slice()); }
         for (idx, detail) in self.not_kept_details.iter() {
             if let Some(entry) = out.get_mut(*idx) {
@@ -1139,7 +1139,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
 
     /// Interleave the shared reporter's ordinary results with first-call refusals in
     /// identity order. The ordinary result lines and accounting fields stay verbatim.
-    fn ordered_summary(&self, out: &mut Scratch<'a, u8>) -> Result<(), LoopError> {
+    fn ordered_summary(&self, out: &mut Scratch<u8>) -> Result<(), LoopError> {
         let style = self.config.style;
         let json = style.format == Format::Json;
         let mut refused = { let alloc = self.alloc; Scratch::with_capacity(self.not_run.len() + self.not_built.len(), alloc) };
@@ -1151,8 +1151,8 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         for NotBuilt { test, path, why, .. } in self.not_built.iter() {
             // In the text form the driver prints this typed cause itself, which may contain
             // several lines. In JSON the report escapes it into one event.
-            {  refused.push(NotRun { test: *test, path, why: if json { why.0.as_str() } else { "" } }); }
-            {  order.push((*path, *test, Some(true), why.0.as_str())); }
+            {  refused.push(NotRun { test: test, path, why: if json { why.0.as_str() } else { "" } }); }
+            {  order.push((*path, test, Some(true), why.0.as_str())); }
         }
         let mut has_not_kept = false;
         for entry in self.entries.iter() {
@@ -1251,7 +1251,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     /// a whole run's verdict sits in its last lines (at most 2 + 2 * ([`GROUPS_SHOWN`] + 1)
     /// before the counts); when the filters matched no test or the check found errors, the counts
     /// line says FAILED and why (never green `test result: ok`).
-    fn close(&self, text: &mut Scratch<'a, u8>, matched_none: bool, check_errors: u32) -> Result<(), LoopError> {
+    fn close(&self, text: &mut Scratch<u8>, matched_none: bool, check_errors: u32) -> Result<(), LoopError> {
         let style = self.config.style;
         let json = style.format == Format::Json;
         let mut last = { let alloc = self.alloc; pop_last_line(text, alloc)? };
@@ -1318,7 +1318,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
 
     /// The failed and not-run tests grouped by cause, the largest group first: one line per
     /// cause with its count and its first [`PATHS_SHOWN`] paths, at most [`GROUPS_SHOWN`] causes.
-    fn groups(&self, out: &mut Scratch<'a, u8>) -> Result<(), LoopError> {
+    fn groups(&self, out: &mut Scratch<u8>) -> Result<(), LoopError> {
         { let alloc = self.alloc;
             let colour = self.config.style.colour;
             let mut not_run = Scratch::with_capacity(self.not_run.len() + self.not_built.len(), alloc);
@@ -1357,7 +1357,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     /// `test result: ok.`; prints amber/red `test result: INCOMPLETE (N passed before abort)`
     /// (plus any failure/not-run groupings and optional collapsed `note` footer) so the run's
     /// aborted verdict is unmistakable right above the single crisp error line.
-    pub(crate) fn stopped_summary(&self) -> Result<Scratch<'a, u8>, LoopError> {
+    pub(crate) fn stopped_summary(&self) -> Result<Scratch<u8>, LoopError> {
         let mut text = { let alloc = self.alloc; Scratch::new(alloc) };
         if self.config.list {
             return Ok(text);
@@ -1438,7 +1438,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     }
 
     /// After the last suite and the check: the summary and the status.
-    fn try_finish(&mut self, out: &mut Scratch<'a, Effect<'a>>) -> Result<(), LoopError> {
+    fn try_finish(&mut self, out: &mut Scratch<Effect>) -> Result<(), LoopError> {
         let (Phase::Suites, Some(check_errors)) = (self.phase, self.checked) else { return Ok(()) };
         let mut text = { let alloc = self.alloc; Scratch::new(alloc) };
         if self.config.list {
@@ -1508,7 +1508,7 @@ fn replace_marker(line: &mut blaze_own::cap::Vec<u8>, at: usize, old: usize, mar
 }
 
 /// Pops the final `\n`-terminated line from `text`.
-fn pop_last_line<'a>(text: &mut Scratch<'a, u8>, alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, LoopError> {
+fn pop_last_line<'a>(text: &mut Scratch<u8>, alloc: Alloc<'a>) -> Result<Scratch<u8>, LoopError> {
     let body = text.len().checked_sub(1).filter(|&end| text.get(end) == Some(&b'\n')).ok_or(LoopError::SummaryShape)?;
     let at = text.get(..body).and_then(|head| head.iter().rposition(|&b| b == b'\n')).map_or(0, |at| at + 1);
     let mut line = Scratch::with_capacity(text.len() - at, alloc);
@@ -1580,10 +1580,10 @@ fn file<'a>(
     address: Address,
     held: &AtAddress<'_>,
     verdict: &Verdict<'_>,
-    output: Option<Scratch<'a, u8>>,
+    output: Option<Scratch<u8>>,
     alloc: Alloc<'a>,
-    out: &mut Scratch<'a, Effect<'a>>,
-    flaky: &mut Scratch<'a, Finding>,
+    out: &mut Scratch<Effect>,
+    flaky: &mut Scratch<Finding>,
 ) -> Result<(), LoopError> {
     let filed = match result::file(test, address, held, verdict) {
         Ok(filed) => filed,
@@ -1603,7 +1603,7 @@ fn file<'a>(
 
 /// Writes the suite's new head and postings: every old row that did not move, every row that
 /// did, and the reads they ask (a read's newest digest wins).
-fn write_records<'a>(current: &mut Current<'_, '_>, alloc: Alloc<'a>, out: &mut Scratch<'a, Effect<'a>>) -> Result<(), LoopError> {
+fn write_records<'a>(current: &mut Current<'_, '_>, alloc: Alloc<'a>, out: &mut Scratch<Effect>) -> Result<(), LoopError> {
     {
         let suite = current.suite;
         current.changes.sort_by_key(|change| change.test);
@@ -1920,7 +1920,7 @@ mod filtered_cache_tests {
                 let mut asked = { Scratch::new(alloc) };
                 asked.push(test_a);
                 asked.push(test_b);
-                let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
+                let mut out: Scratch<Effect> = { Scratch::new(alloc) };
                 let mut machine = TestLoop::new(mk_config(), alloc).map_err(|_| "TestLoop::new failed (run 1)")?;
                 machine
                     .begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out)
@@ -1996,7 +1996,7 @@ mod filtered_cache_tests {
                 let mut asked = { Scratch::new(alloc) };
                 asked.push(test_a);
                 let moved = [Ask::Fn(helper)];
-                let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
+                let mut out: Scratch<Effect> = { Scratch::new(alloc) };
                 let mut machine = TestLoop::new(mk_config(), alloc).map_err(|_| "TestLoop::new failed (run 2)")?;
                 machine
                     .begin_inventory(asked, &owners, &heads, postings_1, &moved, 1, Nanos(100), &mut out)
@@ -2063,7 +2063,7 @@ mod filtered_cache_tests {
                 let mut asked = { Scratch::new(alloc) };
                 asked.push(test_a);
                 asked.push(test_b);
-                let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
+                let mut out: Scratch<Effect> = { Scratch::new(alloc) };
                 let mut machine = TestLoop::new(mk_config(), alloc).map_err(|_| "TestLoop::new failed (run 3)")?;
                 machine
                     .begin_inventory(asked, &owners, &heads, postings_2, &[], 0, Nanos(200), &mut out)
@@ -2152,7 +2152,7 @@ mod filtered_cache_tests {
             let mut asked = { Scratch::new(alloc) };
             asked.push(test_a);
             let moved = [Ask::Fn(helper)];
-            let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
+            let mut out: Scratch<Effect> = { Scratch::new(alloc) };
             let mut machine = TestLoop::new(mk_config(), alloc).map_err(|_| "TestLoop::new failed")?;
             machine
                 .begin_inventory(asked, &owners, &heads, postings_1, &moved, 1, Nanos(0), &mut out)
@@ -2203,7 +2203,7 @@ mod filtered_cache_tests {
             }
             let owners = [SuiteId(0); 5];
             let heads = [Head::EMPTY];
-            let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
+            let mut out: Scratch<Effect> = { Scratch::new(alloc) };
             let mut machine = TestLoop::new(cfg, alloc).expect("TestLoop::new");
             machine.begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out).expect("begin");
             machine.step(Event::Checked { errors: 0 }, Nanos(0), &mut out).expect("checked");
@@ -2276,7 +2276,7 @@ mod filtered_cache_tests {
             { asked.push(t2); }
             let owners = [SuiteId(0); 3];
             let heads = [Head::EMPTY];
-            let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
+            let mut out: Scratch<Effect> = { Scratch::new(alloc) };
             let mut machine = TestLoop::new(cfg, alloc).expect("TestLoop::new");
             machine.begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out).expect("begin");
             machine.step(Event::Checked { errors: 0 }, Nanos(0), &mut out).expect("checked");
@@ -2333,7 +2333,7 @@ mod filtered_cache_tests {
         { asked.push(t2); }
         let owners = [SuiteId(0); 3];
         let heads = [Head::EMPTY];
-        let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
+        let mut out: Scratch<Effect> = { Scratch::new(alloc) };
         let mut machine = TestLoop::new(cfg, alloc).expect("TestLoop::new");
         machine.begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out).expect("begin");
         machine.step(Event::Checked { errors: 0 }, Nanos(0), &mut out).expect("checked");
@@ -2389,7 +2389,7 @@ mod filtered_cache_tests {
             let mut asked = { Scratch::new(alloc) };
             asked.push(test_foreign);
             asked.push(test_pure);
-            let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
+            let mut out: Scratch<Effect> = { Scratch::new(alloc) };
             let empty_postings = Postings::open(p_buf.as_slice()).map_err(|_| "open empty postings")?;
             let mut machine = TestLoop::new(cfg, alloc).map_err(|_| "TestLoop::new failed")?;
             machine
@@ -2482,7 +2482,7 @@ mod filtered_cache_tests {
             asked.push(t0);
             let owners = [SuiteId(0)];
             let heads = [Head::EMPTY];
-            let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
+            let mut out: Scratch<Effect> = { Scratch::new(alloc) };
             let mut machine = TestLoop::new(cfg, alloc).expect("TestLoop::new");
             machine.begin_inventory(asked, &owners, &heads, Postings::EMPTY, &[], 0, Nanos(0), &mut out).expect("begin");
             machine.step(Event::Checked { errors: check_errors }, Nanos(0), &mut out).expect("checked");

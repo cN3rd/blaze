@@ -427,7 +427,7 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
         fn skipped(&self, _file: Name) -> bool {
             false
         }
-        fn body(&mut self, _cx: &Cx, _check: Name, _tool: Tool, _known: Option<(ContentId, Name)>, out: &mut BodyScratch<'_>) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+        fn body(&mut self, _cx: &Cx, _check: Name, _tool: Tool, _known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
             out.clear();
             Ok(None)
         }
@@ -553,7 +553,7 @@ fn a_locked_crate_on_a_checkout_dep_is_keyed_and_moves_with_it() {
         fn skipped(&self, _file: Name) -> bool {
             false
         }
-        fn body(&mut self, _cx: &Cx, _check: Name, _tool: Tool, _known: Option<(ContentId, Name)>, out: &mut BodyScratch<'_>) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+        fn body(&mut self, _cx: &Cx, _check: Name, _tool: Tool, _known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
             out.clear();
             Ok(None)
         }
@@ -827,7 +827,7 @@ impl Answer for Held {
         check: Name,
         _tool: Tool,
         _known: Option<(ContentId, Name)>,
-        out: &mut BodyScratch<'_>,
+        out: &mut BodyScratch,
     ) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
         out.clear();
         let Some((_, _, covered)) = self.0.iter().find(|(n, _, _)| *n == check) else { return Ok(None) };
@@ -875,7 +875,7 @@ impl Answer for Looked<'_> {
         check: Name,
         tool: Tool,
         known: Option<(ContentId, Name)>,
-        out: &mut BodyScratch<'_>,
+        out: &mut BodyScratch,
     ) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
         out.clear();
         let Some((text, file)) = known else { return Ok(None) };
@@ -941,7 +941,7 @@ fn fixture() -> Fixture {
 }
 
 /// The rows a walk found, sorted by item.
-fn rows_of(walk: &Walked<'_>) -> std::vec::Vec<WorkspaceBody> {
+fn rows_of(walk: &Walked) -> std::vec::Vec<WorkspaceBody> {
     let mut rows = walk.bodies.to_vec();
     rows.sort_by_key(|row| row.item);
     rows
@@ -1037,7 +1037,7 @@ impl Answer for Skipping {
     fn skipped(&self, file: Name) -> bool {
         self.skipped.contains(&file)
     }
-    fn body(&mut self, cx: &Cx, check: Name, tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch<'_>) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+    fn body(&mut self, cx: &Cx, check: Name, tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
         self.held.body(cx, check, tool, known, out)
     }
 }
@@ -1295,7 +1295,7 @@ impl Answer for Cleanly {
     fn skipped(&self, _file: Name) -> bool {
         false
     }
-    fn body(&mut self, _cx: &Cx, check: Name, _tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch<'_>) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+    fn body(&mut self, _cx: &Cx, check: Name, _tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
         out.clear();
         let Some((text, file)) = known else { return Ok(None) };
         Ok(Some(BodyFacts { key: check.subject, checked: Checked::Clean, text, file }))
@@ -1485,7 +1485,7 @@ impl Answer for HeadFacts {
     fn skipped(&self, _file: Name) -> bool {
         false
     }
-    fn body(&mut self, _cx: &Cx, check: Name, _tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch<'_>) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+    fn body(&mut self, _cx: &Cx, check: Name, _tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
         out.clear();
         let Some((text, file)) = known else { return Ok(None) };
         let checked = if check == self.head { self.checked } else { Checked::Clean };
@@ -1574,7 +1574,7 @@ fn target_and_macro_side_member_units_get_distinct_views_and_walk_without_clash(
     let heap = blaze_own::testing::heap();
     let alloc = heap.alloc();
 
-    let encode_list = |specs: &[MemberRowSpec<'_>]| -> crate::guarded::Scratch<'_, u8> {
+    let encode_list = |specs: &[MemberRowSpec<'_>]| -> crate::guarded::Scratch<u8> {
         {
             let mut str_heap = crate::guarded::Scratch::new(alloc);
             let mut put_str = |s: &str| -> [u8; 8] {
@@ -1892,7 +1892,7 @@ impl Answer for BigCrateAnswer {
         check: Name,
         _tool: Tool,
         _known: Option<(ContentId, Name)>,
-        out: &mut BodyScratch<'_>,
+        out: &mut BodyScratch,
     ) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
         self.body_reads.set(self.body_reads.get() + 1);
         out.clear();

@@ -35,7 +35,7 @@ pub(super) fn make_entry(item: u128, alloc: SharedAlloc<'static>) -> Vec<u8, Sha
 
 pub(super) struct EmptyForm;
 impl Form for EmptyForm {
-    fn declared(&self, _: &[u8], _: &mut blaze_ladder::body_ids::DeclaredList<'_>) -> Result<(), EntryError> {
+    fn declared(&self, _: &[u8], _: &mut blaze_ladder::body_ids::DeclaredList) -> Result<(), EntryError> {
         Ok(())
     }
 }
@@ -148,7 +148,7 @@ impl Front for SimFront {
     type Maker = NoSerialMaker;
     fn start(&mut self) -> Result<SimStart, ParentError> {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut roots = Covariant::new(CapVec::new(), alloc);
+        let mut roots = CapVec::new();
         for &item in self.roots {
             roots.push((ItemKey(item), name_of(item)));
         }
@@ -183,9 +183,9 @@ impl<'a> SimIo<'a> {
             signals: Scripted::new(&[]),
             inbox: Vec::new_in(alloc),
             out: wire_out(alloc),
-            startup: Covariant::new(CapVec::new(), alloc),
-            opt: Covariant::new(CapVec::new(), alloc),
-            lir: Covariant::new(CapVec::new(), alloc),
+            startup: CapVec::new(),
+            opt: CapVec::new(),
+            lir: CapVec::new(),
             bounds: Bounds {
                 tick: Duration::from_millis(20),
                 write: run_parent::WRITE_BOUND,
@@ -336,8 +336,8 @@ impl<'a, 't> SimPool<'a, 't> {
             }),
             work, machine, tier_local, leaf_blzlir,
             shared: blaze_own::testing::heap().shared(),
-            in_flight_compiles: Covariant::new(CapVec::new(), alloc),
-            in_flight_tier_ups: Covariant::new(CapVec::new(), alloc),
+            in_flight_compiles: CapVec::new(),
+            in_flight_tier_ups: CapVec::new(),
             compile_counts: ByHash::new_in(alloc),
             tier_up_dispatches: 0,
             max_concurrent_compiles: 0,

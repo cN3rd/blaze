@@ -35,7 +35,7 @@ pub(crate) fn load_suite_cone<'a, D: Driver>(
     suite_id: ContentId,
     checkout: CheckoutHash,
     alloc: Alloc<'a>,
-) -> Result<Option<TestReachabilityMap<'a>>, LentError> {
+) -> Result<Option<TestReachabilityMap>, LentError> {
     blaze_cli_test_cone::load_suite_cone(lent, suite_id, checkout.0, alloc)
 }
 
@@ -43,7 +43,7 @@ pub(crate) fn save_suite_cone<D: Driver>(
     lent: &Lent<D, StoreAlloc>,
     suite_id: ContentId,
     checkout: CheckoutHash,
-    map: &TestReachabilityMap<'_>,
+    map: &TestReachabilityMap,
     alloc: Alloc<'_>,
 ) -> Result<CasKey, CacheError> {
     let keys = save_suite_cone_unrooted(lent, suite_id, checkout.0, map, alloc)

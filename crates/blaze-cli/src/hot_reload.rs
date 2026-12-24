@@ -124,7 +124,7 @@ pub(crate) enum DiffOutcome {
 #[must_use = "commit an unchanged edit, defer it, or submit it for acknowledgement"]
 #[derive(Debug)]
 pub(crate) struct PendingEdit {
-    pub(crate) changed_fns: Scratch<'static, (PathBuf, String, bool)>,
+    pub(crate) changed_fns: Scratch<(PathBuf, String, bool)>,
     snapshots: std::vec::Vec<(PathBuf, Option<Vec<ParsedFnSnapshot>>)>,
     paths: BTreeSet<PathBuf>,
 }
@@ -189,7 +189,7 @@ pub(crate) fn inspect_source_functions(
         });
     }
 
-    let mut out = Covariant::new(Vec::new(), alloc);
+    let mut out = Vec::new();
     for i in 0..file.item_count() {
         let missing_column = || HotReloadError::Syntax {
             path: path.to_path_buf(), line: 1, diagnostic: "incomplete function fingerprint columns".into(),
@@ -205,7 +205,7 @@ pub(crate) fn inspect_source_functions(
         let body_hash = *view.item_body_hash.get(i).ok_or_else(missing_column)?;
         out.push(ParsedFnSnapshot {
             key: view.item_identity_key(i).0,
-            name: Covariant::new(str::to_owned(name), alloc),
+            name: str::to_owned(name),
             sig_hash,
             body_hash,
         });

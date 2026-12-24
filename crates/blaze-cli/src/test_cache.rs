@@ -113,19 +113,19 @@ pub(crate) struct SuiteDigests {
 /// Precomputed workspace-wide index shared across all suites in one `blaze test` invocation so
 /// [`compute_suite_digests_with_ctx`] avoids O(suites × total_files) `root.places` scans and
 /// redundant `root.units` sorting while producing byte-for-byte identical [`SuiteDigests`].
-pub(crate) struct SuiteDigestContext<'a> {
-    settled_units: Option<Scratch<'a, (blaze_drive::Name, Option<ContentId>)>>,
+pub(crate) struct SuiteDigestContext {
+    settled_units: Option<Scratch<(blaze_drive::Name, Option<ContentId>)>>,
     /// Sorted by `(unit_subject, file_name)` for O(log F) lookup of files owned by each workspace
     /// crate's root unit.
-    places_by_unit: Scratch<'a, ([u8; 32], blaze_drive::Name)>,
+    places_by_unit: Scratch<([u8; 32], blaze_drive::Name)>,
 }
 
-impl<'a> SuiteDigestContext<'a> {
+impl<'a> SuiteDigestContext {
     pub(crate) fn new(
         engine_root: Option<&blaze_engine::pages::Root<'_>>,
         standing_errors: u32,
         alloc: Alloc<'a>,
-    ) -> SuiteDigestContext<'a> {
+    ) -> SuiteDigestContext {
         let Some(root) = engine_root.filter(|root| {
             standing_errors == 0 && root.owed_tasks.is_empty() && root.owed_cells.is_empty()
         }) else {
@@ -160,7 +160,7 @@ pub(crate) fn compute_suite_digests_with_ctx(
     tools_digest: [u8; 32],
     standing_root: ContentId,
     engine_root: Option<&blaze_engine::pages::Root<'_>>,
-    ctx: &SuiteDigestContext<'_>,
+    ctx: &SuiteDigestContext,
     alloc: Alloc<'_>,
 ) -> SuiteDigests {
     compute_unit_closure_digest(unit.at, unit.key, builder, list, ids, tools_digest, standing_root, engine_root, ctx, alloc)
@@ -179,16 +179,16 @@ pub(crate) fn compute_unit_closure_digest(
     tools_digest: [u8; 32],
     standing_root: ContentId,
     engine_root: Option<&blaze_engine::pages::Root<'_>>,
-    ctx: &SuiteDigestContext<'_>,
+    ctx: &SuiteDigestContext,
     alloc: Alloc<'_>,
 ) -> SuiteDigests {
     use blaze_world::crate_list::CrateGraph as _;
 
     let n = list.len();
-    let mut visited: Scratch<'_, bool> = { Scratch::with_capacity(n, alloc) };
+    let mut visited: Scratch<bool> = { Scratch::with_capacity(n, alloc) };
     visited.resize(n, false);
-    let mut stack: Scratch<'_, usize> = { Scratch::new(alloc) };
-    let mut closure: Scratch<'_, usize> = { Scratch::new(alloc) };
+    let mut stack: Scratch<usize> = { Scratch::new(alloc) };
+    let mut closure: Scratch<usize> = { Scratch::new(alloc) };
     if let Some(slot) = visited.get_mut(unit_at) {
         *slot = true;
         stack.push(unit_at);
@@ -232,8 +232,8 @@ pub(crate) fn compute_unit_closure_digest(
                 }
             }
 
-            let mut root_subjects: Scratch<'_, [u8; 32]> = { Scratch::new(alloc) };
-            let mut fstack: Scratch<'_, blaze_drive::Name> = { Scratch::new(alloc) };
+            let mut root_subjects: Scratch<[u8; 32]> = { Scratch::new(alloc) };
+            let mut fstack: Scratch<blaze_drive::Name> = { Scratch::new(alloc) };
             let mut seen_files: Set<[u8; 32], BuildKeyHasher, Alloc<'_>> =
                 Set::new(blaze_hash::SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None });
             let mut member_count = 0u64;
@@ -284,7 +284,7 @@ pub(crate) fn compute_unit_closure_digest(
                     }
                 }
             }
-            let mut files: Scratch<'_, blaze_drive::Name> = { Scratch::new(alloc) };
+            let mut files: Scratch<blaze_drive::Name> = { Scratch::new(alloc) };
             while let Some(file) = fstack.pop() {
                 files.push(file);
                 if let Some(children) = ids.children(file) {
@@ -430,7 +430,7 @@ pub(crate) fn closed_crates_digest_of_list(
     alloc: Alloc<'_>,
 ) -> [u8; 32] {
     use blaze_world::crate_list::CrateGraph as _;
-    let mut closure: Scratch<'_, usize> = { Scratch::with_capacity(list.len(), alloc) };
+    let mut closure: Scratch<usize> = { Scratch::with_capacity(list.len(), alloc) };
     for at in 0..list.len() {
         if crate_is_closed_in_ids(list, at, ids) {
             closure.push(at);
@@ -696,14 +696,14 @@ impl VerifiedCache {
         if !self.dirty || (self.closed.is_empty() && self.workspace.is_empty()) {
             return Ok(());
         }
-        let mut closed_list: Scratch<'_, ([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
+        let mut closed_list: Scratch<([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
         for &pair in self.closed.iter() {
             if closed_list.len() >= MOST_VERIFIED_PERSISTED {
                 break;
             }
             { closed_list.push(pair); }
         }
-        let mut ws_list: Scratch<'_, ([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
+        let mut ws_list: Scratch<([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
         for &pair in self.workspace.iter() {
             if ws_list.len() >= MOST_VERIFIED_PERSISTED {
                 break;
@@ -714,7 +714,7 @@ impl VerifiedCache {
         dedup_sorted(&mut closed_list);
         ws_list.sort_unstable();
         dedup_sorted(&mut ws_list);
-        let mut vbytes: Scratch<'_, u8> = { Scratch::new(alloc) };
+        let mut vbytes: Scratch<u8> = { Scratch::new(alloc) };
         encode_verified(cert, closed_crates_digest, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes);
         let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
         let vptr_key = verified_ptr_key(id);
@@ -776,11 +776,11 @@ impl core::fmt::Display for CacheError {
 }
 
 /// One Rust function or static instance entered during a test run.
-pub(crate) struct EnteredFn<'a> {
+pub(crate) struct EnteredFn {
     pub symbol: FnName,
     pub code_key: [u8; 32],
     pub tabled: ItemKey,
-    pub name: Scratch<'a, u8>,
+    pub name: Scratch<u8>,
 }
 
 /// Deterministic digest of the `--grant`/`--grants` wire specification (`None` = default sandbox
@@ -826,13 +826,13 @@ pub(crate) fn compute_changed_items<'a>(
     oracle: &dyn crate::run_ids::ReuseOracle,
     previous_reads: Option<&dyn crate::run_ids::BodyReads>,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, ItemKey>, crate::run_ids::TableError> {
+) -> Result<Scratch<ItemKey>, crate::run_ids::TableError> {
     use blaze_ladder::body_ids::BodyIds as _;
 
     let prev = prev_ids.workspace_delta_rows(curr_ids, oracle, alloc)?;
     let curr = curr_ids.workspace_delta_rows(prev_ids, oracle, alloc)?;
 
-    let mut changed: Scratch<'a, ItemKey> = { Scratch::new(alloc) };
+    let mut changed: Scratch<ItemKey> = { Scratch::new(alloc) };
     let (mut i, mut j) = (0usize, 0usize);
     while i < prev.len() && j < curr.len() {
         let p = prev[i];
@@ -1011,7 +1011,7 @@ pub(crate) fn save_verified_by_id<D: Driver>(
 ) -> Result<(), DriveError> {
     let store_err = |e: LentError| DriveError::CacheStore { what: "writing binary stub verified cache", why: CacheError::Store(e) };
     let root_err = |e: RootError| DriveError::CacheStore { what: "pinning binary stub verified cache", why: CacheError::Root(e) };
-    let mut closed_list: Scratch<'_, ([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
+    let mut closed_list: Scratch<([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
     for pair in closed_pairs {
         if closed_list.len() >= MOST_VERIFIED_PERSISTED {
             break;
@@ -1020,7 +1020,7 @@ pub(crate) fn save_verified_by_id<D: Driver>(
             closed_list.push(pair);
         }
     }
-    let mut ws_list: Scratch<'_, ([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
+    let mut ws_list: Scratch<([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
     for pair in workspace_pairs {
         if ws_list.len() >= MOST_VERIFIED_PERSISTED {
             break;
@@ -1029,7 +1029,7 @@ pub(crate) fn save_verified_by_id<D: Driver>(
             ws_list.push(pair);
         }
     }
-    let mut extra_held: Scratch<'_, CasKey> = { Scratch::new(alloc) };
+    let mut extra_held: Scratch<CasKey> = { Scratch::new(alloc) };
     for key in extra_code_keys {
         if cas_key_held(lent, &key).map_err(store_err)? {
             extra_held.push(key);
@@ -1042,11 +1042,11 @@ pub(crate) fn save_verified_by_id<D: Driver>(
     dedup_sorted(&mut closed_list);
     ws_list.sort_unstable();
     dedup_sorted(&mut ws_list);
-    let mut pinned: Scratch<'_, CasKey> =
+    let mut pinned: Scratch<CasKey> =
         { Scratch::with_capacity(2 + (closed_list.len() + ws_list.len()) * 2 + extra_held.len(), alloc) };
     if !closed_list.is_empty() || !ws_list.is_empty() {
         let cert = *certificate.bytes();
-        let mut vbytes: Scratch<'_, u8> = { Scratch::new(alloc) };
+        let mut vbytes: Scratch<u8> = { Scratch::new(alloc) };
         encode_verified(cert, cert, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes);
         let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
         let vptr_key = verified_ptr_key(id);
@@ -1056,7 +1056,7 @@ pub(crate) fn save_verified_by_id<D: Driver>(
         pinned.push(vstate_key);
     }
     let base_len = pinned.len();
-    let mut code_pins: Scratch<'_, CasKey> =
+    let mut code_pins: Scratch<CasKey> =
         { Scratch::with_capacity((closed_list.len() + ws_list.len()) * 2 + extra_held.len(), alloc) };
     for &(ik, ck) in closed_list.iter().chain(ws_list.iter()) {
         code_pins.push(CasKey(ContentId(ik)));
@@ -1156,7 +1156,7 @@ impl CheckoutHash {
 pub(crate) fn suite_head_name<'a>(checkout: CheckoutHash, suite: ContentId, alloc: Alloc<'a>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     {
-        let mut out = Covariant::new(String::with_capacity(10 + 64 + 1 + 64), alloc);
+        let mut out = String::with_capacity(10 + 64 + 1 + 64);
         out.push_str("test.head.");
         for byte in checkout.0.0 {
             out.push(char::from(HEX[usize::from(byte >> 4)]));
@@ -1222,7 +1222,7 @@ fn read_pass<D: Driver>(lent: &Lent<D, StoreAlloc>, test: TestId, address: Addre
 const PASS_OUTPUT_HEADER: usize = 44;
 const PASS_OUTPUT_MAGIC: &[u8; 4] = b"BZTO";
 
-pub(crate) fn encode_pass_output<'a>(output: result::Captured<'_>, alloc: Alloc<'a>) -> Scratch<'a, u8> {
+pub(crate) fn encode_pass_output<'a>(output: result::Captured<'_>, alloc: Alloc<'a>) -> Scratch<u8> {
     {
         let mut bytes = Scratch::with_capacity(PASS_OUTPUT_HEADER + output.tail.len(), alloc);
         bytes.extend_from_slice(PASS_OUTPUT_MAGIC);
@@ -1320,7 +1320,7 @@ pub(crate) fn digest_dir_listing(entries: Option<&[&str]>, alloc: Alloc<'_>) -> 
     let mut h = Hasher::new(READ_DIR_LISTING_DOMAIN);
     match entries {
         Some(names) => {
-            let mut sorted: Scratch<'_, &str> = { Scratch::with_capacity(names.len(), alloc) };
+            let mut sorted: Scratch<&str> = { Scratch::with_capacity(names.len(), alloc) };
             sorted.extend_from_slice(names);
             sorted.sort_unstable();
             dedup_sorted(&mut sorted);
@@ -1448,7 +1448,7 @@ impl ReadSource for FsEnvReadSource<'_> {
                 };
                 match entries {
                     Some(entries) => {
-                        let mut names: Scratch<'_, &str> = { let alloc = self.alloc; Scratch::with_capacity(entries.len(), alloc) };
+                        let mut names: Scratch<&str> = { let alloc = self.alloc; Scratch::with_capacity(entries.len(), alloc) };
                         for i in 0..entries.len() {
                             {  names.push(entries.name(i)); }
                         }
@@ -1487,7 +1487,7 @@ pub(crate) enum PurityDetail<'a> {
 /// Formats a [`PurityDetail`] into an owned display string for `not kept` diagnostics.
 pub(crate) fn format_purity_detail(detail: PurityDetail<'_>, alloc: Alloc<'static>) -> String {
     {
-        let mut out = Covariant::new(String::new(), alloc);
+        let mut out = String::new();
         match detail {
             PurityDetail::Symbol(name) => out.push_str(name),
             PurityDetail::WeakOutside(name) => {
@@ -2109,12 +2109,12 @@ type CrateFactRow = ([u8; 8], [u8; 32], [u8; 32]);
 
 /// One checkout-relative or logical outside read recorded during a test run, handed from
 /// `test_drive` to [`TestCache::record_reads`].
-pub(crate) struct RecordedRead<'a> {
+pub(crate) struct RecordedRead {
     pub kind: ReadKind,
     pub target: String,
 }
 
-struct ReadEntry<'a> {
+struct ReadEntry {
     name: ReadName,
     kind: ReadKind,
     target: String,
@@ -2123,13 +2123,13 @@ struct ReadEntry<'a> {
 
 /// Reverse CSR index (`ItemKey -> [fn_idx]`) persisted inside `BZTS` v4 so `TestCache::open_with`
 /// re-hashes ONLY functions touched by `changed_items` (`O(edited_items)`).
-struct ItemToFnsCsr<'a> {
-    item_keys: Scratch<'a, ItemKey>,
-    offsets: Scratch<'a, u32>,
-    fn_indices: Scratch<'a, u32>,
+struct ItemToFnsCsr {
+    item_keys: Scratch<ItemKey>,
+    offsets: Scratch<u32>,
+    fn_indices: Scratch<u32>,
 }
 
-impl<'a> ItemToFnsCsr<'a> {
+impl<'a> ItemToFnsCsr {
     fn lookup(&self, item: ItemKey) -> &[u32] {
         let Ok(pos) = self.item_keys.binary_search(&item) else {
             return &[];
@@ -2186,12 +2186,12 @@ pub(crate) enum TestCachePlant {
 const FN_FLAG_CLOSED: u8 = 1 << 0;
 const FN_FLAG_INDEXED_IN_CSR: u8 = 1 << 1;
 
-struct FnEntry<'a> {
+struct FnEntry {
     symbol: FnName,
     old_key: [u8; 32],
     now_key: Option<[u8; 32]>,
     tabled: ItemKey,
-    name: Scratch<'a, u8>,
+    name: Scratch<u8>,
     /// True iff `tabled` and every item referenced in `name` belong exclusively to `Toolchain` or
     /// `Dependency` crates (zero `Workspace` items), allowing `TestCache::open` to skip re-hashing
     /// when all recorded `closed_crates` facts and `tools_digest` are unchanged.
@@ -2212,17 +2212,17 @@ struct SuiteSlot<'a, 'm> {
     loaded_postings_key: Option<CasKey>,
     /// Existing pinned keys loaded for this suite (ptr, state, head, postings, results) so a
     /// verified-only commit preserves them under the per-checkout suite root.
-    loaded_root_keys: Scratch<'a, CasKey>,
-    fns: Scratch<'a, FnEntry<'a>>,
+    loaded_root_keys: Scratch<CasKey>,
+    fns: Scratch<FnEntry>,
     fn_index: Map<[u8; 32], usize, BuildKeyHasher, Alloc<'a>>,
     /// Persisted and newly recorded checkout-relative / logical reads (`ReadCatalog`).
-    reads: Scratch<'a, ReadEntry<'a>>,
+    reads: Scratch<ReadEntry>,
     read_index: Map<[u8; 32], usize, BuildKeyHasher, Alloc<'a>>,
     /// Historical result keys loaded from previous `SuiteState` (oldest..newest).
-    result_keys: Scratch<'a, CasKey>,
+    result_keys: Scratch<CasKey>,
     /// Result keys newly filed during this command invocation.
-    new_result_keys: Scratch<'a, CasKey>,
-    new_head: Option<(CasKey, Scratch<'a, u8>)>,
+    new_result_keys: Scratch<CasKey>,
+    new_head: Option<(CasKey, Scratch<u8>)>,
     new_postings: Option<CasKey>,
     dirty: bool,
     /// Existing persisted `(verified_ptr, verified_state)` keys if already in CAS for today's
@@ -2231,14 +2231,14 @@ struct SuiteSlot<'a, 'm> {
     /// Code pointer & content keys referenced by `loaded_verified_keys` so a commit that updates
     /// `SuiteState` or `extra_code_keys` without rewriting `BZTV` still keeps all previously
     /// verified code records pinned.
-    loaded_verified_code_keys: Scratch<'a, CasKey>,
+    loaded_verified_code_keys: Scratch<CasKey>,
     /// Newly verified `(closed_pairs, workspace_pairs)` to persist under today's
     /// `(suite_cert, closed_crates_digest)` on [`TestCache::commit`].
-    verified_to_save: Option<(Scratch<'a, ([u8; 32], [u8; 32])>, Scratch<'a, ([u8; 32], [u8; 32])>)>,
+    verified_to_save: Option<(Scratch<([u8; 32], [u8; 32])>, Scratch<([u8; 32], [u8; 32])>)>,
     /// Non-toolchain CAS keys reached or written via `HomeCodeStore` during this command
     /// (captures special non-pointer entries like `getter`/`ender`/personality/datums alongside
     /// verified `(code_key, content_key)` pairs).
-    extra_code_keys: Scratch<'a, CasKey>,
+    extra_code_keys: Scratch<CasKey>,
 }
 
 impl SuiteSlot<'_, '_> {
@@ -2256,12 +2256,12 @@ pub(crate) struct TestCache<'a, 'm, D: Driver> {
     cert: [u8; 32],
     tools_digest: [u8; 32],
     toolchain: Option<blaze_toolchain::ToolchainId>,
-    toolchain_code_keys: Scratch<'a, CasKey>,
+    toolchain_code_keys: Scratch<CasKey>,
     /// Preserve the inventory's SuiteId numbering without opening filtered suites.
-    suites: Scratch<'a, Option<SuiteSlot<'a, 'm>>>,
+    suites: Scratch<Option<SuiteSlot<'a, 'm>>>,
     /// Sorted `(TestId, SuiteId)` mapping for resolving the owning suite when the shared
     /// inventory pool (`SuiteId(u32::MAX)`) calls `Answers::answer`.
-    owners: Scratch<'a, (TestId, SuiteId)>,
+    owners: Scratch<(TestId, SuiteId)>,
     read_source: &'a dyn ReadSource,
     rehashed_fns: usize,
     #[cfg(test)]
@@ -2279,7 +2279,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
         certificate: &crate::start_list::Certificate,
         tools_digest: [u8; 32],
         alloc: Alloc<'a>,
-    ) -> Result<(TestCache<'a, 'm, D>, Scratch<'a, Head<'m>>, Scratch<'a, Postings<'m>>, Scratch<'a, Ask>), DriveError> {
+    ) -> Result<(TestCache<'a, 'm, D>, Scratch<Head<'m>>, Scratch<Postings<'m>>, Scratch<Ask>), DriveError> {
         Self::open_with(lent, suite_specs, ids, certificate, tools_digest, OpenOpts::default(), alloc)
     }
 
@@ -2294,7 +2294,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
         tools_digest: [u8; 32],
         opts: OpenOpts<'a, '_>,
         alloc: Alloc<'a>,
-    ) -> Result<(TestCache<'a, 'm, D>, Scratch<'a, Head<'m>>, Scratch<'a, Postings<'m>>, Scratch<'a, Ask>), DriveError> {
+    ) -> Result<(TestCache<'a, 'm, D>, Scratch<Head<'m>>, Scratch<Postings<'m>>, Scratch<Ask>), DriveError> {
         let store_err = |e: LentError| DriveError::CacheStore { what: "reading test suite cache", why: CacheError::Store(e) };
         let cert = *certificate.bytes();
         let mut suites = { Scratch::with_capacity(suite_specs.len(), alloc) };
@@ -2390,9 +2390,9 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 // CSR to re-hash ONLY the `FnEntry`s referencing a changed `ItemKey`!
                 let ws_crates_ok = closed_ok
                     && workspace_crates_unchanged(loaded.workspace_crates.as_slice(), ids);
-                let mut csr_touched: Option<Scratch<'_, bool>> = None;
+                let mut csr_touched: Option<Scratch<bool>> = None;
                 if let Some(changed) = opts.changed_items.filter(|_| ws_crates_ok).and_then(|items| items(loaded.cert)) {
-                    let mut touched: Scratch<'_, bool> = { Scratch::with_capacity(loaded.fns.len(), alloc) };
+                    let mut touched: Scratch<bool> = { Scratch::with_capacity(loaded.fns.len(), alloc) };
                     touched.resize(loaded.fns.len(), false);
                     #[cfg(test)]
                     let skip_csr = opts.plant == TestCachePlant::SkipChangedItemIndex;
@@ -2587,7 +2587,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
 
     /// Records the walked function metadata observed during a test run so [`Answers::answer`] and
     /// [`Self::commit`] know every entered function's identity and `instance_name`.
-    pub(crate) fn record_entered(&mut self, suite: SuiteId, entered: &[EnteredFn<'a>]) {
+    pub(crate) fn record_entered(&mut self, suite: SuiteId, entered: &[EnteredFn]) {
         let Ok(idx) = usize::try_from(suite.0) else { return };
         let Some(Some(slot)) = self.suites.get_mut(idx) else { return };
         for e in entered {
@@ -2621,7 +2621,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
 
     /// Records checkout-relative / logical outside reads observed during a test run so
     /// [`Answers::answer`] and [`Self::commit`] can evaluate and persist them in `ReadCatalog`.
-    pub(crate) fn record_reads(&mut self, suite: SuiteId, reads: &[RecordedRead<'_>]) {
+    pub(crate) fn record_reads(&mut self, suite: SuiteId, reads: &[RecordedRead]) {
         let Ok(idx) = usize::try_from(suite.0) else { return };
         let Some(Some(slot)) = self.suites.get_mut(idx) else { return };
         for r in reads {
@@ -2637,7 +2637,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                     entry.now_digest = now_digest;
                 }
             } else {
-                let target = {  Covariant::new(str::to_owned(r.target.as_str()), self.alloc) };
+                let target = {  str::to_owned(r.target.as_str()) };
                 let at = slot.reads.len();
                 slot.read_index.insert(name.0, at);
                 { 
@@ -2667,8 +2667,8 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
         let Ok(idx) = usize::try_from(suite.0) else { return Ok(None) };
         let Some(Some(slot)) = self.suites.get(idx) else { return Ok(None) };
         let Some(row) = slot.head.row(test) else { return Ok(None) };
-        let mut fn_pairs: Scratch<'_, (FnName, [u8; 32])> = { let alloc = self.alloc; Scratch::new(alloc) };
-        let mut read_pairs: Scratch<'_, (ReadName, ReadDigest)> = { let alloc = self.alloc; Scratch::new(alloc) };
+        let mut fn_pairs: Scratch<(FnName, [u8; 32])> = { let alloc = self.alloc; Scratch::new(alloc) };
+        let mut read_pairs: Scratch<(ReadName, ReadDigest)> = { let alloc = self.alloc; Scratch::new(alloc) };
         for ask in slot.head.asks(row) {
             match ask {
                 Ask::Fn(name) => {
@@ -2734,7 +2734,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             let root_id = checkout_suite_root_id(self.checkout, slot.id);
             let mut verified_keys = slot.loaded_verified_keys;
             let mut verified_changed = false;
-            let mut code_pins: Scratch<'_, CasKey> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut code_pins: Scratch<CasKey> = { let alloc = self.alloc; Scratch::new(alloc) };
             if let Some((mut closed_pairs, mut ws_pairs)) = slot.verified_to_save.take()
                 .filter(|(closed, ws)| !closed.is_empty() || !ws.is_empty())
             {
@@ -2745,7 +2745,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                     dedup_sorted(&mut closed_pairs);
                     ws_pairs.sort_unstable();
                     dedup_sorted(&mut ws_pairs);
-                    let mut vbytes: Scratch<'_, u8> = { let alloc = self.alloc; Scratch::new(alloc) };
+                    let mut vbytes: Scratch<u8> = { let alloc = self.alloc; Scratch::new(alloc) };
                     { 
                         encode_verified(
                             slot.suite_cert,
@@ -2797,7 +2797,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
 
             if !slot.dirty {
                 if verified_changed || has_extra_code {
-                    let mut pinned: Scratch<'_, CasKey> =
+                    let mut pinned: Scratch<CasKey> =
                         { let alloc = self.alloc; Scratch::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len(), alloc) };
                     {  pinned.extend_from_slice(slot.loaded_root_keys.as_slice()); }
                     if let Some((vptr_key, vstate_key)) = verified_keys {
@@ -2818,7 +2818,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 Some((key, bytes)) => (*key, bytes.as_slice()),
                 None => {
                     if verified_changed || has_extra_code {
-                        let mut pinned: Scratch<'_, CasKey> =
+                        let mut pinned: Scratch<CasKey> =
                             { let alloc = self.alloc; Scratch::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len(), alloc) };
                         {  pinned.extend_from_slice(slot.loaded_root_keys.as_slice()); }
                         if let Some((vptr_key, vstate_key)) = verified_keys {
@@ -2837,9 +2837,9 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             // Keep only `FnEntry` and `ReadEntry` rows still referenced by the new head, and
             // collect live head result keys (`Last::Passed` and `Last::Unsettled` stay pinned for
             // undo lookups).
-            let mut live_fns: Scratch<'_, FnName> = { let alloc = self.alloc; Scratch::new(alloc) };
-            let mut live_reads: Scratch<'_, ReadName> = { let alloc = self.alloc; Scratch::new(alloc) };
-            let mut head_results: Scratch<'_, CasKey> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut live_fns: Scratch<FnName> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut live_reads: Scratch<ReadName> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut head_results: Scratch<CasKey> = { let alloc = self.alloc; Scratch::new(alloc) };
             if let Ok(head) = Head::open(head_bytes_slice) {
                 for row in head.rows() {
                     if let Last::Passed { address } | Last::Unsettled { address } = row.kept.last {
@@ -2867,7 +2867,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 self.alloc,
             );
 
-            let mut kept_fns: Scratch<'_, usize> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut kept_fns: Scratch<usize> = { let alloc = self.alloc; Scratch::new(alloc) };
             for (i, f) in slot.fns.iter().enumerate() {
                 if live_fns.binary_search(&f.symbol).is_ok() && f.now_key.is_some() {
                     {  kept_fns.push(i); }
@@ -2875,10 +2875,10 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             }
             kept_fns.sort_unstable_by_key(|&i| slot.fns.get(i).map(|f| f.symbol));
 
-            let mut closed_crates: Scratch<'_, CrateFactRow> = { let alloc = self.alloc; Scratch::new(alloc) };
-            let mut workspace_crates: Scratch<'_, CrateFactRow> = { let alloc = self.alloc; Scratch::new(alloc) };
-            let mut kept_flags: Scratch<'_, (usize, u8)> = { let alloc = self.alloc; Scratch::with_capacity(kept_fns.len(), alloc) };
-            let mut raw_csr_edges: Scratch<'_, (ItemKey, u32)> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut closed_crates: Scratch<CrateFactRow> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut workspace_crates: Scratch<CrateFactRow> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut kept_flags: Scratch<(usize, u8)> = { let alloc = self.alloc; Scratch::with_capacity(kept_fns.len(), alloc) };
+            let mut raw_csr_edges: Scratch<(ItemKey, u32)> = { let alloc = self.alloc; Scratch::new(alloc) };
             for (out_idx, &i) in kept_fns.iter().enumerate() {
                 let Some(f) = slot.fns.get(i) else { continue };
                 let closed = {  classify_closed_entry(f.tabled, f.name.as_slice(), ids, &mut closed_crates) };
@@ -2906,7 +2906,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             dedup_sorted(&mut workspace_crates);
             let csr = build_item_to_fns_csr(raw_csr_edges, self.alloc);
 
-            let mut kept_reads: Scratch<'_, usize> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut kept_reads: Scratch<usize> = { let alloc = self.alloc; Scratch::new(alloc) };
             for (i, r) in slot.reads.iter().enumerate() {
                 if live_reads.binary_search(&r.name).is_ok() {
                     {  kept_reads.push(i); }
@@ -2915,7 +2915,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             kept_reads.sort_unstable_by_key(|&i| slot.reads.get(i).map(|r| r.name));
 
             // Encode SuiteState v4 deterministically (sorted by `symbol`, `ReadName`, `ItemKey`, rule 25).
-            let mut state_bytes: Scratch<'_, u8> = { let alloc = self.alloc; Scratch::new(alloc) };
+            let mut state_bytes: Scratch<u8> = { let alloc = self.alloc; Scratch::new(alloc) };
             { 
                 encode_suite_state(
                     self.cert,
@@ -2940,7 +2940,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             self.lent.put(&state_key, Namespace::LOCAL, TestIndex::TAG, state_bytes.as_slice()).map_err(store_err)?;
             self.lent.point(TestIndex::TAG, &ptr_key, &state_key).map_err(store_err)?;
 
-            let mut pinned: Scratch<'_, CasKey> =
+            let mut pinned: Scratch<CasKey> =
                 { let alloc = self.alloc; Scratch::with_capacity(6 + live_results.len() + code_pins.len(), alloc) };
             { 
                 pinned.push(ptr_key);
@@ -3004,7 +3004,7 @@ impl<D: Driver> Answers for TestCache<'_, '_, D> {
         let Some(Some(slot)) = usize::try_from(suite.0).ok().and_then(|i| self.suites.get_mut(i)) else {
             return Ok((Address(ContentId::of(ADDRESS_DOMAIN, &test.0).0), AtAddress::EMPTY));
         };
-        let mut fn_pairs: Scratch<'_, (FnName, [u8; 32])> = { let alloc = self.alloc; Scratch::with_capacity(entered.len(), alloc) };
+        let mut fn_pairs: Scratch<(FnName, [u8; 32])> = { let alloc = self.alloc; Scratch::with_capacity(entered.len(), alloc) };
         for &name in entered {
             if let Some(key) = slot.fn_index.get(&name.0).and_then(|&at| slot.fns.get(at)).and_then(|f| f.now_key) {
                 {  fn_pairs.push((name, key)); }
@@ -3013,7 +3013,7 @@ impl<D: Driver> Answers for TestCache<'_, '_, D> {
         fn_pairs.sort_unstable_by_key(|(name, _)| *name);
         dedup_sorted_by_key(&mut fn_pairs, |pair| pair.0);
 
-        let mut read_pairs: Scratch<'_, (ReadName, ReadDigest)> = { let alloc = self.alloc; Scratch::with_capacity(reads.len(), alloc) };
+        let mut read_pairs: Scratch<(ReadName, ReadDigest)> = { let alloc = self.alloc; Scratch::with_capacity(reads.len(), alloc) };
         for &rname in reads {
             let Some(&at) = slot.read_index.get(&rname.0) else {
                 return Err(RunError::Seam { call: "missing catalog entry for outside read", errno: 0, suite: Some(suite) });
@@ -3105,7 +3105,7 @@ impl<D: Driver> Filed for TestCache<'_, '_, D> {
     }
 }
 
-struct LoadedState<'a, 'm> {
+struct LoadedState<'m> {
     ptr_key: CasKey,
     state_key: CasKey,
     cert: [u8; 32],
@@ -3115,27 +3115,27 @@ struct LoadedState<'a, 'm> {
     postings_key: CasKey,
     head: Head<'m>,
     postings: Postings<'m>,
-    fns: Scratch<'a, FnEntry<'a>>,
-    closed_crates: Scratch<'a, CrateFactRow>,
-    workspace_crates: Scratch<'a, CrateFactRow>,
-    result_keys: Scratch<'a, CasKey>,
-    reads: Scratch<'a, ReadEntry<'a>>,
-    item_to_fns: ItemToFnsCsr<'a>,
+    fns: Scratch<FnEntry>,
+    closed_crates: Scratch<CrateFactRow>,
+    workspace_crates: Scratch<CrateFactRow>,
+    result_keys: Scratch<CasKey>,
+    reads: Scratch<ReadEntry>,
+    item_to_fns: ItemToFnsCsr,
 }
 
 /// Decoded payload of a `SuiteState` v4 record (before resolving `head_key`/`postings_key` in CAS).
-struct DecodedSuiteState<'a> {
+struct DecodedSuiteState {
     cert: [u8; 32],
     suite_cert: [u8; 32],
     tools_digest: [u8; 32],
     head_key: CasKey,
     postings_key: CasKey,
-    fns: Scratch<'a, FnEntry<'a>>,
-    closed_crates: Scratch<'a, CrateFactRow>,
-    workspace_crates: Scratch<'a, CrateFactRow>,
-    result_keys: Scratch<'a, CasKey>,
-    reads: Scratch<'a, ReadEntry<'a>>,
-    item_to_fns: ItemToFnsCsr<'a>,
+    fns: Scratch<FnEntry>,
+    closed_crates: Scratch<CrateFactRow>,
+    workspace_crates: Scratch<CrateFactRow>,
+    result_keys: Scratch<CasKey>,
+    reads: Scratch<ReadEntry>,
+    item_to_fns: ItemToFnsCsr,
 }
 
 /// Checks whether a walked function `(tabled, name)` touches ONLY `Toolchain` and `Dependency`
@@ -3246,13 +3246,13 @@ fn workspace_crates_unchanged(workspace_crates: &[CrateFactRow], ids: &RunIds<'_
 }
 
 /// Builds a canonical, strictly sorted [`ItemToFnsCsr`] from raw `(ItemKey, fn_idx)` pairs.
-fn build_item_to_fns_csr<'a>(mut edges: Scratch<'a, (ItemKey, u32)>, alloc: Alloc<'a>) -> ItemToFnsCsr<'a> {
+fn build_item_to_fns_csr<'a>(mut edges: Scratch<(ItemKey, u32)>, alloc: Alloc<'a>) -> ItemToFnsCsr {
     edges.sort_unstable();
     dedup_sorted(&mut edges);
     {
-        let mut item_keys: Scratch<'a, ItemKey> = Scratch::new(alloc);
-        let mut offsets: Scratch<'a, u32> = Scratch::new(alloc);
-        let mut fn_indices: Scratch<'a, u32> = Scratch::with_capacity(edges.len(), alloc);
+        let mut item_keys: Scratch<ItemKey> = Scratch::new(alloc);
+        let mut offsets: Scratch<u32> = Scratch::new(alloc);
+        let mut fn_indices: Scratch<u32> = Scratch::with_capacity(edges.len(), alloc);
         offsets.push(0);
         let mut i = 0usize;
         while i < edges.len() {
@@ -3286,18 +3286,18 @@ fn prune_result_keys<'a>(
     head_results: &[CasKey],
     cap: usize,
     alloc: Alloc<'a>,
-) -> Scratch<'a, CasKey> {
-    let mut head_sorted: Scratch<'_, CasKey> = { Scratch::with_capacity(head_results.len(), alloc) };
+) -> Scratch<CasKey> {
+    let mut head_sorted: Scratch<CasKey> = { Scratch::with_capacity(head_results.len(), alloc) };
     head_sorted.extend_from_slice(head_results);
     head_sorted.sort_unstable();
     dedup_sorted(&mut head_sorted);
 
-    let mut new_sorted: Scratch<'_, CasKey> = { Scratch::with_capacity(newly_filed.len(), alloc) };
+    let mut new_sorted: Scratch<CasKey> = { Scratch::with_capacity(newly_filed.len(), alloc) };
     new_sorted.extend_from_slice(newly_filed);
     new_sorted.sort_unstable();
     dedup_sorted(&mut new_sorted);
 
-    let mut history: Scratch<'_, CasKey> = { Scratch::new(alloc) };
+    let mut history: Scratch<CasKey> = { Scratch::new(alloc) };
     let mut seen: Set<[u8; 32], BuildKeyHasher, Alloc<'a>> = Set::new(blaze_hash::SetOpts {
         hasher: BuildKeyHasher::default(),
         alloc,
@@ -3320,7 +3320,7 @@ fn prune_result_keys<'a>(
     let tail = history.get(drop_n..).unwrap_or(&[]);
 
     {
-        let mut out: Scratch<'a, CasKey> = Scratch::with_capacity(tail.len().saturating_add(head_sorted.len()), alloc);
+        let mut out: Scratch<CasKey> = Scratch::with_capacity(tail.len().saturating_add(head_sorted.len()), alloc);
         out.extend_from_slice(tail);
         out.extend_from_slice(head_sorted.as_slice());
         out
@@ -3334,14 +3334,14 @@ fn encode_suite_state(
     tools_digest: [u8; 32],
     head_key: CasKey,
     postings_key: CasKey,
-    fns: &[FnEntry<'_>],
+    fns: &[FnEntry],
     kept_flags: &[(usize, u8)],
     closed_crates: &[CrateFactRow],
     workspace_crates: &[CrateFactRow],
     live_results: &[CasKey],
-    reads: &[ReadEntry<'_>],
+    reads: &[ReadEntry],
     kept_reads: &[usize],
-    csr: &ItemToFnsCsr<'_>,
+    csr: &ItemToFnsCsr,
     out: &mut Vec<u8>
 ) {
     out.extend_from_slice(&STATE_MAGIC);
@@ -3452,7 +3452,7 @@ pub(crate) fn state_has_env_var_reads(bytes: &[u8]) -> Option<bool> {
     Some(false)
 }
 
-fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuiteState<'a>> {
+fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuiteState> {
     let read_u32 = |buf: &[u8], off: usize| -> Option<u32> {
         let slice: [u8; 4] = buf.get(off..off.checked_add(4)?)?.try_into().ok()?;
         Some(u32::from_le_bytes(slice))
@@ -3587,7 +3587,7 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
         if kind.read_name(target_str) != name {
             return None;
         }
-        let target = { Covariant::new(str::to_owned(target_str), alloc) };
+        let target = { str::to_owned(target_str) };
         at = end;
         reads.push(ReadEntry { name, kind, target, now_digest: None });
     }
@@ -3809,7 +3809,7 @@ fn load_suite_state<'a, 'm, D: Driver>(
     checkout: CheckoutHash,
     suite: ContentId,
     alloc: Alloc<'a>,
-) -> Result<Option<LoadedState<'a, 'm>>, LentError> {
+) -> Result<Option<LoadedState<'a>>, LentError> {
     let ptr_key = suite_head_ptr_key(checkout, suite);
     let Some((state_key, bytes)) = suite_state_bytes(lent, &ptr_key)? else { return Ok(None) };
     let Some(decoded) = decode_suite_state(bytes, alloc) else { return Ok(None) };
@@ -3929,15 +3929,15 @@ mod tests {
         };
 
         // 80 prior historical keys (0..80) + 20 newly filed keys (80..100) + 3 live head keys (200..203).
-        let mut prior: Scratch<'_, CasKey> = { Scratch::new(alloc) };
+        let mut prior: Scratch<CasKey> = { Scratch::new(alloc) };
         for i in 0u16..80 {
             prior.push(mk_key(i));
         }
-        let mut newly_a: Scratch<'_, CasKey> = { Scratch::new(alloc) };
+        let mut newly_a: Scratch<CasKey> = { Scratch::new(alloc) };
         for i in 80u16..100 {
             newly_a.push(mk_key(i));
         }
-        let mut newly_b: Scratch<'_, CasKey> = { Scratch::new(alloc) };
+        let mut newly_b: Scratch<CasKey> = { Scratch::new(alloc) };
         for i in (80u16..100).rev() {
             newly_b.push(mk_key(i));
         }
@@ -3957,7 +3957,7 @@ mod tests {
             assert!(pruned_a.as_slice().contains(&h), "every head key must remain pinned");
         }
         // Even if Head has more than cap rows (e.g., 100 live tests), NONE of the head rows are pruned.
-        let mut big_head: Scratch<'_, CasKey> = { Scratch::new(alloc) };
+        let mut big_head: Scratch<CasKey> = { Scratch::new(alloc) };
         for i in 500u16..600 {
             big_head.push(mk_key(i));
         }
@@ -4006,17 +4006,17 @@ mod tests {
 
         let r0_name = ReadKind::FileBytes.read_name("tests/fixtures/a.json");
         let r1_name = ReadKind::EnvVar.read_name("MY_FIXTURE");
-        let mut reads: Scratch<'_, ReadEntry<'_>> = { Scratch::new(alloc) };
+        let mut reads: Scratch<ReadEntry> = { Scratch::new(alloc) };
         reads.push(ReadEntry {
             name: r0_name,
             kind: ReadKind::FileBytes,
-            target: Covariant::new(str::to_owned("tests/fixtures/a.json"), alloc),
+            target: str::to_owned("tests/fixtures/a.json"),
             now_digest: None,
         });
         reads.push(ReadEntry {
             name: r1_name,
             kind: ReadKind::EnvVar,
-            target: Covariant::new(str::to_owned("MY_FIXTURE"), alloc),
+            target: str::to_owned("MY_FIXTURE"),
             now_digest: None,
         });
         let mut kept_reads = [0usize, 1usize];
@@ -4026,7 +4026,7 @@ mod tests {
         edges.push((ItemKey(0x5678), 1u32));
         let csr = build_item_to_fns_csr(edges, alloc);
 
-        let mut bytes: Scratch<'_, u8> = { Scratch::new(alloc) };
+        let mut bytes: Scratch<u8> = { Scratch::new(alloc) };
         encode_suite_state(
             cert,
             suite_cert,
@@ -4763,8 +4763,8 @@ mod tests {
             let lent = open_proc(sim, 1);
 
             let mut codes = HomeCodeStore::new(&lent);
-            let mut ws_pairs: Scratch<'_, ([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
-            let mut closed_pairs: Scratch<'_, ([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
+            let mut ws_pairs: Scratch<([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
+            let mut closed_pairs: Scratch<([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
             for i in 0..6u32 {
                 let bytes = payload(i);
                 let ck = content_key(&bytes);
@@ -4844,7 +4844,7 @@ mod tests {
             } else {
                 // Control (rule 23): pre-fix behavior that pinned ONLY `[vptr_key, vstate_key]`
                 // without pinning any code records.
-                let mut vbytes: Scratch<'_, u8> = { Scratch::new(alloc) };
+                let mut vbytes: Scratch<u8> = { Scratch::new(alloc) };
                 encode_verified([0x55; 32], [0x66; 32], closed_pairs.as_slice(), ws_pairs.as_slice(), &mut vbytes);
                 let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
                 let vptr_key = verified_ptr_key(suite_id);
@@ -5197,8 +5197,8 @@ mod tests {
         cache1.record_reads(
             SuiteId(0),
             &[
-                RecordedRead { kind: ReadKind::FileBytes, target: { Covariant::new(str::to_owned("tests/data.json"), alloc) } },
-                RecordedRead { kind: ReadKind::EnvVar, target: { Covariant::new(str::to_owned("FIXTURE_MODE"), alloc) } },
+                RecordedRead { kind: ReadKind::FileBytes, target: { str::to_owned("tests/data.json") } },
+                RecordedRead { kind: ReadKind::EnvVar, target: { str::to_owned("FIXTURE_MODE") } },
             ],
         );
         let mut reader_digests = { Scratch::new(alloc) };
@@ -5421,7 +5421,7 @@ mod tests {
                 _check: Name,
                 _tool: Tool,
                 known: Option<(ContentId, Name)>,
-                out: &mut BodyScratch<'_>,
+                out: &mut BodyScratch,
             ) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
                 out.clear();
                 let Some((text, file)) = known else { return Ok(None) };
@@ -5521,7 +5521,7 @@ mod tests {
             alloc,
         )
         .expect("open_with csr1");
-        let mut asks_storage: Scratch<'_, [Ask; 1]> = { Scratch::with_capacity(N_FNS, alloc) };
+        let mut asks_storage: Scratch<[Ask; 1]> = { Scratch::with_capacity(N_FNS, alloc) };
         let mut head_rows = { Scratch::with_capacity(N_FNS, alloc) };
         let mut post_pairs = { Scratch::with_capacity(N_FNS, alloc) };
         let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode(alloc) else { panic!("pass") };
@@ -5688,7 +5688,7 @@ mod tests {
                 Ok(false)
             }
             fn skipped(&self, _file: Name) -> bool { false }
-            fn body(&mut self, _cx: &bstd::Cx, _check: Name, _tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch<'_>) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+            fn body(&mut self, _cx: &bstd::Cx, _check: Name, _tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
                 out.clear();
                 let Some((text, file)) = known else { return Ok(None) };
                 Ok(Some(BodyFacts { key: text, checked: Checked::Clean, text, file }))
@@ -5800,7 +5800,7 @@ mod tests {
             panic!("pass with output");
         };
         bstd::test::expect_ok(cache1.put_pass_output(blob.as_slice()));
-        let mut asks_storage: Scratch<'_, [Ask; 1]> = { Scratch::with_capacity(N_FNS, alloc) };
+        let mut asks_storage: Scratch<[Ask; 1]> = { Scratch::with_capacity(N_FNS, alloc) };
         let mut head_rows = { Scratch::with_capacity(N_FNS, alloc) };
         let mut post_pairs = { Scratch::with_capacity(N_FNS, alloc) };
         let mut addr9_v1 = Address([0u8; 32]);
@@ -5939,7 +5939,7 @@ mod tests {
             alloc,
         ).expect("open bin v1");
         cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC8; 32], tabled: ItemKey(1), name: { Scratch::new(alloc) } }]);
-        cache1.record_reads(SuiteId(0), &[RecordedRead { kind: ReadKind::WorkspaceBin, target: { Covariant::new(str::to_owned("my_tool"), alloc) } }]);
+        cache1.record_reads(SuiteId(0), &[RecordedRead { kind: ReadKind::WorkspaceBin, target: { str::to_owned("my_tool") } }]);
         let mut digs1 = { Scratch::new(alloc) };
         let (addr_v1, _) = {
             cache1.answer(SuiteId(0), tid, &[fn_sym], &[r_bin], &mut digs1, alloc).expect("answer v1")

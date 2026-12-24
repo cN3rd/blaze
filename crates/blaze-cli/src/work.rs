@@ -682,8 +682,8 @@ struct FailedRow {
 /// failures (R4's list, wave 2311). A task that did not fail adds
 /// nothing. A refused growth is a typed error ([`Failures::keep`]), never a panic.
 pub struct Failures<'h> {
-    rows: crate::guarded::Scratch<'h, FailedRow>,
-    text: crate::guarded::Scratch<'h, u8>,
+    rows: crate::guarded::Scratch<FailedRow>,
+    text: crate::guarded::Scratch<u8>,
     heap: blaze_own::Alloc<'h>,
 }
 
@@ -1233,7 +1233,7 @@ const BODY_DOMAIN: &str = "blaze-cli body check name 2";
 
 /// Whether `item` is a body's own entry: a `fn`, `const` or `static` with a body, under none:
 /// an item written inside a body is parsed with it, never twice. Its body range, entry-relative.
-pub(crate) fn checked_body(outline: &blaze_zir::file_items::Outline<'_>, item: &blaze_surface::Item) -> Option<blaze_surface::Range> {
+pub(crate) fn checked_body(outline: &blaze_zir::file_items::Outline, item: &blaze_surface::Item) -> Option<blaze_surface::Range> {
     let holds = |kind: ItemKind| matches!(kind, ItemKind::Function | ItemKind::Const | ItemKind::Static);
     if !holds(item.kind()) {
         return None;
@@ -1274,7 +1274,7 @@ pub(crate) fn checked_body_view(view: blaze_surface::FileItemsView<'_>, item: &b
 /// macro); a top-level `fn main`, which a blaze edition's root gives `std::main` unasked
 /// (D104; covered.rs `Root::Replaced`). A filter, never the answer: an entry it lets through
 /// whose expansions wrote nothing covers nothing more.
-pub(crate) fn may_expand(outline: &blaze_zir::file_items::Outline<'_>, item: &blaze_surface::Item, text: &str) -> bool {
+pub(crate) fn may_expand(outline: &blaze_zir::file_items::Outline, item: &blaze_surface::Item, text: &str) -> bool {
     may_expand_attrs(outline.attrs(item).iter().copied(), item, text)
 }
 
@@ -1324,7 +1324,7 @@ fn inert_attribute(attr: &str) -> bool {
 /// stands in modules only): its `BodyCheck` covers the methods/consts that macro call writes into
 /// the container (`body_types/covered.rs` `written_by`), while the container's `Signature` still
 /// owns their heads (`signature.rs` `covering_entry`).
-fn is_member_macro_call(outline: &blaze_zir::file_items::Outline<'_>, item: &blaze_surface::Item) -> bool {
+fn is_member_macro_call(outline: &blaze_zir::file_items::Outline, item: &blaze_surface::Item) -> bool {
     if item.kind() != ItemKind::MacroCall {
         return false;
     }
@@ -1349,7 +1349,7 @@ fn is_member_macro_call(outline: &blaze_zir::file_items::Outline<'_>, item: &bla
 /// module-level macro call, a macro call directly inside a module-level `impl` or `trait` block,
 /// or an item a derive or an attribute takes ([`may_expand`]), where its `Signature` (or its
 /// container's `Signature`) covers the heads they write (signature.rs `is_signature_entry`).
-pub(crate) fn expansion_entry(outline: &blaze_zir::file_items::Outline<'_>, item: &blaze_surface::Item, text: &str) -> bool {
+pub(crate) fn expansion_entry(outline: &blaze_zir::file_items::Outline, item: &blaze_surface::Item, text: &str) -> bool {
     checked_body(outline, item).is_none()
         && (crate::signature::is_signature_entry(outline, item) || is_member_macro_call(outline, item))
         && may_expand(outline, item, text)
@@ -1400,7 +1400,7 @@ pub(crate) fn expansion_entry_view(view: blaze_surface::FileItemsView<'_>, item:
 /// 2026-11-17, so two unnamed siblings with different heads (`write_p!();` beside `write_q!();`,
 /// each with disambiguator 0) had ONE name, and the bodies stage kept one of the two calls'
 /// tasks and dropped the other without a word (`two_macro_calls_side_by_side_are_two_bodies`).
-pub(crate) fn body_name(file: Name, outline: &blaze_zir::file_items::Outline<'_>, item: &blaze_surface::Item, text: &str) -> Name {
+pub(crate) fn body_name(file: Name, outline: &blaze_zir::file_items::Outline, item: &blaze_surface::Item, text: &str) -> Name {
     body_name_from_chain(file, blaze_zir::item_chain(outline, item, text))
 }
 
@@ -1418,7 +1418,7 @@ const CHAIN_DOMAIN: &str = "blaze-cli item chain 2";
 /// chain up to the file (each kind, name as written and disambiguator), as [`body_name`] names
 /// a body. A record that places a finding in an item holds this and the range from the item's
 /// start; the printer finds the item's start in the file as it is today ([`item_by_chain`]).
-pub(crate) fn item_chain(outline: &blaze_zir::file_items::Outline<'_>, item: &blaze_surface::Item, text: &str) -> u64 {
+pub(crate) fn item_chain(outline: &blaze_zir::file_items::Outline, item: &blaze_surface::Item, text: &str) -> u64 {
     // The one chain (blaze-zir chain.rs, with an unnamed entry's head), under this
     // record's own domain and cut to the 64 bits a placed finding holds.
     chain_word(blaze_zir::item_chain(outline, item, text))
@@ -1446,12 +1446,12 @@ fn chain_word(chain: blaze_ids::ContentId) -> u64 {
 }
 
 /// The range today of the first item of `outline` whose [`item_chain`] is `chain`.
-pub(crate) fn item_by_chain(outline: &blaze_zir::file_items::Outline<'_>, text: &str, chain: u64) -> Option<blaze_surface::Range> {
+pub(crate) fn item_by_chain(outline: &blaze_zir::file_items::Outline, text: &str, chain: u64) -> Option<blaze_surface::Range> {
     outline.items().iter().find(|item| item_chain(outline, item, text) == chain).map(|item| item.range)
 }
 
 /// The innermost item of `outline` whose range holds `offset`.
-pub(crate) fn item_holding<'o>(outline: &'o blaze_zir::file_items::Outline<'_>, offset: u32) -> Option<&'o blaze_surface::Item> {
+pub(crate) fn item_holding<'o>(outline: &'o blaze_zir::file_items::Outline, offset: u32) -> Option<&'o blaze_surface::Item> {
     outline.items().iter().filter(|item| item.range.start <= offset && offset < item.range.end).min_by_key(|item| item.range.end - item.range.start)
 }
 
@@ -1537,11 +1537,11 @@ fn module_file<'f, 't>(
     path: &str,
     owns_dir: bool,
     text: &'t str,
-    outline: &blaze_zir::file_items::Outline<'_>,
+    outline: &blaze_zir::file_items::Outline,
     item: &blaze_surface::Item,
     segment: Segment<'t>,
     frame: &'f Frame,
-) -> Result<GuardedVec<'f, u8>, &'static str> {
+) -> Result<GuardedVec<u8>, &'static str> {
     let (dir, stem) = match path.rfind('/') {
         Some(at) => (&path[..at], &path[at + 1..]),
         None => ("", path),
@@ -1585,7 +1585,7 @@ fn module_file<'f, 't>(
 
 /// Whether every entry enclosing `item` is an inline module: it is in item position of the
 /// file, not inside a body, an impl or a trait.
-fn in_modules(outline: &blaze_zir::file_items::Outline<'_>, item: &blaze_surface::Item) -> bool {
+fn in_modules(outline: &blaze_zir::file_items::Outline, item: &blaze_surface::Item) -> bool {
     let mut parent = item.parent;
     while let Some(at) = parent {
         let entry = outline.item(at);
@@ -1614,7 +1614,7 @@ fn is_include(call: &str) -> bool {
 /// `Unlisted`). Debt: the part is opened as a `#[path]` file is, so a `mod x;` line INSIDE an
 /// included file is looked for beside it, where rustc looks from the including module's
 /// directory; the names step's read of the other place is then `Unlisted`, never quiet.
-fn included_file<'f>(path: &str, call: &str, input: &str, frame: &'f Frame) -> Option<Result<GuardedVec<'f, u8>, &'static str>> {
+fn included_file<'f>(path: &str, call: &str, input: &str, frame: &'f Frame) -> Option<Result<GuardedVec<u8>, &'static str>> {
     if !is_include(call) {
         return None;
     }
@@ -1637,7 +1637,7 @@ fn included_file<'f>(path: &str, call: &str, input: &str, frame: &'f Frame) -> O
 }
 
 /// A `#[path]` string literal's value: `"..."` with its escapes, or a raw `r#"..."#`.
-fn path_literal<'f>(literal: &str, frame: &'f Frame) -> Result<GuardedVec<'f, u8>, &'static str> {
+fn path_literal<'f>(literal: &str, frame: &'f Frame) -> Result<GuardedVec<u8>, &'static str> {
     let mut out = GuardedVec::new_in(frame.arena().alloc());
     if let Some(raw) = literal.strip_prefix('r') {
         let hashes = raw.len() - raw.trim_start_matches('#').len();
@@ -1670,7 +1670,7 @@ fn path_literal<'f>(literal: &str, frame: &'f Frame) -> Result<GuardedVec<'f, u8
 
 /// `rel` joined onto the checkout-relative directory `out`, `.` and `..` resolved: a path that
 /// is absolute or climbs out of the checkout is refused (it would read outside what is built).
-fn join(out: &mut GuardedVec<'_, u8>, rel: &[u8]) -> Result<(), &'static str> {
+fn join(out: &mut GuardedVec<u8>, rel: &[u8]) -> Result<(), &'static str> {
     if rel.first() == Some(&b'/') {
         return Err("an absolute `#[path]`: a module's file is in the checkout");
     }
@@ -1702,7 +1702,7 @@ fn join(out: &mut GuardedVec<'_, u8>, rel: &[u8]) -> Result<(), &'static str> {
 /// included file above the checkout root), normalizing `.` and `..` lexically and preserving
 /// leading `..` segments that climb above the checkout root (issue #1638). Refuses absolute
 /// paths and paths that leave no filename beneath the reached ancestor.
-fn join_allow_above<'f>(dir: &[u8], literal: &str, frame: &'f Frame) -> Result<GuardedVec<'f, u8>, &'static str> {
+fn join_allow_above<'f>(dir: &[u8], literal: &str, frame: &'f Frame) -> Result<GuardedVec<u8>, &'static str> {
     let rel = path_literal(literal, frame)?;
     if rel.first() == Some(&b'/') {
         return Err("an absolute include path");
@@ -1739,7 +1739,7 @@ fn join_allow_above<'f>(dir: &[u8], literal: &str, frame: &'f Frame) -> Result<G
     Ok(out)
 }
 
-fn push_segment(out: &mut GuardedVec<'_, u8>, segment: &str) {
+fn push_segment(out: &mut GuardedVec<u8>, segment: &str) {
     if !out.is_empty() {
         out.push(b'/');
     }

@@ -1131,14 +1131,14 @@ fn load_last_body_ids<'m, D: blaze_core::Driver>(
 /// Any `Name` whose page key is identical in `prev_root` and `curr_root` (and whose `PLACE_SKIPPED`
 /// flag in `Root::places` did not flip) has mathematically identical `RowFacts`, record key, and
 /// immutable CAS record bytes (rules 21, 25, 26).
-struct PageReuseOracle<'a> {
+struct PageReuseOracle {
     bits: u8,
-    changed_pages: crate::guarded::Scratch<'a, u64>,
-    skipped_changed: crate::guarded::Scratch<'a, blaze_drive::Name>,
+    changed_pages: crate::guarded::Scratch<u64>,
+    skipped_changed: crate::guarded::Scratch<blaze_drive::Name>,
     ug_unchanged: bool,
 }
 
-impl PageReuseOracle<'_> {
+impl PageReuseOracle {
     fn mark_changed(bits: &mut [u64], page: usize) {
         if let Some(word) = bits.get_mut(page / 64) {
             *word |= 1u64 << (page % 64);
@@ -1153,7 +1153,7 @@ impl PageReuseOracle<'_> {
         prev: &blaze_engine::pages::Root<'_>,
         curr: &blaze_engine::pages::Root<'_>,
         alloc: Alloc<'a>,
-    ) -> crate::guarded::Scratch<'a, blaze_drive::Name> {
+    ) -> crate::guarded::Scratch<blaze_drive::Name> {
         let skipped = |place: Option<&blaze_engine::pages::FilePlace>| {
             place.map_or(false, |p| (p.flags & crate::engine_check::PLACE_SKIPPED) != 0)
         };
@@ -1182,9 +1182,9 @@ impl PageReuseOracle<'_> {
         prev_pages: &[Key],
         curr_pages: &[Key],
         ug_row_unchanged: bool,
-        skipped_changed: crate::guarded::Scratch<'a, blaze_drive::Name>,
+        skipped_changed: crate::guarded::Scratch<blaze_drive::Name>,
         alloc: Alloc<'a>,
-    ) -> Option<PageReuseOracle<'a>> {
+    ) -> Option<PageReuseOracle> {
         if prev_pages.len() != curr_pages.len() {
             return None;
         }
@@ -1213,9 +1213,9 @@ impl PageReuseOracle<'_> {
         bits: u8,
         prev_pages: &[Key],
         curr_pages: &[Key],
-        skipped_changed: crate::guarded::Scratch<'a, blaze_drive::Name>,
+        skipped_changed: crate::guarded::Scratch<blaze_drive::Name>,
         alloc: Alloc<'a>,
-    ) -> Option<PageReuseOracle<'a>> {
+    ) -> Option<PageReuseOracle> {
         Self::from_flat_pages_with_ug(bits, prev_pages, curr_pages, false, skipped_changed, alloc)
     }
 
@@ -1225,7 +1225,7 @@ impl PageReuseOracle<'_> {
         curr: &blaze_engine::pages::Root<'_>,
         ug_row_unchanged: bool,
         alloc: Alloc<'a>,
-    ) -> Option<PageReuseOracle<'a>> {
+    ) -> Option<PageReuseOracle> {
         if prev.bits != curr.bits || prev.is_radix() || curr.is_radix() {
             return None;
         }
@@ -1234,7 +1234,7 @@ impl PageReuseOracle<'_> {
     }
 }
 
-impl crate::run_ids::ReuseOracle for PageReuseOracle<'_> {
+impl crate::run_ids::ReuseOracle for PageReuseOracle {
     fn unchanged(&self, name: blaze_drive::Name) -> bool {
         let page = usize::try_from(blaze_engine::pages::content_page_of(name, self.bits)).unwrap_or(usize::MAX);
         if Self::is_page_changed(self.changed_pages.as_slice(), page) {
@@ -1419,7 +1419,7 @@ fn build_page_reuse_oracle<'a, 'm>(
     curr_root_id: ContentId,
     scratch: blaze_own::SharedAlloc<'static>,
     alloc: Alloc<'a>,
-) -> Result<(Option<PageReuseOracle<'a>>, Option<blaze_engine::pages::Root<'static>>), CliError> {
+) -> Result<(Option<PageReuseOracle>, Option<blaze_engine::pages::Root<'static>>), CliError> {
     if prev_root_id == curr_root_id {
         return Ok((None, None));
     }
@@ -1847,7 +1847,7 @@ fn suite_item_delta<'a, 'r: 'a, 'm: 'a>(
     snapshot: Option<&'a crate::store::StoreSnapshot>,
     prior: ContentId,
     bump: blaze_own::Bump<'a>,
-) -> Result<Option<crate::guarded::Scratch<'a, blaze_typeck::ItemKey>>, CliError> {
+) -> Result<Option<crate::guarded::Scratch<blaze_typeck::ItemKey>>, CliError> {
     let alloc = bump.alloc();
     let frame = standing.frame;
     let refused = |error: RunIdsError<'_>| {
@@ -2118,7 +2118,7 @@ fn save_native_image_memo<D: blaze_core::Driver>(
                 return Ok(());
             }
             let Ok(count) = u32::try_from(words.len()) else { return Ok(()) };
-            let mut buf: GuardedVec<'_, u8> =
+            let mut buf: GuardedVec<u8> =
                 GuardedVec::with_capacity_in(38 + words.len() * 64, frame.arena().alloc());
             buf.extend_from_slice(&image_key.0.0);
             buf.push(1);
@@ -2212,11 +2212,11 @@ fn checkout_c_pkg_digest(checkout_root: &str, shown_from: &str, frame: &bstd::me
     }
     let real_pkg_str = real_pkg.to_str()?;
 
-    let mut worklist: GuardedVec<'_, (bstd::mem::String<&bstd::mem::Frame>, usize)> =
+    let mut worklist: GuardedVec<(bstd::mem::String<&bstd::mem::Frame>, usize)> =
         GuardedVec::new_in(frame.arena().alloc());
     worklist.push((bstd::mem::String::new_in(frame), 0));
     let mut dirs_queued: usize = 1;
-    let mut files: GuardedVec<'_, bstd::mem::String<&bstd::mem::Frame>> =
+    let mut files: GuardedVec<bstd::mem::String<&bstd::mem::Frame>> =
         GuardedVec::new_in(frame.arena().alloc());
     let mut host_buf = bstd::mem::String::new_in(frame);
 
@@ -3110,7 +3110,7 @@ fn run_program_with(
 /// dependencies from it (native_image.rs `closure`, link order its own), so a crate the test
 /// does not reach is never read; the run's closure (run_names.rs `closure_in`) is a body walk's,
 /// which a test program has none of before its tests start. COST: O(crates) keys, per suite.
-fn suite_closure<'a>(list: &blaze_world::crate_list::CrateList<'_>, test: usize, alloc: Alloc<'a>) -> crate::guarded::Scratch<'a, crate::engine_seeds::CrateAt> {
+fn suite_closure<'a>(list: &blaze_world::crate_list::CrateList<'_>, test: usize, alloc: Alloc<'a>) -> crate::guarded::Scratch<crate::engine_seeds::CrateAt> {
     // Only `key` is read (`image_for` checks the walk's crates against the keys handed).
     let at_of = |at: usize| {
         let key = list.key(at);
@@ -4390,7 +4390,7 @@ mod tests {
             let Ok(bytes) = ({ encode_blzpgo(&pgo, alloc) }) else {
                 panic!("encode BLZPGO");
             };
-            blaze_ladder::Covariant::new(bytes, alloc)
+            bytes
         });
         let ext_bpg1_slice = ext_blzpgo.as_slice();
 

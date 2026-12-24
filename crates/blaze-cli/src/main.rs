@@ -2509,7 +2509,7 @@ fn explain(cx: &Cx, asked: Option<&str>, out: &Out) -> Result<Status, CliError> 
 /// `borrows_whole`: no body said its borrows were not checked (`print::Shown::borrows_unchecked`);
 /// the borrows stage also needs every body's types checked (an ill-typed body is not borrow
 /// checked), and is built only with `body_types::BORROWS_ARE_ERRORS` (work.rs `CHECK_STAGES`).
-fn check_coverage(names_held: bool, types_whole: bool, borrows_whole: bool, frame: &Frame) -> (guarded::Scratch<'_, &'static str>, guarded::Scratch<'_, &'static str>) {
+fn check_coverage(names_held: bool, types_whole: bool, borrows_whole: bool, frame: &Frame) -> (guarded::Scratch<&'static str>, guarded::Scratch<&'static str>) {
     { let alloc = frame.arena().alloc();
         let mut ran = guarded::Scratch::new(alloc);
         let mut not = guarded::Scratch::new(alloc);

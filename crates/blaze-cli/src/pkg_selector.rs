@@ -78,8 +78,8 @@ fn workspace_patterns(
     workspace: Option<Item<'_, '_, '_>>,
     key: &str,
     alloc: Alloc<'static>,
-) -> Result<Scratch<'static, Text>, CliError> {
-    let mut patterns = Scratch::new(alloc);
+) -> Result<Scratch<Text>, CliError> {
+    let mut patterns = alloc;
     if let Some(list) = workspace.and_then(|table| table.get(key)) {
         let invalid = || CliError::UsageText(crate::format_usage_text(&format_args!(
             "package selector: workspace.{key} must be an array of strings"
@@ -89,25 +89,25 @@ fn workspace_patterns(
         }
         for entry in list.children() {
             let value = entry.as_str().ok_or_else(invalid)?;
-            patterns.push(Covariant::new(str::to_owned(value), alloc));
+            patterns.push(str::to_owned(value));
         }
     }
     Ok(patterns)
 }
 
-type WorkspacePaths = Scratch<'static, (Text, Text)>;
+type WorkspacePaths = Scratch<(Text, Text)>;
 
 fn workspace_paths(
     workspace: Option<Item<'_, '_, '_>>,
     alloc: Alloc<'static>,
 ) -> WorkspacePaths {
-    let mut paths = Scratch::new(alloc);
+    let mut paths = alloc;
     if let Some(deps) = workspace.and_then(|table| table.get("dependencies")) {
         for dep in deps.children() {
             if let Some(path) = dep.get("path").and_then(|item| item.as_str()) {
                 paths.push((
-                    Covariant::new(str::to_owned(dep.key()), alloc),
-                    Covariant::new(str::to_owned(path), alloc),
+                    str::to_owned(dep.key()),
+                    str::to_owned(path),
                 ));
             }
         }
@@ -121,7 +121,7 @@ fn resolve_dir(base: &str, path: &str, alloc: Alloc<'static>) -> Option<Text> {
     if path.starts_with('/') || path.as_bytes().get(1) == Some(&b':') || path.contains(['\\', '\0']) {
         return None;
     }
-    let mut dir = Covariant::new(str::to_owned(base), alloc);
+    let mut dir = str::to_owned(base);
     for part in path.split('/') {
         match part {
             "" | "." => {}
@@ -145,16 +145,16 @@ struct WorkspacePackage {
     name: Text,
     dir: Text,
     // The dependency directories are normalized relative to the workspace root.
-    deps: Scratch<'static, Text>,
+    deps: Scratch<Text>,
 }
 
 struct WorkspaceGraph {
     // Sorted by name before selector evaluation.
-    packages: Scratch<'static, WorkspacePackage>,
+    packages: Scratch<WorkspacePackage>,
     // Use the same Hash implementation for owned keys and borrowed [u8] probes.
     // FixedState specializes only the latter to a raw byte hash.
     by_dir: Guarded<'static, Map<Vec<u8>, usize, BuildHasherDefault<FixedHasher>>>,
-    dependents: Scratch<'static, Scratch<'static, usize>>,
+    dependents: Scratch<Scratch<usize>>,
 }
 
 impl WorkspaceGraph {
@@ -213,8 +213,8 @@ impl WorkspaceGraph {
         }
         deps.truncate(kept);
         self.packages.push(WorkspacePackage {
-            name: Covariant::new(str::to_owned(name), alloc),
-            dir: Covariant::new(str::to_owned(dir), alloc),
+            name: str::to_owned(name),
+            dir: str::to_owned(dir),
             deps,
         });
         Ok(())
@@ -239,7 +239,7 @@ impl WorkspaceGraph {
     }
 
     fn empty_set(&self, alloc: Alloc<'static>) -> PackageSet {
-        Covariant::new(Vec::from_iter(core::iter::repeat_n(false, self.packages.len())), alloc)
+        Vec::from_iter(core::iter::repeat_n(false, self.packages.len()))
     }
 
     fn traverse(&self, seeds: &[bool], reverse: bool, alloc: Alloc<'static>) -> PackageSet {
@@ -341,7 +341,7 @@ impl Expr<'_> {
                 }
                 selected
             }
-            Self::Changed => Covariant::new(<[_]>::to_vec(changed), alloc),
+            Self::Changed => <[_]>::to_vec(changed),
             Self::Dependencies { reverse, input } => {
                 let seeds = input.evaluate(graph, changed, alloc);
                 graph.traverse(seeds.as_slice(), *reverse, alloc)
@@ -514,7 +514,7 @@ fn expand_member_patterns(
     excludes: &[MemberPattern<'_>],
     indices: &mut Map<Text, usize>,
     alloc: Alloc<'static>,
-) -> Result<Scratch<'static, MemberDir>, CliError> {
+) -> Result<Scratch<MemberDir>, CliError> {
     let is_excluded = |dir: &str| excludes.iter().any(|pattern| pattern.excludes(dir));
     let mut member_dirs = Scratch::new(alloc);
     for raw in raw_members.iter() {
@@ -632,7 +632,7 @@ fn load_workspace_graph(
             }
             let mut path_refs = Scratch::with_capacity(pending.len(), alloc);
             path_refs.extend(manifest_paths.iter().map(|path| path.as_str()));
-            let mut read = Covariant::new(Vec::from_iter(core::iter::repeat_n(false, pending.len())), alloc);
+            let mut read = Vec::from_iter(core::iter::repeat_n(false, pending.len()));
             let mut on_file = |idx: usize, toml: &str| {
                 read[idx] = true;
                 match Document::with_parsed(toml, Limits::CARGO, alloc, |doc| {
@@ -704,7 +704,7 @@ fn load_workspace_graph(
                 "package selector: duplicate workspace package name {}", pkg.name.as_str()
             ))));
         }
-        let previous = graph.by_dir.0.insert(Covariant::new(<[_]>::to_vec(pkg.dir.as_bytes()), alloc), i, alloc);
+        let previous = graph.by_dir.0.insert(<[_]>::to_vec(pkg.dir.as_bytes()), i, alloc);
         debug_assert!(previous.is_none());
         graph.dependents.push(Scratch::new(alloc));
     }
@@ -758,7 +758,7 @@ fn add_member_dir(
 }
 
 struct MemberPattern<'a> {
-    parts: Scratch<'static, Pattern<'a, Alloc<'static>>>,
+    parts: Scratch<Pattern<'a, Alloc<'static>>>,
 }
 
 fn member_pattern<'a>(raw: &'a str, alloc: Alloc<'static>) -> Result<MemberPattern<'a>, CliError> {
@@ -793,10 +793,10 @@ impl MemberPattern<'_> {
         tree: Option<&SourceTree>,
         alloc: Alloc<'static>,
     ) -> Result<Vec<Text>, CliError> {
-        let mut dirs = Covariant::new(Vec::new(), alloc);
-        dirs.push(Covariant::new(String::new(), alloc));
+        let mut dirs = Vec::new();
+        dirs.push(String::new());
         for part in self.parts.iter() {
-            let mut next = Covariant::new(Vec::new(), alloc);
+            let mut next = Vec::new();
             for dir in dirs.into_items() {
                 if !part.has_metachars() {
                     next.push(join_dir(dir, part.as_str()));
@@ -1057,7 +1057,7 @@ pub(crate) fn detect_changed_files<'a>(
     root: &Dir<ReadWrite>,
     frame: &Frame,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, String>, CliError> {
+) -> Result<Scratch<String>, CliError> {
     let mut files = CheckoutGitFiles::new(cx, root, frame);
     let answer = {
         git::answer(Question::Status { untracked: true, all: true }, "", Vcs::Served, &mut files, alloc)
@@ -1085,7 +1085,7 @@ pub(crate) fn detect_changed_files<'a>(
         dedup_sorted(&mut paths);
         let mut out = Scratch::with_capacity(paths.len(), alloc);
         for &path in paths.iter() {
-            out.push(Covariant::new(str::to_owned(path), alloc));
+            out.push(str::to_owned(path));
         }
         Ok(out)
     }
@@ -1133,7 +1133,7 @@ pub(crate) fn expand_package_specs<'f>(
                 *a |= b;
             }
         }
-        let mut names: Scratch<'static, &'f str> = Scratch::new(alloc);
+        let mut names: Scratch<&'f str> = Scratch::new(alloc);
         for (pkg, &keep) in graph.packages.iter().zip(selected.iter()) {
             if keep {
                 names.push(frame.alloc_str(pkg.name.as_str()));

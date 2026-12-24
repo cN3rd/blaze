@@ -219,7 +219,7 @@ pub(crate) struct Bzex01StreamingSession<'a, 'c, D: Driver> {
     source: StoreBundleSource<'a, 'c>,
     lent: &'a Lent<D, StoreAlloc>,
     prefix: BundlePrefix<StoreAlloc>,
-    complete: GuardedVec<'static, bool>,
+    complete: GuardedVec<bool>,
     // Sorted by bundle index. Some(empty) also caches an entirely negative lookup.
     cold_profile: Option<BundlePages>,
     report: Bzex01StreamingReport,
@@ -324,7 +324,7 @@ impl<D: Driver> Bzex01StreamingSession<'_, '_, D> {
     }
 }
 
-type BundlePages = GuardedVec<'static, (u32, Scratch<'static, u8>)>;
+type BundlePages = GuardedVec<(u32, Scratch<u8>)>;
 
 fn decode_bundle_segment<D: Driver>(
     lent: &Lent<D, StoreAlloc>,
@@ -539,7 +539,7 @@ fn assemble_bundle_image(
     mut pages: BundlePages,
     executable_len: u64,
     heap: StoreAlloc,
-) -> Result<Scratch<'static, u8>, CliError> {
+) -> Result<Scratch<u8>, CliError> {
     pages.sort_unstable_by_key(|(index, _)| *index);
     let mut binary = { let alloc = heap; Scratch::new(alloc) };
     for (expected, (index, page)) in pages.iter().enumerate() {

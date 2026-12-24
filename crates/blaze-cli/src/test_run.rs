@@ -140,7 +140,7 @@ pub(crate) struct ChildEnd<'e> {
 
 impl<'e> ChildEnd<'e> {
     /// The zygote's own result, as its message carries it.
-    pub(crate) fn of(finished: &'e Finished<'_>) -> ChildEnd<'e> {
+    pub(crate) fn of(finished: &'e Finished) -> ChildEnd<'e> {
         ChildEnd {
             row: finished.row,
             test: finished.test,
@@ -519,7 +519,7 @@ fn earliest(wake: Option<Nanos>, at: Nanos) -> Option<Nanos> {
     Some(wake.map_or(at, |wake| wake.min(at)))
 }
 
-const fn effect_name(effect: &Effect<'_>) -> &'static str {
+const fn effect_name(effect: &Effect) -> &'static str {
     match effect {
         Effect::Open { .. } => "Open",
         Effect::Moved { .. } => "Moved",
@@ -551,14 +551,14 @@ pub(crate) struct Runner<'b, Z: Zygotes> {
     phase: Phase,
     closed: bool,
     exited: Option<(ZygoteExit, Nanos)>,
-    flights: Scratch<'b, Flight>,
-    timeouts: Scratch<'b, Timeout<'b>>,
+    flights: Scratch<Flight>,
+    timeouts: Scratch<Timeout<'b>>,
     /// Runs to answer "cannot be run", in the order the plan started them.
-    owed: Scratch<'b, (TestId, CannotRun)>,
-    asks: Scratch<'b, Ask>,
-    digests: Scratch<'b, (ReadName, ReadDigest)>,
+    owed: Scratch<(TestId, CannotRun)>,
+    asks: Scratch<Ask>,
+    digests: Scratch<(ReadName, ReadDigest)>,
     /// One wake's batch: (rank, plan deadline, row, index heard).
-    order: Scratch<'b, (u8, u64, u32, usize)>,
+    order: Scratch<(u8, u64, u32, usize)>,
     answered: u32,
     pub(crate) plant: RunPlant,
 }
@@ -602,7 +602,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
     }
 
     /// Performs one of the loop's [`Effect::Run`] or [`Effect::Kill`].
-    pub(crate) fn effect(&mut self, effect: &Effect<'_>) -> Result<(), RunError> {
+    pub(crate) fn effect(&mut self, effect: &Effect) -> Result<(), RunError> {
         match effect {
             Effect::Run { suite, test, row, deadline } => self.run(*suite, *test, *row, *deadline),
             Effect::Kill { suite, test } => self.kill_asked(*suite, *test),
@@ -736,7 +736,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
 
     /// Answers what is owed, or waits (bounded) on the zygote and steps the loop with what it
     /// heard. The loop's new effects go to `out`, in order, for the driver.
-    pub(crate) fn step<'a, 'r>(&mut self, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Scratch<'a, Effect<'a>>) -> Result<(), RunError> {
+    pub(crate) fn step<'a, 'r>(&mut self, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Scratch<Effect>) -> Result<(), RunError> {
         if !self.owed.is_empty() {
             let now = self.zygotes.now();
             let empty = { let alloc = self.alloc; Scratch::new(alloc) };
@@ -794,7 +794,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
 
     /// One wake's batch: ready first, then the results by row (a timed-out one after the
     /// others, by its plan deadline), then the channel's end, then the exit.
-    fn take<'a, 'r>(&mut self, suite: SuiteId, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Scratch<'a, Effect<'a>>, now: Nanos) -> Result<(), RunError> {
+    fn take<'a, 'r>(&mut self, suite: SuiteId, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Scratch<Effect>, now: Nanos) -> Result<(), RunError> {
         self.order.clear();
         for at in 0..self.zygotes.heard_len() {
             let Some(heard) = self.zygotes.heard(at) else { return Err(RunError::HeardPast { at }) };
@@ -874,7 +874,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
     /// have that same deadline even when their real forks are apart. Apply the tick only
     /// once every such flight has either returned or reported its own timeout. After EOF
     /// there can be no more child reports; drain the last receipts before reporting a death.
-    fn flush_timeouts<'a, 'r>(&mut self, suite: SuiteId, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Scratch<'a, Effect<'a>>, now: Nanos) -> Result<(), RunError> {
+    fn flush_timeouts<'a, 'r>(&mut self, suite: SuiteId, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Scratch<Effect>, now: Nanos) -> Result<(), RunError> {
         while let Some((at, due)) = self.timeouts.iter().enumerate().min_by_key(|(_, due)| (due.deadline, due.row)) {
             if !self.closed && self.plant != RunPlant::TickBeforeSibling && self.flights.iter().any(|flight| !flight.expired && flight.deadline <= due.deadline) {
                 break;
@@ -998,7 +998,7 @@ fn ended<'a, 'r>(
     suite: SuiteId,
     machine: &mut TestLoop<'a, 'r>,
     answers: &mut dyn Answers,
-    out: &mut Scratch<'a, Effect<'a>>,
+    out: &mut Scratch<Effect>,
     now: Nanos,
     alloc: Alloc<'_>,
 ) -> Result<(), RunError> {

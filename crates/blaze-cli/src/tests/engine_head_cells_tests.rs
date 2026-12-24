@@ -40,7 +40,7 @@ const TEXT: &str = "pub struct T {\n    pub a: u8,\n    pub b: u8,\n}\n\npub enu
 const UNITS: [[u8; 8]; 2] = [[1, 1, 1, 1, 1, 1, 1, 1], [2, 2, 2, 2, 2, 2, 2, 2]];
 
 /// How an entry's task is named: the rule ([`signature_name`]) or the plant.
-type NameOf = fn(ContentId, &Outline<'_>, &Item, &str) -> Name;
+type NameOf = fn(ContentId, &Outline, &Item, &str) -> Name;
 
 /// Words in the test's frame.
 type Words<'a> = blaze_own::String<Alloc<'a>>;
@@ -64,7 +64,7 @@ fn key_of(unit: [u8; 8], at: ItemIndex) -> blaze_id::ItemKey {
 }
 
 /// The name an entry's text gives it ("" for an unnamed one).
-fn name_in<'t>(outline: &Outline<'_>, at: ItemIndex, text: &'t str) -> &'t str {
+fn name_in<'t>(outline: &Outline, at: ItemIndex, text: &'t str) -> &'t str {
     let item = outline.item(at);
     item.name.map_or("", |range| item.text(text, range))
 }
@@ -82,7 +82,7 @@ fn module_of(unit: [u8; 8], mount: u32) -> blaze_id::ItemKey {
 }
 
 /// Every head of `TEXT` under `(unit, mount)`, its task named by `name_of` (the rule or the plant).
-fn heads_in<'a>(outline: &Outline<'_>, unit: [u8; 8], mount: u32, name_of: NameOf, alloc: Alloc<'a>) -> GuardedVec<'a, Modelled<'a>> {
+fn heads_in<'a>(outline: &Outline, unit: [u8; 8], mount: u32, name_of: NameOf, alloc: Alloc<'a>) -> GuardedVec<Modelled<'a>> {
     let file = file_subject("m/src/lib.rs");
     let module = module_of(unit, mount);
     let mut heads = GuardedVec::new_in(alloc);
@@ -119,13 +119,13 @@ fn heads_in<'a>(outline: &Outline<'_>, unit: [u8; 8], mount: u32, name_of: NameO
 }
 
 /// Every head of `TEXT` under `unit` (mount 0), its task named by `name_of` (the rule or the plant).
-fn heads<'a>(outline: &Outline<'_>, unit: [u8; 8], name_of: NameOf, alloc: Alloc<'a>) -> GuardedVec<'a, Modelled<'a>> {
+fn heads<'a>(outline: &Outline, unit: [u8; 8], name_of: NameOf, alloc: Alloc<'a>) -> GuardedVec<Modelled<'a>> {
     heads_in(outline, unit, 0, name_of, alloc)
 }
 
 /// Each pair of heads under one (task, cell) in `heads`, in words: two heads of two entries
 /// under one task name, or of one entry under one cell.
-fn under_one_cell<'a>(heads: &[Modelled<'_>], alloc: Alloc<'a>) -> GuardedVec<'a, Words<'a>> {
+fn under_one_cell<'a>(heads: &[Modelled<'_>], alloc: Alloc<'a>) -> GuardedVec<Words<'a>> {
     let mut found = GuardedVec::new_in(alloc);
     for (i, one) in heads.iter().enumerate() {
         for other in heads[i + 1..].iter() {
@@ -138,9 +138,9 @@ fn under_one_cell<'a>(heads: &[Modelled<'_>], alloc: Alloc<'a>) -> GuardedVec<'a
 }
 
 /// Each pair of distinct entries with a task under one task name, in words.
-fn entries_under_one_name<'a>(outline: &Outline<'_>, name_of: NameOf, alloc: Alloc<'a>) -> GuardedVec<'a, Words<'a>> {
+fn entries_under_one_name<'a>(outline: &Outline, name_of: NameOf, alloc: Alloc<'a>) -> GuardedVec<Words<'a>> {
     let file = file_subject("m/src/lib.rs");
-    let mut named: GuardedVec<'a, (Name, ItemIndex)> = GuardedVec::new_in(alloc);
+    let mut named: GuardedVec<(Name, ItemIndex)> = GuardedVec::new_in(alloc);
     for (i, item) in outline.items().iter().enumerate() {
         if is_signature_entry(outline, item) {
             named.push((name_of(file, outline, item, TEXT), index(i)));

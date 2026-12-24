@@ -494,9 +494,9 @@ impl<'a> TrackedOwners<'a> {
             once,
             clock,
             interface_reads,
-            stack: RefCell::new(Covariant::new(blaze_own::cap::Vec::new(), alloc)),
+            stack: RefCell::new(blaze_own::cap::Vec::new()),
             refusal: LocalCell::new(None),
-            data_owners: RefCell::new(Covariant::new(blaze_own::cap::Vec::new(), alloc)),
+            data_owners: RefCell::new(blaze_own::cap::Vec::new()),
             closed_depth: LocalCell::new(0),
             closed_started: LocalCell::new(None),
             dep_freeze_ns: LocalCell::new(0),
@@ -1753,7 +1753,7 @@ impl<R: HeadRecords> HeadsOnce<R> {
     }
 
     /// Pending closed dependencies in key order. Keep conflicts so sealing can refuse them.
-    pub(crate) fn pending_puts<'a, 's>(&'a self, alloc: Alloc<'s>) -> Scratch<'s, (Key, Key, &'a [u8])> {
+    pub(crate) fn pending_puts<'a, 's>(&'a self, alloc: Alloc<'s>) -> Scratch<(Key, Key, &'a [u8])> {
         {
             let mut puts = Scratch::new(alloc);
             for &(key, names_at, bytes) in self.pending_closed.lock().iter() {
@@ -1923,7 +1923,7 @@ pub(crate) struct OnceConsts<'r, 'n> {
     unit: [u8; 8],
     owner_scope: Option<&'r OpenConstScope<'r, 'n>>,
     refusal: Option<&'r dyn Fn() -> Option<&'static str>>,
-    scopes: Scratch<'static, ([u8; 8], &'n ConstScope<'n>, Option<&'n TableSet<'n>>, &'n Index<'n>)>,
+    scopes: Scratch<([u8; 8], &'n ConstScope<'n>, Option<&'n TableSet<'n>>, &'n Index<'n>)>,
     sources: Option<&'n dyn blaze_ladder::front2::body_host::BodySources>,
     texts: Option<&'n crate::job_texts::JobTexts<'n>>,
     owners: Option<&'r TrackedOwners<'r>>,
@@ -2631,10 +2631,10 @@ const UNPLANNED_DATA_CELL: &str = "a data file read while evaluating a head's co
 
 /// Data-file cells read via `include_str!`/`include_bytes!` while evaluating a head's constant
 /// since `from` in `job.texts.data` (rule 21: every read file enters the cell's read list).
-fn data_read_cells<'n>(job: &JobCx<'_, '_, 'n, '_, '_>, from: usize) -> Option<Scratch<'static, CellId>> {
+fn data_read_cells<'n>(job: &JobCx<'_, '_, 'n, '_, '_>, from: usize) -> Option<Scratch<CellId>> {
     let data = job.texts.data.borrow();
     let slice = data.get(from..).unwrap_or(&[]);
-    let mut out: Scratch<'static, CellId> = { let alloc = job.g; Scratch::with_capacity(slice.len(), alloc) };
+    let mut out: Scratch<CellId> = { let alloc = job.g; Scratch::with_capacity(slice.len(), alloc) };
     for &(path, _, bytes) in slice {
         let file = CellId { of: Name::file(path.as_bytes()), cell: WHOLE };
         let seen = bytes.map_or_else(crate::data_include::absent_out, crate::data_include::data_out);
@@ -2674,7 +2674,7 @@ fn publish_since<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_, '_>, owners: &mut Owner
     let g = job.g;
     // one_head groups each owner's data reads once, before traversing the
     // recursive results. A sibling's includes never enter this cell's key.
-    let add_data = |want: Want, reads: &mut Scratch<'static, CellId>| {
+    let add_data = |want: Want, reads: &mut Scratch<CellId>| {
         if data_cells.is_empty() {
             return;
         }
@@ -2687,7 +2687,7 @@ fn publish_since<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_, '_>, owners: &mut Owner
             reads.dedup();
         }
     };
-    let mut gave_up: Scratch<'static, (Want, Cause, Option<Want>, Scratch<'static, Want>)> = { let alloc = g; Scratch::new(alloc) };
+    let mut gave_up: Scratch<(Want, Cause, Option<Want>, Scratch<Want>)> = { let alloc = g; Scratch::new(alloc) };
     for (w, failure, heads) in source.failures_from(fail_mark) {
         let Some((cause, needs)) = published(w, failure, job.records, g) else { continue };
         let mut owned_heads = { let alloc = g; Scratch::with_capacity(heads.len(), alloc) };
@@ -2700,7 +2700,7 @@ fn publish_since<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_, '_>, owners: &mut Owner
         let entry = FailedEntry { want: *want, cause: *cause, needs: *needs, reads: &reads, heads };
         publish_head(job.once.local, job.refusal, Err(entry), g)?;
     }
-    let mut fresh: Scratch<'static, Want> = { let alloc = g; Scratch::new(alloc) };
+    let mut fresh: Scratch<Want> = { let alloc = g; Scratch::new(alloc) };
     {  fresh.extend(source.frozen_from(mark).map(|(w, _)| w)); }
     for w in fresh.iter().copied() {
         let (frozen, read) = source.cell(w).map_err(|_| "a cell its job's source froze could not be read back (front2 tables/head.rs `HeadCells::cell`)")?;
@@ -2737,12 +2737,12 @@ fn publish_since<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_, '_>, owners: &mut Owner
 
 /// Cell `w`'s own reads as cells, sorted, each once (module docs): its names reads by owner, its
 /// evaluation's, and the text cell of each constant `consts` holds.
-fn cell_reads<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_, '_>, owners: &mut Owners<'s>, w: Want, consts: &[(LibKey, u128)]) -> Result<Scratch<'static, CellId>, &'static str> {
+fn cell_reads<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_, '_>, owners: &mut Owners<'s>, w: Want, consts: &[(LibKey, u128)]) -> Result<Scratch<CellId>, &'static str> {
     let g = job.g;
     // Recursive and direct freezes of this cell use the same receiver
     // pointers. Preserve their lookup dependencies on hits and failures too.
     let pointers = (job.pointer_reads)(w)?;
-    let mut out: Scratch<'static, CellId> = { let alloc = g; Scratch::with_capacity(16 + consts.len() + pointers.len(), alloc) };
+    let mut out: Scratch<CellId> = { let alloc = g; Scratch::with_capacity(16 + consts.len() + pointers.len(), alloc) };
     {  out.extend_from_slice(pointers); }
     names_of(job, owners, job.names, w, &mut |id| {  out.push(id) })?;
     names_of(job, owners, job.evals, w, &mut |id| {  out.push(id) })?;
@@ -2947,8 +2947,8 @@ fn cell_semantic_deps(
     want: Want,
     heads: &[Want],
     consts: &[(LibKey, u128)],
-) -> Scratch<'static, [u8; 8]> {
-    let mut out: Scratch<'static, [u8; 8]> = { let alloc = job.g; Scratch::new(alloc) };
+) -> Scratch<[u8; 8]> {
+    let mut out: Scratch<[u8; 8]> = { let alloc = job.g; Scratch::new(alloc) };
     let mut push = |prefix: [u8; 8]| {
         if prefix != [0u8; 8] {
             {  out.push(prefix); }
@@ -3036,7 +3036,7 @@ fn reads_from<'n, 's: 'n>(
     }
     let mut seen: blaze_hash::HashSet<[u8; WANT_BYTES], Alloc<'static>> = blaze_hash::HashSet::with_capacity_in(heads.len() + 1, g);
     seen.insert(want_bytes(want));
-    let mut next: Scratch<'static, Want> = { let alloc = g; Scratch::with_capacity(heads.len(), alloc) };
+    let mut next: Scratch<Want> = { let alloc = g; Scratch::with_capacity(heads.len(), alloc) };
     {  next.extend_from_slice(heads); }
     while let Some(w) = next.pop() {
         if !seen.insert(want_bytes(w)) {
@@ -3100,10 +3100,10 @@ fn cover<'j, 'n, 's: 'n>(job: &JobCx<'j, '_, 'n, '_, '_>, owners: &mut Owners<'s
         return Ok(held);
     }
     let g = job.g;
-    let mut cells: Scratch<'static, CellId> = { let alloc = g; Scratch::new(alloc) };
-    let mut members: Scratch<'static, Want> = { let alloc = g; Scratch::new(alloc) };
+    let mut cells: Scratch<CellId> = { let alloc = g; Scratch::new(alloc) };
+    let mut members: Scratch<Want> = { let alloc = g; Scratch::new(alloc) };
     let mut seen: blaze_hash::HashSet<[u8; WANT_BYTES], Alloc<'static>> = blaze_hash::HashSet::new_in(g);
-    let mut next: Scratch<'static, Want> = { let alloc = g; Scratch::new(alloc) };
+    let mut next: Scratch<Want> = { let alloc = g; Scratch::new(alloc) };
     {  next.push(w); }
     while let Some(x) = next.pop() {
         if !seen.insert(want_bytes(x)) {
@@ -3178,9 +3178,9 @@ fn alone<'n, 's: 'n>(job: &JobCx<'_, '_, 'n, '_, '_>, owners: &mut Owners<'s>, w
     let result = head_result(job, &source, want, made);
     // Every head its freeze read, through the heads they read in turn, and each constant whose
     // value a cell it read holds.
-    let mut seen: Scratch<'static, Want> = { let alloc = g; Scratch::new(alloc) };
-    let mut next: Scratch<'static, Want> = { let alloc = g; Scratch::new(alloc) };
-    let mut values: Scratch<'static, LibKey> = { let alloc = g; Scratch::new(alloc) };
+    let mut seen: Scratch<Want> = { let alloc = g; Scratch::new(alloc) };
+    let mut next: Scratch<Want> = { let alloc = g; Scratch::new(alloc) };
+    let mut values: Scratch<LibKey> = { let alloc = g; Scratch::new(alloc) };
     {  next.push(want); }
     while let Some(w) = next.pop() {
         if seen.contains(&w) {

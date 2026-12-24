@@ -281,8 +281,8 @@ fn classify_sfi_error(error: SfiVerifyError) -> SfiTrapKind {
 }
 
 /// Verified SFI AArch64 machine words extracted from a self-contained `CodeRecord`.
-pub(crate) struct VerifiedSfiWords<'a> {
-    pub words: Scratch<'a, u32>,
+pub(crate) struct VerifiedSfiWords {
+    pub words: Scratch<u32>,
 }
 
 /// Runs Blaze's static purity check + Lean-4 `blaze-sfi-verify` gate on raw AArch64 machine words.
@@ -298,7 +298,7 @@ pub(crate) fn verify_sfi_aarch64_words(words: &[u32]) -> Result<(), (SfiTrapKind
 pub(crate) fn verify_sfi_test_record<'a>(
     code_bytes: &[u8],
     alloc: Alloc<'a>,
-) -> Result<VerifiedSfiWords<'a>, SfiTrapKind> {
+) -> Result<VerifiedSfiWords, SfiTrapKind> {
     if check_record_purity_detail(code_bytes).is_err() {
         return Err(SfiTrapKind::ImpureForeignSymbol);
     }
@@ -323,7 +323,7 @@ pub(crate) fn verify_sfi_test_record<'a>(
 
 /// Outcome of a single isolated test execution (in-process JIT/SFI or simulated).
 #[derive(PartialEq, Eq, Debug)]
-pub(crate) enum TestExecOutcome<'a> {
+pub(crate) enum TestExecOutcome {
     /// Test returned normally.
     Returned,
     /// Only a string payload can satisfy an expected message, even an empty one.
@@ -336,14 +336,14 @@ pub(crate) enum TestExecOutcome<'a> {
     SfiTrap { kind: SfiTrapKind, detail: String },
 }
 
-impl<'a> TestExecOutcome<'a> {
+impl<'a> TestExecOutcome {
     pub(crate) fn from_completion(completion: TestCompletion<'_>, alloc: Alloc<'a>) -> Self {
         match completion {
             TestCompletion::NormalReturn => Self::Returned,
             TestCompletion::Panicked(None) => Self::Panicked { payload: None, truncated: false },
             TestCompletion::Panicked(Some(payload)) => Self::Panicked {
                 payload: Some({
-                    Covariant::new(str::to_owned(payload.message()), alloc)
+                    str::to_owned(payload.message())
                 }),
                 truncated: payload.truncated(),
             },
@@ -352,7 +352,7 @@ impl<'a> TestExecOutcome<'a> {
 
     /// Both execution routes feed the same report and payload into the test loop.
     pub(crate) fn into_report(self, alloc: Alloc<'a>) -> (How, String) {
-        let empty = || Covariant::new(String::new(), alloc);
+        let empty = || String::new();
         match self {
             Self::Returned => (How::Reported(Said::Returned), empty()),
             Self::Panicked { payload, .. } => {
@@ -369,7 +369,7 @@ impl<'a> TestExecOutcome<'a> {
 
 /// Evaluates Rust's `#[should_panic]` / `#[should_panic(expected = "...")]` rules against a test
 /// execution outcome. A truncated message can prove a match only within its retained prefix.
-pub(crate) fn judge_should_panic(should_panic: ShouldPanic<'_>, outcome: &TestExecOutcome<'_>) -> bool {
+pub(crate) fn judge_should_panic(should_panic: ShouldPanic<'_>, outcome: &TestExecOutcome) -> bool {
     match outcome {
         TestExecOutcome::Returned => matches!(should_panic, ShouldPanic::No),
         TestExecOutcome::Panicked { payload, .. } => match should_panic {
@@ -396,7 +396,7 @@ pub(crate) fn fuel_budget_for_deadline(budget: Nanos) -> i64 {
 /// extraction (`&str`, `String`, or unknown payload), guaranteeing a panic never unwinds past
 /// this test slot or corrupts sibling tests.
 #[cfg(test)]
-pub(crate) fn run_in_process_caught<'a, F>(f: F, alloc: Alloc<'a>) -> TestExecOutcome<'a>
+pub(crate) fn run_in_process_caught<'a, F>(f: F, alloc: Alloc<'a>) -> TestExecOutcome
 where
     F: FnOnce(),
 {
@@ -414,7 +414,7 @@ pub(crate) fn execute_sfi_code_record<'a>(
     code_bytes: &[u8],
     budget: Nanos,
     alloc: Alloc<'a>,
-) -> TestExecOutcome<'a> {
+) -> TestExecOutcome {
     let verified_words = match verify_sfi_test_record(code_bytes, alloc) {
         Ok(w) => w,
         Err(kind) => {
@@ -471,21 +471,21 @@ struct ActiveSlot<'s> {
 }
 
 /// Completed test verdict emitted by [`JitPoolCore`].
-pub(crate) struct JitCompletedTest<'a> {
+pub(crate) struct JitCompletedTest {
     pub row: u32,
     pub test: TestId,
     pub route: IsolationRoute,
     pub passed: bool,
     pub elapsed: Nanos,
-    pub outcome: TestExecOutcome<'a>,
+    pub outcome: TestExecOutcome,
 }
 
 /// Pure sans-IO fault-isolated worker pool core (no threads, no wall clock, no IO — driven
 /// identically by production workers and `blaze-sim` DSTs; rules 14, 18, 20, 69).
 pub(crate) struct JitPoolCore<'a, 's> {
     width: usize,
-    active: Scratch<'a, ActiveSlot<'s>>,
-    completed: Vec<JitCompletedTest<'a>>,
+    active: Scratch<ActiveSlot<'s>>,
+    completed: Vec<JitCompletedTest>,
     stats: TestExecutionStats,
     alloc: Alloc<'a>,
 }
@@ -496,7 +496,7 @@ impl<'a, 's> JitPoolCore<'a, 's> {
         Self {
             width: cap,
             active: { Scratch::with_capacity(cap.min(1024), alloc) },
-            completed: Covariant::new(Vec::new(), alloc),
+            completed: Vec::new(),
             stats: TestExecutionStats::default(),
             alloc,
         }
@@ -539,7 +539,7 @@ impl<'a, 's> JitPoolCore<'a, 's> {
 
     /// Completes an in-flight test cleanly; panics, timeouts, and SFI traps fail ONLY this test
     /// and never disrupt sibling active slots.
-    pub(crate) fn complete(&mut self, row: u32, now: Nanos, outcome: TestExecOutcome<'a>) -> bool {
+    pub(crate) fn complete(&mut self, row: u32, now: Nanos, outcome: TestExecOutcome) -> bool {
         let Some(pos) = self.active.iter().position(|slot| slot.spec.row == row) else {
             return false;
         };
@@ -576,7 +576,7 @@ impl<'a, 's> JitPoolCore<'a, 's> {
         timed_out
     }
 
-    fn record_completed(&mut self, spec: JitTaskSpec<'s>, elapsed: Nanos, outcome: TestExecOutcome<'a>) {
+    fn record_completed(&mut self, spec: JitTaskSpec<'s>, elapsed: Nanos, outcome: TestExecOutcome) {
         let passed = judge_should_panic(spec.should_panic, &outcome);
         self.stats.tests_executed = self.stats.tests_executed.saturating_add(1);
         match spec.route {
@@ -604,13 +604,13 @@ impl<'a, 's> JitPoolCore<'a, 's> {
         }
     }
 
-    pub(crate) fn drain_completed(&mut self) -> Vec<JitCompletedTest<'a>> {
-        core::mem::replace(&mut self.completed, Covariant::new(Vec::new(), self.alloc))
+    pub(crate) fn drain_completed(&mut self) -> Vec<JitCompletedTest> {
+        core::mem::replace(&mut self.completed, Vec::new())
     }
 }
 
 /// Local completed record emitted directly by [`HybridJitZygotes`] for zero-fork in-process runs.
-struct LocalEnded<'a> {
+struct LocalEnded {
     row: u32,
     test: TestId,
     micros: u64,
@@ -618,7 +618,7 @@ struct LocalEnded<'a> {
     text: String,
 }
 
-impl LocalEnded<'_> {
+impl LocalEnded {
     /// SFI verifies execution but supplies no entered-function trace for reuse.
     fn child_end(&self) -> ChildEnd<'_> {
         ChildEnd {
@@ -646,7 +646,7 @@ pub(crate) trait RowSfiProbe {
         row: u32,
         budget: Nanos,
         alloc: Alloc<'a>,
-    ) -> Option<TestExecOutcome<'a>>;
+    ) -> Option<TestExecOutcome>;
 }
 
 /// Hybrid `Zygotes` driver wired into `test_drive.rs::run_dirty`:
@@ -661,7 +661,7 @@ pub(crate) struct HybridJitZygotes<'a, 'p, Z: Zygotes, P: RowSfiProbe> {
     inner: Z,
     probe: &'p P,
     pool: JitPoolCore<'a, 'static>,
-    local_batch: Scratch<'a, LocalEnded<'a>>,
+    local_batch: Scratch<LocalEnded>,
     isolated_started: u64,
     alloc: Alloc<'a>,
 }
@@ -815,7 +815,7 @@ mod tests {
             test: test_id(0),
             micros: 1,
             how: How::Reported(Said::Returned),
-            text: Covariant::new(String::new(), alloc),
+            text: String::new(),
         };
         let end = local.child_end();
         assert!(end.entered.is_empty());
@@ -1087,7 +1087,7 @@ mod tests {
                         Nanos(start.0 + 500),
                         TestExecOutcome::SfiTrap {
                             kind: err.0,
-                            detail: { Covariant::new(str::to_owned(err.1), alloc) },
+                            detail: { str::to_owned(err.1) },
                         },
                     );
                     expected_failed += 1;

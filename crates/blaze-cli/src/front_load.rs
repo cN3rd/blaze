@@ -1848,7 +1848,7 @@ pub(crate) fn present(snapshot: &StoreSnapshot, one: &Unopened) -> Result<Result
 /// across overlapping dependency closures asks `EngineRecords` or `StoreSnapshot` at most once
 /// per unique crate per phase.
 pub(crate) struct CrateRecordsCache<'r> {
-    slots: crate::guarded::Scratch<'static, Option<(Input, CrateRecords<'r>)>>,
+    slots: crate::guarded::Scratch<Option<(Input, CrateRecords<'r>)>>,
     present: crate::guarded::Guarded<'static, blaze_own::cap::Vec<Option<Unopened>>>,
 }
 
@@ -2381,7 +2381,7 @@ pub(crate) struct StoreLoad<'n> {
     /// Each (crate, call) whose expansion was asked and none was served, with why when its
     /// directory names one ([`ExpansionRecordsError::Missing`]: the store lacks its record; a
     /// damaged row); `None`: the crate made no text for the call.
-    unserved: RefCell<crate::guarded::Scratch<'n, Unserved>>,
+    unserved: RefCell<crate::guarded::Scratch<Unserved>>,
     alloc: Alloc<'n>,
     stretch: StretchBump<'n>,
 }

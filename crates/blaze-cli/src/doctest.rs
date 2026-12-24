@@ -86,13 +86,13 @@ impl DoctestEdition {
 
 /// Execution mode of an extracted Rust doctest.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) enum DoctestKind<'a> {
+pub(crate) enum DoctestKind {
     /// Compile and execute; must return normally (exit 0).
     Run,
     /// Check / compile only; must compile with 0 errors (not executed).
     NoRun,
     /// Compilation must fail and emit every error code listed on the fence.
-    CompileFail { expected_codes: Vec<Covariant<'a, String>> },
+    CompileFail { expected_codes: Vec<String> },
     /// Compile and execute; must panic.
     ShouldPanic,
 }
@@ -106,7 +106,7 @@ pub(crate) struct Doctest<'a> {
     /// Byte offset of the physical comment or doc attribute holding the opening fence.
     source_at: usize,
     /// Execution mode (`Run`, `NoRun`, `CompileFail`, `ShouldPanic`).
-    pub(crate) kind: DoctestKind<'a>,
+    pub(crate) kind: DoctestKind,
     /// Fence carried `ignore` or `ignore-*`.
     pub(crate) ignore: bool,
     /// Effective edition (fence override or crate default).
@@ -121,21 +121,21 @@ pub(crate) struct Doctest<'a> {
 
 impl<'a> Doctest<'a> {
     /// Deterministic display name used for filtering and reporting (`<pkg>::<file>:<line>`).
-    pub(crate) fn display_name(&self, package: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
+    pub(crate) fn display_name(&self, package: &str, alloc: Alloc<'a>) -> String {
         format_scratch(alloc, format_args!("{package}::{}:{}", self.file.0.as_str(), self.line))
     }
 }
 
 /// One logical doc-comment line with its 1-based source line number.
-struct DocLine<'a> {
+struct DocLine {
     line: u32,
     source_at: usize,
     text: String,
 }
 
 /// One logical block of contiguous doc comments/attributes (all outer or all inner).
-struct DocBlock<'a> {
-    lines: Scratch<'a, DocLine<'a>>,
+struct DocBlock {
+    lines: Scratch<DocLine>,
 }
 
 /// Counts from running (or listing) extracted doctests.
@@ -209,7 +209,7 @@ pub(crate) fn extract_file<'a>(
     source: &str,
     default_edition: DoctestEdition,
     alloc: Alloc<'a>,
-) -> Scratch<'a, Doctest<'a>> {
+) -> Scratch<Doctest<'a>> {
     let blocks = collect_doc_blocks(source, alloc);
     let mut out = { Scratch::new(alloc) };
     for block in blocks.iter() {
@@ -220,23 +220,23 @@ pub(crate) fn extract_file<'a>(
 
 /// Scans `source` lexically (skipping non-doc comments, strings, raw strings, and char literals)
 /// and collects contiguous doc comment / `#[doc = "..."]` blocks with exact 1-based line numbers.
-fn collect_doc_blocks<'a>(source: &str, alloc: Alloc<'a>) -> Scratch<'a, DocBlock<'a>> {
+fn collect_doc_blocks<'a>(source: &str, alloc: Alloc<'a>) -> Scratch<DocBlock> {
     let bytes = source.as_bytes();
     let len = bytes.len();
     let mut i = 0usize;
     let mut line: u32 = 1;
     let mut blocks = { Scratch::new(alloc) };
     // Current contiguous doc block and whether it is inner (`//!`, `/*!`, `#![doc = ...]`).
-    let mut cur: Option<(bool, DocBlock<'a>)> = None;
+    let mut cur: Option<(bool, DocBlock)> = None;
 
-    let flush = |cur: &mut Option<(bool, DocBlock<'a>)>, blocks: &mut Vec<DocBlock<'a>>| {
+    let flush = |cur: &mut Option<(bool, DocBlock)>, blocks: &mut Vec<DocBlock>| {
         if let Some((_, block)) = cur.take().filter(|(_, block)| !block.lines.is_empty()) {
             blocks.push(block);
         }
     };
 
-    let push_doc = |cur: &mut Option<(bool, DocBlock<'a>)>,
-                    blocks: &mut Vec<DocBlock<'a>>,
+    let push_doc = |cur: &mut Option<(bool, DocBlock)>,
+                    blocks: &mut Vec<DocBlock>,
                     inner: bool,
                     doc_line: u32,
                     source_at: usize,
@@ -245,7 +245,7 @@ fn collect_doc_blocks<'a>(source: &str, alloc: Alloc<'a>) -> Scratch<'a, DocBloc
             flush(cur, blocks);
         }
         let (_, block) = cur.get_or_insert_with(|| { (inner, DocBlock { lines: Scratch::new(alloc) }) });
-        block.lines.push(DocLine { line: doc_line, source_at, text: Covariant::new(str::to_owned(text), alloc) });
+        block.lines.push(DocLine { line: doc_line, source_at, text: str::to_owned(text) });
     };
 
     while i < len {
@@ -363,8 +363,8 @@ fn collect_doc_blocks<'a>(source: &str, alloc: Alloc<'a>) -> Scratch<'a, DocBloc
 }
 
 fn push_block_comment_lines<'a>(
-    cur: &mut Option<(bool, DocBlock<'a>)>,
-    blocks: &mut Vec<DocBlock<'a>>,
+    cur: &mut Option<(bool, DocBlock)>,
+    blocks: &mut Vec<DocBlock>,
     inner: bool,
     start_line: u32,
     source_at: usize,
@@ -389,7 +389,7 @@ fn push_block_comment_lines<'a>(
             s = s.strip_prefix(' ').unwrap_or(s);
         }
         {
-            block.lines.push(DocLine { line: line_no, source_at, text: Covariant::new(str::to_owned(s), alloc) });
+            block.lines.push(DocLine { line: line_no, source_at, text: str::to_owned(s) });
         }
         line_no = line_no.saturating_add(1);
     }
@@ -487,7 +487,7 @@ fn parse_raw_string_literal<'a>(
                 h += 1;
             }
             if h == hashes {
-                let text = Covariant::new({ str::to_owned(&source[content_start..i]) }, alloc);
+                let text = { str::to_owned(&source[content_start..i]) };
                 return Some((text, i + 1 + hashes, line));
             }
         }
@@ -508,7 +508,7 @@ fn parse_quoted_string_literal<'a>(
         return None;
     }
     let mut i = start + 1;
-    let mut out = Covariant::new(String::new(), alloc);
+    let mut out = String::new();
     while i < len {
         let b = bytes[i];
         if b == b'"' {
@@ -573,15 +573,15 @@ fn parse_quoted_string_literal<'a>(
 }
 
 /// Parsed attributes from a Markdown code fence info string.
-struct FenceAttrs<'a> {
+struct FenceAttrs {
     is_rust: bool,
-    kind: DoctestKind<'a>,
+    kind: DoctestKind,
     ignore: bool,
     edition: Option<DoctestEdition>,
 }
 
 /// Parses a Markdown fence info string according to Rust doctest rules.
-fn parse_fence_info<'a>(info: &str, alloc: Alloc<'a>) -> FenceAttrs<'a> {
+fn parse_fence_info<'a>(info: &str, alloc: Alloc<'a>) -> FenceAttrs {
     let trimmed = info.trim();
     if trimmed.is_empty() {
         return FenceAttrs { is_rust: true, kind: DoctestKind::Run, ignore: false, edition: None };
@@ -591,7 +591,7 @@ fn parse_fence_info<'a>(info: &str, alloc: Alloc<'a>) -> FenceAttrs<'a> {
     let mut no_run = false;
     let mut compile_fail = false;
     let mut should_panic = false;
-    let mut expected_codes = Covariant::new(Vec::new(), alloc);
+    let mut expected_codes = Vec::new();
     let mut edition: Option<DoctestEdition> = None;
 
     for token in trimmed.split(|c: char| c == ',' || c == ';' || c.is_ascii_whitespace()) {
@@ -613,7 +613,7 @@ fn parse_fence_info<'a>(info: &str, alloc: Alloc<'a>) -> FenceAttrs<'a> {
             "edition2021" => edition = Some(DoctestEdition::E2021),
             "edition2024" => edition = Some(DoctestEdition::E2024),
             other if is_error_code_token(other) => {
-                expected_codes.push(Covariant::new(str::to_owned(other), alloc));
+                expected_codes.push(str::to_owned(other));
             }
             // Any unrecognized language/tag (e.g. `text`, `sh`, `bash`, `toml`, `json`, `c`,
             // `mermaid`, `console`, `plain`, `html`) marks this block as non-Rust.
@@ -638,7 +638,7 @@ fn parse_fence_info<'a>(info: &str, alloc: Alloc<'a>) -> FenceAttrs<'a> {
 /// Extracts fenced Rust code blocks from a single logical `DocBlock`.
 fn extract_fenced_blocks<'a>(
     file_path: &str,
-    block: &DocBlock<'a>,
+    block: &DocBlock,
     default_edition: DoctestEdition,
     out: &mut Vec<Doctest<'a>>,
     alloc: Alloc<'a>,
@@ -820,7 +820,7 @@ fn scan_external_mods<'s, 'f, 'a>(
     child_dir: &'f str,
     frame: &'f Frame,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, ExternalMod<'s, 'f>>, CliError> {
+) -> Result<Scratch<ExternalMod<'s, 'f>>, CliError> {
     use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
 
     // Keep literals whole and discard trivia, so neither line breaks nor semicolons
@@ -941,7 +941,7 @@ fn scan_external_mods<'s, 'f, 'a>(
 
 /// Discovered library crate eligible for doctests.
 #[derive(Debug)]
-pub(crate) struct LibDoctestTarget<'a> {
+pub(crate) struct LibDoctestTarget {
     pub(crate) package: String,
     pub(crate) version: String,
     pub(crate) crate_name: String,
@@ -958,7 +958,7 @@ pub(crate) fn discover_lib_targets<'a>(
     manifest_path: Option<&str>,
     frame: &Frame,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, LibDoctestTarget<'a>>, CliError> {
+) -> Result<Scratch<LibDoctestTarget>, CliError> {
     let start = match manifest_path {
         Some(mp) => crate::units::manifest_start_dir(mp, frame)?,
         None => "",
@@ -1032,11 +1032,11 @@ pub(crate) fn discover_lib_targets<'a>(
         };
         let version = member.version.as_ref().map_or("0.0.0", |v| v.as_str());
         out.push(LibDoctestTarget {
-            package: Covariant::new(str::to_owned(member.name.as_str()), alloc),
-            version: Covariant::new(str::to_owned(version), alloc),
-            crate_name: Covariant::new(str::to_owned(lib.name.as_str()), alloc),
-            pkg_dir: Covariant::new(str::to_owned(member.dir.as_str()), alloc),
-            lib_root: Covariant::new(str::to_owned(lib.root.as_str()), alloc),
+            package: str::to_owned(member.name.as_str()),
+            version: str::to_owned(version),
+            crate_name: str::to_owned(lib.name.as_str()),
+            pkg_dir: str::to_owned(member.dir.as_str()),
+            lib_root: str::to_owned(lib.root.as_str()),
             edition,
         });
     }
@@ -1052,10 +1052,10 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
     lib_root: &'f str,
     frame: &'f Frame,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, (&'f str, String)>, CliError> {
+) -> Result<Scratch<(&'f str, String)>, CliError> {
     // A path is shared by the worklist, visited set and sorted output.
     let mut visited = guard(blaze_hash::cap::Set::new(), alloc);
-    let mut results = { Scratch::new(alloc) };
+    let mut results = { alloc };
     let mut queue = { Scratch::new(alloc) };
     queue.push((join_rel("", lib_root, "", frame)?, true, false));
 
@@ -1122,7 +1122,7 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
             }
         }
         {
-            results.push((file_rel, Covariant::new(str::to_owned(source), alloc)));
+            results.push((file_rel, str::to_owned(source)));
         }
     }
     results.sort_unstable_by_key(|row| row.0);
@@ -1160,7 +1160,7 @@ fn join_rel<'f>(dir: &str, child: &str, suffix: &str, frame: &'f Frame) -> Resul
 /// Computes the relative path from a nested scratch directory (of depth `depth` segments beneath the
 /// checkout root) back to `pkg_dir` (which is relative to the checkout root; `""` for root pkg).
 fn rel_path_to_pkg<'a>(depth: usize, pkg_dir: &str, alloc: Alloc<'a>) -> String {
-    let mut s = Covariant::new(String::new(), alloc);
+    let mut s = String::new();
     for idx in 0..depth {
         if idx > 0 {
             s.push('/');
@@ -1177,7 +1177,7 @@ fn rel_path_to_pkg<'a>(depth: usize, pkg_dir: &str, alloc: Alloc<'a>) -> String 
 }
 
 /// Checks whether a doctest display name passes the user's `TestArgs` name/skip filters.
-fn matches_name_filter(name: &str, args: &TestArgs<'_, '_>) -> bool {
+fn matches_name_filter(name: &str, args: &TestArgs<'_>) -> bool {
     let ok_filter = match args.filter {
         Filter::All => true,
         Filter::Substring(pat) => name.contains(pat),
@@ -1275,7 +1275,7 @@ pub(crate) fn is_staged_manifest(path: Option<&str>) -> bool {
 }
 
 fn staged_case_id(
-    lib: &LibDoctestTarget<'_>,
+    lib: &LibDoctestTarget,
     dt: &Doctest<'_>,
     parent: ContentId,
     parent_at: usize,
@@ -1315,12 +1315,12 @@ fn staged_case_id(
 /// Query in nondecreasing source order, as produced by `extract_file`. Outline rows
 /// are in source preorder, so the last still-open row is the innermost parent.
 fn doctest_parents(
-    outline: &blaze_zir::file_items::Outline<'_>,
+    outline: &blaze_zir::file_items::Outline,
     source: &str,
     alloc: Alloc<'_>,
 ) -> impl FnMut(usize) -> (ContentId, usize) {
     let mut items = outline.items().iter().peekable();
-    let mut active: Scratch<'_, &blaze_surface::Item> = { Scratch::new(alloc) };
+    let mut active: Scratch<&blaze_surface::Item> = { Scratch::new(alloc) };
     let mut crate_hash = None;
     move |at| {
         while active.last().is_some_and(|item| bstd::int::idx(item.range.end) <= at) {
@@ -1430,7 +1430,7 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
     if test_args.list {
         for (lib, dt, _, _) in cases.iter() {
             let name = dt.display_name(lib.package.as_str(), alloc);
-            if !matches_name_filter(name.0.as_str(), &test_args) {
+            if !matches_name_filter(name.as_str(), &test_args) {
                 continue;
             }
             if test_args.ignored == Ignored::Only && !dt.ignore {
@@ -1470,7 +1470,7 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
 
     for (lib, dt, parent, parent_at) in cases.iter() {
         let name = dt.display_name(lib.package.as_str(), alloc);
-        if !matches_name_filter(name.0.as_str(), &test_args) {
+        if !matches_name_filter(name.as_str(), &test_args) {
             summary.filtered = summary.filtered.saturating_add(1);
             continue;
         }
@@ -1529,11 +1529,11 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
             }
             CaseVerdict::Failed(reason) => {
                 summary.failed = summary.failed.saturating_add(1);
-                report_case_failed(cx, out, test_args.format, name.0.as_str(), &reason)?;
+                report_case_failed(cx, out, test_args.format, name.as_str(), &reason)?;
             }
             CaseVerdict::NotRun(reason) => {
                 summary.not_run = summary.not_run.saturating_add(1);
-                report_case_not_run(cx, out, test_args.format, name.0.as_str(), &reason)?;
+                report_case_not_run(cx, out, test_args.format, name.as_str(), &reason)?;
             }
         }
         if let Some(error) = cleanup_error {
@@ -1565,10 +1565,10 @@ fn execute_single_doctest(
     flags: &Flags<'_>,
     case_rel: &str,
     id: ContentId,
-    lib: &LibDoctestTarget<'_>,
+    lib: &LibDoctestTarget,
     dt: &Doctest<'_>,
     root_lock: Option<&str>,
-    test_args: &TestArgs<'_, '_>,
+    test_args: &TestArgs<'_>,
     toolchain: blaze_toolchain::ToolchainId,
     alloc: Alloc<'_>,
 ) -> CaseVerdict {
@@ -1584,7 +1584,7 @@ fn execute_single_doctest(
     let package = format_covariant(alloc, format_args!("blaze_doctest_{:032x}", id.fingerprint().0));
 
     let rel_pkg = { rel_path_to_pkg(2, lib.pkg_dir.as_str(), alloc) };
-    let mut manifest = Covariant::new(String::new(), alloc);
+    let mut manifest = String::new();
     // Ephemeral doctest crates always declare the enclosing library as a dependency even when
     // a standalone snippet (e.g. `compile_fail` or self-contained example) does not reference it.
     // Allowing `blaze::unused_dependency` here prevents `compile_fail` doctests that should fail
@@ -1601,7 +1601,7 @@ fn execute_single_doctest(
         return CaseVerdict::NotRun(why);
     }
     let lock_rel = format_covariant(alloc, format_args!("{case_rel}/Cargo.lock"));
-    let mut lock_text = Covariant::new(String::new(), alloc);
+    let mut lock_text = String::new();
     match root_lock {
         Some(existing) => {
             lock_text.push_str(existing);

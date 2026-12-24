@@ -175,7 +175,7 @@ pub(super) fn make_unbuilt_stub_record(
 }
 
 /// Maps `blaze_ladder::run::special::Roots` to `blaze_export::Entry`.
-pub(super) fn entry_of_roots(roots: &Roots<'_>) -> Entry {
+pub(super) fn entry_of_roots(roots: &Roots) -> Entry {
     if let Some(shim) = roots.shim() {
         return Entry::LangStart { lang_start: shim.lang_start.symbol, main: shim.main.symbol };
     }
@@ -314,7 +314,7 @@ impl body_ids::Form for RetiredForm<'_> {
         body_ids::Form::code_entry(&body_ids::EntryForm, store, under, bytes)
     }
 
-    fn declared(&self, bytes: &[u8], out: &mut body_ids::DeclaredList<'_>) -> Result<(), EntryError> {
+    fn declared(&self, bytes: &[u8], out: &mut body_ids::DeclaredList) -> Result<(), EntryError> {
         let Some(edges) = self.0 else {
             return body_ids::Form::declared(&body_ids::EntryForm, bytes, out);
         };
@@ -689,7 +689,7 @@ struct ReadyInstance {
 
 fn ready_instances(
     early: &mut crate::engine_check::EarlyEntry, heap: &'static blaze_own::Heap,
-) -> crate::guarded::Scratch<'static, ReadyInstance> {
+) -> crate::guarded::Scratch<ReadyInstance> {
     let mut rows = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
     let mut collect = |key, result: &mut Option<crate::engine_check::EarlyCode>| {
         // A refusal still belongs to its exact order. Leave it there until
@@ -717,7 +717,7 @@ fn ready_instances(
 
 fn index_instances(
     rows: &mut [ReadyInstance], heap: &'static blaze_own::Heap,
-) -> Result<crate::guarded::Scratch<'static, u32>, CliError> {
+) -> Result<crate::guarded::Scratch<u32>, CliError> {
     rows.sort_unstable_by(|a, b| (a.key, a.product.name.as_slice()).cmp(&(b.key, b.product.name.as_slice())));
     let mut counts = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
     let mut previous = None;
@@ -796,7 +796,7 @@ fn instance_flusher<'r, D: blaze_core::Driver>(
 
 struct WalkShardSink<'a, D: blaze_core::Driver> {
     lent: &'a blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
-    keys: &'a mut crate::guarded::Scratch<'static, blaze_cas::Key>,
+    keys: &'a mut crate::guarded::Scratch<blaze_cas::Key>,
 }
 
 impl<D: blaze_core::Driver> ShardPersistSink for WalkShardSink<'_, D> {
@@ -828,8 +828,8 @@ struct ExportWalkHost<'h, 'a, 'f, 'n, 'c, 'i, 'l, D: blaze_core::Driver> {
     early: Option<crate::engine_check::EmittedEntry>,
     ready: &'h [ReadyInstance],
     lent: &'h blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
-    made: crate::guarded::Scratch<'static, ReadyInstance>,
-    made_keys: crate::guarded::Scratch<'static, blaze_cas::Key>,
+    made: crate::guarded::Scratch<ReadyInstance>,
+    made_keys: crate::guarded::Scratch<blaze_cas::Key>,
     flushing: Option<GuardedShards<'h, D>>,
     cx: &'h Cx,
     start_row: usize,
@@ -843,18 +843,18 @@ struct ExportWalkHost<'h, 'a, 'f, 'n, 'c, 'i, 'l, D: blaze_core::Driver> {
     builder: &'h blaze_ladder::code_records::Builder,
     walk: &'h mut Walk<'a>,
     codes: &'h mut HomeCodeStore<'c, D>,
-    row_lir_keys: &'h mut crate::guarded::Scratch<'static, Option<[u8; 32]>>,
+    row_lir_keys: &'h mut crate::guarded::Scratch<Option<[u8; 32]>>,
     pending_typed_batches: &'h mut Vec<crate::engine_body_record::WorkerTypedBatch, SharedAlloc<'static>>,
     pending_body_ir_puts: &'h mut Vec<DepBodyIrRecord, SharedAlloc<'static>>,
-    dep_typed_program: &'h mut crate::guarded::Scratch<'a, blaze_cas::Key>,
-    dep_typed_toolchain: &'h mut crate::guarded::Scratch<'a, blaze_cas::Key>,
+    dep_typed_program: &'h mut crate::guarded::Scratch<blaze_cas::Key>,
+    dep_typed_toolchain: &'h mut crate::guarded::Scratch<blaze_cas::Key>,
     maker: &'h mut SerialMaker<'n, crate::run_ids::Runnable, SharedTyping<crate::engine_body_record::StoreTyped<'n>>>,
     verified: &'h mut crate::test_cache::VerifiedCache,
     edge_recorder: &'h mut WalkEdgeRecorder<'a>,
-    scratch: &'h mut Scratch<'a>,
+    scratch: &'h mut Scratch,
     made_buf: body_ids::EntryBuffer<'static>,
-    outcomes: &'h mut crate::guarded::Scratch<'a, RowOutcome>,
-    par_outcomes: crate::guarded::Scratch<'static, Option<RowOutcome>>,
+    outcomes: &'h mut crate::guarded::Scratch<RowOutcome>,
+    par_outcomes: crate::guarded::Scratch<Option<RowOutcome>>,
     window: WalkWindow<body_ids::Pending, WalkCompletion>,
     dispatch: crate::engine_check::BodyEmitScheduler<CompileRequest<crate::run_ids::Runnable>>,
     worker_verify_ns: u64,
@@ -873,7 +873,7 @@ struct ExportWalkHost<'h, 'a, 'f, 'n, 'c, 'i, 'l, D: blaze_core::Driver> {
     balanced_bodies: &'h mut usize,
     hot_filter: Option<HotFilter<'h>>,
     hot_crate_names: Option<Map<[u8; 8], &'h str, FixedState, Alloc<'static>>>,
-    row_depths: &'h mut GuardedVec<'static, u32>,
+    row_depths: &'h mut GuardedVec<u32>,
     failure_policy: FailurePolicy,
     failures: &'h WalkFailureCollector,
     top_stats: Option<&'h mut CompileTopStats>,
@@ -886,7 +886,7 @@ struct ExportWalkHost<'h, 'a, 'f, 'n, 'c, 'i, 'l, D: blaze_core::Driver> {
 
 #[inline]
 fn propagate_row_depths(
-    row_depths: &mut GuardedVec<'static, u32>,
+    row_depths: &mut GuardedVec<u32>,
     parent_row: usize,
     new_walk_len: usize,
 ) {
@@ -897,7 +897,7 @@ fn propagate_row_depths(
     }
 }
 
-type RowProfiles = GuardedVec<'static, Option<EmitProfile>>;
+type RowProfiles = GuardedVec<Option<EmitProfile>>;
 type HotFilter<'h> = (&'h super::bundle_hot::HotBundleWalkPolicy<'h>, &'h mut RowProfiles);
 
 pub(super) enum JitWalk<'h> {
@@ -2151,16 +2151,16 @@ pub(super) fn walk_remaining_parallel<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     next_row: &mut usize,
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     codes: &mut HomeCodeStore<'_, D>,
-    row_lir_keys: &mut crate::guarded::Scratch<'static, Option<[u8; 32]>>,
+    row_lir_keys: &mut crate::guarded::Scratch<Option<[u8; 32]>>,
     pending_typed_batches: &mut Vec<crate::engine_body_record::WorkerTypedBatch, SharedAlloc<'static>>,
     pending_body_ir_puts: &mut Vec<DepBodyIrRecord, SharedAlloc<'static>>,
-    dep_typed_program: &mut crate::guarded::Scratch<'a, blaze_cas::Key>,
-    dep_typed_toolchain: &mut crate::guarded::Scratch<'a, blaze_cas::Key>,
+    dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
+    dep_typed_toolchain: &mut crate::guarded::Scratch<blaze_cas::Key>,
     maker: &mut SerialMaker<'n, crate::run_ids::Runnable, SharedTyping<crate::engine_body_record::StoreTyped<'n>>>,
     verified: &mut crate::test_cache::VerifiedCache,
     edge_recorder: &mut WalkEdgeRecorder<'a>,
-    scratch: &mut Scratch<'a>,
-    outcomes: &mut crate::guarded::Scratch<'a, RowOutcome>,
+    scratch: &mut Scratch,
+    outcomes: &mut crate::guarded::Scratch<RowOutcome>,
     compiled: &mut usize,
     cached: &mut usize,
     unkeyed: &mut usize,
@@ -2173,7 +2173,7 @@ pub(super) fn walk_remaining_parallel<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     fast_dev_bodies: &mut usize,
     balanced_bodies: &mut usize,
     jit: Option<JitWalk<'_>>,
-    row_depths: &mut GuardedVec<'static, u32>,
+    row_depths: &mut GuardedVec<u32>,
     failure_policy: FailurePolicy,
     failures: &WalkFailureCollector,
     top_stats: Option<&mut CompileTopStats>,
@@ -2460,16 +2460,16 @@ pub(super) struct WalkState<'a, 'm, 'n, D: blaze_core::Driver> {
     pub(super) next_row: usize,
     pub(super) lent: &'m blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     pub(super) codes: HomeCodeStore<'m, D>,
-    pub(super) row_lir_keys: crate::guarded::Scratch<'static, Option<[u8; 32]>>,
+    pub(super) row_lir_keys: crate::guarded::Scratch<Option<[u8; 32]>>,
     pub(super) pending_typed_batches: Vec<crate::engine_body_record::WorkerTypedBatch, SharedAlloc<'static>>,
     pub(super) pending_body_ir_puts: Vec<DepBodyIrRecord, SharedAlloc<'static>>,
-    pub(super) dep_typed_program: crate::guarded::Scratch<'a, blaze_cas::Key>,
-    pub(super) dep_typed_toolchain: crate::guarded::Scratch<'a, blaze_cas::Key>,
+    pub(super) dep_typed_program: crate::guarded::Scratch<blaze_cas::Key>,
+    pub(super) dep_typed_toolchain: crate::guarded::Scratch<blaze_cas::Key>,
     pub(super) maker: SerialMaker<'n, crate::run_ids::Runnable, SharedTyping<crate::engine_body_record::StoreTyped<'n>>>,
     pub(super) verified: crate::test_cache::VerifiedCache,
     pub(super) edge_recorder: WalkEdgeRecorder<'a>,
-    pub(super) scratch: Scratch<'a>,
-    pub(super) outcomes: crate::guarded::Scratch<'a, RowOutcome>,
+    pub(super) scratch: Scratch,
+    pub(super) outcomes: crate::guarded::Scratch<RowOutcome>,
     pub(super) counts: ExportWalkCounts,
     pub(super) top_stats: Option<CompileTopStats>,
     pub(super) row_scratch: Frame,
@@ -3049,7 +3049,7 @@ fn promote_pareto_rows<D: blaze_core::Driver>(
         let outcome = state.outcomes.get(row).ok_or_else(|| error(format_args!("missing walk outcome")))?;
         let (baseline, proof) = match outcome {
             RowOutcome::Keyed(key) => {
-                let (under, bytes) = entry_under(&state.codes, *key)
+                let (under, bytes) = entry_under(&state.codes, key)
                     .map_err(|why| error(format_args!("baseline lookup: {why}")))?
                     .ok_or_else(|| error(format_args!("missing baseline entry {key}")))?;
                 (bytes, state.codes.pinned_record(under, bytes))
@@ -3189,11 +3189,11 @@ fn promote_pareto_rows<D: blaze_core::Driver>(
 /// `.init_array` / `__mod_init_func` initializer statics.
 #[inline(never)]
 pub(super) fn seed_export_walk_roots(
-    roots: &Roots<'_>,
+    roots: &Roots,
     inits: &[(blaze_id::ItemKey, Option<u32>)],
     frame: &Frame,
     heap: &'static blaze_own::Heap,
-) -> Result<(Walk<'static>, crate::guarded::Scratch<'static, InitStatic>), CliError> {
+) -> Result<(Walk<'static>, crate::guarded::Scratch<InitStatic>), CliError> {
     let mut walk = Walk::new_in(heap.alloc());
     let mut root_order = { let alloc = heap.alloc();
         let mut order = crate::guarded::Scratch::with_capacity(roots.len(), alloc);

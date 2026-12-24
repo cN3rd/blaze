@@ -1262,7 +1262,7 @@ pub(crate) fn take_packs_from<O: Origin + ?Sized>(
         let mut counted = Counted { origin: &mut *origin, heads: 0, reads: 0 };
 
         // Filter out already-local keys before planning so sparse vs dense selection sees exact need.
-        let mut missing_keys: Scratch<'_, ContentId> = { Scratch::new(alloc) };
+        let mut missing_keys: Scratch<ContentId> = { Scratch::new(alloc) };
         let mut already: u32 = 0;
         let effective_need: Option<&[ContentId]> = if let Some(keys) = needed_keys {
             missing_keys.reserve(keys.len());
@@ -1319,9 +1319,9 @@ pub(crate) fn take_packs_from<O: Origin + ?Sized>(
             }
 
             // 3a. Handle LAN P2P probes first.
-            let mut origin_wire_actions: Scratch<'_, (u32, Object, usize, u64)> = { Scratch::new(alloc) };
-            let mut origin_range_actions: Scratch<'_, (u32, Object, u64, usize, u64)> = { Scratch::new(alloc) };
-            let mut peer_wire_actions: Scratch<'_, (u32, ContentId, u64)> = { Scratch::new(alloc) };
+            let mut origin_wire_actions: Scratch<(u32, Object, usize, u64)> = { Scratch::new(alloc) };
+            let mut origin_range_actions: Scratch<(u32, Object, u64, usize, u64)> = { Scratch::new(alloc) };
+            let mut peer_wire_actions: Scratch<(u32, ContentId, u64)> = { Scratch::new(alloc) };
 
             for &action in actions.as_slice() {
                 match action {
@@ -1437,7 +1437,7 @@ pub(crate) fn take_packs_from<O: Origin + ?Sized>(
             // 3c. Execute batched origin wire + coalesced range reads via ONE `Origin::read_batch`.
             let total_origin = origin_wire_actions.len() + origin_range_actions.len();
             if total_origin > 0 {
-                let mut bufs: Scratch<'_, GuardedVec<'_, u8>> = { Scratch::with_capacity(total_origin, alloc) };
+                let mut bufs: Scratch<GuardedVec<u8>> = { Scratch::with_capacity(total_origin, alloc) };
                 for &(_, _, len, _) in origin_wire_actions.as_slice() {
                     let mut b = GuardedVec::with_capacity_in(len, super::STORE_BUFFERS.handle());
                     b.resize(len, 0);
@@ -1448,7 +1448,7 @@ pub(crate) fn take_packs_from<O: Origin + ?Sized>(
                     b.resize(len, 0);
                     bufs.push(b);
                 }
-                let mut reads: Scratch<'_, BatchRead<'_>> = { Scratch::with_capacity(total_origin, alloc) };
+                let mut reads: Scratch<BatchRead<'_>> = { Scratch::with_capacity(total_origin, alloc) };
                 let (wire_bufs, range_bufs) = bufs.as_mut_slice().split_at_mut(origin_wire_actions.len());
                 for (&(id, object, _, deadline_ns), buf) in origin_wire_actions.as_slice().iter().zip(wire_bufs.iter_mut()) {
                     reads.push(BatchRead { id, object, at: 0, into: buf.as_mut_slice(), deadline_ns });
@@ -1456,7 +1456,7 @@ pub(crate) fn take_packs_from<O: Origin + ?Sized>(
                 for (&(id, object, at, _, deadline_ns), buf) in origin_range_actions.as_slice().iter().zip(range_bufs.iter_mut()) {
                     reads.push(BatchRead { id, object, at, into: buf.as_mut_slice(), deadline_ns });
                 }
-                let mut outcomes: Scratch<'_, BatchOutcome> = { Scratch::with_capacity(total_origin, alloc) };
+                let mut outcomes: Scratch<BatchOutcome> = { Scratch::with_capacity(total_origin, alloc) };
                 outcomes.resize(total_origin, BatchOutcome { result: Err(OriginError::Unreadable), at_ns: 0 });
                 let mut now_fn = || now_ns(clock);
                 counted.read_batch(reads.as_mut_slice(), &mut now_fn, outcomes.as_mut_slice());
@@ -1646,7 +1646,7 @@ fn fetch_and_register_pack_indices<O: Origin + ?Sized>(
     alloc: StoreAlloc,
 ) -> Result<(), TakeError> {
     let batch_cap = pack_digests.len().min(PACK_INDEX_IN_FLIGHT);
-    let mut pack_bufs: Scratch<'_, GuardedVec<'_, u8>> =
+    let mut pack_bufs: Scratch<GuardedVec<u8>> =
         { Scratch::with_capacity(batch_cap, alloc) };
     for _ in 0..batch_cap {
         pack_bufs.push(GuardedVec::new_in(super::STORE_BUFFERS.handle()));
@@ -1664,7 +1664,7 @@ fn fetch_and_register_pack_indices<O: Origin + ?Sized>(
 
         // Round 0: parallel initial ranged GET of all pack indices in this batch.
         let deadline = now_ns(clock).saturating_add(READ_WAIT_NS);
-        let mut reads: Scratch<'_, BatchRead<'_>> = { Scratch::with_capacity(batch_len, alloc) };
+        let mut reads: Scratch<BatchRead<'_>> = { Scratch::with_capacity(batch_len, alloc) };
         if let Some(active_bufs) = pack_bufs.as_mut_slice().get_mut(..batch_len) {
             for (i, (&pack_digest, buf)) in batch.iter().zip(active_bufs.iter_mut()).enumerate() {
                 buf.clear();
@@ -1678,7 +1678,7 @@ fn fetch_and_register_pack_indices<O: Origin + ?Sized>(
                 }); }
             }
         }
-        let mut outcomes: Scratch<'_, BatchOutcome> = { Scratch::with_capacity(batch_len, alloc) };
+        let mut outcomes: Scratch<BatchOutcome> = { Scratch::with_capacity(batch_len, alloc) };
         outcomes.resize(batch_len, BatchOutcome { result: Err(OriginError::Unreadable), at_ns: 0 });
         let mut now_fn = || now_ns(clock);
         counted.read_batch(reads.as_mut_slice(), &mut now_fn, outcomes.as_mut_slice());
@@ -1729,7 +1729,7 @@ fn fetch_and_register_pack_indices<O: Origin + ?Sized>(
             }
             let mut old_lens = [0usize; PACK_INDEX_IN_FLIGHT];
             let mut wants = [0usize; PACK_INDEX_IN_FLIGHT];
-            let mut active_indices: Scratch<'_, usize> = { Scratch::with_capacity(batch_len, alloc) };
+            let mut active_indices: Scratch<usize> = { Scratch::with_capacity(batch_len, alloc) };
             for i in 0..batch_len {
                 if !unfinished.get(i).copied().unwrap_or(false) {
                     continue;
@@ -1755,7 +1755,7 @@ fn fetch_and_register_pack_indices<O: Origin + ?Sized>(
                 { active_indices.push(i); }
             }
             let cont_deadline = now_ns(clock).saturating_add(READ_WAIT_NS);
-            let mut cont_reads: Scratch<'_, BatchRead<'_>> =
+            let mut cont_reads: Scratch<BatchRead<'_>> =
                 { Scratch::with_capacity(active_indices.len(), alloc) };
             if let Some(active_bufs) = pack_bufs.as_mut_slice().get_mut(..batch_len) {
                 for (i, (&pack_digest, buf)) in batch.iter().zip(active_bufs.iter_mut()).enumerate() {
@@ -1775,7 +1775,7 @@ fn fetch_and_register_pack_indices<O: Origin + ?Sized>(
                     }
                 }
             }
-            let mut cont_outcomes: Scratch<'_, BatchOutcome> =
+            let mut cont_outcomes: Scratch<BatchOutcome> =
                 { Scratch::with_capacity(cont_reads.len(), alloc) };
             cont_outcomes.resize(cont_reads.len(), BatchOutcome { result: Err(OriginError::Unreadable), at_ns: 0 });
             let mut cont_now = || now_ns(clock);
@@ -1814,13 +1814,13 @@ fn fetch_and_register_pack_indices<O: Origin + ?Sized>(
 
         // Verify all fetched pack indices in this batch ONCE (parallelized across `cx` workers
         // when >1 pack is present, Rule 74), then register in deterministic `pack_digests` order.
-        let mut verify_inputs: Scratch<'_, (ContentId, &[u8])> =
+        let mut verify_inputs: Scratch<(ContentId, &[u8])> =
             { Scratch::with_capacity(batch_len, alloc) };
         for (i, &pack_digest) in batch.iter().enumerate() {
             let bytes = pack_bufs.as_slice().get(i).map_or(&[][..], GuardedVec::as_slice);
             verify_inputs.push((pack_digest, bytes));
         }
-        let mut verified_slots: Scratch<'_, Option<Result<VerifiedPackIndex<'_>, Refused>>> =
+        let mut verified_slots: Scratch<Option<Result<VerifiedPackIndex<'_>, Refused>>> =
             { Scratch::with_capacity(batch_len, alloc) };
         for _ in 0..batch_len {
             verified_slots.push(None);
@@ -2002,7 +2002,7 @@ fn fetch_wave_bytes<O: Origin + ?Sized>(
     let wave_len = wave_rows.len();
 
     // Validate every row's declared lengths BEFORE allocating or fetching any bytes.
-    let mut wire_lens: Scratch<'_, usize> = { Scratch::with_capacity(wave_len, alloc) };
+    let mut wire_lens: Scratch<usize> = { Scratch::with_capacity(wave_len, alloc) };
     for row in wave_rows {
         if row.len > SEGMENT_TAKEN_MOST {
             return Err(TakeError::TooLarge { what: "a segment's length", len: row.len, most: SEGMENT_TAKEN_MOST });
@@ -2024,19 +2024,19 @@ fn fetch_wave_bytes<O: Origin + ?Sized>(
     }
     let mut lan_hit_mask = 0u32;
     if let Some((cx, lan_cfg)) = lan.filter(|_| taken.peer.asks() && !wave_rows.is_empty()) {
-        let mut digests: Scratch<'_, ContentId> = { Scratch::with_capacity(wave_len, alloc) };
+        let mut digests: Scratch<ContentId> = { Scratch::with_capacity(wave_len, alloc) };
         for row in wave_rows {
             digests.push(row.segment);
         }
         let (nonce, port_seed) = lan_probe_seeds(set, generation, wave_start, now_ns(clock));
         let probed = crate::peer::probe_lan_segz(cx, lan_cfg.net, clock, nonce, port_seed, lan_cfg.targets, digests.as_slice(), lan_cfg.wait);
         if let Some((peer_addr, peer_mask)) = taken.peer.after_probe(probed, lan_cfg.wait) {
-            let mut lan_wire_bufs: Scratch<'_, blaze_own::Vec<u8, blaze_mem::Kept>> =
+            let mut lan_wire_bufs: Scratch<blaze_own::Vec<u8, blaze_mem::Kept>> =
                 { Scratch::with_capacity(wave_len, alloc) };
             for _ in 0..wave_len {
                 lan_wire_bufs.push(blaze_own::Vec::new_in(kept_alloc));
             }
-            let mut lan_decoded: Scratch<'_, Option<VerifiedWireSegment<'_, blaze_mem::Kept>>> =
+            let mut lan_decoded: Scratch<Option<VerifiedWireSegment<'_, blaze_mem::Kept>>> =
                 { Scratch::with_capacity(wave_len, alloc) };
             for _ in 0..wave_len {
                 lan_decoded.push(None);
@@ -2083,7 +2083,7 @@ fn fetch_wave_bytes<O: Origin + ?Sized>(
 
     if !origin_items.is_empty() {
         let deadline = now_ns(clock).saturating_add(READ_WAIT_NS);
-        let mut reads: Scratch<'_, BatchRead<'_>> = { Scratch::with_capacity(origin_items.len(), alloc) };
+        let mut reads: Scratch<BatchRead<'_>> = { Scratch::with_capacity(origin_items.len(), alloc) };
         for (i, row, buf) in origin_items.as_mut_slice().iter_mut() {
             { reads.push(BatchRead {
                 id: u32::try_from(*i).unwrap_or(0),
@@ -2093,7 +2093,7 @@ fn fetch_wave_bytes<O: Origin + ?Sized>(
                 deadline_ns: deadline,
             }); }
         }
-        let mut outcomes: Scratch<'_, BatchOutcome> = { Scratch::with_capacity(reads.len(), alloc) };
+        let mut outcomes: Scratch<BatchOutcome> = { Scratch::with_capacity(reads.len(), alloc) };
         outcomes.resize(reads.len(), BatchOutcome { result: Err(OriginError::Unreadable), at_ns: 0 });
         let mut now_fn = || now_ns(clock);
         origin.read_batch(reads.as_mut_slice(), &mut now_fn, outcomes.as_mut_slice());
@@ -2264,7 +2264,7 @@ fn put_verified_wave<D: Driver>(
         #[cfg(test)]
         if plant.root_each_segment {
             place.commit().map_err(TakeError::Place)?;
-            let mut so_far: Scratch<'_, CasKey> = { Scratch::with_capacity(kept.len(), alloc) };
+            let mut so_far: Scratch<CasKey> = { Scratch::with_capacity(kept.len(), alloc) };
             so_far.extend_from_slice(kept.as_slice());
             so_far.as_mut_slice().sort_unstable();
             so_far.dedup();
@@ -2494,7 +2494,7 @@ fn take_counted<D: Driver, O: Origin + ?Sized>(
     //    `place` concurrently while wave `k+1` verifies. ZERO unverified bytes can ever reach
     //    `place.put_record` (enforced by the proof type `OwnedVerifiedSegment`).
     let records_cap = usize::try_from(records_named).unwrap_or(0);
-    let mut kept: Scratch<'_, CasKey> = { Scratch::with_capacity(records_cap, alloc) };
+    let mut kept: Scratch<CasKey> = { Scratch::with_capacity(records_cap, alloc) };
     let mut receipt_verify = ReceiptVerifyState::default();
     let kept_alloc = blaze_mem::Kept(blaze_mem::Tag::Store);
 
@@ -2570,7 +2570,7 @@ fn take_counted<D: Driver, O: Origin + ?Sized>(
                 }
                 if plant.root_each_segment {
                     place.commit().map_err(TakeError::Place)?;
-                    let mut so_far: Scratch<'_, CasKey> = { Scratch::with_capacity(kept.len(), alloc) };
+                    let mut so_far: Scratch<CasKey> = { Scratch::with_capacity(kept.len(), alloc) };
                     so_far.extend_from_slice(kept.as_slice());
                     so_far.as_mut_slice().sort_unstable();
                     so_far.dedup();
@@ -3748,7 +3748,7 @@ mod pipeline_tests {
 
     struct BatchRecordingOrigin<'a> {
         inner: FolderOrigin<'a>,
-        pack_batch_sizes: GuardedVec<'static, usize>,
+        pack_batch_sizes: GuardedVec<usize>,
     }
 
     impl blaze_remote::read::Origin for BatchRecordingOrigin<'_> {
@@ -4017,7 +4017,7 @@ mod pipeline_tests {
         objects: &'a [(S, B)],
         probe: Option<&'a super::OverlapProbe>,
         clock: &'a bstd::clock::Clock,
-        wave_batch_sizes: GuardedVec<'static, usize>,
+        wave_batch_sizes: GuardedVec<usize>,
         wave_calls: usize,
     }
 
@@ -4095,7 +4095,7 @@ mod pipeline_tests {
         objects: &[(S, B)],
         target_val: &[u8],
         alloc: super::StoreAlloc,
-    ) -> (GuardedVec<'static, (blaze_own::String<super::StoreAlloc>, std::vec::Vec<u8, super::StoreAlloc>)>, bool) {
+    ) -> (GuardedVec<(blaze_own::String<super::StoreAlloc>, std::vec::Vec<u8, super::StoreAlloc>)>, bool) {
         let (raw_seg_name, raw_seg_bytes) = objects
             .iter()
             .find(|(n, b)| n.as_ref().starts_with("seg-") && super::super::published_e2e_tests::contains(b.as_ref(), target_val))

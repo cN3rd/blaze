@@ -329,16 +329,16 @@ impl crate::engine_check::EarlyJit {
 /// Intentionally neither `Copy` nor `Clone`: consuming `self` in [`JitRootBudget::commit_boot_only`]
 /// or via a walk checkpoint makes double-writing `jit_today` impossible at compile time and returns
 /// [`JitRootsCommitted`] as proof before launcher emission.
-pub(super) struct JitRootBudget<'a> {
+pub(super) struct JitRootBudget {
     today: crate::start_list::Today,
-    extra_keys: crate::guarded::Scratch<'a, blaze_cas::Key>,
+    extra_keys: crate::guarded::Scratch<blaze_cas::Key>,
 }
 
 /// Proof token returned once [`JitRootBudget`] has rooted JIT boot tables.
 pub(super) struct JitRootsCommitted(());
 
-impl<'a> JitRootBudget<'a> {
-    pub(super) fn new(today: crate::start_list::Today, extra_keys: crate::guarded::Scratch<'a, blaze_cas::Key>) -> Self {
+impl<'a> JitRootBudget {
+    pub(super) fn new(today: crate::start_list::Today, extra_keys: crate::guarded::Scratch<blaze_cas::Key>) -> Self {
         Self { today, extra_keys }
     }
 
@@ -546,7 +546,7 @@ const JIT_BUILD_PGO_WARMUP_BUDGET: blaze_run::pgo_warmup::WarmupBudget = blaze_r
 pub(super) fn plan_jit_build_pgo_warmup<'a>(
     pgo_bytes: &[u8],
     alloc: Alloc<'a>,
-) -> Result<GuardedVec<'a, blaze_run::pgo_warmup::WarmupCandidate>, crate::pgo_store::PgoStoreError> {
+) -> Result<GuardedVec<blaze_run::pgo_warmup::WarmupCandidate>, crate::pgo_store::PgoStoreError> {
     let hot_map = crate::pgo_store::hot_symbols_in(pgo_bytes, alloc)
         .map_err(crate::pgo_store::PgoStoreError::Decode)?;
     if hot_map.is_empty() {
@@ -620,7 +620,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
     seen: &TreesSeen,
     jit_boot_shape: blaze_ids::ContentId,
     builder: blaze_ladder::code_records::Builder,
-    budget: JitRootBudget<'_>,
+    budget: JitRootBudget,
     bundle: Option<(super::BundleScope, &mut Vec<u8, Alloc<'_>>)>,
     hot_filter: Option<&super::bundle_hot::HotBundlePolicy>,
     failure_policy: crate::code_pool::FailurePolicy,
@@ -901,7 +901,7 @@ fn run_bounded_pgo_prewarm<'f, 'm, 'i>(
     seen: &TreesSeen,
     jit_boot_shape: blaze_ids::ContentId,
     builder: blaze_ladder::code_records::Builder,
-    mut budget: JitRootBudget<'_>,
+    mut budget: JitRootBudget,
     launcher: Option<&[u8; 32]>,
     merged_profile: Option<&[u8]>,
     candidates: &[blaze_run::pgo_warmup::WarmupCandidate],
@@ -1396,7 +1396,7 @@ fn prepare_jit_launcher_geometry(
             ))?;
         fresh
     };
-    let (bytes, _) = bytes.into_inner().dismiss();
+    let bytes = bytes.into_inner();
     let launcher: SharedLauncher = blaze_own::LinearGuard::new((bytes, shared), |(bytes, owner)| {
         blaze_own::DropWith::drop_with(bytes, owner.local());
     });

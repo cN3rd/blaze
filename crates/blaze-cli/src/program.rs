@@ -260,7 +260,7 @@ fn encode_launch_grants_wire_parts<'a>(
         }
     } else {
         for item in joined.iter() {
-            flags.raw_grants.push(item.0.as_str());
+            flags.raw_grants.push(item.as_str());
         }
     }
     encode_grants_wire(&flags, is_remote_checkout, alloc)

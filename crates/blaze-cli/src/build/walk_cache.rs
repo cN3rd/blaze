@@ -149,8 +149,8 @@ pub(super) fn export_lto_machine(isa: blaze_emit::Isa) -> ExportLtoMachine {
 pub(super) fn flush_worker_typed_batches<'a, D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     batches: &mut Vec<crate::engine_body_record::WorkerTypedBatch, SharedAlloc<'static>>,
-    dep_typed_program: &mut crate::guarded::Scratch<'a, blaze_cas::Key>,
-    dep_typed_toolchain: &mut crate::guarded::Scratch<'a, blaze_cas::Key>,
+    dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
+    dep_typed_toolchain: &mut crate::guarded::Scratch<blaze_cas::Key>,
     _frame: &Frame,
     heap: &'static blaze_own::Heap,
 ) -> Result<(), CliError> {
@@ -197,8 +197,8 @@ pub(super) fn flush_worker_typed_batches<'a, D: blaze_core::Driver>(
 pub(super) fn flush_dep_body_ir_puts<'a, D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     puts: &mut Vec<DepBodyIrRecord, SharedAlloc<'static>>,
-    dep_typed_program: &mut crate::guarded::Scratch<'a, blaze_cas::Key>,
-    dep_typed_toolchain: &mut crate::guarded::Scratch<'a, blaze_cas::Key>,
+    dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
+    dep_typed_toolchain: &mut crate::guarded::Scratch<blaze_cas::Key>,
     _frame: &Frame,
     heap: &'static blaze_own::Heap,
 ) -> Result<(), CliError> {
@@ -793,7 +793,7 @@ pub(super) fn is_zero_read_row_closed(walk: &Walk<'_>, row: usize, ids: &crate::
 fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     ptr_key: blaze_cas::Key,
-    dep_typed_program: &mut crate::guarded::Scratch<'_, blaze_cas::Key>,
+    dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
     frame: &Frame,
     alloc: Alloc<'a>,
     heap: &'static blaze_own::Heap,
@@ -846,7 +846,7 @@ fn save_one_walk_edge_cache<D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     ptr_key: blaze_cas::Key,
     cache: &WalkEdgeCache<'_>,
-    dep_typed_program: &mut crate::guarded::Scratch<'_, blaze_cas::Key>,
+    dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
     frame: &Frame,
     heap: &'static blaze_own::Heap,
 ) -> Result<(), CliError> {
@@ -911,7 +911,7 @@ impl<'a> WalkEdgeRecorder<'a> {
         closed_crates_digest: [u8; 32],
         producer_digest: [u8; 32],
         verified: &crate::test_cache::VerifiedCache,
-        dep_typed_program: &mut crate::guarded::Scratch<'_, blaze_cas::Key>,
+        dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
         frame: &Frame,
         alloc: Alloc<'a>,
         heap: &'static blaze_own::Heap,
@@ -1020,7 +1020,7 @@ impl<'a> WalkEdgeRecorder<'a> {
         cert: [u8; 32],
         closed_crates_digest: [u8; 32],
         producer_digest: [u8; 32],
-        dep_typed_program: &mut crate::guarded::Scratch<'_, blaze_cas::Key>,
+        dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
         frame: &Frame,
         heap: &'static blaze_own::Heap,
     ) -> Result<(), CliError> {
@@ -1269,7 +1269,7 @@ impl blaze_ladder::code_records::CodeStore for VerifiedHitNoopStore {
 
 /// Records `key` at `row_lir_keys[row]`, growing with `None` as needed.
 #[inline]
-pub(super) fn set_row_lir_key(row_lir_keys: &mut crate::guarded::Scratch<'static, Option<[u8; 32]>>, row: usize, key: [u8; 32]) {
+pub(super) fn set_row_lir_key(row_lir_keys: &mut crate::guarded::Scratch<Option<[u8; 32]>>, row: usize, key: [u8; 32]) {
     if row >= row_lir_keys.len() {
         row_lir_keys.resize(row.saturating_add(1), None);
     }
@@ -1295,7 +1295,7 @@ pub(super) fn step_row_serial_with_edges<'a, D: blaze_core::Driver>(
     proof: &crate::run_ids::Runnable,
     edge_cache: &WalkEdgeCache<'_>,
     most: usize,
-    scratch: &mut Scratch<'a>,
+    scratch: &mut Scratch,
     made_buf: &mut body_ids::EntryBuffer<'_>,
     shared_alloc: SharedAlloc<'static>,
 ) -> Result<

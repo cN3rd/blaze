@@ -285,7 +285,7 @@ impl CodePool {
         grant: &G,
         form: &dyn Form,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<One<'w>, WalkError<M::Error>>
     where
         G: Copy,
@@ -303,7 +303,7 @@ impl CodePool {
     pub(crate) fn serial_maker_of_roots<'n, G, T>(
         names: NamesRecords<'n>,
         entry: Option<ItemKey>,
-        roots: &Roots<'_>,
+        roots: &Roots,
         typing: T,
         builder: &Builder,
         watch: Option<MakeWatch<'n>>,
@@ -337,7 +337,7 @@ impl CodePool {
     pub(crate) fn serial_maker_of_roots_with_world<'n, G, T>(
         names: NamesRecords<'n>,
         entry: Option<ItemKey>,
-        roots: &Roots<'_>,
+        roots: &Roots,
         typing: T,
         builder: &Builder,
         watch: Option<MakeWatch<'n>>,

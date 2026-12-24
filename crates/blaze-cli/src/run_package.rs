@@ -433,7 +433,7 @@ fn choose<'u, 'f>(snapshot: &'u mut WorkspaceSnapshot<'f>, select: Select<'_>, f
         let Some(asked) = select.bin else {
             return Err(PickError::SeveralPackages { asked: select.test_packages.iter().map(|asked| owned(asked)).collect() });
         };
-        let mut selected: Scratch<'_, &IndexedMember<'f>> = { let alloc = Alloc::of(frame); Scratch::with_capacity(select.test_packages.len(), alloc) };
+        let mut selected: Scratch<&IndexedMember<'f>> = { let alloc = Alloc::of(frame); Scratch::with_capacity(select.test_packages.len(), alloc) };
         select_named(members, select.test_packages, frame, &mut selected)?;
         let mut matches = selected.iter().copied().filter_map(|member| {
             member.bins.iter().find(|bin| bin.name == asked).map(|bin| (member, bin))
@@ -486,7 +486,7 @@ fn choose<'u, 'f>(snapshot: &'u mut WorkspaceSnapshot<'f>, select: Select<'_>, f
             None => {
                 // The members `default-members` names that have a binary (each once); with none
                 // written, every member.
-                let mut programs: Scratch<'_, &IndexedMember<'f>> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+                let mut programs: Scratch<&IndexedMember<'f>> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
                 match &mut snapshot.defaults {
                     IndexedDefaults::Listed(indices) => {
                         let mut seen = blaze_own::BTreeSet::new_in(frame);
@@ -1025,13 +1025,13 @@ pub(crate) fn plan_enclosing_anchor<'f>(
     let ceiling_prefix = prefix_from_ancestors(bounded_ancestors, frame);
     let start_dir = join_rel_in(ceiling_prefix, root, frame);
 
-    let mut verified_outside: Scratch<'_, &'f str> = { let alloc = Alloc::of(frame); Scratch::with_capacity(MAX_ENCLOSING_MANIFESTS, alloc) };
+    let mut verified_outside: Scratch<&'f str> = { let alloc = Alloc::of(frame); Scratch::with_capacity(MAX_ENCLOSING_MANIFESTS, alloc) };
     let mut any_inside_ceiling_outside_here = false;
 
     if manifest_may_climb {
         // Seed BFS with `start_dir` (and any workspace members beneath `here`).
         // Tuple: `(dir_from_ceiling, is_workspace_member, is_root_manifest)`.
-        let mut queue: Scratch<'_, (&'f str, bool, bool)> = { let alloc = Alloc::of(frame); Scratch::with_capacity(MAX_ENCLOSING_MANIFESTS, alloc) };
+        let mut queue: Scratch<(&'f str, bool, bool)> = { let alloc = Alloc::of(frame); Scratch::with_capacity(MAX_ENCLOSING_MANIFESTS, alloc) };
         let mut seen: blaze_own::BTreeSet<&'f str, &'f Frame> = blaze_own::BTreeSet::new_in(frame);
         {  queue.push((start_dir, true, true)); }
         seen.insert(start_dir);
@@ -1067,7 +1067,7 @@ pub(crate) fn plan_enclosing_anchor<'f>(
             let Ok(text) = core::str::from_utf8(bytes.as_slice()) else {
                 continue;
             };
-            let mut extracted: Scratch<'_, &'f str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+            let mut extracted: Scratch<&'f str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
             let has_package = blaze_toml::Document::with_parsed(text, blaze_toml::Limits::CARGO, frame, |doc| {
                 extract_manifest_dep_paths(doc, is_member, is_root_manifest, &mut extracted, frame);
                 doc.root().get("package").is_some()
@@ -1204,7 +1204,7 @@ fn collect_local_workspace_members<'f>(
                 }
                 Need::Listing(dir) => {
                     let listing = crate::sweep::list_dir(cx, here, dir.as_str(), frame)?;
-                    let listed_entries: Option<Scratch<'_, Entry<'_>>> = listing.as_ref().map(|listing| {
+                    let listed_entries: Option<Scratch<Entry<'_>>> = listing.as_ref().map(|listing| {
                         let mut dir_entries = { let alloc = Alloc::of(frame); Scratch::with_capacity(listing.len(), alloc) };
                         {  dir_entries.extend(listing.entries().map(|(name, is_dir)| Entry { name, is_dir })); }
                         dir_entries
@@ -1340,7 +1340,7 @@ pub(crate) fn join_within_ceiling<'f>(base: &str, rel: &str, frame: &'f Frame) -
     if rel.starts_with('/') || rel.starts_with('\\') {
         return None;
     }
-    let mut segs: Scratch<'_, &str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+    let mut segs: Scratch<&str> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
     for seg in base.split('/').filter(|s| !s.is_empty() && *s != ".") {
         {  segs.push(seg); }
     }
@@ -1577,7 +1577,7 @@ fn workspace_reaches_parent(cx: &Cx, here: &Dir<ReadWrite>, root: &str, frame: &
                 }
                 Need::Listing(dir) => {
                     let listing = crate::sweep::list_dir(cx, here, dir.as_str(), frame)?;
-                    let entries: Option<Scratch<'_, Entry<'_>>> = listing.as_ref().map(|listing| {
+                    let entries: Option<Scratch<Entry<'_>>> = listing.as_ref().map(|listing| {
                         let mut entries = { let alloc = Alloc::of(frame); Scratch::with_capacity(listing.len(), alloc) };
                         {  entries.extend(listing.entries().map(|(name, is_dir)| Entry { name, is_dir })); }
                         entries
@@ -1808,7 +1808,7 @@ fn above(cx: &Cx, fs: &Fs, package: &str, want: Want, frame: &Frame) -> Result<O
             let Some(workspace) = doc.root().get("workspace") else { return Ok(false) };
             // The package's path beneath this folder: the folders on the way down to the start
             // folder, then `package`.
-            let mut path: Scratch<'_, u8> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+            let mut path: Scratch<u8> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
             for lower in ancestors[..=at].iter().rev() {
                 if !path.is_empty() {
                     {  path.push(b'/'); }
@@ -2002,7 +2002,7 @@ pub(crate) fn test_selection_with_manifest<'f>(
     let mut snapshot = load_or_build_workspace(&cx, root, start, needs_defaults, frame)?;
     let members = snapshot.members;
     let total_members = members.len();
-    let mut selected: Scratch<'_, &IndexedMember<'f>> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+    let mut selected: Scratch<&IndexedMember<'f>> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
     if !select.test_packages.is_empty() {
         select_named(members, select.test_packages, frame, &mut selected).map_err(CliError::RunPackage)?;
     } else if let Some(member) = at_dir(members, select.member).map_err(CliError::RunPackage)? {
@@ -2234,8 +2234,8 @@ fn try_load_workspace_index<'f>(
     }
 
     // Parse & pre-check every guard row (strictly sorted by path bytes, settled stamps).
-    let mut guards: Scratch<'_, GuardRow> = { let alloc = Alloc::of(frame); Scratch::with_capacity(guards_count, alloc) };
-    let mut guard_paths: Scratch<'_, Path> = { let alloc = Alloc::of(frame); Scratch::with_capacity(guards_count, alloc) };
+    let mut guards: Scratch<GuardRow> = { let alloc = Alloc::of(frame); Scratch::with_capacity(guards_count, alloc) };
+    let mut guard_paths: Scratch<Path> = { let alloc = Alloc::of(frame); Scratch::with_capacity(guards_count, alloc) };
     let mut prev_path: Option<&[u8]> = None;
     for i in 0..guards_count {
         let at = guards_off + i * PKG_INDEX_GUARD_ROW;
@@ -2347,7 +2347,7 @@ fn try_load_workspace_index<'f>(
 }
 
 struct RecordedLayout<'f> {
-    guards: Scratch<'f, (u8, &'f str)>,
+    guards: Scratch<(u8, &'f str)>,
     root_listed: bool,
     root_listing_id: [u8; 32],
 }
@@ -2375,7 +2375,7 @@ fn write_workspace_index(
     recorded.guards.sort_by(|a, b| a.1.as_bytes().cmp(b.1.as_bytes()));
     dedup_sorted_by_key(&mut recorded.guards, |row| row.1);
 
-    let mut guard_paths: Scratch<'_, Path> = { let alloc = Alloc::of(frame); Scratch::with_capacity(recorded.guards.len(), alloc) };
+    let mut guard_paths: Scratch<Path> = { let alloc = Alloc::of(frame); Scratch::with_capacity(recorded.guards.len(), alloc) };
     for &(_, path_str) in recorded.guards.iter() {
         let Ok(path) = Path::new(path_str) else {
             return Ok(());
@@ -2384,7 +2384,7 @@ fn write_workspace_index(
     }
 
     let zero_stamp = Stamp { len: 0, mtime_ns: 0, ctime_ns: 0, ino: 0, dev: 0 };
-    let mut guard_stamps: Scratch<'_, Stamp> = { let alloc = Alloc::of(frame); Scratch::with_capacity(recorded.guards.len(), alloc) };
+    let mut guard_stamps: Scratch<Stamp> = { let alloc = Alloc::of(frame); Scratch::with_capacity(recorded.guards.len(), alloc) };
     let mut idx = 0usize;
     for chunk in guard_paths.chunks(blaze_core::STAMP_MOST) {
         let Ok(facts) = root.facts_of(cx, chunk, frame) else {
@@ -2597,7 +2597,7 @@ fn with_layout_inner<'f, T>(
 ) -> Result<T, CliError> {
     let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why, frame));
     // Each manifest read (path, text), for the root's `default-members`.
-    let mut read: Scratch<'_, (&'f str, &'f str)> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
+    let mut read: Scratch<(&'f str, &'f str)> = { let alloc = Alloc::of(frame); Scratch::new(alloc) };
     let erased = blaze_own::Erased::new(frame);
     let mut layout = Layout::new(start, erased.handle()).map_err(|e| refused(&e))?;
     for _ in 0..MOST_PASSES {
@@ -2642,7 +2642,7 @@ fn with_layout_inner<'f, T>(
                             {  rec.guards.push((kind, kept(dir.as_str(), frame)?)); }
                         }
                     }
-                    let entries: Option<Scratch<'_, Entry<'_>>> = listing.as_ref().map(|listing| {
+                    let entries: Option<Scratch<Entry<'_>>> = listing.as_ref().map(|listing| {
                         let mut entries = { let alloc = Alloc::of(frame); Scratch::with_capacity(listing.len(), alloc) };
                         {  entries.extend(listing.entries().map(|(name, is_dir)| Entry { name, is_dir })); }
                         entries

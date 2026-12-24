@@ -891,7 +891,7 @@ fn held<'w>(text: &str, ask: &NativeAsk<'w>) -> &'w str {
 struct PreparedCrates<'r, 's> {
     platform: Platform,
     sdk: Option<blaze_apple_sdk::Sdk<'r>>,
-    crates: blaze_run::guarded::GuardedVec<'s, CrateIn<'s>>,
+    crates: blaze_run::guarded::GuardedVec<CrateIn<'s>>,
 }
 
 /// Gathers the program's link-closure crates in link order, runs any deferred C tasks on macOS,
@@ -980,7 +980,7 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
     // Each crate's script as it ran (the deferred record, when its C was deferred), read in
     // place before any crate's C runs: a reader's `OUT_DIR` spellings are found among them
     // (native_runner_c.rs `dep_out`).
-    let mut ran: crate::guarded::Scratch<'_, (usize, ScriptIn<'m>)> = {
+    let mut ran: crate::guarded::Scratch<(usize, ScriptIn<'m>)> = {
         crate::guarded::Scratch::with_capacity(order.len(), alloc)
     };
     for r in order.iter().copied() {
@@ -994,7 +994,7 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
         let payload = native_image::payload_in_place(cx, store, &run).map_err(NativeError::Store)?;
         ran.push((r, ScriptIn { name, out: run.out, payload }));
     }
-    let mut done: crate::guarded::Scratch<'_, (usize, ScriptIn<'s>)> = {
+    let mut done: crate::guarded::Scratch<(usize, ScriptIn<'s>)> = {
         crate::guarded::Scratch::with_capacity(ran.len(), alloc)
     };
     let deferred_total: u32 = if c_tasks.is_some() {
@@ -1063,7 +1063,7 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
     }
     // done was filled in reverse order, skipping crates without scripts.
     let mut scripts = done.iter().rev().copied().peekable();
-    let mut crates: blaze_run::guarded::GuardedVec<'s, CrateIn<'s>> = blaze_run::guarded::GuardedVec::with_capacity_in(order.len(), scratch.arena().alloc());
+    let mut crates: blaze_run::guarded::GuardedVec<CrateIn<'s>> = blaze_run::guarded::GuardedVec::with_capacity_in(order.len(), scratch.arena().alloc());
     for r in order.iter().copied() {
         let (package, key) = (list.name(r), list.key(r));
         let scope = blaze_drive::key::crate_scope_name(&key);
@@ -1182,7 +1182,7 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
     // Collect Rust initializer statics matching the target platform's section convention across
     // EVERY crate in the closure (even when the program links no native C objects, e.g. pure-Rust
     // `bstd` binaries on Linux that capture `(argc, argv, envp)` via `.init_array.00098`).
-    let mut inits = Covariant::new(CapVec::new(), alloc);
+    let mut inits = CapVec::new();
     for table in tables.iter() {
         for init in table.inits.iter() {
             let matches_platform = match prepared.platform {
@@ -1222,7 +1222,7 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
         install != LIB_SYSTEM && install != LIBC_LINUX && install != LIBM_LINUX
     });
     if !has_text && image.words.is_empty() && image.inits == 0 && image.tls.is_empty() && !has_extra_lib {
-        return Ok(ExportNative { image: None, exports: Covariant::new(CapVec::new(), alloc), items: Covariant::new(CapVec::new(), alloc), inits });
+        return Ok(ExportNative { image: None, exports: CapVec::new(), items: CapVec::new(), inits });
     }
     // Collect only the Rust C exports referenced by `image.words` (matching `send_of`), sorted by
     // name for `native_merge`. Unreferenced `#[no_mangle]` items in the closure (such as Linux
@@ -1239,8 +1239,8 @@ fn referenced_exports<'s>(
     inits: CapVec<(blaze_id::ItemKey, Option<u32>)>,
     alloc: blaze_own::Alloc<'s>,
 ) -> Result<ExportNative<'s>, (&'s str, blaze_ladder::symbols::SymbolError)> {
-    let mut exports = Covariant::new(CapVec::new(), alloc);
-    let mut items = Covariant::new(CapVec::new(), alloc);
+    let mut exports = CapVec::new();
+    let mut items = CapVec::new();
     if !image.words.is_empty() {
         let strip_underscore = image.platform == Platform::MacosArm64;
         let mut needed = {
@@ -1326,7 +1326,7 @@ pub(crate) fn layout_native_module_crates<'s>(
     }
     let tables = tables.into_bump_slice();
 
-    let mut inits = Covariant::new(CapVec::new(), alloc);
+    let mut inits = CapVec::new();
     for table in tables.iter() {
         for init in table.inits.iter() {
             let matches_platform = match platform {
@@ -1431,8 +1431,8 @@ pub(crate) fn layout_native_module_crates<'s>(
         }
         return Ok(Some(ExportNative {
             image: None,
-            exports: Covariant::new(CapVec::new(), alloc),
-            items: Covariant::new(CapVec::new(), alloc),
+            exports: CapVec::new(),
+            items: CapVec::new(),
             inits,
         }));
     }
@@ -1559,7 +1559,7 @@ fn image_in_with_payload<'s, 'w>(
         Ok(out) => out,
         Err(error) => return Err(NativeError::Link { what: "the program's native key", words: held(blaze_own::text::format(scratch, core::format_args!("{error:?}")).as_str(), ask) }),
     };
-    let mut image = Covariant::new(CapVec::new(), alloc);
+    let mut image = CapVec::new();
     if let Err(error) = native_links::program_image(&linked, &installs, platform, &ask.producer, blaze_hash::FixedState, &mut image, erased.bump()) {
         return Err(NativeError::Link { what: "the program's native image", words: held(blaze_own::text::format(scratch, core::format_args!("{error:?}")).as_str(), ask) });
     }

@@ -770,7 +770,7 @@ pub(crate) struct CheckoutSweep<'t, 'f> {
     /// digest (the cell's), and the answer.
     status: blaze_own::BTreeMap<ContentId, (ContentId, StatusCell<'t>), &'f Frame>,
     /// The answers the last command kept, by question key (sorted), or why there are none.
-    previous: Result<Scratch<'t, (ContentId, git::StatusAnswer<'t>)>, NoCoverage>,
+    previous: Result<Scratch<(ContentId, git::StatusAnswer<'t>)>, NoCoverage>,
     /// The checkout's journal this command ([`CheckoutSweep::prepare`]); `None`: no place.
     journal: Option<JournalNow<'t>>,
     counts: StatusCounts,
@@ -800,7 +800,7 @@ struct ChangedPaths {
 impl<'a> DropWith<Alloc<'a>> for ChangedPaths {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.paths.drop_with_alloc_elems(alloc);
+        drop(self.paths);
     }
 }
 
@@ -1025,7 +1025,7 @@ impl blaze_own::planted::Plants for CoveragePlant {}
 
 /// The answers the last command kept ([`CheckoutSweep::keep`]), by question key, copied into
 /// `scratch`; or why none is started from (never an error: a store failure alone is one).
-fn read_coverage<'t, D: Driver, S: Sharing>(cx: &Cx, store: &mut CommandStore<'_, '_, D, S>, answer_root: &str, scratch: Alloc<'t>, frame: &Frame) -> Result<Result<Scratch<'t, (ContentId, git::StatusAnswer<'t>)>, NoCoverage>, CliError> {
+fn read_coverage<'t, D: Driver, S: Sharing>(cx: &Cx, store: &mut CommandStore<'_, '_, D, S>, answer_root: &str, scratch: Alloc<'t>, frame: &Frame) -> Result<Result<Scratch<(ContentId, git::StatusAnswer<'t>)>, NoCoverage>, CliError> {
     let root = status_root(answer_root, frame);
     let Some(keys) = store.named(root.as_str())? else { return Ok(Err(NoCoverage::NoRoot)) };
     // One key: the coverage alone (the struct's doc). A root of several keys is the form before
@@ -1048,7 +1048,7 @@ fn read_coverage<'t, D: Driver, S: Sharing>(cx: &Cx, store: &mut CommandStore<'_
         return Ok(Err(malformed));
     }
     let place = git::Gen { journal, at };
-    let mut kept: Scratch<'t, (ContentId, git::StatusAnswer<'t>)> = { let alloc = scratch; Scratch::with_capacity(count, alloc) };
+    let mut kept: Scratch<(ContentId, git::StatusAnswer<'t>)> = { let alloc = scratch; Scratch::with_capacity(count, alloc) };
     for entry in bytes[COVERAGE_HEADER..].chunks_exact(COVERAGE_ENTRY) {
         let (Ok(question), Ok(digest), Ok(tree)) = (entry[..32].try_into(), entry[32..64].try_into(), entry[64..84].try_into()) else {
             return Ok(Err(malformed));

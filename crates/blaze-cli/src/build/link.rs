@@ -526,7 +526,7 @@ pub(super) fn link_export_program<'a>(
 /// Bind the lock and snapshot to the same destination, including fast launcher clones.
 pub(super) struct LockedOutput<'a> {
     path: &'a str,
-    sidecar: crate::guarded::Guarded<'static, blaze_own::cap::String>,
+    sidecar: blaze_own::cap::String,
     _lock: Option<OutputLock>,
 }
 
@@ -539,13 +539,13 @@ impl<'a> LockedOutput<'a> {
         let lock = if cx.is_simulated() {
             None
         } else {
-            Some(OutputLock::acquire(sidecar.0.as_str(), heap.shared()).map_err(|err| err.into_cli_error(heap))?)
+            Some(OutputLock::acquire(sidecar.as_str(), heap.shared()).map_err(|err| err.into_cli_error(heap))?)
         };
         Ok(Self { path, sidecar, _lock: lock })
     }
 
     pub(super) fn slot_path(&self) -> &str {
-        self.sidecar.0.as_str()
+        self.sidecar.as_str()
     }
 
     pub(super) fn path(&self) -> &'a str {
@@ -585,7 +585,7 @@ impl OutputLock {
         use blaze_sys::posix::io::{LockOp, OpenFlags, flock, open};
 
         let path = crate::guarded::format_scratch(shared.local(), format_args!("{sidecar_path}.lock"));
-        let path = path.0.as_str();
+        let path = path.as_str();
         let mut buf = [0; 4096];
         let sys_path = syscall_path(path, &mut buf, shared)?;
         let flags = OpenFlags::WRITE.with(OpenFlags::CREATE).with(OpenFlags::CLOSE_ON_EXEC);
@@ -949,7 +949,7 @@ fn encode_slots(
     heap: &'static blaze_own::Heap,
 ) -> Result<blaze_ladder::blaze_own::cap::Vec<u8>, CliError> {
     let alloc = heap.alloc();
-    ({ slots.encode(alloc) }).map(|bytes| blaze_ladder::Covariant::new(bytes, alloc)).map_err(|why| {
+    ({ slots.encode(alloc) }).map(|bytes| bytes).map_err(|why| {
         box_err(
             ExportCliError::Decode {
                 symbol: [0; 32],
@@ -1077,10 +1077,10 @@ fn ensure_output_parent_dir_send(
             if !cx.is_simulated() {
                 let path = crate::guarded::format_scratch(shared.local(), format_args!("{}/{dir}", parent.trim_end_matches('/')));
                 let mut buf = [0; 4096];
-                let sys_path = syscall_path(path.0.as_str(), &mut buf, shared)?;
+                let sys_path = syscall_path(path.as_str(), &mut buf, shared)?;
                 match blaze_sys::posix::proc::make_dir_mode(sys_path, 0o777) {
                     Ok(()) | Err(blaze_sys::Errno::Exist) => {}
-                    Err(errno) => return Err(executable_io(path.0.as_str(), "create executable parent", errno, shared)),
+                    Err(errno) => return Err(executable_io(path.as_str(), "create executable parent", errno, shared)),
                 }
             }
         }
@@ -1295,7 +1295,7 @@ fn scan_delta_changed_functions<'p>(
     functions: &[blaze_export::RecordFunction<'p>],
     prev_slots: &SlotTable<'_>,
     alloc: blaze_own::Alloc<'static>,
-) -> Result<crate::guarded::Scratch<'static, (CodeSymbol, RecordView<'p>)>, DeltaSkipNote>
+) -> Result<crate::guarded::Scratch<(CodeSymbol, RecordView<'p>)>, DeltaSkipNote>
 {
     let mut seen_slots = crate::guarded::Scratch::with_capacity(prev_slots.slots().len(), alloc);
     seen_slots.resize(prev_slots.slots().len(), false);
@@ -2110,7 +2110,7 @@ pub(super) fn emit_bzov01_overlay_for_program(
         blaze_export::encode_overlay(platform, slots.binary_uuid(), slots.generation(), overlay_entries.as_slice(), alloc)
     }
     .map_err(|err| decode_err("BZOV01 overlay encode", format_args!("{err}")))?;
-    let overlay_bytes = blaze_ladder::Covariant::new(overlay_bytes, alloc);
+    let overlay_bytes = overlay_bytes;
     publish_slot_table(cx, fs, overlay_out, overlay_bytes.as_slice(), Durable::No, shared)
         .map_err(|e| e.into_cli_error(heap))?;
 

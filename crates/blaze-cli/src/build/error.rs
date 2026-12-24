@@ -299,7 +299,7 @@ impl fmt::Display for ExportCliError {
 
 impl core::error::Error for ExportCliError {}
 
-pub struct ErrorText(Guarded<'static, CapString>);
+pub struct ErrorText(CapString);
 
 impl ErrorText {
     pub(super) fn show(what: impl Show, frame: &Frame, alloc: Alloc<'static>) -> Self {
@@ -313,7 +313,7 @@ impl ErrorText {
     }
 
     pub(super) fn as_str(&self) -> &str {
-        self.0.0.as_str()
+        self.0.as_str()
     }
 }
 

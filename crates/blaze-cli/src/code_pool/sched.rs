@@ -86,7 +86,7 @@ fn report_join(cx: &Cx, what: &'static str, err: &TaskError) {
 
 /// Consume every task even on failure. Return the first error and report
 /// additional failures that cannot be returned through this single result.
-fn join_workers(tasks: &mut Scratch<'_, Task<'_, ()>>, ending: &Cx) -> Result<(), TaskError> {
+fn join_workers(tasks: &mut Scratch<Task<'_, ()>>, ending: &Cx) -> Result<(), TaskError> {
     let mut joined = Ok(());
     while let Some(task) = tasks.last() {
         // Child panics are TaskErrors. Isolate failures in the join itself
@@ -118,7 +118,7 @@ fn join_workers(tasks: &mut Scratch<'_, Task<'_, ()>>, ending: &Cx) -> Result<()
 
 /// An early return can bypass explicit shutdown. Once the channels are
 /// closed, consume each remaining linear task, even during unwinding.
-fn join_on_drop(tasks: &mut Scratch<'_, Task<'_, ()>>, cx: &Cx, clock: PoolClock<'_>) {
+fn join_on_drop(tasks: &mut Scratch<Task<'_, ()>>, cx: &Cx, clock: PoolClock<'_>) {
     if tasks.is_empty() {
         return;
     }
@@ -249,7 +249,7 @@ impl BatchWalkDriver {
         let done_cap = NonZeroUsize::new(max_workers.saturating_mul(per_worker).max(16))
             .unwrap_or(NonZeroUsize::MIN);
         let inboxes = { let alloc = shared.local();
-            let mut inboxes: Scratch<'_, PoolQueue<CompileRequest<S::Grant>>> = Scratch::with_capacity(max_workers, alloc);
+            let mut inboxes: Scratch<PoolQueue<CompileRequest<S::Grant>>> = Scratch::with_capacity(max_workers, alloc);
             for _ in 0..max_workers {
                 inboxes.push(pool_queue("blaze code_pool: walk worker inbox", inbox_cap, shared));
             }
@@ -329,7 +329,7 @@ impl BatchWalkDriver {
             }
 
             let max_queued = active_workers.saturating_mul(config.max_queued_per_worker).max(1);
-            let mut scheduler: AffinityScheduler<'_, CompileRequest<S::Grant>> =
+            let mut scheduler: AffinityScheduler<CompileRequest<S::Grant>> =
                 AffinityScheduler::new_in(active_workers, per_worker, config.steal_low_water, alloc);
             let max_in_flight = scheduler.max_in_flight();
             let drain_burst = active_workers.max(8);
@@ -548,7 +548,7 @@ impl core::error::Error for TieredJitError {}
 fn check_jit_start(
     scope: &Scope<'_>,
     clock: PoolClock<'_>,
-    tasks: &mut Scratch<'_, Task<'_, ()>>,
+    tasks: &mut Scratch<Task<'_, ()>>,
     close: impl FnOnce(),
 ) -> Result<(), TieredJitError> {
     if let Err(stopped) = scope.cx().check() {
@@ -754,7 +754,7 @@ pub(crate) struct TieredJitPool<'s, 'n, 't, G, B> {
     admission: TierAdmission,
     compile_spawned: usize,
     tier_up_spawned: usize,
-    tasks: Scratch<'static, Task<'s, ()>>,
+    tasks: Scratch<Task<'s, ()>>,
 }
 
 impl<G, B> Drop for TieredJitPool<'_, '_, '_, G, B> {
@@ -1147,7 +1147,7 @@ pub(crate) struct CachedLirTierPool<'s, 't> {
     channels: Arc<CachedLirChannels<'t>, SharedAlloc<'static>>,
     admission: TierAdmission,
     spawned: usize,
-    tasks: Scratch<'static, Task<'s, ()>>,
+    tasks: Scratch<Task<'s, ()>>,
 }
 
 impl Drop for CachedLirTierPool<'_, '_> {
@@ -1464,9 +1464,9 @@ pub(crate) struct MultiSuitePool<'s, 'n> {
     channels: Arc<MultiSuiteChannels, SharedAlloc<'static>>,
     relay: RefCell<PoolRelay<'static, SuiteRequest, CodeRefusal, SuiteMade>>,
     entry_suite: RefCell<SMap<'static, EngineCodeKey, SuiteId>>,
-    children: RefCell<Scratch<'static, SuiteSlot>>,
+    children: RefCell<Scratch<SuiteSlot>>,
     fault: Cell<Option<RelayError>>,
-    tasks: Scratch<'static, Task<'s, ()>>,
+    tasks: Scratch<Task<'s, ()>>,
 }
 
 impl Drop for MultiSuitePool<'_, '_> {
@@ -1579,7 +1579,7 @@ impl<'s, 'n> MultiSuitePool<'s, 'n> {
                 .borrow_mut()
                 .ask(self.now_time(), child, engine_key, Affinity(suite.0), job)
                 .map_err(MultiSuiteError::Relay)?;
-            *pending = engine_key;
+            pending = engine_key;
         }
         // Even a join or an immediate cache hit consumes a relay demand.
         self.asks_above_reserve.set(self.asks_above_reserve.get().saturating_sub(1));
@@ -1614,7 +1614,7 @@ impl<'s, 'n> MultiSuitePool<'s, 'n> {
             .map_err(MultiSuiteError::Relay)?;
         if answered.is_some() {
             if let Some(SuiteSlot::Live(pending)) = self.children.borrow_mut().get_mut(child.0) {
-                *pending = None;
+                pending = None;
             }
         }
         Ok(answered)

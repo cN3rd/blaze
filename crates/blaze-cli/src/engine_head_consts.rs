@@ -170,7 +170,7 @@ pub(crate) struct EvalSink<'a> {
 
 impl<'a> EvalSink<'a> {
     pub(crate) fn new(alloc: Alloc<'a>) -> EvalSink<'a> {
-        EvalSink { reads: core::cell::RefCell::new(Covariant::new(blaze_own::cap::Vec::new(), alloc)), full: core::cell::Cell::new(false), binding_keys: core::cell::RefCell::new(blaze_scope::cell_key::BindingKeys::new_in(alloc)) }
+        EvalSink { reads: core::cell::RefCell::new(blaze_own::cap::Vec::new()), full: core::cell::Cell::new(false), binding_keys: core::cell::RefCell::new(blaze_scope::cell_key::BindingKeys::new_in(alloc)) }
     }
 
     /// How many reads it holds.

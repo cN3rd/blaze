@@ -57,7 +57,7 @@ struct Ran<'o> {
     /// The crate's names record.
     record: Guarded<'o, Vec<u8>>,
     /// Each expansion's call key, text and origin bytes, in call order.
-    texts: Scratch<'o, u8>,
+    texts: Scratch<u8>,
     expansions: usize,
     /// The crate frame's peak, measured before anything else is made in it.
     peak: usize,
@@ -65,7 +65,7 @@ struct Ran<'o> {
     scratch_peak: u64,
     scratch_calls: u64,
     /// The profile's row.
-    row: Guarded<'o, String>,
+    row: String,
 }
 
 fn run<'o>(mode: CallScratch, text: &str, out: Alloc<'o>) -> Ran<'o> {

@@ -119,7 +119,7 @@ fn the_walk_over_the_engines_answer_finds_the_planned_bodies() {
             .edges
             .iter()
             .filter_map(|edge| match edge {
-                crate::run_ids::Edge::Part { child, .. } if child.kind == Kind::BodyCheck => Some(*child),
+                crate::run_ids::Edge::Part { child, .. } if child.kind == Kind::BodyCheck => Some(child),
                 crate::run_ids::Edge::Walked(_) | crate::run_ids::Edge::Part { .. } => None,
             })
             .collect();
@@ -220,7 +220,7 @@ impl<A: Answer + ?Sized> Answer for Unsaid<'_, A> {
         check: Name,
         tool: Tool,
         known: Option<(ContentId, Name)>,
-        out: &mut BodyScratch<'_>,
+        out: &mut BodyScratch,
     ) -> Result<Option<crate::run_ids::BodyFacts>, crate::run_ids::RunIdsError<'static>> {
         self.0.body(cx, check, tool, known, out)
     }
@@ -520,7 +520,7 @@ impl<A: Answer + ?Sized> Answer for HidingBody<'_, A> {
         check: Name,
         tool: Tool,
         known: Option<(ContentId, Name)>,
-        out: &mut BodyScratch<'_>,
+        out: &mut BodyScratch,
     ) -> Result<Option<crate::run_ids::BodyFacts>, crate::run_ids::RunIdsError<'static>> {
         if check == self.hide {
             out.clear();

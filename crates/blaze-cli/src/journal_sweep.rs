@@ -469,7 +469,7 @@ impl<'f> Heard<'f> {
 pub(crate) struct Taken<'f> {
     frame: &'f Frame,
     names: sweep::CapTexts<'f>,
-    units: crate::guarded::Scratch<'f, Unit<'f>>,
+    units: crate::guarded::Scratch<Unit<'f>>,
     pub(crate) journal: JournalUse,
     pub(crate) events: u64,
     /// The oldest saved event ID a checkout unit was replayed from by its events.

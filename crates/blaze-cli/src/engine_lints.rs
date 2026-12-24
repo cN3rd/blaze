@@ -864,7 +864,7 @@ impl LintsStage {
                     out: Option<(Ran, u64)>,
                     counts: LintCounts,
                 }
-                let mut slots: blaze_run::guarded::GuardedVec<'a, LintSlot> = blaze_run::guarded::GuardedVec::with_capacity_in(tasks.len(), alloc.local());
+                let mut slots: blaze_run::guarded::GuardedVec<LintSlot> = blaze_run::guarded::GuardedVec::with_capacity_in(tasks.len(), alloc.local());
                 for _ in 0..tasks.len() {
                     slots.push(LintSlot { out: None, counts: LintCounts::default() });
                 }
@@ -1212,7 +1212,7 @@ fn lint_text_in(
     // 1. Each unit kept by its key (zero-copy slice from `prior`), or asked (linear merge over
     // sorted `units` and `prior`).
     let mut found = { crate::guarded::Scratch::new(alloc) };
-    let mut asked: crate::guarded::Scratch<'_, AskedUnit> = {
+    let mut asked: crate::guarded::Scratch<AskedUnit> = {
         crate::guarded::Scratch::new(alloc)
     };
     if let Some(prior) = prior.filter(|prior| prior.under == *under) {
@@ -1248,7 +1248,7 @@ fn lint_text_in(
         let marks = crate::lints::marks_for_file(text);
         let rules = rules.ok_or_else(|| refused("lint rules missing for a planned file"))?;
         let mut did = {
-            blaze_ladder::Covariant::new(blaze_own::cap::Vec::with_capacity(asked.len()), alloc)
+            blaze_own::cap::Vec::with_capacity(asked.len())
         };
         crate::lints::lint_units_sparse::<crate::lints::Splitting, _>(cx, entries.as_slice(), &chain_of, text, path, subject, asked.as_slice(), rules, marks, alloc, Global, counts, &mut did)
             .map_err(|err| refused(err.as_str()))?;

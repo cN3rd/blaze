@@ -605,7 +605,7 @@ impl<'p> OutlinedByPath<'p> {
         outlined: &[Outlined<'_>],
         chain: (u32, u32),
         member_root: Name,
-        cached_reach: &mut Option<crate::guarded::Scratch<'static, Name>>,
+        cached_reach: &mut Option<crate::guarded::Scratch<Name>>,
         preferred: &[Name],
         g: Alloc<'static>,
     ) -> usize {
@@ -1031,7 +1031,7 @@ impl HeadsStage {
     /// The keys of the listing records this request read or put, sorted: what the answer's root
     /// names beside the member listing rows (engine_answer.rs `save_edit`'s `row_keys`), or the
     /// next command makes each again.
-    pub(crate) fn listing_keys(&self, g: Alloc<'static>) -> Scratch<'static, Key> {
+    pub(crate) fn listing_keys(&self, g: Alloc<'static>) -> Scratch<Key> {
         match &self.listings {
             Some(listings) => listings.keys(g),
             None => { let alloc = g; Scratch::new(alloc) },
@@ -2031,7 +2031,7 @@ impl SubjectFile {
         self.resolve().subject()
     }
 
-    pub(crate) fn entry(self, outline: &blaze_zir::file_items::Outline<'_>, item: &blaze_surface::Item, text: &str) -> Name {
+    pub(crate) fn entry(self, outline: &blaze_zir::file_items::Outline, item: &blaze_surface::Item, text: &str) -> Name {
         self.resolve().entry(outline, item, text)
     }
 
@@ -2503,7 +2503,7 @@ fn plan_head_shards<'a, 'p>(
 /// A fn head records its signature, whether it has a definition and whether its body holds
 /// items. A block that supplies other heads is tracked through the names and expansion cells the
 /// entry reads.
-pub(crate) fn outline_head_source(outline: &blaze_zir::file_items::Outline<'_>, at: ItemIndex, text: &str) -> ContentId {
+pub(crate) fn outline_head_source(outline: &blaze_zir::file_items::Outline, at: ItemIndex, text: &str) -> ContentId {
     use blaze_surface::{AttrKind, ItemDetail, ItemKind};
 
     let item = outline.item(at);
@@ -2658,12 +2658,12 @@ impl<'s> Owners<'s> {
     /// `over`: the crates the readers' records are opened over, in their order; `listings`: the
     /// request's table ([`HeadsStage::listings`]).
     pub(crate) fn new(subjects: &'s Subjects, over: crate::run_names::ScopeCrates<'s, 's>, listings: &'s Listings, g: Alloc<'static>) -> Owners<'s> {
-        Owners { subjects, body_indexes: None, over, listings, filled: Covariant::new(blaze_own::cap::Vec::new(), g) }
+        Owners { subjects, body_indexes: None, over, listings, filled: blaze_own::cap::Vec::new() }
     }
 
     /// Share the immutable file inventory and the member's reader-order prefix index.
     pub(crate) fn for_bodies(subjects: &'s SubjectDigests<'s>, over: crate::run_names::ScopeCrates<'s, 's>, listings: &'s Listings, g: Alloc<'static>, first: &'s FirstByPrefix) -> Owners<'s> {
-        Owners { subjects: subjects.rows, body_indexes: Some((subjects, first)), over, listings, filled: Covariant::new(blaze_own::cap::Vec::new(), g) }
+        Owners { subjects: subjects.rows, body_indexes: Some((subjects, first)), over, listings, filled: blaze_own::cap::Vec::new() }
     }
 
     /// Pre-populates `prefix`'s already-built listing (e.g. `CrateSetup::listing`) so intra-crate
@@ -2918,7 +2918,7 @@ impl Listing {
 
 /// Copy all text out of the snapshot or slab before publishing the listing.
 /// The numeric columns already belong to the request heap.
-fn listing_of(joined: crate::engine_listing_record::Joined<'_, 'static>, g: Alloc<'static>) -> &'static Listing {
+fn listing_of(joined: crate::engine_listing_record::Joined<'_>, g: Alloc<'static>) -> &'static Listing {
     let crate::engine_listing_record::Joined { rows, by_sig, digest } = joined;
     // Each label leaves the record in one exact-size allocation on the request heap.
     let keep = |text: &str| &*blaze_own::Box::leak_static(blaze_own::CloneIn::clone_in(text, g).into_boxed_str());
@@ -2937,8 +2937,8 @@ fn listing_of(joined: crate::engine_listing_record::Joined<'_, 'static>, g: Allo
     let mut one: Vec<Listing, Alloc<'static>> = Vec::with_capacity_in(1, g);
     // The permanent listing takes the two request-heap columns in place. Neither
     // borrows record text. Keep both guarded until the last allocation succeeds.
-    let (by_sig, _) = by_sig.into_inner().dismiss();
-    let (calls, _) = rows.calls.into_inner().dismiss();
+    let by_sig = by_sig.into_inner();
+    let calls = rows.calls.into_inner();
     one.push(Listing { heads: heads.leak_static(), by_sig, unlisted, calls, digest });
     let one: &'static [Listing] = one.leak_static();
     &one[0]
@@ -3408,7 +3408,7 @@ impl Listings {
         let from = subjects.partition_point(|one| one.prefix < prefix);
         let mine = &subjects[from..from + subjects[from..].iter().take_while(|one| one.prefix == prefix).count()];
         let items = records.items_record(k);
-        let mut files: Scratch<'static, listing_record::FileFacts> = { let alloc = g; Scratch::with_capacity(mine.len(), alloc) };
+        let mut files: Scratch<listing_record::FileFacts> = { let alloc = g; Scratch::with_capacity(mine.len(), alloc) };
         {  files.extend(mine.iter().map(|one| file_facts(items, one))); }
         // The plant that takes the table away takes the store too (its control counts makes).
         let stores = self.plant != ListingsPlant::PerAsk;
@@ -3478,9 +3478,9 @@ impl Listings {
                 let subject = &mine[at];
                 let heads = &walked.placed[walked.placed.partition_point(|one| one.0 < file)..walked.placed.partition_point(|one| one.0 <= file)];
                 let calls = &walked.calls[walked.calls.partition_point(|one| one.0 < file)..walked.calls.partition_point(|one| one.0 <= file)];
-                let mut placed: Scratch<'static, listing_record::PlacedHead<'n>> = { let alloc = g; Scratch::with_capacity(heads.len(), alloc) };
+                let mut placed: Scratch<listing_record::PlacedHead<'n>> = { let alloc = g; Scratch::with_capacity(heads.len(), alloc) };
                 {  placed.extend(heads.iter().map(|(_, one)| *one)); }
-                let mut called: Scratch<'static, listing_record::PlacedCall> = { let alloc = g; Scratch::with_capacity(calls.len(), alloc) };
+                let mut called: Scratch<listing_record::PlacedCall> = { let alloc = g; Scratch::with_capacity(calls.len(), alloc) };
                 {  called.extend(calls.iter().map(|(_, one)| *one)); }
                 let part_key = join_key.map(|_| listing_record::part_key(&listing_record::PartKey { krate, file: files[at], heads: &placed, calls: &called }));
                 let slot = file_slots.len();
@@ -3640,9 +3640,9 @@ impl Listings {
                 let subject = &mine[at];
                 let heads = &walked.placed[walked.placed.partition_point(|one| one.0 < file)..walked.placed.partition_point(|one| one.0 <= file)];
                 let calls = &walked.calls[walked.calls.partition_point(|one| one.0 < file)..walked.calls.partition_point(|one| one.0 <= file)];
-                let mut placed: Scratch<'static, listing_record::PlacedHead<'n>> = { let alloc = g; Scratch::with_capacity(heads.len(), alloc) };
+                let mut placed: Scratch<listing_record::PlacedHead<'n>> = { let alloc = g; Scratch::with_capacity(heads.len(), alloc) };
                 {  placed.extend(heads.iter().map(|(_, one)| *one)); }
-                let mut called: Scratch<'static, listing_record::PlacedCall> = { let alloc = g; Scratch::with_capacity(calls.len(), alloc) };
+                let mut called: Scratch<listing_record::PlacedCall> = { let alloc = g; Scratch::with_capacity(calls.len(), alloc) };
                 {  called.extend(calls.iter().map(|(_, one)| *one)); }
                 let part_key = join_key.map(|_| listing_record::part_key(&listing_record::PartKey { krate, file: files[at], heads: &placed, calls: &called }));
                 let stored = match part_key {
@@ -3700,10 +3700,10 @@ impl Listings {
         heads: &[(u32, listing_record::PlacedHead<'n>)],
         calls: &[(u32, listing_record::PlacedCall)],
         key: Option<Key>,
-    ) -> Result<listing_record::Rows<'_, 'static>, &'static str> {
+    ) -> Result<listing_record::Rows<'_>, &'static str> {
         let g = self.heap.alloc();
         let before = Self::filed(records);
-        let mut rows: listing_record::Rows<'n, 'static> = listing_record::Rows::new(g);
+        let mut rows: listing_record::Rows<'n> = listing_record::Rows::new(g);
         file_rows(records, k, subject, edition, heads, calls, self.plant, g, &mut |row| {
             {  row.append_to(&mut rows); }
         });
@@ -3725,7 +3725,7 @@ impl Listings {
     /// The answer writer visits every made record once, in key order.
     fn put_made(&self, cx: &Cx, store: &mut dyn crate::store::Store<'_>, ledger: &mut crate::engine_store::Ledger, stage: Stage) -> Result<u32, CliError> {
         let g = self.heap.alloc();
-        let mut puts: Scratch<'static, (Key, &[u8])> = { let alloc = g; Scratch::new(alloc) };
+        let mut puts: Scratch<(Key, &[u8])> = { let alloc = g; Scratch::new(alloc) };
         {  puts.extend(self.held.pin().iter().filter_map(|(key, val)| match (key, val) {
             (HeldKey::Record(key), HeldVal::Record(Held { bytes, made: true, .. })) => Some((*key, self.bytes(*bytes))),
             (HeldKey::Scope(_), _) | (HeldKey::Record(_), HeldVal::Record(Held { made: false, .. }) | HeldVal::Mapped { .. } | HeldVal::Scope(_)) => None,
@@ -3747,7 +3747,7 @@ impl Listings {
 
     /// The keys of every listing record this request read, or made and put, sorted: what the
     /// answer's root names, so each lives while the answer does and the next command reads it.
-    fn keys(&self, g: Alloc<'static>) -> Scratch<'static, Key> {
+    fn keys(&self, g: Alloc<'static>) -> Scratch<Key> {
         { let alloc = g;
             let mut keys = Scratch::with_capacity(self.held.len(), alloc);
             keys.extend(self.held.pin().iter().filter_map(|(key, val)| match (key, val) {
@@ -3762,7 +3762,7 @@ impl Listings {
     /// The counts as they stand.
     pub(crate) fn counts(&self) -> ListingCounts {
         let g = self.heap.alloc();
-        let mut lists: Scratch<'static, ([u8; 32], [u8; 32], ContentId)> = { let alloc = g; Scratch::with_capacity(self.lists.len(), alloc) };
+        let mut lists: Scratch<([u8; 32], [u8; 32], ContentId)> = { let alloc = g; Scratch::with_capacity(self.lists.len(), alloc) };
         {  lists.extend(self.lists.pin().iter().map(|(key, listing)| (key.krate, key.subjects, listing.digest))); }
         lists.sort_unstable();
         let mut rows = blaze_ids::Hasher::new(LISTINGS_ROWS_DOMAIN);
@@ -3771,7 +3771,7 @@ impl Listings {
             rows.update(krate).update(subjects).update(&digest.0);
             each.push(ContentId(*krate), ContentId(*subjects), *digest);
         }
-        let mut joins: Scratch<'static, (Key, ContentId)> = { let alloc = g; Scratch::new(alloc) };
+        let mut joins: Scratch<(Key, ContentId)> = { let alloc = g; Scratch::new(alloc) };
         {  joins.extend(self.held.pin().iter().filter_map(|(key, val)| match (key, val) {
             (HeldKey::Record(key), HeldVal::Record(held)) if held.join => Some((*key, listing_record::bytes_digest(self.bytes(held.bytes)))),
             (HeldKey::Record(key), HeldVal::Mapped { join_digest: Some(digest) }) => Some((*key, *digest)),
@@ -3901,7 +3901,7 @@ enum CrateRow<'n> {
 }
 
 impl<'n> CrateRow<'n> {
-    fn append_to(self, rows: &mut listing_record::Rows<'n, '_>) {
+    fn append_to(self, rows: &mut listing_record::Rows<'n>) {
         match self {
             CrateRow::Head(one) => rows.heads.push(listing_record::Head {
                 entry: one.entry,
@@ -3978,7 +3978,7 @@ const IN_A_BODY_DOMAIN: &str = "blaze-cli head declared in a body 1";
 /// covers (signature.rs `covering_entry`), whose head task freezes the heads declared in its
 /// body. `None`: none (a file's outline holds no such container). Bounded by the outline's
 /// entries: each step goes to a parent.
-fn holding_entry(outline: &blaze_zir::file_items::Outline<'_>, at: ItemIndex) -> Option<ItemIndex> {
+fn holding_entry(outline: &blaze_zir::file_items::Outline, at: ItemIndex) -> Option<ItemIndex> {
     let mut parent = outline.items().get(bstd::int::idx(at.0))?.parent;
     for _ in 0..outline.items().len() {
         let up = parent?;
@@ -4017,11 +4017,11 @@ fn place_by_row<'n>(records: &'n Records<'n>, k: usize, key: blaze_id::ItemKey) 
 /// walk tops in it. Each file's part is a function of its own rows here and its text's facts
 /// (engine_listing_record.rs `part_key`).
 struct Walked<'n> {
-    unlisted: Scratch<'static, (Name, &'static str)>,
-    placed: Scratch<'static, (u32, listing_record::PlacedHead<'n>)>,
-    calls: Scratch<'static, (u32, listing_record::PlacedCall)>,
+    unlisted: Scratch<(Name, &'static str)>,
+    placed: Scratch<(u32, listing_record::PlacedHead<'n>)>,
+    calls: Scratch<(u32, listing_record::PlacedCall)>,
     /// Every file `placed` or `calls` names, sorted, once each.
-    files: Scratch<'static, u32>,
+    files: Scratch<u32>,
 }
 
 /// THE WALK of crate `k` of `records` (rule 30: the one listing of a crate's heads; the head
@@ -4034,15 +4034,15 @@ struct Walked<'n> {
 /// is listed unlisted with why, never left out (rule 3). What each file's entries make of these
 /// is [`file_rows`].
 fn walk_crate<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, k: usize, alloc: Alloc<'static>) -> Walked<'n> {
-    let mut unlisted: Scratch<'static, (Name, &'static str)> = Scratch::new(alloc);
-    let mut keys: Scratch<'static, (blaze_id::ItemKey, blaze_id::ItemKey)> = Scratch::new(alloc);
+    let mut unlisted: Scratch<(Name, &'static str)> = Scratch::new(alloc);
+    let mut keys: Scratch<(blaze_id::ItemKey, blaze_id::ItemKey)> = Scratch::new(alloc);
     NamesSource::each_item(records, k, &mut |key, module| keys.push((key, module)));
     let krate = NamesSource::crate_key(records, k);
     // (its text, its entry there, its enclosing module, want, the item's name, an impl fn's name).
-    let mut wanted: Scratch<'static, (At, u32, blaze_id::ItemKey, Want, &'n str, Option<&'n str>)> = Scratch::new(alloc);
+    let mut wanted: Scratch<(At, u32, blaze_id::ItemKey, Want, &'n str, Option<&'n str>)> = Scratch::new(alloc);
     // Each item's and member's block text key, with where its body is written
     // (body_types/covered.rs `BlockHomes`): a key no block has is never asked.
-    let mut blocks: Scratch<'static, (blaze_id::ItemKey, At, ItemIndex)> = Scratch::new(alloc);
+    let mut blocks: Scratch<(blaze_id::ItemKey, At, ItemIndex)> = Scratch::new(alloc);
     for (key, module) in keys.iter().copied() {
         let Ok(want) = by_origin::kind_of_lib(records, key).and_then(|kind| by_origin::item_want(records, kind)) else { continue };
         let Some(place) = place_by_row(records, k, key) else { continue };
@@ -4071,7 +4071,7 @@ fn walk_crate<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, k: usize
     crate::guarded::dedup_sorted_by_key(&mut blocks, |(block, _, _)| *block);
     // (file, the head placed: the file entry it or its outermost call is at, module, want, name,
     // impl fn's name, the walk).
-    let mut placed: Scratch<'static, (u32, listing_record::PlacedHead<'n>)> = Scratch::with_capacity(wanted.len(), alloc);
+    let mut placed: Scratch<(u32, listing_record::PlacedHead<'n>)> = Scratch::with_capacity(wanted.len(), alloc);
     for &(at, item, module, want, name, member) in wanted.iter() {
         match at {
             At::File(file) => placed.push((file, listing_record::PlacedHead { top: item, module, want, name, member, walk: None })),
@@ -4084,7 +4084,7 @@ fn walk_crate<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, k: usize
     // Every field in the order, so no order of the rows shows in a part's key (rule 25).
     placed.sort_unstable_by_key(|(file, one)| (*file, one.top, one.module, want_bytes(one.want), one.walk.map(|(steps, _)| steps), one.name, one.member, one.walk.map(|(_, by)| by)));
     // (file, the call: the file entry its outermost call is at, its key, its directory row).
-    let mut calls: Scratch<'static, (u32, listing_record::PlacedCall)> = Scratch::with_capacity(texts.len(), alloc);
+    let mut calls: Scratch<(u32, listing_record::PlacedCall)> = Scratch::with_capacity(texts.len(), alloc);
     for at in 0..texts.len() {
         let Ok(call) = texts.call_at(at) else { continue };
         // A call whose walk fails (a call inside a body, whose text keeps no origins) is under
@@ -4100,7 +4100,7 @@ fn walk_crate<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, k: usize
         }
     }
     calls.sort_unstable_by_key(|(file, one)| (*file, one.top, one.call));
-    let mut files: Scratch<'static, u32> = Scratch::with_capacity(placed.len() + calls.len(), alloc);
+    let mut files: Scratch<u32> = Scratch::with_capacity(placed.len() + calls.len(), alloc);
     files.extend(placed.iter().map(|one| one.0));
     files.extend(calls.iter().map(|one| one.0));
     files.sort_unstable();
@@ -4132,7 +4132,7 @@ fn encode_part_pure<'n>(
     g: Alloc<'static>,
     shared: SharedAlloc<'static>,
 ) -> Vec<u8, SharedAlloc<'static>> {
-    let mut rows: listing_record::Rows<'n, 'static> = listing_record::Rows::new(g);
+    let mut rows: listing_record::Rows<'n> = listing_record::Rows::new(g);
     file_rows_over(text, edition, subject, heads, module_paths, at_calls, plant, g, &mut |row| {
         {  row.append_to(&mut rows); }
     });
@@ -4223,7 +4223,7 @@ fn file_rows<'n>(
     if text.is_none() || edition.is_none() {
         return;
     }
-    let mut module_paths: Scratch<'static, Option<&'n str>> = { let alloc = g; Scratch::with_capacity(heads.len(), alloc) };
+    let mut module_paths: Scratch<Option<&'n str>> = { let alloc = g; Scratch::with_capacity(heads.len(), alloc) };
     for &(_, one) in heads.iter() {
         {  module_paths.push(NamesSource::module_path(records, one.module)); }
     }
@@ -4302,7 +4302,7 @@ fn member_subjects<'r, 'p, 'h>(
         let prefix = list.key(member).prefix();
         let root = list.root(member);
         let root_name = Name::file(root.strip_prefix("/0/").unwrap_or(root).as_bytes());
-        let mut cached_reach: Option<crate::guarded::Scratch<'static, Name>> = None;
+        let mut cached_reach: Option<crate::guarded::Scratch<Name>> = None;
         loaded_prefixes.push(prefix);
         for &MemberOutline { file, chain } in member_outlines.for_items(member, input.at, &items, list.shown_from(member), by_path, fa) {
             let idx = by_path.find_for_member(outlined, chain, root_name, &mut cached_reach, &[], g);
@@ -4954,7 +4954,7 @@ impl HeadsStage {
                 let cut_words = scope.cut_cause(&list).map(|cause| crate::engine_head_notes::leak(g, format_args!("its crate's {cause}")));
                 let root = list.root(member);
                 let root_name = Name::file(root.strip_prefix("/0/").unwrap_or(root).as_bytes());
-                let mut cached_reach: Option<crate::guarded::Scratch<'static, Name>> = None;
+                let mut cached_reach: Option<crate::guarded::Scratch<Name>> = None;
                 for &MemberOutline { file, chain } in member_rows {
                     let idx = by_path.find_for_member(handles.outlined, chain, root_name, &mut cached_reach, task_files.as_slice(), g);
                     pending_subjects.push((prefix, file, idx));
@@ -5167,7 +5167,7 @@ impl HeadsStage {
                     let prefix = list.key(member).prefix();
                     let root = list.root(member);
                     let root_name = Name::file(root.strip_prefix("/0/").unwrap_or(root).as_bytes());
-                    let mut cached_reach: Option<crate::guarded::Scratch<'static, Name>> = None;
+                    let mut cached_reach: Option<crate::guarded::Scratch<Name>> = None;
                     for &MemberOutline { file, chain } in member_outlines.for_items(member, input.at, &items, list.shown_from(member), by_path, fa) {
                         let idx = by_path.find_for_member(handles.outlined, chain, root_name, &mut cached_reach, &[], g);
                         pending_deps.push((prefix, file, idx));

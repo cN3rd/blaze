@@ -143,7 +143,7 @@ pub(super) fn collect_lto_worker_parts<T>(
 ) -> Result<Vec<T, SharedAlloc<'static>>, blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError> {
     use blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError;
 
-    let mut slots: GuardedVec<'_, Option<T>> = GuardedVec::with_capacity_in(count, out_alloc.local());
+    let mut slots: GuardedVec<Option<T>> = GuardedVec::with_capacity_in(count, out_alloc.local());
     for _ in 0..count {
         slots.push(None);
     }
@@ -1141,8 +1141,8 @@ pub(super) struct HomeLtoCache<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze
     row_lir_machine: ExportLtoMachine,
     row_lir_keys: &'r [Option<[u8; 32]>],
     progress: Option<&'g CliLtoProgress<'g>>,
-    touched_program: core::cell::RefCell<GuardedVec<'static, blaze_cas::Key>>,
-    touched_toolchain: core::cell::RefCell<GuardedVec<'static, blaze_cas::Key>>,
+    touched_program: core::cell::RefCell<GuardedVec<blaze_cas::Key>>,
+    touched_toolchain: core::cell::RefCell<GuardedVec<blaze_cas::Key>>,
     io_error: core::cell::RefCell<Option<LtoCacheFault>>,
 }
 
@@ -1244,7 +1244,7 @@ impl<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze_core::Driver>
         }
     }
 
-    pub(super) fn into_touched_keys(self) -> (GuardedVec<'static, blaze_cas::Key>, GuardedVec<'static, blaze_cas::Key>) {
+    pub(super) fn into_touched_keys(self) -> (GuardedVec<blaze_cas::Key>, GuardedVec<blaze_cas::Key>) {
         (self.touched_program.into_inner(), self.touched_toolchain.into_inner())
     }
 
@@ -1518,7 +1518,7 @@ pub(super) fn persist_public_toolchain_opt_record<D: blaze_core::Driver>(
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     opt_key: blaze_cas::Key,
     record: &[u8],
-    dep_typed_toolchain: &mut crate::guarded::Scratch<'_, blaze_cas::Key>,
+    dep_typed_toolchain: &mut crate::guarded::Scratch<blaze_cas::Key>,
     heap: &'static blaze_own::Heap,
 ) -> Result<bool, CliError> {
     let positionless = positionless_opt_record(record).map_err(|why| {
@@ -1577,7 +1577,7 @@ pub(super) fn prepare_export_pgo<'pgo, 'a, D: blaze_core::Driver>(
     build_shape: blaze_ids::ContentId,
     persisted_pgo: Option<ResolvedBpg1<'pgo, 'a>>,
     current_identities: &[blaze_lir::pgo::BodyIdentity],
-    dep_typed_program: &mut crate::guarded::Scratch<'_, blaze_cas::Key>,
+    dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
     alloc: Alloc<'a>,
     heap: &'static blaze_own::Heap,
 ) -> Result<PreparedExportPgo<'pgo, 'a>, CliError> {
@@ -1638,7 +1638,7 @@ pub(super) struct ExportLtoPhaseOut {
     pub(super) lto_inlined: usize,
     pub(super) lto_hot_symbols: blaze_ladder::blaze_own::cap::Vec<CodeSymbol>,
     pub(super) lto_profile_digest: [u8; 32],
-    pub(super) lto_touched_keys: GuardedVec<'static, blaze_cas::Key>,
+    pub(super) lto_touched_keys: GuardedVec<blaze_cas::Key>,
     pub(super) lto_touched_toolchain_any: bool,
     pub(super) extra_walked: bool,
 }
@@ -1746,18 +1746,18 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     next_row: &mut usize,
     lent: &blaze_cas::plain::Lent<D, crate::store::plain_place::StoreAlloc>,
     codes: &mut HomeCodeStore<'_, D>,
-    row_lir_keys: crate::guarded::Scratch<'static, Option<[u8; 32]>>,
+    row_lir_keys: crate::guarded::Scratch<Option<[u8; 32]>>,
     persisted_pgo: Option<ResolvedBpg1<'_, 'static>>,
     mut pending_typed_batches: Vec<crate::engine_body_record::WorkerTypedBatch, SharedAlloc<'static>>,
     mut pending_body_ir_puts: Vec<DepBodyIrRecord, SharedAlloc<'static>>,
-    dep_typed_program: &mut crate::guarded::Scratch<'a, blaze_cas::Key>,
-    dep_typed_toolchain: &mut crate::guarded::Scratch<'a, blaze_cas::Key>,
+    dep_typed_program: &mut crate::guarded::Scratch<blaze_cas::Key>,
+    dep_typed_toolchain: &mut crate::guarded::Scratch<blaze_cas::Key>,
     maker: &mut SerialMaker<'n, crate::run_ids::Runnable, SharedTyping<crate::engine_body_record::StoreTyped<'n>>>,
     mut verified: crate::test_cache::VerifiedCache,
     mut edge_recorder: WalkEdgeRecorder<'a>,
-    mut scratch: Scratch<'a>,
+    mut scratch: Scratch,
     mut row_scratch: Frame,
-    outcomes: &mut crate::guarded::Scratch<'a, RowOutcome>,
+    outcomes: &mut crate::guarded::Scratch<RowOutcome>,
     counts: &mut ExportWalkCounts,
     top_stats: Option<&mut CompileTopStats>,
     phases: &Phases,
@@ -1944,7 +1944,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     let lto_inlined = lto_out.total_inlined;
     let lto_hot_symbols = lto_out.hot_symbols;
     let lto_profile_digest = lto_out.profile_digest;
-    let mut extra_roots: GuardedVec<'_, (Option<usize>, ItemKey, Vec<u8, SharedAlloc<'static>>)> =
+    let mut extra_roots: GuardedVec<(Option<usize>, ItemKey, Vec<u8, SharedAlloc<'static>>)> =
         GuardedVec::new_in(heap.alloc());
     let mut publish_toolchain = |row, inlined_bodies: usize, source: ToolchainOpt<'_>| -> Result<(), CliError> {
         // An LTO row carries only a count, not the callee identities needed for BZSI.

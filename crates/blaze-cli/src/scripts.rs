@@ -411,7 +411,7 @@ pub(crate) fn parts(keys: impl Iterator<Item = (ContentId, ContentId, RanAs)>, s
 
 /// The cfg `cfg` (a world row's, sorted, each once) as the atoms a script's environment is made
 /// from, in `alloc`, in the same order.
-pub(crate) fn side_atoms<'a>(cfg: &[(&str, Option<&str>)], alloc: Alloc<'a>) -> crate::guarded::Scratch<'a, CfgAtom<'a>> {
+pub(crate) fn side_atoms<'a>(cfg: &[(&str, Option<&str>)], alloc: Alloc<'a>) -> crate::guarded::Scratch<CfgAtom<'a>> {
     {
         let mut atoms = crate::guarded::Scratch::with_capacity(cfg.len(), alloc);
         for (name, value) in cfg.iter() {
@@ -477,7 +477,7 @@ pub(crate) struct Scripts<'f> {
     script_world: Option<&'f blaze_world::ScriptWorld<'f>>,
     /// (subject, script unit, side), sorted: each run a crate of the world reads, by the world's
     /// own subject (names.rs `Names::script_runs`): the runs a `Script` part can name.
-    by_subject: crate::guarded::Scratch<'f, (ContentId, UnitId, Side)>,
+    by_subject: crate::guarded::Scratch<(ContentId, UnitId, Side)>,
     sources: StoreSources<'f, 'f, 'f, SourcesDir<'f>>,
     lock: &'f Lock<'f>,
     /// Each checkout path package's lock entry, folder (checkout-relative), and kind (member vs
@@ -742,7 +742,7 @@ impl<'f> Scripts<'f> {
         env: &FetchEnv<'_>,
         graph: &'f UnitGraph<'f>,
         script_world: Option<&'f blaze_world::ScriptWorld<'f>>,
-        by_subject: crate::guarded::Scratch<'f, (ContentId, UnitId, Side)>,
+        by_subject: crate::guarded::Scratch<(ContentId, UnitId, Side)>,
         graph_record: &'f [u8],
         lock: Option<&'f Lock<'static>>,
         members: Option<&'f [blaze_world::CheckoutPath<'f>]>,
