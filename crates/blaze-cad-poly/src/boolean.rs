@@ -14,7 +14,7 @@ use blaze_own::cap::VecCompat;
 use blaze_int::idx;
 use blaze_math::abs;
 use blaze_own::cap::CompactVec;
-use blaze_own::{Alloc, AllocFailure, DropWith};
+use blaze_own::{Alloc, AllocFailure};
 
 use crate::PolyError;
 use crate::mesh::{FaceMeta, FaceTag, OpId, PolyMesh, dsu_find};
@@ -61,18 +61,9 @@ struct BvhNode {
     is_leaf: bool,
 }
 
-#[blaze::linear]
 struct Bvh {
     nodes: CompactVec<BvhNode>,
     indices: CompactVec<u32>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Bvh {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.nodes.drop_with(alloc);
-        self.indices.drop_with(alloc);
-    }
 }
 
 impl Bvh {
@@ -888,7 +879,7 @@ fn assemble_watertight_mesh(
                 Ok(())
             })();
             drop(neighbors);
-            bvh.drop_with(scratch);
+            drop(bvh);
             joined?;
 
             // Assign compact welded vertex IDs in deterministic position order.
@@ -971,7 +962,7 @@ fn assemble_watertight_mesh(
         drop(tris);
         drop(welded_pts);
         if let Err(e) = assembled.and_then(|()| check_solid(&out, scratch)) {
-            out.drop_with(alloc);
+            drop(out);
             return Err(e);
         }
         Ok(out)
@@ -1099,7 +1090,7 @@ fn resolve_tjunctions_pass(
         })();
         drop(candidates);
         drop(active);
-        bvh.drop_with(scratch);
+        drop(bvh);
 
         let mut next_tris = CompactVec::new();
         let result = (|| -> Result<usize, PolyError> {
@@ -1189,7 +1180,7 @@ pub fn boolean_op(
     let bvh_b = match build_bvh(tris_b.as_slice(), bounds) {
         Ok(v) => v,
         Err(e) => {
-            bvh_a.drop_with(scratch);
+            drop(bvh_a);
             drop(tris_b);
             drop(tris_a);
             return Err(e);
@@ -1245,8 +1236,8 @@ pub fn boolean_op(
     drop(cand_buf);
     drop(tris_b);
     drop(tris_a);
-    bvh_b.drop_with(scratch);
-    bvh_a.drop_with(scratch);
+    drop(bvh_b);
+    drop(bvh_a);
 
     if let Err(e) = clipped {
         drop(kept);

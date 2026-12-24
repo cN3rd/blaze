@@ -193,41 +193,12 @@ pub struct PageModel<A: Allocator + Copy> {
     pub(crate) scramble_tip: Vec<u32>,
 }
 
-// Only the model, ECS component and entity handles outlive their construction scopes.
-// Each owns its storage allocator. Nested rows share that allocator throughout teardown.
-impl<A: Allocator + Copy> Drop for PageModel<A> {
-    fn drop(&mut self) {
-        let storage = Erased::new(self.storage);
-        let alloc = storage.handle();
-        replace_linear(&mut self.blocks, Vec::new()).drop_with_alloc_elems(alloc);
-        replace_linear(&mut self.items_arena, Vec::new()).drop_with_alloc_elems(alloc);
-        replace_linear(&mut self.links, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.tips, Vec::new()).drop_with_alloc_elems(alloc);
-        replace_linear(&mut self.scramble_note, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.scramble_tip, Vec::new()).drop_with(alloc);
-    }
-}
-
-impl<A: Allocator + Copy> Drop for SiteEcsHandles<A> {
-    fn drop(&mut self) {
-        let storage = Erased::new(self.storage);
-        replace_linear(&mut self.link_entities, Vec::new()).drop_with(storage.handle());
-        replace_linear(&mut self.part_entities, Vec::new()).drop_with(storage.handle());
-    }
-}
-
-impl<A: Allocator + Copy> Drop for EcsWords<A> {
-    fn drop(&mut self) {
-        replace_linear(&mut self.0, Vec::new()).drop_with_alloc_elems(Erased::new(self.1).handle());
-    }
-}
-
 impl<'a, A: Allocator + Copy> DropWith<Alloc<'a>> for Word<A> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.glyphs.drop_with(alloc);
-        self.xs.drop_with(alloc);
-        self.scramble.drop_with(alloc);
+        drop(self.glyphs);
+        drop(self.xs);
+        drop(self.scramble);
     }
 }
 
@@ -250,7 +221,7 @@ impl<'a, A: Allocator + Copy> DropWith<Alloc<'a>> for ItemNode<A> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         self.words.drop_with_alloc_elems(alloc);
-        self.children.drop_with(alloc);
+        drop(self.children);
         self.race.drop_with(alloc);
     }
 }
@@ -274,14 +245,14 @@ impl<'a, A: Allocator + Copy> DropWith<Alloc<'a>> for Block<A> {
             Self::Title { words } | Self::Label { words } => words.drop_with_alloc_elems(alloc),
             Self::Command { words, parts, button, copied, .. } => {
                 words.drop_with_alloc_elems(alloc);
-                parts.drop_with(alloc);
+                drop(parts);
                 button.drop_with_alloc_elems(alloc);
                 copied.drop_with_alloc_elems(alloc);
             }
-            Self::List { items } => items.drop_with(alloc),
+            Self::List { items } => drop(items),
             Self::Soon { label, items } => {
                 label.drop_with_alloc_elems(alloc);
-                items.drop_with(alloc);
+                drop(items);
             }
             Self::Sign { closing, words, contact, .. } => {
                 closing.drop_with_alloc_elems(alloc);
@@ -683,25 +654,25 @@ impl<A: Allocator + Copy + 'static> PageModel<A> {
         let _ = world.set_singleton(SiteMeta { domain: dom_owned }, alloc)?;
 
         let erased = Erased::new(storage);
-        let mut link_entities = guard_in(Vec::new(), erased.handle());
+        let mut link_entities = Vec::new();
         ({ 
-            link_entities.0.try_reserve(self.links.len().min(crate::MAX_INITIAL_CAPACITY))
+            link_entities.try_reserve(self.links.len().min(crate::MAX_INITIAL_CAPACITY))
         }).map_err(blaze_own::AllocFailure::from)?;
         for i in 0..self.links.len() {
             let e = world.spawn()?;
             world.set_copy(e, SiteNodeKind::Link(u32::try_from(i).unwrap_or(0)), alloc)?;
             world.relate::<ChildOf>(e, root, alloc)?;
-            link_entities.0.push(e);
+            link_entities.push(e);
         }
 
-        let mut part_entities = guard_in(Vec::new(), erased.handle());
+        let mut part_entities = Vec::new();
         for block in self.blocks.as_slice() {
             if let Block::Command { parts, .. } = block {
                 for i in 0..parts.len() {
                     let e = world.spawn()?;
                     world.set_copy(e, SiteNodeKind::CommandPart(u32::try_from(i).unwrap_or(0)), alloc)?;
                     world.relate::<ChildOf>(e, root, alloc)?;
-                    part_entities.0.push(e);
+                    part_entities.push(e);
                 }
             }
         }
@@ -715,8 +686,8 @@ impl<A: Allocator + Copy + 'static> PageModel<A> {
             root,
             copy_button,
             find_bar,
-            link_entities: dismiss_in(link_entities),
-            part_entities: dismiss_in(part_entities),
+            link_entities,
+            part_entities,
         })
     }
 
@@ -1167,11 +1138,11 @@ fn parse_blocks<A: Allocator + Copy>(
                 let mut backed = guard_vec_linear(Vec::new(), alloc);
                 let mut words = guard_vec_linear(Vec::new(), alloc);
                 let mut label = guard_vec_linear(Vec::new(), alloc);
-                let mut parts = guard_in(Vec::<OwnString<A>>::new(), alloc);
+                let mut parts = Vec::<OwnString<A>>::new();
                 let mut copy = OwnString::new_in(storage);
                 let mut button = guard_vec_linear(Vec::new(), alloc);
                 let mut copied = guard_vec_linear(Vec::new(), alloc);
-                let mut items = guard_in(Vec::new(), alloc);
+                let mut items = Vec::new();
                 let mut closing = guard_vec_linear(Vec::new(), alloc);
                 let mut contact = guard_vec_linear(Vec::new(), alloc);
                 let mut notes = guard_vec_linear(Vec::new(), alloc);
@@ -1197,7 +1168,7 @@ fn parse_blocks<A: Allocator + Copy>(
                                             Event::Text(ps) => {
                                                 let mut s = OwnString::new_in(storage);
                                                 decode_str_into(ps, &mut s)?;
-                                                parts.0.push(s);
+                                                parts.push(s);
                                             }
                                             Event::StartMap | Event::EndMap | Event::Key(_) | Event::StartList
                                             | Event::Null | Event::Bool(_) | Event::Int(_) | Event::Float(_) => {
@@ -1210,7 +1181,7 @@ fn parse_blocks<A: Allocator + Copy>(
                                 "button" => parse_word_list(r, &mut button.0, storage, alloc)?,
                                 "copied" => parse_word_list(r, &mut copied.0, storage, alloc)?,
                                 "items" => BrandedAlloc::scope(storage, |cx| {
-                                    parse_item_tree(r, arena, &mut items.0, cx, alloc)
+                                    parse_item_tree(r, arena, &mut items, cx, alloc)
                                 })?,
                                 "image" => {
                                     read_string_into(r, &mut img_s)?;
@@ -1275,15 +1246,15 @@ fn parse_blocks<A: Allocator + Copy>(
                     "label" => Block::Label { words: dismiss_in(words) },
                     "command" => Block::Command {
                         words: dismiss_in(words),
-                        parts: dismiss_in(parts),
+                        parts,
                         copy,
                         button: dismiss_in(button),
                         copied: dismiss_in(copied),
                     },
-                    "list" => Block::List { items: dismiss_in(items) },
+                    "list" => Block::List { items },
                     "soon" => Block::Soon {
                         label: dismiss_in(label),
-                        items: dismiss_in(items),
+                        items,
                     },
                     "sign" => Block::Sign {
                         image,

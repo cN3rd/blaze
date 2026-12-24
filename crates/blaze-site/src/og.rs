@@ -12,7 +12,7 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_ecs::{ChildOf, Entity, World, guarded::{GuardedIn, guard_in}};
+use blaze_ecs::{ChildOf, Entity, World, guarded::guard_in};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, Erased, String as OwnString};
 use blaze_ui::slug::SlugFontTable;
@@ -44,18 +44,18 @@ pub struct OgStats {
     pub glyph_count: u32,
 }
 
-struct ShapedRun<'a> {
-    glyphs: GuardedIn<'a, Vec<ShapedGlyph>>,
+struct ShapedRun {
+    glyphs: Vec<ShapedGlyph>,
     adv_em: f32,
 }
 
-impl<'a> ShapedRun<'a> {
-    fn empty_in(alloc: Alloc<'a>) -> Self {
-        Self { glyphs: guard_in(Vec::new(), alloc), adv_em: 0.0 }
+impl ShapedRun {
+    fn empty_in(_alloc: Alloc<'_>) -> Self {
+        Self { glyphs: Vec::new(), adv_em: 0.0 }
     }
 
     fn is_empty(&self) -> bool {
-        self.glyphs.0.is_empty()
+        self.glyphs.is_empty()
     }
 }
 
@@ -66,8 +66,8 @@ fn pack_words_run<'a, A: Allocator + Copy>(
     override_ink: Option<Rgba>,
     keep_role_colors: bool,
     alloc: Alloc<'a>,
-) -> Result<ShapedRun<'a>, SiteError> {
-    let mut glyphs = guard_in(Vec::new(), alloc);
+) -> Result<ShapedRun, SiteError> {
+    let mut glyphs = Vec::new();
     let mut x_em = 0.0f32;
     let mut last_drawn_end = 0.0f32;
 
@@ -87,7 +87,7 @@ fn pack_words_run<'a, A: Allocator + Copy>(
             }
             let gid = u32::try_from(g).unwrap_or(0);
             let gx = x_em + w.xs.get(k).copied().unwrap_or(0.0);
-            glyphs.0.push(ShapedGlyph { glyph_id: gid, x_em: gx, color: col });
+            glyphs.push(ShapedGlyph { glyph_id: gid, x_em: gx, color: col });
         }
         x_em += w.adv;
         last_drawn_end = x_em;
@@ -286,13 +286,13 @@ pub fn build_og_scene<'a, A: Allocator + Copy + 'static>(
                     // Header row (`HStack`): wordmark | [Y] Backed by Y Combinator  <Spacer>  domain
                     col.h_stack(16.0, |hdr| {
                         if !wordmark_run.is_empty() {
-                            hdr.shaped_text(wordmark_run.glyphs.0.as_slice(), 30.0, wordmark_run.adv_em, alloc)?;
+                            hdr.shaped_text(wordmark_run.glyphs.as_slice(), 30.0, wordmark_run.adv_em, alloc)?;
                         }
                         if !backed_before.is_empty() || has_yc_badge || !backed_after.is_empty() {
                             hdr.divider(1.5, 22.0, theme.line_2, alloc)?;
                             hdr.h_stack(9.0, |bk| {
                                 if !backed_before.is_empty() {
-                                    bk.shaped_text(backed_before.glyphs.0.as_slice(), 20.0, backed_before.adv_em, alloc)?;
+                                    bk.shaped_text(backed_before.glyphs.as_slice(), 20.0, backed_before.adv_em, alloc)?;
                                 }
                                 if has_yc_badge {
                                     bk.z_stack(|badge| {
@@ -318,7 +318,7 @@ pub fn build_og_scene<'a, A: Allocator + Copy + 'static>(
                                     .corner_radius(5.0)?;
                                 }
                                 if !backed_after.is_empty() {
-                                    bk.shaped_text(backed_after.glyphs.0.as_slice(), 20.0, backed_after.adv_em, alloc)?;
+                                    bk.shaped_text(backed_after.glyphs.as_slice(), 20.0, backed_after.adv_em, alloc)?;
                                 }
                                 Ok(())
                             },
@@ -347,7 +347,7 @@ pub fn build_og_scene<'a, A: Allocator + Copy + 'static>(
 
                     // Hero headline (`ShapedText` queried straight from ECS `SiteHeroTitle`)
                     if !hero_run.is_empty() {
-                        col.shaped_text(hero_run.glyphs.0.as_slice(), title_size, hero_run.adv_em, alloc)?;
+                        col.shaped_text(hero_run.glyphs.as_slice(), title_size, hero_run.adv_em, alloc)?;
                     }
 
                     // Fixed gap before install command box
@@ -356,13 +356,13 @@ pub fn build_og_scene<'a, A: Allocator + Copy + 'static>(
                     // Install command box (`HStack` with rounded plate + stroke + `Spacer` + Copy pill)
                     col.h_stack(16.0, |cmd_box| {
                         if !cmd_run.is_empty() {
-                            cmd_box.shaped_text(cmd_run.glyphs.0.as_slice(), cmd_size, cmd_run.adv_em, alloc)?;
+                            cmd_box.shaped_text(cmd_run.glyphs.as_slice(), cmd_size, cmd_run.adv_em, alloc)?;
                         }
                         cmd_box.spacer(alloc)?;
                         if !copy_run.is_empty() {
                             cmd_box
                                 .z_stack(|pill| {
-                                    pill.shaped_text(copy_run.glyphs.0.as_slice(), 18.5, copy_run.adv_em, alloc)?;
+                                    pill.shaped_text(copy_run.glyphs.as_slice(), 18.5, copy_run.adv_em, alloc)?;
                                     Ok(())
                                 },
                                 alloc)?
@@ -390,7 +390,7 @@ pub fn build_og_scene<'a, A: Allocator + Copy + 'static>(
                             let dot_col = if idx == 0 { theme.fire } else { theme.ink_4 };
                             list_v.h_stack(16.0, |row| {
                                 row.circle(8.0, dot_col, alloc)?;
-                                row.shaped_text(run.glyphs.0.as_slice(), 25.0, run.adv_em, alloc)?;
+                                row.shaped_text(run.glyphs.as_slice(), 25.0, run.adv_em, alloc)?;
                                 Ok(())
                             },
                             alloc)?;
@@ -461,8 +461,8 @@ pub fn render_og_card_rgba<'a, A: Allocator + Copy + 'static>(
 {
     let erased = Erased::new(storage);
     let scratch = erased.handle();
-    let mut insts = guard_in(Vec::new(), scratch);
-    let stats = build_og_scene(world, table, dark, &mut insts.0, storage, alloc)?;
+    let mut insts = Vec::new();
+    let stats = build_og_scene(world, table, dark, &mut insts, storage, alloc)?;
 
     let w = usize::try_from(OG_WIDTH).unwrap_or(1200);
     let h = usize::try_from(OG_HEIGHT).unwrap_or(630);
@@ -472,10 +472,10 @@ pub fn render_og_card_rgba<'a, A: Allocator + Copy + 'static>(
     let bg_r = float_to_u8(red);
     let bg_g = float_to_u8(green);
     let bg_b = float_to_u8(blue);
-    let mut curves_v4 = guard_in(Vec::new(), scratch);
-    curves_v4.0.try_reserve_exact(table.curves().len().min(crate::MAX_INITIAL_CAPACITY)).map_err(blaze_own::AllocFailure::from)?;
+    let mut curves_v4 = Vec::new();
+    curves_v4.try_reserve_exact(table.curves().len().min(crate::MAX_INITIAL_CAPACITY)).map_err(blaze_own::AllocFailure::from)?;
     for &[x, y, z, w] in table.curves() {
-        curves_v4.0.push(vec4(x, y, z, w));
+        curves_v4.push(vec4(x, y, z, w));
     }
     rgba_out.try_reserve(total_bytes.saturating_sub(rgba_out.len())).map_err(blaze_own::AllocFailure::from)?;
     rgba_out.clear();
@@ -501,9 +501,9 @@ pub fn render_og_card_rgba<'a, A: Allocator + Copy + 'static>(
 
     let fb = rgba_out.as_mut_slice();
     let bands = table.bands();
-    let curves = curves_v4.0.as_slice();
+    let curves = curves_v4.as_slice();
 
-    for inst in insts.0.as_slice() {
+    for inst in insts.as_slice() {
         let rx = inst.rect.x;
         let ry = inst.rect.y;
         let rw = inst.rect.z;

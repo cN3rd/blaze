@@ -17,7 +17,7 @@ use core::fmt::Write as _;
 use blaze_ecs::{Entity, ReactiveGraph, Signal, World};
 use blaze_ecs::guarded::{dismiss_in, guard_in};
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, String as OwnString, replace_linear};
+use blaze_own::{Alloc, DropWith, Erased, String as OwnString, replace_linear};
 use blaze_ui::slug::SlugFontTable;
 use blaze_ui::slug_shader::{SiteInst, SiteUniform, site_kind};
 use blaze_ui::types::{Rect, Rgba};
@@ -244,10 +244,9 @@ pub struct BlazeSite<'a, A: Allocator + Copy + 'static> {
 impl<'a, A: Allocator + Copy + 'static> DropWith<Alloc<'a>> for BlazeSite<'a, A> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { reactive, world, find_matches, insts, alloc: storage, .. } = self;
-        let erased = Erased::new(storage);
-        insts.drop_with(erased.handle());
-        find_matches.drop_with(erased.handle());
+        let Self { reactive, world, find_matches, insts, .. } = self;
+        drop(insts);
+        drop(find_matches);
         reactive.drop_with(alloc);
         world.drop_with(alloc);
     }
@@ -416,10 +415,10 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
     pub fn render_og_rgba(
         &mut self,
         alloc: Alloc<'a>,
-    ) -> Result<(crate::og::OgStats, LinearGuard<Vec<u8>, impl FnOnce(Vec<u8>)>), SiteError>
+    ) -> Result<(crate::og::OgStats, Vec<u8>), SiteError>
 {
         let storage = self.alloc;
-        let mut rgba = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(Erased::new(storage).handle()));
+        let mut rgba = Vec::new();
         if !self.model_loaded {
             return Ok((crate::og::OgStats::default(), rgba));
         }
@@ -1690,12 +1689,12 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
     fn refresh_matches(&mut self) -> Result<(), SiteError> {
         let storage = Erased::new(self.alloc);
         let scratch = storage.handle();
-        let mut matches = guard_in(Vec::new(), scratch);
+        let mut matches = Vec::new();
         visit_matches(&self.layout, self.find_query.as_str(), self.alloc, |range| {
-            Ok(matches.0.push(range))
+            Ok(matches.push(range))
         })?;
         // Keep the old matches intact on failure.
-        replace_linear(&mut self.find_matches, dismiss_in(matches)).drop_with(scratch);
+        self.find_matches = matches;
         Ok(())
     }
 
@@ -1841,11 +1840,11 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         // 2a. Find matches highlights (warm orange `--fire`, 0.55 current / 0.22 other)
         let storage = Erased::new(self.alloc);
         let scratch = storage.handle();
-        let mut rows = guard_in(Vec::<Row>::new(), scratch);
+        let mut rows = Vec::<Row>::new();
         if self.find_open() && !self.find_matches.is_empty() {
             for mi in 0..self.find_matches.len() {
                 let Some(&m) = self.find_matches.get(mi) else { continue };
-                rows.0.clear();
+                rows.clear();
                 let hi = m.to.min(self.layout.chars.len());
                 for ci in m.from..hi {
                     let Some(c) = self.layout.chars.get(ci) else { continue };
@@ -1854,7 +1853,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
                     let ty = gpu::math::round(p2d_y(c.top));
                     let by = gpu::math::round(p2d_y(c.bottom));
                     let mut merged = false;
-                    for r in rows.0.as_mut_slice() {
+                    for r in rows.as_mut_slice() {
                         if (r.top - ty).abs() < 2.0 {
                             r.left = r.left.min(lx);
                             r.right = r.right.max(rx);
@@ -1863,13 +1862,13 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
                         }
                     }
                     if !merged {
-                        rows.0.push(Row { left: lx, top: ty, right: rx, bottom: by });
+                        rows.push(Row { left: lx, top: ty, right: rx, bottom: by });
                     }
                 }
                 let alpha = if mi == self.find_current { 0.55 } else { 0.22 };
                 let fill = color_vec(theme.fire, alpha);
                 let rad = 3.0 * page_scale;
-                for &r in rows.0.as_slice() {
+                for &r in rows.as_slice() {
                     self.push_inst(SiteInst {
                         rect: vec4(r.left - page_scale, r.top, r.right - r.left + 2.0 * page_scale, r.bottom - r.top),
                         a: vec4(rad, rad, rad, rad),
@@ -1883,13 +1882,13 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         }
 
         // 2b. Liquid selection rows + copy-pulse light sweep + concave fillets
-        rows.0.clear();
+        rows.clear();
         if let Some(sel) = self.selection {
             let lo = sel.anchor.min(sel.focus);
             let hi = sel.anchor.max(sel.focus).min(self.layout.chars.len());
             for ci in lo..hi {
                 let Some(c) = self.layout.chars.get(ci) else { continue };
-                rows.0.push(Row {
+                rows.push(Row {
                         left: p2d_x(c.x0),
                         top: gpu::math::round(p2d_y(c.top)),
                         right: p2d_x(c.x1),
@@ -1897,24 +1896,22 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
                     });
             }
         }
-        let joined = { join_rows(rows.0.as_slice(), 10.0 * page_scale, 1.0, scratch) }?;
-        let mut sel_rows = guard_in(joined, scratch);
+        let joined = { join_rows(rows.as_slice(), 10.0 * page_scale, 1.0, scratch) }?;
+        let mut sel_rows = joined;
         let room = gpu::math::round(2.0 * page_scale);
-        for r in sel_rows.0.as_mut_slice() {
+        for r in sel_rows.as_mut_slice() {
             r.left -= room;
             r.right += room;
         }
         let ms_since_copy = f64_to_f32(now_ms - self.copied_at_ms);
-        let pulse = shape_of(sel_rows.0.as_slice(), ms_since_copy, false);
+        let pulse = shape_of(sel_rows.as_slice(), ms_since_copy, false);
         if pulse.live || (ms_since_copy >= 0.0 && ms_since_copy < PULSE_MS + 34.0) {
             wants_frame = true;
         }
         let sel_fill = color_vec(theme.selection, 1.0);
-        let (radii, fillets) = { outline_rows(sel_rows.0.as_slice(), 4.0 * page_scale, scratch) }?;
-        let radii = guard_in(radii, scratch);
-        let fillets = guard_in(fillets, scratch);
-        for (ri, &row) in sel_rows.0.as_slice().iter().enumerate() {
-            let [tl, tr, br, bl] = radii.0.get(ri).copied().unwrap_or([0.0; 4]);
+        let (radii, fillets) = { outline_rows(sel_rows.as_slice(), 4.0 * page_scale, scratch) }?;
+        for (ri, &row) in sel_rows.as_slice().iter().enumerate() {
+            let [tl, tr, br, bl] = radii.get(ri).copied().unwrap_or([0.0; 4]);
             let corners = vec4(tl, tr, br, bl);
             let w = row.right - row.left;
             let h = row.bottom - row.top;
@@ -1939,7 +1936,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
                 })?;
             }
         }
-        for &f in fillets.0.as_slice() {
+        for &f in fillets.as_slice() {
             let [tx, ty] = f.towards;
             self.push_inst(SiteInst {
                 rect: vec4(f.x, f.y, f.r, f.r),

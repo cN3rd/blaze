@@ -5,7 +5,7 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::cap::{BrandedVec, Vec};
-use blaze_own::{BrandedAlloc, DropWith, Erased, LinearGuard, String as OwnString, replace_linear};
+use blaze_own::{BrandedAlloc, LinearGuard, String as OwnString, replace_linear};
 use blaze_ui::slug::SlugFontTable;
 use blaze_ui::types::Rect;
 
@@ -117,20 +117,6 @@ pub struct PageLayout<A: Allocator + Copy> {
     pub(crate) notes: Vec<NoteRect<A>>,
 }
 
-impl<A: Allocator + Copy> Drop for PageLayout<A> {
-    fn drop(&mut self) {
-        let storage = Erased::new(self.alloc);
-        let alloc = storage.handle();
-        replace_linear(&mut self.shapes, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.pics, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.glyphs, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.chars, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.links, Vec::new()).drop_with_alloc_elems(alloc);
-        replace_linear(&mut self.parts, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.notes, Vec::new()).drop_with(alloc);
-    }
-}
-
 impl<A: Allocator + Copy> PageLayout<A> {
     pub fn empty_in(alloc: A) -> Self {
         Self {
@@ -168,17 +154,6 @@ pub struct TipLayout<A: Allocator + Copy> {
     pub(crate) pics: Vec<Pic>,
     pub(crate) glyphs: Vec<PlacedGlyph>,
     pub(crate) link_rects: Vec<(u32, Rect)>,
-}
-
-impl<A: Allocator + Copy> Drop for TipLayout<A> {
-    fn drop(&mut self) {
-        let storage = Erased::new(self.alloc);
-        let alloc = storage.handle();
-        replace_linear(&mut self.shapes, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.pics, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.glyphs, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.link_rects, Vec::new()).drop_with(alloc);
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -1383,8 +1358,8 @@ pub fn find_matches<A: Allocator + Copy>(
     layout: &PageLayout<A>,
     query: &str,
     alloc: A,
-) -> Result<LinearGuard<Vec<CharRange>, impl FnOnce(Vec<CharRange>)>, SiteError> {
-    let mut out = LinearGuard::new(Vec::new(), move |v: Vec<CharRange>| v.drop_with(Erased::new(alloc).handle()));
+) -> Result<Vec<CharRange>, SiteError> {
+    let mut out = Vec::new();
     visit_matches(layout, query, alloc, |range| {
         Ok(out.push(range))
     })?;

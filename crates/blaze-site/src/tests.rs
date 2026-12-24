@@ -141,21 +141,18 @@ fn selshape_merges_rows_emits_concave_fillets_and_pulses() {
         Row { left: 40.0, top: 34.0, right: 160.0, bottom: 54.0 },
     ];
     let joined = { join_rows(&frags, 10.0, 1.0, a) }.expect("join_rows");
-    let joined = guard_in(joined, a);
-    assert_eq!(joined.0.len(), 2);
+    assert_eq!(joined.len(), 2);
     // Neighboring lines snapped together cleanly
-    assert!((joined.0.first().unwrap().bottom - joined.0.get(1).unwrap().top).abs() < 0.01);
+    assert!((joined.first().unwrap().bottom - joined.get(1).unwrap().top).abs() < 0.01);
 
-    let (radii, fillets) = { outline_rows(joined.0.as_slice(), 4.0, a) }.expect("outline_rows");
-    let radii = guard_in(radii, a);
-    let fillets = guard_in(fillets, a);
-    assert_eq!(radii.0.len(), 2);
+    let (radii, fillets) = { outline_rows(joined.as_slice(), 4.0, a) }.expect("outline_rows");
+    assert_eq!(radii.len(), 2);
     // Both left and right edges stepped, producing 2 concave inner-corner fillets!
-    assert_eq!(fillets.0.len(), 2);
+    assert_eq!(fillets.len(), 2);
 
     let peak = pulse_scale(0.18);
     assert!(peak > 1.02);
-    let ps = shape_of(joined.0.as_slice(), 50.0, false);
+    let ps = shape_of(joined.as_slice(), 50.0, false);
     assert!(ps.live);
     assert!(ps.scale > 1.0);
 }
@@ -362,18 +359,18 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
         assert_eq!(w.get::<Pos>(prefab).unwrap().unwrap().x, 999);
 
         // 2. Flecs `cascade(ChildOf)` visits strictly parent-before-child (`0 -> 1 -> 2`)!
-        let mut visited_depths = guard_in(Vec::<u32>::new(), a);
+        let mut visited_depths = Vec::<u32>::new();
         w.query::<&Depth>().cascade::<ChildOf>(a).expect("cascade filter")
-            .each(|d| visited_depths.0.push(d.0), a)
+            .each(|d| visited_depths.push(d.0), a)
             .expect("cascade");
-        assert_eq!(visited_depths.0.as_slice(), &[0, 1, 2]);
+        assert_eq!(visited_depths.as_slice(), &[0, 1, 2]);
 
         // 3. Flecs 4.2 `DontFragment` sparse tag filtering (`tag(HoveredSparse)` & `!tag(HoveredSparse)`)!
-        let mut hovered_ents = guard_in(Vec::<Entity>::new(), a);
+        let mut hovered_ents = Vec::<Entity>::new();
         w.query::<&Pos>().with_tag::<HoveredSparse>(a).expect("hovered")
-            .each_with_entity(|ent, _p| hovered_ents.0.push(ent), a)
+            .each_with_entity(|ent, _p| hovered_ents.push(ent), a)
             .expect("sparse tag query");
-        assert_eq!(hovered_ents.0.as_slice(), &[child]);
+        assert_eq!(hovered_ents.as_slice(), &[child]);
 
         let not_hovered = w.query::<&Pos>()
             .with_tag::<Active>(a).expect("active")

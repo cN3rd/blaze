@@ -12,7 +12,7 @@ use blaze_own::cap::VecCompat;
 use blaze_int::idx;
 use blaze_math::{abs, cos, sin, sqrt};
 use blaze_own::cap::CompactVec;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 use blaze_units::Length;
 
 use crate::PolyError;
@@ -171,9 +171,9 @@ pub fn extrude_faces(
     drop(top_map);
     drop(v_role);
     drop(fmask);
-    adj.drop_with(scratch);
+    drop(adj);
     if let Err(err) = result {
-        out.drop_with(alloc);
+        drop(out);
         return Err(err);
     }
     Ok(out)
@@ -266,7 +266,7 @@ pub fn inset_faces(
     drop(inset_ring);
     drop(fmask);
     if let Err(err) = result {
-        out.drop_with(alloc);
+        drop(out);
         return Err(err);
     }
     Ok(out)
@@ -352,7 +352,7 @@ pub fn bevel_edges(
     let emask = match edge_mask(mesh, &adj, edge_selector, scratch) {
         Ok(m) => m,
         Err(e) => {
-            adj.drop_with(scratch);
+            drop(adj);
             return Err(e);
         }
     };
@@ -363,7 +363,7 @@ pub fn bevel_edges(
             let hs = adj.edge_halves(u32_len(edge));
             if !matches!(hs, [a, b] if a.origin == b.target && a.face != b.face) {
                 drop(emask);
-                adj.drop_with(scratch);
+                drop(adj);
                 return Err(PolyError::NonManifoldEdge);
             }
             selected_edges += 1;
@@ -372,7 +372,7 @@ pub fn bevel_edges(
 
     if selected_edges == 0 {
         drop(emask);
-        adj.drop_with(scratch);
+        drop(adj);
         return mesh.clone_in();
     }
 
@@ -1010,10 +1010,10 @@ pub fn bevel_edges(
     drop(corner_vid);
     drop(face_corner_start);
     drop(emask);
-    adj.drop_with(scratch);
+    drop(adj);
 
     if let Err(err) = result {
-        out.drop_with(alloc);
+        drop(out);
         return Err(err);
     }
     Ok(out)
@@ -1096,7 +1096,7 @@ fn subsurf_one_level(
 
     // New vertex IDs are laid out as old vertices, edge points, then face points.
     if vc.checked_add(ec).and_then(|n| n.checked_add(fc)).map_or(true, |n| idx(n) > MAX_MESH_ITEMS) {
-        adj.drop_with(scratch);
+        drop(adj);
         return Err(PolyError::InvalidParameter);
     }
     // Map input creases onto canonical edge indices `0..ec`.
@@ -1228,10 +1228,10 @@ fn subsurf_one_level(
     drop(edge_pts);
     drop(face_pts);
     drop(e_weight);
-    adj.drop_with(scratch);
+    drop(adj);
 
     if let Err(err) = result {
-        out.drop_with(alloc);
+        drop(out);
         return Err(err);
     }
     Ok(out)
@@ -1263,11 +1263,11 @@ pub fn subsurf(
             let adj = mesh.build_adjacency()?;
             for c in edge_creases {
                 if adj.find_edge(c.v0, c.v1).is_none() {
-                    adj.drop_with(scratch);
+                    drop(adj);
                     return Err(PolyError::InvalidParameter);
                 }
             }
-            adj.drop_with(scratch);
+            drop(adj);
         }
         return mesh.clone_in();
     }
@@ -1306,13 +1306,13 @@ pub fn subsurf(
         let next_mesh = match subsurf_one_level(&cur_mesh, cur_creases.as_slice(), &mut next_creases, dst_alloc, scratch) {
             Ok(m) => m,
             Err(e) => {
-                cur_mesh.drop_with(scratch);
+                drop(cur_mesh);
                 drop(cur_creases);
                 drop(next_creases);
                 return Err(e);
             }
         };
-        cur_mesh.drop_with(scratch);
+        drop(cur_mesh);
         cur_mesh = next_mesh;
         lvl += 1;
     }
@@ -1372,13 +1372,13 @@ pub fn bisect_mesh(
     let vc = mesh.vertex_count();
     let fc = mesh.face_count();
 
-    let mut out = LinearGuard::new(PolyMesh::new(), |m| m.drop_with(alloc));
+    let mut out = PolyMesh::new();
     out.set_counters(mesh.next_lineage_counter(), mesh.next_op_counter());
     let op = out.alloc_op()?;
 
     // Signed distance per original vertex (`<= EPS` kept, `> EPS` discarded).
-    let mut dists = LinearGuard::new(CompactVec::<f64>::new(), |v| v.drop_with(scratch));
-    let mut keep_map = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(scratch));
+    let mut dists = CompactVec::<f64>::new();
+    let mut keep_map = CompactVec::<u32>::new();
     dists.try_reserve_exact(idx(vc)).map_err(blaze_own::AllocFailure::from)?;
     keep_map.try_reserve_exact(idx(vc)).map_err(blaze_own::AllocFailure::from)?;
     for &p in mesh.vertices() {
@@ -1416,7 +1416,7 @@ pub fn bisect_mesh(
     };
 
     // Build deterministic edge-cut lookup for straddling edges `(lo, hi) -> cut_vid`.
-    let adj = LinearGuard::new(mesh.build_adjacency()?, |a| a.drop_with(scratch));
+    let adj = mesh.build_adjacency()?;
     let ec = adj.edge_count();
     let mut edge_cut_vid: CompactVec<u32> = {
         <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(idx(ec)).map_err(blaze_own::AllocFailure::from)?
@@ -1609,7 +1609,7 @@ pub fn bisect_mesh(
         cap_planar_boundaries(&mut out, plane_origin, n_unit, op, alloc)?;
     }
 
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Finds all open boundary edges of `mesh` lying on `(plane_origin, n_unit)`, traces closed
@@ -1645,7 +1645,7 @@ fn cap_planar_boundaries(
             Ok(())
         })()
     };
-    adj.drop_with(scratch);
+    drop(adj);
     if collected.is_err() || cap_edges.is_empty() {
         drop(cap_edges);
         return collected;
@@ -1879,7 +1879,7 @@ pub fn deform_lattice(
         return Err(PolyError::NonFiniteCoordinate);
     }
 
-    let mut out = LinearGuard::new(PolyMesh::new(), |m| m.drop_with(alloc));
+    let mut out = PolyMesh::new();
     out.set_counters(mesh.next_lineage_counter(), mesh.next_op_counter());
     let op = out.alloc_op()?;
 
@@ -1911,5 +1911,5 @@ pub fn deform_lattice(
         out.add_face(mesh.face_vertices(f), meta)?;
     }
 
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }

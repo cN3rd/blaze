@@ -9,7 +9,7 @@ use blaze_own::cap::VecCompat;
 use blaze_int::idx;
 use blaze_math::abs;
 use blaze_own::cap::CompactVec;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 
 use crate::PolyError;
 use crate::mesh::{EdgeAdjacency, FaceTag, LineageId, PolyMesh};
@@ -343,13 +343,13 @@ fn collect_selection<T: Copy>(
     }
     {
         let values = <CompactVec::<T> as blaze_own::cap::TryAlloc>::try_reserved(idx(count)).map_err(blaze_own::AllocFailure::from)?;
-        let mut out = LinearGuard::new(values, |v| v.drop_with(alloc));
+        let mut out = values;
         for i in 0..count {
             if let Some(value) = emit(i, matches(i)?) {
                 push_cap(&mut out, value)?;
             }
         }
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 }
 

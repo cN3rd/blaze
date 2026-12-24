@@ -8,9 +8,8 @@ use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_ecs::{Entity, World};
-use blaze_ecs::guarded::guard_in;
 use blaze_own::cap::Vec;
-use blaze_own::{AllocFailure, Erased, String as OwnString};
+use blaze_own::{AllocFailure, String as OwnString};
 
 use crate::error::SiteError;
 use crate::model::{
@@ -272,22 +271,20 @@ fn emit_ecs_item_tree<A: Allocator + Copy + 'static>(
     parent_block: Entity,
     ring_top: bool,
     out: &mut OwnString<A>,
-    alloc: A,
+    _alloc: A,
 ) -> Result<u32, SiteError> {
     enum Step {
         Enter { ent: Entity, level: u8 },
         CloseSubUl,
         CloseLi,
     }
-    let storage = Erased::new(alloc);
-    let scratch = storage.handle();
-    let mut stack = guard_in(Vec::<Step>::new(), scratch);
+    let mut stack = Vec::<Step>::new();
     let top_children = world.children_slice(parent_block);
     let mut ri = top_children.len();
     while ri > 0 {
         ri -= 1;
         if let Some(&ch) = top_children.get(ri) {
-            stack.0.push(Step::Enter { ent: ch, level: 0 });
+            stack.push(Step::Enter { ent: ch, level: 0 });
         }
     }
 
@@ -295,7 +292,7 @@ fn emit_ecs_item_tree<A: Allocator + Copy + 'static>(
     // ChildOf has one parent per entity. Even a separately supplied world
     // cannot legitimately visit more list items than there are live entities.
     let mut remaining = world.live_count();
-    while let Some(step) = stack.0.pop() {
+    while let Some(step) = stack.pop() {
         match step {
             Step::CloseLi => out.try_push_str("</li>")?,
             Step::CloseSubUl => out.try_push_str("</ul>")?,
@@ -327,15 +324,15 @@ fn emit_ecs_item_tree<A: Allocator + Copy + 'static>(
                 emit_words_html(world, handles, model, node.words.as_slice(), out)?;
                 out.try_push_str("</div>")?;
 
-                stack.0.push(Step::CloseLi);
+                stack.push(Step::CloseLi);
                 if has_children {
                     out.try_push_str("<ul class=\"sub-list\">")?;
-                    stack.0.push(Step::CloseSubUl);
+                    stack.push(Step::CloseSubUl);
                     let mut ci = ecs_children.len();
                     while ci > 0 {
                         ci -= 1;
                         if let Some(&ch) = ecs_children.get(ci) {
-                            stack.0.push(Step::Enter { ent: ch, level: level.saturating_add(1) });
+                            stack.push(Step::Enter { ent: ch, level: level.saturating_add(1) });
                         }
                     }
                 }

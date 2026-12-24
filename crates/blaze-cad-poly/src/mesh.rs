@@ -15,7 +15,7 @@ use blaze_cad_mesh::{
 use blaze_int::idx;
 use blaze_math::{acos, cos, sin};
 use blaze_own::cap::CompactVec;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 use blaze_units::{Area, Length, Volume};
 
 use crate::PolyError;
@@ -205,15 +205,6 @@ impl EdgeAdjacency {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for EdgeAdjacency {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { edges, halves } = self;
-        edges.drop_with(alloc);
-        halves.drop_with(alloc);
-    }
-}
-
 /// Exact topological and geometric invariants of a [`PolyMesh`].
 #[derive(Clone, Copy, PartialEq)]
 pub struct PolyInvariants {
@@ -257,7 +248,6 @@ impl PolyInvariants {
 }
 
 /// Owned triangle-soup buffers bridging directly into [`blaze_cad_mesh::Soup`].
-#[blaze::linear]
 pub struct SoupBuffers {
     corners: CompactVec<[[f32; 3]; 3]>,
     parts: CompactVec<PartId>,
@@ -282,18 +272,7 @@ impl SoupBuffers {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for SoupBuffers {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { corners, parts, roles } = self;
-        corners.drop_with(alloc);
-        parts.drop_with(alloc);
-        roles.drop_with(alloc);
-    }
-}
-
 /// `f64` N-Gon polyhedral B-Rep mesh with persistent topological lineage and zero stored allocators.
-#[blaze::linear]
 pub struct PolyMesh {
     vertices: CompactVec<[f64; 3]>,
     face_verts: CompactVec<u32>,
@@ -537,7 +516,7 @@ impl PolyMesh {
         for p in out.vertices.as_mut_slice().iter_mut() {
             let translated = add(*p, delta);
             if !is_finite_p3(translated) {
-                out.drop_with(alloc);
+                drop(out);
                 return Err(PolyError::NonFiniteCoordinate);
             }
             *p = plus_zero_p3(translated);
@@ -646,7 +625,7 @@ impl PolyMesh {
     pub fn invariants(&self, scratch: Alloc<'_>) -> Result<PolyInvariants, PolyError> {
         let adj = self.build_adjacency()?;
         let res = self.invariants_with_adjacency(&adj);
-        adj.drop_with(scratch);
+        drop(adj);
         res
     }
 
@@ -851,14 +830,11 @@ impl PolyMesh {
             .and_then(|offset| self.face_verts.len().checked_sub(offset))
             .ok_or(PolyError::InvalidParameter)?;
         {
-            let mut soup = LinearGuard::new(
-                SoupBuffers { corners: CompactVec::new(), parts: CompactVec::new(), roles: CompactVec::new() },
-                |buffers| buffers.drop_with(alloc),
-            );
+            let mut soup = SoupBuffers { corners: CompactVec::new(), parts: CompactVec::new(), roles: CompactVec::new() };
             soup.corners.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from)?;
             soup.parts.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from)?;
             soup.roles.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from)?;
-            let mut f_tris = LinearGuard::new(CompactVec::<[u32; 3]>::new(), |v| v.drop_with(scratch));
+            let mut f_tris = CompactVec::<[u32; 3]>::new();
             for (f, &meta) in (0..fc).zip(self.face_metas()) {
                 f_tris.clear();
                 triangulate_face_3d(self.vertices.as_slice(), self.face_vertices(f), &mut f_tris)?;
@@ -881,7 +857,7 @@ impl PolyMesh {
                     push_cap(&mut soup.roles, MaterialRole(u32::from(meta.mat.0)))?;
                 }
             }
-            Ok(LinearGuard::dismiss(soup))
+            Ok(soup)
         }
     }
 
@@ -897,7 +873,7 @@ impl PolyMesh {
                 scratch,
             },
         );
-        buffers.drop_with(scratch);
+        drop(buffers);
         match res {
             Ok(welded) => Ok(welded),
             Err(e) => Err(PolyError::Weld(e)),
@@ -925,17 +901,6 @@ impl PolyMesh {
             Err(defect) => return Err(PolyError::Verify(defect)),
         };
         Ok((welded.mesh, proof))
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for PolyMesh {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { vertices, face_verts, face_ends, face_meta, .. } = self;
-        vertices.drop_with(alloc);
-        face_verts.drop_with(alloc);
-        face_ends.drop_with(alloc);
-        face_meta.drop_with(alloc);
     }
 }
 
@@ -979,7 +944,7 @@ pub fn box_poly(sx: Length, sy: Length, sz: Length, alloc: Alloc<'_>) -> Result<
     let hy = sy.as_m() * 0.5;
     let hz = sz.as_m() * 0.5;
 
-    let mut mesh = LinearGuard::new(PolyMesh::new(), |m| m.drop_with(alloc));
+    let mut mesh = PolyMesh::new();
     let op = mesh.alloc_op()?;
 
     let pts = [
@@ -1014,7 +979,7 @@ pub fn box_poly(sx: Length, sy: Length, sz: Length, alloc: Alloc<'_>) -> Result<
         };
         mesh.add_face(&verts, meta)?;
     }
-    Ok(LinearGuard::dismiss(mesh))
+    Ok(mesh)
 }
 
 impl PolyMesh {
@@ -1056,7 +1021,7 @@ pub fn prism_poly(radius: Length, height: Length, sides: u32, alloc: Alloc<'_>) 
     }
     let r = radius.as_m();
     let hz = height.as_m() * 0.5;
-    let mut mesh = LinearGuard::new(PolyMesh::new(), |m| m.drop_with(alloc));
+    let mut mesh = PolyMesh::new();
     let op = mesh.alloc_op()?;
     {
         let mut bottom = CompactVec::new();
@@ -1077,7 +1042,7 @@ pub fn prism_poly(radius: Length, height: Length, sides: u32, alloc: Alloc<'_>) 
         result?;
         mesh.add_regular_walls(sides, None, op)?;
     }
-    Ok(LinearGuard::dismiss(mesh))
+    Ok(mesh)
 }
 
 /// Creates a cylinder centered at the origin with `radius`, `height`, and `segments >= 3`.
@@ -1104,7 +1069,7 @@ pub fn cone_poly(
     let rb = bottom_radius.as_m();
     let rt = top_radius.as_m();
     let hz = height.as_m() * 0.5;
-    let mut mesh = LinearGuard::new(PolyMesh::new(), |m| m.drop_with(alloc));
+    let mut mesh = PolyMesh::new();
     let op = mesh.alloc_op()?;
 
     // Finish each cap before allocating the next ring.
@@ -1136,7 +1101,7 @@ pub fn cone_poly(
         mesh.add_regular_walls(segments, apex, op)
     });
     result?;
-    Ok(LinearGuard::dismiss(mesh))
+    Ok(mesh)
 }
 
 /// Extrudes a 2D simple polygon `outer` with zero or more interior `holes` along Z over
@@ -1163,7 +1128,7 @@ pub fn extrude_polygon_2d(
     let outer_ccw = outer_area2 > 0.0;
     let h = height.as_m();
 
-    let mut mesh = LinearGuard::new(PolyMesh::new(), |m| m.drop_with(alloc));
+    let mut mesh = PolyMesh::new();
     let op = mesh.alloc_op()?;
 
     {
@@ -1291,5 +1256,5 @@ pub fn extrude_polygon_2d(
         drop(top_ids);
         result?;
     }
-    Ok(LinearGuard::dismiss(mesh))
+    Ok(mesh)
 }
