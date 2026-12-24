@@ -1841,9 +1841,9 @@ mod tests {
     #[test]
     fn nested_use_tree_counts_each_group_offset_once() {
         let alloc = test_alloc();
-        let mut bindings = guard(Vec::new(), alloc);
-        expand_use_tree("root::{a,  child::{item as alias, self}}", &mut bindings.0, alloc);
-        let [a, item, child] = bindings.0.as_slice() else { panic!("expected three use bindings") };
+        let mut bindings = Vec::new();
+        expand_use_tree("root::{a,  child::{item as alias, self}}", &mut bindings, alloc);
+        let [a, item, child] = bindings.as_slice() else { panic!("expected three use bindings") };
         assert_eq!(a.path.as_slice(), &["root", "a"]);
         assert_eq!(item.path.as_slice(), &["root", "child", "item"]);
         assert_eq!(item.alias, "alias");

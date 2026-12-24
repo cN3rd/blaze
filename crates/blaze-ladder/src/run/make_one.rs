@@ -235,7 +235,7 @@ use super::{
         scratch: Alloc<'a>,
     ) -> Result<(
         CapVec<Callee<'t>>,
-        crate::guarded::Guarded<'a, CapVec<crate::code_records::ForeignStatic<'t>>>,
+        CapVec<crate::code_records::ForeignStatic<'t>>,
     ), &'static str> {
         let mut resolved = { 
             CapVec::with_capacity(funcs.len().saturating_add(8))
@@ -517,11 +517,6 @@ use core::alloc::Allocator;
         impl<A: Allocator> ByteSink for Vec<u8, A> {
             fn push(&mut self, byte: u8) { Vec::push(self, byte); }
             fn extend_from_slice(&mut self, bytes: &[u8]) { Vec::extend_from_slice(self, bytes); }
-        }
-
-        impl ByteSink for OwnedVec<'_, u8> {
-            fn push(&mut self, byte: u8) { self.push(byte); }
-            fn extend_from_slice(&mut self, bytes: &[u8]) { self.extend_from_slice(bytes); }
         }
 
         impl<A: Allocator + Copy> ByteSink for SharedVec<u8, A> {
@@ -879,9 +874,9 @@ struct WaveCapture {
 /// Destination for one built instance inside [`run_instance_loop`]: either emit an encoded `CodeStore`
 /// entry (optionally also capturing encoded `BLZLIR03` bytes for release LTO), or hand back the
 /// verified LIR and resolved reference tables directly.
-enum BuildSink<'e, A: core::alloc::Allocator = Alloc<'a>> {
+enum BuildSink<'e, A: core::alloc::Allocator = Alloc<'static>> {
     Entry {
-        entry: &'e mut EntryBuffer<'a>,
+        entry: &'e mut EntryBuffer<'static>,
         lir_capture: Option<EntryLirCapture<'e>>,
         wave: Option<&'e mut WaveCapture>,
     },
@@ -1841,7 +1836,7 @@ struct RefGaps<'f> {
 
 impl<'f> RefGaps<'f> {
     fn record_untabled(&mut self, key: ItemKey, callee: Instance, gap: crate::callee_shown::CalleeGap) {
-        { let alloc = self.untabled.1;
+        { let alloc = self.seen.get().1;
             if self.seen.insert(RefGapKey::Untabled(key), alloc) {
                 self.untabled.push(MissingHead { key, callee, gap });
             }
@@ -1969,7 +1964,7 @@ impl MakerState {
             poly_entries: Covariant::new(CapMap::new(), alloc),
             shapes: core::array::from_fn(|_| ShapeDeduper::new_in(alloc)),
             shape_lir: Covariant::new(CapMap::new(), alloc),
-            post_lir: Covariant::new(CapMap::new(), alloc),
+            post_lir: CapMap::new(),
             builder_meta: None,
             checked_body_digest: None,
             last_poly_artifact: None,
@@ -2827,7 +2822,7 @@ fn run_instance_loop<'a, 'f, P: FrontEnd, T: Typing<P>, A: core::alloc::Allocato
             error: CodeRecordError::Reads(ReadsError::Question),
         }))?;
         // Validate the union before making this result visible to another worker.
-        let mut trailer = EntryBuffer::new(CapVec::new(), fn_alloc);
+        let mut trailer = EntryBuffer::new();
         ({ let alloc = fn_alloc;
             write_merged_read_trailer(poly_read_rows(canon_reads.as_slice()), &extra_reads, &mut trailer, alloc)
         }).map_err(|error| with_name(program, i, |function| RunError::CodeRecord { function, error }))?;
@@ -5893,7 +5888,7 @@ fn resolve_and_emit_phase<'a, 'f, P: FrontEnd, A: core::alloc::Allocator + Copy>
                     let bytes = made.get(..len).ok_or_else(|| RunError::OneBody {
                         key: instance.item, why: "entry prefix exceeds the emitted record",
                     })?;
-                    let prefix = EntryBuffer::new(<[_]>::to_vec(bytes), alloc);
+                    let prefix = <[_]>::to_vec(bytes);
                     work.post_lir.insert(index, (key, prefix), alloc);
                 }
             }
@@ -6006,7 +6001,7 @@ impl<'a> Reach<'a> {
             shapes: Covariant::new(CapMap::new(), alloc),
             words: Covariant::new(CapMap::new(), alloc),
             carried_symbols: Covariant::new(CapSet::new(), alloc),
-            scratch: EntryBuffer::new(CapVec::new(), alloc),
+            scratch: EntryBuffer::new(),
         }
     }
 
@@ -6060,10 +6055,10 @@ impl<'a> Reach<'a> {
             return Ok(self.declare_encoded(tabled, symbol, Some(bytes)));
         }
         self.scratch.clear();
-        ({ let alloc = self.scratch.1; encode_instance_into(callee.item, callee.args, ground.view(), &mut self.scratch, alloc) })?;
+        encode_instance_into(callee.item, callee.args, ground.view(), &mut self.scratch, self.seen.get().1)?;
         let symbol = fn_symbol_of_name(&self.scratch);
         let start = refs.bytes.len();
-        { let alloc = refs.bytes.1;
+        { let alloc = refs.names.get().1;
             refs.bytes.extend_from_slice(&self.scratch);
             refs.names.insert(key, (symbol, start, refs.bytes.len()), alloc);
         }
@@ -6074,7 +6069,7 @@ impl<'a> Reach<'a> {
         &mut self, tabled: ItemKey, symbol: blaze_code::record::Symbol, cached: Option<&[u8]>,
     ) -> blaze_code::record::Symbol {
         let name = cached.unwrap_or(self.scratch.as_slice());
-        { let alloc = self.scratch.1;
+        { let alloc = self.seen.get().1;
             if self.seen.insert((tabled, symbol.0), alloc) {
                 let at = self.text.len();
                 self.text.extend_from_slice(name);
@@ -6224,7 +6219,7 @@ fn name_ref<'p, 'f, P: FrontEnd>(
                             || selected.get(first).is_some_and(|context| context.caller_body_digest == caller_body_digest)
                         {
                             reach.scratch.clear();
-                            ({ let alloc = reach.scratch.1; encode_instance_into(callee.item, callee.args, ground.view(), &mut reach.scratch, alloc) })
+                            encode_instance_into(callee.item, callee.args, ground.view(), &mut reach.scratch, reach.seen.get().1)
                                 .map_err(|e| named(e, callee, &*ground))?;
                             let context = CallContextKey {
                                 caller_body_digest,
@@ -10386,7 +10381,7 @@ pub struct Twin<A, B> {
 
 impl<A, B> Twin<A, B> {
     pub fn new(checking: A, reading: B, alloc: Alloc<'static>) -> Twin<A, B> {
-        Twin { checking, reading, compared: 0, scratch: EntryBuffer::new(CapVec::new(), alloc) }
+        Twin { checking, reading, compared: 0, scratch: EntryBuffer::new() }
     }
 
     /// `checking`'s entry is in `entry` from `at`; `reading`'s in the scratch.
@@ -10668,7 +10663,7 @@ mod ask_progress_tests {
     }
 
     fn instance_name<'a>(item: ItemKey, args: List, ground: PTys<'_>, alloc: Alloc<'a>) -> CapVec<u8> {
-        let mut name = Covariant::new(CapVec::new(), alloc);
+        let mut name = CapVec::new();
         crate::must_ok(encode_instance_into(item, args, ground, &mut name, alloc), "encode instance");
         name
     }
@@ -10712,14 +10707,14 @@ fn main() -> i32 {
                 panic!("main lost its runtime tail");
             };
             assert_eq!(program.int_lit(main, view.source_expr(tail)), Some(17));
-            let mut roots = guard(CapVec::<PTy>::new(), alloc);
-            let mut lists = guard(CapVec::<List>::new(), alloc);
-            super::collect_checked_ty_roots(&exec, &mut roots.0, &mut lists.0);
+            let mut roots = CapVec::<PTy>::new();
+            let mut lists = CapVec::<List>::new();
+            super::collect_checked_ty_roots(&exec, &mut roots, &mut lists);
             let types = done.types.view();
-            assert!(roots.0.iter().any(|&t| matches!(types.node(t), Ok(PNode::Int(blaze_typeck::IntTy::I32)))));
-            assert!(roots.0.iter().all(|&t| !matches!(types.node(t), Ok(PNode::Uint(blaze_typeck::UintTy::U64)))));
+            assert!(roots.iter().any(|&t| matches!(types.node(t), Ok(PNode::Int(blaze_typeck::IntTy::I32)))));
+            assert!(roots.iter().all(|&t| !matches!(types.node(t), Ok(PNode::Uint(blaze_typeck::UintTy::U64)))));
         }
-        let mut entry = Covariant::new(CapVec::<u8>::new(), alloc);
+        let mut entry = CapVec::<u8>::new();
         let name = instance_name(main, List::EMPTY, PTys::EMPTY, alloc);
         make_instance(&mut program, &mut SecondCheck, &mut state, &mut checks, main, &name, &mut entry)
             .unwrap_or_else(|e| panic!("make projected main: {e}"));
@@ -10755,7 +10750,7 @@ fn main() -> i32 { id(2i32) }
             let mut program = crate::must_ok(LazyProgram::new(&names, &frame, &files, Some(main), alloc), "program");
             let mut state = crate::must_ok(test_maker(&program, main, blaze_build::Panic::Unwind, alloc), "state");
             let mut checks = CheckCount::default();
-            let mut entry = Covariant::new(CapVec::new(), alloc);
+            let mut entry = CapVec::new();
             for key in [other, first, main] {
                 if !warm && key != main {
                     continue;
@@ -10782,7 +10777,7 @@ fn main() -> i32 { id(2i32) }
     }
 
     fn declared_instances<'a, 'b>(view: &EntryView<'b>, alloc: Alloc<'a>) -> Result<CapVec<Declared<'b>>, EntryError> {
-        let mut declared = Covariant::new(CapVec::new(), alloc);
+        let mut declared = CapVec::new();
         view.each_declared(
             |d| {
                 declared.push(d);
@@ -11264,36 +11259,36 @@ fn main() -> i32 {
         let view = store_tys.view();
 
         // 1. Signature walk (`sig.inputs`, `sig.output`) must find ONLY `option_adt`.
-        let mut sig_adts = guard(CapVec::new(), alloc);
+        let mut sig_adts = CapVec::new();
         walk_ty_roots(view, &[mut_ref_option, option_t], &[], alloc, |node| {
             if let PNode::Adt(k, _) = node {
-                sig_adts.0.push(k);
+                sig_adts.push(k);
             }
         });
-        assert_eq!(sig_adts.0.as_slice(), &[option_adt], "sig walk must ignore unrelated ADTs in Store.tys");
+        assert_eq!(sig_adts.as_slice(), &[option_adt], "sig walk must ignore unrelated ADTs in Store.tys");
 
         // 2. ADT field walk (`adt.fields`) must find ONLY `inner_field_adt`.
-        let mut field_adts = guard(CapVec::new(), alloc);
+        let mut field_adts = CapVec::new();
         walk_ty_roots(view, &[ptr_inner], &[], alloc, |node| {
             if let PNode::Adt(k, _) = node {
-                field_adts.0.push(k);
+                field_adts.push(k);
             }
         });
-        assert_eq!(field_adts.0.as_slice(), &[inner_field_adt], "field walk must ignore unrelated ADTs in Store.tys");
+        assert_eq!(field_adts.as_slice(), &[inner_field_adt], "field walk must ignore unrelated ADTs in Store.tys");
 
         // 3. Body root walk must find ONLY `replace_fn` and `option_adt`, never `foreign_fn` / `foreign_adt_*`.
-        let mut body_fns = guard(CapVec::new(), alloc);
-        let mut body_adts = guard(CapVec::new(), alloc);
+        let mut body_fns = CapVec::new();
+        let mut body_adts = CapVec::new();
         let body_roots: [PTy; 2] = [replace_fn_ty, mut_ref_option];
         walk_ty_roots(view, &body_roots, &[], alloc, |node| {
             if let PNode::FnDef(k, _) = node {
-                body_fns.0.push(k);
+                body_fns.push(k);
             } else if let PNode::Adt(k, _) = node {
-                body_adts.0.push(k);
+                body_adts.push(k);
             }
         });
-        assert_eq!(body_fns.0.as_slice(), &[replace_fn], "body walk must ignore unrelated FnDefs in Store.tys");
-        assert_eq!(body_adts.0.as_slice(), &[option_adt], "body walk must ignore unrelated ADTs in Store.tys");
+        assert_eq!(body_fns.as_slice(), &[replace_fn], "body walk must ignore unrelated FnDefs in Store.tys");
+        assert_eq!(body_adts.as_slice(), &[option_adt], "body walk must ignore unrelated ADTs in Store.tys");
     }
 
     #[test]
@@ -11330,7 +11325,7 @@ fn main() -> i32 {
         assert_eq!(decoded.len(), 2);
 
         let mut merged_stub = {
-            Covariant::new(<[_]>::to_vec(&stub_bytes[..prefix_len]), alloc)
+            <[_]>::to_vec(&stub_bytes[..prefix_len])
         };
         crate::must_ok({
             write_merged_read_trailer(super::poly_read_rows(decoded.as_slice()), &extra_list, &mut merged_stub, alloc)
@@ -11443,13 +11438,13 @@ pub extern "C" fn main() -> i32 {
 
         let mut walk = walk_main(main_key, 64, alloc);
 
-        let mut shim_declarers = guard(CapVec::new(), alloc);
+        let mut shim_declarers = CapVec::new();
         let mut shim_row: Option<usize> = None;
         let mut built_shim = false;
         let mut row = 0usize;
         while row < walk.len() {
             let tabled = walk.tabled(row);
-            let mut entry = Covariant::new(CapVec::new(), alloc);
+            let mut entry = CapVec::new();
             make_instance(&mut lazy, &mut typing, &mut state, &mut checks, tabled, walk.name(row), &mut entry)
                 .unwrap_or_else(|e| panic!("make_instance row {row} (tabled {tabled:?}): {e}"));
             if tabled == call_once_key {
@@ -11467,7 +11462,7 @@ pub extern "C" fn main() -> i32 {
                         decl.tabled, call_once_key,
                         "fn-pointer FnOnce::call_once shim declared by {tabled:?} must table at FnOnce::call_once"
                     );
-                    shim_declarers.0.push(tabled);
+                    shim_declarers.push(tabled);
                     if let Some(prev) = shim_row {
                         assert_eq!(target_row, prev, "both callers must converge on one Walk row");
                     } else {
@@ -11477,8 +11472,8 @@ pub extern "C" fn main() -> i32 {
             }
             row += 1;
         }
-        assert!(shim_declarers.0.contains(&call_a_key), "call_a must declare the fn-pointer shim");
-        assert!(shim_declarers.0.contains(&call_b_key), "call_b must declare the fn-pointer shim");
+        assert!(shim_declarers.contains(&call_a_key), "call_a must declare the fn-pointer shim");
+        assert!(shim_declarers.contains(&call_b_key), "call_b must declare the fn-pointer shim");
         assert!(built_shim, "make_instance must build the canonically tabled FnOnce::call_once fn-pointer shim");
 
         let exit = run(&files, "src/main.rs", None, new, blaze_own::testing::heap().shared())
@@ -11499,7 +11494,7 @@ pub extern "C" fn main() -> i32 {
             os: blaze_tier::Os::MacOs,
             features: blaze_tier::Machine::LSE,
         };
-        let mut entry = Covariant::new(CapVec::new(), alloc);
+        let mut entry = CapVec::new();
         let mut captured: Option<blaze_own::Vec<u8, blaze_own::SharedAlloc<'static>>> = None;
         let mut lir_out: Option<BuiltLir<blaze_own::Alloc<'_>>> = None;
 
@@ -11667,7 +11662,7 @@ fn main() -> i32 {
         let mut state_a = crate::must_ok(test_maker(&lazy_a, main_key, blaze_build::Panic::Unwind, alloc), "state_a");
         let mut typing_a = CountingTyping { check_one_calls: 0 };
         let mut checks_a = CheckCount::default();
-        let mut entry_a = Covariant::new(CapVec::new(), alloc);
+        let mut entry_a = CapVec::new();
         make_instance(
             &mut lazy_a,
             &mut typing_a,
@@ -11717,7 +11712,7 @@ fn main() -> i32 {
         state_b.set_builder_meta(builder);
         let mut typing_b = CountingTyping { check_one_calls: 0 };
         let mut checks_b = CheckCount::default();
-        let mut ptr_entry_1 = Covariant::new(CapVec::new(), alloc);
+        let mut ptr_entry_1 = CapVec::new();
         make_instance(
             &mut lazy_b,
             &mut typing_b,
@@ -11733,7 +11728,7 @@ fn main() -> i32 {
             panic!("the initial canonical build must publish its record");
         };
         let canonical_key = *key;
-        let mut ptr_entry_2 = Covariant::new(CapVec::new(), alloc);
+        let mut ptr_entry_2 = CapVec::new();
         make_instance(
             &mut lazy_b,
             &mut typing_b,
@@ -11760,7 +11755,7 @@ fn main() -> i32 {
             "depth-0 local summary must publish to SharedLazyFront::poly_usage"
         );
 
-        let mut entry_b = Covariant::new(CapVec::new(), alloc);
+        let mut entry_b = CapVec::new();
         make_instance(
             &mut lazy_b,
             &mut typing_b,
@@ -11790,7 +11785,7 @@ fn main() -> i32 {
         let mut state_rev = crate::must_ok(test_maker(&lazy_rev, main_key, blaze_build::Panic::Unwind, alloc), "state_rev");
         let mut typing_rev = CountingTyping { check_one_calls: 0 };
         let mut checks_rev = CheckCount::default();
-        let mut ptr_rev = Covariant::new(CapVec::new(), alloc);
+        let mut ptr_rev = CapVec::new();
         make_instance(
             &mut lazy_rev,
             &mut typing_rev,
@@ -11801,7 +11796,7 @@ fn main() -> i32 {
             &mut ptr_rev,
         )
         .unwrap_or_else(|e| panic!("rev ptr_addr: {e}"));
-        let mut entry_rev = Covariant::new(CapVec::new(), alloc);
+        let mut entry_rev = CapVec::new();
         make_instance(
             &mut lazy_rev,
             &mut typing_rev,
@@ -11827,7 +11822,7 @@ fn main() -> i32 {
         state_c.set_builder_meta(builder);
         let mut typing_c = CountingTyping { check_one_calls: 0 };
         let mut checks_c = CheckCount::default();
-        let mut ptr_entry_c = Covariant::new(CapVec::new(), alloc);
+        let mut ptr_entry_c = CapVec::new();
         make_instance(
             &mut lazy_c,
             &mut typing_c,
@@ -11881,7 +11876,7 @@ fn main() -> i32 {
         lazy_d.attach_shared(&persisted);
         let mut state_d = crate::must_ok(test_maker(&lazy_d, main_key, blaze_build::Panic::Unwind, alloc), "state_d");
         state_d.set_builder_meta(builder);
-        let mut ptr_entry_d = Covariant::new(CapVec::new(), alloc);
+        let mut ptr_entry_d = CapVec::new();
         make_instance(&mut lazy_d, &mut SecondCheck, &mut state_d, &mut CheckCount::default(),
             ptr_addr_key, ptr_u32_name.as_slice(), &mut ptr_entry_d)
             .unwrap_or_else(|e| panic!("persisted ptr_addr<u32>: {e}"));
@@ -11919,7 +11914,7 @@ fn main() -> i32 {
         lazy_hot.attach_shared(&hot);
         let mut state_hot = crate::must_ok(test_maker(&lazy_hot, main_key, blaze_build::Panic::Unwind, alloc), "state_hot");
         state_hot.set_builder_meta(builder);
-        let mut caller_hot = Covariant::new(CapVec::new(), alloc);
+        let mut caller_hot = CapVec::new();
         let mut checks_hot = CheckCount::default();
         make_instance(&mut lazy_hot, &mut SecondCheck, &mut state_hot, &mut checks_hot,
             caller_key, caller_name.as_slice(), &mut caller_hot)
@@ -11935,7 +11930,7 @@ fn main() -> i32 {
         let hot_name = crate::must_some(hot_name, "the caller declares the selected concrete instance");
         let before = state_hot.poly_stats();
         for _ in 0..2 {
-            let mut entry = Covariant::new(CapVec::new(), alloc);
+            let mut entry = CapVec::new();
             make_instance(&mut lazy_hot, &mut SecondCheck, &mut state_hot, &mut checks_hot,
                 ptr_addr_key, hot_name, &mut entry)
                 .unwrap_or_else(|e| panic!("hot ptr_addr<u32>: {e}"));
@@ -12037,7 +12032,7 @@ fn main() -> i32 { 0 }
         });
         assert_ne!(super::fn_symbol_of_name(&first), super::fn_symbol_of_name(&second));
         let [one, two, _word] = [&first, &second, &integer].map(|name| {
-            let mut entry = Covariant::new(CapVec::new(), alloc);
+            let mut entry = CapVec::new();
             crate::must_ok(make_instance(&mut program, &mut SecondCheck, &mut state, &mut checks, id, name, &mut entry), "make instance");
             let trailer = crate::must_ok(EntryView::read(&entry), "read").read_trailer_len();
             let prefix_len = entry.len() - trailer;
@@ -12063,7 +12058,7 @@ fn main() -> i32 { 0 }
             for ty in [a, b] {
                 let args = crate::must_ok(ground.intern_list(&[ty]), "intern list");
                 let name = instance_name(item, args, ground.view(), alloc);
-                let mut entry = Covariant::new(CapVec::new(), alloc);
+                let mut entry = CapVec::new();
                 crate::must_ok(make_instance(&mut program, &mut SecondCheck, &mut state, &mut checks, item, &name, &mut entry), "make instance");
                 crate::must_ok(EntryView::read(&entry), "read");
             }
@@ -12080,7 +12075,7 @@ fn main() -> i32 { 0 }
         let before = state.poly_stats().post_lir_hits;
         let [left, right] = [&first, &second].map(|name| {
             state.core.work.poly_entries.clear();
-            let mut entry = Covariant::new(CapVec::new(), alloc);
+            let mut entry = CapVec::new();
             let mut captured = None;
             let sink = super::BuildSink::<Alloc<'_>>::Entry {
                 entry: &mut entry,
@@ -12220,7 +12215,7 @@ fn main() -> i32 { 0 }
             program.attach_shared(&shared);
             let mut state = crate::must_ok(test_maker(&program, main, blaze_build::Panic::Unwind, alloc), "maker");
             state.set_builder_meta(builder);
-            let mut entry = Covariant::new(CapVec::new(), alloc);
+            let mut entry = CapVec::new();
             make_instance(
                 &mut program, &mut SecondCheck, &mut state, &mut CheckCount::default(), item, symbol.as_slice(), &mut entry,
             ).unwrap_or_else(|e| panic!("{label}: {e}"));
@@ -12357,7 +12352,7 @@ pub extern "C" fn main() -> i32 {
         let mut checks = CheckCount::default();
 
         // 1. Unbounded `.do` workflow builds and emits a valid machine-code entry through `make_one`.
-        let mut wf_entry = Covariant::new(CapVec::new(), alloc);
+        let mut wf_entry = CapVec::new();
         make_instance(
             &mut lazy,
             &mut typing,
@@ -12372,7 +12367,7 @@ pub extern "C" fn main() -> i32 {
         assert!(!view.record.code().is_empty(), "emitted `.do` machine entry must contain code bytes");
 
         // 2. `#[blaze::max_state_bytes(1)]` on `over_budget` is enforced via `split_do_machine_body_bounded`.
-        let mut over_entry = Covariant::new(CapVec::new(), alloc);
+        let mut over_entry = CapVec::new();
         let err = crate::must_err(make_instance(
             &mut lazy,
             &mut typing,
@@ -12496,7 +12491,7 @@ pub extern "C" fn main() -> i32 {
         use crate::run::closure::AlwaysCheck;
         let mut typing_a = TileTyping::new(AlwaysCheck, &shared, alloc);
         let mut checks_a = CheckCount::default();
-        let mut entry_a = Covariant::new(CapVec::new(), alloc);
+        let mut entry_a = CapVec::new();
         make_instance(
             &mut lazy_a,
             &mut typing_a,
@@ -12522,7 +12517,7 @@ pub extern "C" fn main() -> i32 {
         let mut state_b = crate::must_ok(test_maker(&lazy_b, main_key, blaze_build::Panic::Unwind, alloc), "state_b");
         let mut typing_b = TileTyping::new(AlwaysCheck, &shared, alloc);
         let mut checks_b = CheckCount::default();
-        let mut entry_b = Covariant::new(CapVec::new(), alloc);
+        let mut entry_b = CapVec::new();
         make_instance(
             &mut lazy_b,
             &mut typing_b,
@@ -12840,7 +12835,7 @@ pub extern "C" fn main() -> i32 {
                 if tabled == drop_glue_key {
                     drop_rows += 1;
                 }
-                let mut entry = Covariant::new(CapVec::new(), alloc);
+                let mut entry = CapVec::new();
                 make_instance(&mut lazy, &mut typing, &mut state, &mut checks, tabled, walk.name(row), &mut entry)
                     .unwrap_or_else(|e| panic!("make_instance row {row}: {e}"));
                 let view = crate::must_ok(EntryView::read(entry.as_slice()), "EntryView");
@@ -13011,7 +13006,7 @@ pub extern "C" fn main() -> i32 {
             } else if tabled == tname_key {
                 tname_rows += 1;
             }
-            let mut entry = Covariant::new(CapVec::new(), alloc);
+            let mut entry = CapVec::new();
             make_instance(&mut lazy, &mut typing, &mut state, &mut checks, tabled, walk.name(row), &mut entry)
                 .unwrap_or_else(|e| panic!("make_instance row {row}: {e}"));
             let view = crate::must_ok(EntryView::read(entry.as_slice()), "EntryView");
@@ -13264,11 +13259,11 @@ pub extern "C" fn main() -> i32 {
             let mut walk = walk_main(main_key, 256, alloc);
 
             let mut counts_by_path = Covariant::new(CapMap::<std::string::String, usize>::new(), alloc);
-            let mut main_entry_bytes = Covariant::new(CapVec::new(), alloc);
+            let mut main_entry_bytes = CapVec::new();
             let mut row = 0usize;
             while row < walk.len() {
                 let tabled = walk.tabled(row);
-                let mut entry = Covariant::new(CapVec::new(), alloc);
+                let mut entry = CapVec::new();
                 make_instance(&mut lazy, &mut typing, &mut state, &mut checks, tabled, walk.name(row), &mut entry)
                     .unwrap_or_else(|e| panic!("make_instance row {row}: {e}"));
                 if row == 0 {
@@ -13466,10 +13461,10 @@ pub extern "C" fn main() -> i32 {
         let mut row = 0usize;
         let mut saw_wide = false;
         let mut saw_loop = false;
-        let mut streamed_arith = Covariant::new(CapVec::new(), alloc);
+        let mut streamed_arith = CapVec::new();
         while row < walk.len() {
             let tabled = walk.tabled(row);
-            let mut entry = Covariant::new(CapVec::new(), alloc);
+            let mut entry = CapVec::new();
             let before = state.direct_isel_stats();
             make_instance(&mut lazy, &mut typing, &mut state, &mut checks, tabled, walk.name(row), &mut entry)
                 .unwrap_or_else(|e| panic!("make_instance row {row}: {e}"));

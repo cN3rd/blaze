@@ -93,7 +93,7 @@ impl Preds {
 
     /// The allocator the sources are kept in.
     pub fn alloc(&self) -> Mem {
-        self.sources.1
+        self.scope.alloc()
     }
 
     /// `c`, written as `src`.
@@ -262,15 +262,6 @@ trait ParamBoundOut {
 }
 
 impl<A: core::alloc::Allocator> ParamBoundOut for Vec<ParamBound, A> {
-    fn slice(&self) -> &[ParamBound] {
-        self.as_slice()
-    }
-    fn push_bound(&mut self, b: ParamBound) {
-        self.push(b);
-    }
-}
-
-impl ParamBoundOut for OwnedVec<'_, ParamBound> {
     fn slice(&self) -> &[ParamBound] {
         self.as_slice()
     }
@@ -907,7 +898,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
                     let PClause::Trait { trait_, .. } = clause else {
                         return Err(Why::Program("an own parameter's implied `Sized` is no trait clause".into(), Range::new(0, 0)));
                     };
-                    trait_ = self.heads.checker(m);
+                    *trait_ = self.heads.checker(m);
                 }
             } else {
                 // Merge before deduplicating: appending during binary search breaks its sorted input.

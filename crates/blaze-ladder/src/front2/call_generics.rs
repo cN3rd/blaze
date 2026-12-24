@@ -339,7 +339,7 @@ mod tests {
 
     /// `fn g<T: 'static>(t: T)`'s bounds, read through `make` as `gather` reads them, with the
     /// region facts `facts`.
-    fn g(facts: &Facts<'_>) -> Result<CallBoundsBuf<'static>, CallBoundsRefusal> {
+    fn g(facts: &Facts<'_>) -> Result<CallBoundsBuf, CallBoundsRefusal> {
         let mut tys = tc::PortableTys::new_in(a());
         let t = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: t, region: Region::Static }];

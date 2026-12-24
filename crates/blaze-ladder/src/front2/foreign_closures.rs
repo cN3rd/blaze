@@ -49,8 +49,8 @@ pub enum RowRefusal {
 /// Each closure of each body checked clean in this command, by owner and ordinal.
 pub struct ClosureRows {
     /// `(owner, first row, row count)`, sorted by owner.
-    owners: OwnedVec<'a, (ItemKey, usize, u32)>,
-    rows: OwnedVec<'a, Row>,
+    owners: Vec<(ItemKey, usize, u32)>,
+    rows: Vec<Row>,
 }
 
 /// Why `closure(owner, ordinal)` has no answer from this table.
@@ -75,8 +75,8 @@ impl fmt::Display for Missing {
     }
 }
 
-impl<'a> ClosureRows {
-    pub fn new_in(alloc: blaze_own::Alloc<'a>) -> ClosureRows {
+impl ClosureRows {
+    pub fn new_in(alloc: blaze_own::Alloc<'_>) -> ClosureRows {
         ClosureRows { owners: Vec::new(), rows: Vec::new() }
     }
 

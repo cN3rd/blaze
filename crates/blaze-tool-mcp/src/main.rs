@@ -196,7 +196,7 @@ fn run_over_reader(
         let mut core = McpCore::new();
         let session = blaze_own::cap::String::from(session_rel.as_str());
         let mut repl = LinearGuard::new(
-            ReplDriver::new(guarded::guard(session, raw_alloc), raw_alloc),
+            ReplDriver::new(session, raw_alloc),
             |r: ReplDriver<'_>| {
                 owns_workspace = r.owns_workspace();
                 r.free(brand_alloc);

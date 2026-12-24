@@ -20,7 +20,7 @@ use crate::guarded::Covariant;
 fn table_of<'a>(text: &'a str, bump: Bump<'a>) -> Vec<u8> {
     let links = text_links("app", text, &[], bump).unwrap_or_else(|e| panic!("the text's links: {e:?}"));
     let alloc = bump.alloc();
-    let mut out = Covariant::new(Vec::new(), alloc);
+    let mut out = Vec::new();
     ({ write_table(&links, &mut out) })
         .unwrap_or_else(|e| panic!("the table writes: {e:?}"));
     out
@@ -55,7 +55,7 @@ fn a_links_table_holds_link_z_and_a_no_mangle_export() {
     assert_eq!(links.foreign.as_slice(), &["deflate"][..]);
     assert_eq!(links.exports.len(), 1);
     assert_eq!(links.exports[0].name, "rust_cb");
-    let mut again = Covariant::new(Vec::new(), alloc);
+    let mut again = Vec::new();
     ({ write_table(&links, &mut again) }).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(table.as_slice(), again.as_slice(), "a table read back writes the same bytes");
     println!("native_links: table of one crate: link {} ({:?}), foreign [{}], exports [{}]", links.decls[0].name, links.decls[0].kind, links.foreign[0], links.exports[0].name);
@@ -122,7 +122,7 @@ fn a_program_with_no_c_input_gets_a_system_only_image() {
     let stub: &[u8] = b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n...\n";
     let installs = [at.linked(stub).unwrap_or_else(|e| panic!("the stub: {e}"))];
     let key = program_key(&crates, &installs, Platform::MacosArm64, &producer, alloc).unwrap_or_else(|e| panic!("the key: {e:?}"));
-    let mut bytes = Covariant::new(Vec::new(), alloc);
+    let mut bytes = Vec::new();
     let summary = program_image(&crates, &installs, Platform::MacosArm64, &producer, FixedState, &mut bytes, bump)
         .unwrap_or_else(|e| panic!("a program with no C input is refused: {e:?}"));
     assert_eq!(summary.inputs, 0, "no archive or object on the link line");
@@ -148,7 +148,7 @@ fn linux_arm64_no_c_input_writes_elf_so() {
     let asked = program_libraries(&crates, Platform::LinuxArm64, &producer, alloc).unwrap_or_else(|e| panic!("linux libraries: {e:?}"));
     let [one] = asked.as_slice() else { panic!("a program with no C input asks for c alone: {:?}", asked.as_slice()) };
     assert!(matches!(one.source, Source::Linked(_)), "Linux resolves c directly without SDK stubs");
-    let mut bytes = Covariant::new(Vec::new(), alloc);
+    let mut bytes = Vec::new();
     let summary = program_image(&crates, &[], Platform::LinuxArm64, &producer, FixedState, &mut bytes, bump)
         .unwrap_or_else(|e| panic!("linux arm64 image refused: {e:?}"));
     assert_eq!(summary.inputs, 0);

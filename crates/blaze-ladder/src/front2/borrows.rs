@@ -8212,15 +8212,15 @@ fn main() {}
             let alloc = heap.alloc();
             let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
             let tc_path = format_scratch(alloc, format_args!("{home}/{}", blaze_paths::home::TOOLCHAIN));
-            let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(tc_path.0.as_str().into())), "installed toolchain");
+            let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(tc_path.as_str().into())), "installed toolchain");
             let root_path = format_scratch(alloc, format_args!("/{crate_name}/src/main.rs"));
             let dir_path = format_scratch(alloc, format_args!("/{crate_name}/"));
-            let files = [(root_path.0.as_str().into(), source.into())];
+            let files = [(root_path.as_str().into(), source.into())];
             let edition = crate::must_ok(edition::PackageEdition::of_manifest(ed_str), "valid edition");
             let user = UserCrate {
                 name: crate_name,
-                dir: dir_path.0.as_str(),
-                root: root_path.0.as_str(),
+                dir: dir_path.as_str(),
+                root: root_path.as_str(),
                 files: &files,
                 edition,
                 panic: blaze_build::Panic::Unwind,
@@ -8634,7 +8634,7 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
             let verdict = world.check_then(body, super::Stalls::Decide, alloc, |r, lowered, done| {
                 let callee = done.callees.column::<1>()[0];
                 let expected = crate::must_some(r.store.fns.get(&callee), "callee head").param_views[0];
-                let mut views = super::Covariant::new(super::Vec::new(), alloc);
+                let mut views = super::Vec::new();
                 crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee.0], &mut views, alloc), "gather callee parameter views");
                 assert_eq!(views.as_slice(), &[(callee.0, expected.0, expected.1)]);
                 assert!(r.store.reads.get(callee).is_none());
@@ -8646,11 +8646,11 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
         assert_eq!(world.store.method_views.checks, 0);
         let verdict = world.check_then(crate::must_some(inferred, "private view caller"), super::Stalls::Decide, alloc, |r, lowered, done| {
             let items = [done.callees.column::<1>()[0].0];
-            let mut expected = super::Covariant::new(super::Vec::new(), alloc);
+            let mut expected = super::Vec::new();
             crate::must_ok(super::view_infer::gather_callee_param_views(r, lowered.owner, &items, &mut expected, alloc), "receiver oracle");
             assert_eq!(expected.len(), 1);
             for _ in 0..20 {
-                let mut views = super::Covariant::new(super::Vec::new(), alloc);
+                let mut views = super::Vec::new();
                 crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &items, &mut views, alloc), "gather callee parameter views");
                 assert_eq!(views.as_slice(), expected.as_slice());
             }
@@ -9119,10 +9119,10 @@ fn main() {}
             // Positives: Rust accepts each. A failure prints the flows the check ran over (which
             // origin pair it could not prove: the deciding output if the cause is another).
             for name in ["plain_iter", "dyn_capture_iter", "dyn_returned", "granted_where", "granted_implied"] {
-                let mut shown = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
-                let (types, borrows) = world.check_borrows_shown(member(name), &mut ShowBuffer(&mut shown.0, alloc), alloc);
+                let mut shown = blaze_own::cap::String::new();
+                let (types, borrows) = world.check_borrows_shown(member(name), &mut ShowBuffer(&mut shown, alloc), alloc);
                 assert!(types.is_clean(), "{name} types: {types:?}");
-                assert!(borrows.is_clean(), "{name} borrows: {borrows:?}\n{}", shown.0.as_str());
+                assert!(borrows.is_clean(), "{name} borrows: {borrows:?}\n{}", shown.as_str());
             }
             // Negatives: rustc rejects each (`+ 'static` / `+ 'b` over a `'s` hidden type or future; E0700 for `'o`).
             for name in [

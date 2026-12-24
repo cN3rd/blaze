@@ -345,7 +345,7 @@ mod native_harness {
     /// `RunMode` + `NativeMemory` on Apple Silicon ARM64, optionally enabling tiered JIT counting.
     pub(crate) fn place_walk_natively(
         walk: &Walk<'_>,
-        store: &MemoryStore<'static>,
+        store: &MemoryStore,
         enable_tier_up: bool,
     ) -> PlacedProgram {
         let a = alloc();
@@ -358,7 +358,7 @@ mod native_harness {
         let mut mem = must_ok(NativeMemory::new(EmptyBind, a, shared, unwind), "NativeMemory::new");
         let mut mode = RunMode::new(a);
         // RunMode writes actions through its capability sink.
-        let mut acts = blaze_ladder::Covariant::new(blaze_own::cap::Vec::new(), a);
+        let mut acts = blaze_own::cap::Vec::new();
 
         let entry_sym = walk.symbol(0);
         let _entry_slot = must_ok(mode.start(entry_sym, &mut (&mut *acts, a)), "mode.start");
@@ -379,7 +379,7 @@ mod native_harness {
             sym_to_slot.insert(sym.0, SlotId(index));
         }
 
-        let mut wire = blaze_ladder::Covariant::new(blaze_own::cap::Vec::new(), a);
+        let mut wire = blaze_own::cap::Vec::new();
         let mut seq = 1u64;
         if enable_tier_up {
             must_ok(TierUpDown::Enable { threshold: TIER_UP_CALL_THRESHOLD, max_inflight: 4 }
@@ -480,7 +480,7 @@ mod native_harness {
     ) {
         let a = alloc();
         let opt_id = RecordId(blaze_ids::b3::hash(&opt_code_bytes));
-        let mut ready_wire = blaze_ladder::Covariant::new(blaze_own::cap::Vec::new(), a);
+        let mut ready_wire = blaze_own::cap::Vec::new();
         must_ok(TierUpDown::Ready(TierUpReady {
             slot,
             symbol: WireSymbol(symbol),
@@ -492,7 +492,7 @@ mod native_harness {
         .encode_into(seq, &mut (&mut *ready_wire, a)),
         "encode TierUpDown::Ready");
         // RunMode writes actions through its capability sink.
-        let mut acts = blaze_ladder::Covariant::new(blaze_own::cap::Vec::new(), a);
+        let mut acts = blaze_own::cap::Vec::new();
         must_ok(placed.mode.on(Event::Frame(ready_wire.as_slice()), &mut (&mut *acts, a)), "mode.on Ready");
         assert_eq!(
             acts.as_slice(),
@@ -516,7 +516,7 @@ mod native_harness {
         let verified = must_ok(blaze_lir::verify::verify_in(built.func.view(), a),
             "verify specialized monomorphic LIR");
         let funcs = { let alloc = a;
-            let mut funcs = Covariant::new(CapVec::<Callee<'_>>::with_capacity(built.funcs.len()), a);
+            let mut funcs = CapVec::<Callee<'_>>::with_capacity(built.funcs.len());
             for place in 0..built.funcs.len() {
                 let index = must_ok(u32::try_from(place), "slot index");
                 funcs.push(must_some(built.callee_at(index), "built callee"));

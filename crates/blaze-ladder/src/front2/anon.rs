@@ -591,7 +591,7 @@ impl Ask {
 
     pub(super) fn carry_marks(mut self, rows: CapVec<(u32, TextMark)>) -> Self {
         if !rows.is_empty() {
-            let alloc = rows.1;
+            let alloc = blaze_own::Alloc::global();
             let mut hash = blaze_ids::Hasher::new("blaze-ladder marked anonymous constant 1");
             hash.part(self.member_name().as_bytes());
             for &(offset, mark) in &rows {
@@ -899,7 +899,7 @@ pub fn body_value<H: super::types::Heads + ?Sized>(heads: &H, ask: Ask, r: blaze
 /// eligible for batch evaluation, in asking order (e.g. enum discriminants).
 /// A mandatory body need is evaluated by the driver that requested it.
 pub fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<Vec<LibKey, Alloc<'static>>, FileFail> {
-    let asked = core::mem::replace(&mut *store.maps.anon_asked.borrow_mut(), crate::guarded::Vec::new());
+    let asked = core::mem::replace(&mut *store.maps.anon_asked.borrow_mut(), Vec::new());
     let mut needs = Vec::with_capacity_in(asked.len(), store.tys.alloc());
     for a in asked.iter() {
         if a.body.is_none() {
@@ -997,7 +997,7 @@ mod tests {
         let item_b = LibKey(ContentId([3; 32]));
         let len = crate::must_ok(u32::try_from(expr.len()), "expression length");
         let owner = |item, offset| HeadOwner { item, offset, len, expansion: None };
-        let empty = || Covariant::new(CapVec::new(), alloc);
+        let empty = || CapVec::new();
         let a_at_10 = base.clone().in_head_item(owner(item_a, 10), None, None, empty(), alloc);
         let a_at_10_again = base.clone().in_head_item(owner(item_a, 10), None, None, empty(), alloc);
         let a_at_20 = base.clone().in_head_item(owner(item_a, 20), None, None, empty(), alloc);
@@ -1056,7 +1056,7 @@ mod tests {
         // Distinct substitution edit lists at identical (text, owner, offset, site) get distinct keys.
         let site = Some(HeadSite { line: 3, col: 5, file: Some("src/a.rs") });
         let sub_edits = [TextEdit { sub_start: 0, sub_end: 7, orig_start: 0, orig_end: 15 }];
-        let edits = { Covariant::new(<[_]>::to_vec(&sub_edits), alloc) };
+        let edits = { <[_]>::to_vec(&sub_edits) };
         let with_edits = base.clone().in_head_item(owner(item_a, 10), None, site, edits, alloc);
         assert_ne!(with_edits.need, a_line_3.need, "changing substitution edits must change the head anon const key");
     }

@@ -4901,11 +4901,11 @@ use super::{
         }
     }
 
-    fn make_field<'a>(name: &str, alloc: Alloc<'a>) -> FieldSpec<'a> {
+    fn make_field<'a>(name: &str, alloc: Alloc<'a>) -> FieldSpec {
         FieldSpec {
-            name: Covariant::new(str::to_owned(name), alloc),
-            access: Covariant::new(str::to_owned(name), alloc),
-            ty_name: Covariant::new(str::to_owned("u32"), alloc),
+            name: str::to_owned(name),
+            access: str::to_owned(name),
+            ty_name: str::to_owned("u32"),
             size: 4,
             align: 4,
             type_tag: "u32",
@@ -4946,7 +4946,7 @@ impl Copy for bool {}
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let src = {
-            let mut out = Covariant::new(String::with_capacity(ZIP_HEAD.len() + body.len()), alloc);
+            let mut out = String::with_capacity(ZIP_HEAD.len() + body.len());
             out.push_str(ZIP_HEAD);
             out.push_str(body);
             out
@@ -4999,7 +4999,7 @@ pub extern "C" fn main() -> i32 {
         let alloc = blaze_own::testing::heap().alloc();
         for (expr, expected) in cases {
             let src = {
-                let mut src = Covariant::new(String::new(), alloc);
+                let mut src = String::new();
                 format_into(&mut src, format_args!(
                     "struct Point<T> {{ x: T }}
                     #[unsafe(no_mangle)]
@@ -5033,7 +5033,7 @@ pub extern "C" fn main() -> i32 {
                 (7, 14, 14),  // Empty interval outside all others.
                 (8, 15, 17),  // Disjoint.
             ];
-            let mut sites = Covariant::new(Vec::new(), alloc);
+            let mut sites = Vec::new();
             sites.extend(spans);
             retain_outermost_sites(&mut sites, alloc);
             let expected = spans.iter().copied().filter(|&(_, start, end)| {
@@ -5366,22 +5366,22 @@ pub extern \"C\" fn main() -> i32 {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let lower_of = |s: &str| {
-            let mut out = Covariant::new(String::new(), alloc);
+            let mut out = String::new();
             write_ascii_lower(&mut out, s);
             out
         };
         let snake_of = |s: &str| {
-            let mut out = Covariant::new(String::new(), alloc);
+            let mut out = String::new();
             write_snake_case(&mut out, s);
             out
         };
         let kebab_of = |s: &str| {
-            let mut out = Covariant::new(String::new(), alloc);
+            let mut out = String::new();
             write_kebab_case(&mut out, s);
             out
         };
         let screaming_of = |s: &str| {
-            let mut out = Covariant::new(String::new(), alloc);
+            let mut out = String::new();
             write_screaming_case(&mut out, s);
             out
         };
@@ -5981,9 +5981,9 @@ pub extern \"C\" fn main() -> i32 {
                 _ => (0, 1, "opaque"),
             };
             FieldSpec {
-                name: Covariant::new(str::to_owned(name), alloc),
-                access: Covariant::new(str::to_owned(access), alloc),
-                ty_name: Covariant::new(str::to_owned(ty_name), alloc),
+                name: str::to_owned(name),
+                access: str::to_owned(access),
+                ty_name: str::to_owned(ty_name),
                 size,
                 align,
                 type_tag,
@@ -6320,7 +6320,7 @@ pub extern \"C\" fn main() -> i32 {
 
         let usize_ty = crate::must_ok(fields.ground.intern(PNode::Uint(tc::UintTy::Usize)), "usize");
         let zero = crate::must_ok(fields.ground.intern(PNode::ConstValue { ty: usize_ty, bits: 0 }), "0");
-        fields.args.push_in(zero);
+        fields.args.push(zero);
         assert_eq!(fields.size_align(&facts, tys.view(), array), Ok((0, 1)));
         let bad = crate::must_ok(tys.intern(PNode::ConstValue { ty: byte, bits: 3 }), "3u8");
         let wrong = crate::must_ok(tys.intern(PNode::Array(byte, bad)), "[u8; 3u8]");

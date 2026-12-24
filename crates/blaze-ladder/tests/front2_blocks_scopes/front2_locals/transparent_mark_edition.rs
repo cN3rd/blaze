@@ -361,7 +361,7 @@ fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
     // edition-2024 `macro_rules!`) check cleanly with 0 diagnostics (`BindingModifier2024` NOT
     // fired) while preserving `macro_rules!` local hygiene (`helper: u32`).
     let diagnostics = |left_out: &[(Box<str>, blaze_ladder::front2::program::LeftOut)]| {
-        let mut rows = Covariant::new(CapVec::new(), g);
+        let mut rows = CapVec::new();
         { 
             for (f, row) in left_out {
                 rows.push(format_covariant(g, format_args!("{f}: {}", row.class)));
@@ -390,7 +390,7 @@ fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
         let rows = diagnostics(&left_out);
         let err_text = res.as_ref().err()
             .map(|e| format_covariant(g, format_args!("{e}")))
-            .unwrap_or_else(|| Covariant::new(String::new(), g));
+            .unwrap_or_else(|| String::new());
         assert!(
             rows.iter().any(|r| r.contains(target_fn) && r.contains("check: Diags: E0000")),
             "negative control `{root_name}` (`{target_fn}`) must fire E0000 (BindingModifier2024); left_out={rows:?}; err={err_text}"

@@ -840,9 +840,9 @@ mod tests {
             return n;
         }
         let node = crate::must_ok(ground.node(t), "a ground type");
-        let mut kids = guard(CapVec::new(), scratch);
-        crate::must_ok(ground.children_of(node, &mut ExtendScratch(&mut kids.0, scratch)), "its children");
-        let n = 1 + kids.0.iter().map(|&k| tree_nodes(ground, k, memo, scratch)).sum::<u128>();
+        let mut kids = CapVec::new();
+        crate::must_ok(ground.children_of(node, &mut ExtendScratch(&mut kids, scratch)), "its children");
+        let n = 1 + kids.iter().map(|&k| tree_nodes(ground, k, memo, scratch)).sum::<u128>();
         memo[blaze_own::blaze_int::idx(t.0)] = Some(n);
         n
     }
@@ -882,30 +882,30 @@ mod tests {
         let mut a = PortableTys::new_in(alloc);
         let mut b = PortableTys::new_in(alloc);
         let mut lens = [0; 3];
-        let mut name_a = guard(CapVec::new(), alloc);
+        let mut name_a = CapVec::new();
         for (len, depth) in lens.iter_mut().zip([10, 20, 40]) {
             let t = doubling(&mut a, depth, 0);
             let args = crate::must_ok(a.intern_list(&[t]), "args");
-            name_a.0.clear();
-            crate::must_ok(encode_instance_into(F, args, a.view(), &mut name_a.0, alloc), "a linear name");
-            assert_eq!(nodes_of(&name_a.0), depth + 1, "one node a level and the u8");
-            *len = name_a.0.len();
+            name_a.clear();
+            crate::must_ok(encode_instance_into(F, args, a.view(), &mut name_a, alloc), "a linear name");
+            assert_eq!(nodes_of(&name_a), depth + 1, "one node a level and the u8");
+            *len = name_a.len();
         }
         // Linear: each level adds one tuple node of two references (1 + 4 + 8 bytes).
         assert_eq!(lens[2] - lens[1], 20 * 13, "{lens:?}");
         assert_eq!(lens[1] - lens[0], 10 * 13, "{lens:?}");
         let t = doubling(&mut b, 40, 7);
         let args = crate::must_ok(b.intern_list(&[t]), "args");
-        let mut name_b = guard(CapVec::new(), alloc);
-        crate::must_ok(encode_instance_into(F, args, b.view(), &mut name_b.0, alloc), "a linear name");
-        assert_eq!(name_a.0.as_slice(), name_b.0.as_slice(), "canonical: the bytes are the structure's, not the table's ids");
-        assert_eq!(fn_symbol_of_name(&name_a.0), fn_symbol_of_name(&name_b.0));
+        let mut name_b = CapVec::new();
+        crate::must_ok(encode_instance_into(F, args, b.view(), &mut name_b, alloc), "a linear name");
+        assert_eq!(name_a.as_slice(), name_b.as_slice(), "canonical: the bytes are the structure's, not the table's ids");
+        assert_eq!(fn_symbol_of_name(&name_a), fn_symbol_of_name(&name_b));
         // Control: the tree form of the same type.
-        let mut memo = { guard(CapVec::from_iter(core::iter::repeat_n(None, b.view().len())), alloc) };
-        let tree = tree_nodes(b.view(), t, &mut memo.0, alloc);
+        let mut memo = { CapVec::from_iter(core::iter::repeat_n(None, b.view().len())) };
+        let tree = tree_nodes(b.view(), t, &mut memo, alloc);
         assert_eq!(tree, (1u128 << 41) - 1);
         assert!(tree > u128::from(NAME_MOST_NODES), "control: the tree form is past the cap");
-        std::println!("names: doubling chain at 40 levels: {} bytes, 41 nodes; its tree {tree} nodes", name_a.0.len());
+        std::println!("names: doubling chain at 40 levels: {} bytes, 41 nodes; its tree {tree} nodes", name_a.len());
     }
 
     /// (b) A closure instantiated at three types (`fn call<C: Fn()>(c: C)` at the closure of
@@ -923,19 +923,19 @@ mod tests {
         let pair_l = crate::must_ok(g.intern_list(&[u8_, u16_]), "list");
         let pair = crate::must_ok(g.intern(PNode::Tuple(pair_l)), "tuple");
         let mut symbols = [Symbol([0; 32]); 3];
-        let mut name = guard(CapVec::new(), alloc);
+        let mut name = CapVec::new();
         for (symbol, (t, distinct)) in symbols.iter_mut().zip([(u8_, 2), (u16_, 2), (pair, 4)]) {
             let owner_args = crate::must_ok(g.intern_list(&[t]), "owner args");
             let closure = crate::must_ok(g.intern(PNode::Closure { owner: OWNER, ordinal: 0, args: owner_args }), "closure");
             // The call's arguments: the closure, and T again (shared, not copied).
             let args = crate::must_ok(g.intern_list(&[closure, t]), "args");
-            name.0.clear();
-            let mut items = guard(CapVec::new(), alloc);
-            crate::must_ok(encode_instance_into(F, args, g.view(), &mut name.0, alloc), "a name");
-            crate::must_ok(crate::body_ids::each_item(&name.0, |k| items.0.push(k)), "it lists");
-            assert_eq!(nodes_of(&name.0), distinct, "T once, the closure once");
-            assert_eq!(items.0.as_slice(), [F, OWNER], "the fn, then the closure's owner, once");
-            *symbol = fn_symbol_of_name(&name.0);
+            name.clear();
+            let mut items = CapVec::new();
+            crate::must_ok(encode_instance_into(F, args, g.view(), &mut name, alloc), "a name");
+            crate::must_ok(crate::body_ids::each_item(&name, |k| items.push(k)), "it lists");
+            assert_eq!(nodes_of(&name), distinct, "T once, the closure once");
+            assert_eq!(items.as_slice(), [F, OWNER], "the fn, then the closure's owner, once");
+            *symbol = fn_symbol_of_name(&name);
         }
         assert!(symbols[0] != symbols[1] && symbols[1] != symbols[2] && symbols[0] != symbols[2], "three instances, three symbols");
         // Nested: a closure whose owner arguments hold the first closure and T.
@@ -944,9 +944,9 @@ mod tests {
         let outer_args = crate::must_ok(g.intern_list(&[inner, pair]), "outer args");
         let outer = crate::must_ok(g.intern(PNode::Closure { owner: OWNER, ordinal: 1, args: outer_args }), "outer");
         let args = crate::must_ok(g.intern_list(&[outer, inner, pair]), "args");
-        name.0.clear();
-        crate::must_ok(encode_instance_into(F, args, g.view(), &mut name.0, alloc), "a name");
-        assert_eq!(nodes_of(&name.0), 5, "u8, u16, the pair, inner, outer: each once (and nothing else)");
+        name.clear();
+        crate::must_ok(encode_instance_into(F, args, g.view(), &mut name, alloc), "a name");
+        assert_eq!(nodes_of(&name), 5, "u8, u16, the pair, inner, outer: each once (and nothing else)");
     }
 
     /// (d) A round trip: every name above decodes into a fresh table and encodes back to equal
@@ -966,39 +966,39 @@ mod tests {
         let i56 = crate::must_ok(g.intern(PNode::Int(crate::must_some(IntTy::bits(56), "i56"))), "i56");
         let u17 = crate::must_ok(g.intern(PNode::Uint(crate::must_some(UintTy::bits(17), "u17"))), "u17");
         let args = crate::must_ok(g.intern_list(&[r, t, u8_, i56, u17]), "args");
-        let mut name = Covariant::new(CapVec::new(), alloc);
+        let mut name = CapVec::new();
         crate::must_ok(encode_instance_into(F, args, g.view(), &mut name, alloc), "a name");
         let mut fresh = PortableTys::new_in(alloc);
         let _ = crate::must_ok(fresh.intern(PNode::Bool), "noise first, so ids differ");
         let (item, back) = crate::must_ok(decode_instance(&name, &mut fresh, alloc), "it decodes");
         assert_eq!(item, F);
-        let mut again = guard(CapVec::new(), alloc);
-        crate::must_ok(encode_instance_into(item, back, fresh.view(), &mut again.0, alloc), "it encodes again");
-        assert_eq!(name.as_slice(), again.0.as_slice(), "equal bytes");
-        assert_eq!(fn_symbol_of_name(&name), fn_symbol_of_name(&again.0));
+        let mut again = CapVec::new();
+        crate::must_ok(encode_instance_into(item, back, fresh.view(), &mut again, alloc), "it encodes again");
+        assert_eq!(name.as_slice(), again.as_slice(), "equal bytes");
+        assert_eq!(fn_symbol_of_name(&name), fn_symbol_of_name(&again));
         // The item walk and the decoder must agree on the first node's tag.
-        let first = crate::must_some(again.0.get_mut(24), "first tag after the key and two counts");
+        let first = crate::must_some(again.get_mut(24), "first tag after the key and two counts");
         *first = 22;
         assert_eq!(
-            crate::body_ids::each_item(&again.0, |_| {}),
+            crate::body_ids::each_item(&again, |_| {}),
             Err(crate::body_ids::NameError::Tag { tag: 22, at: 24 }),
         );
         assert_eq!(
-            decode_instance(&again.0, &mut fresh, alloc).map(|(k, _)| k),
+            decode_instance(&again, &mut fresh, alloc).map(|(k, _)| k),
             Err(SymbolError::UnknownTag { tag: 22, at: 24 }),
         );
         // At no argument: 20 bytes, and back.
-        let mut bare = guard(CapVec::new(), alloc);
-        crate::must_ok(encode_instance_into(F, List::EMPTY, g.view(), &mut bare.0, alloc), "a bare name");
-        assert_eq!(bare.0.len(), 20);
-        assert_eq!(decode_instance(&bare.0, &mut fresh, alloc).map(|(k, _)| k), Ok(F));
+        let mut bare = CapVec::new();
+        crate::must_ok(encode_instance_into(F, List::EMPTY, g.view(), &mut bare, alloc), "a bare name");
+        assert_eq!(bare.len(), 20);
+        assert_eq!(decode_instance(&bare, &mut fresh, alloc).map(|(k, _)| k), Ok(F));
         // Controls: the last argument's reference past the nodes; a node count past the bytes.
         let last = name.len() - 4;
-        let mut bad = { guard(<[_]>::to_vec(&name), alloc) };
-        bad.0[last..].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert_eq!(decode_instance(&bad.0, &mut fresh, alloc).map(|(k, _)| k), Err(SymbolError::Ref { at: last }));
-        let mut short = { guard(<[_]>::to_vec(&name), alloc) };
-        short.0[20..24].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert_eq!(decode_instance(&short.0, &mut fresh, alloc).map(|(k, _)| k), Err(SymbolError::Truncated { at: 20 }));
+        let mut bad = { <[_]>::to_vec(&name) };
+        bad[last..].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(decode_instance(&bad, &mut fresh, alloc).map(|(k, _)| k), Err(SymbolError::Ref { at: last }));
+        let mut short = { <[_]>::to_vec(&name) };
+        short[20..24].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(decode_instance(&short, &mut fresh, alloc).map(|(k, _)| k), Err(SymbolError::Truncated { at: 20 }));
     }
 }

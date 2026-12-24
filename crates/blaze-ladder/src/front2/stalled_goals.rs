@@ -286,7 +286,7 @@ impl<'a> Decision {
             Decision::Nothing | Decision::Proved => {}
             Decision::Findings(found) => {
                 { 
-                    verdict.diagnostics.extend(found.into_items());
+                    verdict.diagnostics.extend(found.into_iter());
                 }
                 verdict.diagnostics.sort_by_key(|d| (d.start, d.end, d.code));
             }
@@ -701,8 +701,8 @@ fn main() {}
             "missing fixture function `local_send`",
         );
 
-        let mut reads = guard(CapVec::new(), alloc);
-        let mut decision: Option<Decision<'_>> = None;
+        let mut reads = CapVec::new();
+        let mut decision: Option<Decision> = None;
         let mut stalled = 0;
         let mut verdict = world.check_then(local, Stalls::Decide, alloc, |r, lowered, done| {
             stalled = done.stalled.len();
@@ -719,7 +719,7 @@ fn main() {}
                 }
             }
             let exec = crate::must_some(tc::CheckedExecBody::from_published(&view, done), "published fixture");
-            decision = Some(decide_stalled_goals(r, lowered, &exec, &interiors, &mut ExtendScratch(&mut reads.0, alloc), alloc, alloc));
+            decision = Some(decide_stalled_goals(r, lowered, &exec, &interiors, &mut ExtendScratch(&mut reads, alloc), alloc, alloc));
         });
         // The check stalled the block's `Send` on its superset interior: the `Stalls::Gap`
         // entry gave `INTERIOR_GAP` for this body before the witness decided it.

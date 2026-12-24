@@ -105,7 +105,7 @@ type Reads = Vec<TableRead>;
 /// want; the source's lowerings, own wants and re-entries; every constant asked.
 struct Run {
     reads: Vec<(Want, Reads, Reads)>,
-    bytes: Vec<(Want, Covariant<'static, Vec<u8>>)>,
+    bytes: Vec<(Want, Vec<u8>)>,
     lowered: u32,
     own: u32,
     reentered: u32,
@@ -138,7 +138,7 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Frame, o
     let lang = Recorder::new(RecorderOpts { alloc: g });
     let index = Index::from_source_in(eval_view.reading_into(&lang), LANG, a()).unwrap_or_else(|_| panic!("the fixture's lang index"));
     let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
-    let mut consts = Counted { names: eval_view, index: &index, bump, asked: Covariant::new(Vec::new(), g) };
+    let mut consts = Counted { names: eval_view, index: &index, bump, asked: Vec::new() };
     // No receiver pointers looked up (as `plain`'s): the lookup's names reads are a job's, not a
     // cell's, and these runs compare cells' reads alone.
     let mut source = SeededHeads::new(SeededHeadsOpts { names: view, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: g, alloc: g, consts: Some(&mut consts), known: None, owners: Some(&both) });
@@ -153,21 +153,21 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Frame, o
     let own: u32 = source.cells().map(own_wants).sum();
     let (lowered, reentered, eval_lowered) = (source.lowered, source.reentered, source.eval_lowered);
     let (past_own, made) = { let alloc = g;
-        let mut past_own = Covariant::new(Vec::new(), alloc);
+        let mut past_own = Vec::new();
         past_own.extend(source.lowered_each().filter(|(w, n)| *n > own_wants(*w)).map(|(w, n)| (w, n, own_wants(w))));
-        let mut made = Covariant::new(Vec::new(), alloc);
+        let mut made = Vec::new();
         made.extend(source.cells());
         (past_own, made)
     };
-    let mut bytes = Covariant::new(Vec::new(), g);
+    let mut bytes = Vec::new();
     { let alloc = g;
         for (w, record) in source.frozen_from(0) {
-            bytes.push((w, Covariant::new(<[_]>::to_vec(record), alloc)));
+            bytes.push((w, <[_]>::to_vec(record)));
         }
     }
     bytes.sort_unstable_by_key(|(w, _)| want_bytes(*w));
     drop(source);
-    let mut reads = Covariant::new(Vec::new(), g);
+    let mut reads = Vec::new();
     { 
         for w in made.iter().copied() {
             reads.push((w, owned(&freeze, w), owned(&evals, w)));
@@ -182,7 +182,7 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Frame, o
 /// `w`'s reads in `recorder`, sorted, each once.
 fn owned(recorder: &OwnedRecorder<'static>, w: Want) -> Reads {
     let alloc = a();
-    let mut out = Covariant::new(Vec::new(), alloc);
+    let mut out = Vec::new();
     recorder.reads_of(w, &mut |one| { out.push(one) }).unwrap_or_else(|e| panic!("the reads of {w:?}: {e}"));
     out
 }
@@ -197,7 +197,7 @@ fn plain(names: Src, sized: Option<LibKey>, frame: &'static blaze_mem::Frame, w:
     let eval_view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &evals });
     let index = Index::from_source_in(eval_view, LANG, a()).unwrap_or_else(|_| panic!("the fixture's lang index"));
     let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
-    let mut consts = Counted { names: eval_view, index: &index, bump, asked: Covariant::new(Vec::new(), g) };
+    let mut consts = Counted { names: eval_view, index: &index, bump, asked: Vec::new() };
     let mut source = SeededHeads::new(SeededHeadsOpts { names: view, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: g, alloc: g, consts: Some(&mut consts), known: None, owners: None });
     let made = head_task(view, &mut source, w, tool(), g);
     assert!(made.failed.is_none(), "{w:?} alone failed");
@@ -214,7 +214,7 @@ fn a_cells_reads_are_its_own_from_a_shared_source() {
     let app = cells(names);
     assert!(app.len() >= 10, "the fixture's cells: {}", app.len());
     let mut reversed = { let alloc = a();
-        Covariant::new(<[_]>::to_vec(&app), alloc)
+        <[_]>::to_vec(&app)
     };
     reversed.reverse();
     let forward = shared(names, sized, frame, &app, Owning::Each);
@@ -227,7 +227,7 @@ fn a_cells_reads_are_its_own_from_a_shared_source() {
         assert!(backward.reads_of(w) == Some((n, e)), "ORACLE: {w:?}'s reads from the source shared in reversed order differ from its reads alone");
         // No read dropped or invented: alone, every owner's list adds up to the plain set.
         let mut union = { let alloc = a();
-            let mut union = Covariant::new(Vec::new(), alloc);
+            let mut union = Vec::new();
             for (_, n, _) in alone.reads.iter() {
                 union.extend_from_slice(n);
             }
@@ -319,7 +319,7 @@ fn one_source_lowers_each_head_and_evaluates_each_constant_once() {
     let app = cells(names);
     let run = shared(names, sized, frame, &app, Owning::Each);
     let mut kept = { let alloc = a();
-        let mut kept = Covariant::new(Vec::new(), alloc);
+        let mut kept = Vec::new();
         kept.extend(run.reads.iter().map(|(w, _, _)| want_bytes(*w)));
         kept
     };
@@ -329,7 +329,7 @@ fn one_source_lowers_each_head_and_evaluates_each_constant_once() {
     assert_eq!(kept.len(), all, "ORACLE: the shared source kept a cell twice (frozen twice); cells lowered past their own wants (cell, lowered, own): {:?}", &run.past_own[..]);
     assert!(run.lowered >= run.own, "ORACLE: the shared source lowered fewer wants than its cells' own ({} against {})", run.lowered, run.own);
     let mut distinct = { let alloc = a();
-        Covariant::new(<[_]>::to_vec(&run.asked), alloc)
+        <[_]>::to_vec(&run.asked)
     };
     distinct.sort_unstable();
     dedup_sorted(&mut distinct);

@@ -44,27 +44,27 @@ fn must_write(result: core::fmt::Result) {
 }
 
 /// One question and the answer it was given.
-pub(super) struct Entry<'a> {
+pub(super) struct Entry {
     pub question: String,
     pub answer: String,
 }
 
 /// `inner` answering, every answer logged.
-pub(super) struct Asked<'a, P> {
+pub(super) struct Asked<P> {
     pub inner: P,
-    log: RefCell<Vec<Entry<'a>>>,
+    log: RefCell<Vec<Entry>>,
     plant: Option<ItemKey>,
     /// The first fn `fn_abi` answered `Some` for: the control's key.
     first_abi: Cell<Option<ItemKey>>,
 }
 
-impl<'a, P: FrontEnd> Asked<'a, P> {
-    pub(super) fn new(inner: P, plant: Option<ItemKey>, a: Alloc<'a>) -> Asked<'a, P> {
-        Asked { inner, log: RefCell::new(Covariant::new(Vec::new(), a)), plant, first_abi: Cell::new(None) }
+impl<P: FrontEnd> Asked<P> {
+    pub(super) fn new(inner: P, plant: Option<ItemKey>, a: Alloc<'_>) -> Asked<P> {
+        Asked { inner, log: RefCell::new(Vec::new()), plant, first_abi: Cell::new(None) }
     }
 
     /// Every question asked, in the order asked.
-    pub(super) fn log(&self) -> Ref<'_, [Entry<'a>]> {
+    pub(super) fn log(&self) -> Ref<'_, [Entry]> {
         Ref::map(self.log.borrow(), |entries| entries.as_slice())
     }
 
@@ -82,7 +82,7 @@ impl<'a, P: FrontEnd> Asked<'a, P> {
     }
 
     fn text(&self) -> String {
-        Covariant::new(String::new(), self.log.borrow().get().1)
+        String::new()
     }
 
     fn push(&self, question: String, answer: String) {
@@ -103,7 +103,7 @@ fn instance(o: &mut impl core::fmt::Write, ground: &PortableTys<'_>, item: ItemK
     o.write_str(">")
 }
 
-impl<'a, P: FrontEnd> FrontEnd for Asked<'a, P> {
+impl<P: FrontEnd> FrontEnd for Asked<P> {
     fn fn_call_sig(&self, item: ItemKey) -> Option<FnSig<'_>> {
         let r = self.inner.fn_call_sig(item);
         self.note(format_args!("fn_call_sig {item:?}"), |o| {

@@ -266,7 +266,7 @@ impl<'n> Index<'n> {
         for &i in self.scope() {
             h.update(&u64::try_from(i).ok()?.to_le_bytes());
         }
-        let mut langs = crate::guarded::Vec::with_capacity(self.lang_count());
+        let mut langs = Vec::with_capacity(self.lang_count());
         match &self.data {
             IndexData::Owned(index) => {
                 for (&name, &key) in index.langs.iter() {
@@ -329,7 +329,7 @@ impl<'n> Index<'n> {
                 for file in c.files.iter() {
                     h.part(file.package.as_str().as_bytes()).id(&file.id);
                 }
-                let mut expansions = crate::guarded::Vec::with_capacity(c.expansions.len());
+                let mut expansions = Vec::with_capacity(c.expansions.len());
                 for (&call, expansion) in c.expansions.iter() {
                     if let Some(made) = expansion.made {
                         expansions.push((call, made.id, made.origins.ok()?));

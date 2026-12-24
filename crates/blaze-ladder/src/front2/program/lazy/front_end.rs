@@ -968,7 +968,7 @@ impl<'n, S: PositionSource<'n>> FrontEnd for LazyProgram<'n, S> {
     ) -> Result<crate::guarded::OwnedVec<'a, crate::front2::drop_with::ImplPattern>, ResolveError> {
         let keys = self.in_world(i, |w| tc::drop_with_impls(w, drop_with_trait, shape, alloc))??;
         let tys = self.head_types();
-        let mut out = crate::guarded::Vec::with_capacity(keys.len());
+        let mut out = Vec::with_capacity(keys.len());
         for &imp in keys.iter() {
             if let Some(h) = self.store.impls.get(&imp) {
                 let clauses = self.store.preds.get(&imp).map_or([].as_slice(), |p| p.clauses.as_slice());

@@ -573,7 +573,7 @@ impl<'a> BindingSeenFilter<'a> {
             }
         }
         let prev_head = state.buckets.get().0.get(&hash).copied().unwrap_or(u32::MAX);
-        { let alloc = state.names.1;
+        { let alloc = state.buckets.get().1;
             state.names.extend_from_slice(name_bytes);
             state.entries.push(BindingSeenEntry {
                 hash,
@@ -911,7 +911,7 @@ impl<'a> Recorder<'a> {
 
     /// Append this recorder's foreign semantic dependencies and canonicalize the union.
     pub fn collect_semantic_deps(&self, own: [u8; 8], out: &mut Vec<[u8; 8]>) {
-        let alloc = out.1;
+        let alloc = self.alloc;
         self.append_semantic_deps(own, &mut ExtendScratch(out, alloc));
         out.sort_unstable();
         dedup_sorted(out);
@@ -1960,8 +1960,8 @@ mod tests {
     fn wide_filter_keeps_exact_set_and_high_hit_rate() {
         let alloc = blaze_own::testing::heap().alloc();
         let r = Recorder::new(RecorderOpts { alloc });
-        let mut oracle = super::Covariant::new(super::Vec::new(), alloc);
-        let mut pool = super::Covariant::new(super::Vec::new(), alloc);
+        let mut oracle = super::Vec::new();
+        let mut pool = super::Vec::new();
         for i in 0..160u16 {
             let mut bytes = [0u8; 32];
             bytes[30..32].copy_from_slice(&i.to_be_bytes());
@@ -2035,7 +2035,7 @@ mod tests {
         r.read(TableRead::Names(NameCell::Item { key: dep_item }));
         r.binding(dep_bind, blaze_surface::Namespace::Types, "Thing");
 
-        let mut got = super::Covariant::new(super::Vec::new(), alloc);
+        let mut got = super::Vec::new();
         r.collect_semantic_deps(own, &mut got);
         // A repeated collection must deduplicate across batches too.
         r.collect_semantic_deps(own, &mut got);

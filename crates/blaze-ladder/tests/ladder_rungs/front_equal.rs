@@ -183,7 +183,7 @@ impl Total {
 
 /// `v`'s text, its first line only (a refusal's later lines are its detail).
 fn first_line<'a>(a: Alloc<'a>, v: &impl Display) -> String {
-    let mut all = Covariant::new(String::new(), a);
+    let mut all = String::new();
     write!(all, "{v}").must(WRITES);
     let end = all.as_str().lines().next().map_or(0, str::len);
     all.truncate(end);
@@ -192,15 +192,15 @@ fn first_line<'a>(a: Alloc<'a>, v: &impl Display) -> String {
 
 /// Each question's last answer: the log's indices, one per question, sorted by question; and
 /// how many questions were given more than one answer.
-fn last_answers(log: &[Entry<'_>], a: Alloc<'static>) -> (CapVec<usize>, usize) {
-    let mut order = Covariant::new(CapVec::new(), a);
+fn last_answers(log: &[Entry], a: Alloc<'static>) -> (CapVec<usize>, usize) {
+    let mut order = CapVec::new();
     { 
         order.extend(0..log.len());
     }
     // Unstable is enough: the index breaks every tie, so the order is total (and the sort
     // allocates nothing).
     order.sort_unstable_by(|&x, &y| log[x].question.as_str().cmp(log[y].question.as_str()).then(x.cmp(&y)));
-    let mut last = Covariant::new(CapVec::new(), a);
+    let mut last = CapVec::new();
     let mut changed = 0;
     let mut n = 0;
     while n < order.len() {
@@ -223,7 +223,7 @@ fn last_answers(log: &[Entry<'_>], a: Alloc<'static>) -> (CapVec<usize>, usize) 
 
 /// Every question both logs hold, compared by its last answer; the first difference printed.
 /// `planted`: the question the control flipped (empty with none).
-fn compare_logs(program: &str, whole: &[Entry<'_>], lazy: &[Entry<'_>], planted: &str, a: Alloc<'static>) -> Tally {
+fn compare_logs(program: &str, whole: &[Entry], lazy: &[Entry], planted: &str, a: Alloc<'static>) -> Tally {
     let (w, changed_whole) = last_answers(whole, a);
     let (l, changed_lazy) = last_answers(lazy, a);
     let mut t = Tally { whole: w.len(), lazy: l.len(), changed_whole, changed_lazy, ..Tally::default() };
@@ -239,7 +239,7 @@ fn compare_logs(program: &str, whole: &[Entry<'_>], lazy: &[Entry<'_>], planted:
                     t.differing += 1;
                     t.planted_seen |= !planted.is_empty() && we.question.as_str() == planted;
                     if t.differing == 1 {
-                        let mut line = Covariant::new(String::new(), a);
+                        let mut line = String::new();
                         write!(line, "{program}: {}: whole {} / lazy {}", we.question.as_str(), we.answer.as_str(), le.answer.as_str()).must(WRITES);
                         println!("{}", line.as_str());
                     }
@@ -261,7 +261,7 @@ fn name_shown(o: &mut impl core::fmt::Write, name: &[u8]) -> core::fmt::Result {
 }
 
 /// Every row both walks made, by its symbol: its code record's key and bytes.
-fn compare_bytes(program: &str, ww: &Walk<'_>, sw: &MemoryStore<'_>, wl: &Walk<'_>, sl: &MemoryStore<'_>, a: Alloc<'static>) -> Bytes {
+fn compare_bytes(program: &str, ww: &Walk<'_>, sw: &MemoryStore, wl: &Walk<'_>, sl: &MemoryStore, a: Alloc<'static>) -> Bytes {
     let mut b = Bytes::default();
     let mut matched = 0;
     for r in 0..ww.len() {
@@ -285,7 +285,7 @@ fn compare_bytes(program: &str, ww: &Walk<'_>, sw: &MemoryStore<'_>, wl: &Walk<'
         }
         b.differing += 1;
         if b.differing == 1 {
-            let mut line = Covariant::new(String::new(), a);
+            let mut line = String::new();
             write!(line, "{program}: code record ").must(WRITES);
             name_shown(&mut line, ww.name(r)).must(WRITES);
             write!(line, ": whole {kw:?} / lazy {kl:?}").must(WRITES);
@@ -372,12 +372,12 @@ fn compare_one(w: &World, program: &str, files: &[SourceFile<'_>], edition: &str
     let mut lazy_store = MemoryStore::new_in(a);
     let lazy_walk = walk_records(entry, &EveryItem, &mut lazy_store, &b, &producer(), &mut lazy, a);
 
-    let mut want = Covariant::new(String::new(), a);
+    let mut want = String::new();
     if let Some(k) = planted {
         write!(want, "fn_abi {k:?}").must(WRITES);
     }
     out.tally = compare_logs(program, &whole.program.log(), &lazy.program.log(), want.as_str(), a);
-    let mut walks = Covariant::new(String::new(), a);
+    let mut walks = String::new();
     match (&whole_walk, &lazy_walk) {
         (Ok((ww, cw)), Ok((wl, cl))) => {
             out.built_both = true;
@@ -423,7 +423,7 @@ fn each_twin(w: &World, mut each: impl FnMut(&str, &[SourceFile<'_>], &str, Over
         }
         let dir = front2.join(&rung);
         let files = rungs::sources(&dir);
-        let mut views = Covariant::new(CapVec::new(), w.a);
+        let mut views = CapVec::new();
         for (path, text) in files.iter() {
             { 
                 views.push(SourceFile { path: path.as_str(), text: text.as_str() });
@@ -499,7 +499,7 @@ fn a_planted_abi_is_caught() {
 /// Execute the `bzcode10` code and data records of this walk. The fixtures have an exported
 /// C-unwind entry and no native imports.
 #[cfg(target_arch = "aarch64")]
-fn record_status(front: &impl FrontEnd, walk: &Walk<'_>, store: &MemoryStore<'_>, _a: Alloc<'_>) -> i32 {
+fn record_status(front: &impl FrontEnd, walk: &Walk<'_>, store: &MemoryStore, _a: Alloc<'_>) -> i32 {
     use std::collections::HashMap;
     use blaze_code::image::ImageError;
     use blaze_code::place::{At, Words};

@@ -4573,12 +4573,12 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                 }
             }
         }
-        for cl in clauses.iter() {
+        for cl in clauses.into_iter() {
             match cl {
                 InstClause::Unknown => any_unknown = true,
                 InstClause::OutlivesUnproven => any_outlives_unproven = true,
                 InstClause::RegionOutlives(ob) => {
-                    if !extra_outlives.contains(ob) {
+                    if !extra_outlives.contains(&ob) {
                         { 
                             extra_outlives.push(ob);
                         }
@@ -4843,7 +4843,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     }
                 }
                 InstClause::Trait(ct, cargs, req_regs) => {
-                    match self.prove_trait(r, langs, ct, cargs, req_regs.as_ref().map(|values| values.as_slice()), norm_depth, budget) {
+                    match self.prove_trait(r, langs, ct, &cargs, req_regs.as_ref().map(|values| values.as_slice()), norm_depth, budget) {
                         Truth::True => {}
                         Truth::TrueIfOutlives(_) => any_outlives_unproven = true,
                         Truth::False => return Truth::False,
@@ -4928,7 +4928,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     } else {
                         // Also consult concrete trait impls when no owner clause matched (e.g.
                         // `impl<'a> Marker<'a> for Concrete` or `impl<'x> Marker<'x> for Inner<'x>`).
-                        let req = ReqRegs::Mapped { mapped, self_slot_base: self_slot_base };
+                        let req = ReqRegs::Mapped { mapped: &mapped, self_slot_base };
                         match self.select_impl(r, langs, ct, &norm_args, req, norm_depth + 1, budget) {
                             ImplMatch::Selected { .. } => {}
                             ImplMatch::SelectedIfOutlives { outlives, .. } => {
@@ -5005,7 +5005,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                             }
                         }
                     }
-                    let owner_mapped: &[Option<u32>] = full_mapped_opt.as_ref().map(|values| values.as_slice()).unwrap_or(mapped);
+                    let owner_mapped: &[Option<u32>] = full_mapped_opt.as_ref().map(|values| values.as_slice()).unwrap_or(&mapped);
                     let mut matched_obs: Option<Vec<blaze_typeck::borrow_air::CopyOutlives>> = None;
                     let mut ambiguous = false;
                     let mut saw_owner_unknown = false;
@@ -5196,7 +5196,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                     }
                 }
                 InstClause::Proj(pt, pn, pargs, pterm) => {
-                    let Some(list) = tabled(&mut self.unread, "an impl clause's projection arguments", self.tys.intern_list(pargs)) else {
+                    let Some(list) = tabled(&mut self.unread, "an impl clause's projection arguments", self.tys.intern_list(&pargs)) else {
                         any_unknown = true;
                         continue;
                     };
@@ -6559,7 +6559,7 @@ mod field_row_tests {
 
     fn row(t: &PortableTys<'_>, ty: tc::PTy, col: &[Region], lifetimes: u32) -> Result<std::vec::Vec<FieldRegion>, Unlaid> {
         let alloc = a();
-        let mut out = Covariant::new(Vec::new(), alloc);
+        let mut out = Vec::new();
         field_row(t.view(), ty, &Toy, col, lifetimes, |region| {
             {
                 out.push(region);

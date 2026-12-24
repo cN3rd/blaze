@@ -113,7 +113,7 @@ pub fn dangles() -> &'static u32 {
 }
 ";
 
-fn shown(item: &str, v: &BorrowVerdict<'_>) -> String {
+fn shown(item: &str, v: &BorrowVerdict) -> String {
     let found: Vec<String> = v.findings.iter().map(|d| format!("{} at {:?}: {}", d.code, item.get(usize::try_from(d.start).must("source offset")..usize::try_from(d.end).must("source offset")).unwrap_or("<out of range>"), d.text)).collect();
     format!("{found:?} refused {:?} within {:?}", v.refused, v.within)
 }

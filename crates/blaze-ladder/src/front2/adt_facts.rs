@@ -350,7 +350,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
             for (index, field) in fields.iter().enumerate() {
                 let laid = self.laid.as_slice().get(field.laid.0..field.laid.1)?;
                 constrain_field(laid, field.col, row.lifetimes, row.generics, &look, &mut ctx, &mut out).ok()?;
-                if matches!(*out.0.as_slice().get(slot)?, Solving::In | Solving::Contra) {
+                if matches!(*out.as_slice().get(slot)?, Solving::In | Solving::Contra) {
                     return Some(index);
                 }
             }

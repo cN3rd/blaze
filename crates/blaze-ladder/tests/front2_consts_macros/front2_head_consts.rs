@@ -124,7 +124,7 @@ fn check_fns(edition: &str, text: &str, fns: &[&str]) -> Vec<(String, String)> {
 /// fails both. No outcome may name the lost marks (the refusal of class (1)).
 fn expect(what: &str, got: &[(String, String)], clean: &[bool]) {
     let alloc = test_alloc();
-    let mut lines = Covariant::new(CapVec::new(), alloc);
+    let mut lines = CapVec::new();
     for (n, o) in got {
         lines.push(format!("{what}: {n}: {o}"));
     }
@@ -839,14 +839,14 @@ fn moving_module_across_path_files_invalidates_file_macro_head_const_key() {
             Some(inputs.environment_inventory(core::iter::empty(), core::iter::empty()))
         }
         fn folder(&self, _: usize) -> Option<&str> { None }
-        fn shown_file<'b>(&self, _: usize, path: &str, alloc: Alloc<'b>) -> Option<blaze_ladder::blaze_own::cap::String> {
-            Some({ blaze_ladder::Covariant::new(str::to_owned(path), alloc) })
+        fn shown_file<'b>(&self, _: usize, path: &str, alloc: Alloc<'b>) -> Option<String> {
+            Some(str::to_owned(path))
         }
         fn script_file(&self, _: usize, _: &str) -> Option<Result<Option<&[u8]>, blaze_expand::HostError>> { None }
         fn run_proc_macro<'b>(&self, _: usize, _: &blaze_expand::MacroDefinition<'_>, _: blaze_expand::ProcCall<'_>, _: Alloc<'b>) -> Result<blaze_expand::Produced<'b>, blaze_expand::HostError> {
             Err(blaze_expand::HostError { ask: blaze_expand::HostAsk::ProcMacro, why: blaze_expand::HostWhy::Refused })
         }
-        fn file_left_reads(&self, _: usize, _: blaze_scope::left_reads::CallAt<'_>, _: &blaze_expand::Reads<'_>, _: core::ops::Range<usize>, _: Alloc<'_>) -> u32 { 0 }
+        fn file_left_reads(&self, _: usize, _: blaze_scope::left_reads::CallAt<'_>, _: &blaze_expand::Reads, _: core::ops::Range<usize>, _: Alloc<'_>) -> u32 { 0 }
         fn left_package(&self, _: usize, _: blaze_scope::include_place::LeftPackage<'_>) {}
     }
     struct SourcedEval<'r, 'n, S> {
@@ -1452,7 +1452,7 @@ fn main() {}
     seeded
         .file_heads(&names, Want::Head(cfg), [(HeadAt::Fn(dk), blaze_own::Box::into_inner(decoded))])
         .unwrap_or_else(|e| panic!("file_heads dk: {e}"));
-    seeded.field_defaults.insert(rk, blaze_ladder::Covariant::from_slice_in(&[Some(dk)], alloc)).must("seed field defaults");
+    seeded.field_defaults.insert(rk, <[_]>::to_vec(&[Some(dk)])).must("seed field defaults");
     let (mut buckets, mut consts) = (None, Consts::default());
     let mut r = Records { names: &names, index: &front.index, store: &mut seeded, keys: &mut seeded_keys, buckets: &mut buckets, consts: None, order: BuildOrder::AsAsked };
     let val = consts.value(&mut r, prepared, dk).unwrap_or_else(|e| panic!("eval seeded structural record default: {e}"));
@@ -1567,7 +1567,7 @@ fn main() {}
     let sized = front.index.lang("sized");
     let mut store = Store::new(sized, &frame, alloc);
     let (mut buckets, mut consts) = (None, Consts::default());
-    let mut got = Covariant::new(CapVec::new(), alloc);
+    let mut got = CapVec::new();
     for &n in &["ok_all", "bad_len"] {
         let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, alloc).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
@@ -1740,7 +1740,7 @@ fn main() {}
     let prepared = Prepares::new_in(blaze_own::testing::bump());
     let mut store = Store::new(front.index.lang("sized"), &frame, alloc);
     let (mut buckets, mut consts) = (None, Consts::default());
-    let mut got = Covariant::new(CapVec::new(), alloc);
+    let mut got = CapVec::new();
     for &n in &["self_ok", "self_bad", "tag_ok", "tag_bad"] {
         let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, alloc).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
@@ -1901,9 +1901,9 @@ fn main() {}
     let crates = bump.alloc_slice_copy(&inputs.crates());
     let solved: &'static blaze_scope::resolve::Names<'static> = leak(inputs.resolve(crates, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}")), alloc);
 
-    let mut loaded = Covariant::new(CapVec::new(), alloc);
-    let mut crate_keys = Covariant::new(CapVec::new(), alloc);
-    let mut crate_names = Covariant::new(CapVec::new(), alloc);
+    let mut loaded = CapVec::new();
+    let mut crate_keys = CapVec::new();
+    let mut crate_names = CapVec::new();
     for i in 0..solved.crates().len() {
         let k = solved.krate(i);
         let nb = aligned(&encode_names(blaze_own::Arena::of(bump), k).must("encode names"), bump);
@@ -1931,7 +1931,7 @@ fn main() {}
     let front = Front2::new(solved, frame, &sources, alloc).unwrap_or_else(|e| panic!("front2: {e}"));
     let sized = front.index.lang("sized");
 
-    let mut results = Covariant::new(CapVec::new(), alloc);
+    let mut results = CapVec::new();
     for want in [Want::Impl(line_impl), Want::Adt(line_opts), Want::Impl(plain_impl)] {
         let rec = Recorder::new(RecorderOpts { alloc });
         {
@@ -2048,7 +2048,7 @@ fn main() {}
     let impl_bad_k = front.keys.member(blaze_ladder::front2::keys::checker_of(impl_key), blaze_ladder::front2::keys::MemberKind::Fn, "impl_bad").must("impl_bad key");
     let trait_ok_k = front.keys.member(blaze_ladder::front2::keys::checker_of(trait_key), blaze_ladder::front2::keys::MemberKind::Fn, "trait_ok").must("trait_ok key");
 
-    let mut got = Covariant::new(CapVec::new(), alloc);
+    let mut got = CapVec::new();
     for &(name, k) in &[("S::impl_ok", impl_ok_k), ("S::impl_bad", impl_bad_k), ("Tr::trait_ok", trait_ok_k)] {
         let body = blaze_ladder::front2::body::lower_member(&names, prepared, &mut front.keys, &mut store, k).unwrap_or_else(|e| panic!("lower {name}: {e}"));
         let view = body.lowered.view();
@@ -2067,7 +2067,7 @@ fn main() {}
 
     // Also evaluate the registered default constants directly to confirm `size_of::<Enum>() == 2`
     // (not just type-checked without running the constant evaluator).
-    let mut default_keys = Covariant::new(CapVec::new(), alloc);
+    let mut default_keys = CapVec::new();
     for (_, ds) in store.field_defaults.iter() {
         if let Some(Some(dk)) = ds.first() {
             default_keys.push(*dk);
@@ -2295,7 +2295,7 @@ fn main() {}
     let prepared = Prepares::new_in(blaze_own::testing::bump());
     let mut store = Store::new(front.index.lang("sized"), &frame, alloc);
     let (mut buckets, mut consts) = (None, Consts::default());
-    let mut got = Covariant::new(CapVec::new(), alloc);
+    let mut got = CapVec::new();
     for &n in &["ok_len", "bad_len"] {
         let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, alloc).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
@@ -2788,7 +2788,7 @@ fn main() {}
             let mut r = Records { names: &names, index: &front.index, store: &mut store, keys: &mut keys, buckets: &mut buckets, consts: Some((&mut consts, prepared)), order: BuildOrder::AsAsked };
             let done = check_body(&mut r, &body, &scope).unwrap_or_else(|e| panic!("check {segs:?}: {e}"));
             assert!(done.diags.is_empty(), "{segs:?} diags: {:?}", done.diags);
-            Covariant::new(<[_]>::to_vec(done.default_fields.column::<2>()), alloc)
+            <[_]>::to_vec(done.default_fields.column::<2>())
         };
         assert_eq!(picked.len(), 2, "{segs:?} must record 2 distinct default_fields entries");
         assert_ne!(picked[0], picked[1], "{segs:?} must not collapse a::Rec and b::Rec onto one default key");
@@ -2811,7 +2811,7 @@ fn main() {}
             let mut r = Records { names: &names, index: &front.index, store: &mut store, keys: &mut keys, buckets: &mut buckets, consts: Some((&mut consts, prepared)), order: BuildOrder::AsAsked };
             let done = check_body(&mut r, &body, &scope).unwrap_or_else(|e| panic!("check {segs:?}: {e}"));
             assert!(done.diags.is_empty(), "{segs:?} diags: {:?}", done.diags);
-            Covariant::new(<[_]>::to_vec(done.default_fields.column::<2>()), alloc)
+            <[_]>::to_vec(done.default_fields.column::<2>())
         };
         assert_eq!(picked.len(), 80, "both 40-arm matches must record all 80 default_fields entries");
         let mut r2 = Records { names: &names, index: &front.index, store: &mut store, keys: &mut keys, buckets: &mut buckets, consts: None, order: BuildOrder::AsAsked };
@@ -2953,7 +2953,7 @@ fn main() {}
     direct
         .file_heads(&names_after, Want::Adt(opts_after), [(HeadAt::Fn(dk_before), blaze_own::Box::into_inner(decoded))])
         .unwrap_or_else(|e| panic!("file_heads: {e}"));
-    direct.field_defaults.insert(checker_of(opts_after), blaze_ladder::Covariant::from_slice_in(&[Some(dk_before)], alloc)).must("seed field defaults");
+    direct.field_defaults.insert(checker_of(opts_after), <[_]>::to_vec(&[Some(dk_before)])).must("seed field defaults");
     assert!(
         blaze_ladder::front2::body::lower_member(&names_after, prepared, &mut direct_keys, &mut direct, dk_before).is_err(),
         "lower_member must refuse stale field default key after blank-line shift"
@@ -3072,7 +3072,7 @@ fn main() {}
     let prepared = Prepares::new_in(blaze_own::testing::bump());
     let mut store = Store::new(front.index.lang("sized"), &frame, alloc);
     let (mut buckets, mut consts) = (None, Consts::default());
-    let mut got = Covariant::new(CapVec::new(), alloc);
+    let mut got = CapVec::new();
     for &n in &["alias_ok", "alias_bad", "ret_ok", "ret_bad", "gen_ret_ok", "gen_ret_bad"] {
         let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, alloc).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
@@ -3285,8 +3285,8 @@ fn main() {}
         ("gen_both_ok", true),
         ("gen_both_bad", false),
     ];
-    let mut got = Covariant::new(CapVec::new(), alloc);
-    let mut wants = Covariant::new(CapVec::new(), alloc);
+    let mut got = CapVec::new();
+    let mut wants = CapVec::new();
     for &(n, want) in &cases {
         let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }, alloc).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;

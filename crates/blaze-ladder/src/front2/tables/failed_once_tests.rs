@@ -96,7 +96,7 @@ fn asked_in(names: Src, sized: Option<blaze_id::ItemKey>, frame: &'static blaze_
     let mut source = SeededHeads::new(SeededHeadsOpts { names: view, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, scratch: g, alloc: g, consts: None, known: None, owners: Some(&rec) });
     source.plant_failures(plant);
     // (cell, first answer, answer asked again)
-    let mut answers = Covariant::new(Vec::new(), g);
+    let mut answers = Vec::new();
     for pass in 0..2 {
         for (at, w) in order.iter().copied().enumerate() {
             rec.enter(w);
@@ -120,7 +120,7 @@ fn asked_in(names: Src, sized: Option<blaze_id::ItemKey>, frame: &'static blaze_
     if let Some(why) = rec.broken() {
         return Err(Broke::Harness(blaze_own::text::format(g, format_args!("the owned recorder refused: {why}")).as_str().into()));
     }
-    let mut lines = Covariant::new(Vec::new(), g);
+    let mut lines = Vec::new();
     for (w, first, again) in answers.iter() {
         let mut line = Text::new_in(g);
         let _ = write!(line, "first {first}; again {again}; failure ");
@@ -166,7 +166,7 @@ fn case(tape: &Tape, plant: FailPlant) -> Result<(), Broke> {
     let (names, sized, frame) = world_of(WORLD);
     let reference = cells(names);
     let mut order = { let alloc = a();
-        Covariant::new(<[_]>::to_vec(&reference), alloc)
+        <[_]>::to_vec(&reference)
     };
     tape.shuffle(&mut order[..], "the order the cells are asked in");
     let keyed = asked_in(names, sized, frame, &reference, plant)?;

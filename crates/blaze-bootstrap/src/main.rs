@@ -1762,7 +1762,7 @@ impl<'a> SourceTexts<'a> for OfflineTexts<'a> {
                 let Ok(storage) = storage else {
                     return Found::Unknown(self.unread(path, String::from("cannot allocate offline source path")));
                 };
-                let mut full = LinearGuard::new(storage, move |s| s.drop_with(alloc));
+                let mut full = storage;
                 full.push_str(dir.as_str());
                 full.push_str(rest);
                 match view.read_bump(full.as_str(), self.bump) {

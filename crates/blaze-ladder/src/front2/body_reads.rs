@@ -494,8 +494,7 @@ pub(crate) fn check_body_keyed<'n, S: NamesSource<'n>>(
                 done.stalled.clear();
             }
             super::stalled_goals::Decision::Findings(found) => {
-                let diags = found
-                    .into_items()
+                let diags = found.into_iter()
                     .map(|d| (tc::DiagCode::Unsatisfied, tc::Range { start: d.start, end: d.end }, d.text.as_str().into()))
                     .collect();
                 return Err(super::check::said(r, owner, diags, scratch));

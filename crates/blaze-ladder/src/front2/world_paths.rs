@@ -19,12 +19,12 @@ use crate::resolve::{Kind, Ns, ResolveError};
 /// paths spill into the scratch `Alloc`).
 pub(super) enum SmallPathBuf<'a> {
     Inline { buf: [&'a str; 8], len: usize },
-    Spill(OwnedVec<'b, &'a str>),
+    Spill(OwnedVec<'a, &'a str>),
 }
 
-impl<'a, 'b> SmallPathBuf<'a> {
+impl<'a> SmallPathBuf<'a> {
     #[inline]
-    fn with_capacity(cap: usize, alloc: Alloc<'b>) -> Self {
+    fn with_capacity(cap: usize, alloc: Alloc<'_>) -> Self {
         if cap <= 8 {
             Self::Inline { buf: [""; 8], len: 0 }
         } else {
@@ -33,7 +33,7 @@ impl<'a, 'b> SmallPathBuf<'a> {
     }
 
     #[inline]
-    fn push(&mut self, value: &'a str, alloc: Alloc<'b>) {
+    fn push(&mut self, value: &'a str, alloc: Alloc<'_>) {
         match self {
             Self::Inline { buf, len } => {
                 if let Some(slot) = buf.get_mut(*len) {
@@ -51,7 +51,7 @@ impl<'a, 'b> SmallPathBuf<'a> {
     }
 }
 
-impl<'a, 'b> core::ops::Deref for SmallPathBuf<'a> {
+impl<'a> core::ops::Deref for SmallPathBuf<'a> {
     type Target = [&'a str];
 
     #[inline]
@@ -517,7 +517,7 @@ pub(super) fn expand_local_use<'n, 'a, 'b, 'l: 'a, S: super::source::NamesSource
     row: super::locals::Row<'l>,
     tail: &[&'a str],
     alloc: Alloc<'b>,
-) -> Result<ExpandedLocalUse<'a, 'b>, LocalGap> {
+) -> Result<ExpandedLocalUse<'a, 'l>, LocalGap> {
     let mut abs = row.abs;
     let mut cur_scope = row.scope;
     let mut first_mark = row.first_mark;

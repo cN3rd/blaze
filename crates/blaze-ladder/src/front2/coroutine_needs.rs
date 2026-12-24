@@ -375,7 +375,7 @@ fn collect_coroutines<'a>(
 /// visit.
 struct Frame {
     of: CoroutineOf,
-    held: OwnedVec<'a, CoroutineOf>,
+    held: Vec<CoroutineOf>,
     next: usize,
 }
 
@@ -450,7 +450,7 @@ pub(crate) enum OrderError {
     /// A state holds itself by value ([`HOLDS_ITSELF`], E0733): the coroutines of the cycle in
     /// the order each holds the next, the first repeated last. The caller names each by its
     /// owner fn's path.
-    HoldsItself(OwnedVec<'a, CoroutineOf>),
+    HoldsItself(Vec<CoroutineOf>),
     /// A refusal of `held_by`, or a bound past [`MOST_HELD`].
     Build(BuildError),
 }
@@ -528,13 +528,13 @@ mod tests {
     fn referenced_batches_all_missing_frontier_adts_in_one_pass() {
         use core::cell::RefCell;
 
-        struct RecordingEmptyFacts<'a> {
-            asked: RefCell<OwnedVec<'a, ItemKey>>,
+        struct RecordingEmptyFacts {
+            asked: RefCell<Vec<ItemKey>>,
         }
 
-        impl LayoutFacts for RecordingEmptyFacts<'_> {
+        impl LayoutFacts for RecordingEmptyFacts {
             fn adt(&self, key: ItemKey) -> Option<Adt<'_>> {
-                self.asked.borrow_mut().push_in(key);
+                self.asked.borrow_mut().push(key);
                 None
             }
             fn repr(&self, key: ItemKey) -> Result<ReprAttrs, Missing> { Err(Missing { item: key }) }

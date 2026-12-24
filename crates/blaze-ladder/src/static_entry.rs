@@ -591,7 +591,7 @@ mod tests {
             assert_eq!(missing.map(|_| ()), Err(StaticRecordError::Fn { alloc: 0, at: 0 }));
             let target = |asked| {
                 assert_eq!(asked, key);
-                let name = { super::Covariant::new(<[_]>::to_vec(&expected), alloc) };
+                let name = <[_]>::to_vec(&expected);
                 Ok(Some(StaticFnTarget::Instance { tabled: item, name }))
             };
             let made = crate::must_ok(if thread_local {
@@ -666,8 +666,8 @@ mod tests {
         let mut vd = blaze_code::datum::Datum::new_in(Place::ReadOnly, 3, alloc);
         vd.bytes.extend_from_slice(&[0; 24]);
         let sealed = crate::must_ok(vd.seal(), "vtable datum seals");
-        let mut vbytes = crate::guarded::Vec::new();
-        sealed.encode(&mut (&mut *vbytes, alloc));
+        let mut vbytes = Vec::new();
+        sealed.encode(&mut vbytes);
         let carried = [super::VtableDatum { symbol: vsym, datum: vbytes.as_slice() }];
         let item = ItemKey(22);
         let mut fn_name = [0u8; 20];
@@ -680,15 +680,15 @@ mod tests {
         );
         let view = crate::must_ok(StaticEntryView::read(&made), "static entry reads");
         assert_eq!(view.datum.target(0), Target { space: Space::Vtable, symbol: vsym });
-        let mut got_vtables = guard(CapVec::new(), alloc);
-        let mut named = guard(CapVec::new(), alloc);
+        let mut got_vtables = CapVec::new();
+        let mut named = CapVec::new();
         crate::must_ok(super::each_vtable_datum(&made, |sym, bytes| {
-            got_vtables.0.push((sym, bytes));
+            got_vtables.push((sym, bytes));
             Ok::<(), ()>(())
         }, |_| ()), "each_vtable_datum reads static entry");
-        crate::must_ok(super::each_static_named(&made, |sym| named.0.push(sym)), "each_static_named");
-        assert_eq!(got_vtables.0.as_slice(), [(vsym, vbytes.as_slice())]);
-        assert_eq!(named.0.as_slice(), [vsym]);
+        crate::must_ok(super::each_static_named(&made, |sym| named.push(sym)), "each_static_named");
+        assert_eq!(got_vtables.as_slice(), [(vsym, vbytes.as_slice())]);
+        assert_eq!(named.as_slice(), [vsym]);
     }
 
     #[test]

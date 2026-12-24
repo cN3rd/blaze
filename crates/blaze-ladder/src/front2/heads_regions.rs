@@ -277,6 +277,7 @@ fn index(i: usize) -> Result<u32, RegionsRefusal> {
 /// declaration order (`regions::Numbering`'s first two groups), each its `Param`.
 #[derive(Clone, Debug)]
 pub struct Scope {
+    alloc: Mem,
     /// (the name's hash, as `ZirBodyView::name` gives it, its region, where it is declared),
     /// innermost last.
     names: OwnedVec<'static, (u64, Region, DeclaredAt)>,
@@ -291,12 +292,12 @@ pub struct Scope {
 impl Scope {
     /// No lifetime in scope.
     pub fn new_in(alloc: Mem) -> Scope {
-        Scope { names: Vec::new(), params: 0, elided: None }
+        Scope { alloc, names: Vec::new(), params: 0, elided: None }
     }
 
     /// A copy of this scope in `alloc`.
     pub fn clone_in(&self, alloc: Mem) -> Scope {
-        Scope { names: self.names.clone(), params: self.params, elided: self.elided }
+        Scope { alloc, names: self.names.clone(), params: self.params, elided: self.elided }
     }
 
     /// This scope, with `'_` naming `elided` (the position's elision rule's answer, or why
@@ -386,7 +387,7 @@ impl Scope {
         if n > params {
             return Err(RegionError::LifetimePast { index: n, count: params }.into());
         }
-        let mut s = Scope { names: Vec::with_capacity(names.len()), params, elided: None };
+        let mut s = Scope { alloc, names: Vec::with_capacity(names.len()), params, elided: None };
         for (i, &h) in names.iter().enumerate() {
             let i = index(i)?;
             s.names.push((h.0, Region::Param(i), DeclaredAt::Container { at: None, param: Some(i) }));
@@ -401,7 +402,7 @@ impl Scope {
 
     /// The allocator the scope is kept in.
     pub fn alloc(&self) -> Mem {
-        *self.names.allocator()
+        self.alloc
     }
 
     fn find(&self, name: u64) -> Option<Region> {
@@ -1863,16 +1864,16 @@ mod tests {
     impl Written for Syntax {
         fn slots(&self, v: &ZirBodyView<'_>, t: lf::TypeId, _made: PTy, out: &mut OwnedVec<'static, Slot>) -> Result<(), RegionsRefusal> {
             let mut todo: OwnedVec<'static, lf::TypeId> = Vec::new();
-            todo.push_in(t);
+            todo.push(t);
             while let Some(t) = todo.pop() {
                 match crate::must_ok(v.ty(t), "written type") {
                     lf::TypeRef::Ref { lifetime, inner, .. }
                 | lf::TypeRef::OutRef { lifetime, inner } => {
-                        out.push_in(match lifetime {
+                        out.push(match lifetime {
                             Some(n) => named_slot(v, n),
                             None => Slot::Elided(type_site(v, t)?),
                         });
-                        todo.push_in(inner);
+                        todo.push(inner);
                     }
                     lf::TypeRef::Path(p) => {
                         let path = crate::must_ok(v.path(p), "type path");
@@ -1882,15 +1883,15 @@ mod tests {
                         let mut kids: OwnedVec<'static, lf::TypeId> = Vec::new();
                         for &n in crate::must_ok(v.rows(seg.args), "rows") {
                             match crate::must_ok(lf::GenericArg::decode(n), "lf::GenericArg::decode") {
-                                lf::GenericArg::Lifetime(l) => out.push_in(named_slot(v, l)),
-                                lf::GenericArg::Type(k) => kids.push_in(k),
+                                lf::GenericArg::Lifetime(l) => out.push(named_slot(v, l)),
+                                lf::GenericArg::Type(k) => kids.push(k),
                                 lf::GenericArg::Const(_) | lf::GenericArg::AssocType { .. }
                                 | lf::GenericArg::AssocConst { .. } | lf::GenericArg::AssocBound { .. } => {}
                             }
                         }
-                        kids.iter().rev().for_each(|&k| todo.push_in(k));
+                        kids.iter().rev().for_each(|&k| todo.push(k));
                     }
-                    lf::TypeRef::Tuple(l) => crate::must_ok(v.ids(l), "ids").iter().rev().for_each(|&id| todo.push_in(lf::TypeId(id))),
+                    lf::TypeRef::Tuple(l) => crate::must_ok(v.ids(l), "ids").iter().rev().for_each(|&id| todo.push(lf::TypeId(id))),
                     lf::TypeRef::Ptr { .. } | lf::TypeRef::Array { .. } | lf::TypeRef::Slice(_)
                     | lf::TypeRef::FnPtr { .. } | lf::TypeRef::Dyn(_) | lf::TypeRef::Impl(_)
                     | lf::TypeRef::Never | lf::TypeRef::Infer | lf::TypeRef::Macro(_)
@@ -2334,11 +2335,11 @@ mod tests {
             match self.mode {
                 0 => {
                     let Some(&first) = sub_slots.first() else { return false };
-                    out.push_in(first);
+                    out.push(first);
                     true
                 }
                 1 => {
-                    out.push_in(Region::Static);
+                    out.push(Region::Static);
                     true
                 }
                 _ => false,

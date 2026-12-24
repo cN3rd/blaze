@@ -1654,7 +1654,7 @@ fn inherent_crates<'s, 'n, S: NamesSource<'n>>(facts: BodyHeadFacts<'_, 's, S>, 
 }
 
 fn push<K: core::hash::Hash + Eq, V>(m: &mut Map<K, CapVec<V>>, k: K, v: V) {
-    let owner = m.1;
+    let owner = blaze_own::Alloc::global();
     { let alloc = owner;
         m.entry(k, alloc).or_insert_with(|| CapVec::new()).push(v);
     }
@@ -2188,19 +2188,19 @@ impl BucketIndex {
     fn empty_in(alloc: blaze_own::Alloc<'static>) -> BucketIndex {
         BucketIndex {
             alloc,
-            by_shape: Covariant::new(Map::new(), alloc),
-            any: Covariant::new(Map::new(), alloc),
+            by_shape: Map::new(),
+            any: Map::new(),
             unread: Covariant::new(Set::new(), alloc),
-            unread_by_shape: Covariant::new(Map::new(), alloc),
+            unread_by_shape: Map::new(),
             unread_any: CapVec::new(),
             unread_blind: CapVec::new(),
-            inherent_by_shape: Covariant::new(Map::new(), alloc),
+            inherent_by_shape: Map::new(),
             inherent_any: Covariant::new(Set::new(), alloc),
             lowered: 0,
             no_checker_type: 0,
             failed: Vec::new(),
             unread_why: Vec::new(),
-            negative: Covariant::new(Map::new(), alloc),
+            negative: Map::new(),
             krates: Covariant::new(Map::new(), alloc),
             homes: Covariant::new(Map::new(), alloc),
             bare: Covariant::new(Set::new(), alloc),
@@ -3064,7 +3064,7 @@ mod discipline_bucket_tests {
         let mut store = Store::new(sized, frame, a());
         let t = checker_of(item(names, "Mark"));
         let mut candidates = Vec::new();
-        names.each_impl(0, &mut |at| candidates.push_in(at.key));
+        names.each_impl(0, &mut |at| candidates.push(at.key));
         candidates.sort_unstable();
         assert_eq!(candidates.len(), 4);
         for &key in candidates.iter() {

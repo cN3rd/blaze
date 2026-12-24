@@ -1002,7 +1002,7 @@ impl ConstProofs {
     /// Batched values share the proof of the evaluation that produced them.
     pub(super) fn finish(&mut self, start: usize, key: LibKey, inputs: ConstInputs) {
         let at = self.rows.len();
-        { let alloc = self.rows.1;
+        { let alloc = self.by_key.get().1;
             self.rows.push(inputs);
             self.by_key.insert(key, at, alloc);
             for &derived in self.filled.iter().skip(start) {
@@ -1032,7 +1032,7 @@ impl Maps {
 
     pub(super) fn read_inputs(&self, inputs: Option<&ConstInputs>) {
         if let (Some(recorder), Some(inputs)) = (&self.const_text_reads, inputs) {
-            recorder.replay(inputs.as_deref().map(CapVec::as_slice).map_err(|e| *e));
+            recorder.replay(inputs.as_deref().map_err(|e| *e));
         }
     }
 
@@ -1060,7 +1060,7 @@ impl Maps {
         if let (Some(reads), Some(proofs)) = (&self.const_text_reads, &self.const_proofs) {
             if let Some(&at) = proofs.by_key.get().0.get(&key) {
                 match proofs.rows.get(at) {
-                    Some(row) => reads.replay(row.as_deref().map(CapVec::as_slice).map_err(|e| *e)),
+                    Some(row) => reads.replay(row.as_deref().map_err(|e| *e)),
                     None => reads.replay(Err(ReadsFull { most: 0 })),
                 }
             }
@@ -2034,7 +2034,7 @@ const ALLOW_CONST_FN_UNSTABLE_ATTR: &str = "rustc_allow_const_fn_unstable";
 fn parse_allow_const_fn_unstable(args: &str, out: &mut OwnedVec<'static, Name>, seen: &mut blaze_hash::cap::Set<Name>) {
     use parser::SyntaxKind as K;
     let lexed = parser::LexedStr::new(parser::Edition::Edition2024, args);
-    let alloc = *out.allocator();
+    let alloc = blaze_own::Alloc::global();
     for i in 0..lexed.len() {
         if lexed.kind(i) == K::IDENT && lexed.error(i).is_none() {
             let name = Name::of(lexed.text(i));
@@ -2934,8 +2934,8 @@ impl ContainerRegions {
         let Some(c) = this else { return SelfGiven::NONE };
         match env.self_ {
             SelfTy::Ty(..) => SelfGiven {
-                self_: c.self_regions.as_deref().map(CapVec::as_slice),
-                impl_trait: c.trait_regions.as_deref().map(CapVec::as_slice),
+                self_: c.self_regions.as_deref(),
+                impl_trait: c.trait_regions.as_deref(),
                 param_bounds: &c.param_bounds,
             },
             SelfTy::Trait(_) | SelfTy::None => SelfGiven { param_bounds: &c.param_bounds, ..SelfGiven::NONE },
@@ -3256,7 +3256,7 @@ fn const_regions<'n, H: Heads, S: NamesSource<'n>>(
         Ok((_, _, Some(_))) => Err(RegionGap::Laid(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, whole), SigPart::Output)),
         Ok((params, sig_slots, None)) => {
             let arity = MemberArity { container: counts, heads: HeadsArity { heads: b.heads, opaques: &[], names: b.resolver.names } };
-            match RegionCol::lay(&tys.view(), sig_ty, &arity, &sig_slots.0, alloc) {
+            match RegionCol::lay(&tys.view(), sig_ty, &arity, &sig_slots, alloc) {
                 Err(e) => Err(RegionGap::Laid(RegionRefusal::Regions(e), SigPart::Output)),
                 Ok(sig_col) => {
                     let mut hr = HeadRegions::new_in(params, alloc);
@@ -3551,7 +3551,7 @@ fn missing_lifetime(one: &Used, at: Range) -> Why {
 /// lifetime is `'static` ("Static lifetime elision"). Late-bound ("Generic parameters",
 /// rustc's rule): an own lifetime its inputs use that no bound or where clause names, and every
 /// elided input lifetime.
-fn fn_regions(v: &ZirBodyView<'_>, sink: &RegionSink<'_>, sig: &FnSig<'_>, alloc: Alloc<'static>) -> Result<Result<(LifetimeParams<Alloc<'static>>, Guarded<'static, CapVec<Region>>, Option<Guarded<'static, CapVec<Region>>>), RegionRefusal>, Why> {
+fn fn_regions(v: &ZirBodyView<'_>, sink: &RegionSink<'_>, sig: &FnSig<'_>, alloc: Alloc<'static>) -> Result<Result<(LifetimeParams<Alloc<'static>>, CapVec<Region>, Option<CapVec<Region>>), RegionRefusal>, Why> {
     {
         if let Some(why) = sink.refused() {
             return Ok(Err(why));
@@ -3606,7 +3606,7 @@ fn fn_regions(v: &ZirBodyView<'_>, sink: &RegionSink<'_>, sig: &FnSig<'_>, alloc
             None
         };
         let dest = match &mut written {
-            Some(w) => &mut w,
+            Some(w) => w,
             None => &mut sig_slots,
         };
         for s in output {
@@ -8623,7 +8623,7 @@ impl<'n> Store<'n> {
         let self_written = lf::TypeId(head_word(v, head::SELF_TY)?);
         let trait_path = v.head_opt(head::TRAIT).map(lf::TypeId);
         let self_given = match &container {
-            Ok(c) => c.self_regions.as_deref().map(CapVec::as_slice),
+            Ok(c) => c.self_regions.as_deref(),
             Err(_) => None,
         };
         let header_head = {
@@ -8653,7 +8653,7 @@ impl<'n> Store<'n> {
             },
             Err(_) => None,
         };
-        let given = SelfGiven { self_: self_given, impl_trait: impl_trait.as_deref().map(CapVec::as_slice), param_bounds: &[] };
+        let given = SelfGiven { self_: self_given, impl_trait: impl_trait.as_deref(), param_bounds: &[] };
         let ms = { members(names, key, alloc) }
             .map_err(HeadError::lowering_why)?;
         let mut assoc = Vec::new();
@@ -8915,7 +8915,7 @@ impl<'n> Store<'n> {
             match (container, head) {
                 (Ok(mut c), Ok(h)) => {
                     let self_col = h.impl_header.as_ref().map(|(s, _)| s.as_slice());
-                    if c.self_regions.as_deref().map(CapVec::as_slice) != self_col {
+                    if c.self_regions.as_deref() != self_col {
                         self.container_regions.remove(&ck);
                         Err(RegionGap::Clauses(RegionsRefusal::Disagree { what: "an impl's self type column" }))
                     } else {
@@ -10170,7 +10170,7 @@ impl<'n> Store<'n> {
                 let counts = container.and_then(|c| self.regions.made(c)).map(super::head_record::FiledRegions::arity);
                 let arity = MemberArity { container: counts, heads: HeadsArity { heads: &self.maps, opaques: sink.opaques(), names } };
                 let view = self.tys.view();
-                match (RegionCol::lay(&view, sig_ty, &arity, &sig_slots.0, alloc), written_slots.map(|w| RegionCol::lay(&view, written, &arity, &w.0, alloc)).transpose()) {
+                match (RegionCol::lay(&view, sig_ty, &arity, &sig_slots, alloc), written_slots.map(|w| RegionCol::lay(&view, written, &arity, &w, alloc)).transpose()) {
                     (Ok(sig_col), Ok(written_col)) => {
                         let captures = in_scope.and_then(|count| usize::try_from(count).ok().map(|len| (count, len)));
                         if let (Some((op_k, ex_tr, ex_pr)), Some((count, cap_len))) = (async_clause_nodes, captures) {
@@ -11698,10 +11698,10 @@ impl Copy for i32 {}
 impl Copy for bool {}
 ";
 
-        let run_src = |body: &str| -> Result<u8, crate::guarded::Guarded<'static, blaze_own::cap::String>> {
+        let run_src = |body: &str| -> Result<u8, String> {
             let alloc = blaze_own::testing::heap().alloc();
             let text = crate::guarded::format_scratch(alloc, format_args!("{HEAD}{body}"));
-            let files = [SourceFile { path: "src/main.rs", text: text.0.as_str() }];
+            let files = [SourceFile { path: "src/main.rs", text: text.as_str() }];
             run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared())
                 .map_err(|e| crate::guarded::format_scratch(alloc, format_args!("{e}")))
         };
@@ -11732,7 +11732,7 @@ pub extern \"C\" fn main() -> i32 {
     if b.atk == 10 && b.shield == 15 && b.hp == 200 { take_flat(a) + take_transform(b) + 45 } else { 0 }
 }
 ");
-        assert_eq!(spread_ok.as_ref().copied().map_err(|msg| msg.0.as_str()), Ok(162));
+        assert_eq!(spread_ok.as_ref().copied().map_err(|msg| msg.as_str()), Ok(162));
 
         // 2. Re-declaring a field without a default clears the inherited default.
         let cleared_err = run_src("
@@ -11759,7 +11759,7 @@ pub extern \"C\" fn main() -> i32 {
     if r.hp == 34 && r.tag == 7 { r.x + r.y + r.scale + 41 } else { 0 }
 }
 ");
-        assert_eq!(cleared_ok.as_ref().copied().map_err(|msg| msg.0.as_str()), Ok(42));
+        assert_eq!(cleared_ok.as_ref().copied().map_err(|msg| msg.as_str()), Ok(42));
 
         // 3. Nested partial record default elision:
         //    `{ transform: { x: 10 } }`, `{ transform: { .. }, hp: 20 }`, `{ .. }`,
@@ -11789,7 +11789,7 @@ pub extern \"C\" fn main() -> i32 {
     score(e1) + score(e2) + score(e3) + score(e4) + score(e5) - 200
 }
 ");
-        assert_eq!(nested_ok.as_ref().copied().map_err(|msg| msg.0.as_str()), Ok(77));
+        assert_eq!(nested_ok.as_ref().copied().map_err(|msg| msg.as_str()), Ok(77));
     }
 
     #[test]
@@ -12217,10 +12217,10 @@ impl<T> Copy for *const T {}
 impl<T> Copy for *mut T {}
 ";
 
-        let run_src = |body: &str| -> Result<u8, crate::guarded::Guarded<'static, blaze_own::cap::String>> {
+        let run_src = |body: &str| -> Result<u8, String> {
             let alloc = blaze_own::testing::heap().alloc();
             let text = crate::guarded::format_scratch(alloc, format_args!("{HEAD}{body}"));
-            let files = [SourceFile { path: "src/main.rs", text: text.0.as_str() }];
+            let files = [SourceFile { path: "src/main.rs", text: text.as_str() }];
             run(&files, "src/main.rs", None, NEW, blaze_own::testing::heap().shared())
                 .map_err(|e| crate::guarded::format_scratch(alloc, format_args!("{e}")))
         };
@@ -12268,7 +12268,7 @@ pub extern \"C\" fn main() -> i32 {
 }
 ");
         // r1 = 15, r2 = 27, buf = 15 => 57
-        assert_eq!(ok.as_ref().copied().map_err(|msg| msg.0.as_str()), Ok(57), "immovable `&out` self-ref init + `&`/`&mut` borrow + destructure must run cleanly");
+        assert_eq!(ok.as_ref().copied().map_err(|msg| msg.as_str()), Ok(57), "immovable `&out` self-ref init + `&`/`&mut` borrow + destructure must run cleanly");
 
         // 2a. Moving an initialized `#[blaze::immovable]` local via `let y = x;` MUST FAIL.
         let err_let = run_src("
@@ -12283,7 +12283,7 @@ pub extern \"C\" fn main() -> i32 {
 }
 ");
         let err_let_msg = crate::must_err(err_let, "`let y = x` on immovable must fail");
-        let err_let_msg = err_let_msg.0.as_str();
+        let err_let_msg = err_let_msg.as_str();
         assert!(
             err_let_msg.contains("cannot move an `#[blaze::immovable]` value after initialization"),
             "unexpected error for `let y = x`: {err_let_msg}"
@@ -12303,7 +12303,7 @@ pub extern \"C\" fn main() -> i32 {
 }
 ");
         let err_call_msg = crate::must_err(err_call, "`consume(x)` on immovable must fail");
-        let err_call_msg = err_call_msg.0.as_str();
+        let err_call_msg = err_call_msg.as_str();
         assert!(
             err_call_msg.contains("cannot move an `#[blaze::immovable]` value after initialization"),
             "unexpected error for `consume(x)`: {err_call_msg}"
@@ -12326,7 +12326,7 @@ pub extern \"C\" fn main() -> i32 {
 }
 ");
         let err_ret_msg = crate::must_err(err_ret, "`return x` on immovable must fail");
-        let err_ret_msg = err_ret_msg.0.as_str();
+        let err_ret_msg = err_ret_msg.as_str();
         assert!(
             err_ret_msg.contains("cannot move an `#[blaze::immovable]` value after initialization"),
             "unexpected error for `return x`: {err_ret_msg}"
@@ -12347,7 +12347,7 @@ pub extern \"C\" fn main() -> i32 {
 }
 ");
         let err_outer_msg = crate::must_err(err_outer, "moving wrapper struct containing immovable field must fail");
-        let err_outer_msg = err_outer_msg.0.as_str();
+        let err_outer_msg = err_outer_msg.as_str();
         assert!(
             err_outer_msg.contains("cannot move an `#[blaze::immovable]` value after initialization"),
             "unexpected error for moving `Outer`: {err_outer_msg}"
@@ -12367,7 +12367,7 @@ pub extern \"C\" fn main() -> i32 {
 }
 ");
         let err_copy_msg = crate::must_err(err_copy, "`Copy` on `#[blaze::immovable]` must be rejected");
-        let err_copy_msg = err_copy_msg.0.as_str();
+        let err_copy_msg = err_copy_msg.as_str();
         assert!(
             err_copy_msg.contains("immovable"),
             "unexpected error for `Copy` on immovable: {err_copy_msg}"
@@ -12391,7 +12391,7 @@ pub extern \"C\" fn main() -> i32 {
 }
 ");
         let err_swap_msg = crate::must_err(err_swap, "`mem::swap` on immovable `&mut` must fail");
-        let err_swap_msg = err_swap_msg.0.as_str();
+        let err_swap_msg = err_swap_msg.as_str();
         assert!(
             err_swap_msg.contains("cannot move an `#[blaze::immovable]` value after initialization"),
             "unexpected error for `mem::swap`: {err_swap_msg}"

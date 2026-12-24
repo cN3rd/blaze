@@ -734,7 +734,7 @@ fn main() {}
     use blaze_own::cap::String as CapString;
     let alloc = blaze_own::testing::heap().alloc();
     let bump = blaze_own::testing::bump();
-    let mut deep = Covariant::new(CapString::new(), alloc);
+    let mut deep = CapString::new();
     crate::must_ok(deep.write_str("trait S0<'a>: 'a {}\n"), "supertrait root");
     for i in 1..=70 {
         crate::must_ok(writeln!(deep, "trait S{i}<'a>: S{}<'a> {{}}", i - 1), "supertrait chain");
@@ -745,10 +745,10 @@ fn main() {}
 
     // 20-level binary lifetime fan-out (> 1,000,000 distinct `(trait, lifetime-args)` tuple states,
     // 22 traits total): O((V + E) * S) per-parameter propagation resolves `'e` instantaneously.
-    let mut wide = Covariant::new(CapString::new(), alloc);
+    let mut wide = CapString::new();
     crate::must_ok(wide.write_str("trait Root<'r>: 'r {}\n"), "fan-out root");
     let extras = |n: usize| {
-        let mut s = Covariant::new(CapString::new(), alloc);
+        let mut s = CapString::new();
         for i in 0..n {
             crate::must_ok(write!(s, ", 'x{i}"), "lifetime parameter");
         }

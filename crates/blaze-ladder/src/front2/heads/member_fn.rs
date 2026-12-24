@@ -580,7 +580,7 @@ mod tests {
             synthesize_delegated_method(trait_fn, name, delegate, Edition::E2024, alloc)
         }
         .unwrap_or_else(|e| panic!("synthesis failed for `{trait_fn}`: {e:?}"));
-        assert_eq!(out.0.as_str(), expected);
+        assert_eq!(out.as_str(), expected);
     }
 
     #[test]

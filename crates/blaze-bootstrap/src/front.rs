@@ -711,7 +711,7 @@ impl Cfg for CrateCfg<'_> {
 
 /// One source text and the modules the names pass assigned to its blocks.
 /// In an expansion the wrapper block is the caller's fragment.
-struct BlockText<M = Buffer<'n, Option<ScopeItemKey>>> {
+struct BlockText<M> {
     nested: Nested,
     modules: M,
     head: Option<ScopeItemKey>,
@@ -758,7 +758,7 @@ struct BodyScopes<'s, 'n> {
     held: Option<crate::scope::OwnerScope<'n, 'n>>,
     krate: &'n blaze_scope::resolve::CrateNames<'n>,
     hand: Option<BlockText<&'s [Option<ScopeItemKey>]>>,
-    expanded: core::cell::RefCell<Buffer<'n, BlockText>>,
+    expanded: core::cell::RefCell<Buffer<'n, BlockText<Buffer<'n, Option<ScopeItemKey>>>>>,
 }
 
 impl<'n> BodyScopes<'_, 'n> {
@@ -801,7 +801,7 @@ impl<'n> BodyScopes<'_, 'n> {
     /// block keys once, using the names pass's wrapping and ordinal convention.
     fn append(
         &self,
-        expanded: &mut Buffer<'n, BlockText>,
+        expanded: &mut Buffer<'n, BlockText<Buffer<'n, Option<ScopeItemKey>>>>,
         source: &str,
         at: CallAt,
     ) -> Result<(), &'static str> {

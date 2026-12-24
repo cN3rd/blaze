@@ -60,7 +60,7 @@ impl<'a, J> AffinityScheduler<J> {
         let worker_queues = {
             let mut queues = Vec::with_capacity(active_workers);
             for _ in 0..active_workers {
-                queues.push(Covariant::new(VecDeque::new(), alloc));
+                queues.push(VecDeque::new());
             }
             queues
         };
@@ -151,7 +151,7 @@ impl<'a, J> AffinityScheduler<J> {
             self.in_flight += 1;
             return Some((home, job));
         }
-        let alloc = self.worker_queues.1;
+        let alloc = Alloc::global();
         let queue = self.worker_queues.as_mut_slice().get_mut(home)?;
         queue.push_back((tabled, job), alloc);
         self.queued += 1;

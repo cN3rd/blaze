@@ -116,7 +116,7 @@ fn the_impl_table_is_the_same_under_both_strategies() {
     // Every held body solved as its own; a refusal is a verdict, never skipped.
     let deps = BodyDeps::of_names(bodies, 0, alloc);
     let prepares = Prepares::new_in(bump);
-    let mut scopes = blaze_ladder::Covariant::new(blaze_own::cap::Vec::<BodyScope<'static>>::new(), alloc);
+    let mut scopes = blaze_own::cap::Vec::<BodyScope<'static>>::new();
     let mut refused = Vec::new();
     let mut deterministic = true;
     for held in c_bod.bodies.iter() {
@@ -312,7 +312,7 @@ fn a_body_s_globs_reach_modules_an_expansion_wrote_enums_and_its_own_modules() {
     let (c_mod, c_bod) = (modules.crates()[0], bodies.crates()[0]);
     let deps = BodyDeps::of_names(bodies, 0, alloc);
     let prepares = Prepares::new_in(bump);
-    let mut scopes = blaze_ladder::Covariant::new(blaze_own::cap::Vec::<BodyScope<'static>>::new(), alloc);
+    let mut scopes = blaze_own::cap::Vec::<BodyScope<'static>>::new();
     let mut refused: Vec<String> = Vec::new();
     // Each fixture body by the struct only it declares.
     let marks = ["struct L;", "struct R;", "struct S;", "struct K;", "mod m ", "mod a "];

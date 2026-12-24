@@ -913,7 +913,7 @@ mod tests {
         assert_eq!(block.lines().len(), MOST_LINES);
         assert_eq!(block.more(), 3);
         assert_eq!(block.lines()[0].as_str(), "link 0 second half");
-        let mut out = Covariant::new(String::new(), alloc);
+        let mut out = String::new();
         crate::must_ok(block.write_to(&mut TextWriter(&mut out, alloc), "    "), "a string takes every line");
         assert!(out.as_str().starts_with("    WHY\n      link 0 second half\n"));
         assert!(out.as_str().ends_with("      ... 3 more\n"));

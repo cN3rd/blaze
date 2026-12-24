@@ -89,7 +89,7 @@ fn with_hello(each: impl FnOnce(&Names<'_>, &Inputs<'_>)) {
 fn a_std_hello_starts_at_the_shim() {
     with_hello(|names, _| {
         let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame");
-        let got: Roots<'_> = roots(names, &frame, alloc(), alloc()).unwrap_or_else(|e| panic!("the roots: {e}"));
+        let got: Roots = roots(names, &frame, alloc(), alloc()).unwrap_or_else(|e| panic!("the roots: {e}"));
         let lang_start = linked_lang_start(names, alloc()).unwrap_or_else(|e| panic!("the start rule: {e}")).must("std links `#[lang = \"start\"]`");
         let main = main_of(names);
         assert_eq!(got.start, StartOf::LangStart(lang_start), "a Rust program with std starts through `#[lang = \"start\"]`");
@@ -125,7 +125,7 @@ fn a_std_hello_starts_at_the_shim() {
 fn row_of(key: u128, name: &mut Vec<u8>) -> (ItemKey, Symbol) {
     let tys = PortableTys::new_in(alloc());
     let a = alloc();
-    let mut out = blaze_ladder::body_ids::EntryBuffer::new(blaze_own::cap::Vec::new(), a);
+    let mut out = blaze_ladder::body_ids::EntryBuffer::new();
     let item = ItemKey(key);
     { let alloc = a;
         encode_instance_into(item, List::EMPTY, tys.view(), &mut out, alloc).unwrap_or_else(|e| panic!("the name: {e}"));

@@ -233,7 +233,7 @@ impl<'a> BodyReadScratch {
 
     pub fn reset(&mut self) {
         if self.bytes() > RETAIN_BYTES {
-            *self = Self::new(self.seen.keys.1);
+            *self = Self::new(Alloc::global());
             return;
         }
         self.seen.clear();

@@ -1532,7 +1532,7 @@ mod tests {
         let usize_ty = crate::must_ok(store.intern(N::Uint(tc::UintTy::Usize)), "intern usize_ty");
         let two = crate::must_ok(store.intern(N::ConstValue { ty: usize_ty, bits: 2 }), "intern two");
         let pair = crate::must_ok(store.intern(N::Array(good, two)), "intern pair");
-        let mut needs = guard(Vec::new(), alloc);
+        let mut needs = Vec::new();
         {
             for key in [CAP_VEC, TOK] {
                 let adt = LinearAdt { mark: Mark::Linear, ..unmarked() };
@@ -1565,11 +1565,11 @@ mod tests {
             }
             let mut work = crate::must_ok(tc::PortableTys::over(&store, alloc), "body types");
             crate::must_ok(drop_with::resolve_all_needs(
-                &|shape| s.drop_with_for(shape), store.view(), &mut work, bad, &mut needs.0,
+                &|shape| s.drop_with_for(shape), store.view(), &mut work, bad, &mut needs,
                 alloc,
             ), "resolve result delegates");
         }
-        assert_eq!(!needs.0.is_empty(), direct);
+        assert_eq!(!needs.is_empty(), direct);
         let view = LinearView { s: &s, using_params: &[], store_tys: store.view(), resolution: RefCell::new(None) };
         let candidate = DropWithCandidate {
             local: 1, depth: 0, converted: false, base_ty: ctx, form: BindingForm::Owned,
@@ -1696,15 +1696,15 @@ mod tests {
         let lists = [token, tc::PTy(8)];
         let tys = tc::PTys::flat(&nodes, &lists);
         let view = LinearView { s: &s, using_params: &[], store_tys: tys, resolution: RefCell::new(None) };
-        let mut stack = guard(Vec::new(), alloc);
-        let mut keys = guard(Vec::new(), alloc);
+        let mut stack = Vec::new();
+        let mut keys = Vec::new();
         for i in 2..=10 {
             let ty = tc::PTy(i);
             let stored = i != 10;
             let mut steps = 0;
-            keys.0.clear();
-            crate::must_ok(adts_in(tys, ty, false, &mut stack.0, &mut keys.0, &mut steps), "gather stored ADTs");
-            assert_eq!(keys.0.contains(&TOK), stored);
+            keys.clear();
+            crate::must_ok(adts_in(tys, ty, false, &mut stack, &mut keys, &mut steps), "gather stored ADTs");
+            assert_eq!(keys.contains(&TOK), stored);
             assert_eq!(crate::must_ok(ty_holds(&s, tys, ty, 0, TOK), "compute held kinds").fixed == HOLDS_LINEAR, stored);
             assert_eq!(view.ty_holds_linear(tys, ty, 0), stored);
         }
@@ -1717,19 +1717,19 @@ mod tests {
         let s = Summaries::new(alloc, false, 0, 0);
         let nodes = [N::Bool, N::Tuple(tc::List { start: 0, len: 1 })];
         let tys = tc::PTys::flat(&nodes, &[]);
-        let mut stack = guard(Vec::new(), alloc);
-        let mut keys = guard(Vec::new(), alloc);
+        let mut stack = Vec::new();
+        let mut keys = Vec::new();
         {
             for ty in [tc::PTy(1), tc::PTy(2)] {
                 let mut steps = 0;
-                let walk = adts_in(tys, ty, false, &mut stack.0, &mut keys.0, &mut steps);
+                let walk = adts_in(tys, ty, false, &mut stack, &mut keys, &mut steps);
                 let field = ty_holds(&s, tys, ty, 0, TOK);
                 assert!(matches!((walk.map_err(|why| why.unread(TOK)), field),
                     (Err(FactUnread::Table { item: Some(TOK), error, .. }),
                      Err(FactUnread::Table { item: Some(TOK), error: cause, .. })) if cause == error));
             }
             let mut steps = blaze_own::blaze_int::idx(MOST_STEPS);
-            let walk = adts_in(tys, tc::PTy(0), false, &mut stack.0, &mut keys.0, &mut steps);
+            let walk = adts_in(tys, tc::PTy(0), false, &mut stack, &mut keys, &mut steps);
             assert!(matches!(walk.map_err(|why| why.unread(TOK)),
                 Err(FactUnread::Bound { item: TOK, most: MOST_STEPS, .. })));
         }

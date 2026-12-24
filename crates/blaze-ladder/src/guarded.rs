@@ -83,7 +83,7 @@ impl<T: Hash + for<'b> DropWith<Alloc<'b>>> Hash for Covariant<'_, T> {
     }
 }
 
-/// A linear vector with its teardown capability retained across early returns.
+/// A self-freeing vector; the lifetime parameter remains for callers being ported.
 pub(crate) type OwnedVec<'a, T> = Vec<T>;
 
 /// The guard drops the unconsumed suffix and frees the buffer on early exit.
@@ -104,60 +104,9 @@ impl<T, A: Allocator + Copy> Iterator for Items<T, A> {
 
 impl<T, A: Allocator + Copy> ExactSizeIterator for Items<T, A> {}
 
-impl<'a, T> IntoIterator for OwnedVec<'a, T> {
-    type Item = T;
-    type IntoIter = Items<T, Alloc<'a>>;
-
-    fn into_iter(mut self) -> Self::IntoIter {
-        let owner = self.1;
-        let mut shared = SharedVec::new_in(owner);
-        blaze_own::swap_linear(&mut shared.values, &mut self);
-        shared.into_iter()
-    }
-}
-
-impl<'s, T> IntoIterator for &'s Covariant<'_, Vec<T>> {
-    type Item = &'s T;
-    type IntoIter = core::slice::Iter<'s, T>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter()
-    }
-}
-
-impl<'s, T> IntoIterator for &'s mut Covariant<'_, Vec<T>> {
-    type Item = &'s mut T;
-    type IntoIter = core::slice::IterMut<'s, T>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter_mut()
-    }
-}
-
 impl<T: fmt::Debug + for<'b> DropWith<Alloc<'b>>> fmt::Debug for Covariant<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.deref(), f)
-    }
-}
-
-impl fmt::Display for Covariant<'_, String> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self.as_str(), f)
-    }
-}
-
-impl PartialEq<&str> for Covariant<'_, String> {
-    fn eq(&self, other: &&str) -> bool {
-        self.as_str() == *other
-    }
-}
-
-impl fmt::Write for Covariant<'_, String> {
-    fn write_str(&mut self, text: &str) -> fmt::Result {
-        { 
-            self.push_str(text);
-        }
-        Ok(())
     }
 }
 
@@ -185,7 +134,7 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
     blaze_own::text::format_into(&mut Writer(out, alloc), args);
 }
 
-/// Format into a string guarded by its allocator, including during formatting.
+/// Format into a self-freeing string.
 pub fn format_covariant<'a>(alloc: Alloc<'a>, args: fmt::Arguments<'_>) -> String {
     let mut buffer = String::new();
     blaze_own::text::format_into(&mut buffer, args);

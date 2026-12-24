@@ -1668,7 +1668,7 @@ fn format_declared_finding<'a, P: EffectProvider>(
             let _ = write!(msg, "{other}");
         }
     }
-    format_chain(steps.as_deref().map(CapVec::as_slice), provider, &mut msg);
+    format_chain(steps.as_deref(), provider, &mut msg);
     EffectFinding {
         span,
         word: violation.word,
@@ -1719,7 +1719,7 @@ fn format_arg_finding<'a, P: EffectProvider>(
             let _ = write!(msg, " ({why})");
         }
     }
-    format_chain(steps.as_deref().map(CapVec::as_slice), provider, &mut msg);
+    format_chain(steps.as_deref(), provider, &mut msg);
     EffectFinding {
         span: violation.arg.at,
         word: violation.extra.first().and_then(EffectSet::bit).unwrap_or(EffectSet::PURE),
@@ -1870,7 +1870,7 @@ mod unmarked_tests {
             (Declared::Bound(EffectSet::PURE_BOUND), "declared bound `using (alloc) / {panic, diverge}`"),
             (Declared::Exact(EffectSet::CAPABILITY_MASK), "`using (alloc, fs, net) / {}`"),
         ] {
-            let mut out = Covariant::new(String::new(), alloc);
+            let mut out = String::new();
             format_declared(declared, &mut out);
             assert_eq!(out.as_str(), expected);
         }
@@ -1975,7 +1975,7 @@ mod unmarked_tests {
         }
     }
 
-    fn check_unmarked(kind: StmtKind) -> (EffectCheckOutcome<'static>, bool) {
+    fn check_unmarked(kind: StmtKind) -> (EffectCheckOutcome, bool) {
         let alloc = Alloc::global();
         {
             let mut types = PortableTys::new();

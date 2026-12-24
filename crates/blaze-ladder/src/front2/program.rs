@@ -1327,7 +1327,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // does not lower again, is that ONE fn's refusal (tabled.rs `lowered_row`), decided
         // where every fn's is (`left_out_or_stop`): a survey files it and goes on, a run stops.
         let mut main = Vec::with_capacity(self.mains.len());
-        for ((m, c), path) in self.mains.iter().zip(checked.into_items()).zip(main_paths.into_items()) {
+        for ((m, c), path) in self.mains.iter().zip(checked.into_iter()).zip(main_paths.into_iter()) {
             let (Some(c), Some(path)) = (c, path) else { continue };
             match tabled::lowered_row(records.names, self.prepared, records.keys, records.store, m, &mut tys, path) {
                 Ok((body, path)) => main.push((body, c, path)),
@@ -1335,14 +1335,14 @@ impl<'a, 'n> MakeState<'a, 'n> {
             }
         }
         let mut bodies = Vec::with_capacity(census_bodies.len());
-        for ((b, c), path) in census_bodies.into_iter().zip(body_paths.into_items()) {
+        for ((b, c), path) in census_bodies.into_iter().zip(body_paths.into_iter()) {
             match tabled::lowered_row(records.names, self.prepared, records.keys, records.store, &b, &mut tys, path) {
                 Ok((body, path)) => bodies.push((body, c, path)),
                 Err((shown, refusal)) => tabled::left_out_or_stop(b.owner, shown, refusal, &mut self.left, self.left_out.as_deref_mut())?,
             }
         }
         let mut spec_lowered = Vec::with_capacity(inline_specs.len());
-        for (s, path) in inline_specs.into_items().zip(spec_paths.into_items()) {
+        for (s, path) in inline_specs.into_iter().zip(spec_paths.into_iter()) {
             match tabled::lowered_row(records.names, self.prepared, records.keys, records.store, &s.body, &mut tys, path) {
                 Ok((body, path)) => spec_lowered.push((s.orig, s.args, body, s.checked, path)),
                 Err((shown, refusal)) => tabled::left_out_or_stop(s.spec_key, shown, refusal, &mut self.left, self.left_out.as_deref_mut())?,
@@ -1371,12 +1371,12 @@ impl<'a, 'n> MakeState<'a, 'n> {
         let g = Global;
         let mut fns = Vec::with_capacity_in(main.len() + bodies.len() + bodiless.len(), g);
         let mut by_key = HashMap::new_in(g);
-        let all = main.into_items().chain(bodies.into_items());
+        let all = main.into_iter().chain(bodies.into_iter());
         let mut inline_for_specs = Vec::with_capacity(spec_lowered.len());
         let bodied = all.map(|(body, checked, path)| (body.owner, Some((body, checked)), Ok(path), false, None));
-        let bodiless = bodiless.into_items().map(|(k, path)| (k, None, path, false, None));
-        let declared = declared.into_items().map(|(k, path)| (k, None, path, true, None));
-        let specs = spec_lowered.into_items().map(|(orig, args, body, checked, path)| {
+        let bodiless = bodiless.into_iter().map(|(k, path)| (k, None, path, false, None));
+        let declared = declared.into_iter().map(|(k, path)| (k, None, path, true, None));
+        let specs = spec_lowered.into_iter().map(|(orig, args, body, checked, path)| {
             (body.owner, Some((body, checked)), Ok(path), false, Some((orig, args)))
         });
         let rows = bodied.chain(bodiless).chain(declared).chain(specs);
@@ -1398,7 +1398,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
                 }
             }
         }
-        for (key, path) in ctors.into_items() {
+        for (key, path) in ctors.into_iter() {
             let path = match path {
                 Ok(path) => path,
                 Err(no) => {

@@ -525,7 +525,7 @@ const EXPECTED: &[(&str, &[&str])] = &[
     ("control_dyn_lengthened", &["outlives"]),
 ];
 
-fn shown(item: &str, v: &BorrowVerdict<'_>) -> String {
+fn shown(item: &str, v: &BorrowVerdict) -> String {
     let found: Vec<String> = v.findings.iter().map(|d| format!("{} {} at {:?}", d.code, d.text, item.get(crate::must_ok(usize::try_from(d.start), "source offset")..crate::must_ok(usize::try_from(d.end), "source offset")).unwrap_or("<out of range>"))).collect();
     format!("{found:?} refused {:?}", v.refused)
 }
@@ -2048,7 +2048,7 @@ fn check_one_rule(src: &str, expected: &[&str]) {
     let mut world = ProjectWorld::new(&names, &frame, &sources, heap.alloc()).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies(heap.alloc());
     use core::fmt::Write as _;
-    let mut report = blaze_ladder::Covariant::new(blaze_own::cap::String::new(), heap.alloc());
+    let mut report = blaze_own::cap::String::new();
     let mut missing = expected.to_vec();
     for (b, _) in bodies.iter() {
         let name = match b {

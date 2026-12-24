@@ -184,7 +184,7 @@ pub(super) fn roots_of_instance<'a, P: FrontEnd>(
         }
     }
     if roots.is_empty() {
-        return Ok(crate::guarded::Vec::new());
+        return Ok(Vec::new());
     }
     roots.sort_unstable();
     dedup_sorted(&mut roots);
@@ -462,7 +462,7 @@ type LaidRows<'a> = (LaidState, CapVec<StateName>);
 /// Phases 1 and 2 of [`lay_and_build`]'s answer.
 enum Ordered {
     /// Every state laid, in order, each recorded.
-    Laid { all: CapVec<CoroutineOf>, laid: CapVec<LaidRows<'a>> },
+    Laid { all: CapVec<CoroutineOf>, laid: CapVec<LaidRows<'static>> },
     Unchecked(ItemKey),
 }
 

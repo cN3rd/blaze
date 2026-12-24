@@ -449,25 +449,25 @@ use blaze_own::cap::Vec;
         let old_len = old.len();
         let seeded = OwnTys::in_base(g);
         let body_view = crate::must_ok(seeded.view(&stable), "a seeded body's view");
-        let mut made = guard(Vec::new(), g);
+        let mut made = Vec::new();
         let mut last = first;
         for _ in 0..1_000u32 {
             let list = crate::must_ok(stable.intern_list_shared(&[last, first]), "a list");
             let t = crate::must_ok(stable.intern_shared(PNode::Tuple(list)), "interned");
             assert_eq!(crate::must_ok(owned.intern_list(&[last, first]), "a list"), list);
             assert_eq!(crate::must_ok(owned.intern(PNode::Tuple(list)), "interned"), t);
-            {  made.0.push((t, list)) };
+            {  made.push((t, list)) };
             last = t;
         }
         // (b) Dense and unique: the k-th type made is `PTy(k + 1)`, after `()`.
-        for (k, &(t, _)) in made.0.iter().enumerate() {
+        for (k, &(t, _)) in made.iter().enumerate() {
             assert_eq!(usize::try_from(t.0), Ok(k + 1), "ids dense and unique");
         }
         let fresh = stable.view();
         let owned_view = owned.view();
         assert_eq!(old.len(), old_len, "the old view's snapshot is as it was");
         assert_eq!(old.len_now(), fresh.len(), "the old view's column as it stands");
-        for &(t, list) in made.0.iter() {
+        for &(t, list) in made.iter() {
             assert_eq!(old.node(t).ok(), Some(PNode::Tuple(list)), "(a) read through the old view");
             assert_eq!(old.node(t).ok(), fresh.node(t).ok());
             assert_eq!(body_view.node(t).ok(), fresh.node(t).ok(), "(a) through the seeded body's view");
@@ -481,16 +481,16 @@ use blaze_own::cap::Vec;
             assert_eq!(owned_view.list(list).ok(), fresh.list(list).ok());
         }
         // (d) The control: the old snapshot without the column.
-        let mut nodes = guard(Vec::new(), g);
-        let mut lists = guard(Vec::new(), g);
+        let mut nodes = Vec::new();
+        let mut lists = Vec::new();
         { 
-            nodes.0.extend(old.nodes().copied());
-            lists.0.extend(old.lists().copied());
+            nodes.extend(old.nodes().copied());
+            lists.extend(old.lists().copied());
         }
-        let snapshot = PTys::flat(nodes.0.as_slice(), lists.0.as_slice());
+        let snapshot = PTys::flat(nodes.as_slice(), lists.as_slice());
         assert_eq!(snapshot.node(first).ok(), Some(unit));
-        assert!(matches!(snapshot.node(made.0[0].0), Err(CheckError::Malformed(Malformed::TypeOrder { .. }))), "a late id past a snapshot is refused");
-        assert!(matches!(snapshot.list(made.0[0].1), Err(CheckError::Malformed(Malformed::List { .. }))), "a late list past a snapshot is refused");
+        assert!(matches!(snapshot.node(made[0].0), Err(CheckError::Malformed(Malformed::TypeOrder { .. }))), "a late id past a snapshot is refused");
+        assert!(matches!(snapshot.list(made[0].1), Err(CheckError::Malformed(Malformed::List { .. }))), "a late list past a snapshot is refused");
     }
 
     #[test]
@@ -514,18 +514,18 @@ use blaze_own::cap::Vec;
         let g = blaze_own::testing::heap().alloc();
         let rows = Rows::new_in(g);
         { let alloc = g;
-            crate::must_ok(rows.insert(1u64, Covariant::new(<[_]>::to_vec(&[7u64, 8, 9]), alloc)), "file row");
+            crate::must_ok(rows.insert(1u64, <[_]>::to_vec(&[7u64, 8, 9])), "file row");
         }
         let held = crate::must_some(rows.get(&1), "filed");
         let at = core::ptr::from_ref(held);
         let data = held.as_ptr();
         for k in 2..100_000u64 {
             { let alloc = g;
-                crate::must_ok(rows.insert(k, Covariant::new(<[_]>::to_vec(&[k]), alloc)), "file row");
+                crate::must_ok(rows.insert(k, <[_]>::to_vec(&[k])), "file row");
             }
         }
         let replaced = { let alloc = g;
-            rows.insert(1, Covariant::new(<[_]>::to_vec(&[1u64]), alloc))
+            rows.insert(1, <[_]>::to_vec(&[1u64]))
         };
         let replaced = crate::must_some(crate::must_ok(replaced, "replace row"), "the old row");
         assert_eq!(core::ptr::from_ref(replaced), at);
@@ -538,17 +538,17 @@ use blaze_own::cap::Vec;
         assert_eq!(&held[..], &[7, 8, 9]);
         assert_eq!(rows.len(), 99_998);
         // Live rows only, in the order filed: the replaced row of 1 and the removed 5 are not.
-        let mut keys = guard(Vec::new(), g);
-        {  keys.0.extend(rows.keys().copied().take(3)) };
-        assert_eq!(&keys.0[..], &[2, 3, 4]);
+        let mut keys = Vec::new();
+        {  keys.extend(rows.keys().copied().take(3)) };
+        assert_eq!(&keys[..], &[2, 3, 4]);
         assert_eq!(rows.iter().count(), 99_998);
         // Control: a `Vec` grows, but the allocator may extend it in place.
         { let alloc = g;
-            let mut v = guard(Vec::with_capacity(1), alloc);
-            v.0.push(0u64);
-            let before = v.0.capacity();
-            v.0.extend(1..100_000u64);
-            assert!(v.0.capacity() > before);
+            let mut v = Vec::with_capacity(1);
+            v.push(0u64);
+            let before = v.capacity();
+            v.extend(1..100_000u64);
+            assert!(v.capacity() > before);
         }
     }
 }

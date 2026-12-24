@@ -987,7 +987,7 @@ fn an_export_only_c_calls_is_a_root_and_an_unexported_fn_is_not() {
     let names = reader(&with);
     let export = lib_named(&with, "blaze_on_error");
     let (exported, unexported) = (fn_named(&with, "blaze_on_error"), fn_named(&with, "unexported"));
-    let tabled = |roots: &blaze_ladder::run::special::Roots<'_>, item: ItemKey| (0..roots.len()).find(|&i| roots.root(i).tabled == item);
+    let tabled = |roots: &blaze_ladder::run::special::Roots, item: ItemKey| (0..roots.len()).find(|&i| roots.root(i).tabled == item);
 
     let got = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[export], names.frame, alloc(), alloc()).unwrap_or_else(|e| panic!("the run's roots: {e}"));
     let at = tabled(&got, exported).unwrap_or_else(|| panic!("the export C calls is no root row"));

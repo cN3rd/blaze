@@ -76,7 +76,7 @@ impl<'n> Side<'n> {
     }
 
     fn make(&mut self, item: ItemKey, name: &[u8], alloc: Alloc<'static>) -> EntryBuffer<'static> {
-        let mut bytes = EntryBuffer::new(blaze_own::cap::Vec::new(), alloc);
+        let mut bytes = EntryBuffer::new();
         make_instance(&mut self.program, &mut SecondCheck, &mut self.state, &mut self.checks, item, name, &mut bytes)
             .unwrap_or_else(|e| panic!("make instance {item:?}: {e}"));
         bytes
@@ -104,7 +104,7 @@ fn with_programs(files: &[SourceFile<'_>], compare: impl for<'n> FnOnce(&'n Name
 }
 
 fn walk_equal(new: &mut Side<'_>, old: &mut Side<'_>, entry: ItemKey, limit: usize, alloc: Alloc<'static>) -> HashSet<(ItemKey, Vec<u8>)> {
-    let mut main_name = EntryBuffer::new(blaze_own::cap::Vec::new(), alloc);
+    let mut main_name = EntryBuffer::new();
     must_ok(encode_instance_into(entry, List::EMPTY, PTys::EMPTY, &mut main_name, alloc), "encode entry");
     let mut todo = vec![(entry, main_name.to_vec())];
     let mut seen = HashSet::new();

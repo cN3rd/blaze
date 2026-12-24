@@ -170,7 +170,7 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
     let mut inputs = blaze_consteval::code_id::CrateInputs::new(key.0, cfg)
         .ok_or(Unit("code_id_of zero crate key"))?;
     let mut deferred = DeferredReads::new(kept);
-    let mut deps = crate::guarded::Vec::new();
+    let mut deps = Vec::new();
     inputs.edition(edition.byte());
     inputs.environment("crate", name);
     inputs.environment("prelude", prelude);

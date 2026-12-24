@@ -138,7 +138,7 @@ pub trait BlockModules {
 impl BlockModules for BodyBlocks<'_> {
     fn body_key(&self) -> Option<ItemKey> {
         match &self.hand {
-            super::scope_table::OwnedHandBlocks::Library { body, .. } => Some(body),
+            super::scope_table::OwnedHandBlocks::Library { body, .. } => Some(*body),
             super::scope_table::OwnedHandBlocks::Mapped { .. } => None,
         }
     }
@@ -474,11 +474,11 @@ mod tests {
         ContentId::of("blaze-ladder scoped test", s)
     }
 
-    fn expansion_text<'a>(parts: &[&str], alloc: Alloc<'a>) -> Guarded<'a, String> {
+    fn expansion_text(parts: &[&str], alloc: Alloc<'_>) -> String {
         {
-            let mut text = guard(String::with_capacity(parts.iter().map(|part| part.len()).sum()), alloc);
+            let mut text = String::with_capacity(parts.iter().map(|part| part.len()).sum());
             for part in parts {
-                text.0.push_str(part);
+                text.push_str(part);
             }
             text
         }
@@ -542,7 +542,7 @@ mod tests {
         let expansion = "if x { extern crate dep as __d ; let _m = __d :: unit ! ( ) ; } __d :: unit ! ( ) ;";
         let alloc = blaze_own::testing::heap().alloc();
         let text = expansion_text(&[item, expansion], alloc);
-        let text = text.0.as_str();
+        let text = text.as_str();
         let krate = CrateItemKey(key(b"app"));
         let body = ItemKey(key(b"body"));
         let blocks = body_blocks(krate, body, item, alloc).unwrap_or_else(|| panic!("the item scans whole"));
@@ -573,7 +573,7 @@ mod tests {
         let second = "if left { extern crate dep as __d ; let _m = __d :: unit ! ( ) ; }";
         let alloc = blaze_own::testing::heap().alloc();
         let text = expansion_text(&[item, first, second], alloc);
-        let text = text.0.as_str();
+        let text = text.as_str();
         let krate = CrateItemKey(key(b"app"));
         let body = ItemKey(key(b"body"));
         let blocks = body_blocks(krate, body, item, alloc).unwrap_or_else(|| panic!("the item scans whole"));
@@ -604,7 +604,7 @@ mod tests {
         let item = "fn f(x: bool) { outer!(check!(x)); }";
         let expansion = "if x { extern crate dep as __d ; let _m = __d :: unit ! ( ) ; }";
         let text = expansion_text(&[item, expansion], alloc);
-        let text = text.0.as_str();
+        let text = text.as_str();
         let blocks = body_blocks(krate, body, item, alloc).unwrap_or_else(|| panic!("the item scans whole"));
         let calls = [nth(item, "check!(x)", 0)];
         let expansions = blaze_zir::body::Expansions { text, item_len: u32::try_from(item.len()).unwrap_or(u32::MAX), starts: &[0], calls: &calls };
@@ -612,7 +612,7 @@ mod tests {
 
         let const_item = "const C: () = check!(x);";
         let const_text = expansion_text(&[const_item, expansion], alloc);
-        let const_text = const_text.0.as_str();
+        let const_text = const_text.as_str();
         let const_blocks = body_blocks(krate, body, const_item, alloc).unwrap_or_else(|| panic!("the const scans whole"));
         let const_calls = [nth(const_item, "check!(x)", 0)];
         let const_expansions = blaze_zir::body::Expansions {
@@ -642,7 +642,7 @@ mod tests {
         let second = "const { assert ! ( true ) ; }";
         let alloc = blaze_own::testing::heap().alloc();
         let text = expansion_text(&[item, first, second], alloc);
-        let text = text.0.as_str();
+        let text = text.as_str();
         let krate = CrateItemKey(key(b"app"));
         let body = ItemKey(key(b"body"));
         let blocks = body_blocks(krate, body, item, alloc).unwrap_or_else(|| panic!("the item scans whole"));

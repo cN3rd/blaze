@@ -1259,15 +1259,14 @@ type ImportScope = Option<[u8; 8]>;
 
 /// A cached list of `Copy` elements with the allocator that owns it.
 ///
-/// Unlike [`Covariant`], whose drop runs an arbitrary `DropWith`, this one only frees the
-/// buffer: a `Copy` element has no drop glue, so nothing an element borrows is read. That is
+/// Unlike [`Covariant`], whose drop runs an arbitrary `DropWith`, this one only drops the
+/// self-freeing buffer: a `Copy` element has no drop glue, so nothing an element borrows is read. That is
 /// what lets `MemberText<'n>` lists sit in a cache that `'n` data borrows (`#[may_dangle]`).
-struct CopyList<'a, T: Copy>(core::mem::ManuallyDrop<CapVec<T>>, Alloc<'a>);
+struct CopyList<'a, T: Copy>(core::mem::ManuallyDrop<CapVec<T>>, core::marker::PhantomData<&'a ()>);
 
 impl<'a, T: Copy> CopyList<'a, T> {
     fn new(list: OwnedVec<'a, T>) -> Self {
-        let (list, alloc) = list.into_parts();
-        Self(core::mem::ManuallyDrop::new(list), alloc)
+        Self(core::mem::ManuallyDrop::new(list), core::marker::PhantomData)
     }
 
     fn as_slice(&self) -> &[T] {
@@ -1275,7 +1274,7 @@ impl<'a, T: Copy> CopyList<'a, T> {
     }
 }
 
-// SAFETY: dropping frees the buffer through `DropWith`, which for `T: Copy` (no drop glue)
+// SAFETY: dropping a vector of `T: Copy` elements (no drop glue)
 // never reads an element, so data the elements borrow may already be dead.
 unsafe impl<'a, #[may_dangle] T: Copy> Drop for CopyList<'a, T> {
     fn drop(&mut self) {
@@ -1509,7 +1508,7 @@ pub(crate) fn transfer_cell_in_process<'n, N: NamesSource<'n>>(
         plan.file_keys(cell, &[], dst_keys)?;
     }
     file_named_items(cell, dst, dst_keys, &plan.items, tys_before, &mut |first| cache.0.key_beginning(names, None, first))?;
-    dst.file_heads(names, cell, heads.into_items().map(|(at, h)| (at, blaze_own::Box::into_inner(h))))
+    dst.file_heads(names, cell, heads.into_iter().map(|(at, h)| (at, blaze_own::Box::into_inner(h))))
         .map_err(|error| FreezeError::failed(FreezeFailure::Head { want: cell, error }))?;
     for &(at, kind) in refused_regions.iter() {
         dst.regions.file_unlaid(head_record::regions_key(at), kind, kind.name()).map_err(|error| FreezeError::rows(cell, error))?;
@@ -1636,7 +1635,7 @@ fn file_frozen_finish<'n>(
         file_named_items(cell, store, keys, &local.items, tys_before, lookup_beginning)?;
         local.refused.as_slice()
     };
-    store.file_heads(names, cell, heads.into_items().map(|(at, h)| (at, blaze_own::Box::into_inner(h)))).map_err(|error| FreezeError::failed(FreezeFailure::Head { want: cell, error }))?;
+    store.file_heads(names, cell, heads.into_iter().map(|(at, h)| (at, blaze_own::Box::into_inner(h)))).map_err(|error| FreezeError::failed(FreezeFailure::Head { want: cell, error }))?;
     // The same step files each soft refusal into the store's regions: a reader is told its
     // kind by name, as in the store that made it, never `NoHead`.
     for &(key, kind) in refused {
@@ -2843,8 +2842,8 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
     pub fn failed_since(&self, from: usize) -> Option<Want> {
         self.failed.as_slice().get(from..)?.last().map(|(w, unmade, _)| match unmade {
             Unmade::Own(_) => *w,
-            Unmade::Needs(need) => need,
-            Unmade::Refused { want, .. } => want,
+            Unmade::Needs(need) => *need,
+            Unmade::Refused { want, .. } => *want,
         })
     }
 
@@ -2852,9 +2851,9 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
     fn failure_at(&self, at: usize) -> Option<(Want, CellFailure<'_>, &[Want])> {
         let (w, unmade, heads) = self.failed.as_slice().get(at)?;
         let failure = match unmade {
-            Unmade::Own(i) => CellFailure::Own(self.own.as_slice().get(i)?.as_ref()?),
-            Unmade::Needs(need) => CellFailure::Needs(need),
-            Unmade::Refused { want, why } => CellFailure::Refused { want: want, why: why },
+            Unmade::Own(i) => CellFailure::Own(self.own.as_slice().get(*i)?.as_ref()?),
+            Unmade::Needs(need) => CellFailure::Needs(*need),
+            Unmade::Refused { want, why } => CellFailure::Refused { want: *want, why: *why },
         };
         Some((*w, failure, heads.as_slice()))
     }
@@ -3283,7 +3282,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
             needs.sort_unstable_by_key(|w| want_bytes(*w));
             crate::guarded::dedup_sorted(needs);
         }
-        let heads_by_cell = noted.into_items();
+        let heads_by_cell = noted.into_iter();
         let (top_unmade, first) = match e.failure() {
             Some(FreezeFailure::NotTheirs { want: need, why: NotTheirs::Failed { .. } }) => (Unmade::Needs(*need), *need),
             Some(FreezeFailure::NotTheirs { want, why }) => (Unmade::Refused { want: *want, why: *why }, *want),
@@ -3823,7 +3822,7 @@ fn cached_imports_replay_each_distinct_read_once_per_owner() {
         reads.leave();
         assert_eq!(reads.offered() - before, 4, "two prefixes and two containers, each offered once");
         let alloc = a();
-        let mut kept = Covariant::new(CapVec::new(), alloc);
+        let mut kept = CapVec::new();
         crate::must_ok(reads.reads_of(owner, &mut |read| { kept.push(read); }), "owner reads");
         assert_eq!(kept.len(), 4);
         kept

@@ -3687,7 +3687,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
                 return;
             }
             EffectCheckOutcome::Violations(findings) => {
-                for f in findings.into_items() {
+                for f in findings.into_iter() {
                     if let Some(steps) = f.chain {
                         witnesses.push(EffectWitness { word: f.word, steps });
                     }

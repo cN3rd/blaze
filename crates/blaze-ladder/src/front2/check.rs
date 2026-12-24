@@ -3974,7 +3974,7 @@ mod replay_read_tests {
         let replayed = <[_]>::to_vec(&[(second_inherent, 50), (inherent, 40), (trait_read, replayed_hash), (second_trait, 30), (first, 10), (inherent, 40)]);
         let mut events = Vec::new();
         crate::must_ok(merge_read_rows(&mut actual, replayed, alloc, |q, sight| {
-            events.push_in((q, sight));
+            events.push((q, sight));
             Ok(())
         }), "partial-overlap merge");
         assert_eq!(events.as_slice(), &[(first, false), (second_trait, true), (inherent, false), (second_inherent, false)]);

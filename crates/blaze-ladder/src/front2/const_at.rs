@@ -638,7 +638,7 @@ mod tests {
             let mut v = Vec::new();
             for (n, a) in needs.iter() {
                 let slice = <[_]>::to_vec(a);
-                v.push_in((n, slice));
+                v.push((n, slice));
             }
             v
         };

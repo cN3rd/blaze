@@ -147,7 +147,7 @@ struct Shown {
     should_panic: String,
 }
 
-fn show(suite: &Suite<'_, '_, '_>) -> Vec<Shown> {
+fn show(suite: &Suite<'_, '_>) -> Vec<Shown> {
     suite
         .rows
         .iter()
@@ -169,7 +169,7 @@ fn show(suite: &Suite<'_, '_, '_>) -> Vec<Shown> {
 }
 
 /// The suite of `text`'s test unit, made in `f`'s hands.
-fn with_suite<R>(tc: &Toolchain, text: &str, f: impl FnOnce(&Names<'_>, &mut Suite<'_, '_, '_>) -> R) -> R {
+fn with_suite<R>(tc: &Toolchain, text: &str, f: impl FnOnce(&Names<'_>, &mut Suite<'_, '_>) -> R) -> R {
     with_unit(tc, text, true, |names, _cfg, sources| {
         let g = Alloc::global();
         let bytes = encode(names.krate(0), g).unwrap_or_else(|e| panic!("the tests record: {e}")).bytes;
@@ -236,9 +236,9 @@ struct Body {
     name: &'static str,
     checker: u128,
     key: ContentId,
-    reads: SharedReads<'static>,
+    reads: SharedReads,
     /// THE PLANTED BUG: the same list with the `test` atom dropped.
-    planted: SharedReads<'static>,
+    planted: SharedReads,
     verdict: Verdict,
 }
 
@@ -264,7 +264,7 @@ fn check_items(names: &Names<'_>, cfg: &[(&str, Option<&str>)], sources: &[Sourc
         let verdict = world.check(body, g);
         let facts = verdict.facts.as_ref().unwrap_or_else(|e| panic!("`{name}`'s read list: {e:?}"));
         let cfg_read = cfg_reads(text, Edition::E2024, cfg, g).unwrap_or_else(|e| panic!("`{name}`'s cfg reads: {e:?}"));
-        let mut kept = Covariant::new(CapVec::new(), g);
+        let mut kept = CapVec::new();
         for c in cfg_read.iter().filter(|c| c.atom != test_atom) {
             {  kept.push(*c); }
         }
@@ -309,8 +309,8 @@ fn lib_and_test_units_share_what_reads_no_test() {
     let tc = toolchain();
     let lib = with_unit(&tc, LIB, false, check_items);
     let g = Alloc::global();
-    let mut records: SharedRecords<'static, Verdict> = SharedRecords::new_in(g);
-    let mut planted: SharedRecords<'static, Verdict> = SharedRecords::new_in(g);
+    let mut records: SharedRecords<Verdict> = SharedRecords::new_in(g);
+    let mut planted: SharedRecords<Verdict> = SharedRecords::new_in(g);
     let add_lib = lib.iter().find(|b| b.name == "add").must("add").checker;
     for b in lib {
         planted.file(b.key, b.planted, b.verdict.clone());
@@ -335,7 +335,7 @@ fn lib_and_test_units_share_what_reads_no_test() {
             let verdict = world.check(body, g);
             let facts = verdict.facts.as_ref().unwrap_or_else(|e| panic!("`{name}`'s read list: {e:?}"));
             let cfg_read = cfg_reads(text, Edition::E2024, cfg, g).unwrap_or_else(|e| panic!("`{name}`'s cfg reads: {e:?}"));
-            let mut kept = Covariant::new(CapVec::new(), g);
+            let mut kept = CapVec::new();
             for c in cfg_read.iter().filter(|c| c.atom != test_atom) {
                 {  kept.push(*c); }
             }
@@ -399,7 +399,7 @@ fn lib_and_test_units_share_what_reads_no_test() {
 }
 
 /// The own crate's names in a reach (last path segment, sorted) and how many fns outside it.
-fn own_part(suite: &Suite<'_, '_, '_>, own: u128, reach: &Reach<'_>) -> (Vec<String>, usize) {
+fn own_part(suite: &Suite<'_, '_>, own: u128, reach: &Reach) -> (Vec<String>, usize) {
     let mut out = Vec::new();
     let mut outside = 0usize;
     for &k in reach.fns.iter() {

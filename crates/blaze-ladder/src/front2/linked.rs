@@ -64,16 +64,16 @@ pub fn links_unit(root: bool, proc_macro: bool) -> bool {
 /// The crates a program of the roots links: the roots, sorted and each once, and by crate
 /// index whether it is linked.
 pub struct Linked {
-    roots: OwnedVec<'a, usize>,
-    linked: OwnedVec<'a, bool>,
+    roots: Vec<usize>,
+    linked: Vec<bool>,
 }
 
-impl<'a> Linked {
+impl Linked {
     /// The link closure of the crates `roots` (indexes of `names`): a work list over the
     /// graph (no recursion), each linked crate's links read once. A root is linked whatever
     /// its kind; a proc-macro unit reached from one is not. No roots: nothing is linked (a
     /// program of no crate), never a guessed root.
-    pub fn of(names: &Names<'_>, roots: &[usize], alloc: Alloc<'a>) -> Result<Linked, RootsError> {
+    pub fn of(names: &Names<'_>, roots: &[usize], alloc: Alloc<'_>) -> Result<Linked, RootsError> {
         let crates = names.crates();
         let graph = names.graph();
         let closure = Linked::closure(
@@ -115,11 +115,11 @@ impl<'a> Linked {
     pub fn closure<E>(
         crates: usize,
         roots: &[usize],
-        alloc: Alloc<'a>,
+        alloc: Alloc<'_>,
         mut links: impl FnMut(usize, &mut dyn FnMut(usize)) -> Result<(), E>,
         proc_macro: impl Fn(usize) -> Result<bool, E>,
     ) -> Result<Result<Linked, RootsError>, E> {
-        let mut sorted: OwnedVec<'a, usize> = Vec::with_capacity(roots.len());
+        let mut sorted: Vec<usize> = Vec::with_capacity(roots.len());
         for &krate in roots {
             if krate >= crates {
                 return Ok(Err(RootsError::NoSuchCrate { krate, crates }));
@@ -128,9 +128,9 @@ impl<'a> Linked {
         }
         sorted.sort_unstable();
         sorted.dedup();
-        let mut linked: OwnedVec<'a, bool> = Vec::with_capacity(crates);
+        let mut linked: Vec<bool> = Vec::with_capacity(crates);
         linked.resize(crates, false);
-        let mut work: OwnedVec<'a, usize> = Vec::with_capacity(sorted.len());
+        let mut work: Vec<usize> = Vec::with_capacity(sorted.len());
         for &krate in sorted.iter() {
             let Some(slot) = linked.get_mut(krate) else {
                 return Ok(Err(RootsError::NoSuchCrate { krate, crates }));
@@ -140,9 +140,9 @@ impl<'a> Linked {
         }
         while let Some(at) = work.pop() {
             // What `at` names, gathered first: `proc_macro` is asked of each outside the reader.
-            let mut named: OwnedVec<'a, usize> = Vec::new();
+            let mut named: Vec<usize> = Vec::new();
             links(at, &mut |i| named.push(i))?;
-            for i in named.into_items() {
+            for i in named.into_iter() {
                 let Some(slot) = linked.get_mut(i) else {
                     return Ok(Err(RootsError::NoSuchCrate { krate: i, crates }));
                 };
@@ -157,8 +157,8 @@ impl<'a> Linked {
 
     /// The link closure of the crates of the root fns `roots` (each a library key, of any
     /// crate): a root of no crate is [`RootsError::NoCrateOf`].
-    pub fn of_keys(names: &Names<'_>, roots: &[LibKey], alloc: Alloc<'a>) -> Result<Linked, RootsError> {
-        let mut krates: OwnedVec<'a, usize> = Vec::with_capacity(roots.len());
+    pub fn of_keys(names: &Names<'_>, roots: &[LibKey], alloc: Alloc<'_>) -> Result<Linked, RootsError> {
+        let mut krates: Vec<usize> = Vec::with_capacity(roots.len());
         for &root in roots {
             krates.push(names.crate_of(root).ok_or(RootsError::NoCrateOf { root })?);
         }

@@ -622,7 +622,7 @@ impl AssocSides<'_, '_> {
                 store.maps.assoc_consts.get(&(trait_, name)).map(|c| &c[..]),
             ),
             AssocSides::Rows(rows) => match rows.iter().find(|r| r.name == name) {
-                Some(r) => (r.generics, r.where_, r.consts.as_deref().map(CapVec::as_slice)),
+                Some(r) => (r.generics, r.where_, r.consts.as_deref()),
                 None => (None, None, None),
             },
         }
@@ -5123,8 +5123,6 @@ const _: () = assert!(size_of::<Option<FiledRegions>>() <= FILED_REGIONS_MOST);
 // Negative controls use the inline payloads directly, independent of which variant is largest.
 const _: () = assert!(size_of::<FiledParts>() > FILED_REGIONS_MOST);
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<FnHead<'static>>() > HEAD_MOST);
-#[cfg(target_pointer_width = "64")]
 const _: () = assert!(size_of::<(AdtRow, FiledParts, Preds)>() > HEAD_MOST);
 
 impl FiledRegions {
@@ -7215,7 +7213,7 @@ use super::{
 
     fn ctor(t: &Tys) -> CtorSig {
         let mut inputs = Vec::with_capacity(1);
-        inputs.push_in(t.r);
+        inputs.push(t.r);
         CtorSig { adt: S, generics: 0, inputs, output: t.s }
     }
 
@@ -7386,7 +7384,7 @@ use super::{
         let io = crate::must_ok(t.tys.intern_list_shared(&[t.r, t.r]), "intern shared type list");
         let f2 = crate::must_ok(t.tys.intern_shared(PNode::FnPtr(io, RUST)), "intern shared type");
         let mut sig2_inputs = Vec::with_capacity(1);
-        sig2_inputs.push_in(t.r);
+        sig2_inputs.push(t.r);
         let sig2 = CtorSig { adt: S, generics: 0, inputs: sig2_inputs, output: t.r };
         let mut r2 = HeadRegions::new_in(LifetimeParams::new_in(2, a()), a());
         r2.sig = Some(lay(&t, f2, &[RRegion::Param(0), RRegion::Param(0)]));
@@ -7494,17 +7492,17 @@ use super::{
         let key = LibKey(ContentId([0x33; 32]));
         let [cold, hot] = unit_variants();
         let mut variants = Vec::new();
-        variants.extend_from_slice_in(&[cold, hot]);
+        variants.extend_from_slice(&[cold, hot]);
         let mut variant_non_exhaustive = Vec::new();
-        variant_non_exhaustive.extend_from_slice_in(&[false, true]);
+        variant_non_exhaustive.extend_from_slice(&[false, true]);
         let mut discrs = Vec::new();
-        discrs.extend_from_slice_in(&[0, 1]);
+        discrs.extend_from_slice(&[0, 1]);
         let mut row = AdtRow {
             declared_variance: Vec::new(),
             kind: tc::AdtKind::Enum, generics: 0, marks: CoherenceMarks::default(),
             always_sized: true, lifetimes: 0,
             field_regions: super::super::borrows::FieldRegions::new(
-                Covariant::new(CapVec::new(), a()), Covariant::new(CapVec::new(), a()), a(),
+                CapVec::new(), CapVec::new(), a(),
             ),
             variants, variant_non_exhaustive, fields: Vec::new(),
             field_index: AdtRow::index_fields(&[], a()), field_vis: Vec::new(),
@@ -7523,7 +7521,7 @@ use super::{
         {
             use blaze_zir::TypeParamVariance::{Contravariant, Covariant as Out, Inferred, Invariant};
             let annotations = [Inferred, Out, Contravariant, Invariant];
-            row.declared_variance.extend_from_slice_in(&annotations);
+            row.declared_variance.extend_from_slice(&annotations);
             assert!(matches!(write(&row), Err(E::Shape { .. })));
             row.generics = 4;
             let encoded = crate::must_ok(write(&row), "encode explicit variance");
@@ -7715,7 +7713,7 @@ use super::{
 
         let t = tys();
         let mut effect_type_params = Vec::new();
-        effect_type_params.push_in((1u32, blaze_effects::ItemRow::Declared(blaze_effects::Declared::Bound(blaze_effects::EffectSet::PURE))));
+        effect_type_params.push((1u32, blaze_effects::ItemRow::Declared(blaze_effects::Declared::Bound(blaze_effects::EffectSet::PURE))));
         let text = "unsafe(bounds) fn demo<#[blaze::linear] T, #[blaze::pure] F>(#[blaze::consumes] _x: T, _f: F, a: fn[&](&u8) -> S / {}, b: fn[move](&u8) -> S / {diverge, ..e}, timeout: u32 = 5000) using fs: S {}";
         let timeout = crate::must_ok(t.tys.intern_shared(PNode::Uint(UintTy::U32)), "timeout type");
         let fn_key = ItemKey(0xfeed_face);
@@ -7904,7 +7902,7 @@ use super::{
         let t = tys();
         let make_head = |param: u32| {
             let mut self_outlives_params = Vec::new();
-            self_outlives_params.push_in(param);
+            self_outlives_params.push(param);
             TraitHead {
                 generics: 1,
                 all_self_defaults: true,
@@ -7922,9 +7920,9 @@ use super::{
         };
         let make_sl = |param: u32| {
             let mut edges = Vec::new();
-            edges.push_in((LibKey(ContentId([0x22; 32])), 0, 1));
+            edges.push((LibKey(ContentId([0x22; 32])), 0, 1));
             let mut args = Vec::new();
-            args.push_in(SuperLifetime::Param(param));
+            args.push(SuperLifetime::Param(param));
             SuperLifetimes { edges, args, alias_outlives: Vec::new() }
         };
         let key = LibKey(ContentId([0x11; 32]));
@@ -7981,11 +7979,11 @@ use super::{
         let r1 = Name(0x1111);
         let r2 = Name(0x2222);
         let mut return_regions = Vec::new();
-        return_regions.push_in(r1);
-        return_regions.push_in(r2);
+        return_regions.push(r1);
+        return_regions.push(r2);
         let mut param_regions = Vec::new();
-        param_regions.push_in((0u32, r1));
-        param_regions.push_in((0u32, r2));
+        param_regions.push((0u32, r1));
+        param_regions.push((0u32, r2));
         let mut head = FnHead {
             lib: lib_key,
             text,

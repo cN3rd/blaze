@@ -332,16 +332,16 @@ fn build_records() -> (&'static Names<'static>, &'static Records<'static>) {
     );
     let g = a();
     // Only borrowed record data goes in the bump. The scratch owners stay on the stack.
-    let mut kept = Covariant::new(Vec::new(), g);
-    let mut keys = Covariant::new(Vec::new(), g);
-    let mut crate_names = Covariant::new(Vec::new(), g);
+    let mut kept = Vec::new();
+    let mut keys = Vec::new();
+    let mut crate_names = Vec::new();
     { 
         for c in names.crates() {
-            let mut files = Covariant::new(Vec::new(), g);
+            let mut files = Vec::new();
             for f in c.files.iter() {
                 files.push((&*bump.alloc_str(f.package.as_str()), f.text));
             }
-            let mut expansions = Covariant::new(Vec::new(), g);
+            let mut expansions = Vec::new();
             for (call, e) in c.expansions.iter() {
                 if let Some(m) = e.made {
                     let text: &'static str = bump.alloc_str(m.text);
@@ -413,9 +413,9 @@ fn fn_key(names: &'static Names<'static>, records: &'static Records<'static>, na
     panic!("function `{name}` not found in app");
 }
 
-fn issues(out: &BodyOut<'_>) -> Vec<Covariant<'static, String>> {
+fn issues(out: &BodyOut<'_>) -> Vec<String> {
     let g = a();
-    let mut rows = Covariant::new(Vec::new(), g);
+    let mut rows = Vec::new();
     { 
         for s in out.said.iter() {
             rows.push(format_covariant(g, format_args!("{:?}: {}", s.what, s.words.as_str())));
@@ -505,7 +505,7 @@ fn local_inner_macros_token_hygiene_positives_and_negative_controls() {
             .unwrap_or_else(|e| panic!("neg2_stringify lower: {e:?}"));
         assert!(expand.findings().is_empty(), "neg2_stringify findings: {:?}", expand.findings());
         let view = lowered.view();
-        let mut lits = Covariant::new(Vec::new(), alloc);
+        let mut lits = Vec::new();
         for i in 0..crate::must_ok(u32::try_from(view.exprs.len()), "exprs fit u32") {
             let id = blaze_zir::body::ExprId(i);
             if matches!(view.expr(id), Ok(blaze_zir::body::Expr::Lit(blaze_zir::body::Lit::Str))) {

@@ -249,7 +249,7 @@ impl Walked {
 
 /// One walk of `f` from `main` over `store`, a fresh reader and a fresh maker (one process), its
 /// recorder planted with `plant`.
-fn walk(f: &Fixture, store: &mut MemoryStore<'static>, plant: ReadPlant) -> Walked {
+fn walk(f: &Fixture, store: &mut MemoryStore, plant: ReadPlant) -> Walked {
     let ids = ids_of(f);
     let names = reader(f);
     let b = builder();
@@ -405,7 +405,7 @@ fn a_rebuilt_make_keeps_one_repr_row_the_right_one() {
     let fresh = walk(&after, &mut fresh_store, ReadPlant::None);
     let pick = fn_named(&after, "pick");
     assert!(!kept.of(pick).found, "`pick`'s text moved: its instance is made again");
-    let repr_rows = |store: &MemoryStore<'static>, row: &Row| -> Vec<(Vec<u8>, ContentId)> {
+    let repr_rows = |store: &MemoryStore, row: &Row| -> Vec<(Vec<u8>, ContentId)> {
         let key = row.key.unwrap_or_else(|| panic!("`pick::<E>` has a key"));
         let bytes = store.get(key).unwrap_or_else(|e| panic!("the store: {e:?}")).unwrap_or_else(|| panic!("`pick::<E>`'s entry is in the store"));
         let view = EntryView::read(bytes).unwrap_or_else(|e| panic!("`pick::<E>`'s entry: {e:?}"));

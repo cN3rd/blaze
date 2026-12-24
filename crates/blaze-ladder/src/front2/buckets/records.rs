@@ -75,6 +75,7 @@ const PROBE_BUCKET_DOMAIN: &str = "blaze-ladder impl table bucket probe 1";
 
 /// One crate's impl tables as [`write_impl_tables`] made them.
 pub struct ImplTables<'a> {
+    alloc: Alloc<'a>,
     pub krate: CrateItemKey,
     /// What the tables are found by: the digest of the crate's key and its impl rows' digests
     /// ([`row_digest`]), sorted by impl key. From text, before the work; the names the filing
@@ -438,7 +439,7 @@ pub fn finish_impl_tables<'a, A: core::alloc::Allocator + Copy>(crate_key: Crate
     dedup_sorted(&mut named);
     let records = surface::build_impl_index(crate_key, &out, alloc).map_err(TablesError::Index)?;
     let defines = defines_of(&records, alloc);
-    Ok(ImplTables { krate: crate_key, key, records, named, counts, no_checker_type, defines })
+    Ok(ImplTables { alloc, krate: crate_key, key, records, named, counts, no_checker_type, defines })
 }
 
 /// Crate `krate`'s impl tables from its impl rows `rows` (its items record's, in any order)
@@ -718,6 +719,7 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
     }
 
     let tables = ImplTables {
+        alloc,
         krate: crate_key,
         key,
         records,
@@ -2528,8 +2530,7 @@ impl<'a> TableSet<'a> {
     fn refuse_put(&mut self, tables: ImplTables<'a>) {
         self.held = Held::Refused(tables.krate);
         self.pages = None;
-        let owner = tables.defines.1;
-        blaze_own::DropWith::drop_with(tables.records, owner);
+        blaze_own::DropWith::drop_with(tables.records, tables.alloc);
     }
 
     /// Holds `tables`, replacing the crate's earlier ones. A write to a read-only
@@ -2547,10 +2548,9 @@ impl<'a> TableSet<'a> {
         ids.sort_unstable();
         match held.binary_search_by_key(&tables.krate, |t| t.krate) {
             Ok(at) => {
-                // The old index and its defines share the writer's allocator,
-                // which need not be the allocator of the table set.
+                // The record retains its writer's allocator, which need not be
+                // the allocator of the table set.
                 if let (Some(slot), Some(index)) = (held.get_mut(at), held_ids.get_mut(at)) {
-                    let _owner = slot.defines.1;
                     { *slot = tables; }
                     *index = (ids, OnceCell::new());
                 } else {
@@ -3875,7 +3875,7 @@ mod read_id_tests {
             let file = crate::must_ok(blaze_zir::ZirFile::parse("fn mapped() {}", alloc), "parse mapped function");
             let encoded = blaze_format::to_bytes(&file, blaze_format::Own(alloc));
             file.drop_with(alloc);
-            let mut words = Covariant::new(CapVec::new(), alloc);
+            let mut words = CapVec::new();
             let image = align_16(&encoded, &mut words);
             let zir = crate::must_ok(SharedPages::open_zir(image), "open ZIR page");
             assert_eq!(zir.item_name_text(0), "mapped");
@@ -3914,7 +3914,7 @@ mod read_id_tests {
             surface::ImplRow { impl_: item(3), trait_: Some(item(101)), shape: SelfShape::BLANKET, flags: surface::ImplFlags::NONE, header: ContentId([3; 32]) },
         ];
         let built = crate::must_ok(surface::build_impl_index(krate, &rows, alloc), "build_impl_index");
-        let mut row_idx = Covariant::new(CapVec::new(), alloc);
+        let mut row_idx = CapVec::new();
         for (id, r) in (50u8..).zip(&rows) {
             row_idx.push((r.impl_, r.header, surface::BucketKey::of(r).hash(), item(id)));
         }
@@ -3923,7 +3923,7 @@ mod read_id_tests {
         #[repr(align(16))]
         struct Page([u8; 16384]);
         let mut page = Page([0; 16384]);
-        let mut scratch = Covariant::new(CapVec::new(), alloc);
+        let mut scratch = CapVec::new();
         for shift in [1, 2, 3, 7] {
             let bytes = &mut page.0[shift..shift + raw.len()];
             bytes.copy_from_slice(&raw);
@@ -4148,8 +4148,8 @@ mod read_id_tests {
         assert!(found.next().is_none());
 
         let h1 = surface::BucketKey::of(&r1[0]).hash();
-        let mut holders = Covariant::new(CapVec::new(), alloc);
-        let mut reads = Covariant::new(CapVec::new(), alloc);
+        let mut holders = CapVec::new();
+        let mut reads = CapVec::new();
         crate::must_ok(set.any_bucket_holders(&linked, h1, &mut holders, &mut reads), "any_bucket_holders");
         assert_eq!(holders.as_slice(), &[(k1, 0)]);
         assert_eq!(reads.len(), 2, "Rule 21: must record TableRead::Impls for every linked crate");
@@ -4209,7 +4209,7 @@ mod read_id_tests {
         let rows_of = |names: &'static blaze_scope::resolve::Names<'static>| {
             let encoded = crate::must_ok(encode_for(names.crates()[0], false, alloc), "encode impl rows");
             let items = crate::must_ok(ItemsRecord::open(aligned(&encoded, bump), alloc), "open impl rows");
-            let mut rows = { Covariant::new(CapVec::with_capacity(items.impls()), alloc) };
+            let mut rows = { CapVec::with_capacity(items.impls()) };
             for i in 0..items.impls() {
                 rows.push(crate::must_some(crate::must_ok(items.impl_at(i), "read impl"), "impl row"));
             }
@@ -4249,7 +4249,7 @@ mod read_id_tests {
         let full_v2 = crate::must_ok(write_impl_tables(names_v2, 0, &rows_v2, alloc), "full_v2");
 
         // Collect only `m2`'s module key as changed.
-        let mut changed_mods = Covariant::new(CapVec::new(), alloc);
+        let mut changed_mods = CapVec::new();
         for r in rows_v2.iter() {
             if idx_v1.binary_search_by_key(&r.key, |entry| entry.0).is_err() {
                 changed_mods.push(r.module);

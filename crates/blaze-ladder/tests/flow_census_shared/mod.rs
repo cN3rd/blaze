@@ -160,7 +160,7 @@ impl Groups {
     }
 
     fn file(&mut self, name: Text, example: impl FnOnce() -> Text, alloc: Alloc<'static>) {
-        let slot = self.by.entry(name, alloc).or_insert_with(|| (0, Covariant::new(Vec::new(), alloc)));
+        let slot = self.by.entry(name, alloc).or_insert_with(|| (0, Vec::new()));
         slot.0 += 1;
         if slot.1.len() < EXAMPLES {
             slot.1.push(example());
@@ -173,7 +173,7 @@ impl Groups {
 
     /// `{title} ({forms}), largest first:` then each name with its count and examples; ties by name.
     fn print(&self, title: &str, out: &mut Text, alloc: Alloc<'_>) {
-        let mut sorted = Covariant::new(Vec::new(), alloc);
+        let mut sorted = Vec::new();
         for (name, (n, ex)) in self.by.iter() {
             sorted.push((name.as_str(), *n, ex.as_slice()));
         }
@@ -274,14 +274,14 @@ fn why_untyped(types: &BodyVerdict<'_>) -> &'static str {
 /// ending in `;` has none), then, at each impl's or trait's key, its fn members.
 fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize, alloc: Alloc<'static>) -> Vec<Entry<'n>> {
     let resolver = world.front.resolver;
-    let mut items = Covariant::new(Vec::new(), alloc);
+    let mut items = Vec::new();
     for (k, _, _) in names.items(krate) {
         if let Some(d) = resolver.detail(k) {
             items.push((k, d));
         }
     }
     items.sort_unstable_by(|x, y| x.0.cmp(&y.0));
-    let mut members = Covariant::new(Vec::new(), alloc);
+    let mut members = Vec::new();
     for (k, d) in items.iter() {
         if matches!(d, ItemDetail::Impl | ItemDetail::Trait) {
             for m in names.members(*k).unwrap_or(&[]) {
@@ -290,7 +290,7 @@ fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize, alloc:
         }
     }
     members.sort_unstable();
-    let mut entries = Covariant::new(Vec::new(), alloc);
+    let mut entries = Vec::new();
     for &(k, d) in items.iter() {
         let Some(it) = names.item_text(k) else { continue };
         match d {
@@ -302,7 +302,7 @@ fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize, alloc:
             }
             ItemDetail::Impl | ItemDetail::Trait => {
                 let is_trait = matches!(d, ItemDetail::Trait);
-                let mut head = Covariant::new(String::new(), alloc);
+                let mut head = String::new();
                 match it.impl_header {
                     Some(h) => format_into!(&mut head, "{h:.60}"),
                     None => format_into!(&mut head, "trait {}", it.name.unwrap_or("?")),
@@ -359,7 +359,7 @@ struct Tally {
 
 impl Tally {
     /// One body's verdicts filed.
-    fn file(&mut self, e: &Entry<'_>, at: usize, types: &BodyVerdict<'_>, borrows: &BorrowVerdict<'_>, took: Duration, spent: &Spent, alloc: Alloc<'static>) {
+    fn file(&mut self, e: &Entry<'_>, at: usize, types: &BodyVerdict<'_>, borrows: &BorrowVerdict, took: Duration, spent: &Spent, alloc: Alloc<'static>) {
         if matches!(types.refused, Some(Refused::NoBody)) {
             self.no_body += 1;
             return;
@@ -443,17 +443,17 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
     let mut t = Tally {
         no_body: 0,
         not_clean: Groups::new_in(alloc),
-        panics: Covariant::new(Vec::new(), alloc),
+        panics: Vec::new(),
         whole: 0,
         accepted: 0,
         refused: Groups::new_in(alloc),
-        findings: Covariant::new(Vec::new(), alloc),
+        findings: Vec::new(),
         finding_bodies: 0,
         kinds: ABTreeMap::new_in(alloc),
         spent: Spent::default(),
         checked: 0,
         borrows_ns: 0,
-        slowest: Covariant::new(Vec::new(), alloc),
+        slowest: Vec::new(),
     };
     let mut body_frame = must_ok(Frame::with_reserve(BODY_RESERVE, blaze_mem::tag::Tag::Infer), "the frame each body is checked in");
     let (mut taken, mut capped) = (0usize, false);
@@ -493,7 +493,7 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
 
     let refused = t.refused.total();
     let clean = t.whole + refused;
-    let mut out = Covariant::new(String::new(), alloc);
+    let mut out = String::new();
     format_into!(
         &mut out,
         "{cname}: clean bodies {clean}; borrow-checked whole {}; refused {refused}; accepted {}; findings {} (in {} bodies)\n",

@@ -590,7 +590,7 @@ impl BodyNeeds {
     }
 
     fn insert(&mut self, key: LibKey) -> bool {
-        let alloc = self.order.1;
+        let alloc = self.index.get().1;
         let added = if self.index.is_empty() {
             !self.order.contains(&key)
         } else {
@@ -2564,10 +2564,10 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
         if let Some(c) = container {
             if let Some(cr) = store.container_regions.get(&c) {
                 if matches!(self_, SelfTy::Ty(..)) {
-                    if let Some(sr) = cr.self_regions.as_deref().map(CapVec::as_slice) {
+                    if let Some(sr) = cr.self_regions.as_deref() {
                         given_self = Some({ copy_scratch(sr, alloc) });
                     }
-                    if let Some(tr) = cr.trait_regions.as_deref().map(CapVec::as_slice) {
+                    if let Some(tr) = cr.trait_regions.as_deref() {
                         given_impl_trait = Some({ copy_scratch(tr, alloc) });
                     }
                 }
@@ -3101,11 +3101,11 @@ mod legacy_const_read_tests {
             let owner = HeadOwner { item, offset, len: 4, expansion: None };
             let ty = PNode::Uint(UintTy::Usize);
             let head = crate::must_some(Ask::of(module, ty, edition, "n!()"), "length")
-                .in_head_item(owner, None, None, Covariant::new(super::CapVec::new(), a()), a());
+                .in_head_item(owner, None, None, super::CapVec::new(), a());
             let body = crate::must_some(Ask::in_body(module, ty, edition, "n!()", crate::must_ok(keys.item(item), "fn"), 0, None), "length");
             for ask in [head, body] {
                 let key = checker_of(ask.need);
-                store.maps.anon_asked.borrow_mut().push_in(ask);
+                store.maps.anon_asked.borrow_mut().push(ask);
                 crate::must_ok(file_asked(&mut store, &mut keys), "file constant");
                 let result = super::lower_member(names, &prepared, &mut keys, &mut store, key);
                 if name == "late" {
@@ -3321,7 +3321,7 @@ mod closure_param_regions_tests {
     }
 
     fn region_rows<'a>(body: &TypeckBody, alloc: blaze_own::Alloc<'a>) -> CapVec<RegionRow> {
-        let mut out = Covariant::new(CapVec::with_capacity(body.closure_param_regions.len()), alloc);
+        let mut out = CapVec::with_capacity(body.closure_param_regions.len());
         for r in body.closure_param_regions.iter() {
             out.push((r.param, r.path, r.own, r.kind));
         }

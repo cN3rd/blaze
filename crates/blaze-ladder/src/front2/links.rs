@@ -1846,7 +1846,7 @@ mod tests {
         let src_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "src frame");
         let src_erased = Erased::new(&src_frame);
         let alloc = src_erased.handle();
-        let mut text = Covariant::new(String::new(), alloc);
+        let mut text = String::new();
         for i in 0..400 {
             format_into(&mut text, format_args!("#[cfg(unix)] pub fn f_{i}(x: u64, y: u64) -> u64 {{ x + y }}\n"), alloc);
         }

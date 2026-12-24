@@ -1483,7 +1483,7 @@ fn classify_batch_emit_profiles<'a, R: LtoRunner>(
     shared: SharedAlloc<'static>,
     alloc: Alloc<'a>,
     runner: &R,
-) -> Result<(Guarded<'a, CapVec<EmitProfile>>, Guarded<'a, CapVec<Option<LoopHeat>>>), ExportLtoError> {
+) -> Result<(CapVec<EmitProfile>, CapVec<Option<LoopHeat>>), ExportLtoError> {
     let bn = mod_bodies.len().min(batch_origins.len());
     let mut batch_profiles = {
         CapVec::<EmitProfile>::with_capacity(bn)
@@ -2720,7 +2720,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
         // Snapshot names before each phase mutates the current body's declarations.
         let copy_decl = |origins: &[BatchOrigin], sym: Symbol| {
             let (item, name) = find_callee_decl(sym, origins, scc_members, adj_callee_syms.as_slice(), frontier)?;
-            Some((sym, item, Covariant::from_slice_in(name, alloc)))
+            Some((sym, item, <[_]>::to_vec(name)))
         };
         let mut resolved_direct = CapVec::new();
         for &(inst_u32, sig_id, callee_sym) in direct_syms.iter() {
@@ -4076,17 +4076,17 @@ impl EmittedBatchItem {
     }
 }
 
-/// Both guarded tables borrow C text that may move into the inline body.
-/// Release them immediately after machine emission, before collecting targets.
-struct LtoNames<'a, 't> {
+/// Both tables borrow C text that may move into the inline body.
+/// Finish machine emission before collecting targets.
+struct LtoNames<'t> {
     funcs: CapVec<Callee<'t>>,
-    c_statics: Guarded<'a, CapVec<crate::code_records::ForeignStatic<'t>>>,
+    c_statics: CapVec<crate::code_records::ForeignStatic<'t>>,
     statics: &'t [ItemKey],
     vtables: &'t [Symbol],
     tls: &'t [ItemKey],
 }
 
-impl<'a, 't> LtoNames<'a, 't> {
+impl<'t> LtoNames<'t> {
     #[expect(clippy::too_many_arguments, reason = "reconstruct all flattened reference tables in one scratch frame")]
     fn reconstruct(
         symbol: Symbol,
@@ -4096,7 +4096,7 @@ impl<'a, 't> LtoNames<'a, 't> {
         statics: &'t [ItemKey],
         vtables: &'t [Symbol],
         tls: &'t [ItemKey],
-        scratch: Alloc<'a>,
+        scratch: Alloc<'_>,
     ) -> Result<Self, ParLtoErr> {
         let (funcs, c_statics) = session::reconstruct(text, funcs, c_statics, scratch)
             .map_err(|what| ParLtoErr::BadRef { symbol: symbol.0, what, ref_id: 0 })?;
@@ -4147,7 +4147,7 @@ impl CompileSession {
         hot_callees: SharedVec<Symbol>,
         vtable_data: Vec<(Symbol, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>,
         verified: blaze_lir::Verified<'_>,
-        resolved: LtoNames<'a, '_>,
+        resolved: LtoNames<'_>,
         routines: crate::front2::builtins_shim::Routines<'d>,
         traps: &[blaze_code::record::TrapSource],
         abi_opts: OptRecordAbiOpts<'_>,
@@ -4166,7 +4166,7 @@ impl CompileSession {
         let names = InstanceNames {
             funcs: resolved.funcs.as_slice(),
             statics: resolved.statics,
-            c_statics: resolved.c_statics.0.as_slice(),
+            c_statics: resolved.c_statics.as_slice(),
             vtables: resolved.vtables,
             tls: resolved.tls,
         };
@@ -6176,7 +6176,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
 
     // Fold direct matches first. Only surviving non-leaves can gain matches from those aliases.
     for rehash in [false, true] {
-        if matches!(eligible.0.as_slice(), [] | [(_, None)]) {
+        if matches!(eligible.as_slice(), [] | [(_, None)]) {
             break;
         }
         let mut remaining = CapVec::new();
@@ -6186,7 +6186,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
             }
             for &(u, instance) in eligible.iter() {
                 // A post-lower quotient always retains exact callee identities.
-                if instance.is_none() && matches!(rep_of.0.get(u), Some(None)) && depth(u).copied().unwrap_or(0) > 0 {
+                if instance.is_none() && matches!(rep_of.get(u), Some(None)) && depth(u).copied().unwrap_or(0) > 0 {
                     remaining.push((u, instance));
                 }
             }
@@ -6265,7 +6265,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
                         scratch,
                     )?;
                     let Some(args) = arguments else { return Some(hash) };
-                    let mut declared = crate::guarded::Vec::new();
+                    let mut declared = Vec::new();
                     codec::put_declared_rows(&mut declared, im.declared.as_slice())?;
                     quotient_lir_hash(
                         args, flags, hash, im.built.func.view(),
@@ -6853,13 +6853,13 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
     )
     .map_err(into_dag_scc_err)?;
     let bn = scc_origins.len();
-    if scc_profiles.0.len() != bn || mod_bodies.len() != bn {
+    if scc_profiles.len() != bn || mod_bodies.len() != bn {
         return Err(DagSccErr::DecodeRecord {
             symbol: scc_origins.first().map_or([0; 32], |origin| origin.symbol.0),
             what: "SCC profiles, origins and module bodies differ in length",
         });
     }
-    let hot_count = scc_profiles.0.iter().filter(|&&p| p != EmitProfile::Fast).count();
+    let hot_count = scc_profiles.iter().filter(|&&p| p != EmitProfile::Fast).count();
     let mut inline_ns = 0u64;
     let mut scc_pgo: Option<PgoSiteTable<SharedAlloc<'static>>> = None;
 
@@ -6923,7 +6923,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
                     node_sccs,
                     adj_offsets,
                     adj,
-                    scc_profiles.0.as_slice(),
+                    scc_profiles.as_slice(),
                     dag_frontier,
                     shared,
                     alloc,
@@ -7001,7 +7001,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
                 CapVec::<usize>::with_capacity(bn.saturating_sub(hot_count))
             };
             for (b_idx, ((mb, &profile), origin)) in mod_bodies.into_iter()
-                .zip(scc_profiles.0.iter()).zip(scc_origins.iter()).enumerate()
+                .zip(scc_profiles.iter()).zip(scc_origins.iter()).enumerate()
             {
                 if profile != EmitProfile::Fast {
                     hot_mod_bodies.push(mb);
@@ -7064,7 +7064,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
             dag_frontier,
             node_sccs,
             node_flags,
-            scc_profiles.0.as_slice(),
+            scc_profiles.as_slice(),
             machine,
             scratch,
         )
@@ -7082,8 +7082,8 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
             b_idx,
             scc_origins.as_slice(),
             lto_bodies.as_slice(),
-            scc_profiles.0.as_slice(),
-            pre_loop_heats.0.as_slice(),
+            scc_profiles.as_slice(),
+            pre_loop_heats.as_slice(),
             &scc_by_sym,
             dag_frontier,
             scc_pgo.as_ref(),
@@ -7735,9 +7735,9 @@ where
 }
 
 /// Thin workers reuse any LIR materialized for summaries. Full workers need the reverse DAG.
-enum LtoSchedule<'a> {
+enum LtoSchedule {
     Thin {
-        summaries: Guarded<'a, CapVec<Option<ThinNodeSummary>>>,
+        summaries: CapVec<Option<ThinNodeSummary>>,
         slab: Option<InMemoryLirSlab>,
     },
     Full(SccCallers),
@@ -7925,7 +7925,7 @@ fn prepare_thin_schedule<'a, B: ExportLirBuilder, R: LtoRunner, C: ExportLtoCach
     alloc: Alloc<'a>,
     runner: &R,
     cache: &C,
-) -> Result<LtoSchedule<'a>, ExportLtoError> {
+) -> Result<LtoSchedule, ExportLtoError> {
     let num_nodes = eligible_rows.len();
     let summary_base = producer_digest.map(|prod| thin_summary_base_digest(prod, opts));
     let mut summary_keys = {
@@ -8246,7 +8246,7 @@ where
             .map_err(|error| ExportLtoError::Record { symbol: [0u8; 32], error })?;
         match &schedule {
             LtoSchedule::Thin { summaries, .. } => compute_thin_lto_keys(
-                &nodes, adj_offsets.as_slice(), adj.as_slice(), summaries.0.as_slice(),
+                &nodes, adj_offsets.as_slice(), adj.as_slice(), summaries.as_slice(),
                 producer_digest, &opts, bound_routines, persisted_pgo.as_ref(), effective_hot_threshold, alloc,
             ),
             LtoSchedule::Full(_) => compute_scc_lto_keys(
@@ -8375,7 +8375,7 @@ where
                 for &u in missed_nodes.iter() {
                     for &callee_u32 in csr_row(adj_offsets, adj, u) {
                         let v = u32_idx(callee_u32);
-                        if v != u && summaries.0.get(v).copied().flatten().is_some_and(|s| s.is_inline_candidate) {
+                        if v != u && summaries.get(v).copied().flatten().is_some_and(|s| s.is_inline_candidate) {
                             if let Some(mark) = needed_callee_mark.get_mut(v) {
                                 if !*mark {
                                     *mark = true;
@@ -9242,17 +9242,17 @@ use super::{
             let target = datum.target(CodeTarget { space: Space::Func, symbol });
             datum.words.push(Word { at, target, addend: 0 });
         }
-        let mut bytes = guard(CapVec::new(), alloc);
-        crate::must_ok(datum.seal(), "seal vtable datum").encode(&mut (&mut bytes.0, alloc));
-        let mut exact = guard(CapVec::new(), alloc);
-        let mut dynamic = guard(CapVec::new(), alloc);
-        crate::must_ok(absorb_vtable(64, table, bytes.0.as_slice(), &mut exact.0, &mut dynamic.0), "absorb vtable");
+        let mut bytes = CapVec::new();
+        crate::must_ok(datum.seal(), "seal vtable datum").encode(&mut (&mut bytes, alloc));
+        let mut exact = CapVec::new();
+        let mut dynamic = CapVec::new();
+        crate::must_ok(absorb_vtable(64, table, bytes.as_slice(), &mut exact, &mut dynamic), "absorb vtable");
         let first = crate::must_some(VtableMethodOffset::from_slot_index(64, 0), "valid vtable slot");
-        assert_eq!(exact.0.as_slice(), &[
+        assert_eq!(exact.as_slice(), &[
             (table, VtableSlotOffset::DropInPlace, drop_glue),
             (table, VtableSlotOffset::Method(first), method),
         ]);
-        assert_eq!(dynamic.0.as_slice(), &[(first, method)]);
+        assert_eq!(dynamic.as_slice(), &[(first, method)]);
     }
 
     #[test]
@@ -9573,9 +9573,9 @@ use super::{
         node_by_sym.insert(walk.symbol(r_call).0, 0);
         node_by_sym.insert(walk.symbol(r_tail).0, 1);
         node_by_sym.insert(walk.symbol(r_addr).0, 2);
-        let mut out = guard(CapVec::new(), alloc);
-        extract_direct_calls(bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out.0);
-        assert_eq!(out.0.as_slice(), &[0, 1], "must capture Call and br x16 TailCall, excluding FuncAddr");
+        let mut out = CapVec::new();
+        extract_direct_calls(bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out);
+        assert_eq!(out.as_slice(), &[0, 1], "must capture Call and br x16 TailCall, excluding FuncAddr");
     }
 
     #[test]
@@ -9590,7 +9590,7 @@ use super::{
         let base_lir = [Some([0xA1; 32]), Some([0xB2; 32]), Some([0xC3; 32])];
         let adj_offsets = [0u32, 1, 1, 1];
         let adj = [1u32];
-        let sccs = super::Covariant::new(tarjan_sccs(3, &adj_offsets, &adj, alloc), alloc);
+        let sccs = tarjan_sccs(3, &adj_offsets, &adj, alloc);
         let mut node_scc = [0u32; 3];
         for scc_idx in 0..sccs.len() {
             for &n in sccs.component(scc_idx) {
@@ -9631,67 +9631,67 @@ use super::{
 
         let base_nodes = make_nodes(base_lir, has_ext_ref);
         let k0 = compute_scc_lto_keys(&base_nodes, &adj_offsets, &adj, &sccs, prod, &base_opts, None, None, 100, alloc);
-        assert!(k0.0.iter().all(Option::is_some));
+        assert!(k0.iter().all(Option::is_some));
 
         // 1. Editing callee(1)'s LIR invalidates callee(1) AND caller(0), NOT unrelated(2)!
         let mut edited_callee = base_lir;
         edited_callee[1] = Some([0xFF; 32]);
         let nodes_cal = make_nodes(edited_callee, has_ext_ref);
         let k_cal = compute_scc_lto_keys(&nodes_cal, &adj_offsets, &adj, &sccs, prod, &base_opts, None, None, 100, alloc);
-        assert_ne!(k0.0[1], k_cal.0[1], "edited callee key must move");
-        assert_ne!(k0.0[0], k_cal.0[0], "caller of edited callee must invalidate transitively");
-        assert_eq!(k0.0[2], k_cal.0[2], "unrelated library function must stay cached!");
+        assert_ne!(k0[1], k_cal[1], "edited callee key must move");
+        assert_ne!(k0[0], k_cal[0], "caller of edited callee must invalidate transitively");
+        assert_eq!(k0[2], k_cal[2], "unrelated library function must stay cached!");
 
         // 2. Editing caller(0) alone leaves callee(1) and unrelated(2) cached!
         let mut edited_caller = base_lir;
         edited_caller[0] = Some([0xEE; 32]);
         let nodes_clr = make_nodes(edited_caller, has_ext_ref);
         let k_clr = compute_scc_lto_keys(&nodes_clr, &adj_offsets, &adj, &sccs, prod, &base_opts, None, None, 100, alloc);
-        assert_ne!(k0.0[0], k_clr.0[0]);
-        assert_eq!(k0.0[1], k_clr.0[1], "callee of edited caller must stay cached!");
-        assert_eq!(k0.0[2], k_clr.0[2]);
+        assert_ne!(k0[0], k_clr[0]);
+        assert_eq!(k0[1], k_clr[1], "callee of edited caller must stay cached!");
+        assert_eq!(k0[2], k_clr[2]);
 
         // 3. Changing inline policy or host machine features invalidates all keys.
         let mut opts_pol = base_opts;
         opts_pol.policy = InlinePolicy { cost_threshold: base_opts.policy.cost_threshold + 1, ..base_opts.policy };
         let k_pol = compute_scc_lto_keys(&base_nodes, &adj_offsets, &adj, &sccs, prod, &opts_pol, None, None, 100, alloc);
-        assert_ne!(k0.0[0], k_pol.0[0]);
-        assert_ne!(k0.0[1], k_pol.0[1]);
+        assert_ne!(k0[0], k_pol[0]);
+        assert_ne!(k0[1], k_pol[1]);
 
         let mut opts_mach = base_opts;
         opts_mach.machine.features ^= Machine::SME2;
         let k_mach = compute_scc_lto_keys(&base_nodes, &adj_offsets, &adj, &sccs, prod, &opts_mach, None, None, 100, alloc);
-        assert_ne!(k0.0[0], k_mach.0[0]);
+        assert_ne!(k0[0], k_mach[0]);
 
         // 4. Persisted PGO on callee(1) invalidates callee(1) + caller(0), NOT unrelated(2)!
         let pgo = PgoSiteTable::new_in(&[], &[BodyWeight { body: BodyId(syms[1].0), weight: 5000 }], 1, shared);
         let k_pgo = compute_scc_lto_keys(&base_nodes, &adj_offsets, &adj, &sccs, prod, &base_opts, None, Some(&pgo), 100, alloc);
         let k_lower_cutoff = compute_scc_lto_keys(&base_nodes, &adj_offsets, &adj, &sccs, prod, &base_opts, None, Some(&pgo), 48, alloc);
-        assert_ne!(k_pgo.0[2], k_lower_cutoff.0[2], "effective cutoff must invalidate an SCC with unchanged local PGO");
-        assert_ne!(k0.0[1], k_pgo.0[1]);
-        assert_ne!(k0.0[0], k_pgo.0[0]);
-        assert_eq!(k0.0[2], k_pgo.0[2], "unrelated fn must not be invalidated by another fn's PGO");
+        assert_ne!(k_pgo[2], k_lower_cutoff[2], "effective cutoff must invalidate an SCC with unchanged local PGO");
+        assert_ne!(k0[1], k_pgo[1]);
+        assert_ne!(k0[0], k_pgo[0]);
+        assert_eq!(k0[2], k_pgo[2], "unrelated fn must not be invalidated by another fn's PGO");
 
         // 5. Flipping Zero-ABI external-ref boundary on callee(1) invalidates callee(1) + caller(0), NOT unrelated(2)!
         let flipped_ext = [true, false, true];
         let nodes_abi = make_nodes(base_lir, flipped_ext);
         let k_abi = compute_scc_lto_keys(&nodes_abi, &adj_offsets, &adj, &sccs, prod, &base_opts, None, None, 100, alloc);
-        assert_ne!(k0.0[1], k_abi.0[1], "ABI external-ref flip must invalidate callee SCC");
-        assert_ne!(k0.0[0], k_abi.0[0], "caller SCC must invalidate when callee ABI changes");
-        assert_eq!(k0.0[2], k_abi.0[2], "unrelated SCC must stay cached on callee ABI flip");
+        assert_ne!(k0[1], k_abi[1], "ABI external-ref flip must invalidate callee SCC");
+        assert_ne!(k0[0], k_abi[0], "caller SCC must invalidate when callee ABI changes");
+        assert_eq!(k0[2], k_abi[2], "unrelated SCC must stay cached on callee ABI flip");
     }
 
-    struct CallChainBuilder<'a> {
+    struct CallChainBuilder {
         outer: (Symbol, ItemKey, &'static [u8]),
         leaf: (Symbol, ItemKey, &'static [u8]),
         main_bump: u128,
         leaf_addend: u128,
         leaf_inline_never: bool,
-        built_rows: Guarded<'a, CapVec<usize>>,
+        built_rows: CapVec<usize>,
         shared: SharedAlloc<'static>,
     }
 
-    impl CallChainBuilder<'_> {
+    impl CallChainBuilder {
         fn caller(
             &self,
             (callee_sym, callee_item, callee_name): (Symbol, ItemKey, &[u8]),
@@ -9764,7 +9764,7 @@ use super::{
         }
     }
 
-    impl ExportLirBuilder for CallChainBuilder<'_> {
+    impl ExportLirBuilder for CallChainBuilder {
         fn build_lir_batch(
             &mut self,
             rows: &[usize],
@@ -9774,7 +9774,7 @@ use super::{
             let mut out = Vec::with_capacity_in(rows.len(), shared);
             for &r in rows {
                 { 
-                    self.built_rows.0.push(r);
+                    self.built_rows.push(r);
                 }
                 let pair = match r {
                     0 => self.caller(self.outer, self.main_bump),
@@ -9877,7 +9877,7 @@ use super::{
             main_bump,
             leaf_addend,
             leaf_inline_never: false,
-            built_rows: guard(CapVec::new(), alloc),
+            built_rows: CapVec::new(),
             shared,
         };
 
@@ -9941,7 +9941,7 @@ use super::{
         assert_eq!(out2.times.emit_misses, 0);
         assert_eq!(out2.times.lir_hits, 0, "warm run must not decode BLZLIR03");
         assert_eq!(out2.times.lir_misses, 0);
-        assert!(mb2.built_rows.0.is_empty(), "warm run must never invoke ExportLirBuilder");
+        assert!(mb2.built_rows.is_empty(), "warm run must never invoke ExportLirBuilder");
         assert!(out2.rows.iter().all(|r| matches!(r, LtoRowResult::Cached { .. })), "warm hits must be zero-copy LtoRowResult::Cached");
 
         // 3. Edit ONLY ws_main: 3 library rows hit BLZOLT01, ONLY ws_main re-optimizes (reloading lib_outer's InlineBody from BLZOLT01)!
@@ -9963,7 +9963,7 @@ use super::{
         assert_eq!((out3.cached_sccs, out3.rebuilt_sccs), (3, 1));
         assert_eq!(out3.times.emit_hits, 3, "only edited ws_main should miss BLZOLT01");
         assert_eq!(out3.times.emit_misses, 1);
-        assert_eq!(mb3.built_rows.0.as_slice(), &[r_main], "only ws_main should build LIR");
+        assert_eq!(mb3.built_rows.as_slice(), &[r_main], "only ws_main should build LIR");
         let main_inlined_3 = crate::must_some(row_inlined(out3.rows.as_slice(), r_main), "edited ws_main re-optimized");
         assert!(main_inlined_3 >= 1, "edited ws_main must still inline cached lib_outer via BLZOLT01 InlineBody reload!");
 
@@ -10276,9 +10276,9 @@ use super::{
                 PNode::Ptr(Mutbl::Not, inner)
             }), "intern type");
             let args = crate::must_ok(tys.intern_list(&[ptr]), "intern arguments");
-            let mut name = guard(CapVec::new(), alloc);
-            crate::must_ok(crate::symbols::encode_instance_into(owner, args, tys.view(), &mut name.0, alloc), "encode instance");
-            crate::must_some(quotient_arguments(&name.0, owner, alloc), "read quotient arguments")
+            let mut name = CapVec::new();
+            crate::must_ok(crate::symbols::encode_instance_into(owner, args, tys.view(), &mut name, alloc), "encode instance");
+            crate::must_some(quotient_arguments(&name, owner, alloc), "read quotient arguments")
         };
         let owner = ItemKey(21);
         let raw = key(owner, UintTy::U8, false, false);
@@ -10302,9 +10302,9 @@ use super::{
             let inner = crate::must_ok(tys.intern(PNode::Uint(width)), "intern type");
             let ptr = crate::must_ok(tys.intern(PNode::Ptr(Mutbl::Not, inner)), "intern type");
             let args = crate::must_ok(tys.intern_list(&[ptr]), "intern arguments");
-            let mut name = guard(CapVec::new(), alloc);
-            crate::must_ok(crate::symbols::encode_instance_into(owner, args, tys.view(), &mut name.0, alloc), "encode instance");
-            crate::must_ok(walk.root_from::<()>(root, (owner, &name.0), 8), "register LTO row")
+            let mut name = CapVec::new();
+            crate::must_ok(crate::symbols::encode_instance_into(owner, args, tys.view(), &mut name, alloc), "encode instance");
+            crate::must_ok(walk.root_from::<()>(root, (owner, &name), 8), "register LTO row")
         });
         let identity = |_| {
             let mut b = Builder::<_, Full>::new_in(64, shared);
@@ -10372,16 +10372,16 @@ use super::{
         //   4, 5 -> leaves  (out_deg = 0 each)
         let adj_offsets = [0u32, 2, 3, 4, 5, 5, 5];
         let adj = [4u32, 5, 4, 3, 2];
-        let sccs = super::Covariant::new(tarjan_sccs(6, &adj_offsets, &adj, alloc), alloc);
+        let sccs = tarjan_sccs(6, &adj_offsets, &adj, alloc);
         let mut scc_ids = {
-            guard(CapVec::<usize>::with_capacity(sccs.len()), alloc)
+            CapVec::<usize>::with_capacity(sccs.len())
         };
         for s in 0..sccs.len() {
-            scc_ids.0.push(s);
+            scc_ids.push(s);
         }
-        lpt_sort_missed_sccs(scc_ids.0.as_mut_slice(), &sccs, &adj_offsets);
+        lpt_sort_missed_sccs(scc_ids.as_mut_slice(), &sccs, &adj_offsets);
         // Verify monotonically non-increasing `(out_degree, comp_len)` and ascending `scc_idx` on ties.
-        for pair in scc_ids.0.as_slice().windows(2) {
+        for pair in scc_ids.as_slice().windows(2) {
             let (a, b) = (pair[0], pair[1]);
             let wa = scc_lpt_weight(a, &sccs, &adj_offsets);
             let wb = scc_lpt_weight(b, &sccs, &adj_offsets);
@@ -10391,9 +10391,9 @@ use super::{
             );
         }
         // Heaviest SCC must be the 2-node SCC (out_deg=2, comp_len=2) ahead of node 0 (out_deg=2, comp_len=1).
-        let first_w = scc_lpt_weight(scc_ids.0[0], &sccs, &adj_offsets);
+        let first_w = scc_lpt_weight(scc_ids[0], &sccs, &adj_offsets);
         assert_eq!(first_w, (2, 2), "heaviest SCC (out_deg=2, size=2) must come first");
-        let second_w = scc_lpt_weight(scc_ids.0[1], &sccs, &adj_offsets);
+        let second_w = scc_lpt_weight(scc_ids[1], &sccs, &adj_offsets);
         assert_eq!(second_w, (2, 1), "second-heaviest SCC (out_deg=2, size=1) must come second");
 
         // 2. Verify `lpt_emit_order` puts heaviest post-LTO bodies first and breaks ties by
@@ -10467,7 +10467,7 @@ use super::{
         //   1: b_idx=3 (6 xors, node_idx=20 < 30 -> wins tie!)
         //   2: b_idx=1 (6 xors, node_idx=30)
         //   3: b_idx=0 (small, 1 xor)
-        assert_eq!(order.0.as_slice(), &[2, 3, 1, 0], "LPT emit order must place giant first and break ties by ascending node_idx");
+        assert_eq!(order.as_slice(), &[2, 3, 1, 0], "LPT emit order must place giant first and break ties by ascending node_idx");
 
         // 3. End-to-end bit-identical determinism under reverse-execution `LtoRunner` vs `SequentialLtoRunner`.
 
@@ -10536,7 +10536,7 @@ use super::{
         let syms = [Symbol([0x11; 32]), Symbol([0x22; 32])];
         let adj_offsets = [0u32, 1, 1];
         let adj = [1u32];
-        let sccs = super::Covariant::new(tarjan_sccs(2, &adj_offsets, &adj, alloc), alloc);
+        let sccs = tarjan_sccs(2, &adj_offsets, &adj, alloc);
         let mut node_scc = [0u32; 2];
         for scc_idx in 0..sccs.len() {
             for &n in sccs.component(scc_idx) {
@@ -10622,20 +10622,20 @@ use super::{
 
         for idx in 0..2 {
             bstd::test::assert_eq!(
-                k_gated.0[idx], k_static_loops.0[idx],
+                k_gated[idx], k_static_loops[idx],
                 "unprofiled pgo_gated_default defaults to NoPgoBehavior::StaticLoopsOnly and shares its SCC key"
             );
             bstd::test::assert_eq!(
-                k_opt_all_no_pgo.0[idx], k_opt_all.0[idx],
+                k_opt_all_no_pgo[idx], k_opt_all[idx],
                 "explicit NoPgoBehavior::OptAll without PGO canonicalizes to OptAll and shares SCC keys"
             );
-            bstd::test::assert_ne!(k_gated.0[idx], k_opt_all.0[idx], "default StaticLoopsOnly must isolate SCC key from OptAll (Rule 21)");
-            bstd::test::assert_ne!(k_gated.0[idx], k_fast_only.0[idx], "NoPgoBehavior::FastOnly must isolate SCC key (Rule 21)");
-            bstd::test::assert_ne!(k_static_loops.0[idx], k_fast_only.0[idx], "distinct NoPgoBehavior variants must isolate SCC key");
-            bstd::test::assert_ne!(k_gated.0[idx], k_pgo_flag.0[idx], "pgo_bytes presence bit must isolate SCC key");
-            bstd::test::assert_ne!(k_pgo_flag.0[idx], k_opt_all_pgo.0[idx], "PgoGated vs OptAll with PGO must isolate SCC key (Rule 21)");
-            bstd::test::assert_ne!(k_pgo_flag.0[idx], k_pgo_thresh.0[idx], "min_pgo_weight change must invalidate SCC key");
-            bstd::test::assert_ne!(k_pgo_flag.0[idx], k_pgo_no_loops.0[idx], "promote_unprofiled_loops change must invalidate SCC key");
+            bstd::test::assert_ne!(k_gated[idx], k_opt_all[idx], "default StaticLoopsOnly must isolate SCC key from OptAll (Rule 21)");
+            bstd::test::assert_ne!(k_gated[idx], k_fast_only[idx], "NoPgoBehavior::FastOnly must isolate SCC key (Rule 21)");
+            bstd::test::assert_ne!(k_static_loops[idx], k_fast_only[idx], "distinct NoPgoBehavior variants must isolate SCC key");
+            bstd::test::assert_ne!(k_gated[idx], k_pgo_flag[idx], "pgo_bytes presence bit must isolate SCC key");
+            bstd::test::assert_ne!(k_pgo_flag[idx], k_opt_all_pgo[idx], "PgoGated vs OptAll with PGO must isolate SCC key (Rule 21)");
+            bstd::test::assert_ne!(k_pgo_flag[idx], k_pgo_thresh[idx], "min_pgo_weight change must invalidate SCC key");
+            bstd::test::assert_ne!(k_pgo_flag[idx], k_pgo_no_loops[idx], "promote_unprofiled_loops change must invalidate SCC key");
         }
     }
 
@@ -11209,7 +11209,7 @@ use super::{
         //   tiny leaf: node 4 (body_bytes_est = 100 -> lowest priority!)
         let adj_offsets = [0u32, 0, 1, 2, 2, 2];
         let adj = [0u32, 1];
-        let sccs = super::Covariant::new(tarjan_sccs(5, &adj_offsets, &adj, alloc), alloc);
+        let sccs = tarjan_sccs(5, &adj_offsets, &adj, alloc);
         let mut scc_of = [0usize; 5];
         for s in 0..sccs.len() {
             for &n in sccs.component(s) {
@@ -11241,15 +11241,15 @@ use super::{
             alloc,
         );
         assert!(
-            prios.0[scc_of[3]] > prios.0[scc_of[0]],
+            prios[scc_of[3]] > prios[scc_of[0]],
             "giant straggler leaf (20k) must outrank medium chain (6k)"
         );
         assert!(
-            prios.0[scc_of[0]] > prios.0[scc_of[1]] && prios.0[scc_of[1]] > prios.0[scc_of[2]],
+            prios[scc_of[0]] > prios[scc_of[1]] && prios[scc_of[1]] > prios[scc_of[2]],
             "critical-path priority must accumulate parent weights bottom-up"
         );
         assert!(
-            prios.0[scc_of[0]] > prios.0[scc_of[4]],
+            prios[scc_of[0]] > prios[scc_of[4]],
             "deep chain must outrank tiny isolated leaf"
         );
 
@@ -11356,9 +11356,9 @@ use super::{
         let mut x64_bytes = crate::code_records::EncodedRecord::new_in(alloc);
         encode_bzcode10(&crate::must_ok(seal_x86_64(x64_e), "seal x64"), &mut x64_bytes);
 
-        let mut out = guard(CapVec::new(), alloc);
-        extract_direct_calls(x64_bytes.as_slice(), Arch::X86_64, &node_by_sym, &mut out.0);
-        assert_eq!(out.0.as_slice(), &[1, 2, 3], "x86-64 direct calls & tail jmps found; FuncAddr excluded");
+        let mut out = CapVec::new();
+        extract_direct_calls(x64_bytes.as_slice(), Arch::X86_64, &node_by_sym, &mut out);
+        assert_eq!(out.as_slice(), &[1, 2, 3], "x86-64 direct calls & tail jmps found; FuncAddr excluded");
 
         // 2. ARM64 `bzcode10`: `Branch26` (`bl`) + `GotPage21`/`GotPageOff12` + `br x16` (tail) +
         //    `GotPage21`/`GotPageOff12` + `nop` (`FuncAddr`, must be ignored).
@@ -11389,8 +11389,8 @@ use super::{
         let mut a64_bytes = crate::code_records::EncodedRecord::new_in(alloc);
         encode_bzcode10(&crate::must_ok(seal(a64_e), "seal a64"), &mut a64_bytes);
 
-        extract_direct_calls(a64_bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out.0);
-        assert_eq!(out.0.as_slice(), &[1, 2], "ARM64 Branch26 & br x16 tail found; FuncAddr excluded");
+        extract_direct_calls(a64_bytes.as_slice(), Arch::Arm64, &node_by_sym, &mut out);
+        assert_eq!(out.as_slice(), &[1, 2], "ARM64 Branch26 & br x16 tail found; FuncAddr excluded");
     }
 
     #[test]
@@ -11785,14 +11785,14 @@ use super::{
                 flags: f,
             },
             alloc);
-            let sccs = super::Covariant::new(tarjan_sccs(1, &[0, 0], &[], alloc), alloc);
+            let sccs = tarjan_sccs(1, &[0, 0], &[], alloc);
             let pgo_empty = PgoSiteTable::new_in(&[], &[], 1, shared);
             let ind = IndirectSiteEntry::monomorphic(BodyId(sym_c.0), 1, BodyId(sym_leaf.0), 100, 100);
             let pgo_ind = PgoSiteTable::new_with_indirect_in(&[], &[], &[ind], 1, shared);
             let prod_ind = Some(LtoProducerId::for_tests(b"indirect-pgo-key"));
             let k_no_ind = compute_scc_lto_keys(&nodes, &[0, 0], &[], &sccs, prod_ind, &opts, None, Some(&pgo_empty), 0, alloc);
             let k_with_ind = compute_scc_lto_keys(&nodes, &[0, 0], &[], &sccs, prod_ind, &opts, None, Some(&pgo_ind), 0, alloc);
-            assert_ne!(k_no_ind.0[0], k_with_ind.0[0], "persisted PGO indirect-site entries must move BLZOLT01 key (Rule 21)");
+            assert_ne!(k_no_ind[0], k_with_ind[0], "persisted PGO indirect-site entries must move BLZOLT01 key (Rule 21)");
         }
     }
 
@@ -12431,7 +12431,7 @@ use super::{
         const TOTAL: usize = 51;
         const HEAVY_ROW_IDX: usize = 37;
         let mut walk = Walk::new_in(alloc);
-        let mut rows = { guard(CapVec::with_capacity(TOTAL), alloc) };
+        let mut rows = { CapVec::with_capacity(TOTAL) };
         let mut slab = InMemoryLirSlab::with_rows_in(TOTAL, shared);
         for i in 0..TOTAL {
             let name = [
@@ -12444,7 +12444,7 @@ use super::{
                 b'0' + crate::must_ok(u8::try_from(i % 10), "fixture value fits u8"),
             ];
             let r = crate::must_ok(walk.root::<()>((ItemKey(10_000 + crate::must_ok(u128::try_from(i), "fixture value fits u128")), &name), TOTAL), "register LTO row");
-            rows.0.push(r);
+            rows.push(r);
             let adds = if i == HEAVY_ROW_IDX { 48 } else { 1 };
             slab.insert(r, build_body(adds, i), Vec::new_in(shared));
         }
@@ -12502,18 +12502,18 @@ use super::{
                 let mut rem = Vec::with_capacity_in(node_count, out_alloc);
                 rem.extend_from_slice(deps_count);
                 let scratch = out_alloc.local();
-                let mut ready = guard(DagReadyHeap::with_capacity(node_count), scratch);
+                let mut ready = DagReadyHeap::with_capacity(node_count);
                 for (u, &deg) in deps_count.iter().enumerate() {
                     if deg == 0 {
                         let id = crate::must_ok(u32::try_from(u), "fixture value fits u32");
-                        ready.0.push(priorities[u], id);
+                        ready.push(priorities[u], id);
                     }
                 }
                 let mut slots: SharedVec<Option<T>> = SharedVec::with_capacity_in(node_count, out_alloc);
                 for _ in 0..node_count {
                     slots.push_in(None);
                 }
-                while let Some((_, u_u32)) = ready.0.pop() {
+                while let Some((_, u_u32)) = ready.pop() {
                     let u = crate::must_ok(usize::try_from(u_u32), "fixture value fits usize");
                     self.dispatched.borrow_mut().push(u);
                     let val = {
@@ -12527,7 +12527,7 @@ use super::{
                         let v = crate::must_ok(usize::try_from(v_u32), "fixture value fits usize");
                         rem[v] -= 1;
                         if rem[v] == 0 {
-                            ready.0.push(priorities[v], v_u32);
+                            ready.push(priorities[v], v_u32);
                         }
                     }
                 }
@@ -12548,7 +12548,7 @@ use super::{
         let mut builder = UnusedBuilder("in-memory BuiltLir fast-path must never invoke ExportLirBuilder");
         let out = crate::must_ok(optimize_export_all_par_with_calls(
             &walk,
-            rows.0.as_slice(),
+            rows.as_slice(),
             |_| true,
             |_| false,
             |_| true,
@@ -12626,12 +12626,12 @@ use super::{
             }
             let mut rem: Vec<AtomicU32, SharedAlloc<'static>> = Vec::with_capacity_in(node_count, out_alloc);
             let local = out_alloc.local();
-            let mut ready_heap = guard(DagReadyHeap::with_capacity(node_count), local);
+            let mut ready_heap = DagReadyHeap::with_capacity(node_count);
             for (u, &deg) in deps_count.iter().enumerate() {
                 rem.push(AtomicU32::new(deg));
                 if deg == 0 {
                     let id = crate::must_ok(u32::try_from(u), "fixture value fits u32");
-                    ready_heap.0.push(priorities[u], id);
+                    ready_heap.push(priorities[u], id);
                 }
             }
             let mut slots: SharedVec<bstd::sync::PublishOnce<T>> =
@@ -12642,7 +12642,7 @@ use super::{
 
             let label = if self.0.is_some() { "test: kahn ready" } else { "test: par kahn ready" };
             // Workers borrow only the heap. Its local teardown guard outlives the scoped join.
-            let queue = bstd::sync::Lock::new(label, &mut ready_heap.0);
+            let queue = bstd::sync::Lock::new(label, &mut ready_heap);
             let done_count = AtomicUsize::new(0);
             let rem_ref = rem.as_slice();
             let slots_ref = slots.as_slice();
@@ -14057,7 +14057,7 @@ use super::{
                 flags: f,
             },
             alloc);
-            let sccs = super::Covariant::new(tarjan_sccs(1, &[0, 0], &[], alloc), alloc);
+            let sccs = tarjan_sccs(1, &[0, 0], &[], alloc);
             let mut opts = ExportLtoOpts::for_export(blaze_emit::Isa {
                 arch: blaze_emit::Arch::Arm64,
                 lse: true,
@@ -14070,10 +14070,10 @@ use super::{
             let scc_v2_driver = compute_scc_lto_keys(&same_lir_nodes, &[0, 0], &[], &sccs, Some(prod_v2_driver), &opts, None, None, 100, alloc);
             let scc_v2_version = compute_scc_lto_keys(&same_lir_nodes, &[0, 0], &[], &sccs, Some(prod_v2_version), &opts, None, None, 100, alloc);
 
-            let k1 = crate::must_some(scc_v1.0[0], "v1 BLZOLT01 key");
-            let k2_b = crate::must_some(scc_v2_builder.0[0], "v2 builder BLZOLT01 key");
-            let k2_d = crate::must_some(scc_v2_driver.0[0], "v2 driver BLZOLT01 key");
-            let k2_v = crate::must_some(scc_v2_version.0[0], "v2 version BLZOLT01 key");
+            let k1 = crate::must_some(scc_v1[0], "v1 BLZOLT01 key");
+            let k2_b = crate::must_some(scc_v2_builder[0], "v2 builder BLZOLT01 key");
+            let k2_d = crate::must_some(scc_v2_driver[0], "v2 driver BLZOLT01 key");
+            let k2_v = crate::must_some(scc_v2_version[0], "v2 version BLZOLT01 key");
             assert_ne!(k1, k2_b, "BLZOLT01 key must differ across CodeBuilder producers");
             assert_ne!(k1, k2_d, "BLZOLT01 key must differ across LTO driver builds");
             assert_ne!(k1, k2_v, "BLZOLT01 key must differ across compiler versions");
@@ -14132,7 +14132,7 @@ use super::{
             main_bump: 1,
             leaf_addend,
             leaf_inline_never,
-            built_rows: guard(CapVec::new(), alloc),
+            built_rows: CapVec::new(),
             shared,
         };
 
@@ -14228,7 +14228,7 @@ use super::{
         ), "warm thin run");
         assert_eq!(warm.times.lto_thin_cache_hits, n);
         assert_eq!(warm.times.lto_thin_recompiled, 0);
-        assert!(mb2.built_rows.0.is_empty(), "warm thin run must never rebuild LIR");
+        assert!(mb2.built_rows.is_empty(), "warm thin run must never rebuild LIR");
 
         // 3. Causal proof (Rule 23): edit 1 leaf body (7 -> 13) without changing its inline summary!
         //    ONLY that 1 leaf recompiles; all N - 1 other functions hit cache directly!
@@ -14258,7 +14258,7 @@ use super::{
             "all N - 1 unchanged functions must hit cached CodeRecords"
         );
         assert_eq!(
-            mb3.built_rows.0.as_slice(),
+            mb3.built_rows.as_slice(),
             &[r_leaf],
             "only the edited leaf may enter LIR building"
         );

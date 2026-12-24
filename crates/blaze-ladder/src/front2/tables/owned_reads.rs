@@ -545,13 +545,13 @@ mod mod_bloom_tests {
         rec.binding(m1, Namespace::Types, "OuterOnly");
         rec.leave();
 
-        let mut outer_blooms = Covariant::new(Vec::new(), alloc);
+        let mut outer_blooms = Vec::new();
         crate::must_ok(rec.mod_blooms_of(outer, &mut |m, b| { outer_blooms.push((m, b)) }), "outer blooms");
         assert_eq!(outer_blooms.len(), 2);
         assert_eq!(outer_blooms[0], (m1, name_bloom_bits(Namespace::Types, "OuterOnly")));
         assert_eq!(outer_blooms[1], (m2, name_bloom_bits(Namespace::Types, "Foo")));
 
-        let mut inner_blooms = Covariant::new(Vec::new(), alloc);
+        let mut inner_blooms = Vec::new();
         crate::must_ok(rec.mod_blooms_of(inner, &mut |m, b| { inner_blooms.push((m, b)) }), "inner blooms");
         assert_eq!(inner_blooms.len(), 1);
         assert_eq!(
@@ -566,8 +566,8 @@ mod mod_bloom_tests {
         planted.binding(m1, Namespace::Values, "bar");
         planted.leave();
         planted.leave();
-        let mut p_outer = Covariant::new(Vec::new(), alloc);
-        let mut p_inner = Covariant::new(Vec::new(), alloc);
+        let mut p_outer = Vec::new();
+        let mut p_inner = Vec::new();
         crate::must_ok(planted.mod_blooms_of(outer, &mut |m, b| { p_outer.push((m, b)) }), "planted outer");
         crate::must_ok(planted.mod_blooms_of(inner, &mut |m, b| { p_inner.push((m, b)) }), "planted inner");
         assert_eq!(p_outer.as_slice(), &[(m1, name_bloom_bits(Namespace::Values, "bar"))]);

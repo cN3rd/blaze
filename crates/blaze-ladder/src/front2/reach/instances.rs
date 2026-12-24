@@ -254,7 +254,7 @@ impl Default for Instances {
             decided: Covariant::new(Map::new(), alloc),
             bodies_read: 0,
             first_read: false,
-            by_trait: Covariant::new(Map::new(), alloc),
+            by_trait: Map::new(),
             by_trait_of: None,
             unread_shapes: CapVec::new(),
             at_param: Covariant::new(Map::new(), alloc),
@@ -291,7 +291,7 @@ impl Instances {
     /// Publish failures after the walk so neither visit deduplication nor a
     /// provided method replacing a declaration can discard a filing error.
     pub(super) fn finish(self, census: &mut Census<'_>) {
-        for clash in self.key_failures.into_items() {
+        for clash in self.key_failures.into_iter() {
             let failed = Reached::Failed {
                 class: Box::from(clash.reason()), detail: format!("{clash}").into_boxed_str(), refusal: None,
             };
@@ -381,7 +381,7 @@ impl Instances {
                     shapes.extend_from_slice(met_sorted.as_slice());
                 } else {
                     let met = &self.shapes;
-                    let filed: &[Shape] = (*self.by_trait).get(&m.trait_).map_or(&[], |v| v.as_slice());
+                    let filed: &[Shape] = self.by_trait.get(&m.trait_).map_or(&[], |v| v.as_slice());
                     let lowered = match (*self.at_param).get(&m.trait_) {
                         Some(AtParam::Lowered(v)) => v.as_slice(),
                         Some(AtParam::Gap) | None => &[],
@@ -570,7 +570,7 @@ impl Instances {
                     {
                         let mut ks = CapVec::new();
                         if let Some(b) = r.buckets.as_ref() {
-                            ks.extend(b.shapeless_unread().into_items());
+                            ks.extend(b.shapeless_unread().into_iter());
                             // Narrowed as the `(trait_, Param)` question just answered was.
                             ks.extend_from_slice(&b.negative_of(trait_, Shape::Param, b.home_of(trait_, Shape::Param)));
                         }
@@ -651,7 +651,7 @@ fn supertrait_closure(r: &mut Records<'_, '_>, principals: &[ItemKey], out: &mut
         let Some(def) = r.store.trait_defs.probe(t).loaded() else { return false };
         for c in def.supertraits.iter() {
             match c {
-                tc::PClause::Trait { trait_, .. } | tc::PClause::Projection { trait_, .. } => stack.push(trait_),
+                tc::PClause::Trait { trait_, .. } | tc::PClause::Projection { trait_, .. } => stack.push(*trait_),
                 tc::PClause::Const { .. } | tc::PClause::ForFields { .. } | tc::PClause::TypeOutlives { .. } | tc::PClause::RegionOutlives { .. } | tc::PClause::RowLacks { .. } => {}
             }
         }

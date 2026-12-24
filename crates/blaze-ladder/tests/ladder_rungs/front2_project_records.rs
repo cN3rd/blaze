@@ -130,7 +130,7 @@ fn verdict_text(v: &BodyVerdict<'_>) -> String {
 
 /// The planted bug: an entry's chain from its own part alone, without the entries it is
 /// written in.
-fn chain_without_parents(_outline: &Outline<'_>, item: &Item, text: &str) -> ContentId {
+fn chain_without_parents(_outline: &Outline, item: &Item, text: &str) -> ContentId {
     let mut h = Hasher::new(CHAIN_DOMAIN);
     let name = item.name.map_or("", |range| item.text(text, range));
     h.update(&[item.kind().byte()]).update(&u32::try_from(name.len()).must("name length").to_le_bytes()).update(name.as_bytes()).update(&item.disambiguator.to_le_bytes());

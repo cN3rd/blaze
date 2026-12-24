@@ -679,9 +679,9 @@ mod tests {
         fn seen(&self, krate: usize) -> Option<blaze_expand::seen::SeenRoot<'_>> {
             (krate == 0).then_some(blaze_expand::seen::SeenRoot::Package)
         }
-        fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<super::super::String> {
+        fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<String> {
             // As `CrateEnv::shown_file` for the dependency tempo-node 1.0.0.
-            let mut out = super::Covariant::new(super::String::new(), alloc);
+            let mut out = String::new();
             core::fmt::Write::write_fmt(&mut out, format_args!("tempo-node-1.0.0/{path}")).ok()?;
             (krate == 0).then_some(out)
         }
@@ -692,7 +692,7 @@ mod tests {
             Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Failed })
         }
         // Its macros never run: nothing to file.
-        fn file_left_reads(&self, _: usize, _: blaze_scope::left_reads::CallAt<'_>, _: &blaze_expand::Reads<'_>, _: core::ops::Range<usize>, _: Alloc<'_>) -> u32 {
+        fn file_left_reads(&self, _: usize, _: blaze_scope::left_reads::CallAt<'_>, _: &blaze_expand::Reads, _: core::ops::Range<usize>, _: Alloc<'_>) -> u32 {
             0
         }
         // Its one data file is in its package: nothing to tell.

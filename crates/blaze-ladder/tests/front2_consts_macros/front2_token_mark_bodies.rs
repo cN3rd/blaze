@@ -1189,7 +1189,7 @@ dep::make_body_macro_fn!();
         ("body_call_neg_def", Asked::Free(fn_key("body_call_neg_def")), "OpaqueWithoutModule"),
     ];
 
-    let mut failed = blaze_ladder::Covariant::new(blaze_own::cap::Vec::new(), test_alloc);
+    let mut failed = blaze_own::cap::Vec::new();
     let sources = [SourceFile { path: "src/main.rs", text: APP }];
     let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
     {

@@ -7507,7 +7507,7 @@ mod tests {
             alloc: Alloc<'a>,
             tier: OptTier,
             plant: PolyGuardPlant,
-        ) -> PolyDedupDecision<'a> {
+        ) -> PolyDedupDecision {
             let decision = if plant == PolyGuardPlant::None {
                 crate::must_ok(evaluate_poly_dedup(item, args, usage, ground, alloc, tier), "evaluate poly dedup")
             } else {
@@ -7520,7 +7520,7 @@ mod tests {
             decision
         }
 
-        fn sharing_key(decision: PolyDedupDecision<'_>, item: ItemKey, tier: OptTier) -> Result<(PolyShapeKey, Symbol), Broken<PolyBroken>> {
+        fn sharing_key(decision: PolyDedupDecision, item: ItemKey, tier: OptTier) -> Result<(PolyShapeKey, Symbol), Broken<PolyBroken>> {
             match decision {
                 PolyDedupDecision::Deduplicate { item: got_item, shape_key, opt_tier, canonical }
                     if got_item == item && opt_tier == tier && canonical.shape_key == shape_key
@@ -8050,11 +8050,11 @@ mod tests {
         usage: ParamUse,
         edge: Option<(ItemKey, PTy, bool)>,
         alloc: Alloc<'a>,
-    ) -> FnAnalysis<'a> {
-        let mut local_use = Covariant::new(CapVec::new(), alloc);
+    ) -> FnAnalysis {
+        let mut local_use = CapVec::new();
         local_use.push(usage);
-        let mut call_edges = Covariant::new(CapVec::new(), alloc);
-        let mut edge_args = Covariant::new(CapVec::new(), alloc);
+        let mut call_edges = CapVec::new();
+        let mut edge_args = CapVec::new();
         if let Some((callee, ty, is_drop_edge)) = edge {
             call_edges.push(CallEdge { callee, args_start: 0, args_len: 1, is_drop_edge });
             edge_args.push(ty)
@@ -8127,8 +8127,8 @@ mod tests {
         let c2 = crate::must_ok(canonicalize_args(&usage, &args_2, alloc), "canonicalize args");
 
         // 1. Determinism across distinct PortableTys tables (Rule 25).
-        let mut bytes1 = Covariant::new(CapVec::new(), alloc);
-        let mut bytes2 = Covariant::new(CapVec::new(), alloc);
+        let mut bytes1 = CapVec::new();
+        let mut bytes2 = CapVec::new();
         // The public encoder's output must survive the end of its scratch frame.
         {
             let scratch = test_frame();
@@ -8315,9 +8315,9 @@ mod tests {
             (Which::ReadViaCopy, ParamUse::SIZE_ALIGN | ParamUse::BY_VALUE),
             (Which::WrappingAdd, ParamUse::VALUE_OP),
         ];
-        let mut call_edges = Covariant::new(CapVec::new(), alloc);
-        let mut edge_args = Covariant::new(CapVec::new(), alloc);
-        let mut stack = Covariant::new(CapVec::new(), alloc);
+        let mut call_edges = CapVec::new();
+        let mut edge_args = CapVec::new();
+        let mut stack = CapVec::new();
         for (which, usage) in cases {
             let mut local_use = [ParamUse::NONE];
             let facts = IntrinsicFacts(which);
@@ -8366,8 +8366,8 @@ mod tests {
         assert_ne!(d40_a, d40_b);
 
         let fn_key = ItemKey(0x8301);
-        let mut out_a = Covariant::new(CapVec::new(), alloc);
-        let mut out_b = Covariant::new(CapVec::new(), alloc);
+        let mut out_a = CapVec::new();
+        let mut out_b = CapVec::new();
         crate::must_ok(encode_canonical_instance_in(fn_key, &[CanonTy::Concrete(d40_a)], g1.view(), &mut out_a, alloc), "encode canonical instance in");
         crate::must_ok(encode_canonical_instance_in(fn_key, &[CanonTy::Concrete(d40_b)], g2.view(), &mut out_b, alloc), "encode canonical instance in");
 
@@ -8613,7 +8613,7 @@ mod tests {
         }];
         let adt_graph = crate::must_ok(analyze_adt_graph(&adts, &NoFacts, alloc), "analyze adt graph");
         struct WeakFacts<'a> {
-            graph: &'a AdtGraphSummary<'a>,
+            graph: &'a AdtGraphSummary,
         }
         impl AnalysisFacts for WeakFacts<'_> {
             fn adt_summary(&self, adt: ItemKey) -> Option<(&[AdtParamUse], bool)> {
@@ -8623,9 +8623,9 @@ mod tests {
         let facts = WeakFacts { graph: &adt_graph };
 
         let mut local_use = [ParamUse::NONE; 2];
-        let mut call_edges = Covariant::new(CapVec::new(), alloc);
-        let mut edge_args = Covariant::new(CapVec::new(), alloc);
-        let mut stack = Covariant::new(CapVec::new(), alloc);
+        let mut call_edges = CapVec::new();
+        let mut edge_args = CapVec::new();
+        let mut stack = CapVec::new();
         let mut cx = CheckedWalkCx {
             tys: tys.view(),
             facts: &facts,
@@ -9953,7 +9953,7 @@ mod tests {
 
         // Helper: canonicalize a batch of concrete instantiations and count unique symbols + hits.
         let measure_sharing = |fn_key: ItemKey, usage: &[ParamUse], args_batch: &[ArgInfo], g: &mut PortableTys<'_>| -> (usize, usize) {
-            let mut seen = Covariant::new(CapVec::new(), alloc);
+            let mut seen = CapVec::new();
             let mut canonical_hits = 0usize;
             for &arg in args_batch {
                 let ci = crate::must_ok(canonicalize_instance_key(fn_key, usage, &[arg], g, alloc, alloc), "canonicalize instance key");
@@ -10489,7 +10489,7 @@ mod tests {
         );
 
         struct GuardFacts<'a> {
-            summary: &'a AdtGraphSummary<'a>,
+            summary: &'a AdtGraphSummary,
         }
         impl AnalysisFacts for GuardFacts<'_> {
             fn adt_summary(&self, adt: ItemKey) -> Option<(&[AdtParamUse], bool)> {

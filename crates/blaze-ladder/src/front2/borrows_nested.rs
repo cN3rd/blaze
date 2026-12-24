@@ -1271,7 +1271,7 @@ mod env_tests {
 
         // FnOnceOnly: o5 -> Capture(3), o6 -> Capture(4); o2 and o3 stay Env and are forbidden.
         let mut ext = base;
-        let mut forbid = Covariant::new(Vec::new(), alloc);
+        let mut forbid = Vec::new();
         assert!(apply_closure_env(&env_caps, ClosureEnvUse::FnOnceOnly, &mut ext, &mut forbid, alloc));
         assert_eq!(ext[2].1, External::Env);
         assert_eq!(ext[3].1, External::Env);
@@ -1283,7 +1283,7 @@ mod env_tests {
 
         // FnOrFnMut: nothing promoted; all 4 Env origins forbidden.
         let mut ext = base;
-        let mut forbid = Covariant::new(Vec::new(), alloc);
+        let mut forbid = Vec::new();
         assert!(apply_closure_env(&env_caps, ClosureEnvUse::FnOrFnMut, &mut ext, &mut forbid, alloc));
         assert_eq!(ext[5].1, External::Env);
         assert_eq!(ext[6].1, External::Env);
@@ -1292,7 +1292,7 @@ mod env_tests {
 
         // Unknown: ByMutRef stays unpromoted and unforbidden (conservative NestedOutlives); ByValue still forbidden.
         let mut ext = base;
-        let mut forbid = Covariant::new(Vec::new(), alloc);
+        let mut forbid = Vec::new();
         assert!(apply_closure_env(&env_caps, ClosureEnvUse::Unknown, &mut ext, &mut forbid, alloc));
         assert_eq!(ext[5].1, External::Env);
         assert_eq!(forbid.as_slice(), &[Origin(2), Origin(3)]);
@@ -1302,7 +1302,7 @@ mod env_tests {
         // Misaligned prefix fails atomically with no mutation.
         let mut bad = base;
         bad[7].1 = External::Capture(99);
-        let mut forbid = Covariant::new(Vec::new(), alloc);
+        let mut forbid = Vec::new();
         assert!(!apply_closure_env(&env_caps, ClosureEnvUse::FnOnceOnly, &mut bad, &mut forbid, alloc));
         assert_eq!(bad[5].1, External::Env);
         assert!(forbid.is_empty());
@@ -1345,20 +1345,20 @@ mod env_tests {
     #[test]
     fn bounds_on_long_owner_chain_and_cycle() {
         let alloc = Alloc::global();
-        let mut ext = guard(Vec::new(), alloc);
-        let mut known = guard(Vec::new(), alloc);
-        ext.0.push((Origin(0), External::Late));
+        let mut ext = Vec::new();
+        let mut known = Vec::new();
+        ext.push((Origin(0), External::Late));
         for i in 1..=500u32 {
-            ext.0.push((Origin(i), External::Param(i)));
-            known.0.push((Origin(i), Origin(i - 1)));
+            ext.push((Origin(i), External::Param(i)));
+            known.push((Origin(i), Origin(i - 1)));
         }
-        assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Upper, alloc), Some(Need::Param(1)));
-        known.0.push((Origin(0), Origin(500)));
-        assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Upper, alloc), Some(Need::Param(1)));
-        assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Lower, alloc), Some(Need::Param(500)));
-        ext.0.push((Origin(501), External::Static));
-        known.0.push((Origin(250), Origin(501)));
-        assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Lower, alloc), Some(Need::Static));
+        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Upper, alloc), Some(Need::Param(1)));
+        known.push((Origin(0), Origin(500)));
+        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Upper, alloc), Some(Need::Param(1)));
+        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Lower, alloc), Some(Need::Param(500)));
+        ext.push((Origin(501), External::Static));
+        known.push((Origin(250), Origin(501)));
+        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Lower, alloc), Some(Need::Static));
     }
 
     #[test]

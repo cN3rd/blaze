@@ -763,12 +763,12 @@ mod tests {
             }
         };
 
-        let mut needs = guard(Vec::new(), alloc);
+        let mut needs = Vec::new();
         {
             let mut body = crate::must_ok(tc::PortableTys::over(&store, alloc), "body types");
-            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, dual_buf, &mut needs.0, alloc), "dual buffer");
+            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, dual_buf, &mut needs, alloc), "dual buffer");
         }
-        assert_eq!(needs.0.len(), 2, "must collect ALL matching DropWith<C> impls, not stop at first");
+        assert_eq!(needs.len(), 2, "must collect ALL matching DropWith<C> impls, not stop at first");
 
         let cand_a = CandidateBinding {
             local: 1,
@@ -784,21 +784,21 @@ mod tests {
             initialized: true,
             borrow: BorrowState::Unborrowed,
         };
-        let mut scratch = guard(Vec::new(), alloc);
+        let mut scratch = Vec::new();
         assert_eq!(
-            select_need_for_candidates(&needs.0, &[cand_a], store.view(), store.view(), &mut scratch.0),
+            select_need_for_candidates(&needs, &[cand_a], store.view(), store.view(), &mut scratch),
             MultiResolveOutcome::Resolved { need_idx: 0, local: 1 }
         );
         assert_eq!(
-            select_need_for_candidates(&needs.0, &[cand_b], store.view(), store.view(), &mut scratch.0),
+            select_need_for_candidates(&needs, &[cand_b], store.view(), store.view(), &mut scratch),
             MultiResolveOutcome::Resolved { need_idx: 1, local: 2 }
         );
         assert_eq!(
-            select_need_for_candidates(&needs.0, &[cand_a, cand_b], store.view(), store.view(), &mut scratch.0),
+            select_need_for_candidates(&needs, &[cand_a, cand_b], store.view(), store.view(), &mut scratch),
             MultiResolveOutcome::Ambiguous { first: 1, second: 2 }
         );
         assert_eq!(
-            select_need_for_candidates(&needs.0, &[], store.view(), store.view(), &mut scratch.0),
+            select_need_for_candidates(&needs, &[], store.view(), store.view(), &mut scratch),
             MultiResolveOutcome::Missing
         );
     }
@@ -907,15 +907,15 @@ mod tests {
         let lookup = |shape| -> &[ImplPattern] {
             if shape == Shape::Adt(leaf) { &leaves } else if shape == Shape::Tuple(2) { &pairs } else { &[] }
         };
-        let mut needs = guard(Vec::new(), alloc);
+        let mut needs = Vec::new();
         {
             let mut work = tc::PortableTys::new_in(alloc);
             let mixed = crate::must_ok(work.copy_from(body, PTy(5), None), "mixed pair");
             let same = crate::must_ok(work.copy_from(body, PTy(4), None), "same pair");
-            crate::must_ok(resolve_all_needs(&lookup, store, &mut work, mixed, &mut needs.0, alloc), "mixed pair");
-            assert!(needs.0.is_empty());
-            crate::must_ok(resolve_all_needs(&lookup, store, &mut work, same, &mut needs.0, alloc), "same pair");
-            assert_eq!(needs.0.len(), 1);
+            crate::must_ok(resolve_all_needs(&lookup, store, &mut work, mixed, &mut needs, alloc), "mixed pair");
+            assert!(needs.is_empty());
+            crate::must_ok(resolve_all_needs(&lookup, store, &mut work, same, &mut needs, alloc), "same pair");
+            assert_eq!(needs.len(), 1);
 
             // impl<T, C> DropWith<&C> for Leaf<T>. Each leaf has its own C.
             let generic = [ImplPattern {
@@ -924,10 +924,10 @@ mod tests {
             let generic_lookup = |shape| -> &[ImplPattern] {
                 if shape == Shape::Adt(leaf) { &generic } else { lookup(shape) }
             };
-            needs.0.clear();
-            crate::must_ok(resolve_all_needs(&generic_lookup, store, &mut work, mixed, &mut needs.0, alloc), "generic pair");
-            assert_eq!(needs.0.len(), 1);
-            for need in needs.0.iter() {
+            needs.clear();
+            crate::must_ok(resolve_all_needs(&generic_lookup, store, &mut work, mixed, &mut needs, alloc), "generic pair");
+            assert_eq!(needs.len(), 1);
+            for need in needs.iter() {
                 assert_eq!(need.kind, super::NeedKind::Shared);
                 assert!(super::binding_matches(need, store, work.view(), same));
             }
@@ -971,12 +971,12 @@ mod tests {
             local: 1, base_ty, form: BindingForm::SharedRef,
             initialized: true, borrow: BorrowState::Unborrowed,
         };
-        let mut needs = guard(Vec::new(), alloc);
-        let mut scratch = guard(Vec::new(), alloc);
-        resolve_all_needs(&lookup, store, &mut body, root, &mut needs.0, alloc)?;
-        assert_eq!(needs.0.len(), 1);
+        let mut needs = Vec::new();
+        let mut scratch = Vec::new();
+        resolve_all_needs(&lookup, store, &mut body, root, &mut needs, alloc)?;
+        assert_eq!(needs.len(), 1);
         assert_eq!(
-            select_need_for_candidates(&needs.0, &[candidate], store, body.view(), &mut scratch.0),
+            select_need_for_candidates(&needs, &[candidate], store, body.view(), &mut scratch),
             MultiResolveOutcome::Resolved { need_idx: 0, local: 1 }
         );
         Ok(())
@@ -1010,15 +1010,15 @@ mod tests {
         let mut work = tc::PortableTys::new_in(alloc);
         let t = work.intern(PNode::Bool)?;
         let other = work.intern(PNode::Char)?;
-        let mut needs = guard(Vec::new(), alloc);
+        let mut needs = Vec::new();
         for base in [other, t] {
             let ctx = work.intern(PNode::Ref(Mutbl::Not, base))?;
             let args = work.intern_list(&[t, ctx])?;
             let root = work.intern(PNode::Tuple(args))?;
-            ({ resolve_all_needs(&lookup, store, &mut work, root, &mut needs.0, alloc) })?;
-            assert_eq!(needs.0.len(), usize::from(base == t));
+            ({ resolve_all_needs(&lookup, store, &mut work, root, &mut needs, alloc) })?;
+            assert_eq!(needs.len(), usize::from(base == t));
         }
-        for need in needs.0.iter() {
+        for need in needs.iter() {
             assert_eq!(need.kind, super::NeedKind::Shared);
             assert!(super::binding_matches(need, store, work.view(), t));
             assert!(!super::binding_matches(need, store, work.view(), other));
@@ -1083,19 +1083,19 @@ mod tests {
             }
         };
 
-        let mut needs = guard(Vec::new(), alloc);
+        let mut needs = Vec::new();
         {
             let mut body = crate::must_ok(tc::PortableTys::over(&store, alloc), "body types");
-            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_buf, &mut needs.0, alloc), "Vec<Buf>");
-            assert_eq!(needs.0.len(), 1, "Vec<Buf> must resolve DropWith<&Ctx>");
+            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_buf, &mut needs, alloc), "Vec<Buf>");
+            assert_eq!(needs.len(), 1, "Vec<Buf> must resolve DropWith<&Ctx>");
 
-            needs.0.clear();
-            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_vec_buf, &mut needs.0, alloc), "Vec<Vec<Buf>>");
-            assert_eq!(needs.0.len(), 1, "nested Vec<Vec<Buf>> must resolve DropWith<&Ctx>");
+            needs.clear();
+            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_vec_buf, &mut needs, alloc), "Vec<Vec<Buf>>");
+            assert_eq!(needs.len(), 1, "nested Vec<Vec<Buf>> must resolve DropWith<&Ctx>");
 
-            needs.0.clear();
-            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_txn, &mut needs.0, alloc), "Vec<Txn>");
-            assert!(needs.0.is_empty(), "Vec<Txn> (no DropWith on Txn) must NOT match");
+            needs.clear();
+            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_txn, &mut needs, alloc), "Vec<Txn>");
+            assert!(needs.is_empty(), "Vec<Txn> (no DropWith on Txn) must NOT match");
         }
     }
 

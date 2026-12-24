@@ -366,13 +366,13 @@ fn verdicts(names_wanted: impl Iterator<Item = &'static str>) -> Vec<(&'static s
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "body checker");
-    let mut out = Covariant::new(Vec::new(), alloc);
+    let mut out = Vec::new();
     for name in names_wanted {
         let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), "fixture body");
         let (types, borrows) = world.check_borrows(BodyRef::Free(key), alloc);
         assert!(types.is_clean(), "{name}'s types: {types:?}");
         {
-            let mut codes = Covariant::new(Vec::with_capacity(borrows.findings.len()), alloc);
+            let mut codes = Vec::with_capacity(borrows.findings.len());
             codes.extend(borrows.findings.iter().map(|d| d.code));
             out.push((name, (codes, borrows.refused)));
         }

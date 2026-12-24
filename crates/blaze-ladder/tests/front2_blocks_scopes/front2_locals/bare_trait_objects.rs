@@ -787,7 +787,7 @@ fn hrtb_free_arg<'x>(_x: &for<'a> GenTr<&'x u8>) -> &u8 { loop {} }
 fn supertrait_self_static_walk_inspects_all_64_queued_and_refuses_overflow() {
     use core::fmt::Write as _;
     let alloc = blaze_own::testing::heap().alloc();
-    let mut src = blaze_ladder::Covariant::new(blaze_own::cap::String::new(), alloc);
+    let mut src = blaze_own::cap::String::new();
     src.push_str("#![feature(no_core, lang_items)]\n#![no_core]\n#[lang = \"sized\"] trait Sized {}\n");
     for i in 0..64 {
         crate::must_ok(writeln!(src, "trait S{i} {{}}"), "writing source to a string");

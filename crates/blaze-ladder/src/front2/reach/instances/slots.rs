@@ -71,7 +71,7 @@ pub(super) struct Tables {
 impl Default for Tables {
     fn default() -> Self {
         let alloc = Alloc::global();
-        Self { slots: Covariant::new(Map::new(), alloc), shapes: Covariant::new(Map::new(), alloc) }
+        Self { slots: Map::new(), shapes: Map::new() }
     }
 }
 
@@ -104,7 +104,7 @@ impl Tables {
                 let list = slots_of(r, p, alloc);
                 self.slots.insert(p, list, alloc);
             }
-            let Some(list) = (*self.slots).get(&p) else { continue };
+            let Some(list) = self.slots.get(&p) else { continue };
             let first_of_p = last != Some(p);
             last = Some(p);
             for slot in list.iter() {
@@ -115,7 +115,7 @@ impl Tables {
                     }
                 }
                 if let Some(s) = at {
-                    match (*self.shapes).get_mut(&slot.f) {
+                    match self.shapes.get_mut(&slot.f) {
                         Some(v) => v.push(s),
                         None => {
                             let mut v = CapVec::new();
@@ -135,7 +135,7 @@ impl Tables {
     /// The shapes slot fn `f` is asked at this round (empty for one met only through a
     /// coercion from a type the site does not know: asked as at an instance instead).
     pub(super) fn shapes_of(&self, f: ItemKey) -> &[Shape] {
-        (*self.shapes).get(&f).map_or(&[], |v| v.as_slice())
+        self.shapes.get(&f).map_or(&[], |v| v.as_slice())
     }
 }
 

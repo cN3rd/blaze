@@ -3924,7 +3924,7 @@ impl<'s> RegionSink<'s> {
         let (slots_from, elided_from, had_refused) = mark;
         for slot in self.slots.as_mut_slice().get_mut(slots_from..).into_iter().flatten() {
             match &mut slot.kind {
-                SlotKind::Named(_, r) | SlotKind::ObjectDefault(r) => r = at,
+                SlotKind::Named(_, r) | SlotKind::ObjectDefault(r) => *r = at,
                 SlotKind::Static | SlotKind::Elided(_) | SlotKind::Late { .. } | SlotKind::Bound(_) | SlotKind::Given(_) => {}
             }
         }
@@ -8319,7 +8319,7 @@ mod const_tests {
         fn std_is(self, _krate: usize) -> Option<blaze_unit_graph::StdIs> { None }
         fn root_attrs(self, _krate: usize) -> Option<blaze_scope::graph::RootAttrs> { None }
         fn has_feature(self, _krate: usize, _name: &str) -> Option<bool> { None }
-        fn linked<'a>(self, _roots: &[usize], _alloc: Alloc<'a>) -> Option<Result<super::super::linked::Linked<'a>, super::super::linked::RootsError>> { None }
+        fn linked<'a>(self, _roots: &[usize], _alloc: Alloc<'a>) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
         fn sysroot_std(self) -> Option<Option<usize>> { None }
         fn may_write_incoherent(self, _krate: usize) -> Option<bool> { None }
         fn walk(self, module: LibKey, _ns: blaze_surface::Namespace, _written: blaze_scope::names::Written<'_, &str>) -> Result<blaze_scope::names::Resolved, blaze_scope::names::PathError> {

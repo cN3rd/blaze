@@ -1898,7 +1898,7 @@ impl<'n, S: NamesSource<'n>> BodyWorld<'_, 'n, S> {
         let Ok(slice) = req_tys.view().list(list) else {
             return self.gap(Gap::BodyRecord(tc::Question::ConstHolds(cond, digest)));
         };
-        let copied = crate::guarded::<[_]>::to_vec(slice);
+        let copied = <[_]>::to_vec(slice);
         {
             let mut pending = self.store.where_const_pending.borrow_mut();
             if !pending.iter().any(|p| p.cond == cond && p.digest == digest) {

@@ -16,7 +16,7 @@ use crate::guarded::{Covariant, dedup_sorted_by, guard};
 /// Hard bound on the number of transitive inherent methods analyzed per body (rule 18).
 const MAX_INFER_METHODS: usize = 32;
 
-struct NodeSummary<'a> {
+struct NodeSummary {
     key: ItemKey,
     whole: FieldView,
     direct: FieldView,
@@ -35,7 +35,7 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     alloc: Alloc<'a>,
 ) -> Result<(), super::FactUnread> {
     // 1. Copy every explicit `FnHead::param_views` entry.
-    let mut work = guard(Vec::new(), alloc);
+    let mut work = Vec::new();
     for &k in callee_keys {
         let key = ItemKey(k);
         if let Some(f) = r.store.fns.get(&key) {
@@ -47,13 +47,13 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
         }
         if key == owner { continue; }
         if let Some(method) = super::inferable_receiver(r.names, r.store, key)? {
-            if !work.0.iter().any(|&(existing, _, _)| existing == key) {
-                work.0.push((key, method.adt, method.whole));
+            if !work.iter().any(|&(existing, _, _)| existing == key) {
+                work.push((key, method.adt, method.whole));
             }
         }
     }
 
-    let root_count = work.0.len();
+    let root_count = work.len();
     let Some(prepared) = r.consts.as_ref().map(|entry| entry.1) else {
         out.sort_by_key(|&(k, idx, _)| (k, idx));
         dedup_sorted_by(out, |a, b| (a.0, a.1) == (b.0, b.1));
@@ -61,22 +61,22 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     };
 
     // 2. Worklist BFS over inherent helpers on the same struct (bounded by `MAX_INFER_METHODS`).
-    let mut summaries = guard(Vec::<NodeSummary<'_>>::new(), alloc);
+    let mut summaries = Vec::<NodeSummary>::new();
 
     let mut cursor = 0usize;
-    while summaries.0.len() < MAX_INFER_METHODS {
-        let Some(&(method_key, struct_adt, whole)) = work.0.get(cursor) else { break };
+    while summaries.len() < MAX_INFER_METHODS {
+        let Some(&(method_key, struct_adt, whole)) = work.get(cursor) else { break };
         cursor += 1;
-        if summaries.0.iter().any(|s| s.key == method_key) {
+        if summaries.iter().any(|s| s.key == method_key) {
             continue;
         }
 
         let Ok(body) = lower_member(r.names, prepared, r.keys, r.store, method_key) else {
-            summaries.0.push(NodeSummary {
+            summaries.push(NodeSummary {
                 key: method_key,
                 whole,
                 direct: FieldView::EMPTY,
-                callee_uses: Covariant::new(Vec::new(), alloc),
+                callee_uses: Vec::new(),
                 escapes_whole: true,
             });
             continue;
@@ -84,32 +84,32 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
 
         let lv = body.lowered.view();
         let Ok(spell) = Spelling::of(&lv) else {
-            summaries.0.push(NodeSummary {
+            summaries.push(NodeSummary {
                 key: method_key,
                 whole,
                 direct: FieldView::EMPTY,
-                callee_uses: Covariant::new(Vec::new(), alloc),
+                callee_uses: Vec::new(),
                 escapes_whole: true,
             });
             continue;
         };
         let scope = body.scope(&spell);
         let Ok((done, report)) = check_body_keyed(r, &body, &scope, None, None, None) else {
-            summaries.0.push(NodeSummary {
+            summaries.push(NodeSummary {
                 key: method_key,
                 whole,
                 direct: FieldView::EMPTY,
-                callee_uses: Covariant::new(Vec::new(), alloc),
+                callee_uses: Vec::new(),
                 escapes_whole: true,
             });
             continue;
         };
         if !done.diags.is_empty() {
-            summaries.0.push(NodeSummary {
+            summaries.push(NodeSummary {
                 key: method_key,
                 whole,
                 direct: FieldView::EMPTY,
-                callee_uses: Covariant::new(Vec::new(), alloc),
+                callee_uses: Vec::new(),
                 escapes_whole: true,
             });
             continue;
@@ -124,35 +124,35 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
             if param_idx == 0 && callee_k != owner {
                 if let Some(next) = super::inferable_receiver(r.names, r.store, callee_k)? {
                     if next.adt == struct_adt
-                        && work.0.len() < MAX_INFER_METHODS
-                        && !work.0.iter().any(|&(wk, _, _)| wk == callee_k)
+                        && work.len() < MAX_INFER_METHODS
+                        && !work.iter().any(|&(wk, _, _)| wk == callee_k)
                     {
-                        work.0.push((callee_k, next.adt, next.whole));
+                        work.push((callee_k, next.adt, next.whole));
                     }
                 }
             }
         }
 
         {
-            summaries.0.push(NodeSummary {
+            summaries.push(NodeSummary {
                 key: method_key,
                 whole,
                 direct: inf.direct,
-                callee_uses: Covariant::new(<[_]>::to_vec(inf.callee_uses.as_slice()), alloc),
+                callee_uses: <[_]>::to_vec(inf.callee_uses.as_slice()),
                 escapes_whole: inf.escapes_whole,
             });
         }
     }
 
     // 3. Deterministic Kleene fixed-point over collected method summaries.
-    let summaries = summaries.0.as_slice();
+    let summaries = summaries.as_slice();
     let n = summaries.len();
-    let mut views = { guard(Vec::with_capacity(n), alloc) };
+    let mut views = Vec::with_capacity(n);
     for s in summaries {
         let init = if s.escapes_whole { s.whole } else { s.direct };
-        views.0.push(init);
+        views.push(init);
     }
-    let views = views.0.as_mut_slice();
+    let views = views.as_mut_slice();
 
     for _round in 0..=n.saturating_mul(2).max(1) {
         let mut changed = false;
@@ -192,7 +192,7 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     }
 
     // 4. Emit inferred non-whole views for all requested root callees.
-    for &(root_k, _, _) in work.0.iter().take(root_count) {
+    for &(root_k, _, _) in work.iter().take(root_count) {
         if let Some((_, &v)) = summaries.iter().zip(views.iter()).find(|(s, _)| s.key == root_k) {
             if !v.is_whole() {
                 {  out.push((root_k.0, 0, v)) };

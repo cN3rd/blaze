@@ -2017,12 +2017,12 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
         let lowered_res = match cand {
             FnCandidate::Free { lib, .. } => {
                 lower_with_consts(&names, prepared, &mut front, &mut store, &mut buckets, &mut consts, |k, s| {
-                    lower_fn(&names, prepared, k, s, lib)
+                    lower_fn(&names, prepared, k, s, *lib)
                 })
             }
             FnCandidate::Member { container_lib, member_name, .. } => {
-                let container_ck = checker_of(container_lib);
-                match front.keys.member(container_ck, MemberKind::Fn, member_name) {
+                let container_ck = checker_of(*container_lib);
+                match front.keys.member(container_ck, MemberKind::Fn, *member_name) {
                     Ok(member_ck) => {
                         lower_with_consts(&names, prepared, &mut front, &mut store, &mut buckets, &mut consts, |k, s| {
                             lower_member(&names, prepared, k, s, member_ck)

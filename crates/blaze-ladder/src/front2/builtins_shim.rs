@@ -484,11 +484,11 @@ mod tests {
         let keys: [ItemKey; COUNT] = core::array::from_fn(|k| ItemKey(0xb0_0000 + blaze_own::Int::widen_to::<u128>(k)));
         let ground = PortableTys::new_in(alloc);
         let bound = crate::must_ok(Bound::new(Builtins::of_keys(keys), &ground, alloc), "24 plain fns name their instances");
-        let mut funcs = super::Covariant::new(super::CapVec::new(), alloc);
+        let mut funcs = super::CapVec::new();
         let routines = crate::must_ok({ bound.bind(&mut funcs) }, "24 places fit");
         assert_eq!(funcs.len(), COUNT, "one function reference per routine");
         let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
-        let mut declared = super::Covariant::new(super::CapVec::new(), alloc);
+        let mut declared = super::CapVec::new();
         let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: Os::MacOs };
         let func = add_f128(alloc);
         let verified = crate::must_ok(blaze_lir::verify(func.view()), "the f128 add is valid LIR");

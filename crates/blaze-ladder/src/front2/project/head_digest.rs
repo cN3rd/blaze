@@ -353,7 +353,7 @@ pub fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
     let boxed = import_with_opaque_origins_boxed(names, keys, store, frozen, text_of, alloc, out)?;
     { 
         let mut heads = Vec::with_capacity(boxed.len());
-        for (at, head) in boxed.into_items() {
+        for (at, head) in boxed.into_iter() {
             heads.push((at, blaze_own::Box::into_inner(head)));
         }
         Ok(heads)

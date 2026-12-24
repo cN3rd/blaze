@@ -126,7 +126,7 @@ fn every_x_rung_runs_right() {
             .must("starting FRONT2_RUNGS_OUT");
     }
     let a = blaze_own::testing::heap().alloc();
-    let mut wrong = blaze_ladder::Covariant::new(blaze_own::cap::Vec::new(), a);
+    let mut wrong = blaze_own::cap::Vec::new();
     let mut counts = x::Counts::default();
     for rung in &all {
         let (word, rest) = run_child(rung, deadline);

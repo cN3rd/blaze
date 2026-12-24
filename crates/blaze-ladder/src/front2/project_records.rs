@@ -531,14 +531,14 @@ use super::{BodyRef, ChainError, ContentId, Covariant, LibKey, Vec, by_chain_of}
         // Positive: two distinct BodyRefs at the exact same (file, chain, entry) — two mounts of
         // one physical file via `#[path = "..."]` — are both preserved.
         let multi = {
-            let mut rows = Covariant::new(Vec::new(), alloc);
+            let mut rows = Vec::new();
             rows.push((0, chain, 5, body_b));
             rows.push((0, chain, 5, body_a));
             rows
         };
         let by = crate::must_ok(by_chain_of(multi, 0, alloc), "multi-mounted same entry must succeed");
         let got = {
-            let mut out = Covariant::new(Vec::new(), alloc);
+            let mut out = Vec::new();
             out.extend(by.all(0, chain));
             out
         };
@@ -549,7 +549,7 @@ use super::{BodyRef, ChainError, ContentId, Covariant, LibKey, Vec, by_chain_of}
         // Positive: singular lookup on unique `(file, chain)` succeeds.
         let unique_chain = ContentId([8u8; 32]);
         let single = {
-            let mut rows = Covariant::new(Vec::new(), alloc);
+            let mut rows = Vec::new();
             rows.push((0, unique_chain, 2, body_a));
             rows
         };
@@ -559,7 +559,7 @@ use super::{BodyRef, ChainError, ContentId, Covariant, LibKey, Vec, by_chain_of}
 
         // Negative 1: two DIFFERENT outline entries sharing one (file, chain) must collide.
         let diff_entry = {
-            let mut rows = Covariant::new(Vec::new(), alloc);
+            let mut rows = Vec::new();
             rows.push((0, chain, 4, body_a));
             rows.push((0, chain, 6, body_b));
             rows
@@ -568,7 +568,7 @@ use super::{BodyRef, ChainError, ContentId, Covariant, LibKey, Vec, by_chain_of}
 
         // Negative 2: duplicate identical (file, chain, entry, body) must collide.
         let dup_body = {
-            let mut rows = Covariant::new(Vec::new(), alloc);
+            let mut rows = Vec::new();
             rows.push((0, chain, 5, body_a));
             rows.push((0, chain, 5, body_a));
             rows

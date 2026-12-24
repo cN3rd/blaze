@@ -1809,7 +1809,6 @@ impl CodeStore for MemoryStore {
             Ok(at) if self.rows.as_slice().get(at).is_some_and(|row| row.1.as_slice() == bytes) => Ok(()),
             Ok(_) => Err(StoreError::TwoValues { key }),
             Err(at) => {
-                let alloc = self.rows.1;
                 {
                     let value = <[_]>::to_vec(bytes);
                     self.rows.insert(at, (key, value));
@@ -2049,7 +2048,7 @@ mod entry_tests {
         assert_eq!(indexed.name(Outside::Static(4)), Some(Named::WeakC("first")));
         assert_eq!(indexed.name(Outside::Static(5)), None);
         let own = local_statics(&statics, &c_statics, alloc);
-        assert_eq!(own.0.as_slice(), &[ItemKey(4), ItemKey(2)]);
+        assert_eq!(own.as_slice(), &[ItemKey(4), ItemKey(2)]);
     }
 
     #[test]
