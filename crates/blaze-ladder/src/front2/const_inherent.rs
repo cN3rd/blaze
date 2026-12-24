@@ -118,7 +118,7 @@ pub struct Table {
 impl Table {
     /// No leaf asked yet; the entries in `alloc` (the store's, `Maps::new_in`).
     pub fn new_in(alloc: Alloc<'static>) -> Table {
-        Table { entries: OwnedVec::new_in(alloc), refusals: None }
+        Table { entries: Vec::new(), refusals: None }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -797,7 +797,7 @@ fn file<'n, S: NamesSource<'n>>(
             // Kept typed, in the allocator of the store's type table (the store's own).
             let alloc = r.store.work_alloc();
             let mut t = r.store.maps.inherents.borrow_mut();
-            t.refusals.get_or_insert_with(|| OwnedVec::new_in(alloc)).push_in((need, e));
+            t.refusals.get_or_insert_with(|| Vec::new()).push_in((need, e));
             State::Refused
         }
     };

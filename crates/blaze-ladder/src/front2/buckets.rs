@@ -680,7 +680,7 @@ fn alias_step<'n, S: NamesSource<'n>>(names: S, alias: LibKey, alloc: blaze_own:
     let text = names.signature_text_of(alias)?.text;
     let module = names.home_of(alias)?;
     with_lowered(names, alias, text, |v| {
-        let mut params = OwnedVec::new_in(alloc);
+        let mut params = Vec::new();
         super::heads::param_names(v, 0, &mut params, super::heads::Consts::Skip).ok()?;
         let t = v.head_opt(head::TY)?;
         shape_step(names, module, &params, v, lf::TypeId(t))
@@ -758,7 +758,7 @@ fn shape_step<'n, S: NamesSource<'n>>(names: S, module: LibKey, params: &[(Name,
 fn file<'n, S: NamesSource<'n>>(names: S, key: LibKey, module: LibKey, alloc: blaze_own::Alloc<'_>) -> (Filed, Option<PathSelf>) {
     let Some(it) = names.signature_text_of(key) else { return (Filed::Unread(Unread::NoText, None), None) };
     match with_lowered(names, key, it.text, |v| {
-        let mut params = OwnedVec::new_in(alloc);
+        let mut params = Vec::new();
         if super::heads::param_names(v, 0, &mut params, super::heads::Consts::Skip).is_err() {
             return (Filed::Unread(Unread::Generics, None), None);
         }
@@ -2033,7 +2033,7 @@ impl Buckets {
 
     pub fn trait_candidates(&self, trait_: ItemKey, shape: Shape, home: Homes) -> OwnedVec<'static, LibKey> {
         if home.all == Home::Scoped {
-            let mut out = OwnedVec::new_in(self.alloc);
+            let mut out = Vec::new();
             match self.witnesses.resolve(trait_, shape) {
                 WitnessResolution::Resolved(key) => out.push_in(key),
                 // The gap reports both keys. Never ask the solver to break a tie.
@@ -2137,7 +2137,7 @@ impl Buckets {
 
     /// The unread impls filed at no shape ([`BucketIndex::shapeless_unread`]), in filing order.
     pub(crate) fn shapeless_unread(&self) -> OwnedVec<'static, LibKey> {
-        let mut out = OwnedVec::new_in(self.alloc);
+        let mut out = Vec::new();
         out.extend(self.index().shapeless_unread());
         out
     }
@@ -2198,8 +2198,8 @@ impl BucketIndex {
             inherent_any: Covariant::new(Set::new(), alloc),
             lowered: 0,
             no_checker_type: 0,
-            failed: OwnedVec::new_in(alloc),
-            unread_why: OwnedVec::new_in(alloc),
+            failed: Vec::new(),
+            unread_why: Vec::new(),
             negative: Covariant::new(Map::new(), alloc),
             krates: Covariant::new(Map::new(), alloc),
             homes: Covariant::new(Map::new(), alloc),
@@ -2239,8 +2239,8 @@ impl BucketIndex {
     /// Mirrors [`Store::begin_body_reuse`].
     pub(crate) fn begin_body_reuse(&mut self, work: blaze_own::Alloc<'static>) {
         self.lowered = 0;
-        self.failed = OwnedVec::new_in(work);
-        self.unread_why = OwnedVec::new_in(work);
+        self.failed = Vec::new();
+        self.unread_why = Vec::new();
         self.table_reads = None;
         self.body_replay = Some(BodyReplay::new(work));
     }
@@ -2251,8 +2251,8 @@ impl BucketIndex {
     /// Mirrors [`Store::end_body_reuse`].
     pub(crate) fn end_body_reuse(&mut self, heads_alloc: blaze_own::Alloc<'static>) {
         self.lowered = 0;
-        self.failed = OwnedVec::new_in(heads_alloc);
-        self.unread_why = OwnedVec::new_in(heads_alloc);
+        self.failed = Vec::new();
+        self.unread_why = Vec::new();
         self.table_reads = None;
         self.body_replay = None;
     }
@@ -2471,7 +2471,7 @@ impl BucketIndex {
 
     /// The candidates for `trait_` at `shape`, each once.
     pub fn trait_candidates(&self, trait_: ItemKey, shape: Shape, home: Homes) -> OwnedVec<'static, LibKey> {
-        let mut out = OwnedVec::new_in(self.work_alloc());
+        let mut out = Vec::new();
         if home.all == Home::Scoped {
             return out;
         }
@@ -2566,7 +2566,7 @@ impl BucketIndex {
     /// the trait's other negatives are filed only by other questions; read whole, the answer
     /// depended on what was asked before (rule 21; tests/front2_buckets_order.rs found it).
     pub fn negative_of(&self, trait_: ItemKey, shape: Shape, home: Homes) -> OwnedVec<'static, LibKey> {
-        let mut out = OwnedVec::new_in(self.work_alloc());
+        let mut out = Vec::new();
         if home.all == Home::Scoped {
             return out;
         }
@@ -2579,7 +2579,7 @@ impl BucketIndex {
 
     /// The candidates for an inherent fn of `shape`, each once.
     pub fn inherent_candidates(&self, shape: Shape, home: Homes) -> OwnedVec<'static, LibKey> {
-        let mut out = OwnedVec::new_in(self.work_alloc());
+        let mut out = Vec::new();
         out.extend_from_slice_in(self.inherent_by_shape.0.get(&shape).map_or(&[], |v| v.as_slice()));
         out.extend(self.inherent_any.iter().copied());
         // A trait impl (its trait written in its header's text, though unread, refused or
@@ -2716,8 +2716,8 @@ impl Buckets {
                 }
             }
         }
-        let mut got = OwnedVec::with_capacity_in(rows.len(), self.alloc);
-        let mut fps = OwnedVec::with_capacity_in(rows.len(), self.alloc);
+        let mut got = Vec::with_capacity(rows.len());
+        let mut fps = Vec::with_capacity(rows.len());
         for &(key, h) in rows.iter() {
             got.push_in(key);
             fps.push_in(blaze_typeck::infer::fingerprint_portable_impl(view, h.self_ty, h.trait_args.list()));
@@ -2804,7 +2804,7 @@ impl Buckets {
         }
         let view = store.tys.view();
         let mut first_failed = None;
-        let mut got = OwnedVec::new_in(self.alloc);
+        let mut got = Vec::new();
         for &k in candidates {
             if self.has_failed(k) {
                 first_failed = first_failed.or(Some(k));
@@ -3063,7 +3063,7 @@ mod discipline_bucket_tests {
         let mut keys = Keys::new_in(a());
         let mut store = Store::new(sized, frame, a());
         let t = checker_of(item(names, "Mark"));
-        let mut candidates = OwnedVec::new_in(a());
+        let mut candidates = Vec::new();
         names.each_impl(0, &mut |at| candidates.push_in(at.key));
         candidates.sort_unstable();
         assert_eq!(candidates.len(), 4);

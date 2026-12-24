@@ -4718,12 +4718,12 @@ pub(super) fn call_arguments<'a>(
         report: Covariant::new(tc::CheckExtrasReport {
             named_fixes: Vec::new(), bindings: Vec::new(),
         }, alloc),
-        specs: OwnedVec::new_in(alloc),
+        specs: Vec::new(),
     };
     if !body.lowered.view().has_call_arg_labels() {
         return Ok(calls);
     }
-    let mut labels = OwnedVec::new_in(alloc);
+    let mut labels = Vec::new();
     super::check::visit_labels(body, |call, input, spec, _| {
         if let Some(id) = project(call) {
             labels.push_in((id, input, spec));

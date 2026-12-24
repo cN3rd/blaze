@@ -1240,7 +1240,7 @@ pub extern "C" fn main() -> i32 {
             StateNode { id: StateId(3), name: "CancelInnerDefer", loop_state: false, initial_handles: 0 },
             StateNode { id: StateId(4), name: "CancelOuterDefer", loop_state: false, initial_handles: 0 },
         ];
-        let mut graph_edges = crate::guarded::OwnedVec::new_in(alloc);
+        let mut graph_edges = crate::guarded::Vec::new();
         for edge in split.graph().edges.iter() {
             let from = match edge.from_point {
                 None => StateId(0),

@@ -666,7 +666,7 @@ mod tests {
         let mut vd = blaze_code::datum::Datum::new_in(Place::ReadOnly, 3, alloc);
         vd.bytes.extend_from_slice(&[0; 24]);
         let sealed = crate::must_ok(vd.seal(), "vtable datum seals");
-        let mut vbytes = crate::guarded::OwnedVec::new_in(alloc);
+        let mut vbytes = crate::guarded::Vec::new();
         sealed.encode(&mut (&mut *vbytes, alloc));
         let carried = [super::VtableDatum { symbol: vsym, datum: vbytes.as_slice() }];
         let item = ItemKey(22);

@@ -902,9 +902,9 @@ pub fn prepare_built_lir_in_place<A: Allocator>(
     let Some(first) = (0..view.len()).find(|&i| scalar_float_op(verified, i, machine).is_some()) else {
         return Ok(false);
     };
-    let mut ops = OwnedVec::from_slice_in(view.ops, scratch);
-    let mut data = OwnedVec::from_slice_in(view.data, scratch);
-    let mut extra = OwnedVec::with_capacity_in(view.extra.len(), scratch);
+    let mut ops = <[_]>::to_vec(view.ops);
+    let mut data = <[_]>::to_vec(view.data);
+    let mut extra = Vec::with_capacity(view.extra.len());
     let mut copied = 0;
     let mut removed = 0u32;
     let invalid_extra = VerifyError {

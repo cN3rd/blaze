@@ -158,7 +158,7 @@ pub fn trait_rows<'s>(store: &'s Store<'_>, trait_: ItemKey, head: &TraitHead, a
     }
     let alloc = store.tys.alloc();
     let view = store.tys.view();
-    let mut rows: OwnedVec<'static, Synthetic> = OwnedVec::new_in(alloc);
+    let mut rows: OwnedVec<'static, Synthetic> = Vec::new();
     let mut placed = blaze_own::Vec::new_in(store.work_alloc());
     for m in head.members.iter() {
         if !may_return_opaque(m.shape) {
@@ -187,7 +187,7 @@ pub fn trait_rows<'s>(store: &'s Store<'_>, trait_: ItemKey, head: &TraitHead, a
             rows.push_in(Synthetic { name, opaque: o, fn_name: m.name, trait_fn: fk, own: fh.own, alias, default });
         }
     }
-    let mut all: OwnedVec<'static, AssocTyDef> = OwnedVec::new_in(alloc);
+    let mut all: OwnedVec<'static, AssocTyDef> = Vec::new();
     if !rows.is_empty() {
         all.extend_from_slice_in(assoc);
     }
@@ -219,11 +219,11 @@ fn twin(store: &Store<'_>, view: PTys<'_>, fk: ItemKey, o: ItemKey, args: List) 
     if !p.conds.is_empty() {
         return Err(Need::Refused(fk, "its `impl Trait`'s bounds hold a `where const` condition, which the default's bounds do not carry"));
     }
-    let mut clauses: OwnedVec<'static, PClause> = OwnedVec::with_capacity_in(p.clauses.len(), store.tys.alloc());
+    let mut clauses: OwnedVec<'static, PClause> = Vec::with_capacity(p.clauses.len());
     let swap = |t: PTy| swap_self(store, view, t, o, args, me).map_err(|why| Need::Refused(fk, why));
     let swap_list = |l: List| -> Result<List, Need> {
         let tys = view.list(l).map_err(|_| Need::Refused(fk, TABLE))?;
-        let mut new: OwnedVec<'static, PTy> = OwnedVec::with_capacity_in(tys.len(), store.work_alloc());
+        let mut new: OwnedVec<'static, PTy> = Vec::with_capacity(tys.len());
         for &t in tys {
             new.push_in(swap(t)?);
         }
@@ -257,7 +257,7 @@ fn swap_self(store: &Store<'_>, view: PTys<'_>, t: PTy, o: ItemKey, args: List, 
             return if l == args { Ok(me) } else { Err("its `impl Trait`'s bounds name that opaque with other arguments") };
         }
     }
-    let mut work: OwnedVec<'static, PTy> = OwnedVec::new_in(store.work_alloc());
+    let mut work: OwnedVec<'static, PTy> = Vec::new();
     work.push_in(t);
     let mut seen = 0usize;
     while let Some(x) = work.pop() {
@@ -287,7 +287,7 @@ pub fn impl_assoc<'s>(store: &'s Store<'_>, impl_: ItemKey, head: &ImplHead, row
     }
     let alloc = store.tys.alloc();
     let view = store.tys.view();
-    let mut all: OwnedVec<'static, (Name, PTy)> = OwnedVec::new_in(alloc);
+    let mut all: OwnedVec<'static, (Name, PTy)> = Vec::new();
     all.extend_from_slice_in(&head.assoc);
     for s in rows.rows.iter() {
         let Some(&(_, f)) = head.fns.iter().find(|&&(n, _)| n == s.fn_name) else { continue };

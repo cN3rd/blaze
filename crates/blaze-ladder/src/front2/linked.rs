@@ -119,7 +119,7 @@ impl<'a> Linked<'a> {
         mut links: impl FnMut(usize, &mut dyn FnMut(usize)) -> Result<(), E>,
         proc_macro: impl Fn(usize) -> Result<bool, E>,
     ) -> Result<Result<Linked<'a>, RootsError>, E> {
-        let mut sorted: OwnedVec<'a, usize> = OwnedVec::with_capacity_in(roots.len(), alloc);
+        let mut sorted: OwnedVec<'a, usize> = Vec::with_capacity(roots.len());
         for &krate in roots {
             if krate >= crates {
                 return Ok(Err(RootsError::NoSuchCrate { krate, crates }));
@@ -128,9 +128,9 @@ impl<'a> Linked<'a> {
         }
         sorted.sort_unstable();
         sorted.dedup();
-        let mut linked: OwnedVec<'a, bool> = OwnedVec::with_capacity_in(crates, alloc);
+        let mut linked: OwnedVec<'a, bool> = Vec::with_capacity(crates);
         linked.resize_in(crates, false);
-        let mut work: OwnedVec<'a, usize> = OwnedVec::with_capacity_in(sorted.len(), alloc);
+        let mut work: OwnedVec<'a, usize> = Vec::with_capacity(sorted.len());
         for &krate in sorted.iter() {
             let Some(slot) = linked.get_mut(krate) else {
                 return Ok(Err(RootsError::NoSuchCrate { krate, crates }));
@@ -140,7 +140,7 @@ impl<'a> Linked<'a> {
         }
         while let Some(at) = work.pop() {
             // What `at` names, gathered first: `proc_macro` is asked of each outside the reader.
-            let mut named: OwnedVec<'a, usize> = OwnedVec::new_in(alloc);
+            let mut named: OwnedVec<'a, usize> = Vec::new();
             links(at, &mut |i| named.push_in(i))?;
             for i in named.into_items() {
                 let Some(slot) = linked.get_mut(i) else {
@@ -158,7 +158,7 @@ impl<'a> Linked<'a> {
     /// The link closure of the crates of the root fns `roots` (each a library key, of any
     /// crate): a root of no crate is [`RootsError::NoCrateOf`].
     pub fn of_keys(names: &Names<'_>, roots: &[LibKey], alloc: Alloc<'a>) -> Result<Linked<'a>, RootsError> {
-        let mut krates: OwnedVec<'a, usize> = OwnedVec::with_capacity_in(roots.len(), alloc);
+        let mut krates: OwnedVec<'a, usize> = Vec::with_capacity(roots.len());
         for &root in roots {
             krates.push_in(names.crate_of(root).ok_or(RootsError::NoCrateOf { root })?);
         }

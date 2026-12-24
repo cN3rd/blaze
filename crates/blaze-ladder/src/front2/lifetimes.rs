@@ -2258,7 +2258,7 @@ fn read_fn<'n, S: NamesSource<'n>>(
     receiver_self: Option<ReceiverSelf>,
 ) -> Result<FnLife, LifeRefusal> {
     let alloc = r.alloc;
-    let mut bounds: List<(Region, Region)> = OwnedVec::new_in(alloc);
+    let mut bounds: List<(Region, Region)> = Vec::new();
     let mut container_named = 0u32;
     if let Some(c) = container {
         r.scope.extend_from_slice(&c.names);
@@ -2272,8 +2272,8 @@ fn read_fn<'n, S: NamesSource<'n>>(
     r.declare(v)?;
     r.declare_params(v)?;
     r.declared_bounds(v, &mut bounds)?;
-    let mut regions: List<Region> = OwnedVec::new_in(alloc);
-    let mut ends: List<u32> = OwnedVec::new_in(alloc);
+    let mut regions: List<Region> = Vec::new();
+    let mut ends: List<u32> = Vec::new();
     let list = v.list(head::PARAMS);
     let rows = v.rows(list)?;
     // Skip the trailing `...` parameter of a C-variadic fn: `inputs` holds only the fixed ones.
@@ -2355,9 +2355,9 @@ fn read_container<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyV
     let alloc = r.alloc;
     let lifetimes = r.declare(v)?;
     r.declare_params(v)?;
-    let mut bounds: List<(Region, Region)> = OwnedVec::new_in(alloc);
+    let mut bounds: List<(Region, Region)> = Vec::new();
     r.declared_bounds(v, &mut bounds)?;
-    let mut self_regions: List<Region> = OwnedVec::new_in(alloc);
+    let mut self_regions: List<Region> = Vec::new();
     if let Some(ty) = self_ty {
         let (base, _) = r.reserve(ty, &mut self_regions)?;
         let t = lf::TypeId(*v.head.get(head::SELF_TY).ok_or(LifeRefusal::Form)?);
@@ -2365,7 +2365,7 @@ fn read_container<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyV
         filled(&self_regions)?;
     }
     // The declared names only: an elided lifetime of the header has none.
-    let mut names: List<(u64, u32)> = OwnedVec::new_in(alloc);
+    let mut names: List<(u64, u32)> = Vec::new();
     names.extend_from_slice_in(&r.scope);
     Ok(ContainerLife { lifetimes, elided: r.named - lifetimes, self_regions, bounds, names })
 }
@@ -2483,7 +2483,7 @@ fn variances<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'
             | lf::TypeRef::InRegion { .. } | lf::TypeRef::Refined { .. } | lf::TypeRef::Error => plain = false,
         }
     }
-    let mut out: List<LifeVariance> = OwnedVec::new_in(alloc);
+    let mut out: List<LifeVariance> = Vec::new();
     for &(co, contra, inv) in seen.iter() {
         out.push_in(match (plain, co, contra, inv) {
             (true, true, false, false) => LifeVariance { variance: Variance::Co, computed: true },
@@ -2504,7 +2504,7 @@ fn read_adt<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'_
     let alloc = r.alloc;
     let lifetimes = r.declare(v)?;
     r.declare_params(v)?;
-    let mut bounds: List<(Region, Region)> = OwnedVec::new_in(alloc);
+    let mut bounds: List<(Region, Region)> = Vec::new();
     r.declared_bounds(v, &mut bounds)?;
     // `Self` in a field is the ADT over its own parameters.
     let mut own = Covariant::new(CapVec::<Region>::new(), alloc);
@@ -2536,8 +2536,8 @@ fn read_adt<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'_
             head: u32::try_from(field_tys.len()).map_err(|_| LifeRefusal::Bound)?,
         });
     }
-    let mut fields: List<Region> = OwnedVec::new_in(alloc);
-    let mut field_ends: List<u32> = OwnedVec::new_in(alloc);
+    let mut fields: List<Region> = Vec::new();
+    let mut field_ends: List<u32> = Vec::new();
     for (&syn, &ty) in written.iter().zip(field_tys.iter()) {
         let (base, _) = r.reserve(ty, &mut fields)?;
         r.line_up(v, Pair { syn: Syn::Ty(syn), ty, base, ctx: Ctx::Other }, Elide::Field, &mut fields)?;

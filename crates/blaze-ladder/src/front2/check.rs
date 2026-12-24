@@ -562,7 +562,7 @@ fn merge_replayed_reads<'n, S: NamesSource<'n>>(
     if !facts.has_replayed_reads() {
         return Ok(());
     }
-    let mut replayed = OwnedVec::new_in(round_alloc);
+    let mut replayed = Vec::new();
     facts.for_each_replayed_read(|q, h| replayed.push_in((q, h)));
     merge_read_rows(&mut done.reads, replayed, alloc, |q, first_bucket_read| {
         let seen = if first_bucket_read {
@@ -947,7 +947,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
     let owner = body.typeck.owner;
     // The store's per-body work allocator: the checked body lives for this body check.
     let alloc = r.store.work_alloc();
-    let mut specs = OwnedVec::new_in(alloc);
+    let mut specs = Vec::new();
     visit_labels(body, |_, _, spec, _| {
         specs.push_in(spec);
         Ok(())
@@ -1137,7 +1137,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
             questions.extend_from_slice(&needs.questions);
             return Err(CheckFail::NothingToFill { owner, questions });
         }
-        let mut inferred_targets: OwnedVec<'static, ItemKey> = OwnedVec::new_in(alloc);
+        let mut inferred_targets: OwnedVec<'static, ItemKey> = Vec::new();
         fills.retain(|fill| match *fill {
             Fill::InferredOutput(target) => {
                 if !inferred_targets.contains(&target) {
@@ -1275,7 +1275,7 @@ fn collect_done_diags<'n, S: NamesSource<'n>>(
     diags.extend(signature_misses(r, owner));
     diags.extend(body.type_misses.iter().map(|m| (tc::DiagCode::UnresolvedType, m.range(), m.words.clone())));
     let tys = done.types.view();
-    let mut future_goals = OwnedVec::with_capacity_in(done.diags.len(), alloc);
+    let mut future_goals = Vec::with_capacity(done.diags.len());
     for d in done.diags.iter() {
         if let Some(trait_) = future_goal_trait(tys, d) {
             if future_goals.iter().any(|&(at, seen)| at == d.at && seen == trait_) {
@@ -1307,7 +1307,7 @@ struct RoundHoles {
 
 impl RoundHoles {
     fn new_in(alloc: blaze_own::Alloc<'static>) -> RoundHoles {
-        RoundHoles { per_round: OwnedVec::new_in(alloc), seen: OwnedVec::new_in(alloc) }
+        RoundHoles { per_round: Vec::new(), seen: Vec::new() }
     }
 
     fn round(&mut self, round: u32, missing: &[Question]) -> usize {
@@ -1622,8 +1622,8 @@ fn names_no_param(tys: tc::PTys<'_>, t: tc::PTy, alloc: blaze_own::Alloc<'_>) ->
     // The spelling budget counts occurrences. Charge a shared subtree its full
     // size on every use, but expand it only once. Zero marks an active node.
     let mut sizes = blaze_hash::HashMap::new_in(alloc);
-    let mut todo = OwnedVec::new_in(alloc);
-    let mut kids = OwnedVec::new_in(alloc);
+    let mut todo = Vec::new();
+    let mut kids = Vec::new();
     let mut steps = 0usize;
     todo.push_in((t, None));
     while let Some((ty, start)) = todo.pop() {
@@ -2839,7 +2839,7 @@ pub fn callee_target<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,scope: &
         if let Err(tc::ResolveError::NoImpl { trait_, .. }) = out {
             if builtin {
                 let args_slice = ground.view().list(args).map_err(|error| CheckFail::Check { owner, error })?;
-                let mut asked: OwnedVec<'static, tc::PTy> = OwnedVec::with_capacity_in(args_slice.len(), alloc);
+                let mut asked: OwnedVec<'static, tc::PTy> = Vec::with_capacity(args_slice.len());
                 asked.extend_from_slice_in(args_slice);
                 let given = tc::holds(&world, trait_, &asked, ground, alloc).and_then(|given| match (given, copy) {
                     (true, Some(copy)) => match asked.as_slice().get(..1) {
@@ -2939,7 +2939,7 @@ fn resolve_instance_in<'n, 'a, S: NamesSource<'n>>(
     // and the solver can use lexical scratch while the store keeps its own work allocator.
     let work = r.store.work_alloc();
     let mut ground = tc::PortableTys::new_in(work);
-    let mut g_args = OwnedVec::with_capacity_in(args.len(), scratch);
+    let mut g_args = Vec::with_capacity(args.len());
     // `copy_ty_into` refuses a node it cannot copy (an inference hole, an error, a future) or a
     // walk past its bound: a ground call's arguments hold none, so this names the node.
     let uncopied = |node: tc::PTy| CheckFail::Check { owner: item, error: tc::CheckError::Malformed(tc::Malformed::InstanceImportInfer { node }) };
@@ -2997,7 +2997,7 @@ fn resolve_instance_in<'n, 'a, S: NamesSource<'n>>(
                     return Ok(None);
                 }
                 let raw_list = ground.view().list(res.args).map_err(|error| CheckFail::Check { owner: item, error })?;
-                let mut resolved_args = OwnedVec::with_capacity_in(raw_list.len(), output);
+                let mut resolved_args = Vec::with_capacity(raw_list.len());
                 for &t in raw_list {
                     let copied = super::inline_for::copy_ty_into(ground.view(), t, &mut r.store.tys, None, scratch).ok_or_else(|| uncopied(t))?;
                     resolved_args.push_in(copied);
@@ -3050,7 +3050,7 @@ pub fn reach_capture_copy<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, sc
         return Ok(());
     }
     let Some(&e) = usize::try_from(ordinal).ok().and_then(|i| c.closures.column::<0>().get(i)) else { return Ok(()) };
-    let mut held: OwnedVec<'static, tc::PTy> = OwnedVec::new_in(alloc);
+    let mut held: OwnedVec<'static, tc::PTy> = Vec::new();
     for (p, by) in blaze_build::layout::captures(c, e) {
         if matches!(by, tc::CaptureKind::ByValue) {
             if let Some(&t) = c.local_ty.get(p.ix()) {
@@ -3151,7 +3151,7 @@ fn any_type_node(
         seen: 0,
         distant: blaze_hash::HashSet::new_in(alloc),
         pending: blaze_own::FixedVec::new(),
-        spill: OwnedVec::new_in(alloc),
+        spill: Vec::new(),
     };
     work.extend(roots.iter().copied());
     while let Some(t) = work.spill.pop().or_else(|| work.pending.pop()) {
@@ -3404,8 +3404,8 @@ fn eval_len_inner<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey)
     // `anon_failed` so they propagate cleanly and can never poison a cached `AliasGap`.
     let anonymous = |k: LibKey| super::anon::need_key(checker_of(k)) == k;
     let eval_alloc = r.store.work_alloc();
-    let mut more: OwnedVec<'static, (LibKey, u128, Option<tc::PNode>)> = OwnedVec::new_in(eval_alloc);
-    let mut failed: OwnedVec<'static, (LibKey, Box<str>)> = OwnedVec::new_in(eval_alloc);
+    let mut more: OwnedVec<'static, (LibKey, u128, Option<tc::PNode>)> = Vec::new();
+    let mut failed: OwnedVec<'static, (LibKey, Box<str>)> = Vec::new();
     let mut infra_err: Option<ConstFail> = None;
     for &o in asked.iter() {
         if o == c || r.store.maps.const_bits.contains_key(&o) || r.store.maps.anon_failed.contains_key(&o) {
@@ -3491,7 +3491,7 @@ pub fn answer_impls<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,trait_: I
         return None;
     }
     let slice = b.impls_of(trait_, shape)?;
-    let mut out = OwnedVec::with_capacity_in(slice.len(), r.store.work_alloc());
+    let mut out = Vec::with_capacity(slice.len());
     out.extend_from_slice_in(slice);
     Some(out)
 }
@@ -3587,7 +3587,7 @@ fn resolve_inferred_outputs<'n, S: NamesSource<'n>>(
     const MOST_INFER_OUTPUTS: u32 = 256;
     let alloc = r.store.work_alloc();
     let base_caller = r.store.has_unresolved_inferred_output(caller).then_some(caller);
-    let mut stack: OwnedVec<'static, ItemKey> = OwnedVec::new_in(alloc);
+    let mut stack: OwnedVec<'static, ItemKey> = Vec::new();
     for &t in targets.iter().rev() {
         if !stack.contains(&t) {
             stack.push_in(t);
@@ -3953,7 +3953,7 @@ mod replay_read_tests {
         let mut actual = reads(&[(q, direct_hash)]);
         let before = actual.rows.column::<0>().as_ptr();
         let alloc = heap().alloc();
-        let replayed = OwnedVec::from_slice_in(&[(q, replayed_hash)], alloc);
+        let replayed = <[_]>::to_vec(&[(q, replayed_hash)]);
         crate::must_ok(merge_read_rows(&mut actual, replayed, alloc, |_, _| panic!("overlap must not replay side effects")),
             "overlap merge");
         assert_eq!(before, actual.rows.column::<0>().as_ptr());
@@ -3971,11 +3971,8 @@ mod replay_read_tests {
         let replayed_hash = 99;
         let mut actual = reads(&[(trait_read, direct_hash)]);
         let alloc = heap().alloc();
-        let replayed = OwnedVec::from_slice_in(
-            &[(second_inherent, 50), (inherent, 40), (trait_read, replayed_hash), (second_trait, 30), (first, 10), (inherent, 40)],
-            alloc,
-        );
-        let mut events = OwnedVec::new_in(alloc);
+        let replayed = <[_]>::to_vec(&[(second_inherent, 50), (inherent, 40), (trait_read, replayed_hash), (second_trait, 30), (first, 10), (inherent, 40)]);
+        let mut events = Vec::new();
         crate::must_ok(merge_read_rows(&mut actual, replayed, alloc, |q, sight| {
             events.push_in((q, sight));
             Ok(())
@@ -3984,7 +3981,7 @@ mod replay_read_tests {
         assert_eq!(actual, reads(&[(first, 10), (trait_read, direct_hash), (second_trait, 30), (inherent, 40), (second_inherent, 50)]));
 
         let mut disjoint = reads(&[(trait_read, 20)]);
-        let replayed = OwnedVec::from_slice_in(&[(inherent, 40), (first, 10)], alloc);
+        let replayed = <[_]>::to_vec(&[(inherent, 40), (first, 10)]);
         crate::must_ok(merge_read_rows(&mut disjoint, replayed, alloc, |_, _| Ok(())), "disjoint merge");
         assert_eq!(disjoint, reads(&[(first, 10), (trait_read, 20), (inherent, 40)]));
     }

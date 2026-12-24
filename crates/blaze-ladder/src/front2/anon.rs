@@ -899,7 +899,7 @@ pub fn body_value<H: super::types::Heads + ?Sized>(heads: &H, ask: Ask, r: blaze
 /// eligible for batch evaluation, in asking order (e.g. enum discriminants).
 /// A mandatory body need is evaluated by the driver that requested it.
 pub fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<Vec<LibKey, Alloc<'static>>, FileFail> {
-    let asked = core::mem::replace(&mut *store.maps.anon_asked.borrow_mut(), crate::guarded::OwnedVec::new_in(store.tys.alloc()));
+    let asked = core::mem::replace(&mut *store.maps.anon_asked.borrow_mut(), crate::guarded::Vec::new());
     let mut needs = Vec::with_capacity_in(asked.len(), store.tys.alloc());
     for a in asked.iter() {
         if a.body.is_none() {

@@ -28,7 +28,7 @@ impl<'a, 'b> SmallPathBuf<'a, 'b> {
         if cap <= 8 {
             Self::Inline { buf: [""; 8], len: 0 }
         } else {
-            Self::Spill(OwnedVec::with_capacity_in(cap, alloc))
+            Self::Spill(Vec::with_capacity(cap))
         }
     }
 
@@ -40,7 +40,7 @@ impl<'a, 'b> SmallPathBuf<'a, 'b> {
                     *slot = value;
                     *len += 1;
                 } else {
-                    let mut v = OwnedVec::with_capacity_in(16, alloc);
+                    let mut v = Vec::with_capacity(16);
                     v.extend_from_slice_in(buf.get(..*len).unwrap_or(&[]));
                     v.push_in(value);
                     *self = Self::Spill(v);
@@ -437,10 +437,10 @@ pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: P
     let args = view.list(args).ok()?;
     // Unused const parameters contribute no nodes. Keep large indices sparse.
     let dense = usize::try_from(generics.min(MOST_ALIAS_NODES)).ok()?;
-    let mut used = OwnedVec::with_capacity_in(dense, alloc);
+    let mut used = Vec::with_capacity(dense);
     used.resize_in(dense, false);
-    let mut sparse = OwnedVec::new_in(alloc);
-    let mut work: OwnedVec<'a, PTy> = OwnedVec::new_in(alloc);
+    let mut sparse = Vec::new();
+    let mut work: OwnedVec<'a, PTy> = Vec::new();
     let mut steps = 0u32;
     for &arg in args {
         work.clear();
@@ -488,7 +488,7 @@ pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: P
             }
         }
     }
-    let out = OwnedVec::from_slice_in(args, alloc);
+    let out = <[_]>::to_vec(args);
     Some((adt, out))
 }
 
@@ -528,7 +528,7 @@ pub(super) fn expand_local_use<'n, 'a, 'b, 'l: 'a, S: super::source::NamesSource
     let mut module = default_module;
     let mut local_type = None;
     let first_id = (row.key, row.scope, row.range, row.name);
-    let mut visited: OwnedVec<'b, (blaze_id::ItemKey, u32, blaze_surface::Range, &'l str)> = OwnedVec::new_in(alloc);
+    let mut visited: OwnedVec<'b, (blaze_id::ItemKey, u32, blaze_surface::Range, &'l str)> = Vec::new();
     loop {
         let Some(&head) = prefix.first() else { break };
         if !super::scope_table::invocation_name(abs, head, first_mark) {
@@ -864,7 +864,7 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
             return Ok(None);
         }
         let consts = super::types::Heads::const_params(self.builder.heads, target.key).ok_or(Why::Need(target.key))?;
-        let mut stamped = OwnedVec::new_in(alloc);
+        let mut stamped = Vec::new();
         let own_in: &[PTy] = if own.is_empty() || consts.is_empty() {
             own
         } else {
@@ -884,7 +884,7 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
         };
         let mut args = if own_in.is_empty() {
             let hole = super::types::intern(tys, PNode::Infer)?;
-            let mut holes = OwnedVec::with_capacity_in(generics_len, alloc);
+            let mut holes = Vec::with_capacity(generics_len);
             holes.resize_in(generics_len, hole);
             holes
         } else {

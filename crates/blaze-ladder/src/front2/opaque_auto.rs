@@ -196,7 +196,7 @@ impl<'a> HiddenTable<'a> {
 
     /// An empty leak list for one check, in the table's allocator.
     pub fn new_leaks(&self) -> OwnedVec<'a, ItemKey> {
-        OwnedVec::new_in(self.alloc)
+        Vec::new()
     }
 
     /// The leak list last set, sorted: after a check, its last round's (front2 stalled_goals.rs

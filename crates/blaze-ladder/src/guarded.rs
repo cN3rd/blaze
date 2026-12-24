@@ -83,88 +83,8 @@ impl<T: Hash + for<'b> DropWith<Alloc<'b>>> Hash for Covariant<'_, T> {
     }
 }
 
-impl<T> Borrow<[T]> for Covariant<'_, Vec<T>> {
-    fn borrow(&self) -> &[T] {
-        self.as_slice()
-    }
-}
-
-impl<T: Clone> Clone for Covariant<'_, Vec<T>> {
-    fn clone(&self) -> Self {
-        let (values, owner) = self;
-        { 
-            Self::new(values.clone(), *owner)
-        }
-    }
-}
-
-impl Clone for Covariant<'_, String> {
-    fn clone(&self) -> Self {
-        let (text, owner) = self;
-        { 
-            Self::new(String::from(text.as_str()), *owner)
-        }
-    }
-}
-
 /// A linear vector with its teardown capability retained across early returns.
-pub(crate) type OwnedVec<'a, T> = Covariant<'a, Vec<T>>;
-
-impl<'a, T> Covariant<'a, Vec<T>> {
-    pub fn new_in(alloc: Alloc<'a>) -> Self {
-        Self::new(Vec::new(), alloc)
-    }
-
-    pub fn with_capacity_in(n: usize, alloc: Alloc<'a>) -> Self {
-        Self::new(Vec::with_capacity(n), alloc)
-    }
-
-    pub fn from_slice_in(items: &[T], alloc: Alloc<'a>) -> Self where T: Clone {
-        Self::new(<[_]>::to_vec(items), alloc)
-    }
-
-    pub fn allocator(&self) -> &Alloc<'a> {
-        &self.1
-    }
-
-    pub fn clone_into_in<'b>(&self, alloc: Alloc<'b>) -> OwnedVec<'b, T> where T: Clone {
-        OwnedVec::from_slice_in(self.as_slice(), alloc)
-    }
-
-    pub fn push_in(&mut self, #[blaze::consumes] value: T) {
-        {  self.push(value); }
-    }
-
-    pub fn insert_shift_in(&mut self, index: usize, #[blaze::consumes] value: T) {
-        {  self.insert(index, value); }
-    }
-
-    pub fn extend_from_slice_in(&mut self, items: &[T]) where T: Clone {
-        {  self.extend_from_slice(items); }
-    }
-
-    pub fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
-        { Vec::extend(&mut *self, items); }
-    }
-
-    pub fn reserve_in(&mut self, additional: usize) {
-        {  self.reserve(additional); }
-    }
-
-    pub fn resize_in(&mut self, len: usize, value: T) where T: Clone {
-        {  self.resize(len, value); }
-    }
-
-    pub fn into_items(self) -> Items<T, Alloc<'a>> {
-        self.into_iter()
-    }
-}
-
-impl<T> Extend<T> for OwnedVec<'_, T> {
-    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
-        self.extend_in(iter);
-    }
-}
+pub(crate) type OwnedVec<'a, T> = Vec<T>;
 
 /// The guard drops the unconsumed suffix and frees the buffer on early exit.
 pub struct Items<T, A: Allocator + Copy>(SharedVec<T, A>);

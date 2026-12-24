@@ -177,7 +177,7 @@ pub(super) fn with_defaults<'a>(tys: &mut PortableTys<'a>, kids: &[PTy], g: u32,
     if kids.len() > arity {
         return Err(program(format!("`{shown}` is written with {} type arguments; it takes {g}", kids.len()), r));
     }
-    let mut args = OwnedVec::with_capacity_in(arity.min(kids.len().max(defaults.len())), tys.alloc());
+    let mut args = Vec::with_capacity(arity.min(kids.len().max(defaults.len())));
     args.extend_from_slice_in(kids);
     for i in kids.len()..arity {
         let Some(d) = defaults.get(i).copied().flatten() else {
@@ -2756,7 +2756,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             Why::Program(msg.as_str().into(), r)
         };
         if given.len() == want {
-            let mut out = OwnedVec::with_capacity_in(want, alloc);
+            let mut out = Vec::with_capacity(want);
             out.extend_from_slice_in(given);
             return Ok(out);
         }
@@ -2831,7 +2831,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 let filled = subst(tys, raw, &full)?;
                 full.push(filled);
             }
-            let mut out = OwnedVec::with_capacity_in(want, alloc);
+            let mut out = Vec::with_capacity(want);
             out.extend_from_slice_in(full.as_slice().get(1..).unwrap_or(&[]));
             Ok(out)
         });

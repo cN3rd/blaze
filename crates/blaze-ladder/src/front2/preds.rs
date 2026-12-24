@@ -66,14 +66,14 @@ impl Preds {
     /// [`Scope::item`]).
     pub fn new_in(scope: Scope) -> Preds {
         let alloc = scope.alloc();
-        Preds { clauses: OwnedVec::new_in(alloc), conds: OwnedVec::new_in(alloc), sources: OwnedVec::new_in(alloc), scope, regions_gap: None, trait_misses: None }
+        Preds { clauses: Vec::new(), conds: Vec::new(), sources: Vec::new(), scope, regions_gap: None, trait_misses: None }
     }
 
     /// A fn head's: a bound whose trait names nothing is kept in [`Preds::trait_misses`] and
     /// dropped, not the head's error.
     pub fn keep_trait_misses(&mut self) {
         let alloc = self.alloc();
-        self.trait_misses.get_or_insert_with(|| OwnedVec::new_in(alloc));
+        self.trait_misses.get_or_insert_with(|| Vec::new());
     }
 
     /// The regions of these clauses cannot be laid, for `why` ([`Preds::regions_gap`]).
@@ -84,7 +84,7 @@ impl Preds {
     /// The clauses of a filed head (head_record.rs): their region columns were filed beside
     /// them, so each one's source is [`Src::Derived`] and its scope names nothing.
     pub fn decoded(clauses: OwnedVec<'static, PClause>, conds: OwnedVec<'static, lf::ConstIdx>, alloc: Mem) -> Preds {
-        let mut sources = OwnedVec::with_capacity_in(clauses.len(), alloc);
+        let mut sources = Vec::with_capacity(clauses.len());
         for _ in 0..clauses.len() {
             sources.push_in(Src::Derived);
         }
@@ -230,7 +230,7 @@ pub(super) fn segment_args<'t>(tys: &mut PortableTys<'t>, v: &ZirBodyView<'_>, s
         return Err(Why::Unsupported("return type notation (`Tr(..)`)", r));
     }
     if seg.parenthesized {
-        let mut inputs = OwnedVec::new_in(tys.alloc());
+        let mut inputs = Vec::new();
         for &n in v.rows(seg.args)? {
             match lf::GenericArg::decode(n)? {
                 lf::GenericArg::Type(t) => inputs.push_in(make(tys, t)?),
@@ -292,7 +292,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
         // item constraints, RFC 2289): `T: Tr<Assoc: Bounds>` is `T: Tr` and
         // `<T as Tr>::Assoc: Bounds`; core: `R: [const] Try<Output = T, Residual: Residual<..>>`.
         const MOST_NESTED: usize = 256;
-        let mut todo: OwnedVec<'static, (lf::Bound, PTy, On, Binders)> = OwnedVec::new_in(out.alloc());
+        let mut todo: OwnedVec<'static, (lf::Bound, PTy, On, Binders)> = Vec::new();
         let first = self.one_bound(tys, env, v, b, (self_ty, on, binders), sized, out, &mut todo)?;
         let mut i = 0;
         while let Some(&(nb, nty, non, nbinders)) = todo.as_slice().get(i) {
@@ -414,7 +414,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
         let alloc = out.alloc();
         let read = match segs.last() {
             Some(last) => heads_regions::binding_terms(v, last, alloc).and_then(|t| heads_regions::nested_gats(v, last, alloc).map(|g| (t, g))),
-            None => Ok((OwnedVec::new_in(alloc), OwnedVec::new_in(alloc))),
+            None => Ok((Vec::new(), Vec::new())),
         };
         let read = read.and_then(|(t, g)| if t.len() != binds.len() || g.len() != nested.len() { Err(heads_regions::RegionsRefusal::Unaligned { nth: of }) } else { Ok((t, g)) });
         // What the regions' reader refuses here refuses the head's regions, not its clauses:
@@ -423,9 +423,9 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
             Ok(tg) => tg,
             Err(why) => {
                 out.refuse_regions(why);
-                let mut t = OwnedVec::with_capacity_in(binds.len(), alloc);
+                let mut t = Vec::with_capacity(binds.len());
                 t.resize_in(binds.len(), (None, List::EMPTY));
-                let mut g = OwnedVec::with_capacity_in(nested.len(), alloc);
+                let mut g = Vec::with_capacity(nested.len());
                 g.resize_in(nested.len(), List::EMPTY);
                 (t, g)
             }
@@ -479,7 +479,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
     fn sized_super(&self, key: LibKey, sized: Option<LibKey>, alloc: Mem) -> Result<bool, Why> {
         const MOST: usize = 16;
         let Some(s) = sized else { return Ok(false) };
-        let mut todo = OwnedVec::new_in(alloc);
+        let mut todo = Vec::new();
         todo.push_in(s);
         for _ in 0..MOST {
             let Some(t) = todo.pop() else { return Ok(false) };
@@ -625,7 +625,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
                 if usize::try_from(head.generics).ok() != Some(given.len() + 1) {
                     return Err(Why::Program(format!("a trait alias written with {} type arguments; it takes {}", given.len(), head.generics - 1).into_boxed_str(), pr));
                 }
-                let mut args = OwnedVec::with_capacity_in(given.len() + 1, tys.alloc());
+                let mut args = Vec::with_capacity(given.len() + 1);
                 args.push_in(me);
                 args.extend_from_slice_in(&given);
                 for &(trait_, l) in &head.traits {
@@ -799,8 +799,8 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
         // place) does not take the clause away: it relaxes it to `MetaSized`
         // ([`Self::implied_size`]; `relax`, applied at the end); a written sizedness trait
         // (`Sized`, `MetaSized`, `PointeeSized`) takes it away (`dropped`).
-        let mut own: OwnedVec<'static, (PTy, Option<usize>)> = OwnedVec::new_in(out.alloc());
-        let mut relax: OwnedVec<'static, usize> = OwnedVec::new_in(out.alloc());
+        let mut own: OwnedVec<'static, (PTy, Option<usize>)> = Vec::new();
+        let mut relax: OwnedVec<'static, usize> = Vec::new();
         let mut i = base;
         for &n in v.rows(v.list(head::GENERICS))? {
             // A const parameter takes an index too (`heads::param_names`) and is never `Sized`.
@@ -854,7 +854,7 @@ impl<'b, 'n, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> 
                 }
             }
         }
-        let mut dropped = OwnedVec::new_in(out.alloc());
+        let mut dropped = Vec::new();
         for &n in v.rows(v.list(head::WHERE))? {
             match lf::WherePred::decode(n)? {
                 lf::WherePred::Const { cond } => out.conds.push_in(cond),

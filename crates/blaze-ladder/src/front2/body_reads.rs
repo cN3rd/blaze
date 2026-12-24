@@ -249,7 +249,7 @@ impl Digests {
         let mut diff = ReadsDiff { first_rows: had.count, second_rows: u32::try_from(questions.len()).unwrap_or(u32::MAX), first_kept: false, second_only: SharedVec::new_in(Global), second_differ: 0, first_only: 0, shown: SharedVec::new_in(Global) };
         let Some(first) = had.kept.and_then(|(start, end)| self.rows.as_slice().get(start..end)) else { return diff };
         diff.first_kept = true;
-        let mut now = OwnedVec::with_capacity_in(questions.len(), scratch);
+        let mut now = Vec::with_capacity(questions.len());
         let _ = digest_rows(list, scratch, Some(&mut now));
         for (&question, row) in questions.iter().zip(now.iter()) {
             let then = first.iter().find(|r| r.question == row.question);

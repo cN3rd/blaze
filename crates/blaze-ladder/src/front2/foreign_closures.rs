@@ -77,7 +77,7 @@ impl fmt::Display for Missing {
 
 impl<'a> ClosureRows<'a> {
     pub fn new_in(alloc: blaze_own::Alloc<'a>) -> ClosureRows<'a> {
-        ClosureRows { owners: OwnedVec::new_in(alloc), rows: OwnedVec::new_in(alloc) }
+        ClosureRows { owners: Vec::new(), rows: Vec::new() }
     }
 
     pub fn clear(&mut self) {
@@ -200,7 +200,7 @@ fn places_env(
     let Ok(identity) = from.list(args) else {
         return Err(malformed);
     };
-    let mut params: OwnedVec<'_, PTy> = OwnedVec::with_capacity_in(identity.len(), scratch);
+    let mut params: OwnedVec<'_, PTy> = Vec::with_capacity(identity.len());
     for &arg in identity {
         let Ok(node) = from.node(arg) else {
             return Err(malformed);

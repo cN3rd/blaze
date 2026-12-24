@@ -80,15 +80,15 @@ impl FnParent {
             module: env.module,
             parent,
             linear,
-            effects: OwnedVec::from_slice_in(effects, alloc),
-            params: OwnedVec::from_slice_in(env.params, alloc),
-            consts: OwnedVec::from_slice_in(env.consts, alloc),
+            effects: <[_]>::to_vec(effects),
+            params: <[_]>::to_vec(env.params),
+            consts: <[_]>::to_vec(env.consts),
             bounds: match env.bounds {
-                Bounds::Done(bounds) => Some(OwnedVec::from_slice_in(bounds, alloc)),
+                Bounds::Done(bounds) => Some(<[_]>::to_vec(bounds)),
                 Bounds::Building(_) => None,
             },
             self_: env.self_,
-            assoc: OwnedVec::from_slice_in(env.self_assoc, alloc),
+            assoc: <[_]>::to_vec(env.self_assoc),
         }
     }
 }
@@ -222,7 +222,7 @@ impl<'n> Store<'n> {
         let parent = FnParent::new(&env, frame.generics, frame.linear_type_params, &frame.effect_type_params, alloc);
         let is_const = frame.is_const;
         let unstable = frame.const_unstable.as_ref().map(super::Unstable::copy_owned);
-        let inherited = OwnedVec::from_slice_in(&clauses.clauses, alloc);
+        let inherited = <[_]>::to_vec(&clauses.clauses);
         let marks = if member.text_inline {
             None
         } else {

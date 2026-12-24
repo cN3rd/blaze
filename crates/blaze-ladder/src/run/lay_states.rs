@@ -184,7 +184,7 @@ pub(super) fn roots_of_instance<'a, P: FrontEnd>(
         }
     }
     if roots.is_empty() {
-        return Ok(crate::guarded::OwnedVec::new_in(alloc));
+        return Ok(crate::guarded::Vec::new());
     }
     roots.sort_unstable();
     dedup_sorted(&mut roots);

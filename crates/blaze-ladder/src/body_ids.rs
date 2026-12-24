@@ -3969,12 +3969,12 @@ use super::{
         // 2. Populated stub with unsorted/duplicate inputs canonicalizes and round-trips losslessly.
         let mut vt_datum_a = Datum::new_in(Place::ReadOnly, 8, alloc);
         vt_datum_a.bytes.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
-        let mut vt_bytes_a = crate::guarded::OwnedVec::new_in(alloc);
+        let mut vt_bytes_a = crate::guarded::Vec::new();
         crate::must_ok(vt_datum_a.seal(), "seal vt_a").encode(&mut (&mut *vt_bytes_a, alloc));
 
         let mut vt_datum_b = Datum::new_in(Place::ReadOnly, 8, alloc);
         vt_datum_b.bytes.extend_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2]);
-        let mut vt_bytes_b = crate::guarded::OwnedVec::new_in(alloc);
+        let mut vt_bytes_b = crate::guarded::Vec::new();
         crate::must_ok(vt_datum_b.seal(), "seal vt_b").encode(&mut (&mut *vt_bytes_b, alloc));
 
         let mut declared = [

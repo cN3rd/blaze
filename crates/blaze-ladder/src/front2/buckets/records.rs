@@ -322,7 +322,7 @@ fn key_of(crate_key: CrateItemKey, digests: impl Iterator<Item = ContentId>) -> 
 pub fn rows_key(crate_key: CrateItemKey, rows: &[ImplRow<'_>]) -> ContentId {
     blaze_mem::frame::task(blaze_mem::Tag::Infer, |frame| {
         let scratch = blaze_own::Erased::new(frame);
-        let mut by_key = OwnedVec::with_capacity_in(rows.len(), scratch.handle());
+        let mut by_key = Vec::with_capacity(rows.len());
         by_key.extend(rows.iter().map(|row| (row.key, row_digest(row))));
         by_key.sort_unstable_by_key(|it| it.0);
         key_of(crate_key, by_key.iter().map(|it| it.1))
@@ -346,7 +346,7 @@ pub struct ImplChunk<A: core::alloc::Allocator + Copy> {
 pub fn file_impl_rows_chunk<'n, A: core::alloc::Allocator + Copy, S: NamesSource<'n>>(names: S, krate: usize, rows: &[ImplRow<'n>], alloc: A) -> Result<ImplChunk<A>, TablesError> {
     let scratch = blaze_own::Erased::new(alloc);
     let owner = scratch.handle();
-    let mut by_key = OwnedVec::with_capacity_in(rows.len(), owner);
+    let mut by_key = Vec::with_capacity(rows.len());
     by_key.extend_in(rows.iter().map(|row| (row.key, row_digest(row), row.flags.intersect(surface::ImplFlags::HEADER))));
     by_key.sort_unstable_by_key(|it| it.0);
     let mut chunk = ImplChunk {
@@ -1690,11 +1690,11 @@ fn framed_with_rows<A: core::alloc::Allocator>(
     let mut out = std::vec::Vec::new_in(alloc);
     let encoded = blaze_mem::frame::task(blaze_mem::Tag::Infer, |frame| {
         let scratch = blaze_own::Erased::new(frame);
-        let mut order = OwnedVec::with_capacity_in(records.buckets.len(), scratch.handle());
+        let mut order = Vec::with_capacity(records.buckets.len());
         order.extend_in(records.buckets.iter());
         order.sort_unstable_by_key(|bucket| bucket.id);
 
-        let mut rows = OwnedVec::from_slice_in(row_index, scratch.handle());
+        let mut rows = <[_]>::to_vec(row_index);
         rows.sort_unstable_by_key(|&(k, ..)| k);
         dedup_sorted_by(&mut rows, |a, b| a.0 == b.0);
 
@@ -1720,8 +1720,8 @@ fn framed_with_rows<A: core::alloc::Allocator>(
         let no_impls_len = records.no_impls_of.len();
         let mut cursor = section_end(no_impls_off, no_impls_len, 1)?;
 
-        let mut offsets = OwnedVec::with_capacity_in(bucket_count, scratch.handle());
-        let mut lens = OwnedVec::with_capacity_in(bucket_count, scratch.handle());
+        let mut offsets = Vec::with_capacity(bucket_count);
+        let mut lens = Vec::with_capacity(bucket_count);
         for &bucket in order.iter() {
             let blen = bucket.bytes.len();
             offsets.push_in(field(cursor)?);

@@ -441,7 +441,7 @@ impl BucketIndex {
     /// What the answered trait question read, sorted: each (crate, bucket) with its digest
     /// (module docs). Empty before the question is asked, and where no bucket index is read.
     pub fn trait_reads(&self, trait_: ItemKey, shape: Shape) -> OwnedVec<'static, BucketRead> {
-        let mut out: OwnedVec<'static, BucketRead> = OwnedVec::new_in(self.indexed.alloc);
+        let mut out: OwnedVec<'static, BucketRead> = Vec::new();
         self.with_trait_reads(trait_, shape, |own, shared| {
             let extra = shared.map_or(0, |(u, t)| u.len() + t.len());
             out.reserve_in(own.len() + extra);
@@ -496,7 +496,7 @@ impl BucketIndex {
 
     /// The crates asked by bucket, by index, sorted (what [`Self::crates_asked`] counts).
     pub fn crates_asked_sorted(&self) -> OwnedVec<'static, usize> {
-        let mut out = OwnedVec::new_in(self.indexed.alloc);
+        let mut out = Vec::new();
         out.extend(self.indexed.unfiled.keys().copied());
         out.sort_unstable();
         out

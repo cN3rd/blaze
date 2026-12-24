@@ -2039,7 +2039,7 @@ pub(crate) fn lower_body_with_text<'n, S: NamesSource<'n>>(
     body.expanded_text = Some(text);
     if let Some((orig, args)) = param_subst {
         let store_alloc = store.work_alloc();
-        let kept_args = OwnedVec::from_slice_in(args, store_alloc);
+        let kept_args = <[_]>::to_vec(args);
         body.param_subst = Some((orig, kept_args));
         body.params.clear();
         if let Some(spec_head) = store.fns.get(&owner) {
@@ -2217,7 +2217,7 @@ impl<'n> Site<'n> {
             at,
             regions_owner,
             container: head.container,
-            params: OwnedVec::from_slice_in(&head.params, alloc),
+            params: <[_]>::to_vec(&head.params),
             consts: { copy_scratch(&head.consts, alloc) },
             bounds: { copy_scratch(&head.bounds, alloc) },
             self_: head.self_,
@@ -2549,11 +2549,11 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
     note_body_record_field_names(&view, &store.maps).map_err(|why| BodyError::Record { item, owner, why })?;
     let mut last = item;
     let mut typeck = None;
-    let mut given_param_bounds: OwnedVec<'static, ContainerParamBound> = OwnedVec::new_in(alloc);
+    let mut given_param_bounds: OwnedVec<'static, ContainerParamBound> = Vec::new();
     let mut seen_needs = BodyNeeds::new(alloc);
     let mut head_needs = BodyNeeds::new(alloc);
     let mut region_needs = BodyNeeds::new(alloc);
-    let mut type_misses = OwnedVec::new_in(alloc);
+    let mut type_misses = Vec::new();
     for round in 0..MOST_PROGRESS_ROUNDS {
         head_needs.clear();
         region_needs.clear();
@@ -2583,7 +2583,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
                     );
                 } else {
                     for pb in &cr.param_bounds {
-                        let regs = OwnedVec::from_slice_in(&pb.regions, alloc);
+                        let regs = <[_]>::to_vec(&pb.regions);
                         given_param_bounds.push_in(ContainerParamBound { param: pb.param, trait_: pb.trait_, regions: regs });
                     }
                 }
@@ -2790,7 +2790,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
     let Some((typeck, tys)) = typeck else { return Err(BodyError::Rounds { item, last }) };
     defaults_gate(names, krate, &typeck).map_err(|why| BodyError::Record { item, owner, why })?;
     let in_scope = names.traits_in_scope(module, alloc).map_err(|error| BodyError::Traits { item, error })?;
-    let mut traits = OwnedVec::with_capacity_in(in_scope.len(), alloc);
+    let mut traits = Vec::with_capacity(in_scope.len());
     for &k in in_scope.iter() {
         let _ = keys.item(k);
         traits.push_in(checker_of(k));

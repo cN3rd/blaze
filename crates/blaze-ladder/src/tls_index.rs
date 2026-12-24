@@ -139,7 +139,7 @@ impl TlsVars {
         // Written once here, before any body that names an index runs: the rows are immutable.
         let mut rows = DataAlloc { bytes: Default::default(), align: 3, mutable: false, relocs: Default::default() };
         rows.bytes.reserve(self.order.len() * row_bytes);
-        let mut templates = OwnedVec::with_capacity_in(self.order.len(), Alloc::global());
+        let mut templates = Vec::with_capacity(self.order.len());
         let init = usize::try_from(index::ROW_INIT).map_err(|_| data_error(DataError::TooLarge))?;
         for (n, &key) in self.order.iter().enumerate() {
             let Ok(at) = found.binary_search_by_key(&key, |f| f.0) else {

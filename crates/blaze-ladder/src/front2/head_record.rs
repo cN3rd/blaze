@@ -896,7 +896,7 @@ fn life_ref<T>(l: &Option<Result<T, LifeRefusal>>) -> Option<Result<&T, LifeRefu
 
 /// Every head the store has made, by where it is filed, sorted (no map order leaves here).
 pub fn heads_in<'a>(store: &Store<'_>, alloc: Alloc<'a>) -> OwnedVec<'a, HeadAt> {
-    let mut out = OwnedVec::new_in(alloc);
+    let mut out = Vec::new();
     for &k in store.fns.keys() {
         out.push_in(HeadAt::Fn(k));
     }
@@ -1032,10 +1032,10 @@ pub fn from_store<'h, 'n>(store: &'h Store<'n>, at: HeadAt) -> Result<HeadRef<'h
 pub fn copy_adt_life(l: &AdtLife, alloc: Mem) -> AdtLife {
     AdtLife {
         lifetimes: l.lifetimes,
-        variances: OwnedVec::from_slice_in(&l.variances, alloc),
-        bounds: OwnedVec::from_slice_in(&l.bounds, alloc),
-        fields: OwnedVec::from_slice_in(&l.fields, alloc),
-        field_ends: OwnedVec::from_slice_in(&l.field_ends, alloc),
+        variances: <[_]>::to_vec(&l.variances),
+        bounds: <[_]>::to_vec(&l.bounds),
+        fields: <[_]>::to_vec(&l.fields),
+        field_ends: <[_]>::to_vec(&l.field_ends),
     }
 }
 
@@ -3512,7 +3512,7 @@ impl<'r> In<'r, '_, '_, '_> {
         let key = self.lib("a refused alias's key")?;
         let n = self.count("a refused alias's why")?;
         let text = self.take(n, "a refused alias's why")?;
-        let mut why = OwnedVec::with_capacity_in(text.len(), self.alloc);
+        let mut why = Vec::with_capacity(text.len());
         why.extend_from_slice_in(text);
         Some(self.box_head(Head::AliasRefused { key, why }))
     }
@@ -3522,7 +3522,7 @@ impl<'r> In<'r, '_, '_, '_> {
         let key = self.key("a refused fn's key")?;
         let n = self.count("a refused fn's why")?;
         let text = self.take(n, "a refused fn's why")?;
-        let mut why = OwnedVec::with_capacity_in(text.len(), self.alloc);
+        let mut why = Vec::with_capacity(text.len());
         why.extend_from_slice_in(text);
         Some(self.box_head(Head::FnRefused { key, why }))
     }
@@ -3657,7 +3657,7 @@ impl<'r> In<'r, '_, '_, '_> {
     /// `n` entries into a list in the reader's allocator.
     fn own<T>(&mut self, what: &'static str, mut one: impl FnMut(&mut Self) -> Option<T>) -> Option<OwnedVec<'static, T>> {
         let n = self.count(what)?;
-        let mut v = OwnedVec::with_capacity_in(n.min(INITIAL_ROWS), self.alloc);
+        let mut v = Vec::with_capacity(n.min(INITIAL_ROWS));
         for _ in 0..n {
             let x = one(self)?;
             v.push_in(x);
@@ -4240,16 +4240,16 @@ impl<'r> In<'r, '_, '_, '_> {
         let self_param = self.flag("a fn's `self` parameter")?;
         let header = self.tagged("a fn's header", "a fn header", tc::FnPtrHeader::from_bits)?;
         let inputs = self.own("a fn's inputs", |r| r.ty("a fn's input"))?;
-        let mut input_names = OwnedVec::with_capacity_in(inputs.len(), self.alloc);
+        let mut input_names = Vec::with_capacity(inputs.len());
         for _ in &inputs {
             input_names.push_in(self.opt("a fn's input name", |r| r.name("an input name"))?);
         }
-        let mut positional_opt_out = OwnedVec::with_capacity_in(inputs.len(), self.alloc);
+        let mut positional_opt_out = Vec::with_capacity(inputs.len());
         for _ in &inputs {
             positional_opt_out.push_in(self.flag("a fn's positional opt-out")?);
         }
-        let mut param_defaults = OwnedVec::new_in(self.alloc);
-        let mut default_scalars = OwnedVec::new_in(self.alloc);
+        let mut param_defaults = Vec::new();
+        let mut default_scalars = Vec::new();
         if self.flag("a fn's default column")? {
             if inputs.is_empty() {
                 return self.fail(E::Shape { what: "an empty parameter default column" });
@@ -4266,7 +4266,7 @@ impl<'r> In<'r, '_, '_, '_> {
                 default_scalars.push_in(scalar);
             }
         }
-        let mut param_callables = OwnedVec::new_in(self.alloc);
+        let mut param_callables = Vec::new();
         if self.flag("a fn's callable column")? {
             if inputs.is_empty() {
                 return self.fail(E::Shape { what: "an empty callable column" });
@@ -4421,7 +4421,7 @@ impl<'r> In<'r, '_, '_, '_> {
                 byte => r.fail_byte("a declared variance", byte),
             }
         })?;
-        let mut variant_non_exhaustive = OwnedVec::new_in(self.alloc);
+        let mut variant_non_exhaustive = Vec::new();
         let variants = self.own("an ADT's variants", |r| {
             let key = r.key("a variant's key")?;
             let name = r.name("a variant's name")?;
@@ -4658,7 +4658,7 @@ impl<'r> In<'r, '_, '_, '_> {
         let super_lifetimes = self.opt("a trait's supertrait lifetimes", |r| r.super_lifetimes())?;
         let const_params = self.const_params_own()?;
         let preds = self.opt("a trait's where-clauses", |r| r.preds())?;
-        let mut assoc_side = OwnedVec::with_capacity_in(head.assoc.len(), self.alloc);
+        let mut assoc_side = Vec::with_capacity(head.assoc.len());
         for &name in &head.assoc {
             let generics = self.opt("an associated type's parameter count", |r| r.u32("an associated type's parameter count"))?;
             let where_ = self.opt("an associated type's outlives clauses", |r| {
@@ -5665,7 +5665,7 @@ impl RegionFacts for RegionReader<'_, '_> {
         }
         let r = self.made(item)?;
         let outlives = r.regions().outlives.as_slice();
-        let mut v = OwnedVec::with_capacity_in(r.regions().clauses.len(), self.alloc);
+        let mut v = Vec::with_capacity(r.regions().clauses.len());
         for c in r.regions().clauses.iter() {
             v.push_in(ClauseView::of_in(c, outlives));
         }
@@ -7214,7 +7214,7 @@ use super::{
     }
 
     fn ctor(t: &Tys) -> CtorSig {
-        let mut inputs = OwnedVec::with_capacity_in(1, a());
+        let mut inputs = Vec::with_capacity(1);
         inputs.push_in(t.r);
         CtorSig { adt: S, generics: 0, inputs, output: t.s }
     }
@@ -7385,7 +7385,7 @@ use super::{
         // CONTROL: an erased edit, `fn(&u8) -> &u8` in place of `fn(&u8) -> S`, moves both.
         let io = crate::must_ok(t.tys.intern_list_shared(&[t.r, t.r]), "intern shared type list");
         let f2 = crate::must_ok(t.tys.intern_shared(PNode::FnPtr(io, RUST)), "intern shared type");
-        let mut sig2_inputs = OwnedVec::with_capacity_in(1, a());
+        let mut sig2_inputs = Vec::with_capacity(1);
         sig2_inputs.push_in(t.r);
         let sig2 = CtorSig { adt: S, generics: 0, inputs: sig2_inputs, output: t.r };
         let mut r2 = HeadRegions::new_in(LifetimeParams::new_in(2, a()), a());
@@ -7493,21 +7493,21 @@ use super::{
     fn adt_records_reject_invalid_variant_keys_and_spans() {
         let key = LibKey(ContentId([0x33; 32]));
         let [cold, hot] = unit_variants();
-        let mut variants = OwnedVec::new_in(a());
+        let mut variants = Vec::new();
         variants.extend_from_slice_in(&[cold, hot]);
-        let mut variant_non_exhaustive = OwnedVec::new_in(a());
+        let mut variant_non_exhaustive = Vec::new();
         variant_non_exhaustive.extend_from_slice_in(&[false, true]);
-        let mut discrs = OwnedVec::new_in(a());
+        let mut discrs = Vec::new();
         discrs.extend_from_slice_in(&[0, 1]);
         let mut row = AdtRow {
-            declared_variance: OwnedVec::new_in(a()),
+            declared_variance: Vec::new(),
             kind: tc::AdtKind::Enum, generics: 0, marks: CoherenceMarks::default(),
             always_sized: true, lifetimes: 0,
             field_regions: super::super::borrows::FieldRegions::new(
                 Covariant::new(CapVec::new(), a()), Covariant::new(CapVec::new(), a()), a(),
             ),
-            variants, variant_non_exhaustive, fields: OwnedVec::new_in(a()),
-            field_index: AdtRow::index_fields(&[], a()), field_vis: OwnedVec::new_in(a()),
+            variants, variant_non_exhaustive, fields: Vec::new(),
+            field_index: AdtRow::index_fields(&[], a()), field_vis: Vec::new(),
             repr: ReprAttrs::RUST, valid: blaze_build::layout::ValidRange::default(), discrs,
             args: false, capability: false, handle: false, sans_io: false, coarse_key: false,
             pod: false, zeroable: false, immovable: false, reflect: false, soa: false,
@@ -7714,7 +7714,7 @@ use super::{
         use blaze_air::const_eval_seam::ConstUsingCaps;
 
         let t = tys();
-        let mut effect_type_params = OwnedVec::new_in(a());
+        let mut effect_type_params = Vec::new();
         effect_type_params.push_in((1u32, blaze_effects::ItemRow::Declared(blaze_effects::Declared::Bound(blaze_effects::EffectSet::PURE))));
         let text = "unsafe(bounds) fn demo<#[blaze::linear] T, #[blaze::pure] F>(#[blaze::consumes] _x: T, _f: F, a: fn[&](&u8) -> S / {}, b: fn[move](&u8) -> S / {diverge, ..e}, timeout: u32 = 5000) using fs: S {}";
         let timeout = crate::must_ok(t.tys.intern_shared(PNode::Uint(UintTy::U32)), "timeout type");
@@ -7734,7 +7734,7 @@ use super::{
             c_variadic: false,
             qualifiers: crate::must_some(super::super::heads::FnQualifiers::from_bits(0), "empty function qualifiers"),
             const_unstable: None,
-            allow_const_fn_unstable: OwnedVec::new_in(a()),
+            allow_const_fn_unstable: Vec::new(),
             cost: tc::CostContract::NONE,
             authority: super::FnAuthority::from_head(
                 blaze_effects::ItemRow::Declared(blaze_effects::Declared::Bound(blaze_effects::EffectSet::NET)),
@@ -7746,42 +7746,42 @@ use super::{
             ),
             linear_type_params: 0b01,
             consumes_params: 0b01,
-            param_views: OwnedVec::new_in(a()),
-            fn_ptr_effects: OwnedVec::from_slice_in(&[
+            param_views: Vec::new(),
+            fn_ptr_effects: <[_]>::to_vec(&[
                 (2, blaze_effects::EffectSet::PURE),
                 (3, blaze_effects::EffectSet::DIVERGE),
-            ], a()),
+            ]),
             effect_type_params,
-            legacy_const_generics: OwnedVec::new_in(a()),
-            inputs: OwnedVec::from_slice_in(&[t.r, t.s, t.f, t.f, timeout, t.s], a()),
-            input_names: OwnedVec::from_slice_in(&[
+            legacy_const_generics: Vec::new(),
+            inputs: <[_]>::to_vec(&[t.r, t.s, t.f, t.f, timeout, t.s]),
+            input_names: <[_]>::to_vec(&[
                 Some(Name::of("_x")), Some(Name::of("_f")), Some(Name::of("a")), Some(Name::of("b")),
                 Some(Name::of("timeout")), Some(Name::of("fs")),
-            ], a()),
-            positional_opt_out: OwnedVec::from_slice_in(&[true, true, false, false, false, false], a()),
-            param_defaults: OwnedVec::from_slice_in(&[false, false, false, false, true, false], a()),
-            default_scalars: OwnedVec::from_slice_in(&[None, None, None, None, Some(5000), None], a()),
-            param_callables: OwnedVec::from_slice_in(&[
+            ]),
+            positional_opt_out: <[_]>::to_vec(&[true, true, false, false, false, false]),
+            param_defaults: <[_]>::to_vec(&[false, false, false, false, true, false]),
+            default_scalars: <[_]>::to_vec(&[None, None, None, None, Some(5000), None]),
+            param_callables: <[_]>::to_vec(&[
                 None, None,
                 Some((blaze_ty::CallableCapture::Ref, blaze_ty::effect_ty::EffectRowSet::PURE)),
                 Some((blaze_ty::CallableCapture::Move, blaze_ty::effect_ty::EffectRowSet::poly(
                     blaze_effects::EffectSet::DIVERGE, blaze_ty::effect_ty::EffectVar(2),
                 ))),
                 None, None,
-            ], a()),
+            ]),
             unsafe_hazards: Some(blaze_zir::UnsafeHazards::Scoped(
                 blaze_zir::UnsafeHazardSet::singleton(blaze_zir::UnsafeHazard::Bounds),
             )),
             output: t.s,
-            return_regions: OwnedVec::new_in(a()),
-            param_regions: OwnedVec::new_in(a()),
+            return_regions: Vec::new(),
+            param_regions: Vec::new(),
             has_body: true,
             module: lib_key,
-            params: OwnedVec::new_in(a()),
-            consts: OwnedVec::new_in(a()),
-            bounds: OwnedVec::new_in(a()),
+            params: Vec::new(),
+            consts: Vec::new(),
+            bounds: Vec::new(),
             self_: SelfTy::None,
-            self_assoc: OwnedVec::new_in(a()),
+            self_assoc: Vec::new(),
         };
         let href = HeadRef::Fn { key: fn_key, head: &head, preds: None, static_: None, regions: None, misses: &[] };
         let bzhd = encode(href, t.tys.view(), a()).unwrap_or_else(|e| panic!("encode fn head: {e}"));
@@ -7903,29 +7903,29 @@ use super::{
     fn trait_self_outlives_and_super_lifetimes_move_only_regions_digest() {
         let t = tys();
         let make_head = |param: u32| {
-            let mut self_outlives_params = OwnedVec::new_in(a());
+            let mut self_outlives_params = Vec::new();
             self_outlives_params.push_in(param);
             TraitHead {
                 generics: 1,
                 all_self_defaults: true,
                 capability: true,
                 marks: CoherenceMarks::default(),
-                defaults: OwnedVec::new_in(a()),
-                assoc: OwnedVec::new_in(a()),
-                fns: OwnedVec::new_in(a()),
+                defaults: Vec::new(),
+                assoc: Vec::new(),
+                fns: Vec::new(),
                 flags: tc::TraitFlags(tc::TraitFlags::LIFETIME_PARAMS),
                 linear_type_params: 0,
-                effect_type_params: OwnedVec::new_in(a()),
-                members: OwnedVec::new_in(a()),
+                effect_type_params: Vec::new(),
+                members: Vec::new(),
                 self_outlives_params,
             }
         };
         let make_sl = |param: u32| {
-            let mut edges = OwnedVec::new_in(a());
+            let mut edges = Vec::new();
             edges.push_in((LibKey(ContentId([0x22; 32])), 0, 1));
-            let mut args = OwnedVec::new_in(a());
+            let mut args = Vec::new();
             args.push_in(SuperLifetime::Param(param));
-            SuperLifetimes { edges, args, alias_outlives: OwnedVec::new_in(a()) }
+            SuperLifetimes { edges, args, alias_outlives: Vec::new() }
         };
         let key = LibKey(ContentId([0x11; 32]));
         let h0 = make_head(0);
@@ -7980,10 +7980,10 @@ use super::{
         let lib_key = LibKey(ContentId([0x66; 32]));
         let r1 = Name(0x1111);
         let r2 = Name(0x2222);
-        let mut return_regions = OwnedVec::new_in(a());
+        let mut return_regions = Vec::new();
         return_regions.push_in(r1);
         return_regions.push_in(r2);
-        let mut param_regions = OwnedVec::new_in(a());
+        let mut param_regions = Vec::new();
         param_regions.push_in((0u32, r1));
         param_regions.push_in((0u32, r2));
         let mut head = FnHead {
@@ -8000,32 +8000,32 @@ use super::{
             c_variadic: false,
             qualifiers: crate::must_some(super::super::heads::FnQualifiers::from_bits(0), "empty function qualifiers"),
             const_unstable: None,
-            allow_const_fn_unstable: OwnedVec::new_in(a()),
+            allow_const_fn_unstable: Vec::new(),
             cost: tc::CostContract::NONE,
             authority: super::FnAuthority::from_head(blaze_effects::ItemRow::Unmarked, None, super::UsingParams::new_in(a()), false),
             linear_type_params: 0,
             consumes_params: 0,
-            param_views: OwnedVec::new_in(a()),
-            fn_ptr_effects: OwnedVec::new_in(a()),
-            effect_type_params: OwnedVec::new_in(a()),
-            legacy_const_generics: OwnedVec::new_in(a()),
-            inputs: OwnedVec::from_slice_in(&[t.r], a()),
-            input_names: OwnedVec::from_slice_in(&[Some(Name::of("p"))], a()),
-            positional_opt_out: OwnedVec::from_slice_in(&[false], a()),
-            param_defaults: OwnedVec::new_in(a()),
-            default_scalars: OwnedVec::new_in(a()),
-            param_callables: OwnedVec::new_in(a()),
+            param_views: Vec::new(),
+            fn_ptr_effects: Vec::new(),
+            effect_type_params: Vec::new(),
+            legacy_const_generics: Vec::new(),
+            inputs: <[_]>::to_vec(&[t.r]),
+            input_names: <[_]>::to_vec(&[Some(Name::of("p"))]),
+            positional_opt_out: <[_]>::to_vec(&[false]),
+            param_defaults: Vec::new(),
+            default_scalars: Vec::new(),
+            param_callables: Vec::new(),
             unsafe_hazards: None,
             output: t.s,
             return_regions,
             param_regions,
             has_body: true,
             module: lib_key,
-            params: OwnedVec::new_in(a()),
-            consts: OwnedVec::new_in(a()),
-            bounds: OwnedVec::new_in(a()),
+            params: Vec::new(),
+            consts: Vec::new(),
+            bounds: Vec::new(),
             self_: SelfTy::None,
-            self_assoc: OwnedVec::new_in(a()),
+            self_assoc: Vec::new(),
         };
         let href = HeadRef::Fn { key: fn_key, head: &head, preds: None, static_: None, regions: None, misses: &[] };
         let bytes = encode(href, t.tys.view(), a()).unwrap_or_else(|e| panic!("encode multi-region fn head: {e}"));
@@ -8057,29 +8057,29 @@ use super::{
         head.header = FnPtrHeader { safety: Safety::Unsafe, ..RUST };
         head.unsafe_hazards = None;
         let scalar = crate::must_ok(t.tys.intern_shared(PNode::Uint(UintTy::U32)), "scalar default type");
-        head.inputs = OwnedVec::from_slice_in(&[scalar], a());
+        head.inputs = <[_]>::to_vec(&[scalar]);
         let required = digest(&head);
-        head.default_scalars = OwnedVec::from_slice_in(&[Some(42)], a());
-        head.param_defaults = OwnedVec::from_slice_in(&[true], a());
+        head.default_scalars = <[_]>::to_vec(&[Some(42)]);
+        head.param_defaults = <[_]>::to_vec(&[true]);
         assert_ne!(digest(&head), required);
-        head.inputs = OwnedVec::from_slice_in(&[t.r], a());
-        head.default_scalars = OwnedVec::new_in(a());
-        head.param_defaults = OwnedVec::new_in(a());
-        head.param_callables = OwnedVec::from_slice_in(&[Some((super::CallableCapture::Ref, super::EffectRowSet::PURE))], a());
+        head.inputs = <[_]>::to_vec(&[t.r]);
+        head.default_scalars = Vec::new();
+        head.param_defaults = Vec::new();
+        head.param_callables = <[_]>::to_vec(&[Some((super::CallableCapture::Ref, super::EffectRowSet::PURE))]);
         assert_ne!(digest(&head), original);
         for invalid in [blaze_effects::EffectSet::DEVICE.union(blaze_effects::EffectSet::BLOCK), blaze_effects::EffectSet::FS] {
-            head.param_callables = OwnedVec::from_slice_in(&[Some((super::CallableCapture::Ref, super::EffectRowSet::concrete(invalid)))], a());
+            head.param_callables = <[_]>::to_vec(&[Some((super::CallableCapture::Ref, super::EffectRowSet::concrete(invalid)))]);
             let malformed = HeadRef::Fn { key: fn_key, head: &head, preds: None, static_: None, regions: None, misses: &[] };
             assert!(matches!(encode(malformed, t.tys.view(), a()), Err(E::Shape { what: "callable effect row" })));
         }
-        head.param_callables = OwnedVec::new_in(a());
-        head.positional_opt_out = OwnedVec::from_slice_in(&[true], a());
+        head.param_callables = Vec::new();
+        head.positional_opt_out = <[_]>::to_vec(&[true]);
         assert_ne!(digest(&head), original);
-        head.positional_opt_out = OwnedVec::from_slice_in(&[false], a());
+        head.positional_opt_out = <[_]>::to_vec(&[false]);
         head.text = "unsafe fn pair( p: (u32 in r1, u32 in r2)) -> (u32 in r1, u32 in r2) { p }";
         assert_eq!(digest(&head), original);
         head.text = "unsafe fn pair( q: (u32 in r1, u32 in r2)) -> (u32 in r1, u32 in r2) { q }";
-        head.input_names = OwnedVec::from_slice_in(&[Some(Name::of("q"))], a());
+        head.input_names = <[_]>::to_vec(&[Some(Name::of("q"))]);
         assert_ne!(digest(&head), original);
 
         // Also verify `LinearMarks` bit 3 (`#[blaze::bump_alloc]`) survives byte encoding.

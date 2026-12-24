@@ -544,7 +544,7 @@ fn record_super_projection(maps: &Maps, tys: tc::PTys<'_>, sub_ck: ItemKey, ty: 
     if let Ok(PNode::ExProj { trait_: sup_tr, name, args, .. }) = tys.node(ty) {
         if let Ok(list) = tys.list(args) {
             if matches!(list.first().and_then(|&t| tys.get(t)), Some(PNode::Param(0))) {
-                maps.super_proj_regions.insert((sub_ck, sup_tr, name), OwnedVec::from_slice_in(slots, maps.alloc))?;
+                maps.super_proj_regions.insert((sub_ck, sup_tr, name), <[_]>::to_vec(slots))?;
             }
         }
     }
@@ -595,9 +595,9 @@ fn extract_super_lifetimes<'n, S: NamesSource<'n>>(
             next_lifetime += 1;
         }
     }
-    let mut edges: OwnedVec<'static, (LibKey, u32, u32)> = OwnedVec::new_in(alloc);
-    let mut args: OwnedVec<'static, SuperLifetime> = OwnedVec::new_in(alloc);
-    let mut alias_outlives: OwnedVec<'static, SuperLifetime> = OwnedVec::new_in(alloc);
+    let mut edges: OwnedVec<'static, (LibKey, u32, u32)> = Vec::new();
+    let mut args: OwnedVec<'static, SuperLifetime> = Vec::new();
+    let mut alias_outlives: OwnedVec<'static, SuperLifetime> = Vec::new();
     let read_lt = |nm: lf::NameIdx, inner_binder: Option<lf::List>, outer_binder: Option<lf::List>| -> Result<SuperLifetime, Why> {
         if v.name_text(nm)? == "'static" {
             return Ok(SuperLifetime::Static);
@@ -721,7 +721,7 @@ fn extract_super_projs<'a>(
     supertraits: &[PClause],
     alloc: Alloc<'a>,
 ) -> OwnedVec<'a, super::types::SuperProj> {
-    let mut out = OwnedVec::new_in(alloc);
+    let mut out = Vec::new();
     for c in supertraits {
         if let PClause::Projection { trait_, args, name, term } = *c {
             if let Ok(list) = tys.list(args) {
@@ -886,7 +886,7 @@ impl Maps {
             const_tys: HashMap::new_in(alloc),
             const_text_reads: None,
             const_proofs: None,
-            anon_asked: core::cell::RefCell::new(OwnedVec::new_in(alloc)),
+            anon_asked: core::cell::RefCell::new(Vec::new()),
             anon_failed: HashMap::new_in(alloc),
             qpaths: core::cell::RefCell::new(super::const_qpath::Table::new_in(alloc)),
             inherents: core::cell::RefCell::new(super::const_inherent::Table::new_in(alloc)),
@@ -956,7 +956,7 @@ impl Maps {
         self.const_tys = HashMap::new_in(work);
         self.const_text_reads = None;
         self.const_proofs = None;
-        *self.anon_asked.get_mut() = OwnedVec::new_in(work);
+        *self.anon_asked.get_mut() = Vec::new();
         self.anon_failed = HashMap::new_in(work);
         *self.qpaths.get_mut() = super::const_qpath::Table::new_in(work);
         *self.inherents.get_mut() = super::const_inherent::Table::new_in(work);
@@ -1752,7 +1752,7 @@ pub fn discr_ty(repr: blaze_build::layout::ReprAttrs) -> tc::DiscrRepr {
 /// the previous variant's plus one (the first's is 0). Two variants with one value are the
 /// language's error (E0081), as is one past the type's range.
 fn discriminants<'a, 'n, S: NamesSource<'n>>(b: &Builder<'_, Maps, S>, tys: &mut PortableTys<'a>, env: &Env<'_>, v: &ZirBodyView<'_>, repr: blaze_build::layout::ReprAttrs, written: &[(Option<lf::ConstIdx>, Range)]) -> Result<OwnedVec<'a, i128>, Why> {
-    let mut out: OwnedVec<'a, i128> = OwnedVec::with_capacity_in(written.len(), tys.alloc());
+    let mut out: OwnedVec<'a, i128> = Vec::with_capacity(written.len());
     let Some(&(_, first_site)) = written.first() else { return Ok(out) };
     let (node, signed) = match discr_ty(repr) {
         tc::DiscrRepr::Int(i) => (PNode::Int(i), true),
@@ -2175,28 +2175,28 @@ impl<'n> FnHead<'n> {
             header: tc::FnPtrHeader::RUST, unsafe_hazards: None, c_variadic: false,
             qualifiers: FnQualifiers(qualifiers.bits() | FnQualifiers::INITIALIZER),
             const_unstable: None,
-            allow_const_fn_unstable: OwnedVec::new_in(alloc),
+            allow_const_fn_unstable: Vec::new(),
             cost: tc::CostContract::NONE,
             authority: FnAuthority::from_head(blaze_effects::ItemRow::Unmarked, None, UsingParams::new_in(alloc), false),
             linear_type_params: 0,
             consumes_params: 0,
-            param_views: OwnedVec::new_in(alloc),
-            fn_ptr_effects: OwnedVec::new_in(alloc),
-            effect_type_params: OwnedVec::new_in(alloc),
-            legacy_const_generics: OwnedVec::new_in(alloc),
-            inputs: OwnedVec::new_in(alloc),
-            input_names: OwnedVec::new_in(alloc),
-            positional_opt_out: OwnedVec::new_in(alloc),
-            param_defaults: OwnedVec::new_in(alloc),
-            default_scalars: OwnedVec::new_in(alloc),
-            param_callables: OwnedVec::new_in(alloc),
-            return_regions: OwnedVec::new_in(alloc),
-            param_regions: OwnedVec::new_in(alloc),
-            params: OwnedVec::new_in(alloc),
-            consts: OwnedVec::new_in(alloc),
-            bounds: OwnedVec::new_in(alloc),
+            param_views: Vec::new(),
+            fn_ptr_effects: Vec::new(),
+            effect_type_params: Vec::new(),
+            legacy_const_generics: Vec::new(),
+            inputs: Vec::new(),
+            input_names: Vec::new(),
+            positional_opt_out: Vec::new(),
+            param_defaults: Vec::new(),
+            default_scalars: Vec::new(),
+            param_callables: Vec::new(),
+            return_regions: Vec::new(),
+            param_regions: Vec::new(),
+            params: Vec::new(),
+            consts: Vec::new(),
+            bounds: Vec::new(),
             self_: SelfTy::None,
-            self_assoc: OwnedVec::new_in(alloc),
+            self_assoc: Vec::new(),
         }
     }
 
@@ -2208,8 +2208,8 @@ impl<'n> FnHead<'n> {
         Ok(Self {
             has_body: v.head.get(head::FLAGS).copied().unwrap_or(0) & sig::HAS_BODY != 0,
             text_inline: false, container: Some(container), parent,
-            params: OwnedVec::from_slice_in(env.params, alloc), consts: OwnedVec::from_slice_in(env.consts, alloc),
-            bounds: OwnedVec::from_slice_in(bounds, alloc), self_: env.self_, self_assoc: OwnedVec::from_slice_in(env.self_assoc, alloc),
+            params: <[_]>::to_vec(env.params), consts: <[_]>::to_vec(env.consts),
+            bounds: <[_]>::to_vec(bounds), self_: env.self_, self_assoc: <[_]>::to_vec(env.self_assoc),
             ..Self::constant(lib, text, env.module, output, qualifiers, alloc)
         })
     }
@@ -2667,7 +2667,7 @@ impl AssocRegionsFailed {
 type AssocLayout = Result<super::head_record::FiledRegions, RegionGap>;
 
 fn identity_regions(count: u32, alloc: Alloc<'static>) -> OwnedVec<'static, Region> {
-    let mut ident = OwnedVec::with_capacity_in(usize::try_from(count).unwrap_or(4096).min(4096), alloc);
+    let mut ident = Vec::with_capacity(usize::try_from(count).unwrap_or(4096).min(4096));
     ident.extend((0..count).map(Region::Param));
     ident
 }
@@ -2772,10 +2772,10 @@ fn extract_container_param_bounds<A: core::alloc::Allocator>(
     clauses: &[tc::region_facts::ClauseRegions<A>],
     alloc: Alloc<'static>,
 ) -> OwnedVec<'static, ContainerParamBound> {
-    let mut out = OwnedVec::new_in(alloc);
+    let mut out = Vec::new();
     for c in clauses {
         if let Some((param, trait_, _)) = param_trait(tys, c) {
-            out.push_in(ContainerParamBound { param, trait_, regions: OwnedVec::from_slice_in(c.col.as_slice(), alloc) });
+            out.push_in(ContainerParamBound { param, trait_, regions: <[_]>::to_vec(c.col.as_slice()) });
         }
     }
     out
@@ -2822,7 +2822,7 @@ pub(super) fn extract_elaborated_param_bounds<A: core::alloc::Allocator>(
             let Some((param, trait_, list)) = param_trait(tys, c) else { continue };
             let col = c.col.as_slice();
             let row = out.len();
-            out.push_in(ContainerParamBound { param, trait_, regions: OwnedVec::from_slice_in(col, alloc) });
+            out.push_in(ContainerParamBound { param, trait_, regions: <[_]>::to_vec(col) });
 
             let Some(filed) = regions_store.made(trait_) else { continue };
             if !*expandable.0.entry(trait_, alloc).or_insert_with(|| has_unbound_clause(filed)) {
@@ -2875,7 +2875,7 @@ pub(super) fn extract_elaborated_param_bounds<A: core::alloc::Allocator>(
                 let Some(head) = col.get(..off) else { continue };
                 let Some(parent) = out.as_slice().get(item.row).map(|e| &e.regions) else { continue };
                 let Some(own) = item.args.0.first().and_then(|&end| parent.as_slice().get(..end)) else { continue };
-                let mut flat = OwnedVec::with_capacity_in(col.len(), alloc);
+                let mut flat = Vec::with_capacity(col.len());
                 if map_bound_regions(head, own, &mut flat).is_none() {
                     continue;
                 }
@@ -2921,10 +2921,10 @@ pub(super) fn extract_elaborated_param_bounds<A: core::alloc::Allocator>(
 impl ContainerRegions {
     /// The declared lifetimes of the header `v` (its GENERICS rows), in declaration order.
     pub fn of_header(v: &ZirBodyView<'_>, self_regions: Option<OwnedVec<'static, Region>>, alloc: Alloc<'static>) -> Result<ContainerRegions, Why> {
-        let mut names = OwnedVec::new_in(alloc);
+        let mut names = Vec::new();
         lifetime_names(v, &mut names)?;
         let count = head_offset(0, names.len())?;
-        Ok(ContainerRegions { names, count, self_regions, self_binders: 0, trait_regions: None, param_bounds: OwnedVec::new_in(alloc) })
+        Ok(ContainerRegions { names, count, self_regions, self_binders: 0, trait_regions: None, param_bounds: Vec::new() })
     }
 
     /// What a member walk in `env` is given ([`SelfGiven`]): in an impl's member, `Self`'s
@@ -2962,7 +2962,7 @@ fn impl_container(v: &ZirBodyView<'_>, sink: &RegionSink<'_>, alloc: Alloc<'stat
         return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::Stack, Range::new(0, 0))));
     };
     let mut elided = guard(Map::<u32, u32>::new(), alloc);
-    let mut regions = OwnedVec::with_capacity_in(sink.slots_of(f).len(), alloc);
+    let mut regions = Vec::with_capacity(sink.slots_of(f).len());
     let declared = c.count;
     for s in sink.slots_of(f) {
         let r = match s.kind {
@@ -3045,7 +3045,7 @@ fn alias_slots<'n, H: Heads, S: NamesSource<'n>>(b: &Builder<'_, H, S>, tys: &mu
         Err(_) => return Ok(None),
     }
     let ([f], None) = (sink.frags(), sink.refused()) else { return Ok(None) };
-    let mut names = OwnedVec::new_in(alloc);
+    let mut names = Vec::new();
     lifetime_names(v, &mut names)?;
     let Ok(lifetimes) = u32::try_from(names.len()) else { return Ok(None) };
     let mut indices = guard(Map::new(), alloc);
@@ -3053,7 +3053,7 @@ fn alias_slots<'n, H: Heads, S: NamesSource<'n>>(b: &Builder<'_, H, S>, tys: &mu
         indices.0.entry(name, alloc).or_insert(i);
     }
     let laid = sink.slots_of(*f);
-    let mut slots = OwnedVec::with_capacity_in(laid.len(), alloc);
+    let mut slots = Vec::with_capacity(laid.len());
     for s in laid {
         slots.push_in(match s.kind {
             SlotKind::Static => AliasSlot::Static,
@@ -3095,7 +3095,7 @@ fn opaque_filed<'n, H: Heads, S: NamesSource<'n>>(
     // A written opaque must agree with its capture rule. An async future
     // captures all lifetimes and has no written bound to check.
     if let Some((bounds, rule, elided)) = written {
-        let mut by_rule = OwnedVec::new_in(alloc);
+        let mut by_rule = Vec::new();
         if let Err(why) = hreg::captures(v, scope, alloc, Some(bounds), rule, count, elided, &mut by_rule) {
             return Ok(Err(RegionGap::Clauses(why)));
         }
@@ -3115,7 +3115,7 @@ fn opaque_filed<'n, H: Heads, S: NamesSource<'n>>(
 /// short when a bound's path could not be read (a regions refusal, never the head's: the
 /// head's own walk read the same bound).
 fn written_of(v: &ZirBodyView<'_>, preds: &Preds, more: &[lf::TypeId], alloc: Alloc<'static>) -> (OwnedVec<'static, lf::TypeId>, Option<RegionsRefusal>) {
-    let mut out = OwnedVec::new_in(alloc);
+    let mut out = Vec::new();
     {
         let mut seen = guard(blaze_hash::cap::Set::new(), alloc);
         for &t in more {
@@ -3146,9 +3146,9 @@ fn with_own_param_bounds<'n, H: Heads, S: NamesSource<'n>>(
     opaques: Captures<'_>,
     alloc: Alloc<'static>,
 ) -> Result<OwnedVec<'static, ContainerParamBound>, Why> {
-    let mut merged: OwnedVec<'static, ContainerParamBound> = OwnedVec::with_capacity_in(given.param_bounds.len(), alloc);
+    let mut merged: OwnedVec<'static, ContainerParamBound> = Vec::with_capacity(given.param_bounds.len());
     for pb in given.param_bounds {
-        merged.push_in(ContainerParamBound { param: pb.param, trait_: pb.trait_, regions: OwnedVec::from_slice_in(&pb.regions, alloc) });
+        merged.push_in(ContainerParamBound { param: pb.param, trait_: pb.trait_, regions: <[_]>::to_vec(&pb.regions) });
     }
     let has_own_param_bound = preds.clauses.iter().zip(preds.sources.iter()).any(|(&c, &src)| {
         matches!(src, hreg::Src::Trait { binders, .. } if binders == hreg::Binders::NONE)
@@ -3157,11 +3157,11 @@ fn with_own_param_bounds<'n, H: Heads, S: NamesSource<'n>>(
     if !has_own_param_bound {
         return Ok(merged);
     }
-    let mut ptypes: OwnedVec<'static, lf::TypeId> = OwnedVec::new_in(alloc);
+    let mut ptypes: OwnedVec<'static, lf::TypeId> = Vec::new();
     hreg::param_bound_types(v, tys.view(), preds, &mut ptypes).map_err(Why::Regions)?;
     let laid = lay_written(b, tys, env, v, &ptypes, given, opaques, alloc)?;
     let cx = hreg::Cx { v, facts: arity, supers: None, written: &laid, scope, made: &[], alloc };
-    let mut cols: OwnedVec<'static, tc::region_facts::ClauseRegions<Alloc<'static>>> = OwnedVec::new_in(alloc);
+    let mut cols: OwnedVec<'static, tc::region_facts::ClauseRegions<Alloc<'static>>> = Vec::new();
     hreg::param_bound_clauses(&cx, tys, preds, &mut cols);
     extract_elaborated_param_bounds(tys.view(), regions_store, arity, &cols, &mut merged, alloc);
     Ok(merged)
@@ -4902,7 +4902,7 @@ impl<'n> Store<'n> {
             work: alloc,
             maps: Maps::new_in(alloc),
             where_const_answers: Rows::new_in(alloc),
-            where_const_pending: core::cell::RefCell::new(OwnedVec::new_in(alloc)),
+            where_const_pending: core::cell::RefCell::new(Vec::new()),
             where_const_owners: Rows::new_in(alloc),
             adts: Rows::new_in(alloc),
             variant_non_exhaustive: Rows::new_in(alloc),
@@ -4911,8 +4911,8 @@ impl<'n> Store<'n> {
             field_defaults: Rows::new_in(alloc),
             impls: Rows::new_in(alloc),
             provisional_impls: Rows::new_in(alloc),
-            provisional_used: core::cell::RefCell::new(OwnedVec::new_in(alloc)),
-            active_consts: core::cell::RefCell::new(OwnedVec::new_in(alloc)),
+            provisional_used: core::cell::RefCell::new(Vec::new()),
+            active_consts: core::cell::RefCell::new(Vec::new()),
             fns: Rows::new_in(alloc),
             parametric: Rows::new_in(alloc),
             regions: super::head_record::RegionTable::new_in(alloc),
@@ -4949,12 +4949,12 @@ impl<'n> Store<'n> {
             cost: None,
             round_watch: None,
             goals: None,
-            goal_hits: OwnedVec::new_in(alloc),
+            goal_hits: Vec::new(),
             trace: None,
             traced: None,
             more_needs: Covariant::new(CapVec::new(), alloc),
             inferred_outputs: HashMap::new_in(alloc),
-            inferring_output_stack: OwnedVec::new_in(alloc),
+            inferring_output_stack: Vec::new(),
             inferred_output_wanted: None,
             inferred_output_cycle: None,
             inline_for_probe: false,
@@ -5110,11 +5110,11 @@ impl<'n> Store<'n> {
     /// Entry and exit must replace the same tables before the old arena is reset.
     fn rebind_body(&mut self, work: Alloc<'static>) {
         self.where_const_answers = Rows::new_in(work);
-        *self.where_const_pending.get_mut() = OwnedVec::new_in(work);
+        *self.where_const_pending.get_mut() = Vec::new();
         self.hot_state = Rows::new_in(work);
         self.provisional_impls = Rows::new_in(work);
-        *self.provisional_used.get_mut() = OwnedVec::new_in(work);
-        *self.active_consts.get_mut() = OwnedVec::new_in(work);
+        *self.provisional_used.get_mut() = Vec::new();
+        *self.active_consts.get_mut() = Vec::new();
         self.from_trait.set(None);
         self.alloc_shims.set([None; 6]);
         self.const_waits = Rows::new_in(work);
@@ -5125,12 +5125,12 @@ impl<'n> Store<'n> {
         self.cost = None;
         self.round_watch = None;
         self.goals = None;
-        self.goal_hits = OwnedVec::new_in(work);
+        self.goal_hits = Vec::new();
         self.trace = None;
         self.traced = None;
         self.more_needs = Covariant::new(CapVec::new(), work);
         self.inferred_outputs = HashMap::new_in(work);
-        self.inferring_output_stack = OwnedVec::new_in(work);
+        self.inferring_output_stack = Vec::new();
         self.inferred_output_wanted = None;
         self.inferred_output_cycle = None;
         self.inline_for_probe = false;
@@ -5294,7 +5294,7 @@ impl<'n> Store<'n> {
         }
         let bool_ty = intern(tys, PNode::Bool)?;
         let args = params(tys, 0, total_generics, env.consts)?;
-        let conds = core::mem::replace(&mut preds.conds, OwnedVec::new_in(alloc));
+        let conds = core::mem::replace(&mut preds.conds, Vec::new());
         let mut made = {
             CapVec::with_capacity(conds.len())
         };
@@ -5336,11 +5336,11 @@ impl<'n> Store<'n> {
             preds_table.insert(cond_key, Self::condition_preds(preds.scope.clone_in(alloc), &preds.clauses, cond_key))?;
             fns.insert(cond_key, FnHead {
                 own: total_generics,
-                params: OwnedVec::from_slice_in(env.params, alloc),
-                consts: OwnedVec::from_slice_in(env.consts, alloc),
-                bounds: OwnedVec::from_slice_in(bounds, alloc),
+                params: <[_]>::to_vec(env.params),
+                consts: <[_]>::to_vec(env.consts),
+                bounds: <[_]>::to_vec(bounds),
                 self_: env.self_,
-                self_assoc: OwnedVec::from_slice_in(env.self_assoc, alloc),
+                self_assoc: <[_]>::to_vec(env.self_assoc),
                 ..FnHead::inline_const(lib, text, module, bool_ty, alloc)
             })?;
         }
@@ -5360,7 +5360,7 @@ impl<'n> Store<'n> {
         let alloc = self.tys.alloc();
         // Rows stay valid when inserting the reconstructed heads. Borrow the owner's
         // columns directly, materializing only names absent from ADT/trait records.
-        let mut names_buf = OwnedVec::new_in(alloc);
+        let mut names_buf = Vec::new();
         let own_params: &[(Name, u32)];
         let own_consts: &[(u32, PTy)];
         let own_bounds: &[ParamBound];
@@ -5487,11 +5487,11 @@ impl<'n> Store<'n> {
             self.preds.insert(cond_key, Self::condition_preds(Scope::new_in(alloc), clauses, cond_key)).map_err(|e| HeadError::rows(owner_want, e))?;
             self.fns.insert(cond_key, FnHead {
                 own: total_generics,
-                params: OwnedVec::from_slice_in(own_params, alloc),
-                consts: OwnedVec::from_slice_in(own_consts, alloc),
-                bounds: OwnedVec::from_slice_in(own_bounds, alloc),
+                params: <[_]>::to_vec(own_params),
+                consts: <[_]>::to_vec(own_consts),
+                bounds: <[_]>::to_vec(own_bounds),
                 self_,
-                self_assoc: OwnedVec::from_slice_in(own_assoc, alloc),
+                self_assoc: <[_]>::to_vec(own_assoc),
                 ..FnHead::inline_const(lib, decl, module, bool_ty, alloc)
             }).map_err(|e| HeadError::rows(owner_want, e))?;
         }
@@ -6213,7 +6213,7 @@ impl<'n> Store<'n> {
                     if variant.ctor == tc::CtorKind::Tuple {
                         let fields = row.fields.as_slice().get(variant.fields.range())
                             .ok_or_else(|| HeadError::item(key, Why::Unsupported("invalid tuple field range", Range::new(0, 0))))?;
-                        let mut inputs = OwnedVec::with_capacity_in(fields.len(), self.tys.alloc());
+                        let mut inputs = Vec::with_capacity(fields.len());
                         inputs.extend(fields.iter().map(|f| f.ty));
                         self.ctors.publish(variant.key, CtorSig { adt: ck, generics: row.generics, inputs, output: self_ty }).map_err(|e| HeadError::rows(want, e))?;
                     }
@@ -6478,7 +6478,7 @@ impl<'n> Store<'n> {
         // Members keep their container's parameters in this field and must stay
         // out of the free-item map.
         if head.container.is_none() {
-            self.maps.const_params.insert(head.lib, OwnedVec::from_slice_in(&head.consts, self.maps.alloc))?;
+            self.maps.const_params.insert(head.lib, <[_]>::to_vec(&head.consts))?;
         }
         self.fns.insert(key, head)?;
         Ok(())
@@ -6510,7 +6510,7 @@ impl<'n> Store<'n> {
             self.maps.fieldless_enums.insert(ck, n)?;
         }
         self.maps.generics.insert(key, (row.generics, defaults))?;
-        let mut variant_names = OwnedVec::new_in(self.tys.alloc());
+        let mut variant_names = Vec::new();
         if row.kind == tc::AdtKind::Enum {
             variant_names.reserve_in(row.variants.len());
             for var in row.variants.iter() {
@@ -6657,7 +6657,7 @@ impl<'n> Store<'n> {
             }
             if let (Some(item), Some(generics)) = (item, side.generics) {
                 if generics != 0 {
-                    let mut checker = OwnedVec::with_capacity_in(const_params.len() + side.consts.as_ref().map_or(0, |c| c.len()), self.tys.alloc());
+                    let mut checker = Vec::with_capacity(const_params.len() + side.consts.as_ref().map_or(0, |c| c.len()));
                     checker.extend_from_slice_in(const_params);
                     if let Some(own) = &side.consts {
                         checker.extend(own.iter().map(|&(i, t)| (trait_generics + i, t)));
@@ -6731,7 +6731,7 @@ impl<'n> Store<'n> {
             self.maps.supers.insert(key, supers).map_err(|e| HeadError::rows(want, e))?;
             let super_projs = match &extra {
                 Some(x) => extract_super_projs(self.tys.view(), &x.supertraits, self.maps.alloc),
-                None => OwnedVec::new_in(self.maps.alloc),
+                None => Vec::new(),
             };
             if !super_projs.is_empty() {
                 record_super_proj_regions_from_reader(&self.maps, &self.regions, self.tys.view(), ck).map_err(|e| HeadError::rows(want, e))?;
@@ -6786,7 +6786,7 @@ impl<'n> Store<'n> {
         }
         self.file_head_regions(key, regions).map_err(|e| HeadError::rows(want, e))?;
         if let Some(f) = frame {
-            self.maps.const_params.insert(lib, OwnedVec::from_slice_in(&f.consts, self.maps.alloc)).map_err(|e| HeadError::rows(want, e))?;
+            self.maps.const_params.insert(lib, <[_]>::to_vec(&f.consts)).map_err(|e| HeadError::rows(want, e))?;
             self.member_frames.insert(key, f).map_err(|e| HeadError::rows(want, e))?;
         }
         self.file_head_preds(key, Want::Impl(lib), preds).map_err(|e| HeadError::rows(want, e))?;
@@ -6874,14 +6874,14 @@ impl<'n> Store<'n> {
     fn file_container(&self, ck: ItemKey, names: &[Name], regions: Option<&super::head_record::FiledRegions>, self_ty: Option<PTy>) -> Result<(), ContainerError> {
         let alloc = self.tys.alloc();
         let declared = blaze_own::blaze_int::len32(names.len()).map_err(ContainerError::LifetimeCount)?;
-        let mut owned: OwnedVec<'static, Name> = OwnedVec::with_capacity_in(names.len(), alloc);
+        let mut owned: OwnedVec<'static, Name> = Vec::with_capacity(names.len());
         owned.extend_from_slice_in(names);
         let container = match (self_ty, regions) {
             // A trait's group is its declared lifetimes (`ContainerRegions::of_header`).
             (None, filed) => {
                 let param_bounds = match filed {
                     Some(r) => extract_container_param_bounds(self.tys.view(), &r.regions().clauses, alloc),
-                    None => OwnedVec::new_in(alloc),
+                    None => Vec::new(),
                 };
                 Some(ContainerRegions { names: owned, count: declared, self_regions: None, self_binders: 0, trait_regions: None, param_bounds })
             }
@@ -6908,10 +6908,10 @@ impl<'n> Store<'n> {
                     Ok(())
                 })
                 .map_err(|error| ContainerError::Disagree { refusal: RegionsRefusal::Region(error), what: "an impl's self type whose region slots its own record does not count (D148)" })?;
-                let mut self_regions: OwnedVec<'static, Region> = OwnedVec::with_capacity_in(self_col.as_slice().len(), alloc);
+                let mut self_regions: OwnedVec<'static, Region> = Vec::with_capacity(self_col.as_slice().len());
                 self_regions.extend_from_slice_in(self_col.as_slice());
                 let trait_regions = trait_col.as_ref().map(|t| {
-                    let mut v: OwnedVec<'static, Region> = OwnedVec::with_capacity_in(t.as_slice().len(), alloc);
+                    let mut v: OwnedVec<'static, Region> = Vec::with_capacity(t.as_slice().len());
                     v.extend_from_slice_in(t.as_slice());
                     v
                 });
@@ -6945,7 +6945,7 @@ impl<'n> Store<'n> {
             Some(local) => local?.1,
             None => names.signature_text_of(impl_).ok_or(HeadError::NoText(impl_))?.text,
         };
-        let mut life_names: OwnedVec<'static, Name> = OwnedVec::new_in(self.tys.alloc());
+        let mut life_names: OwnedVec<'static, Name> = Vec::new();
         let mut scratch = self.take_parse_scratch();
         let life_res = with_lowered_in(&mut scratch, names, impl_, text, blaze_zir::body::ItemContext::TopLevel, |v| lifetime_names(v, &mut life_names));
         self.put_parse_scratch(scratch);
@@ -7021,15 +7021,15 @@ impl<'n> Store<'n> {
     fn trait_alias<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, key: LibKey, module: LibKey, v: &ZirBodyView<'_>) -> Result<(), Why> {
         let whole = Range::new(0, 0);
         let alloc = self.tys.alloc();
-        let mut ps = OwnedVec::new_in(alloc);
-        let mut cs = OwnedVec::new_in(alloc);
+        let mut ps = Vec::new();
+        let mut cs = Vec::new();
         let marks = self.marks(names, key, v.item())?;
         let owner = Self::head_owner_item(names, key);
         let b = Builder { resolver: Paths { names }, heads: &self.maps, marks, owner, macro_owner: key, owner_key: Some(checker_of(key)), expanded: None, expanded_marks: None };
         let own = own_generics(&b, &mut self.tys, module, v, 1, &mut ps, &mut cs)?;
         let me = intern(&mut self.tys, PNode::Param(0))?;
         let env = Env { module, params: &ps, bounds: Bounds::Building(&[]), self_: SelfTy::Ty(me, None), self_assoc: &[], anon: &[], consts: &cs, body: None };
-        let mut bounds = OwnedVec::new_in(alloc);
+        let mut bounds = Vec::new();
         b.param_bounds_in(&mut self.tys, &env, v, 1, &mut bounds)?;
         let env = Env { bounds: Bounds::Done(&bounds), ..env };
         let mut preds = Preds::new_in(Scope::item(v, None, 0, alloc).map_err(Why::Regions)?);
@@ -7039,7 +7039,7 @@ impl<'n> Store<'n> {
         if !preds.conds.is_empty() {
             return Err(Why::Unsupported("`where const` in a trait alias", whole));
         }
-        let mut traits = OwnedVec::new_in(alloc);
+        let mut traits = Vec::new();
         for c in preds.clauses.iter() {
             let PClause::Trait { trait_, args } = *c else { continue };
             let first = self.tys.view().list(args)
@@ -7060,8 +7060,8 @@ impl<'n> Store<'n> {
     /// module with its own parameters (a bound on an alias's parameter binds nothing).
     fn alias<S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, key: LibKey, module: LibKey, v: &ZirBodyView<'_>) -> Result<(), Why> {
         let a = self.tys.alloc();
-        let mut ps = OwnedVec::new_in(a);
-        let mut cs = OwnedVec::new_in(a);
+        let mut ps = Vec::new();
+        let mut cs = Vec::new();
         let marks = self.marks(names, key, v.item())?;
         let owner = Self::head_owner_item(names, key);
         let b = Builder { resolver: Paths { names }, heads: &self.maps, marks, owner, macro_owner: key, owner_key: Some(checker_of(key)), expanded: None, expanded_marks: None };
@@ -7088,12 +7088,12 @@ impl<'n> Store<'n> {
         // A bound on an alias's parameter is not checked where the alias is used, but it is
         // what `T::X` in the aliased type is read through (core's `ChangeOutputType`).
         let env = Env { module, params: &ps, bounds: Bounds::Building(&[]), self_: SelfTy::None, self_assoc: &[], anon: &[], consts: &cs, body: None };
-        let mut bounds = OwnedVec::new_in(a);
+        let mut bounds = Vec::new();
         b.param_bounds_in(&mut self.tys, &env, v, 0, &mut bounds)?;
         let env = Env { bounds: Bounds::Done(&bounds), ..env };
         // Its parameters' defaults (`type Result<T, E = Error>`): a path leaving them out takes
         // them, as a struct's (types.rs `with_defaults`).
-        let mut defaults = OwnedVec::new_in(a);
+        let mut defaults = Vec::new();
         own_defaults(&b, &mut self.tys, &env, v, 0, &mut defaults)?;
         // Each `impl Trait` the alias's type writes is one opaque of the alias (super::tait).
         let alias_ck = checker_of(key);
@@ -7157,14 +7157,14 @@ impl<'n> Store<'n> {
     /// lowered over the parameters before it (`struct Vec<T, A: Allocator = Global>`).
     fn adt_head<S: NamesSource<'n>>(&mut self, names: S, key: LibKey, module: LibKey, v: &ZirBodyView<'_>, detail: ItemDetail) -> Result<(), Why> {
         let alloc = self.tys.alloc();
-        let mut ps = OwnedVec::new_in(alloc);
-        let mut cs = OwnedVec::new_in(alloc);
+        let mut ps = Vec::new();
+        let mut cs = Vec::new();
         let marks = self.marks(names, key, v.item())?;
         let owner = Self::head_owner_item(names, key);
         let b = Builder { resolver: Paths { names }, heads: &self.maps, marks, owner, macro_owner: key, owner_key: Some(checker_of(key)), expanded: None, expanded_marks: None };
         let g = own_generics(&b, &mut self.tys, module, v, 0, &mut ps, &mut cs)?;
         let env = Env { module, params: &ps, bounds: Bounds::Building(&[]), self_: SelfTy::None, self_assoc: &[], anon: &[], consts: &cs, body: None };
-        let mut defaults = OwnedVec::new_in(alloc);
+        let mut defaults = Vec::new();
         own_defaults(&b, &mut self.tys, &env, v, 0, &mut defaults)?;
         // A fieldless enum is filed before its generics are: a path to it has a type only
         // once `generics` holds it, and `own_generics` then finds it here.
@@ -7178,7 +7178,7 @@ impl<'n> Store<'n> {
         let lifetimes = super::borrows::declared_lifetimes(v)?;
         let kind = Self::adt_kind(detail)?;
         let always_sized = is_always_sized_tail(v, detail)?;
-        let mut variant_names = OwnedVec::new_in(alloc);
+        let mut variant_names = Vec::new();
         if kind == tc::AdtKind::Enum {
             let rows = v.rows(v.list(head::FIELDS))?;
             variant_names.reserve_in(rows.len());
@@ -7261,7 +7261,7 @@ impl<'n> Store<'n> {
         }
         // Declaration order gives sorted parameter indices. Taking each name once
         // preserves the first declaration, even when a name is repeated.
-        let mut self_outlives_params = OwnedVec::new_in(self.tys.alloc());
+        let mut self_outlives_params = Vec::new();
         for (index, name) in container.names.iter().enumerate() {
             if outlives.0.remove(name) {
                 self_outlives_params.push_in(head_offset(0, index)?);
@@ -7288,8 +7288,8 @@ impl<'n> Store<'n> {
             }
         }
         let alloc = self.tys.alloc();
-        let mut ps = OwnedVec::new_in(alloc);
-        let mut cs = OwnedVec::new_in(alloc);
+        let mut ps = Vec::new();
+        let mut cs = Vec::new();
         let marks = self.marks(names, key, v.item())?;
         let owner = Self::head_owner_item(names, key);
         let b = Builder { resolver: Paths { names }, heads: &self.maps, marks, owner, macro_owner: key, owner_key: Some(checker_of(key)), expanded: None, expanded_marks: None };
@@ -7297,16 +7297,16 @@ impl<'n> Store<'n> {
         // The trait's bounds are lowered after its head (they may name the trait): a default
         // written with `T::X` is refused as not yet readable, never as not found.
         let env = Env { module, params: &ps, bounds: Bounds::Building(&[]), self_: SelfTy::Trait(key), self_assoc: &[], anon: &[], consts: &cs, body: None };
-        let mut defaults = OwnedVec::new_in(alloc);
+        let mut defaults = Vec::new();
         own_defaults(&b, &mut self.tys, &env, v, 1, &mut defaults)?;
         let ck = checker_of(key);
-        let mut assoc = OwnedVec::new_in(alloc);
-        let mut assoc_counts = OwnedVec::new_in(self.work_alloc());
-        let mut assoc_where = OwnedVec::new_in(self.work_alloc());
-        let mut fns = OwnedVec::new_in(alloc);
+        let mut assoc = Vec::new();
+        let mut assoc_counts = Vec::new();
+        let mut assoc_where = Vec::new();
+        let mut fns = Vec::new();
         let ms = { members(names, key, alloc) }
             .map_err(HeadError::lowering_why)?;
-        let mut members = OwnedVec::new_in(alloc);
+        let mut members = Vec::new();
         let mut scratch = self.take_parse_scratch();
         let result = ms.0.iter().try_for_each(|m| {
             m.record_signature_if_fn(names);
@@ -7379,7 +7379,7 @@ impl<'n> Store<'n> {
         }
         let all_self_defaults = all_self_defaults(&defaults, self.tys.view());
         let mut linear_type_params = 0u64;
-        let mut effect_type_params = OwnedVec::new_in(alloc);
+        let mut effect_type_params = Vec::new();
         type_param_marks(v, 1, &mut linear_type_params, &mut effect_type_params)?;
         self.maps.traits.insert(key, TraitHead { generics: own + 1, all_self_defaults, capability, defaults, assoc, fns, flags: tc::TraitFlags(flags), linear_type_params, effect_type_params, members, marks: coherence, self_outlives_params })?;
         self.maps.const_params.insert(key, cs)?;
@@ -7467,15 +7467,15 @@ impl<'n> Store<'n> {
         let module = frame.scope;
         let v = frame.low.view();
         let alloc = self.tys.alloc();
-        let mut ps = OwnedVec::new_in(alloc);
+        let mut ps = Vec::new();
         let own = param_names(&v, 1, &mut ps, Consts::Keep).map_err(AssocRegionsFailed::Built)?;
-        let mut cs: OwnedVec<'static, (u32, PTy)> = OwnedVec::new_in(alloc);
+        let mut cs: OwnedVec<'static, (u32, PTy)> = Vec::new();
         if let Some(existing) = self.maps.const_params.get(&key) {
             cs.extend_from_slice_in(existing);
         }
         let marks = self.marks(names, key, v.item()).map_err(AssocRegionsFailed::Built)?;
         let trait_owner = Self::head_owner_item(names, key);
-        let mut bounds: OwnedVec<'static, super::types::ParamBound> = OwnedVec::new_in(alloc);
+        let mut bounds: OwnedVec<'static, super::types::ParamBound> = Vec::new();
         let mut bound = false;
         for _ in 0..16u32 {
             bounds.clear();
@@ -7547,8 +7547,8 @@ impl<'n> Store<'n> {
                     continue;
                 }
             };
-            let mut own_ps = OwnedVec::from_slice_in(&ps, alloc);
-            let mut own_cs = OwnedVec::from_slice_in(&cs, alloc);
+            let mut own_ps = <[_]>::to_vec(&ps);
+            let mut own_cs = <[_]>::to_vec(&cs);
             let mut failure = AssocRegionsFailed::Rounds;
             for _ in 0..16u32 {
                 own_ps.truncate(ps.len());
@@ -7615,15 +7615,15 @@ impl<'n> Store<'n> {
         let whole = Range::new(0, 0);
         let ck = checker_of(key);
         let alloc = self.tys.alloc();
-        let mut ps = OwnedVec::new_in(alloc);
+        let mut ps = Vec::new();
         let own = param_names(v, 1, &mut ps, Consts::Keep)?;
-        let mut cs = OwnedVec::new_in(alloc);
+        let mut cs = Vec::new();
         cs.extend_from_slice_in(self.maps.const_params.get(&key).ok_or(Why::Need(key))?);
         let env = Env { module, params: &ps, bounds: Bounds::Building(&[]), self_: SelfTy::Trait(key), self_assoc: &[], anon: &[], consts: &cs, body: None };
         let marks = self.marks(names, key, v.item())?;
         let owner = Self::head_owner_item(names, key);
         let b = Builder { resolver: Paths { names }, heads: &self.maps, marks, owner, macro_owner: key, owner_key: Some(checker_of(key)), expanded: None, expanded_marks: None };
-        let mut bounds = OwnedVec::new_in(alloc);
+        let mut bounds = Vec::new();
         b.param_bounds_in(&mut self.tys, &env, v, 1, &mut bounds)?;
         let env = Env { bounds: Bounds::Done(&bounds), ..env };
         let me = intern(&mut self.tys, PNode::Param(0))?;
@@ -7632,12 +7632,12 @@ impl<'n> Store<'n> {
         let mut preds = Preds::new_in(scope.clone_in(alloc));
         // What elaborating `T: Trait` adds: its implied clauses (`Preds::predicates_implying`:
         // the header's bounds with their associated item constraints, `where Self: ..`).
-        let mut supertraits = OwnedVec::new_in(alloc);
+        let mut supertraits = Vec::new();
         b.predicates_implying(&mut self.tys, &env, v, 1, Some(me), self.sized, &mut preds, &mut |c| supertraits.push_in(c))?;
         // Before the members' signatures: `Self::Output` in `Fn::call` is a supertrait's. The
         // supertraits proper: the implied trait clauses on `Self` (an associated type's bound,
         // `<Self as Super>::A: B`, names no trait whose items `Self::` reaches).
-        let mut supers = OwnedVec::new_in(alloc);
+        let mut supers = Vec::new();
         for c in supertraits.iter() {
             if let PClause::Trait { trait_, args } = *c {
                 let clause = self.tys.view().list(args)
@@ -7681,7 +7681,7 @@ impl<'n> Store<'n> {
         for &(cond_key, head_owner, prefix) in Self::file_where_consts(names, &mut self.tys, &self.locals, &mut self.anon_marks, &self.fns, &self.preds, ck, key, owner, b.marks, module, v, &env, &bounds, own + 1, keys, &mut preds)?.0.iter() {
             self.locals.file_head_anon(cond_key, head_owner, None, &[], prefix);
         }
-        let mut inherited = OwnedVec::with_capacity_in(preds.clauses.len() + 1, alloc);
+        let mut inherited = Vec::with_capacity(preds.clauses.len() + 1);
         inherited.push_in(PClause::Trait { trait_: ck, args: params(&mut self.tys, 0, own + 1, &cs)? });
         inherited.extend_from_slice_in(&preds.clauses);
         // A trait's `Self` is `MetaSized` unless its header states a sizedness (self_size.rs;
@@ -7731,7 +7731,7 @@ impl<'n> Store<'n> {
                 let param_bounds = extract_container_param_bounds(view, &h.clauses, alloc);
                 if !param_bounds.is_empty() {
                     if let Some(prev) = self.container_regions.get(&ck) {
-                        let mut names = OwnedVec::with_capacity_in(prev.names.len(), alloc);
+                        let mut names = Vec::with_capacity(prev.names.len());
                         names.extend_from_slice_in(&prev.names);
                         self.container_regions.insert(ck, ContainerRegions {
                             names,
@@ -7754,11 +7754,11 @@ impl<'n> Store<'n> {
         self.maps.supers.insert(key, supers)?;
         self.maps.super_projs.insert(key, super_projs)?;
         self.maps.super_lifetimes.insert(key, super_lifetimes)?;
-        let mut assoc = OwnedVec::new_in(alloc);
-        let mut consts: OwnedVec<'static, (Name, ItemKey)> = OwnedVec::new_in(alloc);
+        let mut assoc = Vec::new();
+        let mut consts: OwnedVec<'static, (Name, ItemKey)> = Vec::new();
         // Each associated type's own const parameters (own position, type): filed after the
         // loop into `Maps::assoc_consts`.
-        let mut assoc_consts = OwnedVec::new_in(alloc);
+        let mut assoc_consts = Vec::new();
         let mut needs = CapVec::new();
         let why_key = |clash| member_key_why(key, clash, whole);
         let members = { members(names, key, alloc) }
@@ -7813,8 +7813,8 @@ impl<'n> Store<'n> {
                                 let is_const = v.head.get(head::FLAGS).is_some_and(|&f| f & sig::CONST != 0);
                                 let unstable = if is_const { const_unstable_of_view(v)? } else { None };
                                 let (linear, effects) = match self.maps.traits.get(&key) {
-                                    Some(th) => (th.linear_type_params, OwnedVec::from_slice_in(&th.effect_type_params, alloc)),
-                                    None => (0, OwnedVec::new_in(alloc)),
+                                    Some(th) => (th.linear_type_params, <[_]>::to_vec(&th.effect_type_params)),
+                                    None => (0, Vec::new()),
                                 };
                                 slot.insert((is_const, unstable, linear, effects))
                             }
@@ -7834,9 +7834,9 @@ impl<'n> Store<'n> {
                             Some(t) => Some(b.ty(&mut self.tys, &env, mv, lf::TypeId(t))?),
                             None => None,
                         };
-                        let mut own_ps = OwnedVec::new_in(alloc);
+                        let mut own_ps = Vec::new();
                         own_ps.extend_from_slice_in(&ps);
-                        let mut own_cs = OwnedVec::new_in(alloc);
+                        let mut own_cs = Vec::new();
                         own_cs.extend_from_slice_in(&cs);
                         let of_type = match own_generics(&b, &mut self.tys, module, mv, own + 1, &mut own_ps, &mut own_cs) {
                             Ok(n) => n,
@@ -7849,7 +7849,7 @@ impl<'n> Store<'n> {
                                 return Ok(());
                             }
                         };
-                        let mut mine = OwnedVec::new_in(alloc);
+                        let mut mine = Vec::new();
                         for &(i, t) in own_cs.iter().filter(|(i, _)| *i > own) {
                             mine.push_in((i - own - 1, t));
                         }
@@ -7927,7 +7927,7 @@ impl<'n> Store<'n> {
             return Err(Why::Need(first));
         }
         for (name, item, mine) in assoc_consts {
-            let mut checker = OwnedVec::with_capacity_in(cs.len() + mine.len(), self.tys.alloc());
+            let mut checker = Vec::with_capacity(cs.len() + mine.len());
             checker.extend_from_slice_in(&cs);
             checker.extend(mine.iter().map(|&(i, t)| (own + 1 + i, t)));
             self.maps.assoc_consts.insert((key, name), mine)?;
@@ -7952,7 +7952,7 @@ impl<'n> Store<'n> {
         use super::adt_variance::{AdtLang, Solving};
 
         let name = names.name_of(key).unwrap_or("<local ADT>");
-        let mut types = OwnedVec::new_in(alloc);
+        let mut types = Vec::new();
         param_names(v, root.lifetimes, &mut types, Consts::Skip)?;
         let mut lives = CapVec::new();
         for &row in v.rows(v.list(head::GENERICS))? {
@@ -8106,9 +8106,9 @@ impl<'n> Store<'n> {
         let ck = checker_of(key);
         adt_syntax(v)?;
         let alloc = self.tys.alloc();
-        let mut ps = OwnedVec::new_in(alloc);
+        let mut ps = Vec::new();
         let generics = param_names(v, 0, &mut ps, Consts::Keep)?;
-        let mut cs = OwnedVec::new_in(alloc);
+        let mut cs = Vec::new();
         cs.extend_from_slice_in(self.maps.const_params.get(&key).ok_or(Why::Need(key))?);
         let pl = params(&mut self.tys, 0, generics, &cs)?;
         let self_ty = intern(&mut self.tys, PNode::Adt(ck, pl))?;
@@ -8116,7 +8116,7 @@ impl<'n> Store<'n> {
         let marks = self.marks(names, key, v.item())?;
         let owner = Self::head_owner_item(names, key);
         let b = Builder { resolver: Paths { names }, heads: &self.maps, marks, owner, macro_owner: key, owner_key: Some(checker_of(key)), expanded: None, expanded_marks: None };
-        let mut bounds = OwnedVec::new_in(alloc);
+        let mut bounds = Vec::new();
         b.param_bounds_in(&mut self.tys, &env, v, 0, &mut bounds)?;
         let env = Env { bounds: Bounds::Done(&bounds), ..env };
         let kind = Self::adt_kind(detail)?;
@@ -8127,9 +8127,9 @@ impl<'n> Store<'n> {
         };
         // Each variant: its key, name, ctor, cold marker and field rows. A struct is its own variant.
         let mut shapes = CapVec::new();
-        let mut variant_non_exhaustive = OwnedVec::new_in(alloc);
+        let mut variant_non_exhaustive = Vec::new();
         // Each variant's written discriminant (`A = 1`) and the variant's range.
-        let mut written = OwnedVec::new_in(alloc);
+        let mut written = Vec::new();
         if kind == tc::AdtKind::Enum {
             names.crate_of(key).ok_or(Why::Need(key))?;
             let mut lib_vs = guard(Map::new(), alloc);
@@ -8166,12 +8166,12 @@ impl<'n> Store<'n> {
             variant_non_exhaustive.push_in(false);
             shapes.push((vk, Name::of(name), ctor, false, v.list(head::FIELDS)));
         }
-        let mut variants = OwnedVec::new_in(alloc);
-        let mut fields = OwnedVec::new_in(alloc);
-        let mut field_vis = OwnedVec::new_in(alloc);
+        let mut variants = Vec::new();
+        let mut fields = Vec::new();
+        let mut field_vis = Vec::new();
         // Each field's default (RFC 3681), one per field, and the text of each written one:
         // filed as an anonymous constant's head below, once the ADT's clauses are made.
-        let mut defaults: OwnedVec<'static, Option<ItemKey>> = OwnedVec::new_in(alloc);
+        let mut defaults: OwnedVec<'static, Option<ItemKey>> = Vec::new();
         let mut default_heads = CapVec::new();
         // Each field where it is written and what it made: the fields' columns (D148).
         let mut field_at = CapVec::new();
@@ -8317,9 +8317,9 @@ impl<'n> Store<'n> {
             self.preds.insert(dk, dp)?;
             self.fns.insert(dk, FnHead {
                 own: generics,
-                params: OwnedVec::from_slice_in(&ps, alloc),
-                consts: OwnedVec::from_slice_in(&cs, alloc),
-                bounds: OwnedVec::from_slice_in(&bounds, alloc),
+                params: <[_]>::to_vec(&ps),
+                consts: <[_]>::to_vec(&cs),
+                bounds: <[_]>::to_vec(&bounds),
                 self_: SelfTy::Ty(self_ty, None),
                 ..FnHead::inline_const(key, text, module, output, alloc)
             })?;
@@ -8346,7 +8346,7 @@ impl<'n> Store<'n> {
         let mut non_exhaustive = false;
         let mut hot_state = false;
         use blaze_zir::TypeParamVariance;
-        let mut declared_variance = OwnedVec::new_in(alloc);
+        let mut declared_variance = Vec::new();
         let params = v.list(head::GENERICS);
         let mut slot = 0usize;
         for (offset, &param) in v.rows(params)?.iter().enumerate() {
@@ -8534,8 +8534,8 @@ impl<'n> Store<'n> {
         let ck = checker_of(key);
         self.provisional_impls.remove(&ck);
         let alloc = self.tys.alloc();
-        let mut ps = OwnedVec::new_in(alloc);
-        let mut cs = OwnedVec::new_in(alloc);
+        let mut ps = Vec::new();
+        let mut cs = Vec::new();
         let marks = self.marks(names, key, v.item())?;
         let owner = Self::head_owner_item(names, key);
         let b = Builder { resolver: Paths { names }, heads: &self.maps, marks, owner, macro_owner: key, owner_key: Some(checker_of(key)), expanded: None, expanded_marks: None };
@@ -8611,7 +8611,7 @@ impl<'n> Store<'n> {
         // `SelfTy::Ty`); an inherent impl's (`written` `None`) names none (types.rs: "names no
         // associated type of the impl").
         let env = Env { self_: SelfTy::Ty(self_ty, written), ..env };
-        let mut bounds = OwnedVec::new_in(alloc);
+        let mut bounds = Vec::new();
         b.param_bounds_in(&mut self.tys, &env, v, 0, &mut bounds)?;
         let env = Env { bounds: Bounds::Done(&bounds), ..env };
         // D148: the impl's header columns FIRST (heads_regions.rs `impl_header_regions`): its
@@ -8627,7 +8627,7 @@ impl<'n> Store<'n> {
             Err(_) => None,
         };
         let header_head = {
-            let mut header: OwnedVec<'static, lf::TypeId> = OwnedVec::new_in(alloc);
+            let mut header: OwnedVec<'static, lf::TypeId> = Vec::new();
             // A header the regions' reader refuses refuses the regions, not the impl.
             let header_read = hreg::header_types(v, self_written, trait_path, &mut header);
             let laid = lay_written(&b, &mut self.tys, &env, v, &header, SelfGiven::from(self_given), Captures::NONE, alloc)?;
@@ -8645,7 +8645,7 @@ impl<'n> Store<'n> {
         let impl_trait: Option<OwnedVec<'static, Region>> = match &header_head {
             Ok(h) => match h.impl_header.as_ref() {
                 Some((s, Some(t))) if self_given == Some(s.as_slice()) => {
-                    let mut col: OwnedVec<'static, Region> = OwnedVec::with_capacity_in(t.as_slice().len(), alloc);
+                    let mut col: OwnedVec<'static, Region> = Vec::with_capacity(t.as_slice().len());
                     col.extend_from_slice_in(t.as_slice());
                     Some(col)
                 }
@@ -8656,19 +8656,19 @@ impl<'n> Store<'n> {
         let given = SelfGiven { self_: self_given, impl_trait: impl_trait.as_deref().map(CapVec::as_slice), param_bounds: &[] };
         let ms = { members(names, key, alloc) }
             .map_err(HeadError::lowering_why)?;
-        let mut assoc = OwnedVec::new_in(alloc);
-        let mut fns = OwnedVec::new_in(alloc);
+        let mut assoc = Vec::new();
+        let mut fns = Vec::new();
         // Each fn's `self` from its text ([`member_fn::takes_self`]): its signature is its own
         // want ([`Want::MemberFn`]), made when it is used, never with this head (brief 14: a
         // signature naming `Self::BYTES` of a sibling impl made every lookup of a name in the
         // type need that constant).
-        let mut fn_self = OwnedVec::new_in(alloc);
+        let mut fn_self = Vec::new();
         // Each fn's visibility from its text too ([`MemberVis`]): a trait impl's members
         // write none and are the trait's (`Public` here).
-        let mut fn_vis = OwnedVec::new_in(alloc);
+        let mut fn_vis = Vec::new();
         // An inherent impl's unstable members ([`Unstable`]), under the impl's own stability.
         let impl_marked = if trait_.is_none() { Marked::of(v)? } else { Marked::Unmarked };
-        let mut unstable = OwnedVec::new_in(alloc);
+        let mut unstable = Vec::new();
         let mut const_texts = CapVec::new();
         // Each `type X = U;` value's text/type, laid into `HeadRegions::impl_assoc` AFTER
         // `preds` and `with_own_param_bounds` below so associated types projecting through an
@@ -8682,7 +8682,7 @@ impl<'n> Store<'n> {
         // and associated constants into `provisional_impls` before returning `NeedConst` so that
         // evaluating the constant can prove `T: Trait` without re-entering the pending associated type.
         let mut first_assoc_const: Option<(LibKey, Why)> = None;
-        let mut pending_assoc: OwnedVec<'static, Name> = OwnedVec::new_in(alloc);
+        let mut pending_assoc: OwnedVec<'static, Name> = Vec::new();
         let mut scratch = self.take_parse_scratch();
         let result = ms.0.iter().try_for_each(|m| {
             m.record_signature_if_fn(names);
@@ -8708,8 +8708,8 @@ impl<'n> Store<'n> {
                         let owner = Self::head_owner_member(m.lib, m.detail, m.text);
                         let mb = Builder { resolver: Paths { names }, heads: &self.maps, marks, owner, macro_owner: m.lib, owner_key: Some(checker_of(m.lib)), expanded: None, expanded_marks: None };
                         let written_t = lf::TypeId(t);
-                        let mut own_ps = OwnedVec::new_in(alloc);
-                        let mut own_cs = OwnedVec::new_in(alloc);
+                        let mut own_ps = Vec::new();
+                        let mut own_cs = Vec::new();
                         let has_own_generics = !mv.rows(mv.list(head::GENERICS))?.is_empty();
                         let generics_result = if has_own_generics {
                             own_ps.extend_from_slice_in(&ps);
@@ -8810,8 +8810,8 @@ impl<'n> Store<'n> {
         for &(cond_key, head_owner, prefix) in Self::file_where_consts(names, &mut self.tys, &self.locals, &mut self.anon_marks, &self.fns, &self.preds, ck, key, owner, b.marks, module, v, &env, &bounds, generics, keys, &mut preds)?.0.iter() {
             self.locals.file_head_anon(cond_key, head_owner, None, &[], prefix);
         }
-        let mut consts = OwnedVec::with_capacity_in(const_texts.len(), alloc);
-        let mut life_names = OwnedVec::new_in(alloc);
+        let mut consts = Vec::with_capacity(const_texts.len());
+        let mut life_names = Vec::new();
         lifetime_names(v, &mut life_names)?;
         if let Some((waiting_const, need_const)) = first_assoc_const {
             self.container_scopes.insert(ck, Scope::container(&life_names, scope.params(), alloc).map_err(Why::Regions)?)?;
@@ -8872,9 +8872,9 @@ impl<'n> Store<'n> {
                             let laid = if mv.rows(mv.list(head::GENERICS))?.is_empty() {
                                 lay_written(&mb, &mut self.tys, &env, mv, &[written_t], impl_given, Captures::NONE, alloc)?
                             } else {
-                                let mut own_ps = OwnedVec::new_in(alloc);
+                                let mut own_ps = Vec::new();
                                 own_ps.extend_from_slice_in(&ps);
-                                let mut own_cs = OwnedVec::new_in(alloc);
+                                let mut own_cs = Vec::new();
                                 own_cs.extend_from_slice_in(&cs);
                                 own_generics(&mb, &mut self.tys, module, mv, generics, &mut own_ps, &mut own_cs)?;
                                 let own_env = member_env(&env, &own_ps, &own_cs);
@@ -8971,15 +8971,15 @@ impl<'n> Store<'n> {
             consts.push_in((name, mk));
         }
         // The frame its fns' signatures are made in, each by its own want (`Store::member_fn`).
-        let mut frame_bounds = OwnedVec::with_capacity_in(bounds.len(), alloc);
+        let mut frame_bounds = Vec::with_capacity(bounds.len());
         frame_bounds.extend_from_slice_in(&bounds);
-        let mut frame_consts = OwnedVec::with_capacity_in(cs.len(), alloc);
+        let mut frame_consts = Vec::with_capacity(cs.len());
         frame_consts.extend_from_slice_in(&cs);
         let self_ = env.self_;
         let is_const = v.head.get(head::FLAGS).is_some_and(|&f| f & sig::CONST != 0);
         let const_unstable = if is_const { const_unstable_of_view(v)? } else { None };
         let mut linear_type_params = 0u64;
-        let mut effect_type_params = OwnedVec::new_in(alloc);
+        let mut effect_type_params = Vec::new();
         type_param_marks(v, 0, &mut linear_type_params, &mut effect_type_params)?;
         self.member_frames.insert(ck, member_fn::MemberFrame { module, generics, is_const, const_unstable, linear_type_params, effect_type_params, params: ps, consts: frame_consts, bounds: frame_bounds, self_ })?;
         self.preds.insert(ck, preds)?;
@@ -9033,7 +9033,7 @@ impl<'n> Store<'n> {
     /// Snapshot the work. Leave each wait live until its row or refusal is fully filed,
     /// so an interrupted remake needs no fallible insertion to restore unfinished work.
     pub(super) fn pending_const_waits(&self, need: LibKey) -> OwnedVec<'static, (ItemKey, ConstWait)> {
-        let mut due: OwnedVec<'static, (ItemKey, ConstWait)> = OwnedVec::new_in(self.work_alloc());
+        let mut due: OwnedVec<'static, (ItemKey, ConstWait)> = Vec::new();
         due.extend(self.const_waits.iter().filter(|(_, w)| w.need == need).map(|(k, w)| (*k, *w)));
         due
     }
@@ -9080,18 +9080,18 @@ impl<'n> Store<'n> {
         let lost = |what: &str| Why::Program(format!("impl {ck:?}: its constant {mk:?} waited on a leaf, and {what}").into_boxed_str(), whole);
         let frame = self.member_frames.get(&ck).ok_or_else(|| lost("its members' frame is not kept"))?;
         let (module, generics, self_) = (frame.module, frame.generics, frame.self_);
-        let mut params = OwnedVec::with_capacity_in(frame.params.len(), alloc);
+        let mut params = Vec::with_capacity(frame.params.len());
         params.extend_from_slice_in(&frame.params);
-        let mut consts = OwnedVec::with_capacity_in(frame.consts.len(), alloc);
+        let mut consts = Vec::with_capacity(frame.consts.len());
         consts.extend_from_slice_in(&frame.consts);
-        let mut bounds = OwnedVec::with_capacity_in(frame.bounds.len(), alloc);
+        let mut bounds = Vec::with_capacity(frame.bounds.len());
         bounds.extend_from_slice_in(&frame.bounds);
         let head = self.impls.get(&ck).ok_or_else(|| lost("its impl's head is not made"))?;
-        let mut self_assoc = OwnedVec::with_capacity_in(head.assoc.len(), alloc);
+        let mut self_assoc = Vec::with_capacity(head.assoc.len());
         self_assoc.extend_from_slice_in(&head.assoc);
         let clauses = self.preds.get(&ck).ok_or_else(|| lost("its impl's clauses are not filed"))?;
         let scope = clauses.scope.clone_in(clauses.scope.alloc());
-        let mut inherited: OwnedVec<'static, PClause> = OwnedVec::with_capacity_in(clauses.clauses.len(), alloc);
+        let mut inherited: OwnedVec<'static, PClause> = Vec::with_capacity(clauses.clauses.len());
         inherited.extend_from_slice_in(&clauses.clauses);
         let env = Env { module, params: &params, bounds: Bounds::Done(&bounds), self_, self_assoc: &self_assoc, anon: &[], consts: &consts, body: None };
         let ms = { members(names, w.impl_, alloc) }
@@ -9276,7 +9276,7 @@ impl<'n> Store<'n> {
             };
             let defaults_tag = Self::scoped_record_defaults_tag(tag_owner, schema, ti, alloc);
             let scoped_rk = schema.scoped_defaults_key(defaults_tag);
-            let mut defaults = OwnedVec::with_capacity_in(merged.len(), alloc);
+            let mut defaults = Vec::with_capacity(merged.len());
             for (j, &(_, _, entry)) in merged.iter().enumerate() {
                 let (fty, c) = match entry {
                     DefaultEntry::None => {
@@ -9353,7 +9353,7 @@ impl<'n> Store<'n> {
         type_param_marks(v, parent, &mut linear_type_params, &mut effect_type_params)?;
         // Each `impl Trait` parameter type is one more own type parameter, after the declared
         // ones; it has no name, so it is in `anon`, never in `ps`.
-        let mut anon_at = OwnedVec::new_in(alloc);
+        let mut anon_at = Vec::new();
         anon_params(v, parent + declared, &mut anon_at, alloc)?;
         let own = head_offset(declared, anon_at.len())?;
         let anon = {
@@ -9455,7 +9455,7 @@ impl<'n> Store<'n> {
         // refusal: the head is made without it, and its callers are not blamed. Only a fn with
         // a body: its body's check is what says the finding (check.rs `signature_misses`); a
         // bodiless fn's such bound stays its head's error.
-        let mut bound_misses = OwnedVec::new_in(alloc);
+        let mut bound_misses = Vec::new();
         let has_own_bounds = !v.rows(v.list(head::GENERICS))?.is_empty() || !v.rows(v.list(head::WHERE))?.is_empty();
         if has_own_bounds {
             if has_body {
@@ -9479,16 +9479,16 @@ impl<'n> Store<'n> {
             SelfTy::None => None,
         };
         let mut using_params = UsingParams::new_in(alloc);
-        let mut param_regions: OwnedVec<'static, (u32, Name)> = OwnedVec::new_in(alloc);
+        let mut param_regions: OwnedVec<'static, (u32, Name)> = Vec::new();
         let explicit_empty_using = flags & sig::EXPLICIT_EMPTY_USING != 0;
         let mut self_param = false;
         let mut consumes_params = 0u64;
-        let mut param_views: OwnedVec<'static, (u16, tc::FieldView)> = OwnedVec::new_in(alloc);
+        let mut param_views: OwnedVec<'static, (u16, tc::FieldView)> = Vec::new();
         let effect_edition = blaze_effects::EffectEdition::LegacyRust;
-        let mut fn_ptr_effects = OwnedVec::new_in(alloc);
-        let mut param_defaults = OwnedVec::new_in(alloc);
-        let mut default_scalars = OwnedVec::new_in(alloc);
-        let mut param_callables = OwnedVec::new_in(alloc);
+        let mut fn_ptr_effects = Vec::new();
+        let mut param_defaults = Vec::new();
+        let mut default_scalars = Vec::new();
+        let mut param_callables = Vec::new();
         // Keep malformed rows on the existing declaration diagnostic path.
         let mut pointer_error = if matches!(detail, ItemDetail::Fn { .. }) {
             super::check::check_result_signature(v)?;
@@ -9497,8 +9497,8 @@ impl<'n> Store<'n> {
             None
         };
         // The signature's written types that name nothing (E0412): each the error type here.
-        let mut misses: OwnedVec<'static, TypeMiss> = OwnedVec::new_in(alloc);
-        let mut view_misses: OwnedVec<'static, HeadMiss> = OwnedVec::new_in(alloc);
+        let mut misses: OwnedVec<'static, TypeMiss> = Vec::new();
+        let mut view_misses: OwnedVec<'static, HeadMiss> = Vec::new();
         // The signature's region slots, laid in the walks that make its types (D148): one
         // fragment per input, then the return type's. The container group comes from the
         // container's head ([`ContainerRegions`]): `Self`'s regions are its self type's.
@@ -9517,7 +9517,7 @@ impl<'n> Store<'n> {
         let list = v.list(head::PARAMS);
         let param_rows = v.rows(list)?;
         // The final slot holds the output only while interning the fn pointer.
-        let mut inputs = OwnedVec::with_capacity_in(param_rows.len() + 1, alloc);
+        let mut inputs = Vec::with_capacity(param_rows.len() + 1);
         let input_names = { tc::extract_param_names_from_zir(v, alloc) }
             .map_err(|why| Why::Program(format!("cannot read parameter names: {why:?}").into_boxed_str(), Range::new(0, 0)))?;
         let input_names = Covariant::new(input_names, alloc);
@@ -9810,7 +9810,7 @@ impl<'n> Store<'n> {
         let in_trait = matches!(env.self_, SelfTy::Trait(_) | SelfTy::Ty(_, Some(_)));
         let rule = if edition_2024 || in_trait { hreg::Capture::All } else { hreg::Capture::Named };
         let mut captures = CapVec::new();
-        let mut captured: OwnedVec<'static, Region> = OwnedVec::new_in(alloc);
+        let mut captured: OwnedVec<'static, Region> = Vec::new();
         let mut written_start = 0usize;
         if let Some(n) = in_scope {
             if is_async {
@@ -9850,7 +9850,7 @@ impl<'n> Store<'n> {
                 intern(&mut self.tys, PNode::Tuple(List::EMPTY))?
             }
         };
-        let mut return_regions: OwnedVec<'static, Name> = OwnedVec::new_in(alloc);
+        let mut return_regions: OwnedVec<'static, Name> = Vec::new();
         if let Some(t) = ret {
             let mut regs = [Name(0); 8];
             let n = blaze_typeck::zir::collect_type_regions(&rv, t, &mut regs)?;
@@ -9859,7 +9859,7 @@ impl<'n> Store<'n> {
         // Filed with the bounds' misses once the predicates are made (below); none is kept for
         // a head refused between here and there.
         self.type_misses.remove(&key);
-        let mut kept = OwnedVec::with_capacity_in(misses.len() + view_misses.len(), self.tys.alloc());
+        let mut kept = Vec::with_capacity(misses.len() + view_misses.len());
         kept.extend(misses.iter().map(TypeMiss::kept));
         kept.extend(view_misses.into_iter());
         if flags & sig::GEN != 0 {
@@ -10001,11 +10001,11 @@ impl<'n> Store<'n> {
         // too) was refused "a const parameter in a type position" when the trait's members
         // were made again. A member's own are in its `FnHead::consts`.
         if container.is_none() {
-            self.maps.const_params.insert(lib, OwnedVec::from_slice_in(&cs, alloc))?;
+            self.maps.const_params.insert(lib, <[_]>::to_vec(&cs))?;
         }
         // `#[rustc_legacy_const_generics(1)]` (stdarch's `vget_lane_u64(v, 0)`): the positions
         // of the call arguments that are the fn's own const generic arguments.
-        let mut legacy_const_generics = OwnedVec::new_in(alloc);
+        let mut legacy_const_generics = Vec::new();
         // The ZIR signature flags carry proof and spec. Recover ghost only from
         // a parser-remapped qualifier, never an identifier, comment or attribute.
         let mut flags = flags;
@@ -10041,7 +10041,7 @@ impl<'n> Store<'n> {
         }
         let mut qualifiers = FnQualifiers::of_flags(flags).note_lifetimes(text);
         let mut const_unstable: Option<Unstable> = None;
-        let mut allow_const_fn_unstable = OwnedVec::new_in(alloc);
+        let mut allow_const_fn_unstable = Vec::new();
         let mut seen_unstable = guard(blaze_hash::cap::Set::new(), alloc);
         let mut cost = tc::CostContract::NONE;
         let mut saw_cost = false;
@@ -11456,7 +11456,7 @@ impl<T: AsULE> AsRef2<ZeroSlice<T>> for &[T::ULE] {}
         let (names, sized, frame) = world_of(APP);
         let key = item(names, "S");
         let store = Store::new(sized, frame, a());
-        let why = OwnedVec::from_slice_in(&[b'a', 0xff], a());
+        let why = <[_]>::to_vec(&[b'a', 0xff]);
         let failed = store.file_heads(names, Want::Head(key), [(HeadAt::Alias(key), Head::AliasRefused { key, why })]);
         let error = crate::must_some(failed.err(), "invalid UTF-8");
         let recovered = crate::must_some(crate::front2::consts::head_infra_error(&error), "filing failure");

@@ -250,7 +250,7 @@ impl Default for Instances {
             asked: Covariant::new(Set::new(), alloc),
             shapes: Covariant::new(Set::new(), alloc),
             declared: HashMap::new_in(Global),
-            key_failures: OwnedVec::new_in(alloc),
+            key_failures: Vec::new(),
             decided: Covariant::new(Map::new(), alloc),
             bodies_read: 0,
             first_read: false,

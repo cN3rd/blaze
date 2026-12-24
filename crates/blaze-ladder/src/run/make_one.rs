@@ -2862,7 +2862,7 @@ fn run_instance_loop<'a, 'f, P: FrontEnd, T: Typing<P>, A: core::alloc::Allocato
                     error: CodeRecordError::Reads(ReadsError::Question),
                 }))?;
                 let prefix = { Covariant::new(<[_]>::to_vec(prefix), alloc) };
-                let lir = lir.map(|bytes| OwnedVec::from_slice_in(bytes.as_slice(), alloc));
+                let lir = lir.map(|bytes| <[_]>::to_vec(bytes.as_slice()));
                 core.work.poly_entries.insert(cache_key, CachedPolyEntry {
                     shape, prefix, reads, lir, artifact: artifact.clone(),
                 },
@@ -8465,7 +8465,7 @@ fn checked_quotient(
             if info.kind != ParamKind::Const {
                 return Ok(None);
             }
-            let flags = adjusted.get_or_insert_with(|| OwnedVec::from_slice_in(usage, alloc));
+            let flags = adjusted.get_or_insert_with(|| <[_]>::to_vec(usage));
             *flags.get_mut(index).ok_or(PolyError::ArgCountMismatch { expected: usage.len(), got: index })? =
                 ParamUse::from_bits(u.bits() & !ParamUse::CONST_PARAM.bits());
         }
@@ -8479,7 +8479,7 @@ fn checked_quotient(
         }) {
             return Ok(None);
         }
-        let mut classes = OwnedVec::with_capacity_in(reps.len(), alloc);
+        let mut classes = Vec::with_capacity(reps.len());
         for ((info, u), &rep) in infos.iter().zip(usage).zip(reps) {
             if rep != info.ty && (info.kind != ParamKind::Type || !u.is_layout_only()
                 || u.contains(ParamUse::COMPOUND_EMBED) || info.needs_drop)
@@ -8579,7 +8579,7 @@ fn poly_arg_infos<'f, P: FrontEnd>(
         }
         // Keep all other positions exact, including const values and
         // parameters with nontrivial drop glue.
-        let reps = replacements.get_or_insert_with(|| OwnedVec::from_slice_in(args, alloc));
+        let reps = replacements.get_or_insert_with(|| <[_]>::to_vec(args));
         *reps.get_mut(index).ok_or_else(|| RunError::Poly {
             function: name(),
             error: crate::front2::poly_canon::PolyError::ArgCountMismatch { expected: args.len(), got: index },
@@ -8610,7 +8610,7 @@ fn quotient_arguments(name: &[u8], owner: ItemKey, scratch: Alloc<'_>) -> Option
     {
         return None;
     }
-    let mut args = OwnedVec::from_slice_in(ground.view().list(list).ok()?, scratch);
+    let mut args = <[_]>::to_vec(ground.view().list(list).ok()?);
     let byte = ground.intern(PNode::Uint(blaze_typeck::UintTy::U8)).ok()?;
     for ty in args.iter_mut() {
         let node = ground.view().node(*ty).ok()?;
@@ -9302,7 +9302,7 @@ fn vtable_rows<'f, P: FrontEnd>(
             let sealed = datum.seal().map_err(|why| RunError::CodeRecord { function: name(), error: CodeRecordError::VtableDatum(why) })?;
             // Still check the datum for errors, but no failed attempt emits bytes.
             if gaps.is_empty() && ({ reach.carried_symbols.insert(symbol.0, alloc) }) {
-                let mut bytes = OwnedVec::new_in(alloc);
+                let mut bytes = Vec::new();
                 sealed.encode(&mut (&mut bytes, alloc));
                 data.push((symbol, bytes));
             }

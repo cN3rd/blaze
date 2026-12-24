@@ -733,9 +733,9 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
             let supers_written = r.store.maps.supers.get(&lib).ok_or_else(|| String::from("made, but no supertraits filed under its key"))?;
             let view = r.store.tys.view();
             let err_super = |sk: ItemKey, detail: core::fmt::Arguments<'_>| format!("its supertrait {}: {detail}", fn_shown(r, sk));
-            let mut supers = OwnedVec::with_capacity_in(supers_written.len(), r.store.tys.alloc());
+            let mut supers = Vec::with_capacity(supers_written.len());
             let mut super_tys: Option<PortableTys<'static>> = None;
-            let mut copied: OwnedVec<'static, PTy> = OwnedVec::new_in(r.store.work_alloc());
+            let mut copied: OwnedVec<'static, PTy> = Vec::new();
             let mut waiting = false;
             for &(s, args) in supers_written.iter() {
                 let sk = checker_of(s);
@@ -774,7 +774,7 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
             }
             let allow_by_value_self = r.index.lang("fn_once").is_some_and(|l| checker_of(l) == k)
                 || r.index.lang("async_fn_once").is_some_and(|l| checker_of(l) == k);
-            let mut methods = OwnedVec::with_capacity_in(head.members.len(), r.store.tys.alloc());
+            let mut methods = Vec::with_capacity(head.members.len());
             for m in head.members.iter() {
                 let dispatch = match &m.shape {
                     tc::dyn_compat::MemberShape::Fn(f) => method_dispatch(m, f, allow_by_value_self),
@@ -940,8 +940,8 @@ impl<'a, 'n> MakeState<'a, 'n> {
     #[inline(never)]
     fn lower_root_bodies(&mut self, records: &mut Records<'_, 'n>, within_survey: bool) -> Result<(), Front2Refusal> {
         let alloc = self.alloc;
-        let mut mains = OwnedVec::with_capacity_in(self.roots.len(), alloc);
-        let mut kept = OwnedVec::with_capacity_in(self.roots.len(), alloc);
+        let mut mains = Vec::with_capacity(self.roots.len());
+        let mut kept = Vec::with_capacity(self.roots.len());
         for &lib in self.roots.iter() {
             // An entry declared in a block (super::nested_exports): the bodies around it are
             // lowered first, outermost first, so each keeps its local items (locals.rs
@@ -982,7 +982,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
     fn check_root_bodies(&mut self, records: &mut Records<'_, 'n>) -> Result<(), Front2Refusal> {
         // In a survey a root that does not check is filed and left out, and the walk goes on
         // from what it calls by name: what is reachable is surveyed whatever the root is.
-        let mut checked = OwnedVec::with_capacity_in(self.mains.len(), self.alloc);
+        let mut checked = Vec::with_capacity(self.mains.len());
         for m in self.mains.iter_mut() {
             let checked_res = if m.typeck.inline_fors.is_empty() {
                 let s = Spelling::of_body(m).map_err(Front2Refusal::Spell)?;
@@ -1078,11 +1078,11 @@ impl<'a, 'n> MakeState<'a, 'n> {
         records: &mut Records<'_, 'n>,
         starts: Starts<'_>,
     ) -> Result<super::reach::Census<'n>, Front2Refusal> {
-        let mut spells = OwnedVec::with_capacity_in(self.mains.len(), self.alloc);
+        let mut spells = Vec::with_capacity(self.mains.len());
         for m in self.mains.iter() {
             spells.push_in(Spelling::of_body(m).map_err(Front2Refusal::Spell)?);
         }
-        let mut scopes = OwnedVec::with_capacity_in(self.mains.len(), self.alloc);
+        let mut scopes = Vec::with_capacity(self.mains.len());
         for (m, s) in self.mains.iter().zip(spells.iter()) {
             scopes.push_in(m.scope(s));
         }
@@ -1298,20 +1298,20 @@ impl<'a, 'n> MakeState<'a, 'n> {
         self.edges = edges;
 
         let alloc = self.alloc;
-        let checked = core::mem::replace(&mut self.checked, OwnedVec::new_in(alloc));
-        let inline_specs = core::mem::replace(&mut self.inline_specs, OwnedVec::new_in(alloc));
+        let checked = core::mem::replace(&mut self.checked, Vec::new());
+        let inline_specs = core::mem::replace(&mut self.inline_specs, Vec::new());
         let census_bodies = census.bodies;
         // Each checked root's and each reached body's row path, or why none is built, in the
         // order they are lowered again below; `None`: a root that did not check.
-        let mut main_paths = OwnedVec::with_capacity_in(self.mains.len(), alloc);
+        let mut main_paths = Vec::with_capacity(self.mains.len());
         for (m, c) in self.mains.iter().zip(checked.iter()) {
             main_paths.push_in(c.as_ref().map(|_| super::row_path::row_path_of(records, m.owner)));
         }
-        let mut body_paths = OwnedVec::with_capacity_in(census_bodies.len(), alloc);
+        let mut body_paths = Vec::with_capacity(census_bodies.len());
         for (b, _) in census_bodies.iter() {
             body_paths.push_in(super::row_path::row_path_of(records, b.owner));
         }
-        let mut spec_paths = OwnedVec::with_capacity_in(inline_specs.len(), alloc);
+        let mut spec_paths = Vec::with_capacity(inline_specs.len());
         for s in inline_specs.iter() {
             spec_paths.push_in(super::row_path::row_path_of(records, s.orig));
         }
@@ -1326,7 +1326,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // A bodied fn is lowered again only when its row path is built; no path, or a body that
         // does not lower again, is that ONE fn's refusal (tabled.rs `lowered_row`), decided
         // where every fn's is (`left_out_or_stop`): a survey files it and goes on, a run stops.
-        let mut main = OwnedVec::with_capacity_in(self.mains.len(), alloc);
+        let mut main = Vec::with_capacity(self.mains.len());
         for ((m, c), path) in self.mains.iter().zip(checked.into_items()).zip(main_paths.into_items()) {
             let (Some(c), Some(path)) = (c, path) else { continue };
             match tabled::lowered_row(records.names, self.prepared, records.keys, records.store, m, &mut tys, path) {
@@ -1334,14 +1334,14 @@ impl<'a, 'n> MakeState<'a, 'n> {
                 Err((shown, refusal)) => tabled::left_out_or_stop(m.owner, shown, refusal, &mut self.left, self.left_out.as_deref_mut())?,
             }
         }
-        let mut bodies = OwnedVec::with_capacity_in(census_bodies.len(), alloc);
+        let mut bodies = Vec::with_capacity(census_bodies.len());
         for ((b, c), path) in census_bodies.into_iter().zip(body_paths.into_items()) {
             match tabled::lowered_row(records.names, self.prepared, records.keys, records.store, &b, &mut tys, path) {
                 Ok((body, path)) => bodies.push_in((body, c, path)),
                 Err((shown, refusal)) => tabled::left_out_or_stop(b.owner, shown, refusal, &mut self.left, self.left_out.as_deref_mut())?,
             }
         }
-        let mut spec_lowered = OwnedVec::with_capacity_in(inline_specs.len(), alloc);
+        let mut spec_lowered = Vec::with_capacity(inline_specs.len());
         for (s, path) in inline_specs.into_items().zip(spec_paths.into_items()) {
             match tabled::lowered_row(records.names, self.prepared, records.keys, records.store, &s.body, &mut tys, path) {
                 Ok((body, path)) => spec_lowered.push_in((s.orig, s.args, body, s.checked, path)),
@@ -1361,9 +1361,9 @@ impl<'a, 'n> MakeState<'a, 'n> {
     ) -> Result<(PortableTys<'static>, TabledProgram<'n>), Front2Refusal> {
         let ReloweredBodies { tys, main, bodies, spec_lowered } = relowered;
         let alloc = self.alloc;
-        let bodiless = core::mem::replace(&mut self.bodiless, OwnedVec::new_in(alloc));
-        let ctors = core::mem::replace(&mut self.ctors, OwnedVec::new_in(alloc));
-        let declared = core::mem::replace(&mut self.declared, OwnedVec::new_in(alloc));
+        let bodiless = core::mem::replace(&mut self.bodiless, Vec::new());
+        let ctors = core::mem::replace(&mut self.ctors, Vec::new());
+        let declared = core::mem::replace(&mut self.declared, Vec::new());
         // `main`'s program enters at row 0 (none when a survey left `main` out above); a
         // suite's rows are entered by the launcher, each by its test's row (program/suite.rs),
         // so it has no one entry.
@@ -1372,7 +1372,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         let mut fns = Vec::with_capacity_in(main.len() + bodies.len() + bodiless.len(), g);
         let mut by_key = HashMap::new_in(g);
         let all = main.into_items().chain(bodies.into_items());
-        let mut inline_for_specs = OwnedVec::with_capacity_in(spec_lowered.len(), alloc);
+        let mut inline_for_specs = Vec::with_capacity(spec_lowered.len());
         let bodied = all.map(|(body, checked, path)| (body.owner, Some((body, checked)), Ok(path), false, None));
         let bodiless = bodiless.into_items().map(|(k, path)| (k, None, path, false, None));
         let declared = declared.into_items().map(|(k, path)| (k, None, path, true, None));
@@ -1611,21 +1611,21 @@ impl<'n> Front2Program<'n> {
             prepared,
             left_out,
             alloc,
-            roots: OwnedVec::new_in(alloc),
+            roots: Vec::new(),
             start2: None,
             tests: false,
-            mains: OwnedVec::new_in(alloc),
-            checked: OwnedVec::new_in(alloc),
+            mains: Vec::new(),
+            checked: Vec::new(),
             recipes: Vec::new_in(g),
             shapes: Vec::new_in(g),
-            also: OwnedVec::new_in(alloc),
+            also: Vec::new(),
             termination_report_fn: None,
-            inline_specs: OwnedVec::new_in(alloc),
+            inline_specs: Vec::new(),
             reached_by_crate: Vec::new_in(g),
             edges: Vec::new_in(g),
-            bodiless: OwnedVec::new_in(alloc),
-            ctors: OwnedVec::new_in(alloc),
-            declared: OwnedVec::new_in(alloc),
+            bodiless: Vec::new(),
+            ctors: Vec::new(),
+            declared: Vec::new(),
             left: HashMap::new_in(g),
         };
         state.resolve_start_roots(names, starts, &mut store, &mut front.keys)?;
@@ -1771,7 +1771,7 @@ pub fn start_of<'n, S: super::source::NamesSource<'n>>(names: S, alloc: Alloc<'n
 /// `alloc` holds the candidate lists and each signature's lowering for the call.
 fn exported_entry<'n, S: super::source::NamesSource<'n>>(names: S, alloc: Alloc<'n>) -> Result<Option<super::start::Entry2>, Front2Refusal> {
     // Crate 0's fn rows, in key order (both sources list by key).
-    let mut fns: OwnedVec<'n, LibKey> = OwnedVec::new_in(alloc);
+    let mut fns: OwnedVec<'n, LibKey> = Vec::new();
     let listed = names.each_item(0, &mut |key, _module| {
         if names.kind_of_item(key) == Some(blaze_surface::ItemKind::Function) {
             fns.push_in(key);
@@ -2535,7 +2535,7 @@ impl FrontEnd for Front2Program<'_> {
     ) -> Result<OwnedVec<'a, super::drop_with::ImplPattern>, ResolveError> {
         let keys = self.in_world(i, |w| tc::drop_with_impls(w, drop_with_trait, shape, alloc))??;
         let tys = self.store.tys.view();
-        let mut out = OwnedVec::with_capacity_in(keys.len(), alloc);
+        let mut out = Vec::with_capacity(keys.len());
         for &imp in keys.iter() {
             if let Some(h) = self.store.impls.get(&imp) {
                 let clauses = self.store.preds.get(&imp).map_or(&[] as &[tc::PClause], |p| p.clauses.as_slice());

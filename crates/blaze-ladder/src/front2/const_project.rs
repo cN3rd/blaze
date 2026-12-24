@@ -223,7 +223,7 @@ impl<'w> ProjectAsk<'w> {
 /// past the table is reported as `Error`.
 fn unground_node(ground: &PortableTys<'_>, t: PTy) -> Option<tc::PNode> {
     let view = ground.view();
-    let mut work = crate::guarded::OwnedVec::new_in(ground.alloc());
+    let mut work = crate::guarded::Vec::new();
     // blaze-build each_child requires a stored-allocator output.
     let mut children: blaze_own::Vec<PTy, Alloc<'_>> = blaze_own::Vec::new_in(ground.alloc());
     work.push_in(t);

@@ -6265,7 +6265,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
                         scratch,
                     )?;
                     let Some(args) = arguments else { return Some(hash) };
-                    let mut declared = crate::guarded::OwnedVec::new_in(scratch);
+                    let mut declared = crate::guarded::Vec::new();
                     codec::put_declared_rows(&mut declared, im.declared.as_slice())?;
                     quotient_lir_hash(
                         args, flags, hash, im.built.func.view(),
@@ -6734,7 +6734,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
 
     let mut scc_origins: SharedVec<BatchOrigin> = SharedVec::with_capacity_in(comp_len, shared);
     // Only the batch buffer is worker-local. Its functions can escape into the shared result.
-    let mut mod_bodies = OwnedVec::with_capacity_in(comp_len, scratch);
+    let mut mod_bodies = Vec::with_capacity(comp_len);
     let mut scc_by_sym: SymIndexMap =
         Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(comp_len) });
 
@@ -6991,7 +6991,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
             }
             out
         } else {
-            let mut hot_mod_bodies = OwnedVec::with_capacity_in(hot_count, scratch);
+            let mut hot_mod_bodies = Vec::with_capacity(hot_count);
             let mut hot_rows = { let alloc = scratch;
                 CapVec::<usize>::with_capacity(hot_count)
             };

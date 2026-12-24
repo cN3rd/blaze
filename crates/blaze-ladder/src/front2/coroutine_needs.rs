@@ -152,8 +152,8 @@ fn collect_coroutines<'a>(
     alloc: Alloc<'a>,
 ) -> Result<OwnedVec<'a, CoroutineOf>, BuildError> {
     let past = |_| BuildError::Malformed { what: "a type past the ground table (held_coroutines)" };
-    let mut out: OwnedVec<'a, CoroutineOf> = OwnedVec::new_in(alloc);
-    let mut todo: OwnedVec<'a, (PTy, Walk)> = OwnedVec::with_capacity_in(roots.len(), alloc);
+    let mut out: OwnedVec<'a, CoroutineOf> = Vec::new();
+    let mut todo: OwnedVec<'a, (PTy, Walk)> = Vec::with_capacity(roots.len());
     for &r in roots {
         todo.push_in((r, Walk::Inline));
     }
@@ -162,7 +162,7 @@ fn collect_coroutines<'a>(
         Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
     let mut out_seen: Set<(ItemKey, List, u32), FixedState, Alloc<'a>> =
         Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
-    let mut args: OwnedVec<'a, PTy> = OwnedVec::new_in(alloc);
+    let mut args: OwnedVec<'a, PTy> = Vec::new();
     // Batch all missing ADT / askable needs across the reachable frontier in one traversal so
     // lazy front ends materialize the entire level in a single `make_asked` round (`O(depth)`
     // rounds instead of `O(N_adts)` rounds for wide error enums).
@@ -391,12 +391,12 @@ pub(crate) fn layout_order<'a>(
     held_by: &mut dyn FnMut(CoroutineOf) -> Result<Option<OwnedVec<'a, CoroutineOf>>, BuildError>,
     alloc: Alloc<'a>,
 ) -> Result<OwnedVec<'a, CoroutineOf>, OrderError<'a>> {
-    let mut order: OwnedVec<'a, CoroutineOf> = OwnedVec::new_in(alloc);
+    let mut order: OwnedVec<'a, CoroutineOf> = Vec::new();
     let mut ordered: Set<(ItemKey, List, u32), FixedState, Alloc<'a>> =
         Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
     let mut on_stack: Set<(ItemKey, List, u32), FixedState, Alloc<'a>> =
         Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
-    let mut stack: OwnedVec<'a, Frame<'a>> = OwnedVec::new_in(alloc);
+    let mut stack: OwnedVec<'a, Frame<'a>> = Vec::new();
     for &root in roots {
         let root_key = coro_key(root);
         if ordered.contains(&root_key) {
@@ -425,7 +425,7 @@ pub(crate) fn layout_order<'a>(
                 if let Some(at) = stack.iter().position(|f| f.of == child) {
                     // The cycle, item by item: from the first frame that is `child` to the top,
                     // then `child` again.
-                    let mut cycle: OwnedVec<'a, CoroutineOf> = OwnedVec::with_capacity_in(stack.len() - at + 1, alloc);
+                    let mut cycle: OwnedVec<'a, CoroutineOf> = Vec::with_capacity(stack.len() - at + 1);
                     cycle.extend_in(stack.iter().skip(at).map(|f| f.of));
                     cycle.push_in(child);
                     return Err(OrderError::HoldsItself(cycle));
@@ -564,7 +564,7 @@ mod tests {
         let tup_list = crate::must_ok(ground.intern_list(&[a, b, c]), "intern coroutine fixture type");
         let tup = crate::must_ok(ground.intern(PNode::Tuple(tup_list)), "intern coroutine fixture type");
 
-        let facts = RecordingEmptyFacts { asked: RefCell::new(OwnedVec::new_in(alloc)) };
+        let facts = RecordingEmptyFacts { asked: RefCell::new(Vec::new()) };
         let err = referenced_coroutines(&mut ground, &[tup], &facts, alloc);
         assert!(matches!(err, Err(BuildError::NoAdt { adt: ItemKey(103) })), "expected first-popped missing ADT: {err:?}");
         let mut asked = facts.asked.into_inner();

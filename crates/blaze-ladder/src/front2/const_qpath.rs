@@ -430,7 +430,7 @@ pub struct Table {
 
 impl Table {
     pub fn new_in(alloc: Alloc<'static>) -> Table {
-        Table { asked: OwnedVec::new_in(alloc), tys: OwnedVec::new_in(alloc), running: [None; MOST_NESTED] }
+        Table { asked: Vec::new(), tys: Vec::new(), running: [None; MOST_NESTED] }
     }
 
     pub fn is_empty(&self) -> bool {

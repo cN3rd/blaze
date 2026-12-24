@@ -369,7 +369,7 @@ pub trait FrontEnd {
         alloc: Alloc<'a>,
     ) -> Result<crate::guarded::OwnedVec<'a, crate::front2::drop_with::ImplPattern>, ResolveError>
     {
-        Ok(crate::guarded::OwnedVec::new_in(alloc))
+        Ok(crate::guarded::Vec::new())
     }
     /// The item core marks as `item`: `Ok(None)` where the program's crates mark none; a
     /// marked item the front end cannot read is a refusal naming it, never a panic.

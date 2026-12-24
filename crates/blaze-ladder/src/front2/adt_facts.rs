@@ -1120,7 +1120,7 @@ fn lay_hashed<F: Arity + ?Sized>(
 /// A failed layout may have emitted no nodes. Walk only this root, numbering shared
 /// nodes by discovery order so unrelated table entries cannot move a digest.
 fn hash_failed_type(h: &mut StableHasher, tys: tc::PTys<'_>, root: tc::PTy, alloc: Alloc<'_>) {
-    let mut stack = OwnedVec::new_in(alloc);
+    let mut stack = Vec::new();
     let mut seen = blaze_hash::HashMap::new_in(alloc);
     stack.push_in(root);
     while let Some(ty) = stack.pop() {

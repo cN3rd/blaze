@@ -188,16 +188,16 @@ fn signature_columns_have_one_canonical_shape() {
     let text = "fn test(&self, x: &bool, f: fn() -> bool) using fs: bool {}";
     let mut head = FnHead::inline_const(lib, text, lib, b, a());
     head.self_param = true;
-    head.inputs = OwnedVec::from_slice_in(&[r, r, f, b], a());
-    head.input_names = OwnedVec::from_slice_in(&[None; 4], a());
-    head.positional_opt_out = OwnedVec::from_slice_in(&[true, false, true, true], a());
+    head.inputs = <[_]>::to_vec(&[r, r, f, b]);
+    head.input_names = <[_]>::to_vec(&[None; 4]);
+    head.positional_opt_out = <[_]>::to_vec(&[true, false, true, true]);
     head.authority = FnAuthority::from_head(blaze_effects::ItemRow::Unmarked, None,
         UsingParams::from_slice_in(&[UsingParam { name: Name::of("fs"), mutbl: Mutbl::Not, param_index: 3 }], a()), false);
     let contract = |base| Some((CallableCapture::Move, EffectRowSet::concrete(base)));
     let callables = [None, None, contract(EffectSet::PURE), None];
-    head.param_callables = OwnedVec::from_slice_in(&callables, a());
+    head.param_callables = <[_]>::to_vec(&callables);
     let shared = FieldView::WHOLE_SHARED;
-    head.param_views = OwnedVec::from_slice_in(&[(0, shared), (1, FieldView::EMPTY)], a());
+    head.param_views = <[_]>::to_vec(&[(0, shared), (1, FieldView::EMPTY)]);
     let encode = |head: &FnHead<'_>| head_record::encode(HeadRef::Fn {
         key: ItemKey(17), head, preds: None, static_: None, regions: None, misses: &[],
     }, tys.view(), a());
@@ -243,8 +243,8 @@ fn signature_columns_have_one_canonical_shape() {
         ([None; 4], "an empty parameter default column"),
     ] {
         let flags = scalars.map(|scalar| scalar.is_some());
-        head.param_defaults = OwnedVec::from_slice_in(&flags, a());
-        head.default_scalars = OwnedVec::from_slice_in(&scalars, a());
+        head.param_defaults = <[_]>::to_vec(&flags);
+        head.default_scalars = <[_]>::to_vec(&scalars);
         refused(&head, &required, &tags(scalars), why);
     }
     // Old records could advertise a default with tag 1 and no scalar payload.
@@ -253,12 +253,12 @@ fn signature_columns_have_one_canonical_shape() {
     check_decode(&bytes, &required, &[1, 0, 1, 1, 1, 0, 3, 0, 0, 1, 0, 0, 1, 3],
         "inconsistent parameter default columns");
     let defaults = [false, true, false, false];
-    head.param_defaults = OwnedVec::from_slice_in(&defaults, a());
-    head.default_scalars = OwnedVec::new_in(a());
+    head.param_defaults = <[_]>::to_vec(&defaults);
+    head.default_scalars = Vec::new();
     assert!(matches!(encode(&head), Err(HeadRecordError::Shape { what: "inconsistent parameter default columns" })));
-    head.default_scalars = OwnedVec::from_slice_in(&[None, None, Some(1), None], a());
+    head.default_scalars = <[_]>::to_vec(&[None, None, Some(1), None]);
     assert!(matches!(encode(&head), Err(HeadRecordError::Shape { what: "inconsistent parameter default columns" })));
-    head.param_defaults = OwnedVec::new_in(a());
+    head.param_defaults = Vec::new();
     assert!(matches!(encode(&head), Err(HeadRecordError::Shape { what: "inconsistent parameter default columns" })));
     let port = crate::must_ok(tys.intern_shared(PNode::Uint(UintTy::U16)), "port base");
     let bounds = [1, 65535].map(|bits| crate::must_ok(tys.intern_shared(PNode::ConstValue { ty: port, bits }), "port bound"));
@@ -303,16 +303,16 @@ fn signature_columns_have_one_canonical_shape() {
         (PNode::Ref(Mutbl::Not, b), None, 0),
     ] {
         let input = crate::must_ok(tys.intern_shared(node), "default parameter");
-        head.inputs = OwnedVec::from_slice_in(&[r, input, f, b], a());
-        head.param_defaults = OwnedVec::new_in(a());
-        head.default_scalars = OwnedVec::new_in(a());
+        head.inputs = <[_]>::to_vec(&[r, input, f, b]);
+        head.param_defaults = Vec::new();
+        head.default_scalars = Vec::new();
         let baseline = crate::must_ok(encode(&head), "required parameter");
         let scalars = [None, Some(invalid), None, None];
-        head.param_defaults = OwnedVec::from_slice_in(&defaults, a());
-        head.default_scalars = OwnedVec::from_slice_in(&scalars, a());
+        head.param_defaults = <[_]>::to_vec(&defaults);
+        head.default_scalars = <[_]>::to_vec(&scalars);
         check_corruption(&baseline, &head, &required, &tags(scalars), "a scalar default outside its parameter type");
         if valid.is_some() {
-            head.default_scalars = OwnedVec::from_slice_in(&[None, valid, None, None], a());
+            head.default_scalars = <[_]>::to_vec(&[None, valid, None, None]);
             let good = crate::must_ok(encode(&head), "scalar default");
             let decoded = crate::must_ok(head_record::decode(&good, Some(text), &tys, a()), "read scalar default");
             assert!(matches!(decoded.as_ref(), HeadRef::Fn { head, .. }
@@ -321,28 +321,28 @@ fn signature_columns_have_one_canonical_shape() {
     }
     // A match in the first range must not hide malformed later bounds.
     let wrong = crate::must_ok(tys.intern_shared(PNode::ConstValue { ty: b, bits: 1 }), "bool bound");
-    head.param_defaults = OwnedVec::from_slice_in(&defaults, a());
-    head.default_scalars = OwnedVec::from_slice_in(&[None, Some(2), None, None], a());
+    head.param_defaults = <[_]>::to_vec(&defaults);
+    head.default_scalars = <[_]>::to_vec(&[None, Some(2), None, None]);
     let malformed: [&[_]; 4] = [&[], &[one, three, seven], &[one, three, seven, b], &[one, three, seven, wrong]];
     for bounds in malformed {
         let ranges = crate::must_ok(tys.intern_list_shared(bounds), "malformed ranges");
         let input = crate::must_ok(tys.intern_shared(PNode::Pat(port, ranges)), "malformed refinement");
-        head.inputs = OwnedVec::from_slice_in(&[r, input, f, b], a());
+        head.inputs = <[_]>::to_vec(&[r, input, f, b]);
         assert!(matches!(encode(&head), Err(HeadRecordError::Shape { .. })));
     }
-    head.inputs = OwnedVec::from_slice_in(&[r, r, f, b], a());
-    head.param_defaults = OwnedVec::new_in(a());
-    head.default_scalars = OwnedVec::new_in(a());
+    head.inputs = <[_]>::to_vec(&[r, r, f, b]);
+    head.param_defaults = Vec::new();
+    head.default_scalars = Vec::new();
 
     // Callable flag, two absent contracts, one move contract and a final absence.
     let row = [1, 0, 0, 1, 3, 0, 0, 0, 0, 0, 0, 0];
-    head.param_callables = OwnedVec::from_slice_in(&[None; 4], a());
+    head.param_callables = <[_]>::to_vec(&[None; 4]);
     refused(&head, &row, &[1, 0, 0, 0, 0], "an empty callable column");
-    head.param_callables = OwnedVec::from_slice_in(&[None, None, contract(EffectSet::FS), None], a());
+    head.param_callables = <[_]>::to_vec(&[None, None, contract(EffectSet::FS), None]);
     let mut legacy = row;
     crate::must_some(legacy.get_mut(5..7), "base effects").copy_from_slice(&EffectSet::FS.bits().to_le_bytes());
     refused(&head, &row, &legacy, "callable effect row");
-    head.param_callables = OwnedVec::from_slice_in(&callables, a());
+    head.param_callables = <[_]>::to_vec(&callables);
 
     let views = |first: u16, second: u16| {
         let mut marker = first.to_le_bytes().to_vec();
@@ -351,7 +351,7 @@ fn signature_columns_have_one_canonical_shape() {
         marker
     };
     for (first, second) in [(0, 0), (1, 0), (0, 4)] {
-        head.param_views = OwnedVec::from_slice_in(&[(first, shared), (second, FieldView::EMPTY)], a());
+        head.param_views = <[_]>::to_vec(&[(first, shared), (second, FieldView::EMPTY)]);
         refused(&head, &views(0, 1), &views(first, second), "a parameter view's input slot");
     }
 }

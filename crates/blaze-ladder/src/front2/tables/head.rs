@@ -1523,7 +1523,7 @@ pub fn file_frozen<'n, N: NamesSource<'n>>(names: N, cell: Want, frozen: FrozenH
     if frozen.want() != cell {
         return Err(FreezeError::failed(FreezeFailure::Read { want: cell, error: FrozenError::WrongCell { found: frozen.want() } }));
     }
-    let members = if has_member_list(names, cell) { container_members(names, cell, scratch, frozen.imports) } else { OwnedVec::new_in(scratch) };
+    let members = if has_member_list(names, cell) { container_members(names, cell, scratch, frozen.imports) } else { Vec::new() };
     let mut text_of = |at: HeadAt| fn_text(names, cell, &members, at);
     // Where the store's type table stands before the import: the nodes past it are this
     // record's ([`file_named_items`]).
@@ -1669,7 +1669,7 @@ fn has_member_list<'n, N: NamesSource<'n>>(names: N, cell: Want) -> bool {
 fn container_members<'n, 'a, N: NamesSource<'n>>(
     names: N, cell: Want, alloc: Alloc<'a>, imports: Option<&FrozenImportPlans>,
 ) -> OwnedVec<'a, MemberText<'n>> {
-    let mut out = OwnedVec::new_in(alloc);
+    let mut out = Vec::new();
     let container = checker_of(cell.key());
     let key_of = |kind, name: &str| match imports {
         Some(plans) => plans.member_key(container, kind, name),

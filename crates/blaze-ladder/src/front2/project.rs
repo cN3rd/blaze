@@ -2653,7 +2653,7 @@ fn project_effect_operands<'a>(
     use crate::guarded::OwnedVec;
     use blaze_build::BuildError;
     let bad = || BuildError::Malformed { what: "effect AIR call operand" };
-    let mut callbacks = OwnedVec::new_in(output);
+    let mut callbacks = Vec::new();
     let view = air.body.verify().map_err(BuildError::AirBody)?.view();
     // All writes join regardless of block order. A reification stays exact
     // only while every definition names the same callable type.
@@ -2679,12 +2679,12 @@ fn project_effect_operands<'a>(
             changed
         }
     }
-    let mut sources = OwnedVec::new_in(scratch);
+    let mut sources = Vec::new();
     let pointer = |ty| matches!(view.tys.get(ty), Some(PortableTy::FnPtr { .. }));
     if view.locals.iter().any(|local| pointer(local.ty)) {
         use blaze_typeck::typed_body::{BorrowKind, PlaceId};
         let place_of = |id: PlaceId| view.places.get(id.index()).ok_or_else(bad);
-        let mut copies = OwnedVec::new_in(scratch);
+        let mut copies = Vec::new();
         sources.reserve_in(view.locals.len());
         for local in view.locals {
             // An unbounded parameter already contains an arbitrary value.
