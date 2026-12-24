@@ -58,8 +58,8 @@ impl ArgBindingPlan {
 impl DropWith<Alloc<'_>> for ArgBindingPlan {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.source_order.drop_with(alloc);
-        self.param_to_source.drop_with(alloc);
+        drop(self.source_order);
+        drop(self.param_to_source);
     }
 }
 

@@ -524,19 +524,19 @@ impl ScratchBuffers {
             toks, match_pos, local_allows, delim_stack, lex_blocks, cands, fix_buf, regions,
             frames, bodies, fns, children,
         } = buffers;
-        line_comments.drop_with(alloc);
-        toks.drop_with(alloc);
-        match_pos.drop_with(alloc);
-        local_allows.drop_with(alloc);
-        delim_stack.drop_with(alloc);
-        lex_blocks.drop_with(alloc);
-        cands.drop_with(alloc);
-        fix_buf.drop_with(alloc);
-        regions.drop_with(alloc);
-        frames.drop_with(alloc);
-        bodies.drop_with(alloc);
-        fns.drop_with(alloc);
-        children.drop_with(alloc);
+        drop(line_comments);
+        drop(toks);
+        drop(match_pos);
+        drop(local_allows);
+        drop(delim_stack);
+        drop(lex_blocks);
+        drop(cands);
+        drop(fix_buf);
+        drop(regions);
+        drop(frames);
+        drop(bodies);
+        drop(fns);
+        drop(children);
     }
 }
 

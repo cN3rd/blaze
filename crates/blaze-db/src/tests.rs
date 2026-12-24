@@ -165,7 +165,7 @@ fn sort_key_roundtrip_and_total_order() {
         ];
 
         let mut encoded = LinearGuard::new(cap::Vec::new(), |keys: cap::Vec<cap::Vec<u8>>| {
-            keys.drop_with_alloc_elems(heap().alloc());
+            drop(keys);
         });
         encoded.reserve_exact(samples.len());
         for &s in samples {
@@ -917,7 +917,7 @@ struct RefUsers {
 impl<'a> DropWith<Alloc<'a>> for RefUsers {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.rows.drop_with(alloc);
+        drop(self.rows);
     }
 }
 

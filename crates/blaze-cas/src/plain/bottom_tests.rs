@@ -163,7 +163,7 @@ struct Plan {
 impl<'a> DropWith<Alloc<'a>> for Plan {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.rounds.drop_with(alloc);
+        drop(self.rounds);
     }
 }
 
@@ -240,7 +240,7 @@ struct Readback(cap::Vec<Option<cap::Vec<u8>>>);
 impl<'a> DropWith<Alloc<'a>> for Readback {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.0.drop_with_alloc_elems(alloc);
+        drop(self.0);
     }
 }
 

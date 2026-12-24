@@ -87,7 +87,7 @@ struct LeafNode<'a> {
 
 impl Drop for LeafNode<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.entries, Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(replace_linear(&mut self.entries, Vec::new()));
     }
 }
 
@@ -100,8 +100,8 @@ struct InternalNode<'a> {
 
 impl Drop for InternalNode<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.keys, Vec::new()).drop_with_alloc_elems(self.alloc);
-        replace_linear(&mut self.children, Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.keys, Vec::new()));
+        drop(replace_linear(&mut self.children, Vec::new()));
     }
 }
 
@@ -194,7 +194,7 @@ impl<'a> LeafNode<'a> {
     fn insert(&mut self, pos: usize, key: &[u8], value: &[u8]) -> Result<(), DbError> {
         { 
             self.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-            let key = LinearGuard::new(blaze_own::cap::try_to_vec(key)?, |k: Vec<u8>| k.drop_with(self.alloc));
+            let key = LinearGuard::new(blaze_own::cap::try_to_vec(key)?, |k: Vec<u8>| drop(k));
             let value = blaze_own::cap::try_to_vec(value)?;
             self.entries.insert(pos, (LinearGuard::dismiss(key), value));
         }
@@ -233,7 +233,7 @@ impl<'a> InternalNode<'a> {
         right: PageRef,
         alloc: Alloc<'a>,
     ) -> Result<(), DbError> {
-        let sep_key = LinearGuard::new(sep_key, |k: Vec<u8>| k.drop_with(alloc));
+        let sep_key = LinearGuard::new(sep_key, |k: Vec<u8>| drop(k));
         let added = if middle.is_some() { 2 } else { 1 };
         self.keys.try_reserve(added).map_err(blaze_own::AllocFailure::from)?;
         self.children.try_reserve(added).map_err(blaze_own::AllocFailure::from)?;
@@ -364,7 +364,7 @@ fn insert_active<D: BlockDriver, A: Allocator + Copy>(
             Ok(InsertOutcome { root_pba: new_pba, replaced })
         }
         InsertStep::Split { left_pba, middle, sep_key, right_pba, replaced } => {
-            let sep_key = LinearGuard::new(sep_key, |k: Vec<u8>| k.drop_with(alloc));
+            let sep_key = LinearGuard::new(sep_key, |k: Vec<u8>| drop(k));
             if walk.leaf_depth.get().map(usize::from) == Some(MAX_HEIGHT) {
                 return Err(DbError::CorruptPage { page: root_pba.pba, reason: "excessive B+Tree depth" });
             }
@@ -394,7 +394,7 @@ fn insert_recursive<D: BlockDriver, A: Allocator + Copy>(
             {
                 Ok(pos) => {
                     if let Some((_, existing_val)) = leaf.entries.get_mut(pos) {
-                        replace_linear(existing_val, blaze_own::cap::try_to_vec(value)?).drop_with(alloc);
+                        drop(replace_linear(existing_val, blaze_own::cap::try_to_vec(value)?));
                     }
                     (pos, true)
                 }
@@ -474,7 +474,7 @@ fn insert_recursive<D: BlockDriver, A: Allocator + Copy>(
                         page: node_pba.pba,
                         reason: "missing promoted separator",
                     })?;
-                    let promoted_key = LinearGuard::new(promoted_key, |k: Vec<u8>| k.drop_with(alloc));
+                    let promoted_key = LinearGuard::new(promoted_key, |k: Vec<u8>| drop(k));
                     let my_left_pba = write_internal_node(pager, &internal)?;
                     let my_right_pba = write_internal_node(pager, &right_internal)?;
                     pager.retire_page(node_pba.pba)?;
@@ -555,7 +555,7 @@ fn delete_recursive<D: BlockDriver, A: Allocator + Copy>(
             else {
                 return Ok(DeleteStep::NotFound);
             };
-            leaf.entries.remove(pos).drop_with(alloc);
+            drop(leaf.entries.remove(pos));
             if leaf.entries.is_empty() {
                 pager.retire_page(node_pba.pba)?;
                 return Ok(DeleteStep::Empty);
@@ -588,7 +588,7 @@ fn delete_recursive<D: BlockDriver, A: Allocator + Copy>(
                         })?;
                         let edge = path.child(internal.keys.as_slice(), sibling_idx);
                         if let Some(value) = get_recursive(pager, sibling, key, edge, alloc)? {
-                            value.drop_with(alloc);
+                            drop(value);
                             return Err(DbError::CorruptPage {
                                 page: sibling.pba,
                                 reason: "duplicate key across B+Tree siblings",
@@ -600,7 +600,7 @@ fn delete_recursive<D: BlockDriver, A: Allocator + Copy>(
                         pager.retire_page(node_pba.pba)?;
                         return Ok(DeleteStep::Empty);
                     }
-                    internal.keys.remove(child_idx.saturating_sub(1)).drop_with(alloc);
+                    drop(internal.keys.remove(child_idx.saturating_sub(1)));
                 }
                 DeleteStep::Deleted { new_pba, underfull } => {
                     if let Some(slot) = internal.children.get_mut(child_idx) {
@@ -659,7 +659,7 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                     *slot = merged_pba;
                 }
                 internal.children.remove(right_idx);
-                internal.keys.remove(left_idx).drop_with(alloc);
+                drop(internal.keys.remove(left_idx));
                 return Ok(());
             }
 
@@ -679,7 +679,7 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                     return Ok(());
                 }
                 left.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                replace_linear(sep, blaze_own::cap::try_to_vec(new_sep.as_slice())?).drop_with(alloc);
+                drop(replace_linear(sep, blaze_own::cap::try_to_vec(new_sep.as_slice())?));
                 let borrowed = right.entries.remove(0);
                 left.entries.push(borrowed);
             } else if right_bytes < UNDERFLOW_BYTES && left.entries.len() > 1 {
@@ -690,7 +690,7 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                     return Ok(());
                 }
                 right.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                replace_linear(sep, blaze_own::cap::try_to_vec(lk.as_slice())?).drop_with(alloc);
+                drop(replace_linear(sep, blaze_own::cap::try_to_vec(lk.as_slice())?));
                 let borrowed = left.entries.pop().ok_or(DbError::CorruptPage {
                     page: left_pba.pba,
                     reason: "missing left sibling entry",
@@ -761,7 +761,7 @@ pub fn scan_range<D: BlockDriver, A: Allocator + Copy>(
 // Keep their teardown independent of the lifetime of the scan's mutable borrow.
 pub(crate) fn scan_buffer<A: Allocator + Copy>(alloc: A) -> LinearGuard<Entries, impl FnOnce(Entries)> {
     LinearGuard::new(Vec::new(), move |entries: Entries| {
-        entries.drop_with_alloc_elems(Erased::new(alloc).handle());
+        drop(entries);
     })
 }
 
@@ -812,7 +812,7 @@ pub fn collect_pages<D: BlockDriver, A: Allocator + Copy>(
         pager.require_readable()?;
         return Ok(Vec::new());
     }
-    let mut out = LinearGuard::new(Vec::new(), |pages: Vec<u64>| pages.drop_with(alloc));
+    let mut out = LinearGuard::new(Vec::new(), |pages: Vec<u64>| drop(pages));
     collect_pages_recursive(pager, root_pba, &mut out, Path::root(&Walk::new()), alloc)?;
     Ok(LinearGuard::dismiss(out))
 }

@@ -52,7 +52,7 @@ pub struct AskLog {
 
 impl DropWith<Alloc<'_>> for AskLog {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.asks.drop_with(alloc);
+        drop(self.asks);
     }
 }
 

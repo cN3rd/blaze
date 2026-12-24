@@ -308,7 +308,7 @@ impl<'a> FreshRegions<'a> {
 /// A column is in pre-order. Consume each node's own slots before descending,
 /// carrying the resulting reference lifetime on its reconstruction frame.
 struct RegionWalk<'a, 'm> {
-    path: &'a mut BinderPath<'m>,
+    path: &'a mut BinderPath,
     params: Option<&'a mut FreshRegions<'m>>,
     root: PTy,
     slots: &'a [Region],
@@ -399,7 +399,7 @@ fn import_with_regions<'m>(
     arity: &dyn Arity,
     binders: u32,
     universe: Option<blaze_ty::Universe>,
-    path: &mut BinderPath<'m>,
+    path: &mut BinderPath,
     params: Option<&mut FreshRegions<'m>>,
 ) -> Result<Ty, CheckError> {
     let mut walk = RegionWalk { path, params, root, slots, pos: 0, budget: MOST_REGION_STEPS, arity, binders, universe };
@@ -1081,7 +1081,7 @@ pub(crate) fn header_args<'a>(
     h: &ImplHeader<'_>,
     subst: &[Ty],
     mut params: Option<&mut FreshRegions<'a>>,
-) -> Result<Guarded<'a, Column<Ty>>, CheckError> {
+) -> Result<Column<Ty>, CheckError> {
     let rest = h.types.list(h.trait_args.list())?;
     let mut args = Guarded::new(Column::<Ty>::new(), cx.alloc());
     { 
@@ -1112,7 +1112,7 @@ pub(crate) fn unify_header<'a>(
     cx: &mut InferCtxIn<'a, '_>,
     h: &ImplHeader<'_>,
     args: crate::ty::TyList,
-) -> Result<Option<(Guarded<'a, Column<Ty>>, FreshRegions<'a>)>, CheckError> {
+) -> Result<Option<(Column<Ty>, FreshRegions<'a>)>, CheckError> {
     let rest = h.types.list(h.trait_args.list())?;
     if cx.list_len(args).checked_sub(1) != Some(crate::table_index(rest.len())?) {
         return Ok(None);
@@ -1375,13 +1375,13 @@ pub(crate) fn select_owning_owner<W: World>(
 /// every other (specialize.rs `most_specific`). The others are the selected impl's
 /// specialization ancestors (each applies wherever it does, being more general), which an
 /// item the selected impl does not define is inherited from ([`resolve_in`]).
-struct Holding<'x> {
-    impls: Guarded<'x, Column<ItemKey>>,
-    args: Guarded<'x, Column<crate::ty::TyList>>,
+struct Holding {
+    impls: Column<ItemKey>,
+    args: Column<crate::ty::TyList>,
     chosen: usize,
 }
 
-impl Holding<'_> {
+impl Holding {
     fn selected(&self, trait_: ItemKey) -> Result<(ItemKey, crate::ty::TyList), ResolveError> {
         let imp = self.impls.get(self.chosen).copied().ok_or(ResolveError::NotGround { item: trait_ })?;
         let args = self.args.get(self.chosen).copied().ok_or(ResolveError::NotGround { item: imp })?;
@@ -1400,7 +1400,7 @@ fn holding_owning<'x, W: World>(
     ground: &PortableTys<'_>,
     allow_param: bool,
     mut proof: Option<Probe>,
-) -> Result<Option<Holding<'x>>, ResolveError> {
+) -> Result<Option<Holding>, ResolveError> {
     if args.is_empty() {
         return Err(ResolveError::NotGround { item: trait_ });
     }

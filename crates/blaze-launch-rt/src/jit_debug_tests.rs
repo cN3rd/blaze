@@ -90,10 +90,10 @@ fn run_unit<'o>(line: &'o [u8], unit: usize, out: &mut cap::Vec<Read<'o>>, alloc
     let mut at = unit + 10 + 6 + 12;
     assert_eq!(line[at], 0, "no include directories");
     at += 1;
-    let mut files = guard(cap::Vec::new(), alloc);
+    let mut files = cap::Vec::new();
     while line[at] != 0 {
         let name = cstr(line, at);
-        files.get_mut().0.push(name);
+        files.push(name);
         at += name.len() + 1;
         for _ in 0..3 {
             blaze_leb128::read_u64(line, &mut at).unwrap();
@@ -143,7 +143,7 @@ fn the_object_names_symbols_and_lines() {
             Code { at: 0x1000, len: 32, instance: A, name: b"alpha", positions: &first, frames: &frames },
             Code { at: 0x1100, len: 8, instance: A, name: b"beta", positions: &second, frames: &[] },
         ];
-        let obj = guard(object(&batch, Arch::Arm64, &Texts, alloc).expect("the object"), alloc);
+        let obj = object(&batch, Arch::Arm64, &Texts, alloc).expect("the object");
         let obj = obj.as_slice();
         assert_eq!(&obj[..4], b"\x7fELF");
         assert_eq!((obj[4], obj[5], u16_at(obj, 16), u16_at(obj, 18)), (2, 1, 2, 183), "ELF64 little-endian ET_EXEC for AArch64");
@@ -160,9 +160,9 @@ fn the_object_names_symbols_and_lines() {
         }
 
         let (line, _, _) = section(obj, b".debug_line");
-        let mut rows = guard(cap::Vec::new(), alloc);
-        let next = run_unit(line, 0, &mut rows.get_mut().0, alloc);
-        run_unit(line, next, &mut rows.get_mut().0, alloc);
+        let mut rows = cap::Vec::new();
+        let next = run_unit(line, 0, &mut rows, alloc);
+        run_unit(line, next, &mut rows, alloc);
         let want: [Read<'_>; 6] = [
             (0x1000, b"src/a.rs", 10, 1),
             (0x1008, b"src/b.rs", 12, 1),
@@ -175,7 +175,7 @@ fn the_object_names_symbols_and_lines() {
         let (info, _, _) = section(obj, b".debug_info");
         assert_eq!(cstr(info, 4 + 2 + 4 + 1 + 1), b"alpha", "the first unit is alpha's");
 
-        let again = guard(object(&batch, Arch::Arm64, &Texts, alloc).expect("again"), alloc);
+        let again = object(&batch, Arch::Arm64, &Texts, alloc).expect("again");
         assert_eq!(obj, again.as_slice(), "deterministic");
 
         let unknown = [Code { at: 0x1000, len: 4, instance: UNKNOWN, name: b"gamma", positions: &second, frames: &[] }];
@@ -206,21 +206,21 @@ fn an_inline_chain_names_spliced_bodies() {
     let code = Code { at: 0x4000, len: 16, instance: A, name: b"alpha", positions: &positions, frames: &frames };
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut out = guard(cap::Vec::new(), alloc);
-        chain(&code, 9, &mut out.get_mut().0).expect("the chain");
+        let mut out = cap::Vec::new();
+        chain(&code, 9, &mut out).expect("the chain");
         let want = [
             Located { instance: C, span_lo: 50, span_hi: 60, inlined: true },
             Located { instance: B, span_lo: 40, span_hi: 44, inlined: true },
             Located { instance: A, span_lo: 12, span_hi: 15, inlined: false },
         ];
         assert_eq!(out.as_slice(), &want[..]);
-        out.get_mut().0.clear();
-        chain(&code, 3, &mut out.get_mut().0).expect("the outer body");
+        out.clear();
+        chain(&code, 3, &mut out).expect("the outer body");
         assert_eq!(out.as_slice(), &[Located { instance: A, span_lo: 0, span_hi: 5, inlined: false }][..]);
 
         let cycle = [InlineFrame { parent: 0, instance: B, call_lo: 1, call_hi: 2 }];
         let looped = Code { frames: &cycle, positions: &[Position { at: 0, frame: 0, span_lo: 0, span_hi: 1 }], ..code };
-        out.get_mut().0.clear();
+        out.clear();
         assert_eq!(chain(&looped, 0, &mut out.get_mut().0), Err(JitError::ParentAfterChild { at: 0x4000, frame: 0, parent: 0 }));
         let late = Code { positions: &[Position { at: 4, frame: OUTERMOST, span_lo: 0, span_hi: 1 }], ..code };
         assert_eq!(chain(&late, 2, &mut out.get_mut().0), Err(JitError::NoPosition { at: 0x4000, offset: 2 }));

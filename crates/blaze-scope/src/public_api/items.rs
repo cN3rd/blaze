@@ -21,7 +21,7 @@ pub(super) fn project<'a, 'b>(
 ) -> Result<(), BuildError> {
     // The enclosing writer sorts encoded rows. Traverse only reachable keys,
     // once even when both a type and its constructor are exported.
-    let mut positions = guard(Vec::new(), alloc);
+    let mut positions = Vec::new();
     // Select the first bad outline by item key even when several are invalid.
     let mut keys = GuardedVec::from_iter_in(public.iter().copied(), alloc);
     keys.sort_unstable();
@@ -33,19 +33,19 @@ pub(super) fn project<'a, 'b>(
         let item = outline.items().get(source.item.at()).ok_or(missing)?;
         let kind = item.kind();
         let mut header = item.text(whole, item.signature).trim();
-        let mut shape = guard(String::new(), alloc);
-        let mut members = guard(Vec::new(), alloc);
+        let mut shape = String::new();
+        let mut members = Vec::new();
         match kind {
             ItemKind::Function | ItemKind::Const | ItemKind::Static | ItemKind::TypeAlias | ItemKind::TraitAlias => {}
             ItemKind::Struct | ItemKind::Union | ItemKind::Enum => {
                 let tuple = item.body.map_or(false, |body| item.text(whole, body).starts_with('('));
                 if tuple {
                     let count = outline.children(Some(source.item)).count();
-                    while positions.0.len() < count {
-                        let index = positions.0.len();
+                    while positions.len() < count {
+                        let index = positions.len();
                         let mut name = GuardedString::new_in(alloc);
                         write!(&mut name, "{index}").map_err(|core::fmt::Error| BuildError::Disagrees { table: super::TABLE, what: "tuple field index formatting failed" })?;
-                        positions.0.push(name);
+                        positions.push(name);
                     }
                 }
                 let mut position = 0usize;
@@ -66,7 +66,7 @@ pub(super) fn project<'a, 'b>(
                             }
                             match child.name {
                                 Some(name) => unraw(child.text(whole, name)),
-                                None => positions.0.get(index).ok_or(missing)?.as_str(),
+                                None => positions.get(index).ok_or(missing)?.as_str(),
                             }
                         }
                         ItemKind::Variant => unraw(child.text(whole, child.name.ok_or(missing)?)),
@@ -78,13 +78,13 @@ pub(super) fn project<'a, 'b>(
                         | ItemKind::Error | ItemKind::Unhandled => continue,
                     };
                     // A variant's fields and discriminant are part of its public shape.
-                    members.0.push(MemberView { kind: member_kind, name, signature: child.range.of(whole).trim(), provided: false });
+                    members.push(MemberView { kind: member_kind, name, signature: child.range.of(whole).trim(), provided: false });
                 }
                 if let Some(body) = item.body {
                     // Distinguish unit, record and tuple constructors. A restricted
                     // field prevents construction without disclosing its name or type.
-                    shape.0.push_str(header);
-                    shape.0.push_str(match (tuple, restricted) {
+                    shape.push_str(header);
+                    shape.push_str(match (tuple, restricted) {
                         (true, true) => "(..)",
                         (true, false) => "()",
                         (false, true) => " { .. }",
@@ -93,9 +93,9 @@ pub(super) fn project<'a, 'b>(
                     if tuple {
                         // A tuple struct can have a where clause after its fields.
                         let tail = item.range.of(whole).get(body.to_usize().end..).ok_or(missing)?;
-                        shape.0.push_str(tail.trim_end_matches(';').trim_end());
+                        shape.push_str(tail.trim_end_matches(';').trim_end());
                     }
-                    header = shape.0.as_str();
+                    header = shape.as_str();
                 }
             }
             ItemKind::Trait | ItemKind::Impl | ItemKind::Module | ItemKind::Field | ItemKind::Variant
@@ -106,7 +106,7 @@ pub(super) fn project<'a, 'b>(
             kind, self_key: Some(key), trait_key: None, header,
             flags: ImplFlags::NONE, blanket: false, members: &[],
         };
-        rows.push(encode(row, &members.0, alloc)?);
+        rows.push(encode(row, &members, alloc)?);
     }
     Ok(())
 }

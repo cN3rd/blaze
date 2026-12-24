@@ -408,7 +408,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             f.call(0x50, &[], (2, 3));
         }
         0x7a => {
-            let mut params = guard(blaze_own::cap::Vec::new(), alloc);
+            let mut params = blaze_own::cap::Vec::new();
             for j in 0..SUB_ROOTS {
                 params.push(f.local(SHARED_WORD, LocalKind::Param(j)));
             }
@@ -510,7 +510,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             f.call(0x10, &[Operand::Copy(result), one], (5, 6));
         }
         0x81 => {
-            let mut inputs = guard(blaze_own::cap::Vec::new(), alloc);
+            let mut inputs = blaze_own::cap::Vec::new();
             for i in 0..SUB_ROOTS {
                 inputs.push(f.local(CONST_CELL_PTR, LocalKind::Param(i)));
             }
@@ -525,7 +525,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             }
         }
         0x86 => {
-            let mut inputs = guard(blaze_own::cap::Vec::new(), alloc);
+            let mut inputs = blaze_own::cap::Vec::new();
             for i in 0..SUB_ROOTS {
                 inputs.push(f.local(SHARED_CELL, LocalKind::Param(i)));
             }
@@ -1513,7 +1513,7 @@ fn assert_chain(root: u128, word: usize, expected: &[u128]) {
         let Some(s) = solver.summary(root) else { panic!("not settled") };
         let j = judge(s);
         let Some(first) = j.witness[word] else { panic!("k{root:x} has no word {word}") };
-        let steps = guard(chain(root, first, word, |i| solver.summary(i), alloc), alloc);
+        let steps = chain(root, first, word, |i| solver.summary(i), alloc);
         assert!(steps.iter().map(|s| s.body).eq(expected.iter().copied()));
     }
 }
@@ -1563,7 +1563,7 @@ fn a_no_capture_closure_passes_a_pure_bound() {
         assert_eq!(caller.row, EffectSet::ALLOC);
         let bad = check_bound_args(solver.bound_args(0x33), |i| solver.summary(i), alloc)
             .unwrap_or_else(|i| panic!("k{i:x} unsolved"));
-        let bad = guard(bad, alloc);
+        let bad = bad;
         assert!(bad.is_empty());
     }
 }
@@ -1605,7 +1605,7 @@ fn function_item_local_keeps_the_pure_callback_bound() {
         let Ok(bad) = check_bound_args(solver.bound_args(0x90), |i| solver.summary(i), alloc) else {
             panic!("callback was not settled");
         };
-        let bad = guard(bad, alloc);
+        let bad = bad;
         assert_eq!(bad.len(), 1);
         assert_eq!(bad.first().map(|v| v.extra), Some(EffectSet::STATE));
     }
@@ -1618,7 +1618,7 @@ fn a_closure_capturing_a_cell_fails_a_pure_bound() {
         let solver = guard(solved(&WORLD, &[0x30, 0x32], alloc), alloc);
         let bad = check_bound_args(solver.bound_args(0x32), |i| solver.summary(i), alloc)
             .unwrap_or_else(|i| panic!("k{i:x} unsolved"));
-        let bad = guard(bad, alloc);
+        let bad = bad;
         assert_eq!(bad.len(), 1);
         assert_eq!(bad[0].extra, EffectSet::STATE);
         assert_eq!(bad[0].arg.value, Target::Body(0x30));
@@ -2148,7 +2148,7 @@ fn recursive_summaries_propagate_across_long_cycles_and_wide_substitutions() {
             let start = bodies - 1;
             let Some(summary) = solver.summary(start) else { panic!("missing ring start") };
             let Some(first) = judge(summary).witness[STATE] else { panic!("missing state witness") };
-            let steps = guard(chain(start, first, STATE, |i| solver.summary(i), alloc), alloc);
+            let steps = chain(start, first, STATE, |i| solver.summary(i), alloc);
             assert!(steps.iter().map(|s| s.body).eq((0..bodies).rev()));
         }
     }
@@ -2224,7 +2224,7 @@ fn repeated_bound_arguments_share_one_judgment_and_keep_each_violation() {
     {
         let solver = guard(solved(&WORLD, &[0x11], alloc), alloc);
         let lookups = Cell::new(0usize);
-        let mut args = guard(blaze_own::cap::Vec::new(), alloc);
+        let mut args = blaze_own::cap::Vec::new();
         for arg in (0..SUB_ROOTS).rev() {
             args.push(BoundArg {
                 at: Span { lo: arg, hi: arg + 1 },
@@ -2240,7 +2240,7 @@ fn repeated_bound_arguments_share_one_judgment_and_keep_each_violation() {
         alloc) else {
             panic!("callable was not settled");
         };
-        let failures = guard(failures, alloc);
+        let failures = failures;
         assert_eq!(lookups.get(), 1);
         assert!(failures.iter().map(|failure| failure.arg.arg).eq(0..SUB_ROOTS));
     }
@@ -2297,7 +2297,7 @@ fn a_broad_callable_bound_cannot_authorize_device_io() {
             },
         };
         let Ok(bad) = check_bound_args(&[arg], |_| None, alloc) else { panic!("expected explicit row") };
-        let bad = guard(bad, alloc);
+        let bad = bad;
         assert_eq!(bad.len(), 1);
         assert_eq!(bad[0].extra, EffectSet::NET);
     }

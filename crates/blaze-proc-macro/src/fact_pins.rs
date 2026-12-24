@@ -54,16 +54,16 @@ impl FactPins {
 }
 
 /// The Apple userland's text as the command read it: the plist and the kernel's release.
-pub(crate) struct UserlandText<'a> {
-    pub(crate) plist: Guarded<'a, CapString>,
-    pub(crate) darwin_release: Guarded<'a, CapString>,
+pub(crate) struct UserlandText {
+    pub(crate) plist: CapString,
+    pub(crate) darwin_release: CapString,
 }
 
-impl core::fmt::Debug for UserlandText<'_> {
+impl core::fmt::Debug for UserlandText {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("UserlandText")
-            .field("plist", &self.plist.0.as_str())
-            .field("darwin_release", &self.darwin_release.0.as_str())
+            .field("plist", &self.plist.as_str())
+            .field("darwin_release", &self.darwin_release.as_str())
             .finish()
     }
 }
@@ -119,7 +119,7 @@ fn owned_pin<'a>(error: FactPinsError<'_>, alloc: Alloc<'a>) -> CommandPinsError
 
 /// The kernel's release, as `uname -r` prints it.
 #[cfg(unix)]
-fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, CommandPinsError<'a>> {
+fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<CapString, CommandPinsError<'a>> {
     let name = blaze_sys::posix::thread::system_name()
         .map_err(|errno| CommandPinsError::KernelRelease { error: std::io::Error::from_raw_os_error(i32::from(errno.raw())) })?;
     let mut bytes = Scratch::with_capacity(name.release.len(), alloc);
@@ -132,7 +132,7 @@ fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, Comman
     }
     let text = core::str::from_utf8(&bytes)
         .map_err(|error| CommandPinsError::KernelRelease { error: std::io::Error::new(std::io::ErrorKind::InvalidData, error) })?;
-    Ok(guard(CapString::from(text), alloc))
+    Ok(CapString::from(text))
 }
 
 /// The kernel's release: `uname` is Unix-only (used only for Apple userland pins).
@@ -145,17 +145,17 @@ fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, Comman
 
 /// The host's Apple userland, read once by the command (the edge; rule 75): its
 /// `SystemVersion.plist` and kernel release. Nothing below the command reads the machine.
-pub(crate) fn read_apple_userland<'a>(alloc: Alloc<'a>) -> Result<UserlandText<'a>, CommandPinsError<'a>> {
+pub(crate) fn read_apple_userland<'a>(alloc: Alloc<'a>) -> Result<UserlandText, CommandPinsError<'a>> {
     let read = std::fs::read_to_string(SYSTEM_VERSION_PLIST).map_err(|error| CommandPinsError::ReadUserland { path: SYSTEM_VERSION_PLIST, error })?;
     let darwin_release = { kernel_release(alloc)? };
-    let plist = { guard(CapString::from(&read), alloc) };
+    let plist = { CapString::from(&read) };
     Ok(UserlandText { plist, darwin_release })
 }
 
 /// The spawn setting with the derived facts' pins for scripts whose guest is `host`, from the
 /// userland's `text` and the clang pin table ([`CLANG_JSON`], at `pins/clang.json`).
-pub(crate) fn pinned_setting<'a>(host: &str, text: &UserlandText<'_>, alloc: Alloc<'a>) -> Result<SpawnSetting, CommandPinsError<'a>> {
-    let userland = fact_pins::apple_userland(text.plist.0.as_str(), text.darwin_release.0.as_str())
+pub(crate) fn pinned_setting<'a>(host: &str, text: &UserlandText, alloc: Alloc<'a>) -> Result<SpawnSetting, CommandPinsError<'a>> {
+    let userland = fact_pins::apple_userland(text.plist.as_str(), text.darwin_release.as_str())
         .map_err(|e| { owned_userland(e, alloc) })?;
     let pins = fact_pins::fact_pins(CLANG_JSON, host, &userland, CLANG_GUEST_DIR, alloc)
         .map_err(|e| { owned_pin(e, alloc) })?;

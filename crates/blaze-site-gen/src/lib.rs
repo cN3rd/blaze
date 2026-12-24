@@ -89,7 +89,7 @@ impl<'a> RenderBuffer<'a> {
         if let Err(err) = result {
             // Failed writes make the partial text unreachable. Release it now.
             if let Ok((partial, owner)) = replace_linear(&mut self.state, Err(err)) {
-                partial.drop_with(owner);
+                drop(partial);
             }
         }
     }
@@ -128,7 +128,7 @@ impl fmt::Write for RenderBuffer<'_> {
 impl Drop for RenderBuffer<'_> {
     fn drop(&mut self) {
         if let Ok((text, alloc)) = &mut self.state {
-            replace_linear(text, String::new()).drop_with(*alloc);
+            drop(replace_linear(text, String::new()));
         }
     }
 }
@@ -144,7 +144,7 @@ pub struct GeneratedFile {
 impl<'a> DropWith<Alloc<'a>> for GeneratedFile {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.bytes.drop_with(alloc);
+        drop(self.bytes);
     }
 }
 

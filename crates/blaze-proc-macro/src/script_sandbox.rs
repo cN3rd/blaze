@@ -908,7 +908,7 @@ pub struct ScriptSandbox {
     pub(crate) c_trees: GuardedVec<'static, (u32, String, GuardedVec<'static, (String, String)>)>,
     /// The `OUT_DIR` states the deferred requests saw, and the bytes of their files by digest
     /// (blaze-build-script outputs.rs, THE C INPUTS).
-    pub(crate) c_states: crate::guarded::Guarded<'static, blaze_own::cap::Vec<OutState>>,
+    pub(crate) c_states: blaze_own::cap::Vec<OutState>,
     pub(crate) c_held: BTreeMap<[u8; 32], Vec<u8>>,
     c_held_bytes: u64,
     /// `OUT_DIR`'s edit count when the last state was taken, and that state.
@@ -1073,7 +1073,7 @@ impl ScriptSandbox {
             exit: None,
             c_requests: GuardedVec::new_in(alloc),
             c_trees: GuardedVec::new_in(alloc),
-            c_states: crate::guarded::guard(blaze_own::cap::Vec::new(), alloc),
+            c_states: blaze_own::cap::Vec::new(),
             c_held: BTreeMap::new(),
             c_held_bytes: 0,
             c_snapped: None,
@@ -1132,11 +1132,11 @@ impl ScriptSandbox {
             );
             return Err(self.refuse(Refusal::OutDir(msg)));
         }
-        let state = match self.c_states.0.last() {
-            Some(last) if *last == entries => self.c_states.0.len() - 1,
+        let state = match self.c_states.last() {
+            Some(last) if *last == entries => self.c_states.len() - 1,
             Some(_) | None => {
-                let state = self.c_states.0.len();
-                {  self.c_states.0.push(entries); }
+                let state = self.c_states.len();
+                {  self.c_states.push(entries); }
                 state
             }
         };
@@ -1751,15 +1751,15 @@ pub fn git_answer(tree: &Tree, folder: &str, words: &[&str], alloc: Alloc<'_>) -
 /// The nearest marker consumed by git.rs `find`, relative to the granted tree.
 /// A .git directory without a readable HEAD does not bind the question.
 pub fn status_scope<'f>(tree: &Tree, mut folder: &'f str, alloc: Alloc<'_>) -> &'f str {
-    let mut marker = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
+    let mut marker = blaze_own::cap::String::new();
     while !folder.is_empty() {
-        marker.0.clear();
-        marker.0.push_str(folder);
-        marker.0.push_str("/.git");
+        marker.clear();
+        marker.push_str(folder);
+        marker.push_str("/.git");
         if !matches!(tree.file_bytes(&marker.0), Ok(None)) {
             break;
         }
-        marker.0.push_str("/HEAD");
+        marker.push_str("/HEAD");
         if !matches!(tree.file_bytes(&marker.0), Ok(None)) {
             break;
         }
@@ -1804,7 +1804,7 @@ pub(crate) struct GitView<'s> {
     tree: &'s Tree,
     reads: Option<&'s mut Vec<Read>>,
     /// Folders (relative to the root) proven real by `lstat`; sorted by bytes.
-    real_folders: crate::guarded::Guarded<'s, blaze_own::cap::Vec<crate::guarded::Guarded<'s, blaze_own::cap::String>>>,
+    real_folders: blaze_own::cap::Vec<crate::guarded::Guarded<'s, blaze_own::cap::String>>,
     fault: Option<git::Refused>,
     counts: GitCounts,
 }
@@ -1835,7 +1835,7 @@ impl<'s> GitView<'s> {
         GitView {
             tree,
             reads: None,
-            real_folders: crate::guarded::guard(blaze_own::cap::Vec::new(), alloc),
+            real_folders: blaze_own::cap::Vec::new(),
             fault: None,
             counts: GitCounts::default(),
         }
@@ -1868,7 +1868,7 @@ impl<'s> GitView<'s> {
                 self.fault.get_or_insert(git::Refused::CannotAnswerYet);
                 return Reach::Absent;
             };
-            let Err(at) = self.real_folders.0.binary_search_by(|known| known.0.as_bytes().cmp(folder.as_bytes())) else { continue };
+            let Err(at) = self.real_folders.binary_search_by(|known| known.0.as_bytes().cmp(folder.as_bytes())) else { continue };
             match std::fs::symlink_metadata(root.join(folder)) {
                 Ok(meta) if meta.is_dir() => {}
                 Ok(meta) if meta.file_type().is_symlink() => return Reach::ThroughLink,
@@ -1881,8 +1881,8 @@ impl<'s> GitView<'s> {
             }
             let alloc = self.real_folders.1;
             {
-                let known = crate::guarded::guard(blaze_own::cap::String::from(folder), alloc);
-                self.real_folders.0.insert(at, known);
+                let known = blaze_own::cap::String::from(folder);
+                self.real_folders.insert(at, known);
             }
         }
         Reach::At(root.join(rel))

@@ -315,7 +315,7 @@ impl<'a> CrateEnv<'a> {
         alloc: Alloc<'a>,
     ) -> CrateEnv<'a> {
         // (name, value, the order it was given in): a later pair of one name wins.
-        let mut given = guard(Vec::new(), alloc);
+        let mut given = Vec::new();
         let put_owned = |given: &mut Vec<Given<'a>>, name: GuardedString<'a>, value: GuardedString<'a>| {
             let order = given.len();
             given.push((name, value, order));
@@ -334,47 +334,47 @@ impl<'a> CrateEnv<'a> {
         let mut manifest = GuardedString::with_capacity_in(dir.len() + "/Cargo.toml".len(), alloc);
         manifest.push_str(dir.as_str());
         manifest.push_str("/Cargo.toml");
-        put(&mut given.0, "CARGO_CRATE_NAME", facts.crate_name);
-        put_owned(&mut given.0, text("CARGO_MANIFEST_DIR"), dir);
-        put_owned(&mut given.0, text("CARGO_MANIFEST_PATH"), manifest);
+        put(&mut given, "CARGO_CRATE_NAME", facts.crate_name);
+        put_owned(&mut given, text("CARGO_MANIFEST_DIR"), dir);
+        put_owned(&mut given, text("CARGO_MANIFEST_PATH"), manifest);
         if let Some((name, version)) = facts.package {
             let [major, minor, patch, pre] = version_parts(version);
-            put(&mut given.0, "CARGO_PKG_NAME", name);
-            put(&mut given.0, "CARGO_PKG_VERSION", version);
-            put(&mut given.0, "CARGO_PKG_VERSION_MAJOR", major);
-            put(&mut given.0, "CARGO_PKG_VERSION_MINOR", minor);
-            put(&mut given.0, "CARGO_PKG_VERSION_PATCH", patch);
-            put(&mut given.0, "CARGO_PKG_VERSION_PRE", pre);
+            put(&mut given, "CARGO_PKG_NAME", name);
+            put(&mut given, "CARGO_PKG_VERSION", version);
+            put(&mut given, "CARGO_PKG_VERSION_MAJOR", major);
+            put(&mut given, "CARGO_PKG_VERSION_MINOR", minor);
+            put(&mut given, "CARGO_PKG_VERSION_PATCH", patch);
+            put(&mut given, "CARGO_PKG_VERSION_PRE", pre);
             if let Some(meta) = facts.meta {
                 for (name, value) in meta.pairs() {
-                    put(&mut given.0, name, value);
+                    put(&mut given, name, value);
                 }
             }
         }
         if let SeenRoot::Member { .. } = seen {
-            put(&mut given.0, "CARGO_PRIMARY_PACKAGE", "1");
+            put(&mut given, "CARGO_PRIMARY_PACKAGE", "1");
         }
         if let Some(bin) = facts.bin {
-            put(&mut given.0, "CARGO_BIN_NAME", bin);
+            put(&mut given, "CARGO_BIN_NAME", bin);
         }
         // A toolchain crate (no package) has no test or bench of a package to be given these.
         if let (true, Some((package, _))) = (facts.test_or_bench, facts.package) {
-            put(&mut given.0, "CARGO_TARGET_TMPDIR", TARGET_TMPDIR);
+            put(&mut given, "CARGO_TARGET_TMPDIR", TARGET_TMPDIR);
             for name in facts.bin_exes.names() {
                 let mut var = GuardedString::with_capacity_in("CARGO_BIN_EXE_".len() + name.len(), alloc);
                 var.push_str("CARGO_BIN_EXE_");
                 var.push_str(name);
-                put_owned(&mut given.0, var, bin_exe(package, name, alloc));
+                put_owned(&mut given, var, bin_exe(package, name, alloc));
             }
         }
         #[cfg(feature = "build-script")]
         if let Some(script) = script {
-            put(&mut given.0, "OUT_DIR", script.out_dir());
+            put(&mut given, "OUT_DIR", script.out_dir());
             for (name, value) in script.env() {
-                put(&mut given.0, name, value);
+                put(&mut given, name, value);
             }
         }
-        let vars = collect_vars(&mut given.0, alloc);
+        let vars = collect_vars(&mut given, alloc);
         let has = |name: &str| vars.binary_search_by(|v| v.0.as_str().cmp(name)).is_ok();
         let mut unknown: GuardedVec<'a, &'static str> = GuardedVec::new_in(alloc);
         for &name in CARGO_ALWAYS {

@@ -1243,7 +1243,7 @@ fn staged_library_links_resolve_to_literal_members_only() {
 fn collect_dangling_symlinks<'a>(
     stage_dir: &Path,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, (OwnedStr, OwnedStr)>, OwnedStr> {
+) -> Result<Scratch<(OwnedStr, OwnedStr)>, OwnedStr> {
     let root = fs::canonicalize(stage_dir)
         .map_err(|err| std::format!("resolving {}: {err}", stage_dir.display()))?;
     let mut dangling = Scratch::new(alloc);

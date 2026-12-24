@@ -80,14 +80,14 @@ impl<'a> PackagePath<'a> {
             let len = rest.clone().fold(up.saturating_mul(3), |n, s| n.saturating_add(s.len()).saturating_add(1)).saturating_sub(1);
             let bump = alloc;
             { let alloc = bump.alloc();
-                let mut out = guard(String::with_capacity(len), alloc);
+                let mut out = String::with_capacity(len);
                 for segment in core::iter::repeat("..").take(up).chain(rest.copied()) {
-                    if !out.0.is_empty() {
-                        out.0.push('/');
+                    if !out.is_empty() {
+                        out.push('/');
                     }
-                    out.0.push_str(segment);
+                    out.push_str(segment);
                 }
-                PackagePath(bump.alloc_str(out.0.as_str()))
+                PackagePath(bump.alloc_str(out.as_str()))
             }
         };
         if let (Some(file_rest), Some(pkg_rest)) = (strip_checkout_tree(path), strip_checkout_tree(package)) {
@@ -95,13 +95,13 @@ impl<'a> PackagePath<'a> {
                 (segments_with_up(file_rest, alloc), segments_with_up(pkg_rest, alloc))
             };
             if file_up >= pkg_up {
-                return relative(&file.0, &pkg.0, file_up - pkg_up);
+                return relative(&file, &pkg, file_up - pkg_up);
             }
         }
         let ((_, file), (_, dir)) = { let alloc = alloc.alloc();
             (segments_with_up(path, alloc), segments_with_up(package, alloc))
         };
-        relative(&file.0, &dir.0, 0)
+        relative(&file, &dir, 0)
     }
 
     /// The text of the path.
@@ -118,11 +118,11 @@ impl<'a> PackagePath<'a> {
             let (mut up, mut at) = { segments_with_up(pkg_rest, alloc) };
             for segment in self.0.split('/').filter(|s| !s.is_empty()) {
                 if segment == ".." {
-                    if at.0.pop().is_none() {
+                    if at.pop().is_none() {
                         up = up.checked_add(1)?;
                     }
                 } else {
-                    at.0.push(segment)
+                    at.push(segment)
                 }
             }
             let mut out = GuardedString::new_in(alloc);
@@ -130,7 +130,7 @@ impl<'a> PackagePath<'a> {
             for _ in 0..up {
                 out.push_str("/..");
             }
-            for segment in at.0.iter() {
+            for segment in at.iter() {
                 out.push('/');
                 out.push_str(segment);
             }
@@ -139,16 +139,16 @@ impl<'a> PackagePath<'a> {
         let (_, mut at) = { segments_with_up(package, alloc) };
         for segment in self.0.split('/').filter(|s| !s.is_empty()) {
             if segment == ".." {
-                at.0.pop()?;
+                at.pop()?;
             } else {
-                at.0.push(segment)
+                at.push(segment)
             }
         }
         let mut out = GuardedString::new_in(alloc);
         if package.starts_with('/') {
             out.push('/');
         }
-        for (i, segment) in at.0.iter().enumerate() {
+        for (i, segment) in at.iter().enumerate() {
             if i > 0 {
                 out.push('/');
             }
@@ -170,18 +170,18 @@ fn strip_checkout_tree(path: &str) -> Option<&str> {
 }
 
 /// Normalizes a relative path, preserving any leading `..` count that climbs above its root.
-fn segments_with_up<'p, 'b>(path: &'p str, alloc: Alloc<'b>) -> (usize, Guarded<'b, Vec<&'p str>>) {
+fn segments_with_up<'p, 'b>(path: &'p str, alloc: Alloc<'b>) -> (usize, Vec<&'p str>) {
     let mut up = 0usize;
-    let mut out = guard(Vec::new(), alloc);
+    let mut out = Vec::new();
     for segment in path.split('/') {
         match segment {
             "" | "." => {}
             ".." => {
-                if out.0.pop().is_none() {
+                if out.pop().is_none() {
                     up = up.saturating_add(1);
                 }
             }
-            segment => out.0.push(segment),
+            segment => out.push(segment),
         }
     }
     (up, out)

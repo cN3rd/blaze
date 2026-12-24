@@ -1810,7 +1810,7 @@ impl<'a> DirectFastIselSink<'a> {
         };
         self.max_outgoing_args = self.max_outgoing_args.max(end);
         let alloc = self.columns.alloc;
-        let mut byval_ptrs = LinearGuard::new(cap::Vec::<MReg>::new(), |v| v.drop_with(alloc));
+        let mut byval_ptrs = LinearGuard::new(cap::Vec::<MReg>::new(), |v| drop(v));
         if layout.byval_bytes.is_some() {
             // Copies can call memcpy. Complete them before writing stack arguments or arg registers.
             let mut walk = AbiWalk::new(self.opts.machine.os, false);
@@ -1852,7 +1852,7 @@ impl<'a> DirectFastIselSink<'a> {
         }
         let mut walk = AbiWalk::new(self.opts.machine.os, false);
         let mut copies = byval_ptrs.iter().copied();
-        let mut arg_pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| v.drop_with(alloc));
+        let mut arg_pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| drop(v));
         for (&arg_w, param) in arg_words.iter().zip(sig.params.iter()) {
             let plan = match walk.next_param(param, tables.param_facts) {
                 Ok(plan) => plan,
@@ -2020,8 +2020,8 @@ impl<'a> DirectFastIselSink<'a> {
             self.bind_call_returns(val);
             let mut gr: u8 = 0;
             let mut fr: u8 = 0;
-            let mut ret_copies = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| v.drop_with(alloc));
-            let mut narrow_rets = LinearGuard::new(cap::Vec::<(VReg, VReg, u32)>::new(), |v| v.drop_with(alloc));
+            let mut ret_copies = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| drop(v));
+            let mut narrow_rets = LinearGuard::new(cap::Vec::<(VReg, VReg, u32)>::new(), |v| drop(v));
             for r in sig.register_returns(call_carry) {
                 let rty = Ty(r.ty);
                 let Some(cls) = vreg_class_for_ty(rty) else {
@@ -4178,7 +4178,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                 let argc = to_idx(extra.get(1).copied().unwrap_or(0));
                 let arg_words = extra.get(2..2 + argc).unwrap_or(&[]);
                 let alloc = self.columns.alloc;
-                let mut pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| v.drop_with(alloc));
+                let mut pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| drop(v));
                 if !self.collect_edge_copies(target_blk, arg_words, op, val, &mut pairs) {
                     return;
                 }
@@ -4203,8 +4203,8 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                 let else_args = extra.get(else_base + 2..else_base + 2 + else_argc).unwrap_or(&[]);
 
                 let alloc = self.columns.alloc;
-                let mut then_pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| v.drop_with(alloc));
-                let mut else_pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| v.drop_with(alloc));
+                let mut then_pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| drop(v));
+                let mut else_pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| drop(v));
                 if !self.collect_edge_copies(then_blk, then_args, op, val, &mut then_pairs)
                     || !self.collect_edge_copies(else_blk, else_args, op, val, &mut else_pairs)
                 {
@@ -4252,7 +4252,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                     (self.get_val(scrut, false), None)
                 };
                 let alloc = self.columns.alloc;
-                let mut pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| v.drop_with(alloc));
+                let mut pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| drop(v));
 
                 for _ in 0..n_cases {
                     let mut case_val = 0u128;
@@ -4324,7 +4324,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                 let n_rets = to_idx(extra.first().copied().unwrap_or(0));
                 let ret_words = extra.get(1..1 + n_rets).unwrap_or(&[]);
                 let alloc = self.columns.alloc;
-                let mut pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| v.drop_with(alloc));
+                let mut pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| drop(v));
                 let mut gr: u8 = 0;
                 let mut fr: u8 = 0;
                 let rets = tables.sig(self.entry_sig_id).rets;

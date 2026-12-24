@@ -55,7 +55,7 @@ const ABSPTR: u8 = 0x00;
 /// `f`: `call g; ret` with the plain frame (prologue 8 bytes), and ONE row: the call at 8 lands
 /// at the `ret` at 12 as a cleanup (what blaze-build's `call_unwinding` makes for a call with a
 /// value live across it).
-fn record(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
+fn record(alloc: Alloc<'static>) -> cap::Vec<u8> {
     let mut r = Emitted::new_in(alloc);
     {
         for inst in [ADRP_X16, LDR_X16, BLR_X16, RET] {
@@ -90,15 +90,15 @@ impl RecordSource for One {
 /// The memory: the stubs written, and the entry bytes each Copy step wrote, by slot.
 struct Sim {
     next: u64,
-    stubbed: Guarded<'static, cap::Vec<SlotId>>,
-    entries: Guarded<'static, cap::Vec<(SlotId, Guarded<'static, cap::Vec<u8>>)>>,
-    registered: Guarded<'static, cap::Vec<SlotId>>,
+    stubbed: cap::Vec<SlotId>,
+    entries: cap::Vec<(SlotId, Guarded<'static, cap::Vec<u8>>)>,
+    registered: cap::Vec<SlotId>,
     alloc: Alloc<'static>,
 }
 
 impl Memory for Sim {
     fn stub(&mut self, slot: SlotId) -> Result<(), RunModeError> {
-        self.stubbed.get_mut().0.push(slot);
+        self.stubbed.push(slot);
         Ok(())
     }
 
@@ -133,11 +133,11 @@ impl Memory for Sim {
         match step {
             Step::Copy => {
                 if let Some((_, bytes, _)) = placing.entry {
-                    let kept = guard({ <[_]>::to_vec(bytes) }, self.alloc);
-                    self.entries.get_mut().0.push((placing.slot, kept));
+                    let kept = { <[_]>::to_vec(bytes) };
+                    self.entries.push((placing.slot, kept));
                 }
             }
-            Step::Register => { self.registered.get_mut().0.push(placing.slot) },
+            Step::Register => { self.registered.push(placing.slot) },
             Step::Flush | Step::Store => {}
         }
         Ok(())
@@ -184,13 +184,13 @@ fn run(bind: bool) -> Seen {
     };
     let mut memory = Sim {
         next: AREA,
-        stubbed: guard(cap::Vec::new(), alloc),
-        entries: guard(cap::Vec::new(), alloc),
-        registered: guard(cap::Vec::new(), alloc),
+        stubbed: cap::Vec::new(),
+        entries: cap::Vec::new(),
+        registered: cap::Vec::new(),
         alloc,
     };
     let mut mode = RunMode::new(alloc);
-    let mut acts = guard(cap::Vec::new(), alloc);
+    let mut acts = cap::Vec::new();
 
     let entry = mode.start(F, &mut acts).expect("the entry is numbered");
     assert_eq!(entry, SlotId(0), "the entry is slot 0");
@@ -198,13 +198,13 @@ fn run(bind: bool) -> Seen {
     mode.on(Event::Fired { thread: Thread(1), slot: entry }, &mut acts).expect("the entry's stub fires");
     mode.sent();
 
-    let mut down = guard(cap::Vec::new(), alloc);
+    let mut down = cap::Vec::new();
     let pairs = [Declared { symbol: WireSymbol(F.0), slot: F_WIRE }, Declared { symbol: WireSymbol(P.0), slot: P_WIRE }];
-    Down::Declare { pairs: List::of(&pairs) }.encode(1, &mut (&mut down.get_mut().0, alloc)).expect("Declare encodes");
+    Down::Declare { pairs: List::of(&pairs) }.encode(1, &mut (&mut down, alloc)).expect("Declare encodes");
     if bind {
-        Down::Personality { slot: P_WIRE }.encode(2, &mut (&mut down.get_mut().0, alloc)).expect("Personality encodes");
+        Down::Personality { slot: P_WIRE }.encode(2, &mut (&mut down, alloc)).expect("Personality encodes");
     }
-    Down::Publish { slot: F_WIRE, tier: Tier::Zero, record: source.id }.encode(3, &mut (&mut down.get_mut().0, alloc)).expect("Publish encodes");
+    Down::Publish { slot: F_WIRE, tier: Tier::Zero, record: source.id }.encode(3, &mut (&mut down, alloc)).expect("Publish encodes");
     mode.on(Event::Frame(down.as_slice()), &mut acts).expect("the parent's frames read");
     let p_local = SlotId(1);
 
@@ -278,7 +278,7 @@ fn a_landing_record_is_refused_before_the_personality_and_names_its_thunk_after(
     assert_eq!(after.placed, Ok(()), "after `Personality` record {record:?} places");
     assert_eq!(after.memory.registered.get().0.as_slice(), &[SlotId(0)], "f's entry registered once");
     assert_eq!(after.memory.entries.get().0.len(), 1, "one entry copied");
-    let (slot, entry) = &after.memory.entries.get().0[0];
+    let (slot, entry) = &after.memory.entries[0];
     assert_eq!(*slot, SlotId(0), "the entry is f's");
     assert!(after.memory.stubbed.get().0.contains(&after.p_local), "the personality's slot has its stub and thunk");
     let named = cie_personality(entry.get().0.as_slice());
@@ -287,22 +287,22 @@ fn a_landing_record_is_refused_before_the_personality_and_names_its_thunk_after(
 
     // A second `Personality`, and one for a slot never declared, each in a fresh run.
     let alloc = blaze_own::testing::heap().alloc();
-    let mut acts = guard(cap::Vec::new(), alloc);
+    let mut acts = cap::Vec::new();
     let mut mode = RunMode::new(alloc);
     mode.start(F, &mut acts).expect("the entry is numbered");
-    let mut down = guard(cap::Vec::new(), alloc);
+    let mut down = cap::Vec::new();
     let pairs = [Declared { symbol: WireSymbol(P.0), slot: P_WIRE }];
-    Down::Declare { pairs: List::of(&pairs) }.encode(1, &mut (&mut down.get_mut().0, alloc)).expect("Declare encodes");
-    Down::Personality { slot: P_WIRE }.encode(2, &mut (&mut down.get_mut().0, alloc)).expect("Personality encodes");
+    Down::Declare { pairs: List::of(&pairs) }.encode(1, &mut (&mut down, alloc)).expect("Declare encodes");
+    Down::Personality { slot: P_WIRE }.encode(2, &mut (&mut down, alloc)).expect("Personality encodes");
     mode.on(Event::Frame(down.as_slice()), &mut acts).expect("Declare and one Personality read");
-    down.get_mut().0.clear();
-    Down::Personality { slot: P_WIRE }.encode(3, &mut (&mut down.get_mut().0, alloc)).expect("Personality encodes");
+    down.clear();
+    Down::Personality { slot: P_WIRE }.encode(3, &mut (&mut down, alloc)).expect("Personality encodes");
     assert_eq!(mode.on(Event::Frame(down.as_slice()), &mut acts), Err(RunModeError::PersonalityTwice { slot: P_WIRE }));
 
     let mut fresh = RunMode::new(alloc);
     fresh.start(F, &mut acts).expect("the entry is numbered");
-    down.get_mut().0.clear();
-    Down::Personality { slot: Slot(40) }.encode(1, &mut (&mut down.get_mut().0, alloc)).expect("Personality encodes");
+    down.clear();
+    Down::Personality { slot: Slot(40) }.encode(1, &mut (&mut down, alloc)).expect("Personality encodes");
     assert_eq!(fresh.on(Event::Frame(down.as_slice()), &mut acts), Err(RunModeError::Undeclared { slot: Slot(40) }));
     println!("run_mode: personality bound once; refused before, placed after");
 }

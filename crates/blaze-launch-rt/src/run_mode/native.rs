@@ -37,10 +37,10 @@ impl<'a> RunMode<'a> {
         if !matches!(self.native, NativeState::Waiting) {
             return Err(RunModeError::Native(NativeError::Twice { record: library }));
         }
-        let mut slots = guard(cap::Vec::new(), self.alloc);
+        let mut slots = cap::Vec::new();
         for Declared { symbol, slot } in words.iter() {
             let (local, is_new) = self.declare_pair(symbol, slot)?;
-            slots.get_mut().0.push(NativeWordSlot { slot: local, is_new });
+            slots.push(NativeWordSlot { slot: local, is_new });
         }
         self.native = NativeState::Declared { record: library, slots };
         out.push(Act::Native { record: library });

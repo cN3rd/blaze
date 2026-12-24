@@ -32,15 +32,15 @@ impl Tracing {
 }
 
 #[derive(Default)]
-struct Instrument<'a> {
-    skip: Option<GuardedVec<'a, String>>,
+struct Instrument {
+    skip: Option<GuardedVec<String>>,
     skip_all: bool,
     level: Option<String>,
     name: Option<String>,
     target: Option<String>,
     err: Option<char>,
     ret: Option<char>,
-    fields: Option<GuardedVec<'a, Field>>,
+    fields: Option<GuardedVec<Field>>,
 }
 
 struct Field {
@@ -122,7 +122,7 @@ fn field_mode(stream: &TokenStream<'_>, at: &mut usize) -> Option<char> {
 
 fn parse_fields<'a>(
     stream: &TokenStream<'a>, mut at: usize, end: usize, path: &str,
-) -> Result<GuardedVec<'a, Field>, Declined> {
+) -> Result<GuardedVec<Field>, Declined> {
     let alloc = stream.allocator();
     let syntax = SyntaxExtents::new(stream, alloc);
     let mut fields = { GuardedVec::<Field>::empty(alloc) };
@@ -170,7 +170,7 @@ fn parse_fields<'a>(
     Ok(fields)
 }
 
-fn parse_args<'a>(args: Option<&TokenStream<'a>>, path: &str) -> Result<Instrument<'a>, Declined> {
+fn parse_args<'a>(args: Option<&TokenStream<'a>>, path: &str) -> Result<Instrument, Declined> {
     let mut options = Instrument::default();
     let Some(stream) = args else { return Ok(options) };
     let end = stream.len();
@@ -279,7 +279,7 @@ fn records_value(stream: &TokenStream<'_>, mut at: usize, end: usize, patch: u32
 
 fn parameter_fields<'a>(
     stream: &TokenStream<'a>, mut at: usize, end: usize, skip_all: bool, patch: u32,
-) -> Result<GuardedVec<'a, Field>, Declined> {
+) -> Result<GuardedVec<Field>, Declined> {
     let mut fields = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
     while at < end {
         let next = find_top_level(stream, at, end, &[',']);

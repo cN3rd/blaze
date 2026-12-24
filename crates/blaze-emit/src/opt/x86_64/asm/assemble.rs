@@ -394,7 +394,7 @@ pub(super) fn assemble<'b, 'a, S: ByteSink>(
     sym_sites: &'b mut cap::Vec<SymSite>,
     alloc: Alloc<'a>,
 ) -> Result<AsmEffects, &'static str> {
-    let mut labels = LinearGuard::new(cap::BTreeMap::<u32, LocalLabel>::new(), |map| map.drop_with(alloc));
+    let mut labels = LinearGuard::new(cap::BTreeMap::<u32, LocalLabel>::new(), |map| drop(map));
     let mut forward = scratch_vec(cap::Vec::new(), alloc);
     let mut st = State {
         effects: AsmEffects::default(),

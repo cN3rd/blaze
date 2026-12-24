@@ -73,7 +73,7 @@ pub struct EvalOutputs {
 impl<'a> DropWith<Alloc<'a>> for EvalOutputs {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.buffers.drop_with_alloc_elems(alloc);
+        drop(self.buffers);
     }
 }
 
@@ -147,7 +147,7 @@ fn eval_graph(
     let nodes = graph.nodes();
     let mut values = LinearGuard::new(
         <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(nodes.len()).map_err(blaze_own::AllocFailure::from).map_err(EvalError::Allocation)?,
-        move |v: Vec<Vec<f32>>| v.drop_with_alloc_elems(alloc),
+        move |v: Vec<Vec<f32>>| drop(v),
     );
 
     for (idx, node) in nodes.iter().enumerate() {
@@ -271,7 +271,7 @@ fn eval_graph(
 
     let mut buffers = LinearGuard::new(
         <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(graph.outputs().len()).map_err(blaze_own::AllocFailure::from).map_err(EvalError::Allocation)?,
-        move |v: Vec<Vec<f32>>| v.drop_with_alloc_elems(alloc),
+        move |v: Vec<Vec<f32>>| drop(v),
     );
     for &out_id in graph.outputs() {
         let value = values.get(out_id.index()).ok_or(EvalError::ProofGraphMismatch)?;
@@ -791,11 +791,11 @@ fn eval_fft2d(
     }
     let mut re = LinearGuard::new(
         blaze_own::cap::try_from_elem(0.0_f64, total).map_err(EvalError::Allocation)?,
-        move |v: Vec<f64>| v.drop_with(alloc),
+        move |v: Vec<f64>| drop(v),
     );
     let mut im = LinearGuard::new(
         blaze_own::cap::try_from_elem(0.0_f64, total).map_err(EvalError::Allocation)?,
-        move |v: Vec<f64>| v.drop_with(alloc),
+        move |v: Vec<f64>| drop(v),
     );
 
     if is_complex {
@@ -818,11 +818,11 @@ fn eval_fft2d(
     // Column pass.
     let mut col_re = LinearGuard::new(
         blaze_own::cap::try_from_elem(0.0_f64, height).map_err(EvalError::Allocation)?,
-        move |v: Vec<f64>| v.drop_with(alloc),
+        move |v: Vec<f64>| drop(v),
     );
     let mut col_im = LinearGuard::new(
         blaze_own::cap::try_from_elem(0.0_f64, height).map_err(EvalError::Allocation)?,
-        move |v: Vec<f64>| v.drop_with(alloc),
+        move |v: Vec<f64>| drop(v),
     );
     for x in 0..width {
         let column = re.iter().zip(im.iter()).skip(x).step_by(width);
@@ -890,7 +890,7 @@ fn eval_stencil2d(
     }
     let mut out = LinearGuard::new(
         <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(input.len()).map_err(blaze_own::AllocFailure::from).map_err(EvalError::Allocation)?,
-        move |v: Vec<f32>| v.drop_with(alloc),
+        move |v: Vec<f32>| drop(v),
     );
     let r = i64::from(radius);
     let diam = 2 * u64::from(radius) + 1;

@@ -170,8 +170,8 @@ pub(crate) struct InitProof {
 
 impl DropWith<Alloc<'_>> for InitProof {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.placements.drop_with(alloc);
-        self.unwind_plans.drop_with(alloc);
+        drop(self.placements);
+        drop(self.unwind_plans);
     }
 }
 
@@ -1186,7 +1186,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
 
         let alloc = self.alloc;
-        let mut block_ops = crate::guard_nested_vec(Vec::<Vec<OutFlowOp>>::new(), alloc);
+        let mut block_ops = Vec::<Vec<OutFlowOp>>::new();
         crate::push_linear(&mut block_ops, Vec::new())?;
         let entry = OutBlockId(0);
 

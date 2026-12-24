@@ -334,8 +334,8 @@ struct Converted {
 }
 
 /// The binder numbering of one whole column, shared by all its children.
-struct RegionScope<'a> {
-    path: BinderPath<'a>,
+struct RegionScope {
+    path: BinderPath,
     clause_vars: u32,
     used_clause: bool,
     /// One past the highest early lifetime used by the impl so far.
@@ -471,9 +471,9 @@ pub struct FactCache<'a> {
     /// The call's erased region, once a node needed it.
     erased: Option<STy>,
     /// `ty`'s work list: a node and whether its children were pushed.
-    work: crate::zir::Guarded<'a, blaze_own::cap::Vec<(u32, bool)>>,
+    work: blaze_own::cap::Vec<(u32, bool)>,
     /// `ty`'s scratch: one node's children.
-    kids: crate::zir::Guarded<'a, blaze_own::cap::Vec<u32>>,
+    kids: blaze_own::cap::Vec<u32>,
     /// A planted bug (`suite::control_first_impl_taken`): an impl bucket keeps only its first impl.
     #[cfg(test)]
     pub(crate) first_impl_only: bool,
@@ -1141,8 +1141,8 @@ impl<'a> FactCache<'a> {
         self.cached_reads.clear();
         self.round_snap = RoundSnap::default();
         self.erased = None;
-        self.work.value_mut().clear();
-        self.kids.value_mut().clear();
+        self.work.clear();
+        self.kids.clear();
     }
 
     /// A round has one world. Delay validation until its first read because
@@ -1669,22 +1669,22 @@ impl<'a> FactCache<'a> {
             self.counted.reached = self.counted.reached.saturating_add(1);
             return Ok(s);
         }
-        self.work.value_mut().clear();
-        {  self.work.value_mut().push((root.0, false)); }
-        while let Some((n, expanded)) = self.work.value_mut().pop() {
+        self.work.clear();
+        {  self.work.push((root.0, false)); }
+        while let Some((n, expanded)) = self.work.pop() {
             if self.memo.contains_key(&(c.tab, n)) {
                 continue;
             }
             let node = c.t.node(PTy(n)).map_err(Stop::from)?;
             if !expanded {
-                {  self.work.value_mut().push((n, true)); }
-                self.kids.value_mut().clear();
-                {  crate::portable::node_children(c.t, node, self.kids.value_mut())?; }
+                {  self.work.push((n, true)); }
+                self.kids.clear();
+                {  crate::portable::node_children(c.t, node, self.kids)?; }
                 for &ch in self.kids.iter() {
                     if ch >= n {
                         return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: ch }).into());
                     }
-                    {  self.work.value_mut().push((ch, false)); }
+                    {  self.work.push((ch, false)); }
                 }
                 continue;
             }
@@ -1833,7 +1833,7 @@ impl<'a> FactCache<'a> {
     }
 
     /// Resolve absolute binder identities before the solver shifts or opens them.
-    fn region_term(&mut self, r: Region, depth: u32, scope: &mut RegionScope<'_>) -> Option<STy> {
+    fn region_term(&mut self, r: Region, depth: u32, scope: &mut RegionScope) -> Option<STy> {
         let k = match r {
             Region::Static => K::ReStatic,
             Region::Param(i) => {
@@ -1862,7 +1862,7 @@ impl<'a> FactCache<'a> {
         root: PTy,
         slots: &[Region],
         arity: &dyn Arity,
-        scope: &mut RegionScope<'_>,
+        scope: &mut RegionScope,
     ) -> Result<STy, Stop> {
         let (s, pos) = { let alloc = self.alloc; self.ty_regions_iter(c, root, slots, arity, scope, alloc) }?;
         if pos != slots.len() {
@@ -1882,7 +1882,7 @@ impl<'a> FactCache<'a> {
         root: PTy,
         slots: &[Region],
         arity: &dyn Arity,
-        scope: &mut RegionScope<'_>,
+        scope: &mut RegionScope,
         alloc: Alloc<'_>,
     ) -> Result<(STy, usize), Stop> {
         let mut pos = 0usize;

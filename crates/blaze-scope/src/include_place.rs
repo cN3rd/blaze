@@ -103,28 +103,28 @@ pub fn include_place<'a>(package: &str, seen: Option<SeenRoot<'_>>, calling: &st
     let mut path = GuardedString::from_str_in(base, alloc);
     let mut up: usize = 0;
     if let SeenRoot::Member { .. } = tree {
-        let mut segments = guard(Vec::new(), alloc);
+        let mut segments = Vec::new();
         for segment in folder.split('/').chain(written.split('/')) {
             match segment {
                 "" | "." => {}
                 ".." => {
-                    if segments.0.pop().is_none() {
+                    if segments.pop().is_none() {
                         up = up.checked_add(1)?;
                     }
                 }
                 name => {
-                    segments.0.push(name);
+                    segments.push(name);
                 },
             }
         }
         // Must name a file beneath the reached ancestor, never an empty path or bare `..` chain.
-        if segments.0.is_empty() {
+        if segments.is_empty() {
             return None;
         }
         for _ in 0..up {
             path.push_str("/..");
         }
-        for segment in segments.0.iter() {
+        for segment in segments.iter() {
             path.push('/');
             path.push_str(segment);
         }

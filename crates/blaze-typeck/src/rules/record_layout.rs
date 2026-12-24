@@ -236,8 +236,8 @@ pub(crate) struct VerifiedRecordLayout {
 
 impl DropWith<Alloc<'_>> for VerifiedRecordLayout {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.fields.drop_with(alloc);
-        self.slice_bounds.drop_with(alloc);
+        drop(self.fields);
+        drop(self.slice_bounds);
     }
 }
 

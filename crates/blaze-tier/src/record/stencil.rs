@@ -70,10 +70,10 @@ pub struct FunctionStencil {
 impl<'a> DropWith<Alloc<'a>> for FunctionStencil {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.relro_words.drop_with(alloc);
-        self.relocs.drop_with(alloc);
-        self.relro.drop_with(alloc);
-        self.code.drop_with(alloc);
+        drop(self.relro_words);
+        drop(self.relocs);
+        drop(self.relro);
+        drop(self.code);
     }
 }
 
@@ -120,7 +120,7 @@ pub struct RelocParam {
 impl<'a> DropWith<Alloc<'a>> for RelocParam {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
+        drop(self.name);
     }
 }
 
@@ -209,7 +209,7 @@ pub fn extract_stencil<'a>(
     let n_words = view.words();
     stencil.relocs.reserve_exact(n_relocs);
     stencil.relro_words.reserve_exact(n_words);
-    let mut remap = LinearGuard::new(cap::Vec::from_iter(core::iter::repeat_n(LOCAL_OWN_CODE, view.targets())), move |v| v.drop_with(alloc));
+    let mut remap = LinearGuard::new(cap::Vec::from_iter(core::iter::repeat_n(LOCAL_OWN_CODE, view.targets())), move |v| drop(v));
     let mut params_guard = StencilGuard::new(RelocParams { targets: cap::Vec::new() }, alloc);
     let params = &mut params_guard.inner.0;
 
@@ -308,14 +308,14 @@ pub fn stencil_digest(view: RecordView<'_>, alloc: Alloc<'_>) -> StencilDigest {
             return digest;
         }
     } else {
-        let mut remap = LinearGuard::new(cap::Vec::from_iter(core::iter::repeat_n(LOCAL_OWN_CODE, targets)), move |v| v.drop_with(alloc));
+        let mut remap = LinearGuard::new(cap::Vec::from_iter(core::iter::repeat_n(LOCAL_OWN_CODE, targets)), move |v| drop(v));
         if let Ok(digest) = narrow(remap.as_mut_slice()) {
             return digest;
         }
     }
     // Extraction rejects this record as TooLarge. The infallible digest must still
     // distinguish sharing patterns, so use the full wire ID space in a separate domain.
-    let mut remap = LinearGuard::new(cap::Vec::from_iter(core::iter::repeat_n(OWN_CODE, targets)), move |v| v.drop_with(alloc));
+    let mut remap = LinearGuard::new(cap::Vec::from_iter(core::iter::repeat_n(OWN_CODE, targets)), move |v| drop(v));
     let mut next = 0u32;
     if let Ok(digest) = digest_with_remap(view, "blaze-tier function stencil digest wide 1", |raw| {
         normalize_stream_target(remap.as_mut_slice(), &mut next, raw, OWN_CODE, OWN_RELRO)

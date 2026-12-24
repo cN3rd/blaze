@@ -23,7 +23,7 @@ pub fn encode_cache_in<'a>(
     bin_len: u64,
     alloc: Alloc<'a>,
 ) -> LinearGuard<String, impl FnOnce(String) + 'a> {
-    let mut out = LinearGuard::new(String::new(), move |s| s.drop_with(alloc));
+    let mut out = LinearGuard::new(String::new(), move |s| drop(s));
     {
         // Never publish a partial header as a valid cache record.
         let Some(header) = cache_header(bin_mtime, bin_len) else { return out };

@@ -39,7 +39,7 @@ pub(super) struct RecursionCtx<'a> {
 impl DropWith<Alloc<'_>> for RecursionCtx<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.incoming.drop_with(alloc);
+        drop(self.incoming);
     }
 }
 
@@ -52,7 +52,7 @@ impl<'a> RecursionCtx<'a> {
         let Ok(incoming) = blaze_own::cap::try_from_elem(Incoming::Unseen, body.blocks.len()) else {
             return Err(Exit::LIMIT);
         };
-        let mut incoming = guard(incoming, alloc);
+        let mut incoming = incoming;
         for (source, &reachable) in cfg.reachable.iter().enumerate() {
             if !reachable {
                 continue;
@@ -97,7 +97,7 @@ impl<'a> RecursionCtx<'a> {
             body,
             ssa,
             summary,
-            incoming: LinearGuard::dismiss(incoming),
+            incoming: incoming,
         })
     }
 

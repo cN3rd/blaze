@@ -43,8 +43,8 @@ impl<'a> DropWith<Alloc<'a>> for UnitText {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { text, holes } = self;
-        text.drop_with(alloc);
-        holes.drop_with(alloc);
+        drop(text);
+        drop(holes);
     }
 }
 

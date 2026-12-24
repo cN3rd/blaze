@@ -210,7 +210,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// A fn pointer's (or a closure signature's) inputs and output.
     pub(crate) fn fn_ptr_sig(&mut self, l: TyList) -> Result<(TyList, Ty), Stop> {
         let mut all = self.list(l)?;
-        let output = all.value_mut().pop().ok_or_else(|| missing_row("function pointer output", 0))?;
+        let output = all.pop().ok_or_else(|| missing_row("function pointer output", 0))?;
         Ok((self.mk_list(&all)?, output))
     }
 

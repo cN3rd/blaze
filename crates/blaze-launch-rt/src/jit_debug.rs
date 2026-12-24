@@ -276,20 +276,20 @@ fn check(batch: &[Code<'_>]) -> Result<u64, JitError> {
 pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'_>) -> Result<cap::Vec<u8>, JitError> {
     let hi = check(batch)?;
     let lo = batch.first().map_or(0, |first| first.at);
-    let mut strtab_owner = guard(cap::Vec::new(), alloc);
-    let strtab = &mut strtab_owner.get_mut().0;
+    let mut strtab_owner = cap::Vec::new();
+    let strtab = &mut strtab_owner;
     strtab.push(0);
-    let mut symtab_owner = guard(cap::Vec::new(), alloc);
-    let symtab = &mut symtab_owner.get_mut().0;
+    let mut symtab_owner = cap::Vec::new();
+    let symtab = &mut symtab_owner;
     symtab.try_extend_from_slice(&[0; c::SYM]).map_err(JitError::Allocation)?;
-    let mut info_owner = guard(cap::Vec::new(), alloc);
-    let info = &mut info_owner.get_mut().0;
-    let mut line_owner = guard(cap::Vec::new(), alloc);
-    let line = &mut line_owner.get_mut().0;
-    let mut located_owner = guard(cap::Vec::new(), alloc);
-    let located = &mut located_owner.get_mut().0;
-    let mut files_owner = guard(cap::Vec::new(), alloc);
-    let files = &mut files_owner.get_mut().0;
+    let mut info_owner = cap::Vec::new();
+    let info = &mut info_owner;
+    let mut line_owner = cap::Vec::new();
+    let line = &mut line_owner;
+    let mut located_owner = cap::Vec::new();
+    let located = &mut located_owner;
+    let mut files_owner = cap::Vec::new();
+    let files = &mut files_owner;
     for code in batch {
         // The symbol.
         let name_at = size32(strtab.len(), "string table")?;
@@ -404,8 +404,8 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
         Arch::X86_64 => c::EM_X86_64,
         Arch::Nvptx64 | Arch::Amdgpu => return Err(JitError::UnsupportedArch(arch)),
     };
-    let mut out_owner = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(JitError::Allocation)?, alloc);
-    let out = &mut out_owner.get_mut().0;
+    let mut out_owner = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(JitError::Allocation)?;
+    let out = &mut out_owner;
     out.extend_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     u16le(out, c::ET_EXEC);
     u16le(out, em);
@@ -449,7 +449,7 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines, alloc: Alloc<'
         u64le(out, align);
         u64le(out, entsize);
     }
-    Ok(out_owner.dismiss().0)
+    Ok(out_owner)
 }
 
 /// GDB's `struct jit_code_entry`.
@@ -526,10 +526,10 @@ impl Jit {
         // heap, retaining the original object without a copy when already there.
         let heap = crate::PROCESS_ALLOC.handle();
         let object = if alloc.same(heap) {
-            guard(object, heap)
+            object
         } else {
-            let source = guard(object, alloc);
-            {  guard(blaze_own::cap::try_to_vec(source.as_slice()).map_err(JitError::Allocation)?, heap) }
+            let source = object;
+            {  blaze_own::cap::try_to_vec(source.as_slice()).map_err(JitError::Allocation)? }
         };
         let entry = CodeEntry { next: null_mut(), prev: null_mut(), symfile_addr: object.as_slice().as_ptr(), symfile_size: crate::wide(object.as_slice().len()) };
         let mut entry = { let alloc = heap; guard(cap::Box::try_new(entry, alloc).map_err(|err| JitError::Allocation(err.why))?, heap) };
@@ -563,7 +563,7 @@ impl Drop for Jit {
 pub struct Registered<'j> {
     entry: Guarded<'static, cap::Box<CodeEntry>>,
     /// The bytes the entry names: kept until the entry is unlinked.
-    _object: Guarded<'static, cap::Vec<u8>>,
+    _object: cap::Vec<u8>,
     _jit: &'j Jit,
 }
 

@@ -56,7 +56,7 @@ fn slots<'a, T>(
     mut init: impl FnMut() -> Result<T, SampleError>,
 ) -> Result<Slots<'a, T>, SampleError> {
     fn release<T>(#[blaze::consumes] (values, shared): (Vec<T>, SharedAlloc<'_>)) {
-        values.drop_with(shared.local());
+        drop(values);
     }
     let cleanup: for<'b> fn((Vec<T>, SharedAlloc<'b>)) = release::<T>;
     { 

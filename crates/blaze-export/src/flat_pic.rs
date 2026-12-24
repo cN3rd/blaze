@@ -232,12 +232,12 @@ pub fn export_flat_pic(
     let mut members = LinearGuard::new(
         <Vec::<Member<'_>> as blaze_own::cap::TryAlloc>::try_reserved(functions.len())
             .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC members", cause: cause.into() }))?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     let mut canonical = LinearGuard::new(
         <Vec::<Symbol> as blaze_own::cap::TryAlloc>::try_reserved(functions.len())
             .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC symbols", cause: cause.into() }))?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     for f in functions {
         members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) });
@@ -248,13 +248,13 @@ pub fn export_flat_pic(
     let mut hot_order = LinearGuard::new(
         <Vec::<Symbol> as blaze_own::cap::TryAlloc>::try_reserved(functions.len())
             .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC order", cause: cause.into() }))?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     if let Some(order) = function_order {
         let mut seen = LinearGuard::new(
             blaze_own::cap::try_from_elem(false, canonical.len())
                 .map_err(|cause| FlatPicError::Export(ExportError::Allocation { what: "flat PIC visited flags", cause }))?,
-            move |v| v.drop_with(alloc),
+            move |v| drop(v),
         );
         for &sym in order {
             if let Ok(idx) = canonical.as_slice().binary_search(&sym) {
@@ -552,9 +552,9 @@ mod tests {
 
             let order_a = [s_entry, s_h1, s_h2, s_h3];
             let order_b = [s_h3, s_h2, s_entry, s_h1];
-            let mut out_a1 = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            let mut out_a2 = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            let mut out_b = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+            let mut out_a1 = LinearGuard::new(Vec::new(), move |v| drop(v));
+            let mut out_a2 = LinearGuard::new(Vec::new(), move |v| drop(v));
+            let mut out_b = LinearGuard::new(Vec::new(), move |v| drop(v));
 
             let meta_a1 = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&order_a), &mut out_a1, alloc)?;
             let meta_a2 = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&order_a), &mut out_a2, alloc)?;
@@ -607,7 +607,7 @@ mod tests {
                 place: DataPlace::ReadOnly,
             }];
 
-            let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+            let mut out = LinearGuard::new(Vec::new(), move |v| drop(v));
             let meta = export_flat_pic(&fns, &rodata, s_entry, FlatPicArch::LinuxAarch64, None, &mut out, alloc)?;
 
             assert_eq!(meta.rodata_at % FLAT_PIC_PAGE, 0);
@@ -657,9 +657,9 @@ mod tests {
                 place: DataPlace::ReadOnly,
             }];
 
-            let mut out1 = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            let mut out2 = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            let mut out_reordered = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+            let mut out1 = LinearGuard::new(Vec::new(), move |v| drop(v));
+            let mut out2 = LinearGuard::new(Vec::new(), move |v| drop(v));
+            let mut out_reordered = LinearGuard::new(Vec::new(), move |v| drop(v));
 
             let meta1 = export_flat_pic(&fns_a, &rodata, s_entry, FlatPicArch::LinuxX86_64, None, &mut out1, alloc)?;
             let meta2 = export_flat_pic(&fns_rev, &rodata, s_entry, FlatPicArch::LinuxX86_64, None, &mut out2, alloc)?;
@@ -724,8 +724,8 @@ mod tests {
 
             let noisy_order = [s_unknown_a, s_h2, s_h2, s_unknown_b, s_entry, s_h2];
             let clean_order = [s_h2, s_entry, s_h1];
-            let mut out_noisy = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            let mut out_clean = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+            let mut out_noisy = LinearGuard::new(Vec::new(), move |v| drop(v));
+            let mut out_clean = LinearGuard::new(Vec::new(), move |v| drop(v));
 
             let meta_noisy = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&noisy_order), &mut out_noisy, alloc)?;
             let meta_clean = export_flat_pic(&fns, &[], s_entry, FlatPicArch::LinuxAarch64, Some(&clean_order), &mut out_clean, alloc)?;
@@ -743,7 +743,7 @@ mod tests {
             let s_ext = test_sym(10);
             let b_ext = seal_a64_fn(0, None, Some("puts"), None, alloc)?;
             let fns_ext = [RecordFunction { symbol: s_ext, record: read_record(b_ext.as_slice())?, tier: crate::input::Tier::Optimized }];
-            let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+            let mut out = LinearGuard::new(Vec::new(), move |v| drop(v));
             out.extend_from_slice(b"sentinel");
 
             assert!(matches!(

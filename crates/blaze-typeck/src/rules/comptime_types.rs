@@ -750,7 +750,7 @@ impl SiblingIndex {
     }
 
     fn new(view: ZirView<'_>, key: ContentId, alloc: Alloc<'_>) -> Result<Self, ComptimeTypeError> {
-        let mut map = LinearGuard::new(BTreeMap::new(), |map| map.drop_with(alloc));
+        let mut map = LinearGuard::new(BTreeMap::new(), |map| drop(map));
         for (i, &kind) in view.item_kind.iter().enumerate() {
             if ItemKind::from_byte(kind) == Some(ItemKind::Type) {
                 let parent = *view.item_parent.get(i).ok_or(ComptimeTypeError::ZirRegistrationFailed)?;
@@ -783,7 +783,7 @@ impl SiblingIndex {
 
 impl DropWith<Alloc<'_>> for SiblingIndex {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.map.drop_with(alloc);
+        drop(self.map);
     }
 }
 
@@ -1882,7 +1882,7 @@ impl ComptimeTypeResolver {
             blaze_own::replace_linear(&mut self.siblings, index).drop_with(alloc);
         }
         let revision = AliasRevision { key, parent };
-        let mut active = LinearGuard::new(BTreeSet::<ItemIdx>::new(), |set| set.drop_with(alloc));
+        let mut active = LinearGuard::new(BTreeSet::<ItemIdx>::new(), |set| drop(set));
         BrandedAlloc::scope(alloc, |cx| {
             let mut dependencies = LinearGuard::new(BrandedVecIdx::<(&str, &str), usize>::new(), |v| v.free(cx));
             let mut invalid_head = None;
@@ -2130,12 +2130,12 @@ impl ComptimeTypeResolver {
 impl DropWith<Alloc<'_>> for ComptimeTypeResolver {
     fn drop_with(self, alloc: Alloc<'_>) {
         self.nominal.drop_with(alloc);
-        self.result_keys.drop_with(alloc);
+        drop(self.result_keys);
         self.arena.drop_with(alloc);
-        self.fns.drop_with(alloc);
-        self.blanket_assocs.drop_with(alloc);
-        self.alias_names.drop_with(alloc);
-        self.resolved_aliases.drop_with(alloc);
+        drop(self.fns);
+        drop(self.blanket_assocs);
+        drop(self.alias_names);
+        drop(self.resolved_aliases);
         self.siblings.drop_with(alloc);
     }
 }

@@ -259,10 +259,10 @@ impl<'a> Variants<'a> {
         if !text.contains("enum") {
             return Ok(made);
         }
-        let mut toks = LinearGuard::new(Vec::<T>::new(), move |toks| toks.drop_with(alloc));
+        let mut toks = LinearGuard::new(Vec::<T>::new(), move |toks| drop(toks));
         lex(text, &mut toks)?;
-        let mut frames = LinearGuard::new(Vec::<Frame>::new(), move |frames| frames.drop_with(alloc));
-        let mut open = LinearGuard::new(Vec::<Open>::new(), move |open| open.drop_with(alloc));
+        let mut frames = LinearGuard::new(Vec::<Frame>::new(), move |frames| drop(frames));
+        let mut open = LinearGuard::new(Vec::<Open>::new(), move |open| drop(open));
         let mut pending = Pending::None;
         let root = Frame { f: F::Block, module: ROOT, in_block: false, quiet: false };
         let word = |t: T| &text[crate::index(t.start)..crate::index(t.end)];
@@ -771,7 +771,7 @@ fn only_variant_separators_count() -> Result<(), LintError> {
 fn reject_excessive_variant_name_expansion_before_emitting() {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut src = LinearGuard::new(blaze_own::cap::String::new(), move |src| src.drop_with(alloc));
+        let mut src = LinearGuard::new(blaze_own::cap::String::new(), move |src| drop(src));
         for _ in 0..2048 {
             src.push_str("enum E { A, B, C } const N: usize = 3;\n");
         }

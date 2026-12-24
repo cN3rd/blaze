@@ -274,8 +274,8 @@ pub struct Server {
     /// Whether each token of the input, and of the attribute's arguments, was written in the
     /// file holding the call: a root context, no expansion made it. Only such a token's
     /// `file` is the call's.
-    written_input: Guarded<'static, CapVec<bool>>,
-    written_attr: Guarded<'static, CapVec<bool>>,
+    written_input: CapVec<bool>,
+    written_attr: CapVec<bool>,
     /// Whether the call's path was written in the file holding the call: only then is that
     /// file `call_site`'s and `mixed_site`'s.
     call_path: CallPath,
@@ -553,15 +553,15 @@ impl Server {
         }
         let written = |stream: &TokenStream<'_>| {
             { 
-                let mut out = guard(CapVec::with_capacity(stream.tokens().len()), scratch);
+                let mut out = CapVec::with_capacity(stream.tokens().len());
                 for token in stream.tokens() {
-                    out.0.push(token.ctx.root_edition().is_some());
+                    out.push(token.ctx.root_edition().is_some());
                 }
                 out
             }
         };
         let written_input = written(input);
-        let written_attr = attr.map_or_else(|| guard(CapVec::new(), scratch), written);
+        let written_attr = attr.map_or_else(|| CapVec::new(), written);
         let mut server = Server {
             edition,
             limits,
@@ -643,10 +643,10 @@ impl Server {
     fn file_of(&self, span: SpanData) -> Result<Sym, ServerError> {
         let lo = crate::wide(span.place.start.0);
         match span.place.source {
-            Source::Input if self.written_input.0.get(lo) != Some(&true) => {
+            Source::Input if self.written_input.get(lo) != Some(&true) => {
                 return Err(ServerError::FileOfMadeToken);
             }
-            Source::Attr if self.written_attr.0.get(lo) != Some(&true) => {
+            Source::Attr if self.written_attr.get(lo) != Some(&true) => {
                 return Err(ServerError::FileOfMadeToken);
             }
             Source::Input | Source::Attr => {}
@@ -737,16 +737,16 @@ impl Server {
                     // proc macros as cooked `LitKind::Str` literals (`escape_debug()`).
                     let (kind, sym) = match kind {
                         LitKind::DocStrRaw(_) => {
-                            let mut escaped = guard(CapString::new(), self.scratch);
+                            let mut escaped = CapString::new();
                             { 
                                 for ch in body.escape_debug() {
-                                    if ch.len_utf8() > self.limits.text - self.text.len() - escaped.0.len() {
+                                    if ch.len_utf8() > self.limits.text - self.text.len() - escaped.len() {
                                         return Err(ServerError::Limit(ProcLimit::Output));
                                     }
-                                    escaped.0.push(ch);
+                                    escaped.push(ch);
                                 }
                             }
-                            (LitKind::Str, self.sym(escaped.0.as_str())?)
+                            (LitKind::Str, self.sym(escaped.as_str())?)
                         }
                         LitKind::Byte | LitKind::Char | LitKind::Integer | LitKind::Float
                         | LitKind::Str | LitKind::StrRaw(_) | LitKind::ByteStr | LitKind::ByteStrRaw(_)
@@ -1431,7 +1431,7 @@ impl Server {
 
     /// The stream `handle` (none for a panic) as blaze tokens with their origins, the
     /// diagnostics, and `reads`, in `alloc`.
-    pub fn produce<'a>(&mut self, handle: Option<u32>, panicked: Option<&str>, reads: Reads<'a>, alloc: Alloc<'a>) -> Result<Produced<'a>, ProduceError> {
+    pub fn produce<'a>(&mut self, handle: Option<u32>, panicked: Option<&str>, reads: Reads, alloc: Alloc<'a>) -> Result<Produced<'a>, ProduceError> {
         let toks = match handle {
             Some(handle) => self.take(Method::TsDrop, handle).map_err(ProduceError::Server)?,
             None => GuardedVec::new_in(self.scratch),
@@ -1441,16 +1441,16 @@ impl Server {
         let Produced { tokens, origins, text, diagnostics, .. } = &mut out;
         let ctx = Ctx::root(self.edition);
         let origin = |span| self.span_data(Method::TsDrop, span).map(|data| data.hygiene).map_err(ProduceError::Server);
-        let mut closes = guard(CapVec::new(), alloc);
+        let mut closes = CapVec::new();
         for (at, tok) in toks.iter().enumerate() {
             match *tok {
                 Tok::Open { delim, open, close, .. } => {
                     tokens.open(delim, ctx).map_err(ProduceError::Stream)?;
                     origins.push(origin(open)?);
-                    closes.0.push((delim, close, at));
+                    closes.push((delim, close, at));
                 }
                 Tok::Close { delim } => {
-                    let Some((expected, close, _)) = closes.0.pop() else {
+                    let Some((expected, close, _)) = closes.pop() else {
                         return Err(ProduceError::Server(ServerError::UnbalancedGroup { at }));
                     };
                     if delim != expected {
@@ -1483,17 +1483,17 @@ impl Server {
                     }
                     let suffix = suffix.map_or("", |it| self.sym_text(it));
                     let text = {
-                        let mut text = guard(CapString::with_capacity(body.len() + suffix.len()), alloc);
-                        text.0.push_str(body);
-                        text.0.push_str(suffix);
+                        let mut text = CapString::with_capacity(body.len() + suffix.len());
+                        text.push_str(body);
+                        text.push_str(suffix);
                         text
                     };
-                    tokens.literal(kind, text.0.as_str(), output_offset(suffix.len()).map_err(ProduceError::Server)?, ctx).map_err(ProduceError::Stream)?;
+                    tokens.literal(kind, text.as_str(), output_offset(suffix.len()).map_err(ProduceError::Server)?, ctx).map_err(ProduceError::Stream)?;
                     origins.push(origin(span)?);
                 }
             }
         }
-        if let Some((_, _, at)) = closes.0.pop() {
+        if let Some((_, _, at)) = closes.pop() {
             return Err(ProduceError::Server(ServerError::UnbalancedGroup { at }));
         }
         for diag in self.diags.iter() {

@@ -11,7 +11,7 @@ pub(crate) type TestGuard<T> = LinearGuard<T, fn(T)>;
 pub(crate) type TestBytes = TestGuard<Vec<u8>>;
 
 pub(crate) fn guard_bytes(#[blaze::consumes] bytes: Vec<u8>) -> TestBytes {
-    guard(bytes)
+    bytes
 }
 
 pub(crate) fn guard<T: DropWith<Alloc<'static>>>(#[blaze::consumes] value: T) -> TestGuard<T> {

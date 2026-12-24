@@ -145,8 +145,8 @@ impl<T> Drop for GuardedVec<'_, T> {
 
 impl<'a, T> GuardedVec<'a, T> {
     #[inline]
-    pub(crate) fn from_guard(mut value: Guarded<'a, Vec<T>>) -> Self {
-        let vec = replace_linear(&mut value.0, Vec::new());
+    pub(crate) fn from_guard(mut value: Vec<T>) -> Self {
+        let vec = replace_linear(&mut value, Vec::new());
         Self(vec, value.1)
     }
 

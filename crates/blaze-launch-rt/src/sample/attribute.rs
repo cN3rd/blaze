@@ -178,15 +178,15 @@ pub(crate) fn attribute_with<'a>(
 ) -> Result<(Profile<'a>, Summary), AttributeError> {
     {
     let mut summary = Summary::default();
-    let mut leaves = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()).map_err(blaze_own::AllocFailure::from).map_err(AttributeError::Alloc)?, alloc);
-    let mut pairs = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()).map_err(blaze_own::AllocFailure::from).map_err(AttributeError::Alloc)?, alloc);
+    let mut leaves = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()).map_err(blaze_own::AllocFailure::from).map_err(AttributeError::Alloc)?;
+    let mut pairs = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()).map_err(blaze_own::AllocFailure::from).map_err(AttributeError::Alloc)?;
     for entry in entries {
         let Some(leaf) = placed.find(entry.pc) else {
             summary.outside += 1;
             continue;
         };
         summary.attributed += 1;
-        leaves.get_mut().0.push(leaf.symbol);
+        leaves.push(leaf.symbol);
         let ret = match caller_from_with(entry, leaf, plant) {
             CallerFrom::Lr => entry.lr,
             CallerFrom::Frame => entry.frame_ret,
@@ -198,7 +198,7 @@ pub(crate) fn attribute_with<'a>(
         match ret.checked_sub(WORD).and_then(|pc| placed.find(pc)) {
             Some(caller) => {
                 summary.edges += 1;
-                pairs.get_mut().0.push((caller.symbol, leaf.symbol));
+                pairs.push((caller.symbol, leaf.symbol));
             }
             None => summary.caller_outside += 1,
         }
@@ -232,22 +232,22 @@ fn count(len: usize, symbol: Symbol, caller: Option<Symbol>) -> Result<u32, Attr
 pub struct FirstCalls<'a> {
     startup: Startup<'a>,
     /// Membership only. Inserting an early key must not shift every later symbol.
-    seen: Guarded<'a, cap::BTreeMap<Symbol, ()>>,
+    seen: cap::BTreeMap<Symbol, ()>,
     closed: bool,
 }
 
 impl<'a> FirstCalls<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> FirstCalls<'a> {
-        FirstCalls { startup: Startup::new_in(alloc), seen: guard(cap::BTreeMap::new(), alloc), closed: false }
+        FirstCalls { startup: Startup::new_in(alloc), seen: cap::BTreeMap::new(), closed: false }
     }
 
     /// `symbol` was called for the first time in this run, as far as the caller knows; a symbol
     /// already recorded is nothing, and so is any call after [`FirstCalls::close`].
     pub fn called(&mut self, symbol: Symbol) -> Result<(), AllocFailure> {
-        if self.closed || self.seen.get().0.contains_key(&symbol) {
+        if self.closed || self.seen.contains_key(&symbol) {
             return Ok(());
         }
-        let (seen, alloc) = self.seen.get_mut();
+        let seen = self.seen;
         { let alloc = *alloc;
             // Reserve before inserting. Either failure must leave the symbol retryable.
             self.startup.order.try_reserve(1)?;

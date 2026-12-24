@@ -388,7 +388,7 @@ pub fn emit_msl41_coop_chain(
     let has_softmax =
         stages.iter().any(|st| matches!(st.bridge_after, CoopBridgeOp::ScaleSoftmax { .. }));
 
-    let mut out = LinearGuard::new(String::new(), |s: String| s.drop_with(alloc));
+    let mut out = LinearGuard::new(String::new(), |s: String| drop(s));
 
     out.push_str(
         "// Generated directly by blaze-gpu-emit (Stage A AIR RVSDG -> Metal 4.1 cooperative_tensor chain, -std=metal4.1, zero shared-memory spills)\n",
@@ -700,7 +700,7 @@ fn emit_gpu(
         }
     }
 
-    let mut out = LinearGuard::new(String::new(), |s: String| s.drop_with(alloc));
+    let mut out = LinearGuard::new(String::new(), |s: String| drop(s));
 
     // Emit module header & entry signature.
     match lang {
@@ -1040,7 +1040,7 @@ fn emit_gpu(
     }
 
     let mut stack =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<EmitFrame>| v.drop_with(alloc));
+        LinearGuard::new(CompactVec::new(), |v: CompactVec<EmitFrame>| drop(v));
     stack.push(
         EmitFrame { region: root, next_node: 0, indent: 1, finish: EmitFinish::FuncRoot },
     );
@@ -3473,7 +3473,7 @@ fn scan_used_gpu_builtins(
 ) -> Result<UsedBuiltins, LowerGpuError> {
     let mut used = UsedBuiltins::default();
     let mut stack =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<RegionId>| v.drop_with(alloc));
+        LinearGuard::new(CompactVec::new(), |v: CompactVec<RegionId>| drop(v));
     stack.push(root);
     while let Some(rid) = stack.pop() {
         for &v in module.region_params(rid).iter().chain(module.region_results(rid)) {
@@ -3853,7 +3853,7 @@ use blaze_own::testing::{Counting, TestHeap};
             let f = (AirGpuTy::F32, Uniformity::Uniform, EffectMask::PURE);
             let root = m.create_region(RegionKind::FuncRoot, &[f, f, f], alloc);
             let params = m.region_params(root);
-            let mut out = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+            let mut out = LinearGuard::new(String::new(), |v| drop(v));
             for (op, expected) in [(BinaryOp::Min, "fmin("), (BinaryOp::Max, "fmax(")] {
                 let kind = NodeKind::Binary { op, lhs: params[0], rhs: params[1] };
                 emit_simple_stmt(&m, &mut out, kind, &[params[2]], 0, GpuLang::Msl)?;
@@ -3898,7 +3898,7 @@ use blaze_own::testing::{Counting, TestHeap};
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
             let m = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
-            let mut out = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+            let mut out = LinearGuard::new(String::new(), |v| drop(v));
             for scope in [BarrierScope::Workgroup, BarrierScope::Subgroup] {
                 let barrier = NodeKind::Barrier { state: ValId(0), scope };
                 emit_simple_stmt(&m, &mut out, barrier, &[ValId(1)], 0, GpuLang::Msl)?;
@@ -3923,7 +3923,7 @@ use blaze_own::testing::{Counting, TestHeap};
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
             let m = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
-            let mut out = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+            let mut out = LinearGuard::new(String::new(), |v| drop(v));
             for (bits, metal, wgsl) in [
                 (0x7fc0_0001, "as_type<float>(2143289345u)", "let v0_bits = 2143289345u;"),
                 (0x7f80_0000, "as_type<float>(2139095040u)", "let v0_bits = 2139095040u;"),
@@ -3974,7 +3974,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     kind, EffectMask::PURE, Uniformity::Uniform, NumericPolicy::STRICT, &[spec],
                     alloc,
                 );
-                let mut out = LinearGuard::new(super::String::new(), |v| v.drop_with(alloc));
+                let mut out = LinearGuard::new(super::String::new(), |v| drop(v));
                 super::emit_simple_stmt(&m, &mut out, kind, m.node_outputs(node), 0, super::GpuLang::Wgsl)?;
                 let expr = if op == BinaryOp::Shl { "(v0 << u32(v1))" } else { "(v0 >> u32(v1))" };
                 assert!(out.as_str().contains(expr));
@@ -4186,7 +4186,7 @@ use blaze_own::testing::{Counting, TestHeap};
 
             let opts41 = GpuEmitOpts::new().with_msl_version(MslTargetVersion::V4_1);
             let msl_direct = LinearGuard::new(emit_msl41_coop_chain(&m_relu, &ver_relu, 0, opts41, alloc)
-                .map_err(|e| e.describe())?, |v| v.drop_with(alloc));
+                .map_err(|e| e.describe())?, |v| drop(v));
             let msl_via_emit = emit_msl(&m_relu, &ver_relu, 0, opts41, alloc).map_err(|e| e.describe())?;
             assert_eq!(msl_direct.as_str(), msl_via_emit.as_str());
 

@@ -1256,7 +1256,7 @@ const _: () = assert!(core::mem::size_of::<NodeIndex>() == 24);
 
 impl DropWith<Alloc<'_>> for NodeIndex {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.slots.drop_with(alloc);
+        drop(self.slots);
     }
 }
 
@@ -2203,7 +2203,7 @@ impl<'a> PortableTys<'a> {
     /// Every interned list of the whole table (the base's, then the own), in the order
     /// interned: what [`PortableTys::fork_in`] re-interns, and what the checked-body record
     /// (crate::checked_record) keeps so a decode lays each list at the same index.
-    pub(crate) fn list_rows_in<'b>(&self, alloc: Alloc<'b>) -> Result<crate::zir::Guarded<'b, CapVec<List>>, CheckError> {
+    pub(crate) fn list_rows_in<'b>(&self, alloc: Alloc<'b>) -> Result<CapVec<List>, CheckError> {
         let mut rows = scratch_vec(alloc);
         let mut append = |l| {
             rows.push(l);

@@ -227,8 +227,8 @@ impl<'l, 'a, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone> Loc
             deps.sort_unstable();
             deps.dedup();
             let mut lines = Scratch::new(alloc);
-            let mut version = guard(CapString::new(), scratch_alloc);
-            let mut owned_path_pin = guard(CapString::new(), scratch_alloc);
+            let mut version = CapString::new();
+            let mut owned_path_pin = CapString::new();
             for &id in deps.iter() {
                 if id == root {
                     continue;
@@ -237,39 +237,39 @@ impl<'l, 'a, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone> Loc
                     return Ok(Err(ClosureError::NotLocked { name: format!("lock index {}", id.index()), version: String::new() }));
                 };
                 // A parsed semver displays as the lock writes it.
-                version.0.clear();
-                format_into(&mut version.0, format_args!("{}", package.version), alloc);
+                version.clear();
+                format_into(&mut version, format_args!("{}", package.version), alloc);
                 let pin: &str = match (&package.checksum, &package.source) {
                     (Checksum::Sha256(sum), LockSource::Path | LockSource::Registry { .. } | LockSource::Git { .. }) => sum.as_str(),
                     (Checksum::Absent, LockSource::Path) => {
                         match path_pin(id)? {
                             Some(files_sha256) => {
-                                owned_path_pin.0.clear();
-                                format_into(&mut owned_path_pin.0, format_args!("files:{}", files_sha256.as_ref()), alloc);
-                                owned_path_pin.0.as_str()
+                                owned_path_pin.clear();
+                                format_into(&mut owned_path_pin, format_args!("files:{}", files_sha256.as_ref()), alloc);
+                                owned_path_pin.as_str()
                             }
                             None => {
                                 return Ok(Err(ClosureError::Unpinned {
                                     name: package.name.as_str().to_owned(),
-                                    version: version.0.as_str().to_owned(),
+                                    version: version.as_str().to_owned(),
                                 }));
                             }
                         }
                     }
                     (Checksum::Absent, LockSource::Registry { .. } | LockSource::Git { .. }) => package.source_text.as_str(),
                 };
-                let pin = self.corrections.pin(package.name.as_str(), version.0.as_str(), pin);
+                let pin = self.corrections.pin(package.name.as_str(), version.as_str(), pin);
                 lines.push(format_scratch(scratch_alloc, format_args!("{} {} {pin}", package.name, version.0.as_str())));
             }
-            lines.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
-            let mut joined = guard(CapString::new(), scratch_alloc);
+            lines.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
+            let mut joined = CapString::new();
             for (i, line) in lines.iter().enumerate() {
                 if i > 0 {
-                    joined.0.push('\n');
+                    joined.push('\n');
                 }
-                joined.0.push_str(line.0.as_str());
+                joined.push_str(line.as_str());
             }
-            blaze_sha256::digest(joined.0.as_bytes())
+            blaze_sha256::digest(joined.as_bytes())
         };
         Ok(Ok(blaze_own::String::from_str_in(&blaze_hex::encode(&digest), alloc)))
     }
@@ -377,7 +377,7 @@ fn io_err(path: &Path, error: IoError) -> ModuleError {
 fn walk_package_entries<'a>(
     dir: &Path,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, (Scratch<'a, u8>, PathBuf)>, ModuleError> {
+) -> Result<Scratch<(Scratch<u8>, PathBuf)>, ModuleError> {
     let mut files = Scratch::new(alloc);
     let mut folders = Scratch::new(alloc);
     folders.push((Scratch::new(alloc), PathBuf::from(dir)));
@@ -575,7 +575,7 @@ pub(crate) fn classify_unit_features(
 pub(crate) fn sorted_unit_features<'u, 'a>(
     unit: &'u blaze_unit_graph::Unit<'_>,
     alloc: Alloc<'a>,
-) -> Scratch<'a, &'u str> {
+) -> Scratch<&'u str> {
     let mut features = Scratch::with_capacity(unit.features.len(), alloc);
     features.extend(unit.features.iter().map(|feature| feature.as_str()));
     features.sort_unstable();
@@ -647,7 +647,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
             let version = format_scratch(scratch_alloc, format_args!("{}", root_pkg.version));
             ClosureError::ProcMacroRootMissing {
                 name: root_pkg.name.as_str().to_owned(),
-                version: version.0.as_str().to_owned(),
+                version: version.as_str().to_owned(),
             }
         };
         let matched_root = matched.ok_or_else(missing_root)?;
@@ -721,17 +721,17 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
             }
             Ok(())
         };
-        let mut edition = guard(CapString::from("root-unit-edition "), scratch_alloc);
-        visit_unit(&mut edition.0, root_u, &mut visited, &mut stack)?;
+        let mut edition = CapString::from("root-unit-edition ");
+        visit_unit(&mut edition, root_u, &mut visited, &mut stack)?;
         rows.push(edition);
         if matches!(matched_root, MatchedRoot::Superset(_)) {
             let rfeats = sorted_unit_features(root_u, alloc);
-            let mut row = guard(CapString::from("root-unit-features "), scratch_alloc);
+            let mut row = CapString::from("root-unit-features ");
             for (i, f) in rfeats.iter().enumerate() {
                 if i > 0 {
-                    row.0.push(',');
+                    row.push(',');
                 }
-                row.0.push_str(f);
+                row.push_str(f);
             }
             rows.push(row);
         }
@@ -747,60 +747,60 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
             };
             let pkg = lock.packages.get(u.package.index()).ok_or_else(missing_root)?;
             let mut row = format_scratch(scratch_alloc, format_args!("{} {} {} edition:", u.name.as_str(), u.version.as_str(), kind_word));
-            visit_unit(&mut row.0, u, &mut visited, &mut stack)?;
-            row.0.push(' ');
+            visit_unit(&mut row, u, &mut visited, &mut stack)?;
+            row.push(' ');
             match (&pkg.checksum, &pkg.source) {
                 (Checksum::Sha256(sum), LockSource::Path | LockSource::Registry { .. } | LockSource::Git { .. }) => {
-                    format_into(&mut row.0, format_args!("checksum:{} {}", sum.as_str(), pkg.source_text.as_str()), alloc);
+                    format_into(&mut row, format_args!("checksum:{} {}", sum.as_str(), pkg.source_text.as_str()), alloc);
                 }
                 (Checksum::Absent, LockSource::Path) => {
                     let cached = path_cache.entry(u.package).or_insert_with(|| path_files(u.package));
                     match cached.as_ref() {
                         Some(hex) => {
-                            format_into(&mut row.0, format_args!("files:{}", hex.as_ref()), alloc);
+                            format_into(&mut row, format_args!("files:{}", hex.as_ref()), alloc);
                         }
                         None => {
                             let version = format_scratch(scratch_alloc, format_args!("{}", pkg.version));
                             return Err(ClosureError::Unpinned {
                                 name: pkg.name.as_str().to_owned(),
-                                version: version.0.as_str().to_owned(),
+                                version: version.as_str().to_owned(),
                             });
                         }
                     }
                 }
                 (Checksum::Absent, LockSource::Git { commit, .. }) => {
-                    format_into(&mut row.0, format_args!("git:{} {}", commit.as_str(), pkg.source_text.as_str()), alloc);
+                    format_into(&mut row, format_args!("git:{} {}", commit.as_str(), pkg.source_text.as_str()), alloc);
                 }
                 (Checksum::Absent, LockSource::Registry { .. }) => {
-                    format_into(&mut row.0, format_args!("source:{}", pkg.source_text.as_str()), alloc);
+                    format_into(&mut row, format_args!("source:{}", pkg.source_text.as_str()), alloc);
                 }
             }
-            row.0.push(' ');
+            row.push(' ');
             for (i, f) in ufeats.iter().enumerate() {
                 if i > 0 {
-                row.0.push(',');
+                row.push(',');
                 }
-                row.0.push_str(f);
+                row.push_str(f);
             }
             rows.push(row);
         }
-        rows.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
-        let mut joined = guard(CapString::new(), scratch_alloc);
-        joined.0.push_str(lock_deps);
-        joined.0.push_str("\nproc-macro-dep-features\n");
+        rows.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
+        let mut joined = CapString::new();
+        joined.push_str(lock_deps);
+        joined.push_str("\nproc-macro-dep-features\n");
         let mut previous = None;
         for row in rows.iter() {
-            let row = row.0.as_str();
+            let row = row.as_str();
             if previous == Some(row) {
                 continue;
             }
             if previous.is_some() {
-                joined.0.push('\n');
+                joined.push('\n');
             }
-            joined.0.push_str(row);
+            joined.push_str(row);
             previous = Some(row);
         }
-        blaze_sha256::digest(joined.0.as_bytes())
+        blaze_sha256::digest(joined.as_bytes())
     };
     Ok(blaze_own::String::from_str_in(&blaze_hex::encode(&digest), alloc))
 }

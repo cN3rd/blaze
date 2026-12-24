@@ -680,7 +680,7 @@ impl CheckedArithTable {
 impl DropWith<Alloc<'_>> for CheckedArithTable {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.entries.drop_with(alloc);
+        drop(self.entries);
     }
 }
 

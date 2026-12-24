@@ -559,17 +559,17 @@ pub(super) fn encoded_len_bound(filed: usize, unfiled: usize) -> usize {
 pub(super) fn append(out: &mut RecordBytes<'_>, filings: &[Filing], alloc: Alloc<'_>) -> Result<(), ItemsRecordError> {
     let filed_count = filings.iter().filter(|f| matches!(f, Filing::At(_))).count();
     let unfiled_count = filings.len().saturating_sub(filed_count);
-    let mut filed = guard(Vec::with_capacity(filed_count), alloc);
-    let mut not = guard(Vec::with_capacity(unfiled_count), alloc);
+    let mut filed = Vec::with_capacity(filed_count);
+    let mut not = Vec::with_capacity(unfiled_count);
     for (row, filing) in filings.iter().enumerate() {
         let row = u32_of(row, "a crate's impls")?;
         match *filing {
-            Filing::At(key) => filed.0.push((key, row)),
-            Filing::Not(why) => not.0.push((row, why)),
+            Filing::At(key) => filed.push((key, row)),
+            Filing::Not(why) => not.push((row, why)),
         }
     }
-    let filed = filed.0.as_mut_slice();
-    let not = not.0.as_slice();
+    let filed = filed.as_mut_slice();
+    let not = not.as_slice();
     // By key, then by impl row: the impl table is sorted, so the order is the record's own.
     filed.sort_unstable_by(|a, b| (a.0.bytes, a.1).cmp(&(b.0.bytes, b.1)));
     pad(out)?;
@@ -591,11 +591,11 @@ pub(super) fn append(out: &mut RecordBytes<'_>, filings: &[Filing], alloc: Alloc
             buf.0.push((kind | (head_code << 8) | (arity << 16), trait_key, head_key, u64::from(*row)), alloc);
         }
         let (metas, trait_keys, head_keys, impl_rows) = buf.0.columns();
-        let mut scratch = guard(Vec::with_capacity(id_col_bound(filed.len())), alloc);
-        let l0 = encode_opt_u64(metas, 0, "the bucket table's meta", &mut scratch.0, out, alloc)?;
-        let l1 = encode_opt_id(trait_keys, "the bucket table's trait keys", &mut scratch.0, out, alloc)?;
-        let l2 = encode_opt_id(head_keys, "the bucket table's head keys", &mut scratch.0, out, alloc)?;
-        let l3 = encode_opt_u64(impl_rows, 0, "the bucket table's impl rows", &mut scratch.0, out, alloc)?;
+        let mut scratch = Vec::with_capacity(id_col_bound(filed.len()));
+        let l0 = encode_opt_u64(metas, 0, "the bucket table's meta", &mut scratch, out, alloc)?;
+        let l1 = encode_opt_id(trait_keys, "the bucket table's trait keys", &mut scratch, out, alloc)?;
+        let l2 = encode_opt_id(head_keys, "the bucket table's head keys", &mut scratch, out, alloc)?;
+        let l3 = encode_opt_u64(impl_rows, 0, "the bucket table's impl rows", &mut scratch, out, alloc)?;
         patch_dir(out, dir_at, [l0, l1, l2, l3])?;
     }
     patch_dir(out, 8 + 4 * F_BUCKETS_COUNT, [u32_of(filed.len(), "the bucket table's rows")?, at])?;

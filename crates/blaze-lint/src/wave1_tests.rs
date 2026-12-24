@@ -17,7 +17,7 @@ fn check(name: &str, positive: &str, negative: &[&str]) {
     let active = ActiveLintMask::from_set(&LintSet::of(&[id]));
     assert!(!active.is_empty(), "{name}");
     let alloc = blaze_own::testing::heap().alloc();
-    let mut syntax = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    let mut syntax = LinearGuard::new(Vec::new(), |v| drop(v));
     let mut findings = Findings::new_in(alloc);
     for (text, expected) in core::iter::once((positive, 1))
         .chain(negative.iter().map(|&text| (text, 0)))
@@ -374,7 +374,7 @@ fn both_waves_walk_deep_matches_and_attributes_once() -> Result<(), crate::LintE
     let alloc = blaze_own::testing::heap().alloc();
     let mut scratch = Scratch::new_in(alloc);
     let mut findings = Findings::new_in(alloc);
-    let mut syntax = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    let mut syntax = LinearGuard::new(Vec::new(), |v| drop(v));
     let unit = Unit { text: source.as_str(), holes: &[], scope: FILE };
     let variants = Variants::new_in(alloc);
     let mut stream = Stream::new(ActiveLintMask::ALL, true, &mut syntax, alloc);
@@ -398,7 +398,7 @@ fn all_lints_share_the_walk() -> Result<(), crate::LintError> {
     let alloc = blaze_own::testing::heap().alloc();
     let mut scratch = Scratch::new_in(alloc);
     let mut findings = Findings::new_in(alloc);
-    let mut syntax = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    let mut syntax = LinearGuard::new(Vec::new(), |v| drop(v));
     let text = "fn Child() {} fn demo() { while true { todo!(); } println!(\"{}\", x.to_string()); }";
     let holes = [Span::new(0, crate::count("fn Child() {}".len())?)];
     let unit = Unit { text, holes: &holes, scope: FILE };
@@ -423,7 +423,7 @@ fn empty_mask_runs_no_handlers() -> Result<(), crate::LintError> {
     let alloc = blaze_own::testing::heap().alloc();
     let mut scratch = Scratch::new_in(alloc);
     let mut findings = Findings::new_in(alloc);
-    let mut syntax = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    let mut syntax = LinearGuard::new(Vec::new(), |v| drop(v));
     let unit = Unit { text: "fn F() { while true { todo!(); } }", holes: &[], scope: FILE };
     let variants = Variants::new_in(alloc);
     let mut stream = Stream::new(ActiveLintMask::EMPTY, true, &mut syntax, alloc);

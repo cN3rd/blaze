@@ -181,17 +181,17 @@ pub(super) struct Resources<'a> {
     pub pid: u32,
     /// Every open descriptor.
     pub fd_count: u32,
-    pub sockets: Guarded<'a, Vec<Socket>>,
+    pub sockets: Vec<Socket>,
     /// The paths of the regular files open, as the kernel gave them (bytes; written lossily
     /// as UTF-8).
-    pub files: Guarded<'a, Vec<Guarded<'a, Vec<u8>>>>,
+    pub files: Vec<Guarded<'a, Vec<u8>>>,
     alloc: Alloc<'a>,
 }
 
 impl<'a> Resources<'a> {
     /// No descriptor yet, of `pid` (0: the answer for no process, all empty).
     pub(super) fn new_in(pid: u32, alloc: Alloc<'a>) -> Resources<'a> {
-        Resources { pid, fd_count: 0, sockets: guard(Vec::new(), alloc), files: guard(Vec::new(), alloc), alloc }
+        Resources { pid, fd_count: 0, sockets: Vec::new(), files: Vec::new(), alloc }
     }
 
     /// Whether another socket would be listed.
@@ -207,14 +207,14 @@ impl<'a> Resources<'a> {
     /// `socket` listed, if under [`MOST_SOCKETS`].
     pub(super) fn push_socket(&mut self, socket: Socket) {
         if self.wants_socket() {
-            self.sockets.get_mut().0.push(socket);
+            self.sockets.push(socket);
         }
     }
 
     /// `path` listed, if non-empty and under [`MOST_FILES`].
     pub(super) fn push_file(&mut self, path: &[u8]) {
         if self.wants_file() && !path.is_empty() {
-            {  self.files.get_mut().0.push(guard(<[_]>::to_vec(path), self.alloc)); }
+            {  self.files.push(<[_]>::to_vec(path)); }
         }
     }
 

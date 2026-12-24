@@ -280,7 +280,7 @@ impl ComptimeTypeTable {
 impl DropWith<Alloc<'_>> for ComptimeTypeTable {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        (self.index, self.digests).drop_with(alloc);
+        drop((self.index, self.digests));
     }
 }
 

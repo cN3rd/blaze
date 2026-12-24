@@ -339,7 +339,7 @@ pub struct SourceFile<'a> {
     /// The path `file!()` gives: past [`CrateInput::shown_from`].
     pub shown: &'a str,
     contents: DigestedText<'a>,
-    pub outline: Outline<'a>,
+    pub outline: Outline,
     /// Only the final file of a frozen record snapshot carries its path index.
     #[cfg(feature = "records")]
     record_paths: Option<&'a RecordPaths<'a>>,
@@ -354,18 +354,18 @@ pub struct DigestedText<'a> {
 }
 
 /// An owned outline whose columns can travel from a file worker to the crate's frame.
-pub struct SharedOutline<'a>(Outline<'a>);
+pub struct SharedOutline(Outline);
 
 // SAFETY: all three parsers build owned columns in heap.local(). The underlying
 // SharedAlloc supports drop on any thread. No input text or scratch is borrowed,
 // and no method exposes the erased allocator.
-unsafe impl Send for SharedOutline<'_> {}
+unsafe impl Send for SharedOutline {}
 // SAFETY: `SharedOutline` is immutable after construction (all `Outline` fields are plain
 // value columns / `BpTree` bytes). retained_bytes reads capacities, and copy_into
 // allocates copies only through its destination allocator.
-unsafe impl Sync for SharedOutline<'_> {}
+unsafe impl Sync for SharedOutline {}
 
-impl<'a> SharedOutline<'a> {
+impl<'a> SharedOutline {
     pub fn parse(text: &str, edition: Edition, heap: blaze_own::SharedAlloc<'a>) -> Self {
         Self(outline(text, edition, heap.local()))
     }
@@ -378,12 +378,12 @@ impl<'a> SharedOutline<'a> {
         Self(outline_with_extensions(text, edition, Bodies::Skipped, extensions, heap.local()))
     }
 
-    pub fn into_frame<'b>(self, alloc: Alloc<'b>) -> Outline<'b> {
+    pub fn into_frame<'b>(self, alloc: Alloc<'b>) -> Outline {
         self.copy_into(alloc)
     }
 
     /// Copies the immutable outline without consuming its shared owner.
-    pub fn copy_into<'b>(&self, alloc: Alloc<'b>) -> Outline<'b> {
+    pub fn copy_into<'b>(&self, alloc: Alloc<'b>) -> Outline {
         self.0.copy_in(alloc)
     }
 
@@ -611,7 +611,7 @@ pub struct ExpansionText<'a> {
     contents: DigestedText<'a>,
     // Physical file of bodies copied into a statement-position include.
     copied_file: Option<u32>,
-    pub outline: Outline<'a>,
+    pub outline: Outline,
     pub origins: Result<&'a [u8], crate::expansion_origins::OriginsError>,
     /// `origins`' column, opened and verified ONCE when the text is made
     /// ([`crate::crate_roots::column_in`], rule 74): what the marks of every head and body of
@@ -621,7 +621,7 @@ pub struct ExpansionText<'a> {
 
 impl<'a> ExpansionText<'a> {
     /// The text with its column opened once (the field's docs).
-    pub fn new(text: &'a str, outline: Outline<'a>, origins: Result<&'a [u8], crate::expansion_origins::OriginsError>) -> ExpansionText<'a> {
+    pub fn new(text: &'a str, outline: Outline, origins: Result<&'a [u8], crate::expansion_origins::OriginsError>) -> ExpansionText<'a> {
         let column = crate::crate_roots::column_in(&origins);
         let contents = DigestedText { text, id: crate::expansions::expansion_id(text) };
         ExpansionText { contents, copied_file: None, outline, origins, column }
@@ -1117,7 +1117,7 @@ impl<'a> CrateNames<'a> {
     }
 
     /// The text `at` is, and its outline.
-    pub fn outline_at(&self, at: At) -> Option<(&'a str, &'a Outline<'a>)> {
+    pub fn outline_at(&self, at: At) -> Option<(&'a str, &'a Outline)> {
         match at {
             At::File(file) => self.files.get(u32_to_usize(file)).map(|f| (f.text, &f.outline)),
             At::Expansion(call) => self.expansions.get(&call).and_then(|e| e.made).map(|m| (m.text, &m.outline)),
@@ -1352,12 +1352,12 @@ impl<'a> Names<'a> {
     }
 
     /// A file's outline, made once by the resolution.
-    pub fn outline(&self, krate: usize, file: u32) -> Option<&'a Outline<'a>> {
+    pub fn outline(&self, krate: usize, file: u32) -> Option<&'a Outline> {
         self.crates.get(krate)?.files.get(u32_to_usize(file)).map(|f| &f.outline)
     }
 
     /// The text `at` is in `krate`, and its outline.
-    pub fn outline_at(&self, krate: usize, at: At) -> Option<(&'a str, &'a Outline<'a>)> {
+    pub fn outline_at(&self, krate: usize, at: At) -> Option<(&'a str, &'a Outline)> {
         self.crates.get(krate)?.outline_at(at)
     }
 
@@ -1855,7 +1855,7 @@ impl<'a> Files<'a> for FileSet<'a> {
         self.at(u32_to_usize(file)).text
     }
 
-    fn outline(&self, file: u32) -> &Outline<'_> {
+    fn outline(&self, file: u32) -> &Outline {
         &self.at(u32_to_usize(file)).outline
     }
 }
@@ -1873,7 +1873,7 @@ fn keep<'a>(text: &str, alloc: Bump<'a>) -> &'a str {
 }
 
 /// A file read and outlined, kept as long as `alloc`.
-fn file_of<'a>(path: &'a str, text: &'a str, outlined: Outline<'a>, from: &str, alloc: Bump<'a>) -> &'a mut SourceFile<'a> {
+fn file_of<'a>(path: &'a str, text: &'a str, outlined: Outline, from: &str, alloc: Bump<'a>) -> &'a mut SourceFile<'a> {
     let package = crate::package_path::PackagePath::of(path, from, alloc);
     let contents = DigestedText { text, id: file_id(text) };
     // With no package prefix the reader's spelling is already the diagnostic path.
@@ -1983,27 +1983,27 @@ fn stretches_borrow_the_same_record_paths_only_for_the_original_slice() -> Resul
 }
 
 /// Owned 16-aligned copy of a record's bytes: drops its buffer instead of freezing in a bump arena.
-pub(crate) struct AlignedBuf<'a> {
-    bytes: Guarded<'a, Vec<u8>>,
+pub(crate) struct AlignedBuf {
+    bytes: Vec<u8>,
     pad: usize,
 }
 
-impl<'a> AlignedBuf<'a> {
-    pub(crate) fn copy_from(bytes: &[u8], alloc: Alloc<'a>) -> AlignedBuf<'a> {
+impl<'a> AlignedBuf {
+    pub(crate) fn copy_from(bytes: &[u8], alloc: Alloc<'a>) -> AlignedBuf {
         Self::copy_in(bytes, alloc)
     }
 
     fn copy_in(bytes: &[u8], alloc: Alloc<'a>) -> Self {
         const ALIGN: usize = blaze_format::ALIGN;
-        let mut buf = guard(Vec::<u8>::with_capacity(bytes.len() + ALIGN), alloc);
-        let pad = buf.0.as_ptr().align_offset(ALIGN).min(ALIGN);
-        buf.0.resize(pad, 0);
-        buf.0.extend_from_slice(bytes);
+        let mut buf = Vec::<u8>::with_capacity(bytes.len() + ALIGN);
+        let pad = buf.as_ptr().align_offset(ALIGN).min(ALIGN);
+        buf.resize(pad, 0);
+        buf.extend_from_slice(bytes);
         AlignedBuf { bytes: buf, pad }
     }
 
     pub(crate) fn as_slice(&self) -> &[u8] {
-        self.bytes.0.as_slice().get(self.pad..).unwrap_or(&[])
+        self.bytes.as_slice().get(self.pad..).unwrap_or(&[])
     }
 }
 
@@ -3515,7 +3515,7 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
     let root_text = sources.source(index, input.root).known().map_err(unread)?.ok_or(NamesError::RootNotRead { krate: input.name, path: input.root })?;
     let mut set = FileSet::new_in(alloc);
     let defaults = edition::Extensions::NONE;
-    let mut root_outlines = GuardedVec::<Outline<'a>>::with_capacity_in(1, alloc);
+    let mut root_outlines = GuardedVec::<Outline>::with_capacity_in(1, alloc);
     par.outline_files(input.name, &[(input.root, root_text)], edition, defaults, alloc, &mut root_outlines)?;
     if root_outlines.len() != 1 {
         return Err(NamesError::OutlineCount { krate: input.name, files: 1, outlines: root_outlines.len() });
@@ -3552,7 +3552,7 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
         par.names_part(crate::task::NamesPart::Outline);
         let previous_len = set.files.len();
         let read = {
-            let mut read = guard(Vec::new(), alloc);
+            let mut read = Vec::new();
             if let Some(dirs) = &mut dirs {
                 for (target, source) in dirs.pending.iter() {
                     let path = keep(target, bump);
@@ -3570,7 +3570,7 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
                     }
                     let text = sources.source(index, path).known().map_err(unread)?
                         .ok_or_else(|| unread(Unread { path, why: &"inventory file missing" }))?;
-                    read.0.push((path, text));
+                    read.push((path, text));
                 }
             }
             for path in tree.missing.iter() {
@@ -3580,12 +3580,12 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
                 let path = keep(path, bump);
                 tried.0.insert(path, alloc);
                 if let Some(text) = sources.source(index, path).known().map_err(unread)? {
-                    read.0.push((path, text));
+                    read.push((path, text));
                 }
             }
             read
         };
-        let read = read.0.as_slice();
+        let read = read.as_slice();
         if read.is_empty() {
             if set.files.len() != previous_len {
                 continue;
@@ -3598,7 +3598,7 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
             walked = Some(tree);
             break;
         }
-        let mut outlines = GuardedVec::<Outline<'a>>::with_capacity_in(read.len(), alloc);
+        let mut outlines = GuardedVec::<Outline>::with_capacity_in(read.len(), alloc);
         par.outline_files(input.name, read, edition, defaults, alloc, &mut outlines)?;
         if outlines.len() != read.len() {
             return Err(NamesError::OutlineCount { krate: input.name, files: read.len(), outlines: outlines.len() });
@@ -3777,7 +3777,7 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
                 let found = sources.source(index, m.file).known().map_err(|error| NamesError::SourceUnread { krate: input.name, error })?;
                 let Some(text) = found else { return Ok(None) };
                 let defaults = edition::Extensions::NONE;
-                let mut file_outlines = GuardedVec::<Outline<'a>>::with_capacity_in(1, alloc);
+                let mut file_outlines = GuardedVec::<Outline>::with_capacity_in(1, alloc);
                 par.outline_files(input.name, &[(m.file, text)], edition, defaults, alloc, &mut file_outlines)?;
                 if file_outlines.len() != 1 {
                     return Err(NamesError::OutlineCount { krate: input.name, files: 1, outlines: file_outlines.len() });
@@ -4573,9 +4573,9 @@ fn stable_order<T>(values: &mut [T], compare: impl Fn(&T, &T) -> core::cmp::Orde
     if values.iter().zip(values.iter().skip(1)).all(|(a, b)| !compare(a, b).is_gt()) {
         return;
     }
-    let mut positions = guard(Vec::with_capacity(values.len()), alloc);
-    positions.0.extend(0..values.len());
-    let order = positions.0.as_mut_slice();
+    let mut positions = Vec::with_capacity(values.len());
+    positions.extend(0..values.len());
+    let order = positions.as_mut_slice();
     // Sorting permutes exactly 0..values.len(). Each replacement writes the
     // current in-range index back, so every cycle stays in both slices.
     order.sort_unstable_by(|&a, &b| compare(&values[a], &values[b]).then(a.cmp(&b)));
@@ -6727,15 +6727,15 @@ fn is_clean_char_lit(body: &str, flavor: CharFlavor) -> bool {
 /// differently from the individual tokens (comments `//`/`/*`, `LitKind::Err`, orphan `'`,
 /// pre-2021 raw lifetimes or C-strings, invalid raw idents, guarded `#"`/`##`, etc.), `needs_lex`
 /// is set and [`TokenRecorder::finish`] returns `None` so the caller explicitly runs [`outline`].
-pub(crate) struct TokenRecorder<'a> {
-    cols: TokenColumns<'a>,
+pub(crate) struct TokenRecorder {
+    cols: TokenColumns,
     edition: Edition,
     pending_quote: Option<u32>,
     last: Option<LastToken>,
     needs_lex: bool,
 }
 
-impl<'a> TokenRecorder<'a> {
+impl<'a> TokenRecorder {
     pub(crate) fn with_capacity_in(cap: usize, edition: Edition, alloc: Alloc<'a>) -> Self {
         Self {
             cols: TokenColumns::with_capacity_in(cap, alloc),
@@ -6749,7 +6749,7 @@ impl<'a> TokenRecorder<'a> {
     /// Finalizes recording for `rendered`: returns `Some(cols)` when the recorded tokens are
     /// guaranteed lexer-equivalent to `LexedStr::new(edition, rendered)`, or `None` when
     /// `rendered` must be lexed by [`outline`].
-    pub(crate) fn finish(self, rendered: &str) -> Option<TokenColumns<'a>> {
+    pub(crate) fn finish(self, rendered: &str) -> Option<TokenColumns> {
         if self.needs_lex || self.pending_quote.is_some() {
             return None;
         }
@@ -7068,7 +7068,7 @@ impl<'a> TokenRecorder<'a> {
 fn outline_expansion<'a>(
     expansion: &blaze_expand::Expansion<'_>,
     text: &str,
-    columns: Option<&TokenColumns<'_>>,
+    columns: Option<&TokenColumns>,
     places: &[(u32, u32, u32)],
     edition: Edition,
     verification: blaze_zir::VerificationEnabled,
@@ -7127,7 +7127,7 @@ pub(crate) fn render_with<'a, W: Extend<Option<u32>>>(
     mut words: Option<&mut W>,
     // With `Some`, records lexer-equivalent `TokenColumns` in lockstep so the expansion is
     // outlined via `outline_expansion` without re-lexing (`LexedStr::new`).
-    mut token_rec: Option<&mut TokenRecorder<'_>>,
+    mut token_rec: Option<&mut TokenRecorder>,
     alloc: Alloc<'a>,
 ) -> Result<GuardedString<'a>, crate::crate_roots::ForeignDollarCrate> {
     let tokens = stream.tokens();
@@ -8535,9 +8535,9 @@ fn prepare_block<'a, 'o>(
         }
         let column = crate::crate_roots::remap(of.column, &shifted, scratch).map_err(column_error)?;
         { let alloc = scratch;
-            let mut bytes = guard(<[_]>::to_vec(call_part), scratch);
-            column.write(&mut bytes.0, alloc).map_err(column_error)?;
-            Ok(&*bump.alloc_slice_copy(&bytes.0))
+            let mut bytes = <[_]>::to_vec(call_part);
+            column.write(&mut bytes, alloc).map_err(column_error)?;
+            Ok(&*bump.alloc_slice_copy(&bytes))
         }
     })();
     let made: &'a ExpansionText<'a> = bump.alloc_val(ExpansionText::new(text, outline(text, cx.edition, bump.alloc()), origins));
@@ -8754,7 +8754,7 @@ struct EagerFrame<'a> {
     name: &'static str,
     input: TokenStream<'a>,
     site: CallSite,
-    nested: Option<blaze_expand::GuardedVec<'a, NestedCall>>,
+    nested: Option<blaze_expand::GuardedVec<NestedCall>>,
     answers: GuardedVec<'a, TokenStream<'a>>,
 }
 
@@ -8995,7 +8995,7 @@ fn add_lowered<'a, 's>(run: &Run<'a, '_, '_>, owner: ItemKey, at: At, dir: Optio
 #[derive(Clone, Copy)]
 struct Made<'c, 'a> {
     text: &'a str,
-    outline: &'a Outline<'a>,
+    outline: &'a Outline,
     at: Where,
     place: At,
     /// The folder of the file an `include!` read this fragment from ([`crate::included`]):

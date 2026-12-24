@@ -59,7 +59,7 @@ pub struct SectionInfo {
 
 impl DropWith<Alloc<'_>> for SectionInfo {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.name.drop_with(alloc);
+        drop(self.name);
     }
 }
 
@@ -80,7 +80,7 @@ pub struct SymbolInfo {
 
 impl DropWith<Alloc<'_>> for SymbolInfo {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.name.drop_with(alloc);
+        drop(self.name);
     }
 }
 
@@ -101,7 +101,7 @@ impl RelocInfo {
 
 impl DropWith<Alloc<'_>> for RelocInfo {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.symbol.drop_with(alloc);
+        drop(self.symbol);
     }
 }
 
@@ -115,7 +115,7 @@ pub struct IntegrityInfo {
 
 impl DropWith<Alloc<'_>> for IntegrityInfo {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.uuid_or_build_id.drop_with(alloc);
+        drop(self.uuid_or_build_id);
     }
 }
 
@@ -132,7 +132,7 @@ pub struct BinaryImage {
 
 impl DropWith<Alloc<'_>> for BinaryImage {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.dylibs.drop_with_alloc_elems(alloc);
+        drop(self.dylibs);
         self.sections.drop_with_alloc_elems(alloc);
         self.symbols.drop_with_alloc_elems(alloc);
         self.relocs.drop_with_alloc_elems(alloc);
@@ -217,17 +217,17 @@ impl DropWith<Alloc<'_>> for DiffItem {
             | Self::SectionRemoved(name) | Self::SectionMetadataMismatch { section: name }
             | Self::SectionRangeInvalid { section: name, .. }
             | Self::SymbolAdded(name) | Self::SymbolRemoved(name) | Self::SymbolChanged { symbol: name } => {
-                name.drop_with(alloc);
+                drop(name);
             }
             Self::SectionContentMismatch { section, symbol, .. } => {
-                section.drop_with(alloc);
+                drop(section);
                 if let Some(name) = symbol {
-                    name.drop_with(alloc);
+                    drop(name);
                 }
             }
             Self::RelocChanged { left_symbol, right_symbol, .. } => {
-                left_symbol.drop_with(alloc);
-                right_symbol.drop_with(alloc);
+                drop(left_symbol);
+                drop(right_symbol);
             }
             Self::FormatMismatch | Self::MachineMismatch { .. } | Self::EntryMismatch { .. }
             | Self::RelocAdded { .. } | Self::RelocRemoved { .. } | Self::UuidOrBuildIdMismatch
@@ -431,8 +431,8 @@ fn compare_by_key<'a, T, K: Copy + Ord, V: Ord>(
 ) {
     // Each existing row contributes exactly one key. Retain its original
     // position as the tie-breaker and its reference for the merge.
-    let mut left_keys = LinearGuard::new(Vec::with_capacity(left.len()), move |v| v.drop_with(alloc));
-    let mut right_keys = LinearGuard::new(Vec::with_capacity(right.len()), move |v| v.drop_with(alloc));
+    let mut left_keys = LinearGuard::new(Vec::with_capacity(left.len()), move |v| drop(v));
+    let mut right_keys = LinearGuard::new(Vec::with_capacity(right.len()), move |v| drop(v));
     for (index, item) in left.iter().enumerate() {
         left_keys.push(((key(item), value(item), index), item));
     }
@@ -725,7 +725,7 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
 
     fn fixture_with_plant(platform: Platform, plant: impl Planted<Plant>) -> TestResult<LinearGuard<Vec<u8>, fn(Vec<u8>)>> {
         fn release(#[blaze::consumes] bytes: Vec<u8>) {
-            bytes.drop_with(blaze_own::testing::heap().alloc());
+            drop(bytes);
         }
         let (main, second) = tiny();
         let functions = functions(main.as_slice(), second.as_slice());
@@ -832,7 +832,7 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
         let alloc = blaze_own::testing::heap().alloc();
         let clean = fixture(Platform::LinuxArm64)?;
         let copy = { clean.clone() };
-        let mut changed = LinearGuard::new(copy, move |v| v.drop_with(alloc));
+        let mut changed = LinearGuard::new(copy, move |v| drop(v));
         let left = LinearGuard::new(parse_binary(&clean, alloc)?, move |image| image.drop_with(alloc));
         let right = LinearGuard::new(parse_binary(&changed, alloc)?, move |image| image.drop_with(alloc));
         let equal = LinearGuard::new(diff_images(&left, &clean, &right, &changed, alloc), move |diff| diff.drop_with(alloc));

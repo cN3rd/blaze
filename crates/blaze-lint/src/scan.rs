@@ -20,8 +20,8 @@ impl<'a, T: Copy> DropWith<Alloc<'a>> for ScanColumns<T> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { hits, data } = self;
-        hits.drop_with(alloc);
-        data.drop_with(alloc);
+        drop(hits);
+        drop(data);
     }
 }
 

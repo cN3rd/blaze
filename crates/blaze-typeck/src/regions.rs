@@ -47,20 +47,20 @@ pub enum Region {
 /// Translate a column's absolute pre-order binder numbers to de Bruijn distances.
 /// The clause itself reserves number zero. An impl header starts numbering at zero.
 /// Siblings share the counter but only the current path can bind a region.
-pub(crate) struct BinderPath<'a> {
+pub(crate) struct BinderPath {
     next: u32,
-    open: crate::zir::Guarded<'a, blaze_own::cap::Vec<u32>>,
+    open: blaze_own::cap::Vec<u32>,
 }
 
-impl<'a> BinderPath<'a> {
+impl<'a> BinderPath {
     pub(crate) fn new(next: u32, alloc: blaze_own::Alloc<'a>) -> Self {
         Self { next, open: crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc) }
     }
 
     /// Called once per fn pointer or trait object, including those without slots.
     pub(crate) fn enter(&mut self, depth: u32) -> Result<(), CheckError> {
-        self.open.value_mut().truncate(idx(depth));
-        self.open.value_mut().push(self.next);
+        self.open.truncate(idx(depth));
+        self.open.push(self.next);
         // The column walk is bounded by MOST_REGION_STEPS.
         self.next += 1;
         Ok(())

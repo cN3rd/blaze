@@ -66,7 +66,7 @@ fn guarded<'a, T>(
     #[blaze::consumes] values: cap::Vec<T>,
     alloc: Alloc<'a>,
 ) -> LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a> {
-    LinearGuard::new(values, move |v| v.drop_with(alloc))
+    LinearGuard::new(values, move |v| drop(v))
 }
 
 // Every scratch buffer lives within the arena that backs it. Reclaim the

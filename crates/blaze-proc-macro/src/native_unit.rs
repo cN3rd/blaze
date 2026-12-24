@@ -587,7 +587,7 @@ fn remove_tree_under_on(
     if let Some((dirs, files)) = walked {
         for file in files.iter() {
             let sub = format_scratch(alloc, format_args!("{rel}/{}", file.0.as_str()));
-            match bstd::path::Path::new(sub.0.as_str()) {
+            match bstd::path::Path::new(sub.as_str()) {
                 Ok(path) => {
                     if let Err(err) = root.remove(&cx, &path, Durable::No) {
                         bstd::error::ignored(err, UnitIgnore::WorkCleanup);
@@ -600,7 +600,7 @@ fn remove_tree_under_on(
         // directory before its parent (`a/b` before `a`).
         for dir in dirs.iter().rev() {
             let sub = format_scratch(alloc, format_args!("{rel}/{}", dir.0.as_str()));
-            match bstd::path::Path::new(sub.0.as_str()) {
+            match bstd::path::Path::new(sub.as_str()) {
                 Ok(path) => {
                     if let Err(err) = root.remove_dir(&cx, &path, Durable::No) {
                         bstd::error::ignored(err, UnitIgnore::WorkCleanup);
@@ -621,9 +621,9 @@ fn remove_tree_under_on(
 pub(crate) struct RunWorkGuard<'w, 'a> {
     fs_root: &'w bstd::fs::Dir<bstd::fs::ReadWrite>,
     work_root: bstd::fs::Dir<bstd::fs::ReadWrite>,
-    dirs: Scratch<'a, Guarded<'a, CapString>>,
-    external_dirs: Scratch<'a, (Guarded<'a, CapString>, Guarded<'a, CapString>)>,
-    files: Scratch<'a, Guarded<'a, CapString>>,
+    dirs: Scratch<Guarded<'a, CapString>>,
+    external_dirs: Scratch<(Guarded<'a, CapString>, Guarded<'a, CapString>)>,
+    files: Scratch<Guarded<'a, CapString>>,
     alloc: Alloc<'a>,
 }
 
@@ -642,21 +642,21 @@ impl<'w, 'a> RunWorkGuard<'w, 'a> {
 
     pub(crate) fn push_dir(&mut self, rel: &str) {
         { 
-            self.dirs.push(guard(CapString::from(rel), self.alloc));
+            self.dirs.push(CapString::from(rel));
         }
     }
 
     pub(crate) fn push_external_dir(&mut self, base: &str, rel: &str) {
         { 
-            let base = guard(CapString::from(base), self.alloc);
-            let rel = guard(CapString::from(rel), self.alloc);
+            let base = CapString::from(base);
+            let rel = CapString::from(rel);
             self.external_dirs.push((base, rel));
         }
     }
 
     pub(crate) fn push_file(&mut self, rel: &str) {
         { 
-            self.files.push(guard(CapString::from(rel), self.alloc));
+            self.files.push(CapString::from(rel));
         }
     }
 }
@@ -727,7 +727,7 @@ fn create_private_cfg_dir_in<'a>(
     tag: &str,
     expected_uid: u32,
     alloc: Alloc<'a>,
-) -> Result<(Guarded<'a, CapString>, Guarded<'a, CapString>), Guarded<'a, CapString>> {
+) -> Result<(CapString, CapString), CapString> {
     #[cfg(not(unix))]
     let _ = expected_uid;
     let mut last_error = None;
@@ -757,18 +757,18 @@ fn create_private_cfg_dir_in<'a>(
         }
         for attempt in 0u64..64 {
             let seq = NEXT_PRIVATE_CFG_SEQ.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-            let mut rel = guard(CapString::from(tag), alloc);
-            rel.0.push('-');
-            rel.0.push_str(blaze_core::decimal::decimal(seq, &mut [0; 20]));
-            rel.0.push('-');
-            rel.0.push_str(blaze_core::decimal::decimal(attempt, &mut [0; 20]));
-            let full = join_parts(&[base, "/", rel.0.as_str()], alloc);
+            let mut rel = CapString::from(tag);
+            rel.push('-');
+            rel.push_str(blaze_core::decimal::decimal(seq, &mut [0; 20]));
+            rel.push('-');
+            rel.push_str(blaze_core::decimal::decimal(attempt, &mut [0; 20]));
+            let full = join_parts(&[base, "/", rel.as_str()], alloc);
             let mut builder = DirBuilder::new();
             builder.recursive(false);
             #[cfg(unix)]
             builder.mode(0o700);
-            match builder.create(full.0.as_str()) {
-                Ok(()) => return Ok((guard(CapString::from(base), alloc), rel)),
+            match builder.create(full.as_str()) {
+                Ok(()) => return Ok((CapString::from(base), rel)),
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
                 Err(error) => {
                     last_error = Some((base, error));
@@ -780,7 +780,7 @@ fn create_private_cfg_dir_in<'a>(
     let reason = "no whitespace-free private user-owned directory ($XDG_RUNTIME_DIR or $HOME/.blaze/cfg-tmp) is available for Linux clang.cfg staging";
     Err(match last_error {
         Some((base, error)) => format_scratch(alloc, format_args!("{reason}. Last I/O failure under {base}: {error}")),
-        None => guard(CapString::from(reason), alloc),
+        None => CapString::from(reason),
     })
 }
 
@@ -808,7 +808,7 @@ pub(crate) fn create_private_cfg_dir<'a>(
             candidates.push((dir, false));
         }
         if let Some(dir) = &home_cfg {
-            candidates.push((dir.0.as_str(), true));
+            candidates.push((dir.as_str(), true));
         }
         create_private_cfg_dir_in(candidates.as_slice(), tag, expected_uid, alloc)
     }
@@ -830,10 +830,10 @@ fn stage_linux_clang_cfg<'a>(
     embed_runtime_paths: bool,
     work_guard: &mut RunWorkGuard<'_, 'a>,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, CapString>, NativeUnitError> {
+) -> Result<CapString, NativeUnitError> {
     let default_rel = join_parts(&["cfg/", run_key], alloc);
-    let default_dir = join_parts(&[native.work, "/", default_rel.0.as_str()], alloc);
-    let (stage_base, stage_rel, cfg_dir) = if default_dir.0.as_str().bytes().any(|b| b.is_ascii_whitespace()) {
+    let default_dir = join_parts(&[native.work, "/", default_rel.as_str()], alloc);
+    let (stage_base, stage_rel, cfg_dir) = if default_dir.as_str().bytes().any(|b| b.is_ascii_whitespace()) {
         let fifo_leaf = native
             .jobs
             .fifo()
@@ -843,19 +843,19 @@ fn stage_linux_clang_cfg<'a>(
             .unwrap_or("run");
         let short_key = run_key.get(..16).unwrap_or(run_key);
         let tag = join_parts(&["blaze-clang-cfg-", fifo_leaf, "-", short_key], alloc);
-        let (base, rel) = create_private_cfg_dir(tag.0.as_str(), alloc).map_err(|why| NativeUnitError::Files {
+        let (base, rel) = create_private_cfg_dir(tag.as_str(), alloc).map_err(|why| NativeUnitError::Files {
             package: pkg_label.to_owned(),
-            folder: default_dir.0.as_str().to_owned(),
+            folder: default_dir.as_str().to_owned(),
             why: why.0.as_str().to_owned(),
         })?;
         work_guard.push_external_dir(base.0.as_str(), rel.0.as_str());
         let full = join_parts(&[base.0.as_str(), "/", rel.0.as_str()], alloc);
         (base, rel, full)
     } else {
-        work_guard.push_dir(default_rel.0.as_str());
+        work_guard.push_dir(default_rel.as_str());
         let (io, work_root) = work_guard.world();
-        let created = fresh_folder_on(io, work_root, native.work, default_rel.0.as_str(), &[], pkg_label, alloc)?;
-        (guard(CapString::from(native.work), alloc), default_rel, guard(CapString::from(&created), alloc))
+        let created = fresh_folder_on(io, work_root, native.work, default_rel.as_str(), &[], pkg_label, alloc)?;
+        (CapString::from(native.work), default_rel, CapString::from(&created))
     };
     let failed = |why: &str| NativeUnitError::Files {
         package: pkg_label.to_owned(),
@@ -866,15 +866,15 @@ fn stage_linux_clang_cfg<'a>(
         Sysroot::LinuxHost => {
             let ld_lld_path = {
                 let shelf_ld = join_parts(&[native.shelf, "/bin/ld.lld"], alloc);
-                if Path::new(shelf_ld.0.as_str()).exists() {
+                if Path::new(shelf_ld.as_str()).exists() {
                     Some(shelf_ld)
                 } else {
                     #[cfg(unix)]
                     let shelf_lld = join_parts(&[native.shelf, "/bin/lld"], alloc);
                     let staged_ld = join_parts(&[cfg_dir.0.as_str(), "/ld.lld"], alloc);
                     #[cfg(unix)]
-                    unix_symlink(shelf_lld.0.as_str(), staged_ld.0.as_str())
-                        .map_err(|e| failed(format_scratch(alloc, format_args!("could not link ld.lld: {e}")).0.as_str()))?;
+                    unix_symlink(shelf_lld.as_str(), staged_ld.as_str())
+                        .map_err(|e| failed(format_scratch(alloc, format_args!("could not link ld.lld: {e}")).as_str()))?;
                     Some(staged_ld)
                 }
             };
@@ -887,7 +887,7 @@ fn stage_linux_clang_cfg<'a>(
                 gcc_lib_dir: native.sdk_gcc_lib,
                 dynamic_linker: native.sdk_dynamic_linker,
                 rpaths: rpath_strs.as_slice(),
-                ld_lld: ld_lld_path.as_ref().map(|path| path.0.as_str()),
+                ld_lld: ld_lld_path.as_ref().map(|path| path.as_str()),
                 embed_runtime_paths,
             };
             toolchain::format_linux_clang_cfg(native.sdk, link, shown_maps, shelf, alloc)
@@ -913,16 +913,16 @@ fn stage_linux_clang_cfg<'a>(
     let stage_root = subdir_for_abs(native.fs_root, stage_base.0.as_str())
         .map_err(|e| failed(crate::record::home_why_str(&e.why)))?;
     let cx = io.cx(WORK_TREE_DEADLINE, TASK_FRAME).map_err(|e| failed(&e.to_string()))?;
-    let path = bstd::path::Path::new(cfg_rel_file.0.as_str()).map_err(|e| failed(&e.to_string()))?;
-    let file = stage_root.create(&cx, &path).map_err(|e| failed(format_scratch(alloc, format_args!("clang.cfg: {e}")).0.as_str()))?;
+    let path = bstd::path::Path::new(cfg_rel_file.as_str()).map_err(|e| failed(&e.to_string()))?;
+    let file = stage_root.create(&cx, &path).map_err(|e| failed(format_scratch(alloc, format_args!("clang.cfg: {e}")).as_str()))?;
     if let Err(e) = file.write_at(&cx, 0, cfg_text.as_bytes(), Durable::No) {
         let why = match file.close(&cx, Durable::No) {
             Ok(_) => format_scratch(alloc, format_args!("write clang.cfg: {e}")),
             Err(close) => format_scratch(alloc, format_args!("write clang.cfg: {e}. Close also failed: {close}")),
         };
-        return Err(failed(why.0.as_str()));
+        return Err(failed(why.as_str()));
     }
-    file.close(&cx, Durable::No).map_err(|e| failed(format_scratch(alloc, format_args!("clang.cfg: {e}")).0.as_str()))?;
+    file.close(&cx, Durable::No).map_err(|e| failed(format_scratch(alloc, format_args!("clang.cfg: {e}")).as_str()))?;
     Ok(cfg_path)
 }
 
@@ -1024,7 +1024,7 @@ fn cached_mem_pkg_folder(
                 return Err(failed("cached package path was redirected".to_owned()));
             }
             // Recheck the complete published tree, including empty directories.
-            let path = bstd::path::Path::new(final_rel.0.as_str()).map_err(|e| failed(e.to_string()))?;
+            let path = bstd::path::Path::new(final_rel.as_str()).map_err(|e| failed(e.to_string()))?;
             let dir = root.subdir(&path);
             let entries = list_files(&dir, &final_dir, true, alloc, |_| true).map_err(|e| failed(e.to_string()))?;
             let mut expected = std::collections::BTreeMap::new();
@@ -1083,12 +1083,12 @@ fn cached_mem_pkg_folder(
         return Ok(final_dir);
     }
     let stage_rel = format_scratch(alloc, format_args!("pkg-cache/.stage-{run_key}"));
-    let _ = fresh_folder_on(io, root, work, stage_rel.0.as_str(), files, package, alloc)?;
+    let _ = fresh_folder_on(io, root, work, stage_rel.as_str(), files, package, alloc)?;
     let cx = io.cx(WORK_TREE_DEADLINE, TASK_FRAME).map_err(|e| failed(e.to_string()))?;
-    let from = bstd::path::Path::new(stage_rel.0.as_str()).map_err(|e| failed(e.to_string()))?;
-    let to = bstd::path::Path::new(final_rel.0.as_str()).map_err(|e| failed(e.to_string()))?;
+    let from = bstd::path::Path::new(stage_rel.as_str()).map_err(|e| failed(e.to_string()))?;
+    let to = bstd::path::Path::new(final_rel.as_str()).map_err(|e| failed(e.to_string()))?;
     if let Err(error) = root.rename_replacing_unsynced(&cx, &from, &to, bstd::fs::Unsynced::No) {
-        remove_tree_under_on(io, root, stage_rel.0.as_str(), alloc);
+        remove_tree_under_on(io, root, stage_rel.as_str(), alloc);
         if !present()? {
             return Err(failed(format!("could not publish cached package tree: {error}")));
         }
@@ -1275,10 +1275,10 @@ pub(crate) fn native_outputs_in<'a>(
     let mut programs = Scratch::new(alloc);
     for tool in tools.iter() {
         for (at, program) in tool.programs_in(native.shelf, alloc).into_iter().enumerate() {
-            let mut name = guard(CapString::from(tool.name), alloc);
+            let mut name = CapString::from(tool.name);
             if at > 0 {
-                name.0.push('+');
-                name.0.push_str(program.as_str());
+                name.push('+');
+                name.push_str(program.as_str());
             }
             programs.push((name, program, *tool));
         }
@@ -1292,7 +1292,7 @@ pub(crate) fn native_outputs_in<'a>(
         }
         let (dir, file) = program.rsplit_once('/').unwrap_or(("/", program));
         let digest = read_file(native.fs_root, if dir.is_empty() { "/" } else { dir }, file, blaze_sha256::digest)?;
-        tool_keys.push(HostToolKey::of(tool, name.0.as_str(), digest));
+        tool_keys.push(HostToolKey::of(tool, name.as_str(), digest));
     }
 
     // The key: the compiler by its shelf digest, the SDK by its version (D69), the tools.
@@ -1337,7 +1337,7 @@ pub(crate) fn native_outputs_in<'a>(
         blaze_hex::decode_array::<32>(digest.as_bytes())
             .map_err(|error| NativeUnitError::Shelf { shelf: native.shelf.to_owned(), error: Some(error) })?
     };
-    let parts = NativeKeyParts { compiler, target: setting.target, sysroot: sysroot_key.0.as_str(), host_tools: &tool_keys };
+    let parts = NativeKeyParts { compiler, target: setting.target, sysroot: sysroot_key.as_str(), host_tools: &tool_keys };
     let probe_table = Table { rows: setting.table.as_slice() };
     let answers = match &setting.probes {
         Some(probes) => {
@@ -1466,7 +1466,7 @@ pub(crate) fn native_outputs_in<'a>(
                 });
             }
             let (io, root_dir) = work_guard.world();
-            let dir = cached_mem_pkg_folder(io, root_dir, native.work, run_key.0.as_str(), &pkg(), files, alloc)?;
+            let dir = cached_mem_pkg_folder(io, root_dir, native.work, run_key.as_str(), &pkg(), files, alloc)?;
             // The tree is cached read-only under `pkg-cache/<digest>/` and never deleted per run;
             // the package is at the root's folder in it (`""` for a registry crate, whose tree is
             // its package; a git package's dir, D230), the folder `CARGO_MANIFEST_DIR` and the cwd
@@ -1480,9 +1480,9 @@ pub(crate) fn native_outputs_in<'a>(
     let out_rel = format_scratch(alloc, format_args!("out/{}", run_key.0.as_str()));
     let out_dir = {
         let (io, root_dir) = work_guard.world();
-        fresh_folder_on(io, root_dir, native.work, out_rel.0.as_str(), &[], &pkg(), alloc)?
+        fresh_folder_on(io, root_dir, native.work, out_rel.as_str(), &[], &pkg(), alloc)?
     };
-    work_guard.push_dir(out_rel.0.as_str());
+    work_guard.push_dir(out_rel.as_str());
     let clang_major = toolchain::clang_major(CLANG_JSON).map_err(|e| pin(e.to_string()))?;
     // N7: the fact shim the command placed in its work folder, and this run's facts folder.
     // A native run's probes are answered from the pins through the fact shim; the questions
@@ -1500,15 +1500,15 @@ pub(crate) fn native_outputs_in<'a>(
     let facts = native_facts::prepare_with_probes(
         shim,
         native.work,
-        run_key.0.as_str(),
+        run_key.as_str(),
         pins,
         setting.host,
         &probe_table,
         alloc,
     )
     .map_err(facts_error)?;
-    work_guard.push_dir(format_scratch(alloc, format_args!("facts/{}", run_key.0.as_str())).0.as_str());
-    work_guard.push_file(format_scratch(alloc, format_args!("facts/{}.lock", run_key.0.as_str())).0.as_str());
+    work_guard.push_dir(format_scratch(alloc, format_args!("facts/{}", run_key.0.as_str())).as_str());
+    work_guard.push_file(format_scratch(alloc, format_args!("facts/{}.lock", run_key.0.as_str())).as_str());
     // The home's file area: each file the script leaves goes there by digest, renamed, never
     // read whole (librocksdb-sys's 810 MB archive); made once, canonical as Seatbelt's paths.
     let area = setting.store.join(blaze_build_script::outputs::FILE_AREA);
@@ -1521,10 +1521,10 @@ pub(crate) fn native_outputs_in<'a>(
     let deps_rel = format_scratch(alloc, format_args!("deps/{}", run_key.0.as_str()));
     let laid = {
         let (_, work_dir) = work_guard.world();
-        dep_mount::native::lay_with_area(work_dir, native.work, deps_rel.0.as_str(), Some(Path::new(&area)), producers, deps, alloc).map_err(dep_error)?
+        dep_mount::native::lay_with_area(work_dir, native.work, deps_rel.as_str(), Some(Path::new(&area)), producers, deps, alloc).map_err(dep_error)?
     };
     if !laid.folders.is_empty() {
-        work_guard.push_dir(deps_rel.0.as_str());
+        work_guard.push_dir(deps_rel.as_str());
     }
     let mut run_deps = Scratch::new(alloc);
     for (dep, value) in deps.iter().zip(laid.values.iter()) {
@@ -1581,7 +1581,7 @@ pub(crate) fn native_outputs_in<'a>(
         Some(stage_linux_clang_cfg(
             &native,
             setting.target,
-            run_key.0.as_str(),
+            run_key.as_str(),
             &pkg(),
             shown_maps.as_slice(),
             shelf,
@@ -1597,7 +1597,7 @@ pub(crate) fn native_outputs_in<'a>(
         sysroot_kind: native.sysroot,
         sysroot: native.sdk,
         sysroot_extra_reads: sysroot_extra_reads.as_slice(),
-        linux_clang_cfg: linux_clang_cfg.as_ref().map(|path| path.0.as_str()),
+        linux_clang_cfg: linux_clang_cfg.as_ref().map(|path| path.as_str()),
         out_dir: &out_dir,
         package: &package_dir,
         seen: root.seen(),
@@ -1649,7 +1649,7 @@ pub(crate) fn native_outputs_in<'a>(
                 pkg_real: &package_dir,
                 out_dir: &out_dir,
                 work: native.work,
-                key_hex: run_key.0.as_str(),
+                key_hex: run_key.as_str(),
                 package_label: name,
                 run: &run,
                 laid_folders: &laid_folders,
@@ -1699,8 +1699,8 @@ pub(crate) fn native_outputs_in<'a>(
     Ok(ScriptRun { outputs: ran.outputs, base, reads, fuel: 0, peak_memory: 0, spawns: 0 })
 }
 
-enum RerunTarget<'a> {
-    WorkspaceRel(Guarded<'a, CapString>),
+enum RerunTarget {
+    WorkspaceRel(CapString),
     OutDir,
     WorkspaceRoot,
     Escape,
@@ -1715,7 +1715,7 @@ fn strip_dir_prefix<'p>(path: &'p str, dir: &str) -> Option<&'p str> {
     }
 }
 
-fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str, alloc: Alloc<'a>) -> RerunTarget<'a> {
+fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str, alloc: Alloc<'a>) -> RerunTarget {
     let mut segs = Scratch::new(alloc);
     if !base_rel.is_empty() {
         for seg in base_rel.split('/') {
@@ -1738,12 +1738,12 @@ fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str, alloc: Alloc<'a>
     if segs.is_empty() {
         return RerunTarget::WorkspaceRoot;
     }
-    let mut out = guard(CapString::new(), alloc);
+    let mut out = CapString::new();
     for (idx, seg) in segs.iter().enumerate() {
         if idx > 0 {
-            out.0.push('/');
+            out.push('/');
         }
-        out.0.push_str(seg);
+        out.push_str(seg);
     }
     RerunTarget::WorkspaceRel(out)
 }
@@ -1751,7 +1751,7 @@ fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str, alloc: Alloc<'a>
 /// Resolves a `cargo:rerun-if-changed=<raw>` path to a normalized workspace-relative path.
 /// Returns `WorkspaceRoot` or `Escape` when the path cannot be safely narrowed below the full
 /// workspace root, causing certification to fall back to the coarse workspace read list.
-fn resolve_rerun_path<'a>(raw: &str, ws_real: &str, pkg_rel: &str, out_dir: &str, alloc: Alloc<'a>) -> RerunTarget<'a> {
+fn resolve_rerun_path<'a>(raw: &str, ws_real: &str, pkg_rel: &str, out_dir: &str, alloc: Alloc<'a>) -> RerunTarget {
     if raw.is_empty() {
         return RerunTarget::Escape;
     }
@@ -1884,7 +1884,7 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) ->
     let cert_out_rel = format_scratch(alloc, format_args!("out/{}", cert_key.0.as_str()));
     let cert_out_dir = {
         let (_, work_dir) = cert_guard.world();
-        match fresh_folder(work_dir, input.work, cert_out_rel.0.as_str(), &[], input.package_label, alloc) {
+        match fresh_folder(work_dir, input.work, cert_out_rel.as_str(), &[], input.package_label, alloc) {
             Ok(dir) => dir,
             Err(err) => {
                 bstd::error::ignored(err, UnitIgnore::CertifyFallback);
@@ -1892,20 +1892,20 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) ->
             }
         }
     };
-    cert_guard.push_dir(cert_out_rel.0.as_str());
+    cert_guard.push_dir(cert_out_rel.as_str());
     let cert_facts = match input.shim {
         Some(shim) => {
             let f = certification_observation(native_facts::prepare_with_probes(
                 shim,
                 input.work,
-                cert_key.0.as_str(),
+                cert_key.as_str(),
                 input.pins,
                 input.host,
                 input.table,
                 alloc,
             ))?;
-            cert_guard.push_dir(format_scratch(alloc, format_args!("facts/{}", cert_key.0.as_str())).0.as_str());
-            cert_guard.push_file(format_scratch(alloc, format_args!("facts/{}.lock", cert_key.0.as_str())).0.as_str());
+            cert_guard.push_dir(format_scratch(alloc, format_args!("facts/{}", cert_key.0.as_str())).as_str());
+            cert_guard.push_file(format_scratch(alloc, format_args!("facts/{}.lock", cert_key.0.as_str())).as_str());
             Some(f)
         }
         None => None,
@@ -1954,7 +1954,7 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) ->
                 RerunTarget::WorkspaceRel(rel) => candidates.push(rel),
             }
         }
-        candidates.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+        candidates.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
 
         let mut confined_files = Scratch::new(alloc);
         let mut granted_dirs = Scratch::new(alloc);
@@ -1962,7 +1962,7 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) ->
         let mut specs: GuardedVec<'a, ReadSpec<'a>> = GuardedVec::new(alloc);
 
         let mut previous = None;
-        for rel_str in candidates.iter().map(|candidate| candidate.0.as_str()) {
+        for rel_str in candidates.iter().map(|candidate| candidate.as_str()) {
             if previous == Some(rel_str) {
                 continue;
             }
@@ -1984,7 +1984,7 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) ->
                     let listing = certification_observation(TreeRead::Listing.answer(input.tree, rel_str))?;
                     specs.push(("dir:", GuardedString::from_str(rel_str, alloc), listing));
                     let full_dir = format_scratch(alloc, format_args!("{}/{rel_str}", input.ws_real));
-                    let sub_cap = match subdir_for_abs(fs_root, full_dir.0.as_str()) {
+                    let sub_cap = match subdir_for_abs(fs_root, full_dir.as_str()) {
                         Ok(dir) => dir,
                         Err(err) => {
                             bstd::error::ignored(err, UnitIgnore::CertifyFallback);
@@ -2011,14 +2011,14 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) ->
                         specs.push(("file:", file_rel, file_digest));
                     }
                     granted_dirs.push(full_dir);
-                    granted_dir_rels.push(guard(CapString::from(rel_str), alloc));
+                    granted_dir_rels.push(CapString::from(rel_str));
                 }
                 Ok(Some(digest)) => {
                     if !input.tree.is_direct(rel_str) {
                         cleanup_cert_dir(fs_root, &cert_out_dir, alloc);
                         return None;
                     }
-                    confined_files.push(guard(CapString::from(rel_str), alloc));
+                    confined_files.push(CapString::from(rel_str));
                     specs.push(("file:", GuardedString::from_str(rel_str, alloc), Some(digest)));
                 }
             }
@@ -2026,8 +2026,8 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) ->
 
         // Ensure `c.package` (the child's cwd) gets ancestor `file-read-metadata` in the SBPL
         // profile by anchoring at least one existing direct file or directory under `pkg_rel`.
-        let has_cwd_anchor = confined_files.iter().any(|f| covers_package(f.0.as_str(), pkg_rel))
-            || granted_dir_rels.iter().any(|d| covers_package(d.0.as_str(), pkg_rel));
+        let has_cwd_anchor = confined_files.iter().any(|f| covers_package(f.as_str(), pkg_rel))
+            || granted_dir_rels.iter().any(|d| covers_package(d.as_str(), pkg_rel));
         if !has_cwd_anchor {
             let mut anchored = false;
             for name in ["build.rs", "Cargo.toml"] {
@@ -2035,7 +2035,7 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) ->
                 if input.tree.is_direct(anchor.as_str()) {
                     if let Ok(Some(digest)) = TreeRead::File.answer(input.tree, anchor.as_str()) {
                         if digest != NOT_A_FILE {
-                            confined_files.push(guard(CapString::from(anchor.as_str()), alloc));
+                            confined_files.push(CapString::from(anchor.as_str()));
                             specs.push(("file:", anchor, Some(digest)));
                             anchored = true;
                             break;
@@ -2050,13 +2050,13 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) ->
         }
 
         let mut confined_refs = Scratch::with_capacity(confined_files.len(), alloc);
-        confined_refs.extend(confined_files.iter().map(|file| file.0.as_str()));
+        confined_refs.extend(confined_files.iter().map(|file| file.as_str()));
         confined_refs.sort_unstable();
         confined_refs.dedup();
         let mut cert_reads = Scratch::new(alloc);
         cert_reads.extend_from_slice(input.laid_folders);
         for dir in granted_dirs.iter() {
-            cert_reads.push(dir.0.as_str());
+            cert_reads.push(dir.as_str());
         }
 
         let cert_run = NativeScript {

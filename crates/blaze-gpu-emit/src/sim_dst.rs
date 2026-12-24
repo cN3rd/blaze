@@ -452,12 +452,12 @@ fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc
         check_npu_eligible(graph, required - 1),
         Err(NpuIneligibleReason::ExceedsSramBudget { required, available: required - 1 }),
     );
-    let mut mil = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+    let mut mil = LinearGuard::new(String::new(), |v| drop(v));
     emit_ane_mil(graph, &proof, &mut Sink(&mut mil, alloc))?;
     assert!(mil.as_str().starts_with("program(1.3)\n"));
-    let mut declaration = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
-    let mut legacy = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
-    let mut returns = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+    let mut declaration = LinearGuard::new(String::new(), |v| drop(v));
+    let mut legacy = LinearGuard::new(String::new(), |v| drop(v));
+    let mut returns = LinearGuard::new(String::new(), |v| drop(v));
     let mut assert_tensor =
         |shape: Shape, abi: crate::AneTensorAbi, variable: &str, suffix: &str| -> core::fmt::Result {
             let [rows, cols] = match shape.rank {
@@ -485,7 +485,7 @@ fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc
             }
             Ok(())
         };
-    let mut name = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+    let mut name = LinearGuard::new(String::new(), |v| drop(v));
     for (node, &dead) in graph.nodes().iter().zip(graph.dead_flags()) {
         if let (ComputeOp::Input { slot, .. }, false) = (node.op, dead) {
             let abi = ane_input_abi(graph, &proof, slot)?;
@@ -660,7 +660,7 @@ fn dst_compute_graph_egraph_ane_abi_and_oracle() {
                 }
             }
             check_mil_abi(&graph, workload, m, k, alloc).map_err(|err| oracle_error(err, alloc))?;
-            let mut shader = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+            let mut shader = LinearGuard::new(String::new(), |v| drop(v));
             emit_compute_msl_for_target(
                 &graph,
                 None,

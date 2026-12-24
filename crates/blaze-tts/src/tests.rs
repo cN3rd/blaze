@@ -138,7 +138,7 @@ fn direct_g2p_bounds_input_even_when_no_phonemes_are_emitted() {
     { 
         let bytes = [b'!'; crate::frontend::MAX_INPUT_BYTES + 1];
         let word = core::str::from_utf8(&bytes).expect("ASCII punctuation");
-        let mut phones = LinearGuard::new(blaze_own::cap::CompactVec::new(), |v| v.drop_with(erased.handle()));
+        let mut phones = LinearGuard::new(blaze_own::cap::CompactVec::new(), |v| drop(v));
         crate::word_to_phonemes("café", &mut phones).expect("mixed UTF-8 word");
         let before = phones.len();
         assert!(before > 0);
@@ -176,7 +176,7 @@ fn frontend_normalizes_numbers_abbreviations_and_plans_prosody() {
         // 2. Decimals & tech abbreviations
         let norm_dec = normalize_text("API CPU TTS latency is 26.3 ms at 24kHz.", alloc)
             .expect("normalize decimals & tech abbreviations");
-        let norm_dec = LinearGuard::new(norm_dec, |v| v.drop_with(erased.handle()));
+        let norm_dec = LinearGuard::new(norm_dec, |v| drop(v));
         assert_eq!(
             norm_dec.as_str(),
             "ay pee eye see pee you tee tee ess latency is twenty six point three milliseconds at twenty four kilohertz."
@@ -478,7 +478,7 @@ fn gpu_vocoder_pipeline_verifies_kernels_and_matches_cpu_bit_exact() {
         // 5. Execute bit-exact CPU reference over the exact same weights & frames!
         let cpu_samples = run_vocoder_cpu_reference(&weights, frames, alloc)
             .expect("execute CPU reference vocoder");
-        let cpu_samples = LinearGuard::new(cpu_samples, |v| v.drop_with(erased.handle()));
+        let cpu_samples = LinearGuard::new(cpu_samples, |v| drop(v));
 
         assert_eq!(gpu_res.samples.len(), cpu_samples.len());
         assert!(!cpu_samples.is_empty());

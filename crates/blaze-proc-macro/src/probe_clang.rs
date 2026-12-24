@@ -1024,12 +1024,12 @@ pub fn open_command_c_probes_at_root<'a>(
             Ok(pin) => pin,
             Err(e) => {
                 let msg = format_scratch(alloc, format_args!("{e}"));
-                return CProbeSetting::Unavailable(OwnArc::from_str_in(msg.0.as_str(), shared));
+                return CProbeSetting::Unavailable(OwnArc::from_str_in(msg.as_str(), shared));
             }
         };
         if let Err(e) = shelf_pins::shelf_program(CLANG_JSON, host, "clang-23") {
             let msg = format_scratch(alloc, format_args!("{e}"));
-            return CProbeSetting::Unavailable(OwnArc::from_str_in(msg.0.as_str(), shared));
+            return CProbeSetting::Unavailable(OwnArc::from_str_in(msg.as_str(), shared));
         }
         let Ok(home_rel) = bstd::path::Path::new(home_leaf) else {
             return CProbeSetting::Unavailable(OwnArc::from_str_in("invalid blaze home path", shared));
@@ -1043,7 +1043,7 @@ pub fn open_command_c_probes_at_root<'a>(
             Ok(dir) => dir,
             Err(e) => {
                 let msg = format_scratch(alloc, format_args!("c-probe home capability: {e}"));
-                return CProbeSetting::Unavailable(OwnArc::from_str_in(msg.0.as_str(), shared));
+                return CProbeSetting::Unavailable(OwnArc::from_str_in(msg.as_str(), shared));
             }
         };
         let io = blaze_v2.world().share();
@@ -1054,7 +1054,7 @@ pub fn open_command_c_probes_at_root<'a>(
         let mut shelf_hex = [0; 64];
         let shelf_hex = blaze_hex::encode_array_str(&pin.sha256, &mut shelf_hex);
         let shelf_sub_str = format_scratch(alloc, format_args!("toolchain/clang/{shelf_hex}"));
-        let Ok(shelf_sub) = bstd::path::Path::new(shelf_sub_str.0.as_str()) else {
+        let Ok(shelf_sub) = bstd::path::Path::new(shelf_sub_str.as_str()) else {
             return CProbeSetting::Unavailable(OwnArc::from_str_in("invalid c-probe shelf path", shared));
         };
         let shelf_dir_cap = blaze_v2.subdir(&shelf_sub);
@@ -1065,14 +1065,14 @@ pub fn open_command_c_probes_at_root<'a>(
             alloc,
             format_args!("{home_leaf}/{}", bstd::procs::hermetic::ELF_INODE_RECORD_SUBDIR),
         );
-        let Ok(elf_rel) = bstd::path::Path::new(elf_rel_str.0.as_str()) else {
+        let Ok(elf_rel) = bstd::path::Path::new(elf_rel_str.as_str()) else {
             return CProbeSetting::Unavailable(OwnArc::from_str_in("invalid c-probe elf inode-record path", shared));
         };
         let elf_record_dir = match fs.home(cx, home_parent, &elf_rel) {
             Ok(dir) => Some(dir),
             Err(e) => {
                 let msg = format_scratch(alloc, format_args!("c-probe elf inode-record capability: {e}"));
-                return CProbeSetting::Unavailable(OwnArc::from_str_in(msg.0.as_str(), shared));
+                return CProbeSetting::Unavailable(OwnArc::from_str_in(msg.as_str(), shared));
             }
         };
         let work_rel = "native-work/c-probes";
@@ -1432,7 +1432,7 @@ impl HermeticClangProbe {
                 probe_began,
                 &stage_cx,
                 &task_dir,
-                task_real.0.as_str(),
+                task_real.as_str(),
                 alloc,
             )
         };
@@ -1517,7 +1517,7 @@ impl HermeticClangProbe {
                 return Err(own_fmt(format_args!("c-probe input `{}` missing from OUT_DIR", rel.as_str()), alloc));
             };
             let local_name = placeholder_filename(spelled.as_str(), alloc);
-            let file_rel = bstd::path::Path::new(local_name.0.as_str())
+            let file_rel = bstd::path::Path::new(local_name.as_str())
                 .map_err(|e| own_fmt(format_args!("invalid probe input `{}`: {e}", local_name.0.as_str()), alloc))?;
             let host_file = format_scratch(alloc, format_args!("{task_real}/{}", local_name.0.as_str()));
             task_dir
@@ -1556,14 +1556,14 @@ impl HermeticClangProbe {
         if matches!(probe.row.program.as_str(), "c++" | "clang++" | "g++") {
             arg_refs.push("--driver-mode=g++");
         }
-        arg_refs.extend_from_slice(&["-fintegrated-cc1", "--no-default-config", "-resource-dir", resource_dir.0.as_str()]);
+        arg_refs.extend_from_slice(&["-fintegrated-cc1", "--no-default-config", "-resource-dir", resource_dir.as_str()]);
         // Canonicalization refuses explicit sysroot flags. Place the implicit
         // root before guest arguments so neither "--" nor an option operand
         // such as "-D --sysroot" can consume or suppress it.
         if let Some(sdk) = sdk_str {
             arg_refs.extend_from_slice(&["-isysroot", sdk]);
         }
-        arg_refs.extend(owned_args.iter().map(|arg| arg.0.as_str()));
+        arg_refs.extend(owned_args.iter().map(|arg| arg.as_str()));
 
         // Build strictly ascending environment (`CLANG_ENV` + synchronized `SOURCE_DATE_EPOCH`).
         let mut owned_env = Scratch::with_capacity(probe.exec_env.len(), alloc);
@@ -1574,7 +1574,7 @@ impl HermeticClangProbe {
         // Always give Clang its own confined output directory as `TMPDIR` (ambient host `TMPDIR`
         // values are intentionally excluded from `CLANG_ENV` / `ProbeKey` for machine independence).
         let mut env_refs = Scratch::with_capacity(owned_env.len() + 2, alloc);
-        env_refs.extend(owned_env.iter().map(|(key, value)| (*key, value.0.as_str())));
+        env_refs.extend(owned_env.iter().map(|(key, value)| (*key, value.as_str())));
         env_refs.push(("TMPDIR", task_real));
         let epoch_clock = resolve_source_date_epoch(&mut env_refs);
         env_refs.sort_unstable_by(|a, b| a.0.cmp(b.0));
@@ -1671,7 +1671,7 @@ impl HermeticClangProbe {
         // Driver diagnostics already carry the requested compiler spelling natively via `with_arg0`,
         // so user-produced preprocessor output (e.g. `clang-23: marker`) is never rewritten.
         let requested = probe.row.program.as_str();
-        let placeholder_pairs = || placeholders.iter().map(|(key, path)| (*key, path.0.as_str()));
+        let placeholder_pairs = || placeholders.iter().map(|(key, path)| (*key, path.as_str()));
         let stdout = normalize_reply(raw_out, requested, self.clang_path.as_str(), self.shelf_dir.as_str(), task_real, sdk_str, placeholder_pairs(), alloc);
         let stderr = normalize_reply(raw_err, requested, self.clang_path.as_str(), self.shelf_dir.as_str(), task_real, sdk_str, placeholder_pairs(), alloc);
         Ok(ProbeAnswer { code, stdout, stderr })
@@ -1712,16 +1712,16 @@ fn render_segments<'a>(
     segs: &[Segment<'_>],
     task_dir: &str,
     sdk_dir: Option<&str>,
-    placeholders: &[(&str, Guarded<'a, String>)],
+    placeholders: &[(&str, String)],
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, String>, GuardedString<'a>> {
-    let mut out = guard(String::new(), alloc);
+) -> Result<String, GuardedString<'a>> {
+    let mut out = String::new();
     for seg in segs {
         match seg {
-            Segment::Literal(lit) => out.0.push_str(lit.as_str()),
-            Segment::OutDir => out.0.push_str(task_dir),
+            Segment::Literal(lit) => out.push_str(lit.as_str()),
+            Segment::OutDir => out.push_str(task_dir),
             Segment::SdkRoot => match sdk_dir {
-                Some(sdk) => out.0.push_str(sdk),
+                Some(sdk) => out.push_str(sdk),
                 None => {
                     return Err(GuardedString::from_str_in(
                         "c-probe references SDKROOT without a configured SDK root (rule 3)",
@@ -1729,10 +1729,10 @@ fn render_segments<'a>(
                     ));
                 }
             },
-            Segment::Mount => out.0.push_str("/package"),
+            Segment::Mount => out.push_str("/package"),
             Segment::Placeholder(spelled) => {
                 if let Some((_, host_file)) = placeholders.iter().find(|(key, _)| *key == spelled.as_str()) {
-                    out.0.push_str(host_file.0.as_str());
+                    out.push_str(host_file.as_str());
                 } else {
                     return Err(own_fmt(format_args!("unbound c-probe placeholder `{}`", spelled.as_str()), alloc));
                 }
@@ -1758,7 +1758,7 @@ fn make_unique_task_dir<'a>(
     for _ in 0..32u32 {
         let seq = PROBE_SEQ.fetch_add(1, Ordering::Relaxed);
         let dir_name = format_scratch(alloc, format_args!("p-{pid}-{wall:x}-{seq}"));
-        let task_rel = bstd::path::Path::new(dir_name.0.as_str())
+        let task_rel = bstd::path::Path::new(dir_name.as_str())
             .map_err(|e| own_fmt(format_args!("invalid c-probe task dir `{}`: {e}", dir_name.0.as_str()), alloc))?;
         match work_root.make_dir(cx, &task_rel, bstd::fs::Durable::No) {
             Ok(dir) => return Ok((dir_name, task_rel, dir)),
@@ -1770,13 +1770,13 @@ fn make_unique_task_dir<'a>(
 }
 
 #[cfg(target_os = "linux")]
-fn placeholder_filename<'a>(spelled: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
+fn placeholder_filename<'a>(spelled: &str, alloc: Alloc<'a>) -> String {
     if let Some(rest) = spelled.strip_prefix(c_tasks_probe::INPUT) {
         format_scratch(alloc, format_args!("in{rest}"))
     } else if let Some(rest) = spelled.strip_prefix(c_tasks_probe::OUTPUT) {
         format_scratch(alloc, format_args!("out{rest}"))
     } else {
-        guard(String::from("file"), alloc)
+        String::from("file")
     }
 }
 

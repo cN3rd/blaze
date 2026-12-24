@@ -330,7 +330,7 @@ pub struct CallContextResolution {
 
 impl DropWith<Alloc<'_>> for CallContextResolution {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.args.drop_with(alloc);
+        drop(self.args);
     }
 }
 
@@ -351,7 +351,7 @@ pub struct ContextEnv<'a> {
 
 impl DropWith<Alloc<'_>> for ContextEnv<'_> {
     fn drop_with(#[blaze::consumes] self, alloc: Alloc<'_>) {
-        self.origins.drop_with(alloc);
+        drop(self.origins);
     }
 }
 

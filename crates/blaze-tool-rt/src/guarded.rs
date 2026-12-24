@@ -116,57 +116,57 @@ pub fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(
 }
 
 /// A scratch vector whose guard releases the allocation on every exit path.
-pub struct Scratch<'a, T>(Guarded<'a, Vec<T>>);
+pub struct Scratch<T>(Vec<T>);
 
-impl<'a, T> Scratch<'a, T> {
+impl<'a, T> Scratch<T> {
     pub fn new(alloc: Alloc<'a>) -> Self {
-        Self(guard(Vec::new(), alloc))
+        Self(Vec::new())
     }
 
     /// Bound the initial reservation. Longer inputs grow the vector as items arrive.
     pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
-        Self(guard(Vec::with_capacity(capacity.min(1024)), alloc))
+        Self(Vec::with_capacity(capacity.min(1024)))
     }
 
-    pub fn into_inner(self) -> Guarded<'a, Vec<T>> {
+    pub fn into_inner(self) -> Vec<T> {
         self.0
     }
 }
 
-impl<T> Deref for Scratch<'_, T> {
+impl<T> Deref for Scratch<T> {
     type Target = Vec<T>;
 
     fn deref(&self) -> &Self::Target {
-        &self.0.0
+        &self.0
     }
 }
 
-impl<T> DerefMut for Scratch<'_, T> {
+impl<T> DerefMut for Scratch<T> {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0.0
+        &mut self.0
     }
 }
 
-impl<T: fmt::Debug> fmt::Debug for Scratch<'_, T> {
+impl<T: fmt::Debug> fmt::Debug for Scratch<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_slice(), formatter)
     }
 }
 
-impl<T: PartialEq> PartialEq for Scratch<'_, T> {
+impl<T: PartialEq> PartialEq for Scratch<T> {
     fn eq(&self, other: &Self) -> bool {
         self.as_slice() == other.as_slice()
     }
 }
 
-impl<T: Eq> Eq for Scratch<'_, T> {}
+impl<T: Eq> Eq for Scratch<T> {}
 
 /// Keeps the vector guarded even when a consumer stops before the last item.
-pub struct ScratchIntoIter<'a, T>(Scratch<'a, T>);
+pub struct ScratchIntoIter<T>(Scratch<T>);
 
-impl<'a, T> IntoIterator for Scratch<'a, T> {
+impl<'a, T> IntoIterator for Scratch<T> {
     type Item = T;
-    type IntoIter = ScratchIntoIter<'a, T>;
+    type IntoIter = ScratchIntoIter<T>;
 
     fn into_iter(mut self) -> Self::IntoIter {
         // Reverse once so each ordered move is an O(1) pop.
@@ -175,7 +175,7 @@ impl<'a, T> IntoIterator for Scratch<'a, T> {
     }
 }
 
-impl<T> Iterator for ScratchIntoIter<'_, T> {
+impl<T> Iterator for ScratchIntoIter<T> {
     type Item = T;
 
     fn next(&mut self) -> Option<T> {
@@ -201,9 +201,9 @@ pub fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: Alloc<'_>)
 pub fn format_scratch<'a>(
     alloc: Alloc<'a>,
     args: fmt::Arguments<'_>,
-) -> Guarded<'a, String> {
-    let mut buffer = guard(String::new(), alloc);
-    format_into(&mut buffer.0, args, alloc);
+) -> String {
+    let mut buffer = String::new();
+    format_into(&mut buffer, args, alloc);
     buffer
 }
 

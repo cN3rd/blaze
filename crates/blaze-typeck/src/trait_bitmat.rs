@@ -217,10 +217,10 @@ pub struct TraitBitMatrix {
 impl DropWith<Alloc<'_>> for TraitBitMatrix {
     fn drop_with(self, alloc: Alloc<'_>) {
         self.slots.drop_with(alloc);
-        self.heads.drop_with(alloc);
-        self.rows.drop_with(alloc);
-        self.bases.drop_with(alloc);
-        self.impls.drop_with(alloc);
+        drop(self.heads);
+        drop(self.rows);
+        drop(self.bases);
+        drop(self.impls);
     }
 }
 

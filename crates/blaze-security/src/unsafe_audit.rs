@@ -51,9 +51,9 @@ impl<'a> DropWith<Alloc<'a>> for UnsafeBlockRecord {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { def_hash: _, crate_name, fn_path, reason } = self;
-        crate_name.drop_with(alloc);
-        fn_path.drop_with(alloc);
-        reason.drop_with(alloc);
+        drop(crate_name);
+        drop(fn_path);
+        drop(reason);
     }
 }
 
@@ -91,7 +91,7 @@ impl<'a> DropWith<Alloc<'a>> for SignedUnsafeApproval {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { def_hash: _, auditor_id, auditor_pubkey: _, signature: _ } = self;
-        auditor_id.drop_with(alloc);
+        drop(auditor_id);
     }
 }
 
@@ -124,7 +124,7 @@ impl<'a> DropWith<Alloc<'a>> for TrustedAuditor {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { auditor_id, pubkey: _ } = self;
-        auditor_id.drop_with(alloc);
+        drop(auditor_id);
     }
 }
 
@@ -169,8 +169,8 @@ impl<'a> DropWith<Alloc<'a>> for UnsafeAuditFailure {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { def_hash: _, crate_name, fn_path, kind: _ } = self;
-        crate_name.drop_with(alloc);
-        fn_path.drop_with(alloc);
+        drop(crate_name);
+        drop(fn_path);
     }
 }
 
@@ -273,7 +273,7 @@ pub fn verify_unsafe_audit_trail(
         v.drop_with_alloc_elems(cap);
     });
     let mut approved = LinearGuard::new(Vec::<(&UnsafeBlockRecord, [u8; 32])>::new(), |v| {
-        v.drop_with(cap);
+        drop(v);
     });
 
     for block in blocks {

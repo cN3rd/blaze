@@ -225,7 +225,7 @@ impl<'a> DropWith<Alloc<'a>> for PackageCapPolicy {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { package_name, allowed: _, allow_transitive_escalation: _ } = self;
-        package_name.drop_with(alloc);
+        drop(package_name);
     }
 }
 
@@ -253,7 +253,7 @@ impl<'a> DropWith<Alloc<'a>> for CapUseSite {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { fn_path, cap: _, def_hash: _ } = self;
-        fn_path.drop_with(alloc);
+        drop(fn_path);
     }
 }
 
@@ -281,9 +281,9 @@ impl<'a> DropWith<Alloc<'a>> for ObservedPackageCaps {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { package_name, direct_uses, dep_names } = self;
-        package_name.drop_with(alloc);
+        drop(package_name);
         direct_uses.drop_with_alloc_elems(alloc);
-        dep_names.drop_with_alloc_elems(alloc);
+        drop(dep_names);
     }
 }
 
@@ -329,8 +329,8 @@ impl<'a> DropWith<Alloc<'a>> for ViolationKind {
             ViolationKind::Direct
             | ViolationKind::DuplicatePolicy
             | ViolationKind::DuplicateObservedPackage => {}
-            ViolationKind::Transitive { via_package } => via_package.drop_with(alloc),
-            ViolationKind::MissingDependency { missing_dep } => missing_dep.drop_with(alloc),
+            ViolationKind::Transitive { via_package } => drop(via_package),
+            ViolationKind::MissingDependency { missing_dep } => drop(missing_dep),
         }
     }
 }
@@ -363,8 +363,8 @@ impl<'a> DropWith<Alloc<'a>> for CapViolation {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { package, fn_path, cap: _, def_hash: _, kind } = self;
-        package.drop_with(alloc);
-        fn_path.drop_with(alloc);
+        drop(package);
+        drop(fn_path);
         kind.drop_with(alloc);
     }
 }
@@ -472,19 +472,19 @@ impl<'a> DropWith<Alloc<'a>> for PolicyParseError {
         match self {
             PolicyParseError::InvalidToml | PolicyParseError::MissingPackageName => {}
             PolicyParseError::UnknownField { package, field } => {
-                package.drop_with(alloc);
-                field.drop_with(alloc);
+                drop(package);
+                drop(field);
             }
             PolicyParseError::UnknownCapability { package, capability } => {
-                package.drop_with(alloc);
-                capability.drop_with(alloc);
+                drop(package);
+                drop(capability);
             }
             PolicyParseError::InvalidType { package, field } => {
-                package.drop_with(alloc);
-                field.drop_with(alloc);
+                drop(package);
+                drop(field);
             }
             PolicyParseError::DuplicatePackage { package } => {
-                package.drop_with(alloc);
+                drop(package);
             }
         }
     }
@@ -722,8 +722,8 @@ pub fn verify_capability_sandbox(
     let mut total_use_sites = Some(0u32);
     let mut workspace_caps = CapMask::PURE;
 
-    let mut visited = LinearGuard::new(Vec::<bool>::new(), |v| v.drop_with(cap));
-    let mut queue = LinearGuard::new(Vec::<&ObservedPackageCaps>::new(), |v| v.drop_with(cap));
+    let mut visited = LinearGuard::new(Vec::<bool>::new(), |v| drop(v));
+    let mut queue = LinearGuard::new(Vec::<&ObservedPackageCaps>::new(), |v| drop(v));
 
     for (pkg_idx, pkg) in observed.iter().enumerate() {
         let (allowed, allow_transitive_escalation) = match find_policy(policies, pkg.package_name.as_str()) {
@@ -802,7 +802,7 @@ pub fn verify_capability_sandbox(
     }
 
     // 4. Compute canonical order-independent BLAKE3 proof digest.
-    let mut pol_order = LinearGuard::new(Vec::<&PackageCapPolicy>::new(), |v| v.drop_with(cap));
+    let mut pol_order = LinearGuard::new(Vec::<&PackageCapPolicy>::new(), |v| drop(v));
     for policy in policies {
         pol_order.push(policy);
     }
@@ -810,7 +810,7 @@ pub fn verify_capability_sandbox(
         a.package_name.as_str().cmp(b.package_name.as_str())
     });
 
-    let mut obs_order = LinearGuard::new(Vec::<&ObservedPackageCaps>::new(), |v| v.drop_with(cap));
+    let mut obs_order = LinearGuard::new(Vec::<&ObservedPackageCaps>::new(), |v| drop(v));
     for package in observed {
         obs_order.push(package);
     }
@@ -838,8 +838,8 @@ pub fn verify_capability_sandbox(
     }
 
     hash.length(obs_order.len());
-    let mut site_order = LinearGuard::new(Vec::<&CapUseSite>::new(), |v| v.drop_with(cap));
-    let mut dep_order = LinearGuard::new(Vec::<&str>::new(), |v| v.drop_with(cap));
+    let mut site_order = LinearGuard::new(Vec::<&CapUseSite>::new(), |v| drop(v));
+    let mut dep_order = LinearGuard::new(Vec::<&str>::new(), |v| drop(v));
     for &o in obs_order.as_slice() {
         hash.field(o.package_name.as_bytes());
 

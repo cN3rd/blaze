@@ -706,14 +706,14 @@ impl Driver {
         // alloc: the addresses of the program's initializer statics, once a process
         let addresses = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.inits.len())
             .map_err(|why| refuse(format!("initializer addresses: {why}")))?;
-        let mut inits = crate::guarded::guard(addresses, alloc);
+        let mut inits = addresses;
         for number in &image.inits {
             match records.static_at(*number) {
-                Some(address) => inits.get_mut().0.push(address),
+                Some(address) => inits.push(address),
                 None => return Err(refuse(format!("static {number} is an initializer and has no address here"))),
             }
         }
-        Ok((entry, inits.dismiss().0))
+        Ok((entry, inits))
         }
     }
 

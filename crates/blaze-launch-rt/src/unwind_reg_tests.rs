@@ -31,10 +31,10 @@ fn place_leaf(area: &mut Code, offset: usize) -> (crate::guarded::Guarded<'stati
         record.is_x86_64 = cfg!(target_arch = "x86_64");
         record.code.extend_from_slice(&bytes);
         record.unwind_frame = Some(blaze_code::unwind::Frame::PLAIN);
-        let mut eh = crate::guarded::guard(cap::Vec::<u8>::with_capacity(256), alloc);
+        let mut eh = cap::Vec::<u8>::with_capacity(256);
         let eh_at = crate::wide(eh.as_slice().as_ptr().expose_provenance());
         let at = blaze_code::eh::Placed { entry_at: eh_at, code_at: code_lo, personality: None };
-        let made = super::eh_bytes(&record, at, &mut eh.get_mut().0, alloc).expect("leaf entry");
+        let made = super::eh_bytes(&record, at, &mut eh, alloc).expect("leaf entry");
         assert_eq!(crate::wide(eh.as_slice().as_ptr().expose_provenance()), eh_at);
         (eh, Span { code_lo, code_hi: code_lo + crate::wide(bytes.len()), eh_at, eh_len: made.eh_len, id: 0 })
     }
@@ -155,10 +155,10 @@ fn the_dynamic_sections_finder_exists() {
 fn the_finder_finds_a_pcs_row() {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut spans = crate::guarded::guard(cap::Vec::with_capacity(3), alloc);
-        insert(&mut spans.get_mut().0, span(0x2000, 0x2040)).expect("first");
-        insert(&mut spans.get_mut().0, span(0x1000, 0x1100)).expect("second, before the first");
-        insert(&mut spans.get_mut().0, span(0x3000, 0x3004)).expect("third");
+        let mut spans = cap::Vec::with_capacity(3);
+        insert(&mut spans, span(0x2000, 0x2040)).expect("first");
+        insert(&mut spans, span(0x1000, 0x1100)).expect("second, before the first");
+        insert(&mut spans, span(0x3000, 0x3004)).expect("third");
         assert_eq!(find(spans.as_slice(), 0x1000).map(|s| s.code_lo), Some(0x1000));
         assert_eq!(find(spans.as_slice(), 0x10ff).map(|s| s.code_lo), Some(0x1000));
         assert_eq!(find(spans.as_slice(), 0x1100), None, "a record's end is not in it");

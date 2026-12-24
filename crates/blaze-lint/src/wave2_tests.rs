@@ -27,7 +27,7 @@ fn check(name: &str, positive: &str, negative: &[&str]) {
     assert!(disabled.is_empty());
 
     let alloc = blaze_own::testing::heap().alloc();
-    let mut syntax = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    let mut syntax = LinearGuard::new(Vec::new(), |v| drop(v));
     let mut findings = Findings::new_in(alloc);
     for (text, active, expected) in [(positive, active, 1), (positive, disabled, 0)]
         .into_iter()

@@ -261,7 +261,7 @@ impl Drop for Registry {
             // SAFETY: `Drop::drop` runs at most once; each side's `cap::Vec<Span>` is taken once
             // and torn down via `DropWith<Alloc>`.
             let spans = unsafe { core::mem::ManuallyDrop::take(side.get_mut()) };
-            spans.drop_with(self.alloc.local());
+            drop(spans);
         }
     }
 }
@@ -283,10 +283,10 @@ impl Registry {
         let shared = alloc;
         let local = alloc.local();
         {
-        let first = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RegError::Alloc { cap })?, local);
-        let second = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RegError::Alloc { cap })?, local);
-        let (first, _) = first.dismiss();
-        let (second, _) = second.dismiss();
+        let first = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RegError::Alloc { cap })?;
+        let second = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RegError::Alloc { cap })?;
+        let first = first;
+        let second = second;
         Ok(Registry {
             #[cfg(any(target_os = "macos", test))]
             next: core::sync::atomic::AtomicPtr::new(core::ptr::null_mut()),

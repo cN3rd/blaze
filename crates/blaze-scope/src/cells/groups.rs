@@ -1013,52 +1013,52 @@ fn record<'a, N: crate::Name>(members: &[ItemKey], own: &[ContentId], rows: &[Gr
 fn strong_components<'a>(edges: &[GuardedVec<'a, u32>], alloc: Alloc<'a>) -> Result<GuardedVec<'a, GuardedVec<'a, u32>>, GroupsError> {
     const UNSEEN: u32 = u32::MAX;
     let n = edges.len();
-    let mut index = guard(Vec::<u32>::new(), alloc);
-    index.0.resize(n, UNSEEN);
-    let index = index.0.as_mut_slice();
-    let mut low = guard(Vec::<u32>::new(), alloc);
-    low.0.resize(n, 0);
-    let low = low.0.as_mut_slice();
-    let mut on = guard(Vec::<bool>::new(), alloc);
-    on.0.resize(n, false);
-    let on = on.0.as_mut_slice();
-    let mut stack = guard(Vec::<u32>::new(), alloc);
+    let mut index = Vec::<u32>::new();
+    index.resize(n, UNSEEN);
+    let index = index.as_mut_slice();
+    let mut low = Vec::<u32>::new();
+    low.resize(n, 0);
+    let low = low.as_mut_slice();
+    let mut on = Vec::<bool>::new();
+    on.resize(n, false);
+    let on = on.as_mut_slice();
+    let mut stack = Vec::<u32>::new();
     // The walk: (node, next edge to look at).
-    let mut walk = guard(Vec::<(u32, usize)>::new(), alloc);
+    let mut walk = Vec::<(u32, usize)>::new();
     let mut out: GuardedVec<'a, GuardedVec<'a, u32>> = GuardedVec::new_in(alloc);
     let mut next = 0u32;
     for root in 0..u32::try_from(n).map_err(|_| GroupsError::Layout { what: "component nodes" })? {
         if index[idx(root)] != UNSEEN {
             continue;
         }
-        walk.0.push((root, 0));
+        walk.push((root, 0));
         index[idx(root)] = next;
         low[idx(root)] = next;
         next += 1;
-        stack.0.push(root);
+        stack.push(root);
         on[idx(root)] = true;
-        while let Some(&mut (v, ref mut e)) = walk.0.as_mut_slice().last_mut() {
+        while let Some(&mut (v, ref mut e)) = walk.as_mut_slice().last_mut() {
             if let Some(&w) = edges[idx(v)].get(*e) {
                 *e += 1;
                 if index[idx(w)] == UNSEEN {
                     index[idx(w)] = next;
                     low[idx(w)] = next;
                     next += 1;
-                    stack.0.push(w);
+                    stack.push(w);
                     on[idx(w)] = true;
-                    walk.0.push((w, 0));
+                    walk.push((w, 0));
                 } else if on[idx(w)] {
                     low[idx(v)] = low[idx(v)].min(index[idx(w)]);
                 }
                 continue;
             }
-            walk.0.pop();
-            if let Some(&(u, _)) = walk.0.as_slice().last() {
+            walk.pop();
+            if let Some(&(u, _)) = walk.as_slice().last() {
                 low[idx(u)] = low[idx(u)].min(low[idx(v)]);
             }
             if low[idx(v)] == index[idx(v)] {
                 let mut component: GuardedVec<'a, u32> = GuardedVec::new_in(alloc);
-                while let Some(w) = stack.0.pop() {
+                while let Some(w) = stack.pop() {
                     on[idx(w)] = false;
                     component.push(w);
                     if w == v {

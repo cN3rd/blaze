@@ -22,7 +22,7 @@ pub trait Par {
         edition: blaze_surface::Edition,
         defaults: Extensions,
         alloc: Alloc<'a>,
-        out: &mut GuardedVec<'a, Outline<'a>>,
+        out: &mut GuardedVec<'a, Outline>,
     ) -> Result<(), crate::resolve::NamesError<'a>> {
         for &(path, text) in files {
             let file_defaults = defaults;

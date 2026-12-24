@@ -475,7 +475,7 @@ pub(crate) fn for_each_job<R: ExportRunner, E: From<ExportError> + Send>(
 ) -> Result<(), E> {
     let outcomes = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(jobs)
         .map_err(|cause| ExportError::Allocation { what: "image emission jobs", cause: cause.into() })?;
-    let mut outcomes = LinearGuard::new(outcomes, move |v| v.drop_with(alloc));
+    let mut outcomes = LinearGuard::new(outcomes, move |v| drop(v));
     for _ in 0..jobs {
         outcomes.push(None);
     }
@@ -560,7 +560,7 @@ pub(crate) fn resize_zero(buf: &mut Vec<u8>, new_len: usize) -> Result<(), Expor
 pub(crate) fn alloc_zeroed(len: usize, alloc: Alloc<'_>) -> Result<Vec<u8>, ExportError> {
     let out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len)
         .map_err(|cause| ExportError::Allocation { what: "zeroed text buffer", cause: cause.into() })?;
-    let mut out = LinearGuard::new(out, move |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(out, move |v| drop(v));
     resize_zero(&mut out, len)?;
     Ok(LinearGuard::dismiss(out))
 }
@@ -613,7 +613,7 @@ pub(crate) fn parallel_blake3_seeded<R: ExportRunner>(
     let num_stripes = total / STRIPE_BYTES + usize::from(total % STRIPE_BYTES != 0);
     let cvs = blaze_own::cap::try_from_elem([0u32; 8], num_stripes)
         .map_err(|cause| ExportError::Allocation { what: "BLAKE3 image subtrees", cause })?;
-    let mut cvs = LinearGuard::new(cvs, move |v| v.drop_with(alloc));
+    let mut cvs = LinearGuard::new(cvs, move |v| drop(v));
     let invalid = AtomicBool::new(false);
     runner.try_for_each_chunk_mut(cvs.as_mut_slice(), 1, |start_stripe, chunk| {
         if start_stripe > num_stripes || chunk.len() > num_stripes - start_stripe {
@@ -676,7 +676,7 @@ fn parallel_blake3_seeded_from_reader<R: ExportRunner, W: BulkSliceWriter + ?Siz
     let mut outcomes = LinearGuard::new(
         <Vec::<Option<Result<[u32; 8], EmitError<W::Error>>>> as blaze_own::cap::TryAlloc>::try_reserved(count)
             .map_err(|cause| ExportError::Allocation { what: "BLAKE3 read outcomes", cause: cause.into() })?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     for _ in 0..count {
         outcomes.push(None);
@@ -766,7 +766,7 @@ fn parallel_prefix_sum<T: Copy + Send + Sync, R: ExportRunner>(
     let num_blocks = n / PREFIX_BLOCK + usize::from(n % PREFIX_BLOCK != 0);
     let block_totals = blaze_own::cap::try_from_elem(None::<T>, num_blocks)
         .map_err(|cause| ExportError::Allocation { what: "prefix sum blocks", cause })?;
-    let mut block_totals = LinearGuard::new(block_totals, move |v| v.drop_with(alloc));
+    let mut block_totals = LinearGuard::new(block_totals, move |v| drop(v));
     runner.try_for_each_chunk_mut(block_totals.as_mut_slice(), 1, |start_b, chunk| {
         if start_b > num_blocks || chunk.len() > num_blocks - start_b {
             return;

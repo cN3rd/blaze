@@ -115,8 +115,8 @@ pub fn file(bodies: &[(u64, u64, Box<str>)], alloc: Alloc<'_>) -> Result<cap::Ve
         strings = strings.checked_add(name.len()).and_then(|n| n.checked_add(1)).ok_or(overflow)?;
     }
     let total = names.checked_add(strings).ok_or(overflow)?;
-    let mut owner = crate::guarded::guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(SymbolsError::Allocation)?, alloc);
-    let out = &mut owner.get_mut().0;
+    let mut owner = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(SymbolsError::Allocation)?;
+    let out = &mut owner;
     out.extend_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1, 0]);
     out.extend_from_slice(&[0; 8]);
     out.extend_from_slice(&3u16.to_le_bytes()); // ET_DYN
@@ -148,7 +148,7 @@ pub fn file(bodies: &[(u64, u64, Box<str>)], alloc: Alloc<'_>) -> Result<cap::Ve
         out.extend_from_slice(name.as_bytes());
         out.push(0);
     }
-    Ok(owner.dismiss().0)
+    Ok(owner)
 }
 
 /// Why the symbol file of placed code could not be made: the program's frames are then
@@ -189,7 +189,7 @@ impl core::error::Error for SymbolsError {}
 /// A memfd that holds the symbol file, left open for the life of the process.
 fn kept(bodies: &SharedBuffer<(u64, u64, Box<str>)>) -> Result<i32, SymbolsError> {
     let alloc = bodies.alloc();
-    let image = { crate::guarded::guard(file(bodies.as_slice(), alloc)?, alloc) };
+    let image = { file(bodies.as_slice(), alloc)? };
     let bytes = image.as_slice();
     let file = memfd_create(blaze_sys::Path::new(c"blaze-launch-symbols"), MemfdFlags::CLOSE_ON_EXEC)
         .map_err(|errno| SymbolsError::Create { errno })?;
@@ -309,7 +309,7 @@ mod tests {
     fn the_symbol_file_names_each_body_at_its_offset() {
         let bodies = [(0x40u64, 0x20u64, Box::<str>::from("app::first")), (0x80, 0x10, "app::second".into())];
         let alloc = blaze_own::testing::heap().alloc();
-        let image = { crate::guarded::guard(file(&bodies, alloc).expect("symbol file"), alloc) };
+        let image = { file(&bodies, alloc).expect("symbol file") };
         let bytes = image.as_slice();
         assert_eq!(&bytes[..4], b"\x7fELF");
         let sections = usize::from_ne_bytes(word(bytes, 40).to_ne_bytes());

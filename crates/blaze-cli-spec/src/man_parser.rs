@@ -80,7 +80,7 @@ fn parse_fish<'a>(cmd: &str, src: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
         }
 
         if incomplete || nested || (has_command && !matches_command) {
-            tokens.drop_with_alloc_elems(alloc);
+            drop(tokens);
             continue;
         }
         if short.is_some() || long.is_some() {
@@ -106,7 +106,7 @@ fn parse_fish<'a>(cmd: &str, src: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
                 description: String::from(desc),
             });
         }
-        tokens.drop_with_alloc_elems(alloc);
+        drop(tokens);
     }
     deduplicate(&mut spec, alloc);
     spec
@@ -335,7 +335,7 @@ fn split_shell_words(line: &str, alloc: Alloc<'_>) -> Vec<String> {
         if ch == '\\' {
             let Some(next) = chars.next() else {
                 drop(cur);
-                out.drop_with_alloc_elems(alloc);
+                drop(out);
                 return Vec::new();
             };
             // Fish keeps backslashes inside quotes except before the quote,
@@ -372,7 +372,7 @@ fn split_shell_words(line: &str, alloc: Alloc<'_>) -> Vec<String> {
     }
     if quote.is_some() {
         drop(cur);
-        out.drop_with_alloc_elems(alloc);
+        drop(out);
         return Vec::new();
     }
     if started {
@@ -465,7 +465,7 @@ complete -c fd -n __fish_use_subcommand -a 'show|more'
         );
         let summary = must_some(parse_man_summary_in(bsd));
         assert_eq!(summary.as_str(), "list directory contents with metadata");
-        summary.drop_with(alloc);
+        drop(summary);
     }
 
     #[test]
@@ -478,7 +478,7 @@ complete -c fd -n __fish_use_subcommand -a 'show|more'
         let ansi = "\x1b[1mName\x1b[0m\n     git-log \u{2014} Show commit logs\nSYNOPSIS\n     git log\n";
         let summary = must_some(parse_man_summary_in(ansi));
         assert_eq!(summary.as_str(), "Show commit logs");
-        summary.drop_with(alloc);
+        drop(summary);
 
         // En-dash separator
         let en = "NAME\n     rg \u{2013} recursively search the current directory for lines matching a pattern\n\nDESCRIPTION\n";
@@ -487,18 +487,18 @@ complete -c fd -n __fish_use_subcommand -a 'show|more'
             s2.as_str(),
             "recursively search the current directory for lines matching a pattern"
         );
-        s2.drop_with(alloc);
+        drop(s2);
 
         // No dash separator returns full trimmed line
         let plain = "NAME\n     standalone summary line without dashes\n\nDESCRIPTION\n";
         let s3 = must_some(parse_man_summary_in(plain));
         assert_eq!(s3.as_str(), "standalone summary line without dashes");
-        s3.drop_with(alloc);
+        drop(s3);
 
         // Missing NAME section returns None
         let absent = parse_man_summary_in("SYNOPSIS\n     foo [bar]\n");
         assert!(absent.is_none());
-        absent.drop_with(alloc);
+        drop(absent);
 
         // Long UTF-8 summary truncates cleanly to <= 220 bytes on a char boundary
         let s4 = {
@@ -513,6 +513,6 @@ complete -c fd -n __fish_use_subcommand -a 'show|more'
         };
         assert!(s4.as_str().len() <= 220);
         assert!(s4.as_str().len() >= 215);
-        s4.drop_with(alloc);
+        drop(s4);
     }
 }

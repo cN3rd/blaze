@@ -681,8 +681,8 @@ impl ScriptRuntime {
         let out_str = utf8(&canon_out)?;
 
         let mut saw_rustc = false;
-        let mut env_pairs = guard(CapVec::new(), alloc);
-        ({ env_pairs.0.try_reserve_exact(script.env.len().saturating_add(3)) })
+        let mut env_pairs = CapVec::new();
+        ({ env_pairs.try_reserve_exact(script.env.len().saturating_add(3)) })
             .map_err(|e| named(ScriptWhy::Limit(ScriptLimit::Memory, format!("script environment: {e}"))))?;
         for (k, v) in &script.env {
             let mapped = if k == "CARGO_MANIFEST_DIR" {
@@ -697,14 +697,14 @@ impl ScriptRuntime {
             } else {
                 v.as_str()
             };
-            env_pairs.0.push((k.as_str(), mapped));
+            env_pairs.push((k.as_str(), mapped));
         }
         if !saw_rustc {
-            { env_pairs.0.push(("RUSTC", pinned_rustc_str.as_str())); }
+            { env_pairs.push(("RUSTC", pinned_rustc_str.as_str())); }
         }
         for (name, value) in [("HOST", &script.host), ("TARGET", &script.target)] {
             if !script.env.iter().any(|(key, _)| key == name) {
-                env_pairs.0.push((name, value.as_str()));
+                env_pairs.push((name, value.as_str()));
             }
         }
 
@@ -721,7 +721,7 @@ impl ScriptRuntime {
                 &canon_manifest,
                 &canon_out,
                 if canon_manifest != tree_root { &extra_reads } else { &[] },
-                env_pairs.0.as_slice(),
+                env_pairs.as_slice(),
                 DIRECT_RUN_DEADLINE,
                 alloc,
             )
@@ -1064,27 +1064,27 @@ fn run_native_build_script_in<'a>(
         .cx(deadline_dur.saturating_add(Duration::from_secs(60)), TASK_FRAME)
         .map_err(|error| format!("hermetic world stopped: {error:?}"))?;
     let tree = RootKind::Tree { tree: bin_digest };
-    let mut roots = guard(CapVec::new(), alloc);
-    let mut spellings = guard(CapVec::new(), alloc);
-    roots.0.push(Root { name: "manifest_dir", kind: tree });
-    spellings.0.push(manifest_str);
+    let mut roots = CapVec::new();
+    let mut spellings = CapVec::new();
+    roots.push(Root { name: "manifest_dir", kind: tree });
+    spellings.push(manifest_str);
     for extra in canon_extra.iter() {
-        if !spellings.0.contains(&extra.as_str()) && extra.as_str() != out_str {
-            roots.0.push(Root { name: "extra_read", kind: tree });
-            spellings.0.push(extra.as_str());
+        if !spellings.contains(&extra.as_str()) && extra.as_str() != out_str {
+            roots.push(Root { name: "extra_read", kind: tree });
+            spellings.push(extra.as_str());
         }
     }
     let roots_err = |e: blaze_roots::RootsError| format!("hermetic roots error: {e:?}");
-    let output_id = RootId::from_index(roots.0.len()).map_err(roots_err)?;
-    let mut mounts = guard(CapVec::new(), alloc);
-    roots.0.push(Root { name: "OUT_DIR", kind: RootKind::Output });
-    spellings.0.push(out_str);
+    let output_id = RootId::from_index(roots.len()).map_err(roots_err)?;
+    let mut mounts = CapVec::new();
+    roots.push(Root { name: "OUT_DIR", kind: RootKind::Output });
+    spellings.push(out_str);
 
-    for (idx, spelling) in spellings.0.iter().enumerate() {
+    for (idx, spelling) in spellings.iter().enumerate() {
         let id = RootId::from_index(idx).map_err(roots_err)?;
-        mounts.0.push(Mount { spelling: spelling.as_bytes(), root: id });
+        mounts.push(Mount { spelling: spelling.as_bytes(), root: id });
     }
-    let roots = Roots::new(&roots.0).map_err(roots_err)?;
+    let roots = Roots::new(&roots).map_err(roots_err)?;
 
     let clock_spec = match dedup_env.iter().find(|(name, _)| *name == "SOURCE_DATE_EPOCH") {
         Some((_, value)) => ClockSpec::Fixed {
@@ -1098,7 +1098,7 @@ fn run_native_build_script_in<'a>(
         args: &[],
         env: &dedup_env,
         roots,
-        mounts: &mounts.0,
+        mounts: &mounts,
         cwd: manifest_str,
         helpers: &helper_refs,
         helper_folders: &[],
@@ -1984,7 +1984,7 @@ pub(crate) fn c_inputs<'a>(sandbox: &ScriptSandbox, outputs: &mut Outputs<'a>, a
     }
     // Each final file's digest, taken once and only for a name a state holds.
     let mut finals: std::collections::BTreeMap<&str, Option<[u8; 32]>> = std::collections::BTreeMap::new();
-    for state in sandbox.c_states.0.iter() {
+    for state in sandbox.c_states.iter() {
         let mut entries = GuardedVec::with_capacity_in(state.len(), alloc);
         for (name, digest) in state {
             let snap = match digest {

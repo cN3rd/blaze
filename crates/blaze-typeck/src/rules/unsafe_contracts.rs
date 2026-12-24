@@ -440,8 +440,8 @@ pub(crate) struct ContractDischargeReport {
 
 impl DropWith<Alloc<'_>> for ContractDischargeReport {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.discharges.drop_with(alloc);
-        self.runtime_asserts.drop_with(alloc);
+        drop(self.discharges);
+        drop(self.runtime_asserts);
     }
 }
 

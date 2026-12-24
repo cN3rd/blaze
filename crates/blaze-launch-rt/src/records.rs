@@ -184,7 +184,7 @@ impl Loaded {
         statics: &BTreeMap<u32, Static>,
         externs: &mut BTreeMap<Box<str>, Option<u64>>,
         alloc: Alloc<'a>,
-    ) -> Result<Guarded<'a, cap::Vec<Bound>>, String> {
+    ) -> Result<cap::Vec<Bound>, String> {
         if refs.len() != record.numbered() {
             // alloc: an error
             return Err(format!(
@@ -196,12 +196,12 @@ impl Loaded {
         }
         let mut refs = refs.iter();
         // alloc: one function's places, for the length of its placement
-        let mut bounds = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.places.len())
-            .map_err(|why| format!("places of `{}`: {why}", record.name))?, alloc);
+        let mut bounds = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.places.len())
+            .map_err(|why| format!("places of `{}`: {why}", record.name))?;
         for named in record.places.iter() {
             // The count was checked above: each numbered place has its number.
             let mut number = || refs.next().ok_or_else(|| format!("`{}`: missing numbered reference", record.name));
-            bounds.get_mut().0.push(match named {
+            bounds.push(match named {
                 Named::Function => {
                     let slot = Slot(number()?);
                     match (place.word(slot), place.thunk(slot)) {
@@ -267,14 +267,14 @@ impl Loaded {
         placed: &mut BTreeMap<[u8; 32], u64>,
         scratch: &mut crate::table::SharedBuffer<u8>,
         alloc: Alloc<'a>,
-    ) -> Result<Guarded<'a, cap::Vec<u64>>, String> {
+    ) -> Result<cap::Vec<u64>, String> {
         // alloc: one record's data addresses, for the length of its placement
-        let mut addresses = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.data.len())
-            .map_err(|why| format!("data addresses of `{}`: {why}", record.name))?, alloc);
+        let mut addresses = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.data.len())
+            .map_err(|why| format!("data addresses of `{}`: {why}", record.name))?;
         let scratch_alloc = scratch.alloc();
         for datum in record.data.iter() {
             if let Some(address) = placed.get(&datum.id) {
-                addresses.get_mut().0.push(*address);
+                addresses.push(*address);
                 continue;
             }
             place::place_datum(&datum, bounds, addresses.as_slice(), &mut (scratch.get_mut(), scratch_alloc))
@@ -284,7 +284,7 @@ impl Loaded {
                 .and_then(|address| data.fill(address, scratch.as_slice()).map(|()| address))
                 .map_err(|why| format!("a datum of `{}`: {why}", record.name))?;
             placed.insert(datum.id, wide(address));
-            addresses.get_mut().0.push(wide(address));
+            addresses.push(wide(address));
         }
         Ok(addresses)
     }
@@ -650,8 +650,8 @@ impl Records for Loaded {
         }
         // alloc (each list below): once a process, for the length of this call
         let mut outside = {
-            guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.outside.len())
-                .map_err(|why| format!("image outside symbols: {why}"))?, alloc)
+            <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.outside.len())
+                .map_err(|why| format!("image outside symbols: {why}"))?
         };
         for (name, weak) in &image.outside {
             let address = match (Loaded::outside(externs, name), *weak) {
@@ -664,17 +664,17 @@ impl Records for Loaded {
                     ));
                 }
             };
-            outside.get_mut().0.push(address);
+            outside.push(address);
         }
         #[cfg(not(target_arch = "aarch64"))]
         if !image.tls.is_empty() {
             return Err("the image has thread-local statics, and the launcher has none on this instruction set yet".to_owned()); // alloc: an error
         }
         let (mut vars, mut args) = {
-            let vars = guard(<cap::Vec::<*const tls::Var> as blaze_own::cap::TryAlloc>::try_reserved(image.tls.len())
-                .map_err(|why| format!("image TLS descriptors: {why}"))?, alloc);
-            let args = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.tls.len())
-                .map_err(|why| format!("image TLS arguments: {why}"))?, alloc);
+            let vars = <cap::Vec::<*const tls::Var> as blaze_own::cap::TryAlloc>::try_reserved(image.tls.len())
+                .map_err(|why| format!("image TLS descriptors: {why}"))?;
+            let args = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.tls.len())
+                .map_err(|why| format!("image TLS arguments: {why}"))?;
             (vars, args)
         };
         for var in &image.tls {
@@ -696,8 +696,8 @@ impl Records for Loaded {
             // as the process runs.
             let var = Box::into_raw(Box::new(tls::Var { index: *thread_locals, size, align, init, init_len }));
             *thread_locals += 1;
-            vars.get_mut().0.push(var.cast_const());
-            args.get_mut().0.push(wide(var.expose_provenance()));
+            vars.push(var.cast_const());
+            args.push(wide(var.expose_provenance()));
         }
         let vars = vars.as_slice();
         #[cfg(target_arch = "aarch64")]
@@ -797,7 +797,7 @@ mod tests {
             (&[0u8; 4][..short], 0x1000, "too short"),
         ] {
             let alloc = blaze_own::testing::heap().alloc();
-            let mut encoded = guard(cap::Vec::new(), alloc);
+            let mut encoded = cap::Vec::new();
             Record {
                 arch: ARCH,
                 what: What::Code,
@@ -809,7 +809,7 @@ mod tests {
                 data: wire::List::of(&[]),
                 unwind: None,
                 name: "bad entry",
-            }.encode(&mut (&mut encoded.get_mut().0, alloc));
+            }.encode(&mut (&mut encoded, alloc));
             let record = RecordId(blaze_blake3::hash(encoded.as_slice()));
             loaded.record(record, encoded.as_slice()).expect("record");
             let bind = wire::Bind {
@@ -834,7 +834,7 @@ mod tests {
     fn sparse_static_numbers_cost_one_entry_per_definition() {
         let mut loaded = Loaded::new_with_data_bytes(crate::sys::page().expect("page")).expect("mapping");
         let alloc = blaze_own::testing::heap().alloc();
-        let mut bytes = guard(cap::Vec::new(), alloc);
+        let mut bytes = cap::Vec::new();
         Record {
             arch: ARCH,
             what: What::Static { mutable: false, thread_local: false },
@@ -846,7 +846,7 @@ mod tests {
             data: wire::List::of(&[]),
             unwind: None,
             name: "sparse",
-        }.encode(&mut (&mut bytes.get_mut().0, alloc));
+        }.encode(&mut (&mut bytes, alloc));
         let bytes = bytes.as_slice();
         let record = RecordId(blaze_blake3::hash(bytes));
         loaded.record(record, bytes).expect("record");
@@ -860,8 +860,8 @@ mod tests {
         let mut zero = Record::decode(bytes).expect("record");
         zero.bytes = &[];
         zero.size = 1024;
-        let mut zero_bytes = guard(cap::Vec::new(), alloc);
-        zero.encode(&mut (&mut zero_bytes.get_mut().0, alloc));
+        let mut zero_bytes = cap::Vec::new();
+        zero.encode(&mut (&mut zero_bytes, alloc));
         let id = RecordId(blaze_blake3::hash(zero_bytes.as_slice()));
         loaded.record(id, zero_bytes.as_slice()).expect("zero record");
         loaded.statics(&[wire::StaticDef { number: 1, record: id, ..def }], place).expect("zero static");
@@ -894,8 +894,8 @@ mod tests {
             cie: &[], fde: &[], personality: None, lsda: None,
         };
         let alloc = blaze_own::testing::heap().alloc();
-        let mut storage = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        let fde = unwind::entry(&rows, 64, 4, None, None, &mut (&mut storage.get_mut().0, alloc)).expect("entry");
+        let mut storage = blaze_own::cap::Vec::new();
+        let fde = unwind::entry(&rows, 64, 4, None, None, &mut (&mut storage, alloc)).expect("entry");
         let data = storage.as_mut_slice();
         assert_eq!(image_frame(data, 0, fde, 64, 8), Some(&*data));
         // Neither the FDE header nor the zero terminator can supply an operand.

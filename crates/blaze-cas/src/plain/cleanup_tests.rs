@@ -169,7 +169,7 @@ struct World<'f> {
 impl<'a> DropWith<Alloc<'a>> for World<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.errors.drop_with(alloc);
+        drop(self.errors);
     }
 }
 
@@ -463,8 +463,8 @@ struct Outcome {
 impl<'a> DropWith<Alloc<'a>> for Outcome {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.problems.drop_with(alloc);
-        self.errors.drop_with(alloc);
+        drop(self.problems);
+        drop(self.errors);
     }
 }
 

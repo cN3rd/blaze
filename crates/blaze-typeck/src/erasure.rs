@@ -19,10 +19,10 @@ struct Remap {
 
 impl DropWith<Alloc<'_>> for Remap {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.exprs.drop_with(alloc);
-        self.pats.drop_with(alloc);
-        self.stmts.drop_with(alloc);
-        self.units.drop_with(alloc);
+        drop(self.exprs);
+        drop(self.pats);
+        drop(self.stmts);
+        drop(self.units);
     }
 }
 

@@ -66,8 +66,8 @@ impl<'a> DropWith<Alloc<'a>> for CapLockEntry {
             granted_caps: _,
             unsafe_digest: _,
         } = self;
-        crate_name.drop_with(alloc);
-        version.drop_with(alloc);
+        drop(crate_name);
+        drop(version);
     }
 }
 
@@ -106,8 +106,8 @@ impl<'a> DropWith<Alloc<'a>> for CapEscalationApproval {
             approved_caps: _,
             approved_unsafe_digest: _,
         } = self;
-        crate_name.drop_with(alloc);
-        new_version.drop_with(alloc);
+        drop(crate_name);
+        drop(new_version);
     }
 }
 
@@ -145,8 +145,8 @@ impl<'a> DropWith<Alloc<'a>> for CapLockAdded {
             granted_caps: _,
             unsafe_digest: _,
         } = self;
-        crate_name.drop_with(alloc);
-        version.drop_with(alloc);
+        drop(crate_name);
+        drop(version);
     }
 }
 
@@ -194,9 +194,9 @@ impl<'a> DropWith<Alloc<'a>> for CapLockUpdate {
             dropped_caps: _,
             unsafe_removed: _,
         } = self;
-        crate_name.drop_with(alloc);
-        old_version.drop_with(alloc);
-        new_version.drop_with(alloc);
+        drop(crate_name);
+        drop(old_version);
+        drop(new_version);
     }
 }
 
@@ -224,8 +224,8 @@ impl<'a> DropWith<Alloc<'a>> for CapLockRemoved {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { crate_name, old_version, old_tree_hash: _ } = self;
-        crate_name.drop_with(alloc);
-        old_version.drop_with(alloc);
+        drop(crate_name);
+        drop(old_version);
     }
 }
 
@@ -450,7 +450,7 @@ impl<'a> DropWith<Alloc<'a>> for CapEscalationError {
         match self {
             CapEscalationError::DuplicateCrate { crate_name, in_new_lock: _ }
             | CapEscalationError::InvalidCapMask { crate_name, raw_bits: _ } => {
-                crate_name.drop_with(alloc);
+                drop(crate_name);
             }
             CapEscalationError::CapabilityEscalated {
                 crate_name,
@@ -473,9 +473,9 @@ impl<'a> DropWith<Alloc<'a>> for CapEscalationError {
                 old_unsafe_digest: _,
                 new_unsafe_digest: _,
             } => {
-                crate_name.drop_with(alloc);
-                old_version.drop_with(alloc);
-                new_version.drop_with(alloc);
+                drop(crate_name);
+                drop(old_version);
+                drop(new_version);
             }
             CapEscalationError::NewCrateWithCapabilities {
                 crate_name,
@@ -483,8 +483,8 @@ impl<'a> DropWith<Alloc<'a>> for CapEscalationError {
                 granted_caps: _,
             }
             | CapEscalationError::NewCrateWithUnsafe { crate_name, version, unsafe_digest: _ } => {
-                crate_name.drop_with(alloc);
-                version.drop_with(alloc);
+                drop(crate_name);
+                drop(version);
             }
         }
     }
@@ -638,7 +638,7 @@ fn build_sorted_index<'a>(
 ) -> Result<Vec<&'a CapLockEntry>, CapEscalationError>
 {
     let cap = alloc;
-    let order = LinearGuard::new(sorted_entries(entries), |v| v.drop_with(cap));
+    let order = LinearGuard::new(sorted_entries(entries), |v| drop(v));
 
     let mut previous = None;
     for &e in order.as_slice() {
@@ -696,8 +696,8 @@ pub fn verify_lock_transition_with_approvals(
 ) -> Result<CapLockDiff, CapEscalationError>
 {
     let cap = alloc;
-    let old_order = LinearGuard::new(build_sorted_index(old_lock, false, alloc)?, |v| v.drop_with(cap));
-    let new_order = LinearGuard::new(build_sorted_index(new_lock, true, alloc)?, |v| v.drop_with(cap));
+    let old_order = LinearGuard::new(build_sorted_index(old_lock, false, alloc)?, |v| drop(v));
+    let new_order = LinearGuard::new(build_sorted_index(new_lock, true, alloc)?, |v| drop(v));
 
     let mut added = LinearGuard::new(Vec::<CapLockAdded>::new(), |v| {
         v.drop_with_alloc_elems(cap);
@@ -883,7 +883,7 @@ pub fn encode_cap_lock(entries: &[CapLockEntry], alloc: Alloc<'_>) -> Result<Vec
         return Err(CapLockCodecError::TooManyEntries { count });
     }
 
-    let order = LinearGuard::new(sorted_entries(entries), |v| v.drop_with(cap));
+    let order = LinearGuard::new(sorted_entries(entries), |v| drop(v));
 
     // Validate every entry and compute the exact encoded payload length BEFORE allocating `out`.
     let mut total_bytes = CAP_LOCK_MAGIC.len() + 1 + 4;
@@ -925,7 +925,7 @@ pub fn encode_cap_lock(entries: &[CapLockEntry], alloc: Alloc<'_>) -> Result<Vec
         }
     }
 
-    let mut out = LinearGuard::new(Vec::<u8>::with_capacity(total_bytes), |v| v.drop_with(cap));
+    let mut out = LinearGuard::new(Vec::<u8>::with_capacity(total_bytes), |v| drop(v));
     out.extend_from_slice(&CAP_LOCK_MAGIC);
     out.push(CAP_LOCK_VERSION);
     push_u32(&mut out, count_u32);
@@ -985,8 +985,8 @@ pub fn decode_cap_lock(bytes: &[u8], alloc: Alloc<'_>) -> Result<Vec<CapLockEntr
         v.drop_with_alloc_elems(cap);
     });
     for entry_index in 0..count {
-        let crate_name = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
-        let version_str = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
+        let crate_name = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| drop(s));
+        let version_str = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| drop(s));
         let blake3_tree_hash = cur.take_exact::<32>()?;
         let raw_bits = cur.take_u16()?;
         let granted_caps = CapMask::from_raw(raw_bits)

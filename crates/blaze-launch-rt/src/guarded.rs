@@ -95,9 +95,9 @@ pub(crate) fn write_fmt(text: &mut blaze_own::cap::String, args: core::fmt::Argu
 }
 
 #[cfg(unix)]
-pub(crate) fn format<'a>(alloc: Alloc<'a>, args: core::fmt::Arguments<'_>) -> Guarded<'a, blaze_own::cap::String> {
-    let mut text = guard(blaze_own::cap::String::new(), alloc);
-    write_fmt(&mut text.get_mut().0, args, alloc);
+pub(crate) fn format<'a>(alloc: Alloc<'a>, args: core::fmt::Arguments<'_>) -> blaze_own::cap::String {
+    let mut text = blaze_own::cap::String::new();
+    write_fmt(&mut text, args, alloc);
     text
 }
 

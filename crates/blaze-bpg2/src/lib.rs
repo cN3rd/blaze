@@ -401,8 +401,8 @@ pub struct Bpg2Profile {
 impl<'a> DropWith<Alloc<'a>> for Bpg2Profile {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.values.drop_with(cx);
-        self.branches.drop_with(cx);
+        drop(self.values);
+        drop(self.branches);
     }
 }
 

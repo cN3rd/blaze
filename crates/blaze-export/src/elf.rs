@@ -869,11 +869,11 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
             .and_then(|imp| laid.resolve_synthetic(arch.platform(), is_dylib, imp.name))
     };
     let mut kept = LinearGuard::new(<Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(laid.imports.len())
-        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| v.drop_with(alloc));
+        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| drop(v));
     let mut row_of = LinearGuard::new(<Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(laid.imports.len())
-        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| v.drop_with(alloc));
+        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| drop(v));
     let mut direct_of = LinearGuard::new(<Vec::<Option<u64>> as blaze_own::cap::TryAlloc>::try_reserved(laid.imports.len())
-        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| v.drop_with(alloc));
+        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| drop(v));
     for k in 0..laid.imports.len() {
         row_of.push(u32_of(kept.len(), "an ELF import index")?);
         let idx = u32_of(k, "a program import index")?;
@@ -962,9 +962,9 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     // The meta load: in `DynamicGlibc` / `Dylib`, `.dynsym`, `.dynstr`, SysV `DT_HASH`, `.rela.dyn`,
     // and optional aligned `.tdata`; in `StaticPie`, ONLY `.rela.dyn` (`R_*_RELATIVE` entries) and
     // optional aligned `.tdata` (zero dynamic symbol/string/hash tables).
-    let mut meta = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut meta = LinearGuard::new(Vec::<u8>::new(), move |v| drop(v));
     #[cfg(feature = "native")]
-    let mut extra_needed = LinearGuard::new(Vec::<u32>::new(), move |v| v.drop_with(alloc));
+    let mut extra_needed = LinearGuard::new(Vec::<u32>::new(), move |v| drop(v));
     #[cfg(not(feature = "native"))]
     let extra_needed: &[u32] = &[];
     let mut dynsym_at = 0u64;
@@ -980,7 +980,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     if !is_static_pie {
         dynsym_at = 0;
         meta.resize(usize_of(SYM, "ELF null symbol")?, 0);
-        let mut dynstr = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut dynstr = LinearGuard::new(Vec::<u8>::new(), move |v| drop(v));
         dynstr.push(0);
         needed_libc = u32_of(dynstr.len(), "DT_STRTAB offset")?;
         dynstr.extend_from_slice(LIBC.as_bytes());
@@ -1057,9 +1057,9 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         let nbucket = u32_of(exports.len().max(1), "DT_HASH nbucket")?;
         let nsyms = u32_of(total_syms, "DT_HASH nchain")?;
         let mut buckets = LinearGuard::new(blaze_own::cap::try_from_elem(0, usize_of(u64::from(nbucket), "DT_HASH nbucket")?)
-            .map_err(|cause| ExportError::Allocation { what: "DT_HASH buckets", cause })?, move |v| v.drop_with(alloc));
+            .map_err(|cause| ExportError::Allocation { what: "DT_HASH buckets", cause })?, move |v| drop(v));
         let mut chains = LinearGuard::new(blaze_own::cap::try_from_elem(0, total_syms)
-            .map_err(|cause| ExportError::Allocation { what: "DT_HASH chains", cause })?, move |v| v.drop_with(alloc));
+            .map_err(|cause| ExportError::Allocation { what: "DT_HASH chains", cause })?, move |v| drop(v));
         for (idx, exp) in exports.iter().enumerate() {
             let sym_idx = export_sym_base + idx; // below total_syms
             let sym_idx_u32 = u32_of(sym_idx, "DT_HASH symbol index")?;
@@ -1104,7 +1104,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     // Parallel 2-pass `.rela.dyn` emission: count relative & bind fixups per block, pre-size `meta`
     // once, then write 24-byte `Elf64_Rela` entries into disjoint slices in parallel via `runner`.
     let num_fblocks = prog_fixups.len() / RELA_BLOCK + usize::from(prog_fixups.len() % RELA_BLOCK != 0);
-    let mut block_counts = LinearGuard::new(blaze_own::cap::try_from_elem(Err(ExportError::IncompleteWorker { what: "ELF relocation count" }), num_fblocks).map_err(|cause| ExportError::Allocation { what: "ELF relocation counts", cause })?, move |v| v.drop_with(alloc));
+    let mut block_counts = LinearGuard::new(blaze_own::cap::try_from_elem(Err(ExportError::IncompleteWorker { what: "ELF relocation count" }), num_fblocks).map_err(|cause| ExportError::Allocation { what: "ELF relocation counts", cause })?, move |v| drop(v));
     runner.try_for_each_chunk_mut(block_counts.as_mut_slice(), 1, |start_b, chunk| {
         for (k, slot) in chunk.iter_mut().enumerate() {
             *slot = (|| -> Result<(usize, usize), ExportError> {
@@ -1158,9 +1158,9 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         .filter(|&n| isize::try_from(n).is_ok())
         .ok_or(ExportError::TooLarge { what: "ELF relocation table", len: u64::MAX })?;
     let mut rel_splits = LinearGuard::new(<Vec::<usize> as blaze_own::cap::TryAlloc>::try_reserved(num_fblocks + 1)
-        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| v.drop_with(alloc));
+        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| drop(v));
     let mut bind_splits = LinearGuard::new(<Vec::<usize> as blaze_own::cap::TryAlloc>::try_reserved(num_fblocks + 1)
-        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| v.drop_with(alloc));
+        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| drop(v));
     rel_splits.push(0);
     bind_splits.push(0);
     let mut prog_rel_total = 0usize;
@@ -1183,7 +1183,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
 
     if prog_rel_total > 0 {
         let mut done = LinearGuard::new(blaze_own::cap::try_from_elem(None, num_fblocks)
-            .map_err(|cause| ExportError::Allocation { what: "ELF relocation jobs", cause })?, move |v| v.drop_with(alloc));
+            .map_err(|cause| ExportError::Allocation { what: "ELF relocation jobs", cause })?, move |v| drop(v));
         let rel_bytes = prog_rel_total * RELA_BYTES;
         let rel_region = meta.get_mut(rela_start_usize..rela_start_usize + rel_bytes).ok_or(bad_range)?;
         runner.try_map_splits_mut(rel_region, rel_splits.as_slice(), done.as_mut_slice(), |b, slice| {
@@ -1271,7 +1271,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     }
     if prog_bind_total > 0 {
         let mut done = LinearGuard::new(blaze_own::cap::try_from_elem(None, num_fblocks)
-            .map_err(|cause| ExportError::Allocation { what: "ELF relocation jobs", cause })?, move |v| v.drop_with(alloc));
+            .map_err(|cause| ExportError::Allocation { what: "ELF relocation jobs", cause })?, move |v| drop(v));
         let bind_bytes = prog_bind_total * RELA_BYTES;
         let bind_region = meta.get_mut(cur_rela..cur_rela + bind_bytes).ok_or(bad_range)?;
         runner.try_map_splits_mut(bind_region, bind_splits.as_slice(), done.as_mut_slice(), |b, slice| {
@@ -1403,7 +1403,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     }
     // Non-alloc `.comment`, optional `.debug_line`, and `.shstrtab` precede the section headers.
     let mut shstrtab = LinearGuard::new(<Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(SHSTRTAB.len())
-        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| v.drop_with(alloc));
+        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| drop(v));
     shstrtab.extend_from_slice(SHSTRTAB);
     let debug_line_shname = if debug_line_bytes.is_empty() {
         None
@@ -1413,7 +1413,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         Some(name_off)
     };
     let mut custom_shname = LinearGuard::new(<Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(laid.placed_sections.len())
-        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| v.drop_with(alloc));
+        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| drop(v));
     for sec in laid.placed_sections.iter() {
         if sec.section.as_bytes().contains(&0) {
             return Err(ExportError::InvalidExportName { what: "ELF section name" });
@@ -1442,7 +1442,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
 
     // Dynamic section entries (written into the reserved head of `laid.konst`).
     let mut dyn_entries = LinearGuard::new(<Vec::<(u64, u64)> as blaze_own::cap::TryAlloc>::try_reserved(extra_needed.len().checked_add(18).ok_or(bad_range)?)
-        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| v.drop_with(alloc));
+        .map_err(|cause| ExportError::Allocation { what: "ELF metadata", cause: cause.into() })?, move |v| drop(v));
     let elf_inits = match laid.inits {
         Some((vaddr, len)) => Some((vaddr, len)),
         #[cfg(feature = "native")]
@@ -1517,7 +1517,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     }
 
     // The ELF header and program headers are small and use the shared ELF encoders.
-    let mut header = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut header = LinearGuard::new(Vec::new(), move |v| drop(v));
     let out = &mut *header;
     out.extend_from_slice(&ELF_IDENT);
     #[cfg(feature = "native")]
@@ -1608,7 +1608,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
     // Build the trailing section headers before opening the final storage.
     let final_len = usize_of(total_file_len, "ELF final length")?;
 
-    let mut section_headers = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut section_headers = LinearGuard::new(Vec::<u8>::new(), move |v| drop(v));
     let mut section = |s: Shdr| s.write(&mut section_headers);
     section(Shdr::default());
     section(Shdr {

@@ -27,7 +27,7 @@ pub(super) fn heads<'a>(
     names: &CrateNames<'a>,
     built: &Built<'_, 'a>,
     source: &ImplSrc<'a>,
-    header: &blaze_zir::ImplHeader<'a, '_>,
+    header: &blaze_zir::ImplHeader<'a>,
     reachable: &impl Fn(ItemKey) -> bool,
     alloc: Alloc<'_>,
 ) -> Result<Option<Heads>, BuildError> {

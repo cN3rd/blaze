@@ -217,8 +217,8 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     let vm_end = page_end(image.end)?;
     let data_vm = vm_end.checked_sub(data_at).ok_or(shape("image ends before Data", vm_end))?;
 
-    let mut sects = LinearGuard::new(Vec::<Sect>::new(), move |v| v.drop_with(alloc));
-    let mut segs = LinearGuard::new(Vec::<Seg>::new(), move |v| v.drop_with(alloc));
+    let mut sects = LinearGuard::new(Vec::<Sect>::new(), move |v| drop(v));
+    let mut segs = LinearGuard::new(Vec::<Seg>::new(), move |v| drop(v));
     let rx = macho::VM_PROT_READ | macho::VM_PROT_EXECUTE;
     let rw = macho::VM_PROT_READ | macho::VM_PROT_WRITE;
     add(&mut sects, "__text", "__TEXT", text, macho::S_CODE, true);
@@ -253,7 +253,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
 
     // The fixups as chained slots; imports with an addend get a row of their own.
     let n_imports = image.imports.len();
-    let mut extra = LinearGuard::new(Vec::<(u32, i64)>::new(), move |v| v.drop_with(alloc));
+    let mut extra = LinearGuard::new(Vec::<(u32, i64)>::new(), move |v| drop(v));
     let mut last: Option<u64> = None;
     for f in image.fixups.iter() {
         if last.map_or(false, |l| f.at <= l) {
@@ -292,7 +292,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     }
     extra.sort_unstable();
     crate::layout::dedup_by(&mut extra, |a, b| a == b);
-    let mut chains = LinearGuard::new(<Vec::<(u64, Chain)> as blaze_own::cap::TryAlloc>::try_reserved(image.fixups.len()).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut chains = LinearGuard::new(<Vec::<(u64, Chain)> as blaze_own::cap::TryAlloc>::try_reserved(image.fixups.len()).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| drop(v));
     for f in image.fixups.iter() {
         let to = match f.to {
             FixTo::Rebase { address, high8 } => {
@@ -319,13 +319,13 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
         chains.push((f.at, to));
     }
     let chain_count = segs.len().checked_add(1).ok_or(shape("chain segment count overflows", vm_end))?;
-    let mut chain_segs = LinearGuard::new(<Vec::<ChainSeg> as blaze_own::cap::TryAlloc>::try_reserved(chain_count).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut chain_segs = LinearGuard::new(<Vec::<ChainSeg> as blaze_own::cap::TryAlloc>::try_reserved(chain_count).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| drop(v));
     for s in segs.iter() {
         chain_segs.push(ChainSeg { vm: s.vm, vm_size: s.vm_size, fixups: s.fixups });
     }
     chain_segs.push(ChainSeg { vm: vm_end, vm_size: 0, fixups: false }); // __LINKEDIT
     let import_count = n_imports.checked_add(extra.len()).ok_or(DylibError::TooLarge { what: "chained import count", len: usize_to_u64(n_imports) })?;
-    let mut all_imports = LinearGuard::new(<Vec::<ChainImport<'a>> as blaze_own::cap::TryAlloc>::try_reserved(import_count).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut all_imports = LinearGuard::new(<Vec::<ChainImport<'a>> as blaze_own::cap::TryAlloc>::try_reserved(import_count).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| drop(v));
     for row in image.imports.iter() {
         all_imports.push(ChainImport { lead: b"", name: row.name, ordinal: FLAT_LOOKUP, weak: row.weak, addend: 0 });
     }
@@ -351,10 +351,10 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
         })?;
 
     // The exports: the trie dyld and dlsym search, and the symbol table tools read.
-    let blob = LinearGuard::new(blob, move |v| v.drop_with(alloc));
-    let slots = LinearGuard::new(slots, move |v| v.drop_with(alloc));
-    let trie = LinearGuard::new(export_trie(image, thread_vars, alloc)?, move |v| v.drop_with(alloc));
-    let mut nsect = LinearGuard::new(<Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(image.exports.len()).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| v.drop_with(alloc));
+    let blob = LinearGuard::new(blob, move |v| drop(v));
+    let slots = LinearGuard::new(slots, move |v| drop(v));
+    let trie = LinearGuard::new(export_trie(image, thread_vars, alloc)?, move |v| drop(v));
+    let mut nsect = LinearGuard::new(<Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(image.exports.len()).map_err(blaze_own::AllocFailure::from).map_err(DylibError::Alloc)?, move |v| drop(v));
     for &(_, at) in image.exports.iter() {
         let inside = sects.iter().position(|s| at.checked_sub(s.at).map_or(false, |off| off < s.len));
         let k = inside.or_else(|| sects.iter().position(|s| at.checked_sub(s.at) == Some(s.len))).ok_or(shape("an export outside every section", at))?;
@@ -365,7 +365,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     }
 
     // The libraries: libSystem first, then each distinct install name in the image's order.
-    let mut paths = LinearGuard::new(<[_]>::to_vec(&[macho::LIB_SYSTEM]), move |v| v.drop_with(alloc));
+    let mut paths = LinearGuard::new(<[_]>::to_vec(&[macho::LIB_SYSTEM]), move |v| drop(v));
     let mut seen = LinearGuard::new(Map::<&str, ()>::new(), |m| m.free(alloc));
     for library in image.libraries.iter() {
         if library.platform() != Platform::MacosArm64 {
@@ -378,7 +378,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     }
 
     // Record absolute file offsets as each __LINKEDIT table starts.
-    let mut link = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut link = LinearGuard::new(Vec::<u8>::new(), move |v| drop(v));
     let link_at = |len: usize| file_end.checked_add(usize_to_u64(len)).ok_or(shape("__LINKEDIT file offset overflows", file_end));
     link.try_extend_from_slice(&blob).map_err(DylibError::Alloc)?;
     bytes::pad(&mut link, 8, shape("cannot pad __LINKEDIT", file_end),
@@ -480,7 +480,7 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
     if thread_vars.len > 0 {
         flags |= MH_HAS_TLV_DESCRIPTORS;
     }
-    let mut header = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut header = LinearGuard::new(Vec::<u8>::new(), move |v| drop(v));
     let written = cmds.write(&mut header, Header { filetype: MH_DYLIB, flags }, image.file_start);
     LinearGuard::dismiss(cmds).free();
     let uuid_at = written.map_err(commands_error)?.uuid_at;

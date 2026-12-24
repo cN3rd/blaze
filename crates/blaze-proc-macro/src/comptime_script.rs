@@ -319,11 +319,11 @@ impl core::error::Error for ComptimeScriptError {}
 
 /// Backing storage for `Roots`, `Mounts`, and `EnvGrant` slices borrowed by `Grants<'g>`.
 pub struct TracedGrantBacking<'a> {
-    tree_mount: Guarded<'a, OwnString>,
-    out_mount: Guarded<'a, OwnString>,
-    cwd: Guarded<'a, OwnString>,
-    deps: Scratch<'a, (Guarded<'a, OwnString>, Guarded<'a, OwnString>)>,
-    pub(crate) env_pairs: Scratch<'a, (Guarded<'a, OwnString>, Guarded<'a, OwnString>)>,
+    tree_mount: OwnString,
+    out_mount: OwnString,
+    cwd: OwnString,
+    deps: Scratch<(Guarded<'a, OwnString>, Guarded<'a, OwnString>)>,
+    pub(crate) env_pairs: Scratch<(Guarded<'a, OwnString>, Guarded<'a, OwnString>)>,
 }
 
 impl<'a> TracedGrantBacking<'a> {
@@ -353,8 +353,8 @@ impl<'a> TracedGrantBacking<'a> {
         let run_env = env.for_run(blaze_build_script::Jobs::One, alloc);
         let det = blaze_build_script::toolchain::DETERMINISTIC_SCRIPT_ENV;
         {
-            let tree_mount = guard(OwnString::from(seen.mount()), alloc);
-            let out_mount = guard(OwnString::from(out_dir), alloc);
+            let tree_mount = OwnString::from(seen.mount());
+            let out_mount = OwnString::from(out_dir);
             let cwd = format_scratch(alloc, format_args!("{seen}"));
             let mut mounted_deps = Scratch::with_capacity(mount_count, alloc);
             for i in 0..mount_count {
@@ -364,7 +364,7 @@ impl<'a> TracedGrantBacking<'a> {
                         why: format!("missing dependency mount {i}"),
                     });
                 };
-                mounted_deps.push((guard(OwnString::from(&at), alloc), guard(OwnString::from(label), alloc)));
+                mounted_deps.push((OwnString::from(&at), OwnString::from(label)));
             }
             let env_count = run_env.vars.len().checked_add(det.len()).ok_or_else(|| ComptimeScriptError::Grants {
                 package: package.to_owned(),
@@ -376,12 +376,12 @@ impl<'a> TracedGrantBacking<'a> {
                 why: format!("environment entries: {error}"),
             })?;
             for (k, v) in det {
-                env_pairs.push((guard(OwnString::from(k), alloc), guard(OwnString::from(v), alloc)));
+                env_pairs.push((OwnString::from(k), OwnString::from(v)));
             }
             for (k, v) in run_env.vars.iter() {
-                env_pairs.push((guard(OwnString::from(k.as_str()), alloc), guard(OwnString::from(v.as_str()), alloc)));
+                env_pairs.push((OwnString::from(k.as_str()), OwnString::from(v.as_str())));
             }
-            env_pairs.sort_by(|(left, _), (right, _)| left.0.as_str().cmp(right.0.as_str()));
+            env_pairs.sort_by(|(left, _), (right, _)| left.as_str().cmp(right.as_str()));
             let mut kept = 0;
             for read in 0..env_pairs.len() {
                 let Some([entry, tail @ ..]) = env_pairs.as_slice().get(read..) else {
@@ -405,24 +405,24 @@ impl<'a> TracedGrantBacking<'a> {
 
 /// Owned slices backing a `Grants<'g>` value; build with [`TracedGrantSlices::new`], then call
 /// [`TracedGrantSlices::grants`].
-pub struct TracedGrantSlices<'g, 'a> {
-    roots: Scratch<'a, Root<'g>>,
-    mounts: Scratch<'a, Mount<'g>>,
-    env: Scratch<'a, EnvGrant<'g>>,
+pub struct TracedGrantSlices<'g> {
+    roots: Scratch<Root<'g>>,
+    mounts: Scratch<Mount<'g>>,
+    env: Scratch<EnvGrant<'g>>,
     cwd: &'g [u8],
 }
 
-impl<'g, 'a> TracedGrantSlices<'g, 'a> {
+impl<'g, 'a> TracedGrantSlices<'g> {
     pub fn new(backing: &'g TracedGrantBacking<'_>, alloc: Alloc<'a>) -> Result<Self, ComptimeScriptError> {
         {
             let mut roots = Scratch::with_capacity(2 + backing.deps.len(), alloc);
             let mut mounts = Scratch::with_capacity(2 + backing.deps.len(), alloc);
 
             roots.push(Root { name: "tree", kind: RootKind::Tree { tree: Digest([0; 32]) } });
-            mounts.push(Mount { spelling: backing.tree_mount.0.as_bytes(), root: TREE_ROOT });
+            mounts.push(Mount { spelling: backing.tree_mount.as_bytes(), root: TREE_ROOT });
 
             roots.push(Root { name: "out", kind: RootKind::Output });
-            mounts.push(Mount { spelling: backing.out_mount.0.as_bytes(), root: OUT_ROOT });
+            mounts.push(Mount { spelling: backing.out_mount.as_bytes(), root: OUT_ROOT });
 
             for (idx, (mount, label)) in backing.deps.iter().enumerate() {
                 let root_id = RootId::from_index(usize::from(FIRST_DEP_ROOT) + idx).map_err(|error| ComptimeScriptError::Grants {
@@ -442,7 +442,7 @@ impl<'g, 'a> TracedGrantSlices<'g, 'a> {
                 env.push(EnvGrant { name: k.0.as_bytes(), value: EnvValue::Set(v.0.as_bytes()) });
             }
 
-            Ok(Self { roots, mounts, env, cwd: backing.cwd.0.as_bytes() })
+            Ok(Self { roots, mounts, env, cwd: backing.cwd.as_bytes() })
         }
     }
 
@@ -1252,7 +1252,7 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
     }
 
     let started_at = Instant::now();
-    let mut incoming = guard(CapVec::new(), alloc);
+    let mut incoming = CapVec::new();
     let mut read_buf = [0u8; 16 * 1024];
     let mut raw_err_tail = GuardedVec::new_in(alloc);
     let mut peer_closed = false;
@@ -1325,7 +1325,7 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
 
             // Process any already-buffered complete frames before polling.
             if process_buffered_frames(
-                &mut incoming.0,
+                &mut incoming,
                 &mut host,
                 &mut driver,
                 host_sys_fd,
@@ -1378,7 +1378,7 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
                         op: "read(byte count)",
                         errno: i32::from(blaze_sys::Errno::Overflow.raw()),
                     })?;
-                    incoming.0.try_extend_from_slice(chunk).map_err(|error| ComptimeScriptError::FrameAllocation {
+                    incoming.try_extend_from_slice(chunk).map_err(|error| ComptimeScriptError::FrameAllocation {
                         package: script.package.to_owned(),
                         error,
                     })?;
@@ -1462,7 +1462,7 @@ struct InprocScriptContext<'h, 'g, 'a, 's, P: Planted<ComptimePlant>> {
     driver: &'h mut TracedDriver<'s, P>,
     alloc: Alloc<'a>,
     started_at: Instant,
-    reply: Guarded<'a, CapVec<u8>>,
+    reply: CapVec<u8>,
     error: Option<ComptimeScriptError>,
     killed: bool,
 }
@@ -1491,7 +1491,7 @@ impl InprocScriptContext<'_, '_, '_, '_, NoPlant> {
             };
             BailReason::Traced(why)
         })?;
-        let reply = self.reply.0.as_slice();
+        let reply = self.reply.as_slice();
         if reply.is_empty() {
             return Ok(None);
         }
@@ -1670,7 +1670,7 @@ pub(crate) fn evaluate_source_observed<'a>(
                 driver: &mut driver,
                 alloc,
                 started_at: Instant::now(),
-                reply: guard(CapVec::new(), alloc),
+                reply: CapVec::new(),
                 error: None,
                 killed: false,
             };
@@ -1741,8 +1741,8 @@ impl<P: Planted<ComptimePlant>> InprocFrameHandler for InprocScriptContext<'_, '
             });
             return Err(-1);
         }
-        self.reply.0.clear();
-        let reply = &mut self.reply.0;
+        self.reply.clear();
+        let reply = &mut self.reply;
         let alloc = self.alloc;
         let package = self.driver.package;
         match self.driver.drain_effects(self.host, now_ns, alloc, |frame| {
@@ -1762,10 +1762,10 @@ impl<P: Planted<ComptimePlant>> InprocFrameHandler for InprocScriptContext<'_, '
                 return Err(-1);
             }
         }
-        if self.reply.0.is_empty() {
+        if self.reply.is_empty() {
             Ok((core::ptr::null(), 0))
         } else {
-            Ok((self.reply.0.as_ptr(), self.reply.0.len()))
+            Ok((self.reply.as_ptr(), self.reply.len()))
         }
     }
 }
@@ -1897,7 +1897,7 @@ pub unsafe fn run_traced_inproc_fn_planted<'a, P: Planted<ComptimePlant>>(
             driver: &mut driver,
             alloc,
             started_at,
-            reply: guard(CapVec::new(), alloc),
+            reply: CapVec::new(),
             error: None,
             killed: false,
         };

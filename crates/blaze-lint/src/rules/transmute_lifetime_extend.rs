@@ -259,9 +259,9 @@ impl<'u> Stream<'u> {
     }
 
     pub(crate) fn finish(self, alloc: Alloc<'_>) {
-        self.names.drop_with(alloc);
+        drop(self.names);
         self.active.drop_with(alloc);
-        self.functions.drop_with(alloc);
+        drop(self.functions);
     }
 
     fn bind(&mut self, end: usize, name: &'u str, origin: Origin<'u>, alloc: Alloc<'_>) {

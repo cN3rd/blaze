@@ -439,14 +439,14 @@ pub(super) fn build_guest_args(guest_args: &[&str]) -> Result<(c_int, *const *co
         return Err(RunModeError::BootImage { why: "guest argument contains a NUL byte" });
     }
     let alloc = super::PROCESS_ALLOC.handle();
-    let mut args = guard({ cap::Vec::with_capacity(guest_args.len() + 1) }, alloc);
+    let mut args = { cap::Vec::with_capacity(guest_args.len() + 1) };
     for arg in guest_args {
         let cstr = CString::new(arg.as_bytes())
             .map_err(|_| RunModeError::BootImage { why: "guest argument contains a NUL byte" })?;
-        args.get_mut().0.push(cstr.into_raw().cast_const());
+        args.push(cstr.into_raw().cast_const());
     }
-    { args.get_mut().0.push(core::ptr::null()); }
-    let (args, _) = args.dismiss();
+    { args.push(core::ptr::null()); }
+    let args = args;
     let (argv, _, _) = args.into_raw_parts();
     Ok((argc, argv.cast_const()))
 }
@@ -712,14 +712,14 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
     bridge.attach_guest_shared(Arc::clone(&shared));
 
     let mut mode = RunMode::new(alloc);
-    let mut acts = guard(cap::Vec::new(), alloc);
+    let mut acts = cap::Vec::new();
     let entry_symbol = entry;
     let entry = match mode.start(entry_symbol, &mut acts) {
         Ok(entry) => entry,
         Err(why) => return ready.send(Err(why)),
     };
     if let Some((image_path, image_digest)) = boot_image {
-        acts.get_mut().0.clear();
+        acts.clear();
         if let Err(why) = boot_image_rt::load_repeated_boot_image(
             source, image_path, image_digest, entry_symbol, &mut mode, &mut memory, |memory| {
                 if let Some(start) = native {
@@ -742,7 +742,7 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
         if let Err(why) = memory.finish_code_batch() {
             return ready.send(Err(why));
         }
-        acts.get_mut().0.clear();
+        acts.clear();
     }
 
     let mut expect = match native {
@@ -921,7 +921,7 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
         if let Err(why) = expect.check_ready(now, mode.closed) {
             return ready.send(Err(why));
         }
-        acts.get_mut().0.clear();
+        acts.clear();
         if shared.is_stopping() {
             return;
         }
@@ -1078,8 +1078,8 @@ mod tests {
         assert!(bridge.has_parent_readable());
 
         let alloc = blaze_own::testing::heap().alloc();
-        let mut inbox = guard(cap::Vec::new(), alloc);
-        let recv = bridge.recv_into_sink(&mut (&mut inbox.get_mut().0, alloc), Duration::from_millis(50));
+        let mut inbox = cap::Vec::new();
+        let recv = bridge.recv_into_sink(&mut (&mut inbox, alloc), Duration::from_millis(50));
         assert!(matches!(recv, InProcessRecv::Bytes(n) if n > 0));
         let (item, consumed) = blaze_launch::wire::split(inbox.as_slice())
             .expect("valid frame")
@@ -1103,7 +1103,7 @@ mod tests {
         .expect("bridge");
 
         let alloc = blaze_own::testing::heap().alloc();
-        let mut inbox = guard(cap::Vec::new(), alloc);
+        let mut inbox = cap::Vec::new();
         assert_eq!(bridge.recv_into_sink(&mut (&mut inbox.get_mut().0, alloc), Duration::ZERO), InProcessRecv::TimedOut);
 
         bridge.close_guest();
@@ -1129,7 +1129,7 @@ mod tests {
         assert!(bridge.wait_parent_readable(Duration::from_millis(10)));
 
         let alloc = blaze_own::testing::heap().alloc();
-        let mut inbox = guard(cap::Vec::new(), alloc);
+        let mut inbox = cap::Vec::new();
         assert_eq!(bridge.recv_into_sink(&mut (&mut inbox.get_mut().0, alloc), Duration::from_millis(10)), InProcessRecv::Bytes(4));
         assert_eq!(inbox.as_slice(), b"ping");
         assert!(!bridge.has_parent_readable());

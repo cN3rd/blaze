@@ -31,8 +31,8 @@ pub fn publish_expanded_exports<'a>(
     crate_root: &mut CrateRootBuilder<'a, &'a str>,
     alloc: Alloc<'a>,
 ) -> GuardedVec<'a, &'a str> {
-    let mut storage = guard(Vec::<(&'a str, ItemKey, MacroShapes, u16)>::new(), alloc);
-    let written = &mut storage.0;
+    let mut storage = Vec::<(&'a str, ItemKey, MacroShapes, u16)>::new();
+    let written = &mut storage;
     for r in done.values() {
         written.extend(r.scope.0.macro_exports.iter().map(|d| (d.name, d.def, d.shapes, d.expansion)));
     }
@@ -90,7 +90,7 @@ pub fn publish_expanded_exports<'a>(
     }
     {  bindings.extend_from_slice(pending); }
     exports.extend_from_slice(pending_exports);
-    replace_linear(&mut scope.bindings, bindings).drop_with(scope_alloc);
-    replace_linear(&mut crate_root.macro_exports, exports).drop_with(alloc);
+    drop(replace_linear(&mut scope.bindings, bindings));
+    drop(replace_linear(&mut crate_root.macro_exports, exports));
     twice
 }

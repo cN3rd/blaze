@@ -97,7 +97,7 @@ impl<'a> DropWith<Alloc<'a>> for ThresholdPolicy {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { threshold: _, authorized_keys } = self;
-        authorized_keys.drop_with(alloc);
+        drop(authorized_keys);
     }
 }
 
@@ -107,7 +107,7 @@ impl ThresholdPolicy {
     {
         validate_policy_parts(threshold, authorized_keys)?;
         let cap = alloc;
-        let mut keys = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| v.drop_with(cap));
+        let mut keys = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| drop(v));
         keys.extend_from_slice(authorized_keys);
         Ok(Self { threshold, authorized_keys: LinearGuard::dismiss(keys) })
     }
@@ -343,9 +343,9 @@ impl<'a> DropWith<Alloc<'a>> for LogEntry {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { artifact_name, version, target_triple, artifact_digest: _ } = self;
-        artifact_name.drop_with(alloc);
-        version.drop_with(alloc);
-        target_triple.drop_with(alloc);
+        drop(artifact_name);
+        drop(version);
+        drop(target_triple);
     }
 }
 
@@ -408,7 +408,7 @@ impl<'a> DropWith<Alloc<'a>> for SignedTreeHead {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { tree_size: _, root_hash: _, signatures } = self;
-        signatures.drop_with(alloc);
+        drop(signatures);
     }
 }
 
@@ -436,7 +436,7 @@ impl<'a> DropWith<Alloc<'a>> for InclusionProof {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { hashes } = self;
-        hashes.drop_with(alloc);
+        drop(hashes);
     }
 }
 
@@ -465,7 +465,7 @@ impl<'a> DropWith<Alloc<'a>> for ConsistencyProof {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { hashes } = self;
-        hashes.drop_with(alloc);
+        drop(hashes);
     }
 }
 
@@ -598,7 +598,7 @@ pub fn build_inclusion_proof(
     }
 
     let cap = alloc;
-    let mut hashes = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| v.drop_with(cap));
+    let mut hashes = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| drop(v));
     let mut subtree = leaf_hashes;
     let mut index = leaf_idx;
     while subtree.len() > 1 {
@@ -641,7 +641,7 @@ pub fn build_consistency_proof(
     }
 
     let cap = alloc;
-    let mut hashes = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| v.drop_with(cap));
+    let mut hashes = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| drop(v));
     let mut subtree = leaf_hashes;
     let mut m = old_size;
     let mut start_from_old_root = true;
@@ -822,7 +822,7 @@ pub fn sign_tree_head(
 {
     let cap = alloc;
     let size_bytes = tree_size.to_le_bytes();
-    let mut signatures = LinearGuard::new(Vec::<SignerSignature>::new(), |v| v.drop_with(cap));
+    let mut signatures = LinearGuard::new(Vec::<SignerSignature>::new(), |v| drop(v));
     for key in signing_keys {
         signatures.push(SignerSignature {
             signer_pubkey: *key.public_key(),

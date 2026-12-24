@@ -216,7 +216,7 @@ impl<'a> DropWith<Alloc<'a>> for SignedBootstrapHop {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { hop: _, signatures } = self;
-        signatures.drop_with(alloc);
+        drop(signatures);
     }
 }
 
@@ -458,7 +458,7 @@ pub fn sign_bootstrap_hop(
 {
     let cap = alloc;
     let body = hop.canonical_body();
-    let mut signatures = LinearGuard::new(Vec::<SignerSignature>::new(), |v| v.drop_with(cap));
+    let mut signatures = LinearGuard::new(Vec::<SignerSignature>::new(), |v| drop(v));
     for key in signing_keys {
         signatures.push(SignerSignature {
             signer_pubkey: *key.public_key(),
@@ -674,7 +674,7 @@ pub fn encode_hop_chain(hops: &[SignedBootstrapHop], alloc: Alloc<'_>) -> Result
         }
     }
 
-    let mut out = LinearGuard::new(Vec::<u8>::with_capacity(total_bytes), |v| v.drop_with(cap));
+    let mut out = LinearGuard::new(Vec::<u8>::with_capacity(total_bytes), |v| drop(v));
     out.extend_from_slice(&HOP_CHAIN_MAGIC);
     out.push(HOP_CHAIN_WIRE_VERSION);
     out.push(0u8); // reserved flags
@@ -767,7 +767,7 @@ pub fn decode_hop_chain(bytes: &[u8], alloc: Alloc<'_>) -> Result<BootstrapChain
         let sig_count = cur.wire.checked_reserve_count(sig_count, HOP_SIG_ENTRY_LEN)
             .ok_or(HopChainCodecError::Truncated)?;
 
-        let mut signatures = LinearGuard::new(Vec::<SignerSignature>::new(), |v| v.drop_with(cap));
+        let mut signatures = LinearGuard::new(Vec::<SignerSignature>::new(), |v| drop(v));
         for _ in 0..sig_count {
             let signer_pubkey = cur.take_exact::<32>()?;
             let signature = cur.take_exact::<64>()?;

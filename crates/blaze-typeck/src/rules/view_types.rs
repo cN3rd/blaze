@@ -194,7 +194,7 @@ pub(crate) struct ViewScope {
 
 impl DropWith<Alloc<'_>> for ViewScope {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.bindings.drop_with(alloc);
+        drop(self.bindings);
     }
 }
 

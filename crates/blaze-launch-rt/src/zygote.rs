@@ -472,8 +472,8 @@ fn grace_decision_retires_a_pipe_even_without_eof() {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut pool = Pool::new(2, alloc).unwrap();
-        let mut effects = guard(cap::Vec::<Effect>::new(), alloc);
-        let mut pipes = guard(cap::Vec::<Pipes>::new(), alloc);
+        let mut effects = cap::Vec::<Effect>::new();
+        let mut pipes = cap::Vec::<Pipes>::new();
         for row in [4, 5] {
             pool.ask(row, TestId([0; 32]), Nanos(1_000_000_000)).unwrap();
         }
@@ -483,12 +483,12 @@ fn grace_decision_retires_a_pipe_even_without_eof() {
         for (row, child, fd) in [(4, ChildId(24), output), (5, ChildId(25), other)] {
             pool.forked(row, child, Nanos(0)).unwrap();
             pool.closed(child, Stream::Report, Nanos(1)).unwrap();
-            pipes.get_mut().0.push(Pipes { row, child, report: None, output: Some(fd) });
+            pipes.push(Pipes { row, child, report: None, output: Some(fd) });
         }
         pool.exited(ChildId(24), Status::Exited { code: 0 }, Nanos(2), &mut effects).unwrap();
         pool.tick(Nanos(2).after(blaze_run::zygote::GRACE), &mut effects);
         let finished = pool.next_finished().unwrap();
-        Pipes::retire(&mut pipes.get_mut().0, finished.row);
+        Pipes::retire(&mut pipes, finished.row);
         assert_eq!(pipes.as_slice().len(), 1);
         assert_eq!(pipes.as_slice()[0].child, ChildId(25));
         assert_eq!(pipes.as_slice()[0].streams().count(), 1);
@@ -573,7 +573,7 @@ pub fn run<'s, S: Suite>(
     clock: &dyn Clock,
     waits: &mut dyn Waits,
     alloc: Alloc<'_>,
-    sink: &mut dyn FnMut(&Finished<'_>),
+    sink: &mut dyn FnMut(&Finished),
 ) -> Result<(), DriverError<'s>> {
     // Inspect dyld and install the process-wide handler only in a zygote.
     // fork_one independently rechecks after user callbacks.
@@ -592,11 +592,11 @@ pub fn run<'s, S: Suite>(
         pid_t::try_from(child.0).map_err(|_| sys_err("child pid", Errno::Overflow, None))
     };
     let mut gate = Gate::new();
-    let mut effects = guard(cap::Vec::<Effect>::new(), alloc);
-    let mut pipes = guard(cap::Vec::<Pipes>::new(), alloc);
-    let mut children = guard(cap::Vec::<Unreaped>::new(), alloc);
-    let mut polled = guard(cap::Vec::new(), alloc);
-    let mut sources = guard(cap::Vec::new(), alloc);
+    let mut effects = cap::Vec::<Effect>::new();
+    let mut pipes = cap::Vec::<Pipes>::new();
+    let mut children = cap::Vec::<Unreaped>::new();
+    let mut polled = cap::Vec::new();
+    let mut sources = cap::Vec::new();
     let mut buf = [0u8; 64 * 1024];
     loop {
         let now = read_clock(clock)?;
@@ -611,9 +611,9 @@ pub fn run<'s, S: Suite>(
                     if pipes.as_slice().iter().any(|old| old.child == made.child) {
                         return Err(sys_err("fork reused a draining child's pid", Errno::Busy, Some(row)));
                     }
-                    children.get_mut().0.push(child);
+                    children.push(child);
                     pool.forked(row, made.child, read_clock(clock)?).map_err(DriverError::Pool)?;
-                    pipes.get_mut().0.push(made);
+                    pipes.push(made);
                 }
                 Effect::Stacks { child } => {
                     // Signal to a child of ours; ESRCH (already gone) changes nothing.
@@ -630,24 +630,24 @@ pub fn run<'s, S: Suite>(
                 }
             }
         }
-        effects.get_mut().0.clear();
+        effects.clear();
         while let Some(finished) = pool.next_finished() {
-            Pipes::retire(&mut pipes.get_mut().0, finished.row);
+            Pipes::retire(&mut pipes, finished.row);
             sink(&finished);
         }
         if pool.idle() {
             return Ok(());
         }
 
-        polled.get_mut().0.clear();
-        sources.get_mut().0.clear();
-        polled.get_mut().0.push(io::PollFd::new(wake, io::PollEvents::IN));
-        sources.get_mut().0.push(None);
+        polled.clear();
+        sources.clear();
+        polled.push(io::PollFd::new(wake, io::PollEvents::IN));
+        sources.push(None);
         // Pipe indices stay valid until compaction after this poll batch.
         for (index, one) in pipes.as_slice().iter().enumerate() {
             for (stream, fd) in one.streams() {
-                polled.get_mut().0.push(io::PollFd::new(fd, io::PollEvents::IN));
-                sources.get_mut().0.push(Some((index, stream)));
+                polled.push(io::PollFd::new(fd, io::PollEvents::IN));
+                sources.push(Some((index, stream)));
             }
         }
         let until = pool.next_wake();
@@ -691,7 +691,7 @@ pub fn run<'s, S: Suite>(
                 }
             })?;
         }
-        pipes.get_mut().0.retain_mut(|pipe| pipe.report.is_some() || pipe.output.is_some());
+        pipes.retain_mut(|pipe| pipe.report.is_some() || pipe.output.is_some());
         // bytes and exited can both request group kills. Dispatch those
         // before waitpid releases the leader's pid for reuse by another
         // process group, even if the clock or another callback fails.
@@ -709,7 +709,7 @@ pub fn run<'s, S: Suite>(
             pending.clear();
             Ok(())
         };
-        flush_kills(&mut effects.get_mut().0)?;
+        flush_kills(&mut effects)?;
         // A callback's unrelated child belongs to its own waiter.
         let mut at = 0;
         while let Some(child) = children.as_mut_slice().get_mut(at) {
@@ -732,9 +732,9 @@ pub fn run<'s, S: Suite>(
             // timestamp and its deadline. Give the pool the observation time.
             let pid = u32::try_from(exited.pid).map_err(|_| sys_err("waitid pid", Errno::Overflow, None))?;
             pool.exited(ChildId(pid), status, read_clock(clock)?, &mut effects).map_err(DriverError::Pool)?;
-            flush_kills(&mut effects.get_mut().0)?;
+            flush_kills(&mut effects)?;
             child.reap().map_err(|err| sys_err("waitpid", err, None))?;
-            drop(children.get_mut().0.swap_remove(at));
+            drop(children.swap_remove(at));
         }
     }
     }
@@ -784,9 +784,9 @@ struct Running<'c, 's, 'a> {
 }
 
 /// Owns the NUL-terminated strings and pointer table installed in POSIX `environ`.
-struct Environment<'a> {
-    _lines: Covariant<'a, cap::Vec<Guarded<'a, cap::Vec<u8>>>>,
-    texts: Guarded<'a, cap::Vec<*mut c_char>>,
+struct Environment {
+    _lines: cap::Vec<cap::Vec<u8>>,
+    texts: cap::Vec<*mut c_char>,
 }
 
 #[cfg(target_os = "linux")]
@@ -935,9 +935,9 @@ fn child_main<'a>(suite: &dyn Suite, row: u32, child: &mut Child<'_, 'a>, report
     ROW.store(row, Ordering::Relaxed);
     // Kept on `child_main`'s stack until `_exit` so POSIX `environ` points at live memory
     // without leaking.
-    let mut env_keep: Option<Environment<'a>> = None;
+    let mut env_keep: Option<Environment> = None;
     let _exit_on_unwind = ExitOnUnwind;
-    let mut temp_path = guard(cap::Vec::new(), alloc);
+    let mut temp_path = cap::Vec::new();
     loop {
         let Some(step) = child.next() else { break };
         let failed = match step {
@@ -948,7 +948,7 @@ fn child_main<'a>(suite: &dyn Suite, row: u32, child: &mut Child<'_, 'a>, report
                 let Some(text) = c_text(path) else {
                     setup_failed(row, &step, i32::from(Errno::Overflow.raw()));
                 };
-                temp_path = guard(text, alloc);
+                temp_path = text;
                 folder(temp_path.as_slice())
             }
             Step::Environment { vars, temp } => environment(vars, temp, alloc, &mut env_keep),
@@ -999,8 +999,8 @@ fn end(ending: Ending<'_>) -> ! {
 fn write_report(running: &mut Running<'_, '_, '_>, ending: Ending<'_>) -> i32 {
     // exit_now skips destructors, so finish the scratch scope before either exit.
     let report = { let alloc = running.alloc;
-        let mut entered = guard(cap::Vec::new(), running.alloc);
-        running.suite.entered(&mut entered.get_mut().0, alloc);
+        let mut entered = cap::Vec::new();
+        running.suite.entered(&mut entered, alloc);
         running.child.report(ending, entered.as_mut_slice(), running.alloc)
     };
     match report {
@@ -1187,7 +1187,7 @@ fn environment<'a>(
     vars: &[(&str, &str)],
     temp: &str,
     alloc: Alloc<'a>,
-    keep: &mut Option<Environment<'a>>,
+    keep: &mut Option<Environment>,
 ) -> Option<i32> {
     {
     // TMPDIR adds one line and the C pointer table has a trailing null.
@@ -1200,23 +1200,23 @@ fn environment<'a>(
         return Some(i32::from(Errno::Overflow.raw()));
     }
     let mut lines = Covariant::new(cap::Vec::with_capacity(slots - 1), alloc);
-    let mut texts = guard(cap::Vec::with_capacity(slots), alloc);
+    let mut texts = cap::Vec::with_capacity(slots);
     for (name, value) in vars.iter().copied().chain([("TMPDIR", temp)]) {
         let size = name.len().checked_add(value.len()).and_then(|n| n.checked_add(2));
         let Some(size) = size.filter(|n| *n <= isize::MAX.cast_unsigned()) else {
             return Some(i32::from(Errno::Overflow.raw()));
         };
-        let mut line = guard(cap::Vec::with_capacity(size), alloc);
-        line.get_mut().0.extend_from_slice(name.as_bytes());
-        line.get_mut().0.push(b'=');
-        line.get_mut().0.extend_from_slice(value.as_bytes());
-        line.get_mut().0.push(0);
-        texts.get_mut().0.push(line.get_mut().0.as_mut_ptr().cast::<c_char>());
-        lines.get_mut().0.push(line);
+        let mut line = cap::Vec::with_capacity(size);
+        line.extend_from_slice(name.as_bytes());
+        line.push(b'=');
+        line.extend_from_slice(value.as_bytes());
+        line.push(0);
+        texts.push(line.as_mut_ptr().cast::<c_char>());
+        lines.0.push(line);
     }
-    texts.get_mut().0.push(core::ptr::null_mut());
+    texts.push(core::ptr::null_mut());
     let kept = keep.insert(Environment { _lines: lines, texts });
-    let table = kept.texts.get_mut().0.as_mut_ptr();
+    let table = kept.texts.as_mut_ptr();
     #[cfg(target_os = "macos")]
     // SAFETY: _NSGetEnviron supplies the writable process slot. Only
     // this thread exists. ExitOnUnwind keeps the null-terminated table

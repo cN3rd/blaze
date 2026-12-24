@@ -60,9 +60,9 @@ impl<'a> DropWith<Alloc<'a>> for SbomPackage {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { name, version, source_digest: _, license } = self;
-        name.drop_with(alloc);
-        version.drop_with(alloc);
-        license.drop_with(alloc);
+        drop(name);
+        drop(version);
+        drop(license);
     }
 }
 
@@ -95,8 +95,8 @@ impl<'a> DropWith<Alloc<'a>> for ReachableFn {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { def_hash: _, crate_name, symbol_path, emitted_bytes: _, caller_idx: _ } = self;
-        crate_name.drop_with(alloc);
-        symbol_path.drop_with(alloc);
+        drop(crate_name);
+        drop(symbol_path);
     }
 }
 
@@ -128,8 +128,8 @@ impl<'a> DropWith<Alloc<'a>> for BuildSbomInput {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { binary_name, target_triple, binary_sha256: _, packages, reachable_fns } = self;
-        binary_name.drop_with(alloc);
-        target_triple.drop_with(alloc);
+        drop(binary_name);
+        drop(target_triple);
         packages.drop_with_alloc_elems(alloc);
         reachable_fns.drop_with_alloc_elems(alloc);
     }
@@ -170,7 +170,7 @@ impl<'a> DropWith<Alloc<'a>> for SignedSbomAttestation {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { canonical_bytes, canonical_digest: _, signer_pubkey: _, signature: _ } = self;
-        canonical_bytes.drop_with(alloc);
+        drop(canonical_bytes);
     }
 }
 
@@ -215,8 +215,8 @@ impl<'a> DropWith<Alloc<'a>> for VerifiedSbom {
             canonical_digest: _,
             signer_pubkey: _,
         } = self;
-        binary_name.drop_with(alloc);
-        target_triple.drop_with(alloc);
+        drop(binary_name);
+        drop(target_triple);
         packages.drop_with_alloc_elems(alloc);
         reachable_fns.drop_with_alloc_elems(alloc);
     }
@@ -418,12 +418,12 @@ impl<'a> DropWith<Alloc<'a>> for CveAuditVerdict {
                 signed_proof_digest: _,
             } => {}
             CveAuditVerdict::Reachable { matched_symbols, call_chains } => {
-                matched_symbols.drop_with_alloc_elems(alloc);
+                drop(matched_symbols);
                 let mut chains = call_chains;
                 while let Some(chain) = chains.pop() {
-                    chain.drop_with_alloc_elems(alloc);
+                    drop(chain);
                 }
-                chains.drop_with(alloc);
+                drop(chains);
             }
         }
     }
@@ -435,8 +435,8 @@ fn validate_caller_graph(fns: &[ReachableFn], fn_count: u32, alloc: Alloc<'_>) -
     const VISITING: u8 = 1;
     const ACYCLIC: u8 = 2;
     let cap = alloc;
-    let mut state = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
-    let mut path = LinearGuard::new(Vec::<usize>::new(), |v| v.drop_with(cap));
+    let mut state = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
+    let mut path = LinearGuard::new(Vec::<usize>::new(), |v| drop(v));
     for (idx, f) in (0..fn_count).zip(fns) {
         if let Some(caller) = f.caller_idx {
             if caller >= fn_count {
@@ -521,7 +521,7 @@ pub fn encode_canonical_sbom(input: &BuildSbomInput, alloc: Alloc<'_>) -> Result
     }
 
     // Canonical package permutation.
-    let mut pkg_order = LinearGuard::new(Vec::<&SbomPackage>::new(), |v| v.drop_with(cap));
+    let mut pkg_order = LinearGuard::new(Vec::<&SbomPackage>::new(), |v| drop(v));
     for pkg in input.packages.as_slice() {
         pkg_order.push(pkg);
     }
@@ -535,7 +535,7 @@ pub fn encode_canonical_sbom(input: &BuildSbomInput, alloc: Alloc<'_>) -> Result
     });
 
     // Canonical reachable function permutation + inverse index map for `caller_idx`.
-    let mut fn_order = LinearGuard::new(Vec::<(u32, &ReachableFn)>::new(), |v| v.drop_with(cap));
+    let mut fn_order = LinearGuard::new(Vec::<(u32, &ReachableFn)>::new(), |v| drop(v));
     for entry in (0..fn_count).zip(fns) {
         fn_order.push(entry);
     }
@@ -548,7 +548,7 @@ pub fn encode_canonical_sbom(input: &BuildSbomInput, alloc: Alloc<'_>) -> Result
             .then_with(|| a.emitted_bytes.cmp(&b.emitted_bytes))
     });
 
-    let mut old_to_new = LinearGuard::new(Vec::<u32>::new(), |v| v.drop_with(cap));
+    let mut old_to_new = LinearGuard::new(Vec::<u32>::new(), |v| drop(v));
     for _ in 0..fn_count {
         old_to_new.push(0);
     }
@@ -556,7 +556,7 @@ pub fn encode_canonical_sbom(input: &BuildSbomInput, alloc: Alloc<'_>) -> Result
         *old_to_new.as_mut_slice().get_mut(bstd::int::idx(old_idx)).ok_or(too_many_fns)? = new_idx;
     }
 
-    let mut out = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
+    let mut out = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
     out.extend_from_slice(&SBOM_MAGIC);
     out.push(SBOM_VERSION);
     push_str(&mut out, input.binary_name.as_str())?;
@@ -665,8 +665,8 @@ pub fn verify_attestation(
         return Err(SbomVerifyError::UnsupportedVersion { version });
     }
 
-    let binary_name = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
-    let target_triple = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
+    let binary_name = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| drop(s));
+    let target_triple = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| drop(s));
     let binary_sha256 = cur.take_exact::<32>()?;
 
     let pkg_count = cur.take_u32()?;
@@ -677,10 +677,10 @@ pub fn verify_attestation(
         v.drop_with_alloc_elems(cap);
     });
     for _ in 0..pkg_count {
-        let name = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
-        let version_str = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
+        let name = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| drop(s));
+        let version_str = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| drop(s));
         let source_digest = cur.take_exact::<32>()?;
-        let license = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
+        let license = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| drop(s));
         packages.push(SbomPackage {
             name: LinearGuard::dismiss(name),
             version: LinearGuard::dismiss(version_str),
@@ -698,8 +698,8 @@ pub fn verify_attestation(
     });
     for _ in 0..fn_count {
         let def_hash = cur.take_exact::<32>()?;
-        let crate_name = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
-        let symbol_path = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
+        let crate_name = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| drop(s));
+        let symbol_path = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| drop(s));
         let emitted_bytes = cur.take_u32()?;
         let caller_raw = cur.take_u32()?;
         let caller_idx = if caller_raw == NO_CALLER_SENTINEL { None } else { Some(caller_raw) };
@@ -772,19 +772,19 @@ pub fn audit_cve(
     }
 
     let mut matched_symbols = LinearGuard::new(Vec::<String>::new(), |v| {
-        v.drop_with_alloc_elems(cap);
+        drop(v);
     });
     let mut call_chains = LinearGuard::new(Vec::<Vec<String>>::new(), |mut v| {
         while let Some(chain) = v.pop() {
-            chain.drop_with_alloc_elems(cap);
+            drop(chain);
         }
-        v.drop_with(cap);
+        drop(v);
     });
 
     for start in matches {
         matched_symbols.push(String::from(start.symbol_path.as_str()));
         let mut chain = LinearGuard::new(Vec::<String>::new(), |v| {
-            v.drop_with_alloc_elems(cap);
+            drop(v);
         });
         // VerifiedSbom proves that every parent exists and no chain contains a cycle.
         let mut current = Some(start);
@@ -872,7 +872,7 @@ fn push_json_str(out: &mut String, text: &str) {
 /// emit byte-for-byte identical JSON.
 pub fn emit_cyclonedx_json(sbom: &VerifiedSbom, alloc: Alloc<'_>) -> String {
     let cap = alloc;
-    let mut out = LinearGuard::new(String::new(), |s| s.drop_with(cap));
+    let mut out = LinearGuard::new(String::new(), |s| drop(s));
     out.push_str("{\"bomFormat\":\"CycloneDX\",\"specVersion\":\"1.5\",\"version\":1,\"metadata\":{\"component\":{\"type\":\"application\",\"name\":");
     push_json_str(&mut out, sbom.binary_name());
     out.push_str(",\"hashes\":[{\"alg\":\"SHA-256\",\"content\":\"");
@@ -894,7 +894,7 @@ pub fn emit_cyclonedx_json(sbom: &VerifiedSbom, alloc: Alloc<'_>) -> String {
         out.push_str(",\"version\":");
         push_json_str(&mut out, pkg.version.as_str());
         out.push_str(",\"purl\":");
-        let mut purl_inner = LinearGuard::new(String::new(), |s| s.drop_with(cap));
+        let mut purl_inner = LinearGuard::new(String::new(), |s| drop(s));
         purl_inner.push_str("pkg:cargo/");
         push_purl_component(&mut purl_inner, pkg.name.as_str());
         purl_inner.push('@');

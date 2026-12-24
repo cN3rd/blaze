@@ -1669,12 +1669,12 @@ pub fn unraw(name: &str) -> &str {
 }
 
 /// What `item`'s attributes say under `cfg` (`text` is its file's or expansion's).
-pub fn item_attrs<'t, 'a>(cfg: &Cfg<'_, '_>, outline: &Outline<'_>, item: &Item, text: &'t str, alloc: Alloc<'a>) -> Attrs<'t, 'a> {
+pub fn item_attrs<'t, 'a>(cfg: &Cfg<'_, '_>, outline: &Outline, item: &Item, text: &'t str, alloc: Alloc<'a>) -> Attrs<'t, 'a> {
     read_item_attrs(cfg, outline, item, text, alloc, false)
 }
 
 pub(crate) fn read_item_attrs<'t, 'a>(
-    cfg: &Cfg<'_, '_>, outline: &Outline<'_>, item: &Item, text: &'t str,
+    cfg: &Cfg<'_, '_>, outline: &Outline, item: &Item, text: &'t str,
     alloc: Alloc<'a>, include_disabled: bool,
 ) -> Attrs<'t, 'a> {
     let mut attrs = Attrs::new_in(alloc);
@@ -1697,7 +1697,7 @@ pub(crate) fn read_item_attrs<'t, 'a>(
 /// preceding the cfg are kept, and any crate attributes following the cfg are removed as well
 /// as removing all of the following crate contents."): a crate root's `#![no_std]` after it is
 /// not the crate's. A module file whose `#![cfg]` is false is not walked at all.
-pub fn file_attrs<'t, 'a>(cfg: &Cfg<'_, '_>, outline: &Outline<'_>, text: &'t str, alloc: Alloc<'a>) -> Attrs<'t, 'a> {
+pub fn file_attrs<'t, 'a>(cfg: &Cfg<'_, '_>, outline: &Outline, text: &'t str, alloc: Alloc<'a>) -> Attrs<'t, 'a> {
     let mut attrs = Attrs::new_in(alloc);
     let mut stack = GuardedVec::new_in(alloc);
     for attr in outline.file_attrs() {
@@ -1716,7 +1716,7 @@ pub fn file_attrs<'t, 'a>(cfg: &Cfg<'_, '_>, outline: &Outline<'_>, text: &'t st
 /// `#![cfg_attr(..., feature(<feature>))]`), collected independently of crate-level `#![cfg(...)]`
 /// attributes so `#![cfg(version("..."))]` written before `#![feature(cfg_version)]` still sees
 /// the feature gate (matching rustc's crate-feature collection before cfg stripping).
-pub fn file_enables_feature(cfg: &Cfg<'_, '_>, outline: &Outline<'_>, text: &str, feature: &str, alloc: Alloc<'_>) -> bool {
+pub fn file_enables_feature(cfg: &Cfg<'_, '_>, outline: &Outline, text: &str, feature: &str, alloc: Alloc<'_>) -> bool {
     let mut stack: GuardedVec<'_, &str> = GuardedVec::new_in(alloc);
     for attr in outline.file_attrs() {
         if attr.kind == AttrKind::Doc {
@@ -1822,10 +1822,10 @@ impl<'t> Iterator for PLex<'t> {
     }
 }
 
-fn path_tokens<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Option<Guarded<'a, Vec<PTok<'t>>>> {
-    let mut out = guard(Vec::new(), alloc);
+fn path_tokens<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Option<Vec<PTok<'t>>> {
+    let mut out = Vec::new();
     for tok in (PLex { text }) {
-        out.0.push(tok.ok()?);
+        out.push(tok.ok()?);
     }
     Some(out)
 }
@@ -1994,7 +1994,7 @@ pub fn use_leaves<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Option<GuardedVec<
         abs: bool,
     }
     let tokens = { path_tokens(text, alloc) }?;
-    let t = tokens.0.as_slice();
+    let t = tokens.as_slice();
     let mut out = GuardedVec::new_in(alloc);
     let mut segments: GuardedVec<'a, &'t str> = GuardedVec::new_in(alloc);
     let mut groups: GuardedVec<'a, Group> = GuardedVec::new_in(alloc);
@@ -2113,7 +2113,7 @@ pub trait Files<'t> {
     /// The file's text.
     fn text(&self, file: u32) -> &'t str;
     /// The file's outline.
-    fn outline(&self, file: u32) -> &Outline<'_>;
+    fn outline(&self, file: u32) -> &Outline;
 }
 
 /// Whether a module is one of the tree's, and whether its own attributes mark it `macro_use`.
@@ -2225,7 +2225,7 @@ pub struct WalkRow<'t> {
 /// what the walk read of this text alone.
 pub fn walk_rows<'t, 'a: 't>(
     cfg: &Cfg<'_, '_>,
-    o: &Outline<'_>,
+    o: &Outline,
     text: &'t str,
     item: Option<ItemIndex>,
     edition: Edition,
@@ -2264,14 +2264,14 @@ pub fn walk_rows<'t, 'a: 't>(
 /// now: the first child the walk keeps ([`walk_rows`]: a `mod` item on under the cfg) of that
 /// name that is inline. A position moves with every item added before it in the file, so the
 /// module tree record keeps a module's name, and a reader of the record finds it here.
-pub fn inline_child(cfg: &Cfg<'_, '_>, o: &Outline<'_>, text: &str, parent: Option<ItemIndex>, name: &str, alloc: Alloc<'_>) -> Option<ItemIndex> {
+pub fn inline_child(cfg: &Cfg<'_, '_>, o: &Outline, text: &str, parent: Option<ItemIndex>, name: &str, alloc: Alloc<'_>) -> Option<ItemIndex> {
     cfg.find_inline_child(o, text, parent, alloc, |child, at| (child == name).then_some(at))
 }
 
 impl Cfg<'_, '_> {
     /// The enabled inline modules in source order, for one lookup or a whole sibling index.
     pub(crate) fn find_inline_child<'t>(
-        &self, o: &Outline<'_>, text: &'t str, parent: Option<ItemIndex>, alloc: Alloc<'_>,
+        &self, o: &Outline, text: &'t str, parent: Option<ItemIndex>, alloc: Alloc<'_>,
         mut visit: impl FnMut(&'t str, ItemIndex) -> Option<ItemIndex>,
     ) -> Option<ItemIndex> {
         if parent.map_or(false, |idx| idx.at() >= o.items().len()) {
@@ -3211,7 +3211,7 @@ pub struct Fragment<'c, 't> {
     /// Its key: the module's, or the call's.
     pub owner: ItemKey,
     pub text: &'t str,
-    pub outline: &'c Outline<'c>,
+    pub outline: &'c Outline,
     /// The entries it is: the outline's own (`None`) or an inline module's.
     pub items: Option<ItemIndex>,
     pub at: Where,
@@ -3374,11 +3374,11 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'o, 's, 'a: 't, W: Walked + ?Sized>(
                 }
             }
         }
-        let mut runs = guard(Vec::new(), scratch);
-        runs.0.push(children_run(outline, fragment.items));
-        while let Some(run) = runs.0.as_mut_slice().last_mut() {
+        let mut runs = Vec::new();
+        runs.push(children_run(outline, fragment.items));
+        while let Some(run) = runs.as_mut_slice().last_mut() {
             if run.0 >= run.1 {
-                runs.0.pop();
+                runs.pop();
                 continue;
             }
             let at = run.0;
@@ -3398,7 +3398,7 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'o, 's, 'a: 't, W: Walked + ?Sized>(
             let idx = ItemIndex(index);
             let mods_before = low.out.decls.0.mods.len();
             if low.item(idx, item) {
-                runs.0.push(children_run(outline, Some(idx)));
+                runs.push(children_run(outline, Some(idx)));
             }
             // A missing #[path] target, cfg or an attribute macro can suppress the row.
             // Keep just those names, so ordinary walked modules need no second list.
@@ -3413,7 +3413,7 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'o, 's, 'a: 't, W: Walked + ?Sized>(
 }
 
 /// The entries directly in `parent` (in the file itself, for `None`), as `at..end`.
-fn children_run(outline: &Outline<'_>, parent: Option<ItemIndex>) -> (usize, usize) {
+fn children_run(outline: &Outline, parent: Option<ItemIndex>) -> (usize, usize) {
     match parent {
         None => (0, outline.items().len()),
         Some(parent) => (parent.at() + 1, outline.item(parent).end.at()),
@@ -3432,7 +3432,7 @@ struct Lower<'c, 'o, 's, 't, 'a, W: ?Sized> {
     module: ItemKey,
     owner: ItemKey,
     text: &'t str,
-    outline: &'c Outline<'c>,
+    outline: &'c Outline,
     at: Where,
     /// Physical base and relative ranges in this fragment, sorted by destination.
     copies: Option<(u32, &'c [crate::crate_roots::Copied])>,

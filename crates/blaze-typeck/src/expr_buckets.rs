@@ -177,8 +177,8 @@ pub(crate) struct ExprBuckets {
 
 impl DropWith<Alloc<'_>> for ExprBuckets {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.entries.drop_with(alloc);
-        self.lit_payloads.drop_with(alloc);
+        drop(self.entries);
+        drop(self.lit_payloads);
     }
 }
 

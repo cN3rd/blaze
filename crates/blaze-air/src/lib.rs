@@ -172,32 +172,32 @@ impl core::fmt::Debug for AirLirMeta {
 
 impl DropWith<Alloc<'_>> for AirLirMeta {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.compounds.drop_with(alloc);
-        self.compound_tys.drop_with(alloc);
-        self.sigs.drop_with(alloc);
-        self.sig_params.drop_with(alloc);
-        self.param_facts.drop_with(alloc);
-        self.mem_attrs.drop_with(alloc);
-        self.ranges.drop_with(alloc);
-        self.refs.drop_with(alloc);
-        self.datas.drop_with(alloc);
-        self.data_bytes.drop_with(alloc);
-        self.data_relocs.drop_with(alloc);
-        self.data_positions.drop_with(alloc);
-        self.intrinsics.drop_with(alloc);
-        self.slots.drop_with(alloc);
-        self.asms.drop_with(alloc);
-        self.asm_pieces.drop_with(alloc);
-        self.asm_operands.drop_with(alloc);
-        self.names.drop_with(alloc);
-        self.asm_text.drop_with(alloc);
-        self.spans.drop_with(alloc);
-        self.span_scopes.drop_with(alloc);
-        self.span_inlined.drop_with(alloc);
-        self.variables.drop_with(alloc);
-        self.scope_parents.drop_with(alloc);
-        self.inlined.drop_with(alloc);
-        self.features.drop_with(alloc);
+        drop(self.compounds);
+        drop(self.compound_tys);
+        drop(self.sigs);
+        drop(self.sig_params);
+        drop(self.param_facts);
+        drop(self.mem_attrs);
+        drop(self.ranges);
+        drop(self.refs);
+        drop(self.datas);
+        drop(self.data_bytes);
+        drop(self.data_relocs);
+        drop(self.data_positions);
+        drop(self.intrinsics);
+        drop(self.slots);
+        drop(self.asms);
+        drop(self.asm_pieces);
+        drop(self.asm_operands);
+        drop(self.names);
+        drop(self.asm_text);
+        drop(self.spans);
+        drop(self.span_scopes);
+        drop(self.span_inlined);
+        drop(self.variables);
+        drop(self.scope_parents);
+        drop(self.inlined);
+        drop(self.features);
     }
 }
 
@@ -689,9 +689,9 @@ impl PortableTys {
 
 impl DropWith<Alloc<'_>> for PortableTys {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.nodes.drop_with(alloc);
-        self.lists.drop_with(alloc);
-        self.const_bits.drop_with(alloc);
+        drop(self.nodes);
+        drop(self.lists);
+        drop(self.const_bits);
     }
 }
 
@@ -2497,20 +2497,20 @@ impl DropWith<Alloc<'_>> for AirBodyBuilder {
     fn drop_with(self, alloc: Alloc<'_>) {
         self.tys.drop_with(alloc);
         self.lir.drop_with(alloc);
-        self.refs.drop_with(alloc);
-        self.local_items.drop_with(alloc);
-        self.data.drop_with(alloc);
-        self.locals.drop_with(alloc);
-        self.places.drop_with(alloc);
-        self.consts.drop_with(alloc);
-        self.callees.drop_with(alloc);
-        self.blocks.drop_with(alloc);
-        self.statements.drop_with(alloc);
-        self.operands.drop_with(alloc);
-        self.asm_outputs.drop_with(alloc);
-        self.cases.drop_with(alloc);
-        self.loans.drop_with(alloc);
-        self.subsets.drop_with(alloc);
+        drop(self.refs);
+        drop(self.local_items);
+        drop(self.data);
+        drop(self.locals);
+        drop(self.places);
+        drop(self.consts);
+        drop(self.callees);
+        drop(self.blocks);
+        drop(self.statements);
+        drop(self.operands);
+        drop(self.asm_outputs);
+        drop(self.cases);
+        drop(self.loans);
+        drop(self.subsets);
     }
 }
 
@@ -3095,7 +3095,7 @@ fn verify_order(order: &[u32], len: usize, scratch: Option<Alloc<'_>>) -> Result
     const WORDS: usize = 128;
     let words = len / 64 + usize::from(len % 64 != 0);
     let valid = if let Some(alloc) = scratch.filter(|_| words > WORDS) {
-        let mut seen = blaze_own::LinearGuard::new(Vec::new(), |v: Vec<u64>| v.drop_with(alloc));
+        let mut seen = blaze_own::LinearGuard::new(Vec::new(), |v: Vec<u64>| drop(v));
         seen.extend(core::iter::repeat(0u64).take(words));
         valid_order_prefix(order, len, 0, &mut seen)
     } else {
@@ -4054,7 +4054,7 @@ use super::{
         {
             let count = 8194u16;
             let len = usize::from(count);
-            let mut order = LinearGuard::new(Vec::with_capacity(len), |v: Vec<u32>| v.drop_with(alloc));
+            let mut order = LinearGuard::new(Vec::with_capacity(len), |v: Vec<u32>| drop(v));
             order.extend((0..u32::from(count)).rev());
             for scratch in [None, Some(alloc)] {
                 assert_eq!(verify_order(&order, len, scratch), Ok(()));

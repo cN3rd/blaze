@@ -299,7 +299,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, '_, W, C> {
                 if let Some(last) = steps.last().copied() {
                     if let TyView::Array(elem, _) = self.view(last.ty) {
                         let slice = self.mk(TyView::Slice(elem))?;
-                        steps.value_mut().push(crate::machine::Step { ty: slice, overloaded: false });
+                        steps.push(crate::machine::Step { ty: slice, overloaded: false });
                     }
                 }
                 let index_trait = self.lang(LangItem::Index)?;

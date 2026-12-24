@@ -286,8 +286,8 @@ pub(super) fn bounded<F: EffectFacts>(
     for &b in members {
         *incoming.get_mut(b).ok_or(Exit::LIMIT)? = [false; 2];
     }
-    let mut work = guard(Vec::new(), alloc);
-    let mut checks = guard(Vec::new(), alloc);
+    let mut work = Vec::new();
+    let mut checks = Vec::new();
     append(&mut work, (header, false))?;
     while let Some((b, mut advanced)) = work.pop() {
         let statements = rows(body, b).ok_or(Exit::LIMIT)?;

@@ -41,7 +41,7 @@ struct Node<'n> {
 impl<'n, 'a> DropWith<Alloc<'a>> for Node<'n> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.edges.drop_with(alloc);
+        drop(self.edges);
     }
 }
 
@@ -136,8 +136,8 @@ pub(crate) fn encode_export_trie<'n>(
     }
 
     // Preorder, children in name order.
-    let mut order = LinearGuard::new(<Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(nodes.len()).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
-    let mut stack = LinearGuard::new(<Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(1).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut order = LinearGuard::new(<Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(nodes.len()).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| drop(v));
+    let mut stack = LinearGuard::new(<Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(1).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| drop(v));
     stack.push(0);
     while let Some(n) = stack.pop() {
         order.push(n);
@@ -165,7 +165,7 @@ pub(crate) fn encode_export_trie<'n>(
             None => Ok(0),
         }
     };
-    let mut offset = LinearGuard::new(<Vec::<u64> as blaze_own::cap::TryAlloc>::try_reserved(nodes.len()).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut offset = LinearGuard::new(<Vec::<u64> as blaze_own::cap::TryAlloc>::try_reserved(nodes.len()).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| drop(v));
     offset.resize(nodes.len(), 0);
     let mut passes = 0u32;
     let total = loop {
@@ -207,7 +207,7 @@ pub(crate) fn encode_export_trie<'n>(
     };
 
     let total_usize = usize::try_from(total).map_err(|cause| TrieError::Integer { what: "export trie size", len: total, cause })?;
-    let mut trie = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut trie = LinearGuard::new(Vec::<u8>::new(), move |v| drop(v));
     trie.try_reserve(total_usize).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
     for &n in order.iter() {
         let n_idx = node_index(n, "export trie node index")?;

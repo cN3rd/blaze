@@ -40,13 +40,13 @@ pub fn checkout<A: Allocator>(raw: Option<&str>, alloc: A) -> Result<Checkout, P
         return Err(refused(PathWhy::Forbidden));
     }
     let erased = Erased::new(alloc);
-    let mut canonical = guard(String::new(), erased.handle());
+    let mut canonical = String::new();
     { 
         for part in raw.split('/').filter(|part| !part.is_empty() && *part != ".") {
             if !canonical.is_empty() {
-                canonical.0.push('/');
+                canonical.push('/');
             }
-            canonical.0.push_str(part);
+            canonical.push_str(part);
         }
     }
     if canonical.is_empty() {
@@ -90,16 +90,16 @@ pub fn file_location(cx: &Cx, fs: &Fs, raw: &str, alloc: Alloc<'_>) -> Result<(D
     }
     let relative = absolute.unwrap_or(raw);
     let normalized = {
-        let mut normalized = guard(String::new(), alloc);
+        let mut normalized = String::new();
         // Confined drivers may retain each directory prefix during the walk.
         let mut remaining = 128usize;
         for part in relative.split(is_separator).filter(|part| !part.is_empty() && *part != ".") {
             remaining = remaining.checked_sub(1)
                 .ok_or(CliError::Usage("file path exceeds 128 components"))?;
             if !normalized.is_empty() {
-                normalized.0.push('/');
+                normalized.push('/');
             }
-            normalized.0.push_str(part);
+            normalized.push_str(part);
         }
         normalized
     };

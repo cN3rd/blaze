@@ -332,8 +332,8 @@ use blaze_comptime::{ComptimeType, TypeExprKind as Kind};
         host: &impl ConstEvalHost, arena: &ComptimeTypeArena, root: Root<'_>,
         alloc: Alloc<'_>,
     ) -> Result<Option<[u8; 32]>, Error> {
-        let mut seen = LinearGuard::new(BTreeSet::new(), move |s: BTreeSet<TypeKey>| s.drop_with(alloc));
-        let mut types = LinearGuard::new(BTreeSet::new(), move |s: BTreeSet<ComptimeType>| s.drop_with(alloc));
+        let mut seen = LinearGuard::new(BTreeSet::new(), move |s: BTreeSet<TypeKey>| drop(s));
+        let mut types = LinearGuard::new(BTreeSet::new(), move |s: BTreeSet<ComptimeType>| drop(s));
         let hash = match &root {
             Root::Body(function, ..) => {
                 let _first = seen.insert(*function);
@@ -751,7 +751,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                 Ok(Value::Int(result.ok_or(Error::IntOverflow)?))
             }
             Expr::Call { function, args: inputs } => {
-                let mut values = LinearGuard::new(Vec::new(), move |v: Vec<Value<'h>>| v.drop_with(alloc));
+                let mut values = LinearGuard::new(Vec::new(), move |v: Vec<Value<'h>>| drop(v));
                 for &input in inputs {
                     let value = self.expr(instance, args, input, next, alloc)?;
                     values.push(value);
@@ -765,7 +765,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                         count: fields.len(), max: MAX_SYNTHESIZED_FIELDS,
                     }.into());
                 }
-                let mut rows = LinearGuard::new(Vec::new(), move |v: Vec<FieldDesc<'h>>| v.drop_with(alloc));
+                let mut rows = LinearGuard::new(Vec::new(), move |v: Vec<FieldDesc<'h>>| drop(v));
                 for &(name, field, vis) in fields {
                     let ty = self.expr(instance, args, field, next, alloc)?.ty(field.arg_index())?;
                     rows.push(FieldDesc::new(name, ty, vis));
@@ -781,7 +781,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                     return Err(TypeSynthesisError::TooManyVariants { count: variants.len(), max }.into());
                 }
                 self.spend(variants.len())?;
-                let mut rows = LinearGuard::new(Vec::new(), move |v: Vec<EnumVariantDesc<'h>>| v.drop_with(alloc));
+                let mut rows = LinearGuard::new(Vec::new(), move |v: Vec<EnumVariantDesc<'h>>| drop(v));
                 let mut implicit = 0i128;
                 for &(name, explicit, payload) in variants {
                     // EnumVariantDesc currently represents unit variants only.
@@ -874,9 +874,9 @@ fn evaluate<R>(
     finish: impl for<'v> FnOnce(Value<'v>, Option<usize>) -> Result<R, Error>,
     alloc: Alloc<'_>,
 ) -> Result<R, Error> {
-    let mut active = LinearGuard::new(Vec::new(), move |v: Vec<ComptimeTypeKey>| v.drop_with(alloc));
+    let mut active = LinearGuard::new(Vec::new(), move |v: Vec<ComptimeTypeKey>| drop(v));
     let mut completed = LinearGuard::new(BTreeMap::new(), move |m: BTreeMap<ComptimeTypeKey, CachedComptimeType>| {
-        m.drop_with(alloc);
+        drop(m);
     });
     let limits = ComptimeEvalLimits { max_depth: limits.max_depth.min(MAX_CYCLE_DEPTH), ..limits };
     let mut eval = Eval {

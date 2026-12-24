@@ -359,10 +359,10 @@ pub(crate) fn patched_module_exports(
     crate_name: &str, shared: blaze_own::SharedAlloc<'static>,
 ) -> Option<crate::guarded::SharedGuarded<'static, blaze_own::cap::Vec<crate::module::Exported>>> {
     let exports = patched_exports(crate_name)?;
-    let mut out = crate::guarded::shared_guard(blaze_own::cap::Vec::new(), shared);
+    let mut out = blaze_own::cap::Vec::new();
     { 
         for (index, export) in exports.iter().enumerate() {
-            out.0.push(crate::module::Exported {
+            out.push(crate::module::Exported {
                 index: u32::try_from(index).ok()?,
                 kind: export.kind,
                 name: export.name.to_owned(),
@@ -889,27 +889,27 @@ pub fn route<'a>(
 
 /// An input a patch's predicate accepted, with what the predicate read of it: all the emitter
 /// takes. Built only by [`plan`].
-pub struct Plan<'a> {
-    what: Planned<'a>,
+pub struct Plan {
+    what: Planned,
 }
 
-enum Planned<'a> {
+enum Planned {
     Identity,
-    Serde(SerdePlan<'a>),
-    Bytemuck(BytemuckPlan<'a>),
-    Thiserror(ThiserrorPlan<'a>),
-    DeriveMore(ParsedAdt<'a>, DeriveMoreMacro),
-    Strum(StrumPlan<'a>),
+    Serde(SerdePlan),
+    Bytemuck(BytemuckPlan),
+    Thiserror(ThiserrorPlan),
+    DeriveMore(ParsedAdt, DeriveMoreMacro),
+    Strum(StrumPlan),
     Source(String),
-    Zerocopy(ZerocopyPlan<'a>),
-    NumEnum(NumEnumPlan<'a>),
-    PinProject(PinProjectPlan<'a>),
-    Paste(Scratch<'a, String>),
+    Zerocopy(ZerocopyPlan),
+    NumEnum(NumEnumPlan),
+    PinProject(PinProjectPlan),
+    Paste(Scratch<String>),
 }
 
 /// The patch's predicate: whether it covers `input` for `(crate_name, kind, macro_name)`,
 /// total over every input (see the module docs' table per macro).
-pub fn plan<'a>(crate_name: &str, kind: ProcKind, macro_name: &str, input: &TokenStream<'a>) -> Result<Plan<'a>, Declined> {
+pub fn plan<'a>(crate_name: &str, kind: ProcKind, macro_name: &str, input: &TokenStream<'a>) -> Result<Plan, Declined> {
     plan_with_attr(crate_name, kind, macro_name, None, input)
 }
 
@@ -920,7 +920,7 @@ pub fn plan_with_attr<'a>(
     macro_name: &str,
     attr_args: Option<&TokenStream<'_>>,
     input: &TokenStream<'a>,
-) -> Result<Plan<'a>, Declined> {
+) -> Result<Plan, Declined> {
     if !has_patch(crate_name, kind, macro_name) {
         return Err(Declined::NotPatched);
     }
@@ -968,13 +968,13 @@ pub fn plan_with_attr<'a>(
 
 /// The emitter: the text of an accepted plan. `None` is a bug (a shape the predicate accepted
 /// that the emitter cannot write), which [`route`] names.
-fn emit(plan: &Plan<'_>, input: &TokenStream<'_>) -> Option<String> {
+fn emit(plan: &Plan, input: &TokenStream<'_>) -> Option<String> {
     let code = match &plan.what {
         Planned::Identity => Some(render_tokens(input, 0, input.len())),
         Planned::Serde(p) => emit_serde(p, input.allocator()),
         Planned::Bytemuck(p) => emit_bytemuck(p),
         Planned::Thiserror(p) => emit_thiserror(p, input),
-        Planned::DeriveMore(adt, which) => emit_derive_more(adt, *which),
+        Planned::DeriveMore(adt, which) => emit_derive_more(adt, which),
         Planned::Strum(p) => Some(emit_strum(p)),
         Planned::Source(code) => Some(code.clone()),
         Planned::Zerocopy(p) => Some(emit_zerocopy(p)),
@@ -1041,19 +1041,19 @@ pub(crate) enum FieldsShape {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct ParsedField<'a> {
-    pub(crate) attrs: GuardedVec<'a, RawAttr>,
+pub(crate) struct ParsedField {
+    pub(crate) attrs: GuardedVec<RawAttr>,
     pub(crate) name: Option<String>,
     pub(crate) ty: String,
     pub(crate) ty_range: (usize, usize),
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct ParsedVariant<'a> {
-    pub(crate) attrs: GuardedVec<'a, RawAttr>,
+pub(crate) struct ParsedVariant {
+    pub(crate) attrs: GuardedVec<RawAttr>,
     pub(crate) name: String,
     pub(crate) shape: FieldsShape,
-    pub(crate) fields: GuardedVec<'a, ParsedField<'a>>,
+    pub(crate) fields: GuardedVec<ParsedField>,
     pub(crate) discriminant: Option<String>,
 }
 
@@ -1074,18 +1074,18 @@ pub(crate) enum GenericParamKind {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct ParsedAdt<'a> {
-    pub(crate) attrs: GuardedVec<'a, RawAttr>,
+pub(crate) struct ParsedAdt {
+    pub(crate) attrs: GuardedVec<RawAttr>,
     pub(crate) vis: String,
     pub(crate) kind: AdtKind,
     pub(crate) name: String,
-    pub(crate) generics: GuardedVec<'a, GenericParam>,
-    pub(crate) where_predicates: GuardedVec<'a, String>,
+    pub(crate) generics: GuardedVec<GenericParam>,
+    pub(crate) where_predicates: GuardedVec<String>,
     /// For structs: a single variant with `name == adt.name`. For enums: all variants.
-    pub(crate) variants: GuardedVec<'a, ParsedVariant<'a>>,
+    pub(crate) variants: GuardedVec<ParsedVariant>,
 }
 
-impl ParsedAdt<'_> {
+impl ParsedAdt {
     pub(crate) fn impl_generics(&self, extra_lifetime: Option<&str>) -> String {
         if self.generics.is_empty() && extra_lifetime.is_none() {
             return String::new();
@@ -1333,7 +1333,7 @@ pub(crate) fn is_any_ident(stream: &TokenStream<'_>, at: usize) -> bool {
     matches!(stream.tokens().get(at).map(|t| t.kind), Some(TokenKind::Ident { .. }))
 }
 
-pub(crate) fn parse_attrs<'a>(stream: &TokenStream<'a>, i: &mut usize, end: usize) -> Option<GuardedVec<'a, RawAttr>> {
+pub(crate) fn parse_attrs<'a>(stream: &TokenStream<'a>, i: &mut usize, end: usize) -> Option<GuardedVec<RawAttr>> {
     let tokens = stream.tokens();
     let mut attrs = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
     while *i < end && is_punct(stream, *i, '#') {
@@ -1421,7 +1421,7 @@ pub(crate) fn find_top_level(stream: &TokenStream<'_>, start: usize, end: usize,
     end
 }
 
-pub(crate) fn parse_generics<'a>(stream: &TokenStream<'a>, i: &mut usize, end: usize) -> Option<GuardedVec<'a, GenericParam>> {
+pub(crate) fn parse_generics<'a>(stream: &TokenStream<'a>, i: &mut usize, end: usize) -> Option<GuardedVec<GenericParam>> {
     if *i >= end || !is_punct(stream, *i, '<') {
         return Some({ let alloc = stream.allocator(); GuardedVec::empty(alloc) });
     }
@@ -1465,7 +1465,7 @@ pub(crate) fn parse_generics<'a>(stream: &TokenStream<'a>, i: &mut usize, end: u
     Some(params)
 }
 
-pub(crate) fn parse_where_clause<'a>(stream: &TokenStream<'a>, i: &mut usize, end: usize) -> Option<GuardedVec<'a, String>> {
+pub(crate) fn parse_where_clause<'a>(stream: &TokenStream<'a>, i: &mut usize, end: usize) -> Option<GuardedVec<String>> {
     if *i >= end || !is_ident(stream, *i, "where") {
         return Some({ let alloc = stream.allocator(); GuardedVec::empty(alloc) });
     }
@@ -1505,7 +1505,7 @@ pub(crate) fn parse_where_clause<'a>(stream: &TokenStream<'a>, i: &mut usize, en
     Some(preds)
 }
 
-fn parse_fields<'a>(stream: &TokenStream<'a>, open: usize, close: usize, shape: FieldsShape) -> Option<GuardedVec<'a, ParsedField<'a>>> {
+fn parse_fields<'a>(stream: &TokenStream<'a>, open: usize, close: usize, shape: FieldsShape) -> Option<GuardedVec<ParsedField>> {
     let mut fields = { let alloc = stream.allocator(); GuardedVec::empty(alloc) };
     let mut p = open + 1;
     while p < close {
@@ -1540,7 +1540,7 @@ fn parse_fields<'a>(stream: &TokenStream<'a>, open: usize, close: usize, shape: 
     Some(fields)
 }
 
-pub(crate) fn parse_adt<'a>(stream: &TokenStream<'a>) -> Option<ParsedAdt<'a>> {
+pub(crate) fn parse_adt<'a>(stream: &TokenStream<'a>) -> Option<ParsedAdt> {
     let tokens = stream.tokens();
     let end = tokens.len();
     let mut i = 0;
@@ -1960,10 +1960,10 @@ impl SerdeBounds {
 }
 
 #[derive(Clone, Default)]
-struct SerdeFieldAttrs<'a> {
+struct SerdeFieldAttrs {
     rename: Option<String>,
     rename_all: RenameRule,
-    aliases: Option<GuardedVec<'a, String>>,
+    aliases: Option<GuardedVec<String>>,
     default: bool,
     default_path: Option<String>,
     skip_serializing: bool,
@@ -2020,7 +2020,7 @@ fn parse_serde_container_attrs(attrs: &[RawAttr], ignore_unknown: bool) -> Optio
     Some(out)
 }
 
-fn parse_serde_field_attrs<'a>(alloc: Alloc<'a>, attrs: &[RawAttr], variant: bool, ignore_unknown: bool) -> Option<SerdeFieldAttrs<'a>> {
+fn parse_serde_field_attrs<'a>(alloc: Alloc<'a>, attrs: &[RawAttr], variant: bool, ignore_unknown: bool) -> Option<SerdeFieldAttrs> {
     let mut out = SerdeFieldAttrs::default();
     for attr in attrs {
         if attr.path != "serde" {
@@ -2077,11 +2077,11 @@ fn parse_serde_field_attrs<'a>(alloc: Alloc<'a>, attrs: &[RawAttr], variant: boo
 }
 
 /// What serde's predicate read of an accepted input.
-struct SerdePlan<'a> {
-    adt: ParsedAdt<'a>,
+struct SerdePlan {
+    adt: ParsedAdt,
     cattrs: SerdeContainerAttrs,
-    variant_attrs: GuardedVec<'a, SerdeFieldAttrs<'a>>,
-    field_attrs: GuardedVec<'a, GuardedVec<'a, SerdeFieldAttrs<'a>>>,
+    variant_attrs: GuardedVec<SerdeFieldAttrs>,
+    field_attrs: GuardedVec<GuardedVec<SerdeFieldAttrs>>,
     is_deserialize: bool,
 }
 
@@ -2092,10 +2092,10 @@ fn serde_type_mentions(ty: &str, name: &str) -> bool {
 
 fn serde_borrowed_lifetimes<'a, 'alloc, 'scratch>(
     alloc: Alloc<'scratch>,
-    adt: &'a ParsedAdt<'alloc>,
-    field: &ParsedField<'_>,
-    attrs: &SerdeFieldAttrs<'_>,
-) -> Option<GuardedVec<'scratch, &'a str>> {
+    adt: &'a ParsedAdt,
+    field: &ParsedField,
+    attrs: &SerdeFieldAttrs,
+) -> Option<GuardedVec<&'a str>> {
     let ty = field.ty.trim();
     let implied = ty.strip_prefix('&').map_or(false, |target| {
         let target = target.trim_start();
@@ -2129,7 +2129,7 @@ fn serde_default_expr(path: Option<&str>) -> String {
     format!("{}()", path.unwrap_or("::core::default::Default::default"))
 }
 
-fn serde_variant_field_rule(container: &SerdeContainerAttrs, variant: &SerdeFieldAttrs<'_>) -> RenameRule {
+fn serde_variant_field_rule(container: &SerdeContainerAttrs, variant: &SerdeFieldAttrs) -> RenameRule {
     if variant.rename_all == RenameRule::None { container.rename_all_fields } else { variant.rename_all }
 }
 
@@ -2173,10 +2173,10 @@ fn serde_variant_name(rule: RenameRule, variant: &str) -> String {
 
 fn serde_where_clause(
     alloc: Alloc<'_>,
-    adt: &ParsedAdt<'_>,
+    adt: &ParsedAdt,
     container: &SerdeContainerAttrs,
-    variants: &[SerdeFieldAttrs<'_>],
-    fields: &[GuardedVec<'_, SerdeFieldAttrs<'_>>],
+    variants: &[SerdeFieldAttrs],
+    fields: &[GuardedVec<SerdeFieldAttrs>],
     deserialize: bool,
     sp: &str,
 ) -> String {
@@ -2239,7 +2239,7 @@ fn serde_where_clause(
     if predicates.is_empty() { String::new() } else { format!(" where {}", predicates.join(", ")) }
 }
 
-fn serde_visitor_declaration(adt: &ParsedAdt<'_>) -> String {
+fn serde_visitor_declaration(adt: &ParsedAdt) -> String {
     if adt.generics.is_empty() {
         String::from("struct __Visitor;")
     } else {
@@ -2251,11 +2251,11 @@ fn serde_visitor_declaration(adt: &ParsedAdt<'_>) -> String {
 }
 
 /// serde's predicate (module docs' table): every check the emitters rely on is made here.
-fn plan_serde<'a>(stream: &TokenStream<'a>, is_deserialize: bool) -> Result<SerdePlan<'a>, Declined> {
+fn plan_serde<'a>(stream: &TokenStream<'a>, is_deserialize: bool) -> Result<SerdePlan, Declined> {
     plan_serde_with_plant(stream, is_deserialize, false)
 }
 
-fn plan_serde_with_plant<'a>(stream: &TokenStream<'a>, is_deserialize: bool, ignore_unknown: bool) -> Result<SerdePlan<'a>, Declined> {
+fn plan_serde_with_plant<'a>(stream: &TokenStream<'a>, is_deserialize: bool, ignore_unknown: bool) -> Result<SerdePlan, Declined> {
     let adt = parse_adt(stream).ok_or(Declined::Unparsed)?;
     adt.check_attributes()?;
     let cattrs = parse_serde_container_attrs(&adt.attrs, ignore_unknown).ok_or(Declined::Attribute)?;
@@ -2372,7 +2372,7 @@ impl PatchText {
     }
 }
 
-fn collect_column<'a, T>(alloc: Alloc<'a>, items: impl Iterator<Item = T>) -> GuardedVec<'a, T> {
+fn collect_column<'a, T>(alloc: Alloc<'a>, items: impl Iterator<Item = T>) -> GuardedVec<T> {
     let mut column = { GuardedVec::empty(alloc) };
     for item in items {
         column.push(item);
@@ -2381,7 +2381,7 @@ fn collect_column<'a, T>(alloc: Alloc<'a>, items: impl Iterator<Item = T>) -> Gu
 }
 
 /// serde's emitter over an accepted plan.
-fn emit_serde(plan: &SerdePlan<'_>, alloc: Alloc<'_>) -> Option<String> {
+fn emit_serde(plan: &SerdePlan, alloc: Alloc<'_>) -> Option<String> {
     let SerdePlan { adt, cattrs, variant_attrs, field_attrs, is_deserialize } = plan;
     let serde_path = cattrs.crate_path.as_deref().unwrap_or("_serde");
     let extern_crate = if cattrs.crate_path.is_none() {
@@ -2403,10 +2403,10 @@ fn emit_serde(plan: &SerdePlan<'_>, alloc: Alloc<'_>) -> Option<String> {
 
 fn gen_serde_serialize<'a>(
     alloc: Alloc<'_>,
-    adt: &ParsedAdt<'a>,
+    adt: &ParsedAdt,
     cattrs: &SerdeContainerAttrs,
-    vattrs: &[SerdeFieldAttrs<'a>],
-    fattrs: &[GuardedVec<'a, SerdeFieldAttrs<'a>>],
+    vattrs: &[SerdeFieldAttrs],
+    fattrs: &[GuardedVec<SerdeFieldAttrs>],
     sp: &str,
 ) -> Option<String> {
     let name = &adt.name;
@@ -2502,27 +2502,27 @@ enum SerdeSerMode<'a> {
     Untagged,
 }
 
-struct SerdeSerFields<'a, 'alloc> {
-    variant: &'a ParsedVariant<'alloc>,
-    attrs: &'a [SerdeFieldAttrs<'alloc>],
+struct SerdeSerFields<'a> {
+    variant: &'a ParsedVariant,
+    attrs: &'a [SerdeFieldAttrs],
     access: &'a [String],
     rename: RenameRule,
 }
 
-impl SerdeSerFields<'_, '_> {
+impl SerdeSerFields<'_> {
     fn is_unit(&self) -> bool {
         self.variant.shape == FieldsShape::Unit
             || (self.variant.shape == FieldsShape::Tuple && matches!(self.attrs, [attr] if attr.skip_serializing))
     }
 }
 
-struct SerdeSer<'a, 'alloc> {
-    adt: &'a ParsedAdt<'alloc>,
+struct SerdeSer<'a> {
+    adt: &'a ParsedAdt,
     where_c: &'a str,
     sp: &'a str,
 }
 
-impl SerdeSer<'_, '_> {
+impl SerdeSer<'_> {
     fn wrapper<'t>(
         &self,
         out: &mut PatchText,
@@ -2561,7 +2561,7 @@ impl{decl_g} {sp}::Serialize for {wrapper}{use_g}{where_c} {{
         Some(format!("&{wrapper}{generic_args}(({values}), ::core::marker::PhantomData)"))
     }
 
-    fn field_access(&self, out: &mut PatchText, data: &SerdeSerFields<'_, '_>, i: usize) -> Option<String> {
+    fn field_access(&self, out: &mut PatchText, data: &SerdeSerFields<'_>, i: usize) -> Option<String> {
         let access = data.access.get(i)?;
         if let Some(custom) = data.attrs.get(i)?.serialize_with.as_deref() {
             self.wrapper(out, &format!("__SerializeField{i}"), core::iter::once(data.variant.fields.get(i)?.ty.as_str()),
@@ -2574,10 +2574,10 @@ impl{decl_g} {sp}::Serialize for {wrapper}{use_g}{where_c} {{
     fn variant_payload(
         &self,
         out: &mut PatchText,
-        data: &SerdeSerFields<'_, '_>,
+        data: &SerdeSerFields<'_>,
         container_wire: &str,
         mode: SerdeSerMode<'_>,
-        attrs: &SerdeFieldAttrs<'_>,
+        attrs: &SerdeFieldAttrs,
     ) -> Option<()> {
         let sp = self.sp;
         if let Some(custom) = attrs.serialize_with.as_deref() {
@@ -2605,7 +2605,7 @@ impl{decl_g} {sp}::Serialize for {wrapper}{use_g}{where_c} {{
     fn payload(
         &self,
         out: &mut PatchText,
-        data: &SerdeSerFields<'_, '_>,
+        data: &SerdeSerFields<'_>,
         container_wire: &str,
         mode: SerdeSerMode<'_>,
     ) -> Option<()> {
@@ -2681,10 +2681,10 @@ impl{decl_g} {sp}::Serialize for {wrapper}{use_g}{where_c} {{
 
 fn gen_serde_deserialize(
     alloc: Alloc<'_>,
-    adt: &ParsedAdt<'_>,
+    adt: &ParsedAdt,
     cattrs: &SerdeContainerAttrs,
-    vattrs: &[SerdeFieldAttrs<'_>],
-    fattrs: &[GuardedVec<'_, SerdeFieldAttrs<'_>>],
+    vattrs: &[SerdeFieldAttrs],
+    fattrs: &[GuardedVec<SerdeFieldAttrs>],
     sp: &str,
 ) -> Option<String> {
     let name = &adt.name;
@@ -2934,11 +2934,11 @@ impl{impl_g} {sp}::Deserialize<'de> for {wrapper}{ty_g}{where_c} {{
     out.finish()
 }
 
-fn serde_deserialize_value(ty: &str, attrs: &SerdeFieldAttrs<'_>, sp: &str) -> String {
+fn serde_deserialize_value(ty: &str, attrs: &SerdeFieldAttrs, sp: &str) -> String {
     attrs.deserialize_with.clone().unwrap_or_else(|| format!("<{ty} as {sp}::Deserialize<'de>>::deserialize"))
 }
 
-fn serde_next_element(sp: &str, ty_g: &str, variant: usize, field: usize, attrs: &SerdeFieldAttrs<'_>) -> String {
+fn serde_next_element(sp: &str, ty_g: &str, variant: usize, field: usize, attrs: &SerdeFieldAttrs) -> String {
     if attrs.deserialize_with.is_some() {
         format!("{sp}::de::SeqAccess::next_element::<__BlazeDeserialize{variant}Field{field}{ty_g}>(&mut __seq)?.map(|value| value.0)")
     } else {
@@ -2958,7 +2958,7 @@ fn emit_serde_identifier(
     sp: &str,
     kind: SerdeIdentifier,
     active: &[(usize, Cow<'_, str>)],
-    attrs: &[SerdeFieldAttrs<'_>],
+    attrs: &[SerdeFieldAttrs],
 ) -> Option<()> {
     let (noun, prefix, list, ignore) = match kind {
         SerdeIdentifier::Field { deny_unknown } => ("field", "Field", "__FIELDS", !deny_unknown),
@@ -3058,10 +3058,10 @@ fn emit_serde_identifier(
 fn gen_serde_struct_visitor(
     alloc: Alloc<'_>,
     out: &mut PatchText,
-    adt: &ParsedAdt<'_>,
+    adt: &ParsedAdt,
     cattrs: &SerdeContainerAttrs,
-    v: &ParsedVariant<'_>,
-    fs: &[SerdeFieldAttrs<'_>],
+    v: &ParsedVariant,
+    fs: &[SerdeFieldAttrs],
     container_wire: &str,
     impl_g: &str,
     ty_g: &str,
@@ -3333,10 +3333,10 @@ fn emit_serde_missing_field_helper(out: &mut impl core::fmt::Write, sp: &str) {
 fn gen_serde_enum_deserialize(
     alloc: Alloc<'_>,
     out: &mut PatchText,
-    adt: &ParsedAdt<'_>,
+    adt: &ParsedAdt,
     cattrs: &SerdeContainerAttrs,
-    vattrs: &[SerdeFieldAttrs<'_>],
-    fattrs: &[GuardedVec<'_, SerdeFieldAttrs<'_>>],
+    vattrs: &[SerdeFieldAttrs],
+    fattrs: &[GuardedVec<SerdeFieldAttrs>],
     container_wire: &str,
     impl_g: &str,
     ty_g: &str,
@@ -3472,8 +3472,8 @@ enum BytemuckMacro {
     TransparentWrapper,
 }
 
-struct BytemuckPlan<'a> {
-    adt: ParsedAdt<'a>,
+struct BytemuckPlan {
+    adt: ParsedAdt,
     which: BytemuckMacro,
     crate_path: String,
     discriminant_type: Option<&'static str>,
@@ -3540,7 +3540,7 @@ fn bytemuck_crate_path(attrs: &[RawAttr]) -> Option<String> {
 }
 
 /// bytemuck's predicate (module docs' table).
-fn plan_bytemuck<'a>(stream: &TokenStream<'a>, macro_name: &str) -> Result<BytemuckPlan<'a>, Declined> {
+fn plan_bytemuck<'a>(stream: &TokenStream<'a>, macro_name: &str) -> Result<BytemuckPlan, Declined> {
     let which = match macro_name {
         "Zeroable" => BytemuckMacro::Zeroable,
         "Pod" => BytemuckMacro::Pod,
@@ -3609,7 +3609,7 @@ fn plan_bytemuck<'a>(stream: &TokenStream<'a>, macro_name: &str) -> Result<Bytem
 }
 
 /// bytemuck's emitter over an accepted plan.
-fn emit_bytemuck(plan: &BytemuckPlan<'_>) -> Option<String> {
+fn emit_bytemuck(plan: &BytemuckPlan) -> Option<String> {
     let BytemuckPlan { adt, which, crate_path, discriminant_type } = plan;
     let name = &adt.name;
     let fields = &adt.variants.first()?.fields;
@@ -3830,14 +3830,14 @@ pub(crate) fn generic_inner_range(
 }
 
 /// What thiserror's predicate read of an accepted input.
-struct ThiserrorPlan<'a> {
-    adt: ParsedAdt<'a>,
+struct ThiserrorPlan {
+    adt: ParsedAdt,
     /// One per variant (a struct's one).
-    variants: GuardedVec<'a, ErrVariant<'a>>,
+    variants: GuardedVec<ErrVariant>,
 }
 
 /// One variant as thiserror's predicate read it.
-struct ErrVariant<'a> {
+struct ErrVariant {
     /// The Display expression (a struct's) or match-arm body (an enum variant's).
     display: String,
     /// `#[error(transparent)]`: one field, whose `source` is the variant's.
@@ -3848,12 +3848,12 @@ struct ErrVariant<'a> {
     source: Option<usize>,
     /// Selected backtrace field, with explicitness retained for enum forwarding.
     backtrace: Option<(usize, bool)>,
-    display_fields: GuardedVec<'a, usize>,
+    display_fields: GuardedVec<usize>,
 }
 
 /// thiserror's predicate (module docs' table): validate the fields used for display,
 /// source chaining, and backtrace capture before emitting their implementations.
-fn plan_thiserror<'a>(stream: &TokenStream<'a>) -> Result<ThiserrorPlan<'a>, Declined> {
+fn plan_thiserror<'a>(stream: &TokenStream<'a>) -> Result<ThiserrorPlan, Declined> {
     let adt = parse_adt(stream).ok_or(Declined::Unparsed)?;
     adt.check_attributes()?;
     // `thiserror` v2 auto-calls `.display()` on `Path`/`PathBuf` fields and uses `AsDynError`
@@ -3953,9 +3953,9 @@ fn plan_thiserror<'a>(stream: &TokenStream<'a>) -> Result<ThiserrorPlan<'a>, Dec
 
 fn thiserror_from_impl(
     stream: &TokenStream<'_>,
-    adt: &ParsedAdt<'_>,
-    variant: &ParsedVariant<'_>,
-    error: &ErrVariant<'_>,
+    adt: &ParsedAdt,
+    variant: &ParsedVariant,
+    error: &ErrVariant,
 ) -> Option<String> {
     let from = error.from?;
     let field = variant.fields.get(from)?;
@@ -3997,7 +3997,7 @@ fn thiserror_from_impl(
     ))
 }
 
-fn thiserror_where(adt: &ParsedAdt<'_>, inferred: impl IntoIterator<Item = String>) -> String {
+fn thiserror_where(adt: &ParsedAdt, inferred: impl IntoIterator<Item = String>) -> String {
     let mut predicates = adt.where_predicates.clone();
     for bound in inferred {
         if !predicates.contains(&bound) {
@@ -4007,7 +4007,7 @@ fn thiserror_where(adt: &ParsedAdt<'_>, inferred: impl IntoIterator<Item = Strin
     if predicates.is_empty() { String::new() } else { format!(" where {}", predicates.join(", ")) }
 }
 
-fn thiserror_type_is_generic(adt: &ParsedAdt<'_>, stream: &TokenStream<'_>, range: (usize, usize)) -> bool {
+fn thiserror_type_is_generic(adt: &ParsedAdt, stream: &TokenStream<'_>, range: (usize, usize)) -> bool {
     !adt.generics.is_empty()
         && (range.0..range.1).any(|at| {
             is_ident(stream, at, "Self") || adt.generics.iter().any(|g| {
@@ -4020,7 +4020,7 @@ fn thiserror_type_is_generic(adt: &ParsedAdt<'_>, stream: &TokenStream<'_>, rang
         })
 }
 
-fn thiserror_provide(plan: &ThiserrorPlan<'_>, stream: &TokenStream<'_>) -> Option<String> {
+fn thiserror_provide(plan: &ThiserrorPlan, stream: &TokenStream<'_>) -> Option<String> {
     let adt = &plan.adt;
     let mut out = String::new();
     if !plan.variants.iter().any(|v| v.backtrace.is_some()) {
@@ -4037,7 +4037,7 @@ fn thiserror_provide(plan: &ThiserrorPlan<'_>, stream: &TokenStream<'_>) -> Opti
             let _ = writeln!(out, "{} => {{", variant_ref_pattern(&adt.name, variant));
         }
         if let Some((backtrace, explicit)) = error.backtrace {
-            let access = |i: usize, field: &ParsedField<'_>| {
+            let access = |i: usize, field: &ParsedField| {
                 if is_enum {
                     format!("__f{i}")
                 } else if let Some(name) = &field.name {
@@ -4077,7 +4077,7 @@ fn thiserror_provide(plan: &ThiserrorPlan<'_>, stream: &TokenStream<'_>) -> Opti
 }
 
 /// thiserror's emitter over an accepted plan; `None` only for a bug.
-fn emit_thiserror(plan: &ThiserrorPlan<'_>, stream: &TokenStream<'_>) -> Option<String> {
+fn emit_thiserror(plan: &ThiserrorPlan, stream: &TokenStream<'_>) -> Option<String> {
     let adt = &plan.adt;
     let name = &adt.name;
     let impl_g = adt.impl_generics(None);
@@ -4197,7 +4197,7 @@ fn emit_thiserror(plan: &ThiserrorPlan<'_>, stream: &TokenStream<'_>) -> Option<
     ))
 }
 
-fn variant_ref_pattern(enum_name: &str, v: &ParsedVariant<'_>) -> String {
+fn variant_ref_pattern(enum_name: &str, v: &ParsedVariant) -> String {
     let vname = &v.name;
     match v.shape {
         FieldsShape::Unit => format!("{enum_name}::{vname}"),
@@ -4222,9 +4222,9 @@ fn variant_ref_pattern(enum_name: &str, v: &ParsedVariant<'_>) -> String {
 fn parse_thiserror_attr<'a>(
     alloc: Alloc<'a>,
     attr: &RawAttr,
-    v: &ParsedVariant<'_>,
+    v: &ParsedVariant,
     is_struct: bool,
-) -> Result<(String, bool, GuardedVec<'a, usize>), Declined> {
+) -> Result<(String, bool, GuardedVec<usize>), Declined> {
     let args = attr.args.as_deref().ok_or(Declined::Attribute)?.trim();
     if args == "transparent" {
         let [field] = v.fields.as_slice() else {
@@ -4249,7 +4249,7 @@ fn parse_thiserror_attr<'a>(
 }
 
 /// The Display expression of thiserror's format string `args`; `None`: one it does not render.
-fn format_thiserror<'a>(alloc: Alloc<'a>, args: &str, v: &ParsedVariant<'_>, is_struct: bool) -> Option<(String, bool, GuardedVec<'a, usize>)> {
+fn format_thiserror<'a>(alloc: Alloc<'a>, args: &str, v: &ParsedVariant, is_struct: bool) -> Option<(String, bool, GuardedVec<usize>)> {
     let fmt_str = unquote_str(args)?;
     let mut new_fmt = String::new();
     let mut fmt_args = { GuardedVec::empty(alloc) };
@@ -4321,7 +4321,7 @@ fn format_thiserror<'a>(alloc: Alloc<'a>, args: &str, v: &ParsedVariant<'_>, is_
 /// declined by [`plan`] already): every `[< ... >]` group holds only idents and string or
 /// integer literals, each followed by `:lower`/`:upper`/`:snake`/`:camel` modifiers, and pastes
 /// to a non-empty word. Its answer: the pasted words, in the order the emitter meets them.
-fn plan_paste<'a>(stream: &TokenStream<'a>) -> Result<Scratch<'a, String>, Declined> {
+fn plan_paste<'a>(stream: &TokenStream<'a>) -> Result<Scratch<String>, Declined> {
     let mut pasted = { let alloc = stream.allocator(); Scratch::new(alloc) };
     let mut remaining = MAX_PATCH_BYTES;
     walk_paste(stream, |start, end| {

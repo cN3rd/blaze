@@ -17,10 +17,10 @@ struct Field {
     pinned: bool,
 }
 
-pub(crate) struct PinProjectPlan<'a> {
+pub(crate) struct PinProjectPlan {
     item: String,
-    adt: ParsedAdt<'a>,
-    fields: blaze_expand::GuardedVec<'a, Field>,
+    adt: ParsedAdt,
+    fields: blaze_expand::GuardedVec<Field>,
     shape: FieldsShape,
     lifetime: String,
     receiver: String,
@@ -76,7 +76,7 @@ pub(crate) fn plan_pin_project<'a>(
     stream: &TokenStream<'a>,
     args: Option<&TokenStream<'_>>,
     version: Option<&str>,
-) -> Result<PinProjectPlan<'a>, Declined> {
+) -> Result<PinProjectPlan, Declined> {
     if args.map_or(false, |args| !args.tokens().is_empty()) {
         return Err(Declined::Attribute);
     }
@@ -186,7 +186,7 @@ pub(crate) fn plan_pin_project<'a>(
 
 fn emit_projection(
     out: &mut String,
-    plan: &PinProjectPlan<'_>,
+    plan: &PinProjectPlan,
     name: &str,
     vis: &str,
     generics: &str,
@@ -221,7 +221,7 @@ fn emit_projection(
     }
 }
 
-pub(crate) fn emit_pin_project(plan: &PinProjectPlan<'_>) -> String {
+pub(crate) fn emit_pin_project(plan: &PinProjectPlan) -> String {
     let PinProjectPlan { adt, lifetime, receiver, project, project_ref, unpin_fields, drop_guard, .. } = plan;
     let name = &adt.name;
     let vis = if adt.vis == "pub" { "pub(crate)" } else { &adt.vis };

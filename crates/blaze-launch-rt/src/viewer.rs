@@ -214,8 +214,8 @@ pub fn start(config: ViewerConfig) -> Result<ViewerHandle, ViewerError> {
 
 /// Starts the loopback viewer server on `127.0.0.1:<config.port>`, its memory from `alloc` and
 fn watch_runs_dir(runs_dir: &Path, local_alloc: Alloc<'_>) -> Result<Watch, Result<io::Error, WatchError>> {
-    let mut dir = guard({ <[_]>::to_vec(runs_dir.as_os_str().as_bytes()) }, local_alloc);
-    dir.get_mut().0.push(0);
+    let mut dir = { <[_]>::to_vec(runs_dir.as_os_str().as_bytes()) };
+    dir.push(0);
     match CStr::from_bytes_with_nul(dir.as_slice()) {
         Ok(dir) => Watch::new(dir).map_err(Err),
         Err(_) => Err(Ok(io::Error::from(io::ErrorKind::InvalidInput))),
@@ -333,12 +333,12 @@ enum Phase {
     Closing { shut: bool },
 }
 
-struct Conn<'a> {
+struct Conn {
     id: ConnId,
     stream: TcpStream,
     phase: Phase,
-    inbox: Guarded<'a, CapVec<u8>>,
-    outbox: Guarded<'a, CapVec<u8>>,
+    inbox: CapVec<u8>,
+    outbox: CapVec<u8>,
     /// What of `outbox` is written.
     sent: usize,
     /// Closed past this unless it moves on ([`REQUEST_WAIT`]); none for a viewer.
@@ -351,11 +351,11 @@ struct Conn<'a> {
 fn acquire_viewer_lock(runs_dir: &Path, alloc: Alloc<'_>) -> io::Result<blaze_sys::posix::io::OwnedFd> {
     let dir_bytes = runs_dir.as_os_str().as_bytes();
     let leaf = blaze_launch::telemetry::VIEWER_LOCK_LEAF.as_bytes();
-    let mut path = guard({ CapVec::with_capacity(dir_bytes.len() + 1 + leaf.len() + 1) }, alloc);
-    path.get_mut().0.extend_from_slice(dir_bytes);
-    path.get_mut().0.push(b'/');
-    path.get_mut().0.extend_from_slice(leaf);
-    path.get_mut().0.push(0);
+    let mut path = { CapVec::with_capacity(dir_bytes.len() + 1 + leaf.len() + 1) };
+    path.extend_from_slice(dir_bytes);
+    path.push(b'/');
+    path.extend_from_slice(leaf);
+    path.push(0);
     let cstr = CStr::from_bytes_with_nul(path.as_slice())
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
     let sys_path = blaze_sys::Path::new(cstr);
@@ -380,14 +380,14 @@ struct Loop<'a> {
     alloc: Alloc<'a>,
     idle_expiry: Duration,
     /// The runs directory's path, as bytes.
-    runs_dir: Guarded<'a, CapVec<u8>>,
+    runs_dir: CapVec<u8>,
     listener: TcpListener,
     watch: Watch,
     pump: Pump<'a, Mapped>,
-    conns: Covariant<'a, CapVec<Conn<'a>>>,
+    conns: CapVec<Conn>,
     next_conn: u64,
-    fds: Guarded<'a, CapVec<PollFd>>,
-    seen: Guarded<'a, CapVec<Seen>>,
+    fds: CapVec<PollFd>,
+    seen: CapVec<Seen>,
     /// Fields drop in declaration order. Release the lock after the ring mappings and sockets.
     _viewer_lock: blaze_sys::posix::io::OwnedFd,
 }
@@ -397,15 +397,15 @@ impl<'a> Loop<'a> {
         Loop {
             alloc,
             idle_expiry: config.idle_expiry,
-            runs_dir: { guard(<[_]>::to_vec(config.runs_dir.as_os_str().as_bytes()), alloc) },
+            runs_dir: { <[_]>::to_vec(config.runs_dir.as_os_str().as_bytes()) },
             listener,
             watch,
             _viewer_lock: viewer_lock,
             pump: Pump::new(pump::Config::new(config.idle_expiry), now, alloc),
             conns: Covariant::new(CapVec::new(), alloc),
             next_conn: 0,
-            fds: guard(CapVec::new(), alloc),
-            seen: guard(CapVec::new(), alloc),
+            fds: CapVec::new(),
+            seen: CapVec::new(),
         }
     }
 
@@ -416,7 +416,7 @@ impl<'a> Loop<'a> {
             }
             let now = clock.now();
             self.pump.advance(now);
-            for conn in self.conns.get_mut().0.iter_mut() {
+            for conn in self.conns.iter_mut() {
                 if conn.deadline.is_some_and(|at| at <= now) {
                     conn.gone = true;
                 }
@@ -429,14 +429,14 @@ impl<'a> Loop<'a> {
                 return Ended::Expired;
             }
             let watched = { 
-                self.fds.get_mut().0.clear();
-                self.fds.get_mut().0.push(watch::pollin(Fd::new(self.listener.as_raw_fd())));
-                self.watch.poll_fds(&mut self.fds.get_mut().0);
+                self.fds.clear();
+                self.fds.push(watch::pollin(Fd::new(self.listener.as_raw_fd())));
+                self.watch.poll_fds(&mut self.fds);
                 let watched = self.fds.as_slice().len();
-                for conn in self.conns.get().0.iter() {
+                for conn in self.conns.iter() {
                     let events =
-                        if conn.sent < conn.outbox.get().0.len() { PollEvents::IN | PollEvents::OUT } else { PollEvents::IN };
-                    self.fds.get_mut().0.push(PollFd::new(Fd::new(conn.stream.as_raw_fd()), events));
+                        if conn.sent < conn.outbox.len() { PollEvents::IN | PollEvents::OUT } else { PollEvents::IN };
+                    self.fds.push(PollFd::new(Fd::new(conn.stream.as_raw_fd()), events));
                 }
                 watched
             };
@@ -459,7 +459,7 @@ impl<'a> Loop<'a> {
         if let Some(due) = self.pump.next_deadline() {
             at = at.min(due);
         }
-        for conn in self.conns.get().0.iter() {
+        for conn in self.conns.iter() {
             if let Some(due) = conn.deadline {
                 at = at.min(due);
             }
@@ -476,13 +476,13 @@ impl<'a> Loop<'a> {
                     return Some(ended);
                 }
             }
-            for conn in self.conns.get_mut().0.iter_mut() {
-                if conn.sent < conn.outbox.get().0.len() || conn.phase == (Phase::Closing { shut: false }) {
+            for conn in self.conns.iter_mut() {
+                if conn.sent < conn.outbox.len() || conn.phase == (Phase::Closing { shut: false }) {
                     flush(conn);
                 }
             }
             let pump = &mut self.pump;
-            let conns = &mut self.conns.get_mut().0;
+            let conns = &mut self.conns;
             conns.retain_mut(|conn| {
                 if conn.gone && conn.phase == Phase::Ws {
                     pump.viewer_left(conn.id);
@@ -512,17 +512,17 @@ impl<'a> Loop<'a> {
             },
             Action::Remove { stem } => self.remove(stem.as_str()),
             Action::SendText { to, text } => {
-                if let Some(conn) = self.conns.get_mut().0.iter_mut().find(|conn| conn.id == *to) {
+                if let Some(conn) = self.conns.iter_mut().find(|conn| conn.id == *to) {
                     queue_frame(conn, 0x81, text.as_str().as_bytes());
                 }
             }
             Action::BroadcastText { text } => {
-                for conn in self.conns.get_mut().0.iter_mut() {
+                for conn in self.conns.iter_mut() {
                     queue_frame(conn, 0x81, text.as_str().as_bytes());
                 }
             }
             Action::BroadcastBinary { bytes } => {
-                for conn in self.conns.get_mut().0.iter_mut() {
+                for conn in self.conns.iter_mut() {
                     queue_frame(conn, 0x82, bytes.as_slice());
                 }
             }
@@ -535,9 +535,9 @@ impl<'a> Loop<'a> {
 
     /// The runs directory's rings and builds, to the core.
     fn list(&mut self) -> io::Result<()> {
-        let entries = fs::read_dir(Path::new(OsStr::from_bytes(self.runs_dir.get().0.as_slice())))?;
+        let entries = fs::read_dir(Path::new(OsStr::from_bytes(self.runs_dir.as_slice())))?;
         { 
-            let mut names = guard(CapVec::new(), self.alloc);
+            let mut names = CapVec::new();
             let mut over = 0usize;
             for entry in entries {
                 let entry = entry?;
@@ -564,14 +564,14 @@ impl<'a> Loop<'a> {
                 } else {
                     0
                 };
-                names.get_mut().0.push((guard(CapString::from(name), self.alloc), modified));
+                names.push((CapString::from(name), modified));
             }
             if over > 0 {
                 report(format_args!("blaze viewer: {over} entries of the runs directory past the bound of {MOST_LISTED}: not read"));
             }
-            let mut listed = guard(CapVec::with_capacity(names.as_slice().len()), self.alloc);
+            let mut listed = CapVec::with_capacity(names.as_slice().len());
             for (name, modified) in names.as_slice().iter() {
-                listed.get_mut().0.push(Listed { name: name.get().0.as_str(), modified: *modified });
+                listed.push(Listed { name: name.as_str(), modified: *modified });
             }
             self.pump.listed(listed.as_slice());
             Ok(())
@@ -579,7 +579,7 @@ impl<'a> Loop<'a> {
     }
 
     fn attach(&mut self, stem: &str) {
-        let telem = file_path(self.runs_dir.get().0.as_slice(), stem, ".telem", self.alloc);
+        let telem = file_path(self.runs_dir.as_slice(), stem, ".telem", self.alloc);
         let Ok(path) = CStr::from_bytes_with_nul(telem.as_slice()) else {
             self.pump.attach_failed(stem, "its path holds a NUL byte");
             return;
@@ -597,7 +597,7 @@ impl<'a> Loop<'a> {
         let started_ms = fs::metadata(path_of(telem.as_slice()))
             .and_then(|meta| meta.modified())
             .map_or(0, |at| nanos_since_epoch(at) / 1_000_000);
-        let meta = file_path(self.runs_dir.get().0.as_slice(), stem, ".meta", self.alloc);
+        let meta = file_path(self.runs_dir.as_slice(), stem, ".meta", self.alloc);
         let bytes = match read_bounded(path_of(meta.as_slice()), MOST_META_BYTES, self.alloc) {
             Ok(bytes) => Some(bytes),
             // No meta: the run is listed by its stem, with no process to watch.
@@ -620,7 +620,7 @@ impl<'a> Loop<'a> {
     }
 
     fn read_build(&mut self, name: &str, modified: u64) {
-        let path = file_path(self.runs_dir.get().0.as_slice(), name, "", self.alloc);
+        let path = file_path(self.runs_dir.as_slice(), name, "", self.alloc);
         match read_bounded(path_of(path.as_slice()), MOST_BUILD_BYTES, self.alloc) {
             Ok(bytes) => self.pump.build_read(name, modified, bytes.as_slice()),
             // Deleted since the listing: not there.
@@ -631,7 +631,7 @@ impl<'a> Loop<'a> {
 
     fn remove(&mut self, stem: &str) {
         for suffix in [".telem", ".meta"] {
-            let path = file_path(self.runs_dir.get().0.as_slice(), stem, suffix, self.alloc);
+            let path = file_path(self.runs_dir.as_slice(), stem, suffix, self.alloc);
             match fs::remove_file(path_of(path.as_slice())) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -647,8 +647,8 @@ impl<'a> Loop<'a> {
         self.pump.woke(now);
         let listener_ready = self.fds.as_slice().first().is_some_and(|fd| fd.found() != PollEvents::NONE);
         if let Some(polled) = self.fds.as_slice().get(1..watched) {
-            self.seen.get_mut().0.clear();
-            let result = {  self.watch.take(polled, &mut self.seen.get_mut().0) };
+            self.seen.clear();
+            let result = {  self.watch.take(polled, &mut self.seen) };
             if let Err(error) = result {
                 return Some(Ended::Watch(error));
             }
@@ -661,7 +661,7 @@ impl<'a> Loop<'a> {
             }
         }
         let polled = self.fds.as_slice().get(watched..).unwrap_or(&[]);
-        for (conn, fd) in self.conns.get_mut().0.iter_mut().zip(polled) {
+        for (conn, fd) in self.conns.iter_mut().zip(polled) {
             let found = fd.found();
             if found == PollEvents::NONE {
                 continue;
@@ -693,7 +693,7 @@ impl<'a> Loop<'a> {
                 Err(error) if matches!(error.kind(), io::ErrorKind::ConnectionAborted | io::ErrorKind::Interrupted) => continue,
                 Err(error) => return Some(Ended::Accept(error)),
             };
-            if self.conns.get().0.len() >= MOST_CONNS {
+            if self.conns.len() >= MOST_CONNS {
                 report(format_args!("blaze viewer: {MOST_CONNS} connections open: one more closed unanswered"));
                 continue;
             }
@@ -704,12 +704,12 @@ impl<'a> Loop<'a> {
             let id = ConnId(self.next_conn);
             self.next_conn = self.next_conn.wrapping_add(1);
             { 
-                self.conns.get_mut().0.push(Conn {
+                self.conns.push(Conn {
                     id,
                     stream,
                     phase: Phase::Reading,
-                    inbox: guard(CapVec::new(), self.alloc),
-                    outbox: guard(CapVec::new(), self.alloc),
+                    inbox: CapVec::new(),
+                    outbox: CapVec::new(),
                     sent: 0,
                     deadline: Some(now.saturating_add(REQUEST_WAIT)),
                     gone: false,
@@ -721,7 +721,7 @@ impl<'a> Loop<'a> {
 }
 
 /// What `conn` sent, read without waiting, then taken: a request answered, a viewer's frames.
-fn read_conn<'a>(conn: &mut Conn<'a>, pump: &mut Pump<'a, Mapped>, alloc: Alloc<'a>, now: Duration) {
+fn read_conn<'a>(conn: &mut Conn, pump: &mut Pump<'a, Mapped>, alloc: Alloc<'a>, now: Duration) {
     let room = match conn.phase {
         Phase::Reading => MAX_HTTP_HEADER_BYTES,
         Phase::Ws => MOST_CLIENT_FRAME + MOST_FRAME_HEADER,
@@ -729,10 +729,10 @@ fn read_conn<'a>(conn: &mut Conn<'a>, pump: &mut Pump<'a, Mapped>, alloc: Alloc<
     };
     let mut chunk = [0u8; 4096];
     for _ in 0..READS_A_WAKE {
-        if conn.inbox.get().0.len() >= room {
+        if conn.inbox.len() >= room {
             break;
         }
-        let available = chunk.len().min(room - conn.inbox.get().0.len());
+        let available = chunk.len().min(room - conn.inbox.len());
         let Some(buffer) = chunk.get_mut(..available) else {
             conn.gone = true;
             return;
@@ -749,7 +749,7 @@ fn read_conn<'a>(conn: &mut Conn<'a>, pump: &mut Pump<'a, Mapped>, alloc: Alloc<
                         conn.gone = true;
                         return;
                     };
-                    conn.inbox.get_mut().0.extend_from_slice(bytes);
+                    conn.inbox.extend_from_slice(bytes);
                 }
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
@@ -770,14 +770,14 @@ fn read_conn<'a>(conn: &mut Conn<'a>, pump: &mut Pump<'a, Mapped>, alloc: Alloc<
 
 /// `conn`'s request answered once its headers are in: a viewer's upgrade, or one answer and
 /// the close.
-fn answer<'a>(conn: &mut Conn<'a>, pump: &mut Pump<'a, Mapped>, alloc: Alloc<'a>, now: Duration) {
-    let Some(end) = find_header_end(conn.inbox.get().0.as_slice()) else {
-        if conn.inbox.get().0.len() >= MAX_HTTP_HEADER_BYTES {
+fn answer<'a>(conn: &mut Conn, pump: &mut Pump<'a, Mapped>, alloc: Alloc<'a>, now: Duration) {
+    let Some(end) = find_header_end(conn.inbox.as_slice()) else {
+        if conn.inbox.len() >= MAX_HTTP_HEADER_BYTES {
             conn.gone = true;
         }
         return;
     };
-    let Some(Ok(head)) = conn.inbox.get().0.get(..end).map(core::str::from_utf8) else {
+    let Some(Ok(head)) = conn.inbox.get(..end).map(core::str::from_utf8) else {
         conn.gone = true;
         return;
     };
@@ -815,10 +815,10 @@ fn answer<'a>(conn: &mut Conn<'a>, pump: &mut Pump<'a, Mapped>, alloc: Alloc<'a>
                 let reply = format_guarded(alloc, format_args!(
                     "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
                 ));
-                conn.outbox.get_mut().0.extend_from_slice(reply.as_str().as_bytes());
+                conn.outbox.extend_from_slice(reply.as_str().as_bytes());
                 // What follows the request is the viewer's first frames.
                 let rest = {
-                    guard(<[_]>::to_vec(conn.inbox.get().0.get(end..).unwrap_or(&[])), alloc)
+                    <[_]>::to_vec(conn.inbox.get(end..).unwrap_or(&[]))
                 };
                 conn.inbox = rest;
                 conn.phase = Phase::Ws;
@@ -828,11 +828,11 @@ fn answer<'a>(conn: &mut Conn<'a>, pump: &mut Pump<'a, Mapped>, alloc: Alloc<'a>
                 take_frames(conn, pump, now);
                 return;
             }
-            Some(_) => push_http(&mut conn.outbox.get_mut().0, "503 Service Unavailable", "text/plain", cors, b"viewer client cap reached", alloc),
-            None => push_http(&mut conn.outbox.get_mut().0, "400 Bad Request", "text/plain", cors, b"missing Sec-WebSocket-Key", alloc),
+            Some(_) => push_http(&mut conn.outbox, "503 Service Unavailable", "text/plain", cors, b"viewer client cap reached", alloc),
+            None => push_http(&mut conn.outbox, "400 Bad Request", "text/plain", cors, b"missing Sec-WebSocket-Key", alloc),
         }
     } else {
-        route(method, path, query, cors, &mut conn.outbox.get_mut().0, pump, alloc);
+        route(method, path, query, cors, &mut conn.outbox, pump, alloc);
     }
     close(conn, now);
 }
@@ -861,8 +861,8 @@ fn route<'a>(
         ("GET", "/api/runs") => push_http(out, "200 OK", "application/json", cors, pump.runs_json().as_str().as_bytes(), alloc),
         ("GET", "/api/builds") => push_http(out, "200 OK", "application/json", cors, pump.builds_json().as_str().as_bytes(), alloc),
         ("GET", "/api/topology") => {
-            let mut body = guard(CapString::new(), alloc);
-            host_topology_json(&mut body.get_mut().0, alloc);
+            let mut body = CapString::new();
+            host_topology_json(&mut body, alloc);
             push_http(out, "200 OK", "application/json", cors, body.as_str().as_bytes(), alloc);
         }
         ("GET", "/api/source") => match read_source_snippet_json(query, alloc) {
@@ -870,14 +870,14 @@ fn route<'a>(
             None => push_http(out, "404 Not Found", "application/json", cors, br#"{"error":"source unavailable"}"#, alloc),
         },
         ("GET", "/api/resources") => {
-            let mut body = guard(CapString::new(), alloc);
+            let mut body = CapString::new();
             let status = match resources::query_pid(query).and_then(|pid| procfd::gather(pid, alloc)) {
                 Ok(facts) => {
-                    facts.write_json(&mut body.get_mut().0, alloc);
+                    facts.write_json(&mut body, alloc);
                     "200 OK"
                 }
                 Err(error) => {
-                    error.write_json(&mut body.get_mut().0, alloc);
+                    error.write_json(&mut body, alloc);
                     error.status()
                 }
             };
@@ -902,17 +902,17 @@ fn push_http(out: &mut CapVec<u8>, status: &str, content_type: &str, cors_origin
 }
 
 /// `conn` answered: what is queued goes out, then it closes.
-fn close(conn: &mut Conn<'_>, now: Duration) {
+fn close(conn: &mut Conn, now: Duration) {
     conn.phase = Phase::Closing { shut: false };
     conn.deadline = Some(now.saturating_add(REQUEST_WAIT));
-    conn.inbox.get_mut().0.clear();
+    conn.inbox.clear();
 }
 
 /// A viewer's whole frames taken from the front of its inbox: a close answered and the
 /// connection closed, a ping answered with its pong, the rest passed over.
-fn take_frames<'a>(conn: &mut Conn<'a>, pump: &mut Pump<'a, Mapped>, now: Duration) {
+fn take_frames<'a>(conn: &mut Conn, pump: &mut Pump<'a, Mapped>, now: Duration) {
     let mut at = 0;
-    while let Some(rest) = conn.inbox.get().0.get(at..) {
+    while let Some(rest) = conn.inbox.get(at..) {
         let (opcode, size, start, len, mask) = match client_frame(rest) {
             ClientFrame::Partial => break,
             ClientFrame::Refused => {
@@ -949,11 +949,11 @@ fn take_frames<'a>(conn: &mut Conn<'a>, pump: &mut Pump<'a, Mapped>, now: Durati
         at += size;
     }
     // `at` is at most the inbox's length: each frame taken was whole in it.
-    let left = conn.inbox.get().0.len().saturating_sub(at);
+    let left = conn.inbox.len().saturating_sub(at);
     if at > 0 && left > 0 {
-        conn.inbox.get_mut().0.copy_within(at.., 0);
+        conn.inbox.copy_within(at.., 0);
     }
-    conn.inbox.get_mut().0.truncate(left);
+    conn.inbox.truncate(left);
 }
 
 /// A client's frame at the front of what it sent (RFC 6455 section 5.2).
@@ -1035,13 +1035,13 @@ fn push_ws_frame(out: &mut CapVec<u8>, sent: usize, fin_opcode: u8, payload: &[u
 }
 
 /// A frame queued for viewer `conn`; one that would put it [`MOST_QUEUED`] behind closes it.
-fn queue_frame(conn: &mut Conn<'_>, fin_opcode: u8, payload: &[u8]) {
+fn queue_frame(conn: &mut Conn, fin_opcode: u8, payload: &[u8]) {
     if conn.phase != Phase::Ws || conn.gone {
         return;
     }
-    let queued = conn.outbox.get().0.len().saturating_sub(conn.sent);
+    let queued = conn.outbox.len().saturating_sub(conn.sent);
     let accepted = { 
-        push_ws_frame(&mut conn.outbox.get_mut().0, conn.sent, fin_opcode, payload)
+        push_ws_frame(&mut conn.outbox, conn.sent, fin_opcode, payload)
     };
     if !accepted {
         report(format_args!("blaze viewer: viewer {} is {queued} bytes behind: closed", conn.id.0));
@@ -1050,9 +1050,9 @@ fn queue_frame(conn: &mut Conn<'_>, fin_opcode: u8, payload: &[u8]) {
 }
 
 /// What is queued for `conn` written without waiting; an answered connection's side closed.
-fn flush(conn: &mut Conn<'_>) {
+fn flush(conn: &mut Conn) {
     // Bounded by what is queued: each write takes some of it, or the loop ends.
-    while let Some(left) = conn.outbox.get().0.get(conn.sent..).filter(|left| !left.is_empty()) {
+    while let Some(left) = conn.outbox.get(conn.sent..).filter(|left| !left.is_empty()) {
         match conn.stream.write(left) {
             Ok(0) => {
                 conn.gone = true;
@@ -1068,16 +1068,16 @@ fn flush(conn: &mut Conn<'_>) {
             }
         }
     }
-    if conn.sent >= conn.outbox.get().0.len() {
-        conn.outbox.get_mut().0.clear();
+    if conn.sent >= conn.outbox.len() {
+        conn.outbox.clear();
         conn.sent = 0;
-    } else if conn.sent > conn.outbox.get().0.len() / 2 {
-        let left = conn.outbox.get().0.len() - conn.sent;
-        conn.outbox.get_mut().0.copy_within(conn.sent.., 0);
-        conn.outbox.get_mut().0.truncate(left);
+    } else if conn.sent > conn.outbox.len() / 2 {
+        let left = conn.outbox.len() - conn.sent;
+        conn.outbox.copy_within(conn.sent.., 0);
+        conn.outbox.truncate(left);
         conn.sent = 0;
     }
-    if conn.phase == (Phase::Closing { shut: false }) && conn.outbox.get().0.is_empty() {
+    if conn.phase == (Phase::Closing { shut: false }) && conn.outbox.is_empty() {
         // All of the answer is out: our side is closed, and the peer's close ends it (closing
         // with its bytes unread could reset the answer away).
         match conn.stream.shutdown(Shutdown::Write) {
@@ -1094,14 +1094,14 @@ fn report(what: core::fmt::Arguments<'_>) {
 }
 
 /// `<dir>/<name><suffix>` and a NUL: a `CStr`, or (without the NUL, [`path_of`]) a `Path`.
-fn file_path<'a>(dir: &[u8], name: &str, suffix: &str, alloc: Alloc<'a>) -> Guarded<'a, CapVec<u8>> {
+fn file_path<'a>(dir: &[u8], name: &str, suffix: &str, alloc: Alloc<'a>) -> CapVec<u8> {
     {
-        let mut path = guard(CapVec::with_capacity(dir.len() + name.len() + suffix.len() + 2), alloc);
-        path.get_mut().0.extend_from_slice(dir);
-        path.get_mut().0.push(b'/');
-        path.get_mut().0.extend_from_slice(name.as_bytes());
-        path.get_mut().0.extend_from_slice(suffix.as_bytes());
-        path.get_mut().0.push(0);
+        let mut path = CapVec::with_capacity(dir.len() + name.len() + suffix.len() + 2);
+        path.extend_from_slice(dir);
+        path.push(b'/');
+        path.extend_from_slice(name.as_bytes());
+        path.extend_from_slice(suffix.as_bytes());
+        path.push(0);
         path
     }
 }
@@ -1127,7 +1127,7 @@ fn read_bounded<'a, P: AsRef<Path> + ?Sized>(path: &P, most: usize, alloc: Alloc
     if !file.metadata()?.is_file() {
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     }
-    let mut bytes = guard(CapVec::new(), alloc);
+    let mut bytes = CapVec::new();
     let mut chunk = [0u8; 8192];
     // Bounded by `most`: each read adds to `bytes` or ends the loop.
     loop {
@@ -1140,7 +1140,7 @@ fn read_bounded<'a, P: AsRef<Path> + ?Sized>(path: &P, most: usize, alloc: Alloc
         if bytes.as_slice().len().saturating_add(got) > most {
             return Err(io::Error::from(io::ErrorKind::FileTooLarge));
         }
-        { bytes.get_mut().0.extend_from_slice(chunk.get(..got).unwrap_or(&[])); }
+        { bytes.extend_from_slice(chunk.get(..got).unwrap_or(&[])); }
     }
 }
 
@@ -1410,8 +1410,8 @@ mod tests {
         // Each length form of a server's frame.
         let alloc = blaze_own::testing::heap().alloc();
         for (len, header) in [(0usize, 2usize), (125, 2), (126, 4), (65535, 4), (65536, 10)] {
-            let mut out = guard(CapVec::new(), alloc);
-            let payload = guard(CapVec::from_iter(core::iter::repeat_n(7u8, len)), alloc);
+            let mut out = CapVec::new();
+            let payload = CapVec::from_iter(core::iter::repeat_n(7u8, len));
             assert!(push_ws_frame(&mut out.get_mut().0, 0, 0x82, payload.as_slice()));
             assert_eq!(out.as_slice().len(), header + len, "a frame of {len} bytes");
         }
@@ -1441,8 +1441,8 @@ mod tests {
             id: ConnId(1),
             stream,
             phase: Phase::Reading,
-            inbox: guard({ <[_]>::to_vec(request) }, alloc),
-            outbox: guard(CapVec::new(), alloc),
+            inbox: { <[_]>::to_vec(request) },
+            outbox: CapVec::new(),
             sent: 0,
             deadline: None,
             gone: false,
@@ -1457,7 +1457,7 @@ mod tests {
     fn control_frames_count_their_headers_against_the_queue_limit() {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut out = guard(CapVec::from_iter(core::iter::repeat_n(0u8, MOST_QUEUED - 3)), alloc);
+            let mut out = CapVec::from_iter(core::iter::repeat_n(0u8, MOST_QUEUED - 3));
             assert!(!push_ws_frame(&mut out.get_mut().0, 0, 0x8a, b"hi"));
             assert_eq!(out.as_slice().len(), MOST_QUEUED - 3);
             assert!(push_ws_frame(&mut out.get_mut().0, 1, 0x8a, b"hi"));
@@ -1488,14 +1488,14 @@ mod tests {
             fs::write(dir.join(i.to_string()), b"").expect("create entry");
         }
         {
-            let mut fds = guard(CapVec::new(), alloc);
-            let mut seen = guard(CapVec::new(), alloc);
-            watch.poll_fds(&mut fds.get_mut().0);
+            let mut fds = CapVec::new();
+            let mut seen = CapVec::new();
+            watch.poll_fds(&mut fds);
             for _ in 0..2 {
                 assert_eq!(blaze_sys::posix::io::poll(fds.as_mut_slice(), Some(blaze_sys::Timespec::ZERO)), Ok(1));
-                watch.take(fds.as_slice(), &mut seen.get_mut().0).expect("read notifications");
+                watch.take(fds.as_slice(), &mut seen).expect("read notifications");
                 assert_eq!(seen.as_slice(), &[Seen::DirChanged]);
-                seen.get_mut().0.clear();
+                seen.clear();
             }
         }
         drop(watch);
@@ -1579,7 +1579,7 @@ mod tests {
         //    read waits at most the stream's 3 s timeout, and at most 256 are made.
         let stream_alloc = blaze_own::testing::heap().alloc();
         {
-            let mut raw_stream = guard(CapVec::new(), stream_alloc);
+            let mut raw_stream = CapVec::new();
             let mut buf = [0u8; 4096];
             let mut saw_binary_events = false;
             let mut saw_builds = false;
@@ -1591,7 +1591,7 @@ mod tests {
                     Ok(0) | Err(_) => break,
                     Ok(k) => k,
                 };
-                raw_stream.get_mut().0.extend_from_slice(&buf[..k]);
+                raw_stream.extend_from_slice(&buf[..k]);
                 if !saw_builds && raw_stream.as_slice().windows(19).any(|w| w == br#"Certificate changed"#) {
                     saw_builds = true;
                 }

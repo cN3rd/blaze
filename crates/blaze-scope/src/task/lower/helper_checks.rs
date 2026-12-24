@@ -162,7 +162,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
             seen.0.insert(name, alloc);
         }
         // Preserve first-use order independently of the membership index.
-        let mut uses = guard(Vec::<(&'t str, u32)>::new(), alloc);
+        let mut uses = Vec::<(&'t str, u32)>::new();
         let outline = self.outline;
         let end = item.end.0;
         let mut at = idx.0.saturating_add(1);
@@ -191,12 +191,12 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
             // attribute macro in a field's place, not checked (the stated limit above).
             for &name in read.others.iter().filter(|name| !name.contains("::")) {
                 if seen.0.insert(name, alloc) {
-                    uses.0.push((name, member.range.start));
+                    uses.push((name, member.range.start));
                 }
             }
             at += 1;
         }
-        self.send_checks(idx, uses.0.as_slice());
+        self.send_checks(idx, uses.as_slice());
     }
 
     /// One attribute check per entry of `uses` on item `idx`.

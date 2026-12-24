@@ -1488,7 +1488,7 @@ mod sealed {
         let alloc = crate::PROCESS_ALLOC.handle();
         let bits = { blaze_own::cap::BitCol::try_from_elem(false, pages) }
             .map_err(|_| BzexError::BadSection { what: "cannot allocate patch page bitmap" })?;
-        let mut marked = crate::guarded::guard(bits, alloc);
+        let mut marked = bits;
         for i in 0..view.fix_count() {
             let fix = view.fix_entry(i)?;
             if fix.slab == Slab::Area {
@@ -1499,11 +1499,11 @@ mod sealed {
                     return Err(BzexError::BadSection { what: "fix outside marked pages" });
                 }
                 for index in at / page - base..=last {
-                    marked.get_mut().0.set(index, true);
+                    marked.set(index, true);
                 }
             }
         }
-        Ok(marked.get().0.ones().map(|i| (base + i) * page).collect())
+        Ok(marked.ones().map(|i| (base + i) * page).collect())
     }
 
     /// Source and destination have identical page phase. Exclude both partial pages so
@@ -1701,7 +1701,7 @@ mod extent_tests {
     use blaze_run::guarded::GuardedVec;
 
     // Deliberately unaligned data, a complete cold stub block and a block with no stubs.
-    fn image(page: usize) -> GuardedVec<'static, u8> {
+    fn image(page: usize) -> GuardedVec<u8> {
         let g = Geometry::for_page_size(page).expect("test geometry");
         let word = |n: usize| u32::try_from(n).expect("fixture length fits");
         let area = 4 * page + 8;
@@ -1789,8 +1789,8 @@ mod extent_tests {
                 let mut bytes = image(4096);
                 let area = u64::from(Geometry::for_page_size(4096).expect("geometry").area_start);
                 let placed = eh::Placed { entry_at: area + 8192, code_at: area, personality: Some(128) };
-                let mut out = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-                let entry = eh::entry(&unwind, placed, &mut (&mut out.get_mut().0, alloc)).expect("entry");
+                let mut out = blaze_own::cap::Vec::new();
+                let entry = eh::entry(&unwind, placed, &mut (&mut out, alloc)).expect("entry");
                 let out = out.as_mut_slice();
                 let len = entry.lsda.unwrap_or(out.len());
                 let start = HEADER_LEN + 8192;

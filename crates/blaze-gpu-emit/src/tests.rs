@@ -807,7 +807,7 @@ fn rectangular_matmul_uses_msl24_simdgroups_and_graph_bound_ane_mil() -> Result<
         let b = graph.input(1, Shape::d2(16, 64), ScalarTy::F32, policy);
         let c = graph.matmul(a, b, false, policy);
         graph.set_output(c);
-        let mut source = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+        let mut source = LinearGuard::new(String::new(), |v| drop(v));
         emit_compute_msl_for_target(
             &graph,
             None,
@@ -881,7 +881,7 @@ fn flash_attention_respects_numeric_policy_and_emits_msl41_and_wgsl_zero_leaks()
         assert!(matches!(graph.node(output).map(|node| node.op),
             Some(ComputeOp::FusedFlashAttention { causal: actual_causal, seq_len: 128, head_dim: 32, scale_bits, .. })
                 if actual_causal == causal && scale_bits == 0.125_f32.to_bits()));
-        let mut source = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+        let mut source = LinearGuard::new(String::new(), |v| drop(v));
         emit_compute_msl_for_target(
             &graph,
             None,
@@ -1574,7 +1574,7 @@ fn direct_emitters_refuse_unimplemented_casts_before_writing_any_shader() -> Res
     {
         let policy = NumericPolicy::STRICT;
         let shape = Shape::d2(2, 4);
-        let mut src = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+        let mut src = LinearGuard::new(String::new(), |v| drop(v));
         for ty in [ScalarTy::F16, ScalarTy::Bf16, ScalarTy::Fp8, ScalarTy::F64, ScalarTy::F32] {
             let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
             let input = graph.input(0, shape, ScalarTy::F32, policy);

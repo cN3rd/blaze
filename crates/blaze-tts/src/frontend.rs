@@ -682,7 +682,7 @@ fn check_input_len(input: &str) -> Result<(), TtsError> {
 ///   `"blaze two thousand forty runs on gee pee you at twenty four kilohertz!"`
 pub fn normalize_text(input: &str, alloc: Alloc<'_>) -> Result<CompactString, TtsError> {
     check_input_len(input)?;
-    let mut out = LinearGuard::new(CompactString::new(), |s| s.drop_with(alloc));
+    let mut out = LinearGuard::new(CompactString::new(), |s| drop(s));
     for raw in input.split_ascii_whitespace() {
         let token = raw.trim_start_matches(|c: char| {
             !c.is_ascii_alphanumeric() && c != '-' && !is_clause_punct(c)
@@ -1173,9 +1173,9 @@ pub fn plan_utterance(
     let pitch_range = f32_clamp(opts.pitch_range, 0.05, 0.70);
     let speech_rate = f32_clamp(opts.speech_rate, 0.5, 2.0);
 
-    let normalized_text = LinearGuard::new(normalize_text(text, alloc)?, |s| s.drop_with(alloc));
-    let mut raw_phonemes = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
-    let mut planned = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
+    let normalized_text = LinearGuard::new(normalize_text(text, alloc)?, |s| drop(s));
+    let mut raw_phonemes = LinearGuard::new(CompactVec::new(), |v| drop(v));
+    let mut planned = LinearGuard::new(CompactVec::new(), |v| drop(v));
 
     // Parse normalized text into clauses delimited by punctuation.
     let norm = normalized_text.as_str();
@@ -1289,7 +1289,7 @@ pub fn plan_utterance(
     }
 
     // Expand planned phonemes into per-10ms ProsodyFrames.
-    let mut frames = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
+    let mut frames = LinearGuard::new(CompactVec::new(), |v| drop(v));
     let ph_slice = planned.as_slice();
     let mut phones = ph_slice.iter().copied().peekable();
     let mut previous_pitch = 0.0;

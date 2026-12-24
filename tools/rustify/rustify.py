@@ -2496,7 +2496,7 @@ def own_teardown_edits(diagnostics):
         record = json.loads(line)
         msg = record.get("message") if record.get("reason") == "compiler-message" else None
         if msg and msg.get("level") == "error" and (msg.get("code") or {}).get("code") == "E0277" \
-                and re.match(r"the trait bound `[^`]*: (?:for<'\w+> )?(?:MayDangle)?DropWith<", msg.get("message", "")):
+                and re.match(r"the trait bound `[^`]*: (?:for<'\w+> )?(?:[\w:]+::)?(?:MayDangle)?DropWith<", msg.get("message", "")):
             span = next((sp for sp in msg["spans"] if sp.get("is_primary")), None)
             if span is None or span.get("expansion") or not span_fresh(span):
                 continue

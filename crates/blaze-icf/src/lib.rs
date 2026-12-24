@@ -87,19 +87,19 @@ pub fn dedup_readonly_data<D: Datum>(
     let mut rep = LinearGuard::new(
         <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(data.len())
             .map_err(|cause| FoldError::Allocation { what: "ICF datum representatives", cause: cause.into() })?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     let mut effective_align = LinearGuard::new(
         <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(data.len())
             .map_err(|cause| FoldError::Allocation { what: "ICF datum alignments", cause: cause.into() })?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     for i in 0..count {
         rep.push(i);
         effective_align.push(0);
     }
 
-    let mut entries = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+    let mut entries = LinearGuard::new(CapVec::new(), move |v| drop(v));
     let mut previous = None;
     for (rank, &i) in by_target.iter().enumerate() {
         let datum = data.get(idx(i)).ok_or(FoldError::Limit("ICF datum index", u64::from(i)))?;
@@ -847,10 +847,10 @@ fn discover_param_groups(
     stats: &mut IcfStats,
     alloc: Alloc<'_>,
 ) -> Result<CapVec<ParamMergeGroup>, FoldError> {
-    let mut groups = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+    let mut groups = LinearGuard::new(CapVec::new(), move |v| drop(v));
     let mut claimed = LinearGuard::new(
         blaze_own::cap::try_from_elem(false, rep.len()).map_err(FoldError::allocation)?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     let eligible = |pos| -> Result<bool, FoldError> {
         let member = records.member(pos).ok_or(FoldError::Incomplete("ICF candidate"))?;
@@ -858,7 +858,7 @@ fn discover_param_groups(
             && member.record.code().len() > thunk_bytes
             && pinned_symbols.binary_search(&member.symbol).is_err())
     };
-    let mut signatures = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+    let mut signatures = LinearGuard::new(CapVec::new(), move |v| drop(v));
     for bucket in runs(structures, |a, b| a.hash == b.hash) {
         let mut add_group = |pos, diff_reloc_idx, member_count: u32| -> Result<(), FoldError> {
             let merged = member_count - 1;
@@ -1201,12 +1201,12 @@ fn refine_splits(
     alloc: Alloc<'_>,
 ) -> Result<(), FoldError> {
     let n = rep.len();
-    let mut elems = LinearGuard::new(blaze_own::cap::try_from_elem(u32::MAX, n).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
-    let mut loc = LinearGuard::new(blaze_own::cap::try_from_elem(0u32, n).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
-    let mut classes = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
+    let mut elems = LinearGuard::new(blaze_own::cap::try_from_elem(u32::MAX, n).map_err(FoldError::allocation)?, move |v| drop(v));
+    let mut loc = LinearGuard::new(blaze_own::cap::try_from_elem(0u32, n).map_err(FoldError::allocation)?, move |v| drop(v));
+    let mut classes = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(FoldError::allocation)?, move |v| drop(v));
     // Each initial class queues at most once. Each split queues one item per new class.
     let mut worklist = LinearGuard::new(
-        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc),
+        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(FoldError::allocation)?, move |v| drop(v),
     );
     let mut part = Partition {
         elems: elems.as_mut_slice(), loc: loc.as_mut_slice(), class_of,
@@ -1249,7 +1249,7 @@ fn refine_splits(
     }
 
     // Count into end offsets, then fill backwards to leave start offsets.
-    let mut rev_off = LinearGuard::new(blaze_own::cap::try_from_elem(0usize, n + 1).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
+    let mut rev_off = LinearGuard::new(blaze_own::cap::try_from_elem(0usize, n + 1).map_err(FoldError::allocation)?, move |v| drop(v));
     part.reverse_edges(records, member_to_pos, |q, _| {
         *at_mut(rev_off.as_mut_slice(), q)? += 1;
         Ok(())
@@ -1261,7 +1261,7 @@ fn refine_splits(
     }
     let mut rev_edges = LinearGuard::new(
         blaze_own::cap::try_from_elem(RevEdge { caller: 0, use_idx: 0 }, edges).map_err(FoldError::allocation)?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     part.reverse_edges(records, member_to_pos, |q, edge| {
         let offset = at_mut(rev_off.as_mut_slice(), q)?;
@@ -1270,10 +1270,10 @@ fn refine_splits(
         Ok(())
     })?;
 
-    let mut touches = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
-    let mut touch_scratch = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
-    let mut signatures = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
-    let mut sig_scratch = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+    let mut touches = LinearGuard::new(CapVec::new(), move |v| drop(v));
+    let mut touch_scratch = LinearGuard::new(CapVec::new(), move |v| drop(v));
+    let mut signatures = LinearGuard::new(CapVec::new(), move |v| drop(v));
+    let mut sig_scratch = LinearGuard::new(CapVec::new(), move |v| drop(v));
     let mut wl_head = 0;
     while wl_head < part.worklist.len() {
         let wave_end = part.worklist.len();
@@ -1353,9 +1353,9 @@ fn reversed_hash_jobs_choose_the_first_exact_match_even_on_collision() {
 fn equal_sized_splits_queue_one_child_per_new_class() {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut classes = LinearGuard::new(CapVec::<ClassSpan>::with_capacity(3), move |v| v.drop_with(alloc));
+        let mut classes = LinearGuard::new(CapVec::<ClassSpan>::with_capacity(3), move |v| drop(v));
         classes.push(ClassSpan { start: 0, len: 3 });
-        let mut worklist = LinearGuard::new(CapVec::<u32>::with_capacity(3), move |v| v.drop_with(alloc));
+        let mut worklist = LinearGuard::new(CapVec::<u32>::with_capacity(3), move |v| drop(v));
         let mut part = Partition {
             elems: &mut [0, 1, 2], loc: &mut [0, 1, 2], class_of: &mut [0; 3],
             classes: &mut classes, worklist: &mut worklist,
@@ -1371,7 +1371,7 @@ fn equal_sized_splits_queue_one_child_per_new_class() {
 fn member_positions(records: &Records<'_, impl Source>, alloc: Alloc<'_>) -> Result<CapVec<u32>, FoldError> {
     let mut positions = LinearGuard::new(
         blaze_own::cap::try_from_elem(u32::MAX, records.source.members()).map_err(FoldError::allocation)?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
     assign_positions(positions.as_mut_slice(), records.order)?;
     Ok(LinearGuard::dismiss(positions))
@@ -1394,13 +1394,13 @@ pub fn fold_records<J: HashJobs>(
     validate_pins(pinned_symbols)?;
     let n = records.order.len();
     records.validate()?;
-    let member_to_pos = LinearGuard::new(member_positions(records, alloc)?, move |v| v.drop_with(alloc));
+    let member_to_pos = LinearGuard::new(member_positions(records, alloc)?, move |v| drop(v));
     let member_to_pos = member_to_pos.as_slice();
     let mut structures = LinearGuard::new(
         blaze_own::cap::try_from_elem(Entry::default(), n).map_err(FoldError::allocation)?,
-        move |v| v.drop_with(alloc),
+        move |v| drop(v),
     );
-    let mut rep = LinearGuard::new(blaze_own::cap::try_from_elem(0u32, n).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
+    let mut rep = LinearGuard::new(blaze_own::cap::try_from_elem(0u32, n).map_err(FoldError::allocation)?, move |v| drop(v));
     let is_pinned = |symbol| pinned_symbols.binary_search(&symbol).is_ok();
     hash_positions(runner, structures.as_mut_slice(), |pos| {
         let member = records.member(pos)?;
@@ -1424,9 +1424,9 @@ pub fn fold_records<J: HashJobs>(
     if refine && n != 0 {
         let mut entries = LinearGuard::new(
             blaze_own::cap::try_from_elem(Entry::default(), n).map_err(FoldError::allocation)?,
-            move |v| v.drop_with(alloc),
+            move |v| drop(v),
         );
-        let mut next = LinearGuard::new(blaze_own::cap::try_from_elem(0u32, n).map_err(FoldError::allocation)?, move |v| v.drop_with(alloc));
+        let mut next = LinearGuard::new(blaze_own::cap::try_from_elem(0u32, n).map_err(FoldError::allocation)?, move |v| drop(v));
         let classes = rep.as_slice();
         let class_of = |member| function_class(member_to_pos, classes, member);
         hash_positions(runner, entries.as_mut_slice(), |pos| {
@@ -1486,7 +1486,7 @@ pub fn verify(
     }
     records.validate().map_err(VerifyError::Setup)?;
     let member_to_pos = LinearGuard::new(
-        member_positions(records, alloc).map_err(VerifyError::Setup)?, move |v| v.drop_with(alloc),
+        member_positions(records, alloc).map_err(VerifyError::Setup)?, move |v| drop(v),
     );
     let class_of = |member| function_class(member_to_pos.as_slice(), rep, member);
     for (pos, &canonical) in rep.iter().enumerate() {
@@ -1537,9 +1537,9 @@ fn copied_hash_cannot_replace_a_missing_position() {
 fn colliding_site_hashes_still_group_by_exact_positions() {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut touches = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
-        let mut signatures = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
-        let mut scratch = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+        let mut touches = LinearGuard::new(CapVec::new(), move |v| drop(v));
+        let mut signatures = LinearGuard::new(CapVec::new(), move |v| drop(v));
+        let mut scratch = LinearGuard::new(CapVec::new(), move |v| drop(v));
         // Cancel each prefix hash with the final splitter. Both signatures
         // use identical positions, so only the splitter ids distinguish them.
         let mix = 0x9e37_79b9u32;

@@ -75,10 +75,10 @@ const _: () = assert!(core::mem::size_of::<TokenExplanation<'static>>() == 120);
 // early. Keep one allocator per independent result for ordinary Drop.
 impl Drop for CommandToken<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.text, String::new()).drop_with(self.alloc);
-        replace_linear(&mut self.cmd_base, String::new()).drop_with(self.alloc);
-        take_option(&mut self.subcmd).drop_with(self.alloc);
-        take_option(&mut self.for_flag).drop_with(self.alloc);
+        drop(replace_linear(&mut self.text, String::new()));
+        drop(replace_linear(&mut self.cmd_base, String::new()));
+        drop(take_option(&mut self.subcmd));
+        drop(take_option(&mut self.for_flag));
     }
 }
 
@@ -109,8 +109,8 @@ impl fmt::Debug for CommandToken<'_> {
 impl<'a> DropWith<Alloc<'a>> for ExplainLine {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.tag.drop_with(alloc);
-        self.text.drop_with(alloc);
+        drop(self.tag);
+        drop(self.text);
     }
 }
 
@@ -125,10 +125,10 @@ impl fmt::Debug for ExplainLine {
 
 impl Drop for TokenExplanation<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.title, String::new()).drop_with(self.alloc);
-        replace_linear(&mut self.summary, String::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.title, String::new()));
+        drop(replace_linear(&mut self.summary, String::new()));
         replace_linear(&mut self.details, Vec::new()).drop_with_alloc_elems(self.alloc);
-        replace_linear(&mut self.source_note, String::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.source_note, String::new()));
     }
 }
 
@@ -180,7 +180,7 @@ pub fn tokenize_command_spans<'a>(source: &str, alloc: Alloc<'a>) -> Vec<Command
 }
 
 fn tokenize<'a>(source: &str, alloc: Alloc<'a>) -> Vec<CommandToken<'a>> {
-    let raw_spans = LinearGuard::new(scan_raw_spans(source), move |v| v.drop_with(alloc));
+    let raw_spans = LinearGuard::new(scan_raw_spans(source), move |v| drop(v));
     let mut out = Vec::new();
 
     let mut stage_has_cmd = false;
@@ -1322,7 +1322,7 @@ mod tests {
         assert_eq!(flag_exp.title.as_str(), "--stat");
         assert_eq!(flag_exp.summary.as_str(), "Generate a diffstat");
         assert_eq!(flag_exp.source_note.as_str(), "man git-log");
-        toks.drop_with(alloc);
+        drop(toks);
     }
 
     #[test]
@@ -1366,7 +1366,7 @@ mod tests {
 
         // Plain filename `foo` must return None (no noisy tooltip)
         assert!(explain_token_in(&toks[2], Some(&spec), None, None, alloc).is_none());
-        toks.drop_with(alloc);
+        drop(toks);
     }
 
     #[test]
@@ -1419,7 +1419,7 @@ mod tests {
 
         // Plain positional URL returns None
         assert!(explain_token_in(&toks[5], Some(&spec), None, None, alloc).is_none());
-        toks.drop_with(alloc);
+        drop(toks);
     }
 
     #[test]
@@ -1489,8 +1489,8 @@ mod tests {
         let var_exp = must_some(explain_token_in(&ctoks[11], None, None, None, alloc));
         assert_eq!(var_exp.badge, "VAR");
         assert!(var_exp.summary.as_str().contains("home directory"));
-        ctoks.drop_with(alloc);
-        toks.drop_with(alloc);
+        drop(ctoks);
+        drop(toks);
 
         let fds = tokenize_command_spans("echo >&2 3<&0 2>&10 'a&b' & git", alloc);
         assert_eq!(fds[1].text.as_str(), ">&");
@@ -1500,7 +1500,7 @@ mod tests {
         assert_eq!(fds[7].cmd_base.as_str(), "echo");
         assert_eq!(fds[8].role, TokenRole::Operator);
         assert_eq!(fds[9].role, TokenRole::Command);
-        fds.drop_with(alloc);
+        drop(fds);
     }
 
     #[test]
@@ -1538,8 +1538,8 @@ mod tests {
         assert_eq!(cmd_exp.badge, "COMMAND");
         assert_eq!(cmd_exp.summary.as_str(), "Command with 1 flags");
         assert_eq!(cmd_exp.source_note.as_str(), "fish completions");
-        custom_toks.drop_with(alloc);
-        toks.drop_with(alloc);
+        drop(custom_toks);
+        drop(toks);
     }
 
     #[test]
@@ -1620,7 +1620,7 @@ mod tests {
             .summary
             .as_str()
             .contains("pipeline"));
-        wtoks.drop_with(alloc);
-        toks.drop_with(alloc);
+        drop(wtoks);
+        drop(toks);
     }
 }

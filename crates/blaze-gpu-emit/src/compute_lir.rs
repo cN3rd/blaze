@@ -1468,7 +1468,7 @@ fn emit_looplet_iter<A: Allocator + Copy>(
     }
 
     let c = ctx.consts;
-    let mut stack = LinearGuard::new(Vec::<EmitWork>::new(), |v| v.drop_with(alloc));
+    let mut stack = LinearGuard::new(Vec::<EmitWork>::new(), |v| drop(v));
     // A DAG with repeated children can expand exponentially even at bounded depth.
     const MAX_VISITS: usize = MAX_LOWER_NODES * MAX_LOWER_NODES;
     let mut visits = 0usize;

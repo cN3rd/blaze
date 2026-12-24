@@ -21,16 +21,16 @@ enum StrumMacro {
     FromRepr,
 }
 
-struct VariantNames<'a> {
+struct VariantNames {
     preferred: String,
-    serializations: blaze_expand::GuardedVec<'a, String>,
+    serializations: blaze_expand::GuardedVec<String>,
     ascii_case_insensitive: bool,
 }
 
-pub(crate) struct StrumPlan<'a> {
-    adt: ParsedAdt<'a>,
+pub(crate) struct StrumPlan {
+    adt: ParsedAdt,
     which: StrumMacro,
-    names: blaze_expand::GuardedVec<'a, VariantNames<'a>>,
+    names: blaze_expand::GuardedVec<VariantNames>,
     repr: &'static str,
 }
 
@@ -80,8 +80,8 @@ fn default_name(name: &str, rule: RenameRule) -> Option<String> {
 
 fn variant_names<'a>(
     alloc: blaze_own::Alloc<'a>,
-    variant: &ParsedVariant<'_>, rule: RenameRule, container_case_insensitive: bool,
-) -> Option<VariantNames<'a>> {
+    variant: &ParsedVariant, rule: RenameRule, container_case_insensitive: bool,
+) -> Option<VariantNames> {
     let mut serializations = { blaze_expand::GuardedVec::empty(alloc) };
     let mut preferred = None;
     let mut ascii_case_insensitive = None;
@@ -141,7 +141,7 @@ fn discriminant_type(attrs: &[RawAttr]) -> Option<&'static str> {
     TYPES.iter().copied().find(|ty| *ty == arg)
 }
 
-pub(crate) fn plan_strum<'a>(stream: &TokenStream<'a>, macro_name: &str) -> Result<StrumPlan<'a>, Declined> {
+pub(crate) fn plan_strum<'a>(stream: &TokenStream<'a>, macro_name: &str) -> Result<StrumPlan, Declined> {
     let which = match macro_name {
         "AsRefStr" => StrumMacro::AsRefStr,
         "IntoStaticStr" => StrumMacro::IntoStaticStr,
@@ -232,7 +232,7 @@ pub(crate) fn plan_strum<'a>(stream: &TokenStream<'a>, macro_name: &str) -> Resu
     Ok(StrumPlan { adt, which, names, repr })
 }
 
-pub(crate) fn emit_strum(plan: &StrumPlan<'_>) -> String {
+pub(crate) fn emit_strum(plan: &StrumPlan) -> String {
     let adt = &plan.adt;
     let name = &adt.name;
     let impl_g = adt.impl_generics(None);
@@ -267,7 +267,7 @@ pub(crate) fn emit_strum(plan: &StrumPlan<'_>) -> String {
     }
 }
 
-fn name_arms(plan: &StrumPlan<'_>) -> String {
+fn name_arms(plan: &StrumPlan) -> String {
     let name = &plan.adt.name;
     let mut arms = String::new();
     for (variant, names) in plan.adt.variants.iter().zip(plan.names.iter()) {
@@ -287,7 +287,7 @@ fn name_arms(plan: &StrumPlan<'_>) -> String {
     arms
 }
 
-fn emit_enum_string(plan: &StrumPlan<'_>, impl_g: &str, target: &str) -> String {
+fn emit_enum_string(plan: &StrumPlan, impl_g: &str, target: &str) -> String {
     let mut arms = String::new();
     for (variant, names) in plan.adt.variants.iter().zip(plan.names.iter()) {
         for serialization in names.serializations.iter() {
@@ -321,7 +321,7 @@ fn emit_enum_string(plan: &StrumPlan<'_>, impl_g: &str, target: &str) -> String 
     )
 }
 
-fn emit_enum_iter(adt: &ParsedAdt<'_>) -> String {
+fn emit_enum_iter(adt: &ParsedAdt) -> String {
     let name = &adt.name;
     let iter = format!("{name}Iter");
     let vis = &adt.vis;
@@ -411,7 +411,7 @@ fn emit_enum_iter(adt: &ParsedAdt<'_>) -> String {
     )
 }
 
-fn emit_from_repr(adt: &ParsedAdt<'_>, repr: &str) -> String {
+fn emit_from_repr(adt: &ParsedAdt, repr: &str) -> String {
     let name = &adt.name;
     let vis = &adt.vis;
     let mut constants = String::new();

@@ -50,7 +50,7 @@ impl crate::BodyView<'_> {
         world: &W,
         hints: &crate::Needs<'_>,
         alloc: Alloc<'a>,
-    ) -> Result<crate::Outcome<'a>, crate::zir::ZirTypeckError<'a>> {
+    ) -> Result<crate::Outcome<'a>, crate::zir::ZirTypeckError> {
         use crate::zir::{Refused, ZirTypeckError, check_lowering};
         check_lowering(signature)?;
         let verified_private_sig = self.check_result_signature(signature).map_err(ZirTypeckError::Typeck)?;

@@ -67,8 +67,8 @@ impl Stream {
     }
 
     pub(crate) fn finish(self, alloc: Alloc<'_>) {
-        self.ctors.drop_with(alloc);
-        self.fields.drop_with(alloc);
+        drop(self.ctors);
+        drop(self.fields);
     }
 
     pub(crate) fn token(&mut self, view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {

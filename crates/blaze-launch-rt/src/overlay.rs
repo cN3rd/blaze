@@ -181,7 +181,7 @@ pub unsafe fn apply_overlay_from_paths(
     let alloc = crate::PROCESS_ALLOC.handle();
     let bytes = { blaze_own::cap::try_from_elem(0u8, 64 * 1024) }
         .map_err(|cause| StartupOverlayError::Plan(OverlayApplyError::Allocation { what: "executable header", cause }))?;
-    let mut exe_head = crate::guarded::guard(bytes, alloc);
+    let mut exe_head = bytes;
     let read_error = |error| StartupOverlayError::ReadCurrentExe { path: exe_path.clone(), error };
     let mut file = std::fs::File::open(&exe_path).map_err(read_error)?;
     let mut tail = exe_head.as_mut_slice();
@@ -200,7 +200,7 @@ pub unsafe fn apply_overlay_from_paths(
     drop(file);
     let unread = tail.len();
     let len = exe_head.as_slice().len() - unread;
-    exe_head.get_mut().0.truncate(len);
+    exe_head.truncate(len);
 
     let overlay_bytes = std::fs::read(overlay_path).map_err(|error| {
         StartupOverlayError::ReadOverlay { path: overlay_path.to_path_buf(), error }
@@ -509,7 +509,7 @@ impl Drop for MappedOverlaySlab {
 /// RAII guard restoring read-only protection on temporarily writable GOT pages (`__DATA_CONST` /
 /// `PT_GNU_RELRO`) even if an error or unwind occurs mid-batch.
 struct GotPageRwGuard {
-    pages: crate::guarded::Guarded<'static, blaze_own::cap::Vec<NonNull<u8>>>,
+    pages: blaze_own::cap::Vec<NonNull<u8>>,
     unlocked: usize,
     page_size: usize,
 }
@@ -525,8 +525,8 @@ impl GotPageRwGuard {
         let alloc = crate::PROCESS_ALLOC.handle();
         let pages = { <blaze_own::cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(swaps.len()) }
             .map_err(|cause| StartupOverlayError::Plan(OverlayApplyError::Allocation { what: "GOT pages", cause: cause.into() }))?;
-        let mut guard = Self { pages: crate::guarded::guard(pages, alloc), unlocked: 0, page_size };
-        let addrs = &mut guard.pages.get_mut().0;
+        let mut guard = Self { pages: pages, unlocked: 0, page_size };
+        let addrs = &mut guard.pages;
         for swap in swaps {
             let addr = usize::from_ne_bytes(swap.got_vm_addr.to_ne_bytes());
             let page_addr = addr & mask;
@@ -562,7 +562,7 @@ impl GotPageRwGuard {
         // Drain even on failure so every unlocked page gets a restoration
         // attempt and Drop has nothing left to do after explicit finish.
         let mut result = Ok(());
-        let pages = &mut self.pages.get_mut().0;
+        let pages = &mut self.pages;
         pages.truncate(self.unlocked);
         self.unlocked = 0;
         while let Some(ptr) = pages.pop() {
@@ -669,13 +669,13 @@ mod tests {
     fn overlay_bytes(
         slots: &SlotTable<'_>,
         entry: OverlayEntryIn<'_>,
-    ) -> crate::guarded::Guarded<'static, blaze_own::cap::Vec<u8>> {
+    ) -> blaze_own::cap::Vec<u8> {
         let alloc = blaze_own::testing::heap().alloc();
         let bytes = {
             encode_overlay(slots.platform(), slots.binary_uuid(), slots.generation(), &[entry], alloc)
                 .expect("encode BZOV01")
         };
-        crate::guarded::guard(bytes, alloc)
+        bytes
     }
 
     fn make_const_fn(platform: Platform, val: u16) -> blaze_tier::record::RecordBytes<'static> {
@@ -806,8 +806,8 @@ mod tests {
             symbol_names: &[],
             producer: None,
         };
-        let mut image = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        let mut sink = VecImageSink::new(&mut image.get_mut().0, alloc);
+        let mut image = blaze_own::cap::Vec::new();
+        let mut sink = VecImageSink::new(&mut image, alloc);
         let (_, _, slots) = export_records_par_into_sink_with_slots(
             &prog,
             &[],

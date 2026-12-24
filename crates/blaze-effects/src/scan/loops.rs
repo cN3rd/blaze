@@ -20,8 +20,8 @@ pub(super) struct Graph {
 impl DropWith<Alloc<'_>> for Graph {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.succs.drop_with_alloc_elems(alloc);
-        self.preds.drop_with_alloc_elems(alloc);
+        drop(self.succs);
+        drop(self.preds);
     }
 }
 
@@ -113,14 +113,14 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
     let mut graph = guard(Graph { succs: Vec::new(), preds: Vec::new() }, alloc);
     graph.populate::<F>(body, cfg)?;
     let Ok(visits) = blaze_own::cap::try_from_elem(Visit::Fresh, n) else { return Err(Exit::LIMIT) };
-    let mut visits = guard(visits, alloc);
+    let mut visits = visits;
     let Ok(inside) = blaze_own::cap::try_from_elem(false, n) else { return Err(Exit::LIMIT) };
-    let mut inside = guard(inside, alloc);
-    let mut incoming = guard(Vec::new(), alloc);
-    let mut active = guard(Vec::<usize>::new(), alloc);
-    let mut dfs = guard(Vec::<(usize, usize)>::new(), alloc);
-    let mut roots = guard(Vec::new(), alloc);
-    let mut nested = guard(Vec::new(), alloc);
+    let mut inside = inside;
+    let mut incoming = Vec::new();
+    let mut active = Vec::<usize>::new();
+    let mut dfs = Vec::<(usize, usize)>::new();
+    let mut roots = Vec::new();
+    let mut nested = Vec::new();
     append(&mut nested, 0usize)?;
     // Components are disjoint in each round. Bound repeated visits to a
     // nested component, leaving any deeper cycle unproved.

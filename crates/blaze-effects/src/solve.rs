@@ -51,8 +51,8 @@ impl<I: Copy> Summary<I> {
 impl<I> DropWith<Alloc<'_>> for Summary<I> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.via.drop_with(alloc);
-        self.hops.drop_with(alloc);
+        drop(self.via);
+        drop(self.hops);
     }
 }
 
@@ -138,10 +138,10 @@ impl<I> DropWith<Alloc<'_>> for Solver<I> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         self.nodes.drop_with_alloc_elems(alloc);
-        self.by_inst.drop_with(alloc);
-        self.via_slot.drop_with(alloc);
-        self.stack.drop_with(alloc);
-        self.walk.drop_with(alloc);
+        drop(self.by_inst);
+        drop(self.via_slot);
+        drop(self.stack);
+        drop(self.walk);
         self.settled.drop_with_alloc_elems(alloc);
     }
 }
@@ -298,7 +298,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                     let Ok(members) = blaze_own::cap::try_to_vec(component) else {
                         return Err(SolveError::TooManyInstances);
                     };
-                    let mut members = guard(members, alloc);
+                    let mut members = members;
                     members.reverse();
                     self.stack.truncate(start);
                     if self.settle(&members, alloc).is_none() {
@@ -392,7 +392,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
     /// A `DEVICE` body cannot mask `DEVICE_FORBIDDEN` effects from its scan or its callees' settled summaries.
     fn settle(&mut self, members: &[u32], alloc: Alloc<'_>) -> Option<()> {
         let decreasing = self.uniform_decrease(members)?;
-        let mut edges = guard(Vec::<Dependency>::new(), alloc);
+        let mut edges = Vec::<Dependency>::new();
         for &n in members {
             let scan = self.nodes.get(usize_of(n))?.scan.as_ref()?;
             let mask = if scan.row.contains(EffectSet::DEVICE) {
@@ -446,7 +446,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         // Node IDs depend on which root was asked for first. Order competing
         // witnesses by instance and site instead, including ties at one span.
         edges.sort_unstable_by_key(|e| e.order(&self.nodes));
-        let mut pending = guard(Vec::<Change>::new(), alloc);
+        let mut pending = Vec::<Change>::new();
         for &edge in edges.iter() {
             self.propagate(edge, &mut pending, alloc)?;
         }

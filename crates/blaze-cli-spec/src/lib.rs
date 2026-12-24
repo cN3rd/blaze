@@ -123,10 +123,10 @@ impl fmt::Debug for FlagSpec {
 
 impl<'a> DropWith<Alloc<'a>> for FlagSpec {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.long.drop_with(alloc);
-        self.short.drop_with(alloc);
-        self.value_hint.drop_with(alloc);
-        self.description.drop_with(alloc);
+        drop(self.long);
+        drop(self.short);
+        drop(self.value_hint);
+        drop(self.description);
     }
 }
 
@@ -160,8 +160,8 @@ impl fmt::Debug for SubcommandSpec {
 
 impl<'a> DropWith<Alloc<'a>> for SubcommandSpec {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.description.drop_with(alloc);
+        drop(self.name);
+        drop(self.description);
     }
 }
 
@@ -200,7 +200,7 @@ impl Eq for CliSpec<'_> {}
 
 impl Drop for CliSpec<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.command, String::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.command, String::new()));
         replace_linear(&mut self.flags, Vec::new()).drop_with_alloc_elems(self.alloc);
         replace_linear(&mut self.subcommands, Vec::new()).drop_with_alloc_elems(self.alloc);
     }

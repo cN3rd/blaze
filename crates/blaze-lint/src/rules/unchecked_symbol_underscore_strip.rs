@@ -60,9 +60,9 @@ impl<'u> Context<'u> {
     }
 
     pub(crate) fn finish(self, alloc: Alloc<'_>) {
-        self.blocks.drop_with(alloc);
-        self.pending.drop_with(alloc);
-        self.bindings.drop_with(alloc);
+        drop(self.blocks);
+        drop(self.pending);
+        drop(self.bindings);
         self.verbatim.drop_with(alloc);
     }
 

@@ -72,7 +72,7 @@ fn set_coverage(
 /// the result for inner brackets too. A later leading-attribute check skips their bodies.
 struct AttrBrackets<'a> {
     ends: Guarded<'a, super::Map<usize, Option<usize>>>,
-    opens: Guarded<'a, Vec<usize>>,
+    opens: Vec<usize>,
 }
 
 impl AttrBrackets<'_> {
@@ -80,7 +80,7 @@ impl AttrBrackets<'_> {
         if let Some(&known) = self.ends.0.get(&open) {
             return known;
         }
-        self.opens.0.push(open);
+        self.opens.push(open);
         let mut i = open + 1;
         while i < bytes.len() {
             if let Some(next) = skip_attr_token_or_comment(bytes, i) {
@@ -96,12 +96,12 @@ impl AttrBrackets<'_> {
                         i = end + 1;
                         continue;
                     }
-                    self.opens.0.push(i);
+                    self.opens.push(i);
                 }
                 b']' => {
-                    let start = self.opens.0.pop()?;
+                    let start = self.opens.pop()?;
                     self.ends.0.insert(start, Some(i), alloc);
-                    if self.opens.0.is_empty() {
+                    if self.opens.is_empty() {
                         return Some(i);
                     }
                 }
@@ -109,7 +109,7 @@ impl AttrBrackets<'_> {
             }
             i += 1;
         }
-        while let Some(start) = self.opens.0.pop() {
+        while let Some(start) = self.opens.pop() {
             self.ends.0.insert(start, None, alloc);
         }
         None
@@ -127,7 +127,7 @@ fn scan_file(
 ) -> bool {
     let mut brackets = AttrBrackets {
         ends: guard(super::Map::new(), alloc),
-        opens: guard(Vec::new(), alloc),
+        opens: Vec::new(),
     };
     let bytes = text.as_bytes();
     let mut leading_at = |start: usize| {
@@ -212,10 +212,10 @@ pub(super) fn file_indexes<'a>(
     names: &CrateNames<'_>,
     intervals: &mut Vec<(usize, usize)>,
     alloc: Alloc<'a>,
-) -> Guarded<'a, Vec<SansIoFileIndex>> {
-    let mut files = guard(Vec::with_capacity(names.files.len()), alloc);
+) -> Vec<SansIoFileIndex> {
+    let mut files = Vec::with_capacity(names.files.len());
     for file in names.files.iter() {
-        files.0.push(SansIoFileIndex::new(file.text, intervals, alloc));
+        files.push(SansIoFileIndex::new(file.text, intervals, alloc));
     }
     files
 }
@@ -234,12 +234,12 @@ impl SansIoFileIndex {
     }
 }
 
-pub(super) struct ModuleSansIoCache<'a> {
+pub(super) struct ModuleSansIoCache {
     root: bool,
-    distances: Guarded<'a, Vec<u8>>,
+    distances: Vec<u8>,
 }
 
-impl<'a> ModuleSansIoCache<'a> {
+impl<'a> ModuleSansIoCache {
     pub(super) fn new(
         names: &CrateNames<'_>,
         modules: &[ItemKey],
@@ -250,11 +250,11 @@ impl<'a> ModuleSansIoCache<'a> {
         const UNKNOWN: u8 = u8::MAX;
         const VISITING: u8 = UNKNOWN - 1;
         let root = files.first().map_or(false, |file| file.leading);
-        let mut distances = guard(Vec::new(), alloc);
+        let mut distances = Vec::new();
         if root || !files.iter().any(SansIoFileIndex::mentions_sans_io) {
             return Self { root, distances };
         }
-        distances.0.reserve(modules.len());
+        distances.reserve(modules.len());
         for &module in modules {
             let local = module_sans_io_here(
                 names,
@@ -263,21 +263,21 @@ impl<'a> ModuleSansIoCache<'a> {
                 |file, _| files[file].leading,
                 |file, _, offset| files[file].contains(intervals, offset),
             );
-            distances.0.push(if local { 0 } else { UNKNOWN });
+            distances.push(if local { 0 } else { UNKNOWN });
         }
 
         // Memoize the distance to the first qualifying ancestor. A boolean alone would
         // incorrectly pass a scope through more than 64 ancestor links. A cycle reached
         // without finding a local scope is outside.
-        let mut path = guard(Vec::new(), alloc);
+        let mut path = Vec::new();
         for start in 0..modules.len() {
             let mut node = start;
             let mut distance = loop {
-                match distances.0[node] {
+                match distances[node] {
                     VISITING => break OUTSIDE,
                     UNKNOWN => {
-                        distances.0[node] = VISITING;
-                        path.0.push(node);
+                        distances[node] = VISITING;
+                        path.push(node);
                         let Some(parent) = module_parent(names, modules[node])
                             .and_then(|key| modules.binary_search(&key).ok()) else { break OUTSIDE };
                         node = parent;
@@ -285,15 +285,15 @@ impl<'a> ModuleSansIoCache<'a> {
                     known => break known,
                 }
             };
-            while let Some(node) = path.0.pop() {
+            while let Some(node) = path.pop() {
                 distance = (distance + 1).min(OUTSIDE);
-                distances.0[node] = distance;
+                distances[node] = distance;
             }
         }
         Self { root, distances }
     }
 
     pub(super) fn contains(&self, module: usize) -> bool {
-        self.root || self.distances.0.get(module).map_or(false, |&n| usize::from(n) < DEPTH_LIMIT)
+        self.root || self.distances.get(module).map_or(false, |&n| usize::from(n) < DEPTH_LIMIT)
     }
 }

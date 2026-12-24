@@ -108,19 +108,19 @@ pub struct CapabilityFinding {
 
 impl DropWith<Alloc<'_>> for StrictCapabilityFinding {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.path.drop_with(alloc);
+        drop(self.path);
     }
 }
 
 impl DropWith<Alloc<'_>> for CapabilityFinding {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.path.drop_with(alloc);
+        drop(self.path);
     }
 }
 
 impl DropWith<Alloc<'_>> for CoarseKeyFinding {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.path.drop_with(alloc);
+        drop(self.path);
     }
 }
 

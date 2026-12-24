@@ -373,7 +373,7 @@ impl fmt::Debug for UniformFieldOwned {
 impl<'a> DropWith<Alloc<'a>> for UniformFieldOwned {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
+        drop(self.name);
     }
 }
 
@@ -463,9 +463,9 @@ pub struct CompiledShaderBlob {
 impl<'a> DropWith<Alloc<'a>> for CompiledShaderBlob {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.entry_point.drop_with(alloc);
+        drop(self.entry_point);
         self.uniform_layout.drop_with(alloc);
-        self.source_bytes.drop_with(alloc);
+        drop(self.source_bytes);
     }
 }
 
@@ -583,10 +583,10 @@ pub fn compile_shader_blob(
         source_bytes.as_slice(),
     );
 
-    let source_bytes = LinearGuard::new(source_bytes, move |v: Vec<u8>| v.drop_with(alloc));
+    let source_bytes = LinearGuard::new(source_bytes, move |v: Vec<u8>| drop(v));
     let entry_point = LinearGuard::new(
         blaze_own::cap::try_to_owned(opts.entry_point).map_err(EmitError::Allocation)?,
-        move |s: String| s.drop_with(alloc),
+        move |s: String| drop(s),
     );
     let uniform_layout = match opts.uniform_layout {
         Some(spec) => Some(UniformLayoutSnapshot::from_spec(spec, alloc).map_err(EmitError::Allocation)?),
@@ -651,7 +651,7 @@ impl ComptimeConstBlob {
 
         let name = LinearGuard::new(
             blaze_own::cap::try_to_owned(canonical_path)?,
-            move |s: String| s.drop_with(alloc),
+            move |s: String| drop(s),
         );
         let bytes = blaze_own::cap::try_to_vec(raw_bytes)?;
 
@@ -662,8 +662,8 @@ impl ComptimeConstBlob {
 impl<'a> DropWith<Alloc<'a>> for ComptimeConstBlob {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.bytes.drop_with(alloc);
+        drop(self.name);
+        drop(self.bytes);
     }
 }
 
@@ -695,7 +695,7 @@ impl fmt::Debug for UniformFieldDiff {
 impl<'a> DropWith<Alloc<'a>> for UniformFieldDiff {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
+        drop(self.name);
     }
 }
 
@@ -813,7 +813,7 @@ impl<'a> DropWith<Alloc<'a>> for ShaderDelta {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         self.shader_changes.drop_with_alloc_elems(alloc);
-        self.const_changes.drop_with(alloc);
+        drop(self.const_changes);
     }
 }
 
@@ -833,7 +833,7 @@ fn pair_snapshots<'a, T, K: Copy + Ord>(
 ) -> Result<Vec<SnapshotPair<(usize, &'a T)>>, AllocFailure> {
     let mut keys = LinearGuard::new(
         <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(old.len().saturating_add(new.len()))?,
-        move |v: Vec<(K, bool, (usize, &'a T))>| v.drop_with(alloc),
+        move |v: Vec<(K, bool, (usize, &'a T))>| drop(v),
     );
     for (index, item) in old.iter().enumerate() {
         keys.push((key(item), false, (index, item)));
@@ -876,7 +876,7 @@ fn diff_uniform_snapshots(
     if let (Some(ol), Some(nl)) = (old_layout, new_layout) {
         let mut pairs = LinearGuard::new(
             pair_snapshots(ol.fields.as_slice(), nl.fields.as_slice(), |f| f.name.as_str(), alloc)?,
-            move |v: Vec<SnapshotPair<(usize, &UniformFieldOwned)>>| v.drop_with(alloc),
+            move |v: Vec<SnapshotPair<(usize, &UniformFieldOwned)>>| drop(v),
         );
         // Report fields in declaration order, with removals last.
         pairs.as_mut_slice().sort_unstable_by_key(|pair| match *pair {
@@ -942,7 +942,7 @@ pub fn diff_shader_and_const_blobs(
 ) -> Result<ShaderDelta, AllocFailure> {
     let plan = LinearGuard::new(
         pair_snapshots(old_shaders, new_shaders, |s| s.shader_id, alloc)?,
-        move |v: Vec<SnapshotPair<(usize, &CompiledShaderBlob)>>| v.drop_with(alloc),
+        move |v: Vec<SnapshotPair<(usize, &CompiledShaderBlob)>>| drop(v),
     );
     let mut unchanged_shaders = 0u32;
     let mut shader_changes = LinearGuard::new(
@@ -989,11 +989,11 @@ pub fn diff_shader_and_const_blobs(
 
     let plan = LinearGuard::new(
         pair_snapshots(old_consts, new_consts, |c| c.const_id, alloc)?,
-        move |v: Vec<SnapshotPair<(usize, &ComptimeConstBlob)>>| v.drop_with(alloc),
+        move |v: Vec<SnapshotPair<(usize, &ComptimeConstBlob)>>| drop(v),
     );
     let mut const_changes = LinearGuard::new(
         Vec::new(),
-        move |v: Vec<ConstTableDeltaEntry>| v.drop_with(alloc),
+        move |v: Vec<ConstTableDeltaEntry>| drop(v),
     );
     let mut unchanged_consts = 0u32;
     for &pair in plan.as_slice() {

@@ -227,7 +227,7 @@ impl<'a> Citations<'a> {
 
 impl Drop for Citations<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.order, Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.order, Vec::new()));
     }
 }
 

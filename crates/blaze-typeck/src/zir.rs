@@ -70,11 +70,11 @@ impl From<CheckError> for Refused {
 
 /// Why an item's ZIR body could not be lowered and converted for type checking.
 #[derive(Debug)]
-pub enum ZirTypeckError<'a> {
+pub enum ZirTypeckError {
     /// The item is absent from the ZIR directory.
     NoItem(usize),
     /// The body's cfg or value names are not known yet.
-    Lower(blaze_zir::body::Need<'a>),
+    Lower(blaze_zir::body::Need),
     /// The parser or body lowerer diagnosed an error at this item-relative range.
     LoweringDiag { kind: DiagKind, range: blaze_surface::Range },
     /// The body lowerer could not represent a form or expand a macro.
@@ -129,7 +129,7 @@ pub fn lower_zir_item_to_typeck<'a>(
     tys: &mut PortableTys<'_>,
     types: &mut dyn Types,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError<'a>> {
+) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError> {
     if zir.item_source_range(item).is_none() {
         return Err(ZirTypeckError::NoItem(item));
     }
@@ -148,7 +148,7 @@ pub fn lower_zir_item_to_typeck_expanding<'a>(
     tys: &mut PortableTys<'_>,
     types: &mut dyn Types,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError<'a>> {
+) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError> {
     if zir.item_source_range(item).is_none() {
         return Err(ZirTypeckError::NoItem(item));
     }
@@ -165,7 +165,7 @@ fn typeck_item<'a>(
     tys: &mut PortableTys<'_>,
     types: &mut dyn Types,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError<'a>> {
+) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError> {
     check_lowering(&view)?;
     let mut body = to_typeck(&view, owner, tys, types, alloc).map_err(ZirTypeckError::Typeck)?;
     // Body replay skips root parameter types. Read the signature's own type
@@ -222,7 +222,7 @@ fn callable_annotation(view: &ZirBodyView<'_>, ty: TypeId) -> Result<Option<tc::
     }
 }
 
-pub(crate) fn check_lowering<'a>(view: &ZirBodyView<'_>) -> Result<(), ZirTypeckError<'a>> {
+pub(crate) fn check_lowering<'a>(view: &ZirBodyView<'_>) -> Result<(), ZirTypeckError> {
     // Error recovery can retain a body root. Surface lowering failures before returning
     // the converted body, which does not include the ZIR diagnostic columns.
     let site = |range| view.site(range).map_err(|error| ZirTypeckError::Typeck(error.into()));
@@ -844,60 +844,60 @@ pub struct InlineForSite {
 
 impl DropWith<Alloc<'_>> for TypeckBody {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.params.drop_with(alloc);
-        self.exprs.drop_with(alloc);
-        self.source_exprs.drop_with(alloc);
-        self.source_pats.drop_with(alloc);
-        self.expr_ranges.drop_with(alloc);
-        self.pats.drop_with(alloc);
-        self.pat_ranges.drop_with(alloc);
-        self.stmts.drop_with(alloc);
-        self.expr_lists.drop_with(alloc);
-        self.pat_lists.drop_with(alloc);
-        self.stmt_lists.drop_with(alloc);
-        self.arms.drop_with(alloc);
-        self.field_inits.drop_with(alloc);
-        self.field_pats.drop_with(alloc);
-        self.paths.drop_with(alloc);
-        self.path_marks.drop_with(alloc);
-        self.path_ns.drop_with(alloc);
-        self.segments.drop_with(alloc);
-        self.segment_ranges.drop_with(alloc);
-        self.type_lists.drop_with(alloc);
-        self.type_list_ranges.drop_with(alloc);
-        self.method_name_ranges.drop_with(alloc);
-        self.opt_types.drop_with(alloc);
-        self.fmt_uses.drop_with(alloc);
-        self.asm_pieces.drop_with(alloc);
-        self.asm_operands.drop_with(alloc);
-        self.asm_clobbers.drop_with(alloc);
-        self.asm_text.drop_with(alloc);
-        self.call_arg_ints.drop_with(alloc);
-        self.legacy_args.drop_with(alloc);
-        self.unsafe_blocks.drop_with(alloc);
-        self.synthetic_matches.drop_with(alloc);
-        self.expr_editions.drop_with(alloc);
-        self.pat_editions.drop_with(alloc);
-        self.super_lets.drop_with(alloc);
-        self.ghost_lets.drop_with(alloc);
-        self.ghost_blocks.drop_with(alloc);
-        self.proof_blocks.drop_with(alloc);
-        self.region_stmts.drop_with(alloc);
-        self.with_stmts.drop_with(alloc);
-        self.with_blocks.drop_with(alloc);
-        self.pat_regions.drop_with(alloc);
-        self.expr_regions.drop_with(alloc);
-        self.const_gaps.drop_with(alloc);
-        self.record_expr_schemas.drop_with(alloc);
-        self.closure_param_regions.drop_with(alloc);
-        self.loop_marks.drop_with(alloc);
-        self.for_indices_loops.drop_with(alloc);
-        self.mut_method_bases.drop_with(alloc);
-        self.inline_fors.drop_with(alloc);
-        self.requires.drop_with(alloc);
-        self.decreases.drop_with(alloc);
-        self.recommends.drop_with(alloc);
-        self.ensures.drop_with(alloc);
+        drop(self.params);
+        drop(self.exprs);
+        drop(self.source_exprs);
+        drop(self.source_pats);
+        drop(self.expr_ranges);
+        drop(self.pats);
+        drop(self.pat_ranges);
+        drop(self.stmts);
+        drop(self.expr_lists);
+        drop(self.pat_lists);
+        drop(self.stmt_lists);
+        drop(self.arms);
+        drop(self.field_inits);
+        drop(self.field_pats);
+        drop(self.paths);
+        drop(self.path_marks);
+        drop(self.path_ns);
+        drop(self.segments);
+        drop(self.segment_ranges);
+        drop(self.type_lists);
+        drop(self.type_list_ranges);
+        drop(self.method_name_ranges);
+        drop(self.opt_types);
+        drop(self.fmt_uses);
+        drop(self.asm_pieces);
+        drop(self.asm_operands);
+        drop(self.asm_clobbers);
+        drop(self.asm_text);
+        drop(self.call_arg_ints);
+        drop(self.legacy_args);
+        drop(self.unsafe_blocks);
+        drop(self.synthetic_matches);
+        drop(self.expr_editions);
+        drop(self.pat_editions);
+        drop(self.super_lets);
+        drop(self.ghost_lets);
+        drop(self.ghost_blocks);
+        drop(self.proof_blocks);
+        drop(self.region_stmts);
+        drop(self.with_stmts);
+        drop(self.with_blocks);
+        drop(self.pat_regions);
+        drop(self.expr_regions);
+        drop(self.const_gaps);
+        drop(self.record_expr_schemas);
+        drop(self.closure_param_regions);
+        drop(self.loop_marks);
+        drop(self.for_indices_loops);
+        drop(self.mut_method_bases);
+        drop(self.inline_fors);
+        drop(self.requires);
+        drop(self.decreases);
+        drop(self.recommends);
+        drop(self.ensures);
     }
 }
 
@@ -3780,7 +3780,7 @@ fn visit_lacks_fields<'a>(
 pub fn extract_lacks_bounds<'a, 'v>(
     view: &ZirBodyView<'v>,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, Vec<LoweredLacks<'v>>>, Refused> {
+) -> Result<Vec<LoweredLacks<'v>>, Refused> {
     let mut out = Guarded::new(Vec::<LoweredLacks<'v>>::new(), alloc);
     let mut append = |row_name: &'v str, bounds: List| -> Result<(), Refused> {
         for &brow in view.rows(bounds)? {

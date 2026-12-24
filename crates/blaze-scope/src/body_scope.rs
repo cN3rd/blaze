@@ -408,7 +408,7 @@ fn finish_body<'a>(
     let ordinals = {
         block_ordinals(krate, at, &nested, alloc)
     };
-    let ordinals = ordinals.0.as_slice();
+    let ordinals = ordinals.as_slice();
 
     let scopes = core::mem::replace(&mut solved.scopes, GuardedVec::new_in(alloc));
     let mut blocks: GuardedVec<'a, BlockRow<'a>> = GuardedVec::with_capacity_in(scopes.len(), alloc);
@@ -493,21 +493,21 @@ fn finish_body<'a>(
 fn block_ordinals<'a>(
     krate: CrateItemKey,
     body: ItemKey,
-    nested: &blaze_zir::nested::Nested<'_>,
+    nested: &blaze_zir::nested::Nested,
     alloc: Alloc<'a>,
-) -> Guarded<'a, Vec<(ItemKey, u32)>> {
+) -> Vec<(ItemKey, u32)> {
     let keys = crate::blocks::block_modules(krate, body, nested, alloc);
-    let mut ordinals = guard(Vec::with_capacity(keys.len()), alloc);
+    let mut ordinals = Vec::with_capacity(keys.len());
     for &key in keys.iter().flatten() {
         // The writer refuses the reserved value instead of aliasing a smaller ordinal.
-        let ordinal = u32::try_from(ordinals.0.len()).unwrap_or(u32::MAX);
-        ordinals.0.push((key, ordinal));
+        let ordinal = u32::try_from(ordinals.len()).unwrap_or(u32::MAX);
+        ordinals.push((key, ordinal));
     }
     if !nested.head_calls.is_empty() {
-        let ordinal = u32::try_from(ordinals.0.len()).unwrap_or(u32::MAX);
-        ordinals.0.push((crate::blocks::head_call_module(krate, body), ordinal));
+        let ordinal = u32::try_from(ordinals.len()).unwrap_or(u32::MAX);
+        ordinals.push((crate::blocks::head_call_module(krate, body), ordinal));
     }
-    ordinals.0.sort_unstable();
+    ordinals.sort_unstable();
     ordinals
 }
 

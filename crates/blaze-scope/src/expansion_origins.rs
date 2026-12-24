@@ -112,7 +112,7 @@ pub fn write_bytes<'a>(
     place: Option<CallInText>,
     shape: InputShape,
     macro_name: &str,
-    column: &OriginColumn<'_>,
+    column: &OriginColumn,
     alloc: Alloc<'a>,
 ) -> Result<GuardedVec<'a, u8>, OriginsError> {
     // `None`: a check call (never expanded) or an input that is no slice of its text.
@@ -134,17 +134,17 @@ pub fn write_bytes<'a>(
             .and_then(|len| len.checked_add(8))
             .filter(|&len| len <= (usize::MAX >> 1))
             .ok_or(OriginsError::Column { call: Some(call), error: ColumnError::TooLarge { at: column.rows().len() } })?;
-        let mut out = guard(Vec::with_capacity(capacity), alloc);
-        out.0.extend_from_slice(&tag.to_le_bytes());
-        out.0.extend_from_slice(&file.to_le_bytes());
-        out.0.extend_from_slice(&parent);
+        let mut out = Vec::with_capacity(capacity);
+        out.extend_from_slice(&tag.to_le_bytes());
+        out.extend_from_slice(&file.to_le_bytes());
+        out.extend_from_slice(&parent);
         // The retired implicit-call slot remains zero to preserve Rust-edition record bytes.
         for word in [place.item.0, place.input_start, place.input_len, shape.word(), 0, name_len] {
-            out.0.extend_from_slice(&word.to_le_bytes());
+            out.extend_from_slice(&word.to_le_bytes());
         }
-        out.0.extend_from_slice(macro_name.as_bytes());
-        out.0.resize(column_at, 0);
-        column.write(&mut out.0, alloc).map_err(|error| OriginsError::Column { call: Some(call), error })?;
+        out.extend_from_slice(macro_name.as_bytes());
+        out.resize(column_at, 0);
+        column.write(&mut out, alloc).map_err(|error| OriginsError::Column { call: Some(call), error })?;
         Ok(GuardedVec::from_guard(out))
     }
 }
@@ -155,7 +155,7 @@ pub fn write<'a>(
     place: Option<CallInText>,
     shape: InputShape,
     macro_name: &str,
-    column: &OriginColumn<'_>,
+    column: &OriginColumn,
     alloc: Bump<'a>,
 ) -> Result<&'a [u8], OriginsError> {
     let out = write_bytes(call, place, shape, macro_name, column, alloc.alloc())?;
@@ -214,7 +214,7 @@ pub fn column_of<'a>(
     input: blaze_expand::origin_column::InputIndex<'_>,
     expansion: (&blaze_expand::TokenStream<'_>, ContentId),
     alloc: Alloc<'a>,
-) -> Result<OriginColumn<'a>, OriginsError> {
+) -> Result<OriginColumn, OriginsError> {
     let mut column = OriginColumn::new_in(alloc);
     let (stream, this) = expansion;
     // Interned contexts repeat across template tokens. Hash the full chain once

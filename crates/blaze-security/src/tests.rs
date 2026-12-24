@@ -516,7 +516,7 @@ fn sbom_signed_reachability_cve_audit_and_tamper_rejection() {
             }
 
             // 4. CycloneDX JSON emission is deterministic and contains zero timestamps/host paths.
-            let cdx = LinearGuard::new(emit_cyclonedx_json(&verified, alloc), |s| s.drop_with(cap));
+            let cdx = LinearGuard::new(emit_cyclonedx_json(&verified, alloc), |s| drop(s));
             let cdx_str = cdx.as_str();
             assert!(cdx_str.contains(r#""purl":"pkg:cargo/a%0A%0D%09%22%5C@1%00%1F""#));
             assert!(!cdx_str.bytes().any(|b| b < 0x20));
@@ -655,11 +655,11 @@ fn sbom_canonical_encoding_is_order_independent_and_rejects_cycles() {
 
             let bytes_a = LinearGuard::new(
                 encode_canonical_sbom(&in_a, alloc).expect("encode a"),
-                |v| v.drop_with(cap),
+                |v| drop(v),
             );
             let bytes_b = LinearGuard::new(
                 encode_canonical_sbom(&in_b, alloc).expect("encode b"),
-                |v| v.drop_with(cap),
+                |v| drop(v),
             );
             assert_eq!(bytes_a.as_slice(), bytes_b.as_slice());
 
@@ -670,7 +670,7 @@ fn sbom_canonical_encoding_is_order_independent_and_rejects_cycles() {
                 }
                 match encode_canonical_sbom(&in_a, alloc) {
                     Ok(v) => {
-                        v.drop_with(cap);
+                        drop(v);
                         panic!("accepted cyclic caller graph");
                     }
                     Err(e) => assert_eq!(e, SbomBuildError::CallerCycle { fn_index: 0 }),
@@ -705,7 +705,7 @@ fn sbom_canonical_encoding_is_order_independent_and_rejects_cycles() {
             );
             match encode_canonical_sbom(&cyclic_in, alloc) {
                 Ok(v) => {
-                    v.drop_with(cap);
+                    drop(v);
                     panic!("expected CallerCycle");
                 }
                 Err(e) => assert_eq!(e, SbomBuildError::CallerCycle { fn_index: 0 }),
@@ -1092,7 +1092,7 @@ fn tlog_inclusion_proof_verifies_all_sizes_and_rejects_tampered_proofs() {
             let mut entries = LinearGuard::new(Vec::<LogEntry>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            let mut leaf_hashes = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| v.drop_with(cap));
+            let mut leaf_hashes = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| drop(v));
 
             for i in 0u8..9u8 {
                 let ver_buf = [b'0', b'.', b'1', b'.', b'0' + i];
@@ -1229,7 +1229,7 @@ fn tlog_consistency_proof_verifies_append_only_and_catches_split_view() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
         { let alloc = cap;
-            let mut leaves = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| v.drop_with(cap));
+            let mut leaves = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| drop(v));
             for i in 0u8..9u8 {
                 let tag = [b'r', b'e', b'l', b'-', b'0' + i];
                 leaves.push(crate::tlog::hash_leaf(&tag));
@@ -1256,7 +1256,7 @@ fn tlog_consistency_proof_verifies_append_only_and_catches_split_view() {
             // Split-view attack: attacker rewrites historical leaf 2 in a 7-entry forked log
             // while client previously observed honest 4-entry root.
             let honest_old_root = compute_merkle_root(&leaves.as_slice()[..4]);
-            let mut forked_leaves = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| v.drop_with(cap));
+            let mut forked_leaves = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| drop(v));
             forked_leaves.extend_from_slice(&leaves.as_slice()[..7]);
             forked_leaves.as_mut_slice()[2] = crate::tlog::hash_leaf(b"backdoored-release-2");
             let forked_new_root = compute_merkle_root(forked_leaves.as_slice());
@@ -1377,7 +1377,7 @@ fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
             // Canonical serialization is order-independent and round-trips losslessly.
             let encoded_a = LinearGuard::new(
                 encode_cap_lock(old_lock.as_slice(), alloc).expect("encode old_lock"),
-                |v| v.drop_with(cap),
+                |v| drop(v),
             );
             let mut reversed_old = LinearGuard::new(Vec::<CapLockEntry>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
@@ -1398,7 +1398,7 @@ fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
             });
             let encoded_b = LinearGuard::new(
                 encode_cap_lock(reversed_old.as_slice(), alloc).expect("encode reversed_old"),
-                |v| v.drop_with(cap),
+                |v| drop(v),
             );
             assert_eq!(encoded_a.as_slice(), encoded_b.as_slice());
 
@@ -1413,7 +1413,7 @@ fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
             assert_eq!(decoded.as_slice()[1].unsafe_digest, None);
 
             // Codec rejects bad magic and trailing bytes.
-            let mut bad_magic = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
+            let mut bad_magic = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
             bad_magic.extend_from_slice(encoded_a.as_slice());
             bad_magic.as_mut_slice()[0] = b'X';
             match decode_cap_lock(bad_magic.as_slice(), alloc) {
@@ -1424,7 +1424,7 @@ fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
                 Err(err) => assert_eq!(err, CapLockCodecError::InvalidMagic),
             }
 
-            let mut trailing = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
+            let mut trailing = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
             trailing.extend_from_slice(encoded_a.as_slice());
             trailing.push(0x00);
             match decode_cap_lock(trailing.as_slice(), alloc) {
@@ -1739,7 +1739,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
 
             // Canonical BZHC01 encode -> decode round-trip preserves exact bytes and signatures.
             let encoded =
-                LinearGuard::new(chain.encode(alloc).expect("encode BZHC01"), |v| v.drop_with(cap));
+                LinearGuard::new(chain.encode(alloc).expect("encode BZHC01"), |v| drop(v));
             let expected_wire_len =
                 HOP_CHAIN_HEADER_LEN + 3 * (HOP_BODY_LEN + HOP_SIG_HEADER_LEN + 2 * HOP_SIG_ENTRY_LEN);
             assert_eq!(encoded.len(), expected_wire_len);
@@ -1752,7 +1752,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
             assert_eq!(decoded.verify(expected_genesis_mblaze, &policy), Ok(GOLDEN_D2));
 
             // Codec rejects bad magic, unsupported version, non-zero reserved, truncation, and trailing bytes.
-            let mut bad_magic = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
+            let mut bad_magic = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
             bad_magic.extend_from_slice(encoded.as_slice());
             bad_magic.as_mut_slice()[0] = b'X';
             match decode_hop_chain(bad_magic.as_slice(), alloc) {
@@ -1763,7 +1763,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
                 Err(err) => assert_eq!(err, HopChainCodecError::InvalidMagic),
             }
 
-            let mut bad_ver = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
+            let mut bad_ver = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
             bad_ver.extend_from_slice(encoded.as_slice());
             bad_ver.as_mut_slice()[6] = 2;
             match decode_hop_chain(bad_ver.as_slice(), alloc) {
@@ -1774,7 +1774,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
                 Err(err) => assert_eq!(err, HopChainCodecError::UnsupportedVersion { version: 2 }),
             }
 
-            let mut bad_reserved = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
+            let mut bad_reserved = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
             bad_reserved.extend_from_slice(encoded.as_slice());
             bad_reserved.as_mut_slice()[HOP_CHAIN_HEADER_LEN + 4] = 1;
             match decode_hop_chain(bad_reserved.as_slice(), alloc) {
@@ -1794,7 +1794,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
                 Err(err) => assert_eq!(err, HopChainCodecError::Truncated),
             }
 
-            let mut trailing = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
+            let mut trailing = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
             trailing.extend_from_slice(encoded.as_slice());
             trailing.push(0x00);
             match decode_hop_chain(trailing.as_slice(), alloc) {
@@ -1807,7 +1807,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
 
             match encode_hop_chain(&[], alloc) {
                 Ok(v) => {
-                    v.drop_with(cap);
+                    drop(v);
                     panic!("empty chain encode must fail");
                 }
                 Err(err) => assert_eq!(err, HopChainCodecError::EmptyChain),

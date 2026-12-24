@@ -97,29 +97,29 @@ impl<T: PartialEq> PartialEq for Guarded<'_, T> {
 impl<T: Eq> Eq for Guarded<'_, T> {}
 
 /// A scratch vector whose guard releases the allocation on every exit path.
-pub(crate) struct Scratch<'a, T>(Guarded<'a, Vec<T>>);
+pub(crate) struct Scratch<T>(Vec<T>);
 
-impl<'a, T> Scratch<'a, T> {
+impl<'a, T> Scratch<T> {
     pub(crate) fn new(alloc: Alloc<'a>) -> Self {
-        Self(guard(Vec::new(), alloc))
+        Self(Vec::new())
     }
 
     pub(crate) fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
-        Self(guard(Vec::with_capacity(capacity.min(65_536)), alloc))
+        Self(Vec::with_capacity(capacity.min(65_536)))
     }
 }
 
-impl<T> Deref for Scratch<'_, T> {
+impl<T> Deref for Scratch<T> {
     type Target = Vec<T>;
 
     fn deref(&self) -> &Self::Target {
-        &self.0.0
+        &self.0
     }
 }
 
-impl<T> DerefMut for Scratch<'_, T> {
+impl<T> DerefMut for Scratch<T> {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0.0
+        &mut self.0
     }
 }
 
@@ -141,17 +141,17 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
 pub(crate) fn format_scratch<'a>(
     alloc: Alloc<'a>,
     args: fmt::Arguments<'_>,
-) -> Guarded<'a, String> {
-    let mut buffer = guard(String::new(), alloc);
-    format_into(&mut buffer.0, args, alloc);
+) -> String {
+    let mut buffer = String::new();
+    format_into(&mut buffer, args, alloc);
     buffer
 }
 
 #[cfg(feature = "runtime")]
-pub(crate) fn join_parts<'a>(parts: &[&str], alloc: Alloc<'a>) -> Guarded<'a, String> {
-    let mut out = guard(String::new(), alloc);
+pub(crate) fn join_parts<'a>(parts: &[&str], alloc: Alloc<'a>) -> String {
+    let mut out = String::new();
     for part in parts {
-        out.0.push_str(part);
+        out.push_str(part);
     }
     out
 }

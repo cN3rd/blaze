@@ -145,7 +145,7 @@ pub struct DiskFacts<'a> {
 
 impl<'a> DiskFacts<'a> {
     pub fn new(fs_root: &'a bstd::fs::Dir<bstd::fs::ReadWrite>, alloc: Alloc<'a>) -> DiskFacts<'a> {
-        DiskFacts { fs_root, memo: Lock::new("native_c.facts", guard(CapVec::new(), alloc)) }
+        DiskFacts { fs_root, memo: Lock::new("native_c.facts", CapVec::new()) }
     }
 
     fn held(&self, key: ContentId) -> Result<(Option<Fact>, Alloc<'a>), u16> {
@@ -496,61 +496,61 @@ impl<'s> ShelfClang<'s> {
     }
 
     /// The guest path `guest` at its host folder.
-    fn host<'a>(&self, guest: &str, alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, Refused<'a>> {
+    fn host<'a>(&self, guest: &str, alloc: Alloc<'a>) -> Result<CapString, Refused<'a>> {
         let Some((laid, rest)) = laid_of(self.laid(), guest) else {
             return Err(refused(alloc, &["a path under no laid root: ", guest]));
         };
-        let mut out = guard(CapString::from(laid.host), alloc);
-        out.0.push_str(rest);
+        let mut out = CapString::from(laid.host);
+        out.push_str(rest);
         Ok(out)
     }
 
     /// One argument with its guest paths made host paths.
-    fn host_arg<'a>(&self, arg: &str, alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, Refused<'a>> {
+    fn host_arg<'a>(&self, arg: &str, alloc: Alloc<'a>) -> Result<CapString, Refused<'a>> {
         if arg.starts_with('/') {
             return self.host(arg, alloc);
         }
         if let Some((flag, value)) = PREFIX_MAPS.iter().find_map(|&flag| arg.strip_prefix(flag).map(|value| (flag, value))) {
             let (from, to) = value.split_once('=').unwrap_or((value, ""));
-            let mut out = guard(CapString::from(flag), alloc);
+            let mut out = CapString::from(flag);
             if from.starts_with('/') {
                 let host = self.host(from, alloc)?;
-                out.0.push_str(host.0.as_str());
+                out.push_str(host.as_str());
             } else {
-                out.0.push_str(from);
+                out.push_str(from);
             }
-            out.0.push('=');
-            out.0.push_str(to);
+            out.push('=');
+            out.push_str(to);
             return Ok(out);
         }
         if arg.contains('=') {
-            let mut out = guard(CapString::new(), alloc);
+            let mut out = CapString::new();
             for (at, part) in arg.split('=').enumerate() {
                 if at > 0 {
-                    out.0.push('=');
+                    out.push('=');
                 }
                 match part.starts_with('/') {
-                    true => out.0.push_str(self.host(part, alloc)?.0.as_str()),
-                    false => out.0.push_str(part),
+                    true => out.push_str(self.host(part, alloc)?.as_str()),
+                    false => out.push_str(part),
                 }
             }
             return Ok(out);
         }
         if let Some((flag, path)) = JOINED.iter().find_map(|&flag| arg.strip_prefix(flag).filter(|path| path.starts_with('/')).map(|path| (flag, path))) {
-            let mut out = guard(CapString::from(flag), alloc);
-            out.0.push_str(self.host(path, alloc)?.0.as_str());
+            let mut out = CapString::from(flag);
+            out.push_str(self.host(path, alloc)?.as_str());
             return Ok(out);
         }
-        Ok(guard(CapString::from(arg), alloc))
+        Ok(CapString::from(arg))
     }
 
     /// `text` with each laid host folder (and the task folder) shown as its guest spelling.
-    fn shown<'a>(&self, text: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
-        let mut shown = guard(CapString::from(text), alloc);
+    fn shown<'a>(&self, text: &str, alloc: Alloc<'a>) -> CapString {
+        let mut shown = CapString::from(text);
         for laid in self.laid() {
-            shown = replace_all(shown.0.as_str(), laid.host, laid.guest, alloc);
+            shown = replace_all(shown.as_str(), laid.host, laid.guest, alloc);
         }
-        replace_all(shown.0.as_str(), self.task_out, self.roots.out, alloc)
+        replace_all(shown.as_str(), self.task_out, self.roots.out, alloc)
     }
 }
 
@@ -587,23 +587,23 @@ const CLANG_SYSROOT_EQ: &str = "--sysroot=";
 ///   so Clang's `-resource-dir/include` builtin headers are searched before glibc headers.
 fn push_linux_sysroot_flags<'a>(
     sdk_host: &str,
-    out: &mut CapVec<Guarded<'a, CapString>>,
+    out: &mut CapVec<CapString>,
     alloc: Alloc<'a>,
 ) {
     match sdk_host.strip_suffix("/usr") {
-        Some("") => out.push(guard(CapString::from("--sysroot=/"), alloc)),
+        Some("") => out.push(CapString::from("--sysroot=/")),
         Some(parent) => {
-            let mut flag = guard(CapString::from(CLANG_SYSROOT_EQ), alloc);
-            flag.0.push_str(parent);
+            let mut flag = CapString::from(CLANG_SYSROOT_EQ);
+            flag.push_str(parent);
             out.push(flag);
         }
         None => {
-            let mut sysroot = guard(CapString::from(CLANG_SYSROOT_EQ), alloc);
-            sysroot.0.push_str(sdk_host);
+            let mut sysroot = CapString::from(CLANG_SYSROOT_EQ);
+            sysroot.push_str(sdk_host);
             out.push(sysroot);
-            out.push(guard(CapString::from("-idirafter"), alloc));
-            let mut inc = guard(CapString::from(sdk_host), alloc);
-            inc.0.push_str("/include");
+            out.push(CapString::from("-idirafter"));
+            let mut inc = CapString::from(sdk_host);
+            inc.push_str("/include");
             out.push(inc);
         }
     }
@@ -617,7 +617,7 @@ pub(crate) fn push_pinned_sysroot_flags<'a>(
     target: &str,
     sdk_host: &str,
     existing_args: &[&str],
-    out: &mut CapVec<Guarded<'a, CapString>>,
+    out: &mut CapVec<CapString>,
     alloc: Alloc<'a>,
 ) {
     let target_flag = CLANG_TARGET_EQ.trim_end_matches('=');
@@ -626,20 +626,20 @@ pub(crate) fn push_pinned_sysroot_flags<'a>(
         .iter()
         .any(|arg| *arg == target_flag || arg.starts_with(CLANG_TARGET_EQ) || *arg == "-target");
     if !has_target && !target.is_empty() {
-        let mut flag = guard(CapString::from(CLANG_TARGET_EQ), alloc);
-        flag.0.push_str(target);
+        let mut flag = CapString::from(CLANG_TARGET_EQ);
+        flag.push_str(target);
         out.push(flag);
     }
     let has_sysroot = existing_args
         .iter()
         .any(|arg| arg.starts_with("-isysroot") || arg.starts_with(sysroot_flag));
     if !has_sysroot {
-        out.push(guard(CapString::from(sysroot_flag), alloc));
-        out.push(guard(CapString::from(sdk_host), alloc));
+        out.push(CapString::from(sysroot_flag));
+        out.push(CapString::from(sdk_host));
         if target.contains("-linux-") {
-            out.push(guard(CapString::from("-idirafter"), alloc));
-            let mut inc = guard(CapString::from(sdk_host.trim_end_matches('/')), alloc);
-            inc.0.push_str("/include");
+            out.push(CapString::from("-idirafter"));
+            let mut inc = CapString::from(sdk_host.trim_end_matches('/'));
+            inc.push_str("/include");
             out.push(inc);
         }
     }
@@ -648,8 +648,8 @@ pub(crate) fn push_pinned_sysroot_flags<'a>(
             .iter()
             .any(|arg| arg.starts_with("-mmacosx-version-min"));
         if !has_min {
-            let mut flag = guard(CapString::from("-mmacosx-version-min="), alloc);
-            flag.0.push_str(toolchain::DARWIN_CROSS_MIN);
+            let mut flag = CapString::from("-mmacosx-version-min=");
+            flag.push_str(toolchain::DARWIN_CROSS_MIN);
             out.push(flag);
         }
     }
@@ -669,9 +669,9 @@ impl ShelfClang<'_> {
         let mut held = Scratch::new(alloc);
         let text = |parts: &[&str]| {
             {
-                let mut out = guard(CapString::new(), alloc);
+                let mut out = CapString::new();
                 for part in parts {
-                    out.0.push_str(part);
+                    out.push_str(part);
                 }
                 out
             }
@@ -744,9 +744,9 @@ impl ShelfClang<'_> {
         let text_at;
         // What every run of this compile shares (the flags above), then each run's own tail.
         let mut first = Scratch::with_capacity(held.len() + 8, alloc);
-        first.extend(held.iter().map(|a| a.0.as_str()));
+        first.extend(held.iter().map(|a| a.as_str()));
         let mut second = Scratch::new(alloc);
-        first.extend(["-MD", "-MF", depfile.0.as_str()]);
+        first.extend(["-MD", "-MF", depfile.as_str()]);
         match jobs_of(unit.lang, self.sysroot) {
             // Assembly through the preprocessor (`.S`: aws-lc's, ring's) is two jobs in one
             // clang: the preprocessor writes its text to a TEMPORARY file, which the assembler
@@ -759,7 +759,7 @@ impl ShelfClang<'_> {
             // Seatbelt lets the program exec itself, so the driver's two jobs run as it starts them.
             Jobs::One => {
                 first.extend(lang_flags(unit.lang).iter().copied());
-                first.extend(["-c", source.0.as_str(), "-o", object.0.as_str()]);
+                first.extend(["-c", source.as_str(), "-o", object.as_str()]);
             }
             // Linux: the driver runs `-fintegrated-cc1` in its own process only when it has ONE
             // job; with two (preprocess, then `-cc1as`) it `posix_spawn`s itself for each, and
@@ -774,11 +774,11 @@ impl ShelfClang<'_> {
             Jobs::PreprocessThenAssemble => {
                 let stem = preprocessed_stem(unit.source).ok_or_else(|| refused(alloc, &["a source with no file name: ", unit.source]))?;
                 text_at = text(&[self.task_out, "/", stem, ".s"]);
-                first.extend(["-E", source.0.as_str(), "-o", text_at.0.as_str()]);
-                second.extend(held.iter().map(|a| a.0.as_str()));
+                first.extend(["-E", source.as_str(), "-o", text_at.as_str()]);
+                second.extend(held.iter().map(|a| a.as_str()));
                 // The flags only the preprocessor reads (`-D`, `-std=`, warnings) are unused by
                 // the assembler's run; the driver would say so on each, and `-Werror` would fail it.
-                second.extend(["-Wno-unused-command-line-argument", "-x", "assembler", "-c", text_at.0.as_str(), "-o", object.0.as_str()]);
+                second.extend(["-Wno-unused-command-line-argument", "-x", "assembler", "-c", text_at.as_str(), "-o", object.as_str()]);
             }
         }
 
@@ -820,7 +820,7 @@ impl ShelfClang<'_> {
             }
         }
         // The depfile was the report; the object alone goes to the file area, renamed in.
-        std::fs::remove_file(depfile.0.as_str()).map_err(|e| refused(alloc, &["the depfile could not be removed: ", depfile.0.as_str(), ": ", &e.to_string()]))?;
+        std::fs::remove_file(depfile.as_str()).map_err(|e| refused(alloc, &["the depfile could not be removed: ", depfile.as_str(), ": ", &e.to_string()]))?;
         let mut listed = list_files(&task_out_dir, self.task_out, false, alloc, |_| true)
             .map_err(|e| refused(alloc, &["the task folder could not be listed: ", &e.to_string()]))?;
         // The object alone: the preprocessed text (`-save-temps=obj`'s, or the first of two
@@ -883,7 +883,7 @@ impl ShelfClang<'_> {
             let mut first_lines = GuardedString::new(alloc);
             for line in stderr.lines().take(ERROR_LINES) {
                 let shown = self.shown(line, alloc);
-                first_lines.push_str(shown.0.as_str());
+                first_lines.push_str(shown.as_str());
                 first_lines.push('\n');
             }
             return Ok(Err(Compiled::Failed { status, first_lines }));
@@ -930,18 +930,18 @@ fn preprocessed_stem(source: &str) -> Option<&str> {
     (!stem.is_empty()).then_some(stem)
 }
 
-pub(super) fn replace_all<'a>(text: &str, from: &str, to: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
+pub(super) fn replace_all<'a>(text: &str, from: &str, to: &str, alloc: Alloc<'a>) -> CapString {
     if from.is_empty() {
-        return guard(CapString::from(text), alloc);
+        return CapString::from(text);
     }
-    let mut out = guard(CapString::new(), alloc);
+    let mut out = CapString::new();
     let mut rest = text;
     while let Some((before, after)) = rest.split_once(from) {
-        out.0.push_str(before);
-        out.0.push_str(to);
+        out.push_str(before);
+        out.push_str(to);
         rest = after;
     }
-    out.0.push_str(rest);
+    out.push_str(rest);
     out
 }
 

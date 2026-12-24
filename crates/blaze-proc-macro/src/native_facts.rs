@@ -234,36 +234,36 @@ pub fn prepare_with_probes(
         return Err(NativeFactsError::Files { path: key_hex.to_owned(), why: "invalid fact run directory name".to_owned() });
     }
     let parent = { join_parts(&[work, "/facts"], alloc) };
-    std::fs::create_dir_all(parent.0.as_str()).map_err(files(parent.0.as_str()))?;
+    std::fs::create_dir_all(parent.as_str()).map_err(files(parent.as_str()))?;
     // The child sees this folder on PATH. Keep it stable for a given run key, and hold the
     // lease until reads() has consumed the log. The lock file lies outside the child's grants.
     let lock = format_scratch(alloc, format_args!("{}/{key_hex}.lock", parent.0.as_str()));
-    let lease = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(lock.0.as_str()).map_err(files(lock.0.as_str()))?;
-    lease.try_lock().map_err(|error| NativeFactsError::Files { path: lock.0.as_str().to_owned(), why: error.to_string() })?;
+    let lease = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(lock.as_str()).map_err(files(lock.as_str()))?;
+    lease.try_lock().map_err(|error| NativeFactsError::Files { path: lock.as_str().to_owned(), why: error.to_string() })?;
     let name = format_scratch(alloc, format_args!("{}/{key_hex}", parent.0.as_str()));
-    match std::fs::remove_dir_all(name.0.as_str()) {
+    match std::fs::remove_dir_all(name.as_str()) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(files(name.0.as_str())(error)),
+        Err(error) => return Err(files(name.as_str())(error)),
     }
-    std::fs::create_dir(name.0.as_str()).map_err(files(name.0.as_str()))?;
-    let real = std::fs::canonicalize(name.0.as_str()).map_err(files(name.0.as_str()))?;
-    let folder = real.to_str().ok_or_else(|| NativeFactsError::Files { path: name.0.as_str().to_owned(), why: "not UTF-8".to_owned() })?.to_owned();
+    std::fs::create_dir(name.as_str()).map_err(files(name.as_str()))?;
+    let real = std::fs::canonicalize(name.as_str()).map_err(files(name.as_str()))?;
+    let folder = real.to_str().ok_or_else(|| NativeFactsError::Files { path: name.as_str().to_owned(), why: "not UTF-8".to_owned() })?.to_owned();
     let snapshot = format_scratch(alloc, format_args!("{folder}/{SHIM_NAME}"));
     // Copy before granting execute. Upgrading the deployed path, even in place, cannot
     // replace the image the run uses. The script may write only to log/ and OUT_DIR.
     let (image, meta) = crate::include_reads::open_artifact(Path::new(shim)).map_err(files(shim))?;
     let mut image = image.take(meta.len().saturating_add(1));
-    let mut output = std::fs::File::create_new(snapshot.0.as_str()).map_err(files(snapshot.0.as_str()))?;
-    std::io::copy(&mut image, &mut output).map_err(files(snapshot.0.as_str()))?;
+    let mut output = std::fs::File::create_new(snapshot.as_str()).map_err(files(snapshot.as_str()))?;
+    std::io::copy(&mut image, &mut output).map_err(files(snapshot.as_str()))?;
     crate::include_reads::verify_unchanged(&image, &meta).map_err(files(shim))?;
-    output.set_permissions(meta.permissions()).map_err(files(snapshot.0.as_str()))?;
+    output.set_permissions(meta.permissions()).map_err(files(snapshot.as_str()))?;
     drop(output);
     // The deployed path can be modified between command setup and this run.
     let deployed = Path::new(shim);
     if let Some(folder) = deployed.parent() {
         if folder.parent().and_then(Path::file_name) == Some(std::ffi::OsStr::new(SHIM_IN_WORK)) {
-            let digest = image_digest(Path::new(snapshot.0.as_str())).map_err(files(snapshot.0.as_str()))?;
+            let digest = image_digest(Path::new(snapshot.as_str())).map_err(files(snapshot.as_str()))?;
             if !folder.file_name().and_then(|name| name.to_str()).map_or(false, |hex| blaze_hex::is_encoding(hex, &digest.0)) {
                 return Err(NativeFactsError::NoShim { path: shim.to_owned(), why: "copied fact shim does not match its digest".to_owned() });
             }
@@ -274,11 +274,11 @@ pub fn prepare_with_probes(
     std::fs::create_dir_all(&bin).map_err(files(&bin))?;
     std::fs::create_dir_all(&log_dir).map_err(files(&log_dir))?;
     let log = format_scratch(alloc, format_args!("{log_dir}/{LOG_FILE}"));
-    std::fs::File::create_new(log.0.as_str()).map_err(files(log.0.as_str()))?;
+    std::fs::File::create_new(log.as_str()).map_err(files(log.as_str()))?;
     let links = PROGRAMS.map(|program| format!("{bin}/{program}"));
     for link in &links {
         #[cfg(unix)]
-        std::os::unix::fs::symlink(snapshot.0.as_str(), link).map_err(files(link))?;
+        std::os::unix::fs::symlink(snapshot.as_str(), link).map_err(files(link))?;
         #[cfg(not(unix))]
         std::fs::hard_link(snapshot.0.as_str(), link).map_err(files(link))?;
     }
@@ -290,8 +290,8 @@ pub fn prepare_with_probes(
     let mut probes_bytes = GuardedVec::new_in(alloc);
     fact_shim::encode_probes(host, table, &mut probes_bytes);
     let probes_path = { join_parts(&[folder.as_str(), "/", PROBES_FILE], alloc) };
-    write_file(probes_path.0.as_str(), probes_bytes.as_slice()).map_err(files(probes_path.0.as_str()))?;
-    Ok(ShimRun { shim: snapshot.0.as_str().to_owned(), bin, log_dir, links, folder, _lease: Arc::new(lease) })
+    write_file(probes_path.as_str(), probes_bytes.as_slice()).map_err(files(probes_path.as_str()))?;
+    Ok(ShimRun { shim: snapshot.as_str().to_owned(), bin, log_dir, links, folder, _lease: Arc::new(lease) })
 }
 
 /// One `rustc` probe answered authoritatively by the parent [`ProbeRpcServer`].

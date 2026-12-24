@@ -210,13 +210,13 @@ pub(crate) struct SoaLenEnv {
 
 impl DropWith<Alloc<'_>> for SoaLenEnv {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.parents.drop_with(alloc);
-        self.min_lens.drop_with(alloc);
-        self.exact_lens.drop_with(alloc);
-        self.containers.drop_with(alloc);
-        self.narrowings.drop_with(alloc);
-        self.witnesses.drop_with(alloc);
-        self.assume_hints.drop_with(alloc);
+        drop(self.parents);
+        drop(self.min_lens);
+        drop(self.exact_lens);
+        drop(self.containers);
+        drop(self.narrowings);
+        drop(self.witnesses);
+        drop(self.assume_hints);
     }
 }
 
@@ -1527,7 +1527,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         &mut self,
         k: ItemKey,
         args: TyList,
-    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, crate::zir::Guarded<'a, blaze_own::cap::Vec<(Name, Ty)>>)>, Stop> {
+    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, blaze_own::cap::Vec<(Name, Ty)>)>, Stop> {
         let Some(adt) = self.reads.adt(k)? else {
             return Ok(None);
         };
@@ -1567,7 +1567,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         &mut self,
         schema: RecordSchema,
         field_tys: TyList,
-    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, crate::zir::Guarded<'a, blaze_own::cap::Vec<(Name, Ty)>>)>, Stop> {
+    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, blaze_own::cap::Vec<(Name, Ty)>)>, Stop> {
         let n = self.ty.list_len(field_tys);
         if n == 0 || n > u32::from(u16::MAX) + 1 {
             return Ok(None);
@@ -1612,7 +1612,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn soa_layout_for_row(
         &mut self,
         row: SoaRowKind,
-    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, crate::zir::Guarded<'a, blaze_own::cap::Vec<(Name, Ty)>>)>, Stop> {
+    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, blaze_own::cap::Vec<(Name, Ty)>)>, Stop> {
         match row {
             SoaRowKind::Adt(k, args) => self.soa_layout_for_adt(k, args),
             SoaRowKind::Record(schema, fields) => self.soa_layout_for_record(schema, fields),

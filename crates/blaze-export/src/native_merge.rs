@@ -213,7 +213,7 @@ impl Merged<'_> {
         drop(self.fixups);
         drop(self.direct);
         drop(self.imports);
-        self.libraries.drop_with_alloc_elems(alloc);
+        drop(self.libraries);
         drop(self.code);
         drop(self.data);
     }
@@ -326,7 +326,7 @@ impl MergedElf<'_> {
         drop(self.imports);
         drop(self.relative);
         drop(self.other);
-        self.libraries.drop_with_alloc_elems(alloc);
+        drop(self.libraries);
     }
 
     /// The image's external import symbols.
@@ -368,7 +368,7 @@ pub fn libraries(image: &Image<'_>, alloc: Alloc<'_>) -> Result<Vec<String>, Mer
         NativePlatform::LinuxArm64 | NativePlatform::LinuxX86_64 => &[elf::LIBC, elf::LIBM, elf::LIBGCC_S],
     };
     let mut seen = LinearGuard::new(Map::<&str, ()>::new(), |m| m.free(alloc));
-    let mut paths = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
+    let mut paths = LinearGuard::new(Vec::<String>::new(), |v| drop(v));
     for (k, library) in image.libraries.iter().enumerate() {
         if library.platform() != image.platform {
             return Err(MergeError::Library { library: u32_of_usize(k, "a library index")? });
@@ -597,7 +597,7 @@ pub fn merge<'i>(
     libraries: Vec<String>,
     alloc: Alloc<'_>,
 ) -> Result<Merged<'i>, MergeError> {
-    let libraries = LinearGuard::new(libraries, |v| v.drop_with_alloc_elems(alloc));
+    let libraries = LinearGuard::new(libraries, |v| drop(v));
     if image.platform != NativePlatform::MacosArm64 {
         return Err(MergeError::Platform);
     }
@@ -733,7 +733,7 @@ pub fn merge_elf<'i>(
     libraries: Vec<String>,
     alloc: Alloc<'_>,
 ) -> Result<MergedElf<'i>, MergeError> {
-    let libraries = LinearGuard::new(libraries, |v| v.drop_with_alloc_elems(alloc));
+    let libraries = LinearGuard::new(libraries, |v| drop(v));
     if !image.platform.is_linux() {
         return Err(MergeError::Platform);
     }

@@ -502,7 +502,7 @@ impl<'r> ProcMacros<'r> {
             runtime,
             store,
             limits,
-            crates: shared_guard(blaze_own::cap::Vec::new(), shared),
+            crates: blaze_own::cap::Vec::new(),
             findings: AtomicStack::new(shared),
             comptime_patch,
             patch_hits: AtomicU64::new(0),

@@ -36,7 +36,7 @@ const MAX_STEPS: u32 = 1 << 16;
 /// A work list over the header's nodes (no recursion): every node with children pushes them,
 /// leaves stop. A `ConstParam(i)` with `i` past `h.generics` is malformed: `Malformed::Sort`
 /// on that node.
-pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result<Guarded<'a, Vec<VarKind>>, CheckError> {
+pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result<Vec<VarKind>, CheckError> {
     let check = |node: PTy, done: u32, pending: usize| -> Result<(), CheckError> {
         let steps = done.saturating_add(u32::try_from(pending).unwrap_or(u32::MAX));
         if steps > MAX_STEPS {

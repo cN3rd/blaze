@@ -163,8 +163,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         out: &mut ScopeBuilder<'o, N>,
         alloc: Alloc<'o>,
     ) {
-        let mut storage = guard(Vec::<(Option<ItemKey>, (u8, u32), PathKind, &[N])>::new(), alloc);
-        let found = &mut storage.0;
+        let mut storage = Vec::<(Option<ItemKey>, (u8, u32), PathKind, &[N])>::new();
+        let found = &mut storage;
         for &i in bad_vis {
             let b = &self.bad_vis[i];
             found.push((call_of[idx(b.at.frag)], b.at.ord, b.kind, &b.segments[..]));

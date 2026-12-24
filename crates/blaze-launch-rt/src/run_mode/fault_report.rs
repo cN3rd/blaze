@@ -1030,10 +1030,10 @@ fn tell_parent_in_scratch(
     let alloc = storage.handle();
     let reserved = { <blaze_own::cap::Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(FRAME_ROOM) };
     let mut frame = match reserved {
-        Ok(frame) => crate::guarded::guard(frame, alloc),
+        Ok(frame) => frame,
         Err(_) => return Err(TellError::NoRoom),
     };
-    scratch.up.encode(0, &mut (&mut frame.get_mut().0, alloc)).map_err(|_| TellError::FrameTooLong)?;
+    scratch.up.encode(0, &mut (&mut frame, alloc)).map_err(|_| TellError::FrameTooLong)?;
     if frame.as_slice().len() > FRAME_ROOM {
         return Err(TellError::RoomOverflow);
     }

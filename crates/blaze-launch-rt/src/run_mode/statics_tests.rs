@@ -45,7 +45,7 @@ const F_WIRE: Slot = Slot(7);
 const HELLO: &[u8; 16] = b"Hello, world!\n\0\0";
 
 /// `f`: `adrp x0, S@PAGE; ldr x0, [x0, S@PAGEOFF]; ret`: `S`'s address in `x0`.
-fn code(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
+fn code(alloc: Alloc<'static>) -> cap::Vec<u8> {
     let mut r = Emitted::new_in(alloc);
     {
         for inst in [ADRP_X0, LDR_X0, RET] {
@@ -61,7 +61,7 @@ fn code(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
 }
 
 /// A datum: `place`, align 8, `bytes`, and `words` as (offset, target or own, addend).
-fn datum(place: Place, bytes: &[u8], words: &[(u32, Option<Target>, i64)], alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
+fn datum(place: Place, bytes: &[u8], words: &[(u32, Option<Target>, i64)], alloc: Alloc<'static>) -> cap::Vec<u8> {
     let mut d = Datum::new_in(place, 3, alloc);
     d.bytes.extend_from_slice(bytes);
     for &(at, target, addend) in words {
@@ -75,28 +75,28 @@ fn datum(place: Place, bytes: &[u8], words: &[(u32, Option<Target>, i64)], alloc
     encoded_datum(&sealed, alloc)
 }
 
-fn encoded_datum<'a>(sealed: &SealedDatum<'_>, alloc: Alloc<'a>) -> Guarded<'a, cap::Vec<u8>> {
-    let mut out = guard(cap::Vec::new(), alloc);
-    sealed.encode(&mut (&mut out.get_mut().0, alloc));
+fn encoded_datum<'a>(sealed: &SealedDatum<'_>, alloc: Alloc<'a>) -> cap::Vec<u8> {
+    let mut out = cap::Vec::new();
+    sealed.encode(&mut (&mut out, alloc));
     out
 }
 
 /// The store: records by id.
 struct Store {
-    records: Guarded<'static, cap::Vec<(RecordId, Guarded<'static, cap::Vec<u8>>)>>,
+    records: cap::Vec<(RecordId, Guarded<'static, cap::Vec<u8>>)>,
 }
 
 impl Store {
-    fn put(&mut self, bytes: Guarded<'static, cap::Vec<u8>>) -> RecordId {
+    fn put(&mut self, bytes: cap::Vec<u8>) -> RecordId {
         let id = RecordId(blaze_blake3::hash(bytes.as_slice()));
-        self.records.get_mut().0.push((id, bytes));
+        self.records.push((id, bytes));
         id
     }
 }
 
 impl RecordSource for Store {
     fn bytes(&self, id: RecordId) -> Result<&[u8], RunModeError> {
-        match self.records.get().0.iter().find(|(it, _)| *it == id) {
+        match self.records.iter().find(|(it, _)| *it == id) {
             Some((_, bytes)) => Ok(bytes.get().0.as_slice()),
             None => Err(RunModeError::Missing { record: id, errno: 2 }),
         }
@@ -108,19 +108,19 @@ impl RecordSource for Store {
 struct Sim {
     next: u64,
     stubbed: Guarded<'static, cap::Vec<SlotId>>,
-    published: Guarded<'static, cap::Vec<(u32, u64, Guarded<'static, cap::Vec<u8>>)>>,
-    copied: Guarded<'static, cap::Vec<(u64, Guarded<'static, cap::Vec<u8>>)>>,
+    published: cap::Vec<(u32, u64, Guarded<'static, cap::Vec<u8>>)>,
+    copied: cap::Vec<(u64, Guarded<'static, cap::Vec<u8>>)>,
     /// "static", "store", "key" or "write", in order: no record's word is stored before the
     /// statics and rows it names.
-    order: Guarded<'static, cap::Vec<&'static str>>,
+    order: cap::Vec<&'static str>,
     /// Each [`Memory::write`]: its address and bytes.
-    written: Guarded<'static, cap::Vec<(u64, Guarded<'static, cap::Vec<u8>>)>>,
+    written: cap::Vec<(u64, Guarded<'static, cap::Vec<u8>>)>,
     /// The destructor the key was made with.
     ender: Option<u64>,
     /// The next free byte of the simulated data area ([`DATA`] up).
     data_next: u64,
     /// The room of each static published, in [`Sim::published`]'s order.
-    rooms: Guarded<'static, cap::Vec<Room>>,
+    rooms: cap::Vec<Room>,
     alloc: Alloc<'static>,
 }
 
@@ -131,14 +131,14 @@ impl Sim {
     fn new(alloc: Alloc<'static>) -> Self {
         Self {
             next: AREA,
-            stubbed: guard(cap::Vec::new(), alloc),
-            published: guard(cap::Vec::new(), alloc),
-            copied: guard(cap::Vec::new(), alloc),
-            order: guard(cap::Vec::new(), alloc),
-            written: guard(cap::Vec::new(), alloc),
+            stubbed: cap::Vec::new(),
+            published: cap::Vec::new(),
+            copied: cap::Vec::new(),
+            order: cap::Vec::new(),
+            written: cap::Vec::new(),
             ender: None,
             data_next: DATA,
-            rooms: guard(cap::Vec::new(), alloc),
+            rooms: cap::Vec::new(),
             alloc,
         }
     }
@@ -180,10 +180,10 @@ impl Memory for Sim {
     fn carry(&mut self, step: Step, placing: &Placing<'_>) -> Result<(), RunModeError> {
         match step {
             Step::Copy => {
-                let kept = guard({ <[_]>::to_vec(placing.code) }, self.alloc);
-                self.copied.get_mut().0.push((placing.code_at, kept));
+                let kept = { <[_]>::to_vec(placing.code) };
+                self.copied.push((placing.code_at, kept));
             }
-            Step::Store => { self.order.get_mut().0.push("store") },
+            Step::Store => { self.order.push("store") },
             Step::Register | Step::Flush => {}
         }
         Ok(())
@@ -200,23 +200,23 @@ impl Memory for Sim {
     }
 
     fn publish_static(&mut self, index: u32, at: u64, bytes: &[u8], room: Room) -> Result<(), RunModeError> {
-        let kept = guard({ <[_]>::to_vec(bytes) }, self.alloc);
-        self.published.get_mut().0.push((index, at, kept));
-        self.rooms.get_mut().0.push(room);
-        { self.order.get_mut().0.push("static"); }
+        let kept = { <[_]>::to_vec(bytes) };
+        self.published.push((index, at, kept));
+        self.rooms.push(room);
+        { self.order.push("static"); }
         Ok(())
     }
 
     fn thread_key(&mut self, ender: u64) -> Result<ThreadKey, RunModeError> {
         self.ender = Some(ender);
-        self.order.get_mut().0.push("key");
+        self.order.push("key");
         Ok(ThreadKey { key: KEY, root: KEY * 8 })
     }
 
     fn write(&mut self, at: u64, bytes: &[u8]) -> Result<(), RunModeError> {
-        let kept = guard({ <[_]>::to_vec(bytes) }, self.alloc);
-        self.written.get_mut().0.push((at, kept));
-        self.order.get_mut().0.push("write");
+        let kept = { <[_]>::to_vec(bytes) };
+        self.written.push((at, kept));
+        self.order.push("write");
         Ok(())
     }
 }
@@ -232,15 +232,15 @@ struct Seen {
 
 /// The entry's stub fired; then the parent's `Declare`, `Data` (when `told` holds any) and
 /// `Publish` of `f`'s record, the acts carried as the native driver does, to the first error.
-fn run(statics: impl IntoIterator<Item = (Symbol, Guarded<'static, cap::Vec<u8>>)>, twice: bool) -> Seen {
+fn run(statics: impl IntoIterator<Item = (Symbol, cap::Vec<u8>)>, twice: bool) -> Seen {
     run_with(code(blaze_own::testing::heap().alloc()), statics, twice, 0)
 }
 
 /// [`run`] of the record `code`, with `thread_locals` `ThreadLocals` messages (naming [`DESC`]
 /// and [`ENDER`]) after the `Data`.
 fn run_with(
-    code: Guarded<'static, cap::Vec<u8>>,
-    statics: impl IntoIterator<Item = (Symbol, Guarded<'static, cap::Vec<u8>>)>,
+    code: cap::Vec<u8>,
+    statics: impl IntoIterator<Item = (Symbol, cap::Vec<u8>)>,
     twice: bool,
     thread_locals: usize,
 ) -> Seen {
@@ -249,42 +249,42 @@ fn run_with(
 }
 
 fn run_declaring(
-    code: Guarded<'static, cap::Vec<u8>>,
-    statics: impl IntoIterator<Item = (Symbol, Guarded<'static, cap::Vec<u8>>)>,
+    code: cap::Vec<u8>,
+    statics: impl IntoIterator<Item = (Symbol, cap::Vec<u8>)>,
     twice: bool,
     thread_locals: usize,
     pairs: &[Declared],
 ) -> Seen {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut store = Store { records: guard(cap::Vec::new(), alloc) };
+    let mut store = Store { records: cap::Vec::new() };
     let f = store.put(code);
-    let mut told = guard(cap::Vec::new(), alloc);
+    let mut told = cap::Vec::new();
     for (symbol, bytes) in statics {
-        told.get_mut().0.push(Told { symbol: WireSymbol(symbol.0), record: store.put(bytes) });
+        told.push(Told { symbol: WireSymbol(symbol.0), record: store.put(bytes) });
     }
     let mut memory = Sim::new(alloc);
     let mut mode = RunMode::new(alloc);
-    let mut acts = guard(cap::Vec::new(), alloc);
+    let mut acts = cap::Vec::new();
     let entry = mode.start(F, &mut acts).expect("the entry is numbered");
     mode.on(Event::Tick(Nanos(1)), &mut acts).expect("a tick");
     mode.on(Event::Fired { thread: Thread(1), slot: entry }, &mut acts).expect("the entry's stub fires");
     mode.sent();
-    acts.get_mut().0.clear();
+    acts.clear();
 
-    let mut down = guard(cap::Vec::new(), alloc);
-    Down::Declare { pairs: List::of(pairs) }.encode(0, &mut (&mut down.get_mut().0, alloc)).expect("Declare encodes");
-    if !told.get().0.is_empty() {
-        Down::Data { data: List::of(told.get().0.as_slice()) }.encode(1, &mut (&mut down.get_mut().0, alloc)).expect("Data encodes");
+    let mut down = cap::Vec::new();
+    Down::Declare { pairs: List::of(pairs) }.encode(0, &mut (&mut down, alloc)).expect("Declare encodes");
+    if !told.is_empty() {
+        Down::Data { data: List::of(told.as_slice()) }.encode(1, &mut (&mut down, alloc)).expect("Data encodes");
         if twice {
-            Down::Data { data: List::of(&told.get().0[..1]) }.encode(2, &mut (&mut down.get_mut().0, alloc)).expect("Data encodes");
+            Down::Data { data: List::of(&told[..1]) }.encode(2, &mut (&mut down, alloc)).expect("Data encodes");
         }
     }
     for n in 0..thread_locals {
         Down::ThreadLocals { descriptor: WireSymbol(DESC.0), ender: WireSymbol(ENDER.0) }
-            .encode(10 + crate::wide(n), &mut (&mut down.get_mut().0, alloc))
+            .encode(10 + crate::wide(n), &mut (&mut down, alloc))
             .expect("ThreadLocals encodes");
     }
-    Down::Publish { slot: F_WIRE, tier: Tier::Zero, record: f }.encode(4, &mut (&mut down.get_mut().0, alloc)).expect("Publish encodes");
+    Down::Publish { slot: F_WIRE, tier: Tier::Zero, record: f }.encode(4, &mut (&mut down, alloc)).expect("Publish encodes");
     if let Err(why) = mode.on(Event::Frame(down.as_slice()), &mut acts) {
         return Seen { result: Err(why), memory };
     }
@@ -336,9 +336,9 @@ fn a_static_is_placed_before_the_record_that_names_it() {
     assert_eq!(m.order.get().0.first().copied(), Some("static"), "a static before any record's word: {:?}", m.order.get().0.as_slice());
     assert_eq!(m.order.get().0.iter().filter(|it| **it == "static").count(), 2);
     assert_eq!(m.order.get().0.last().copied(), Some("store"), "f's word last: {:?}", m.order.get().0.as_slice());
-    let (t_index, t_at, t_bytes) = &m.published.get().0[0];
+    let (t_index, t_at, t_bytes) = &m.published[0];
     let t_bytes = t_bytes.get().0.as_slice();
-    let (s_index, s_at, s_bytes) = &m.published.get().0[1];
+    let (s_index, s_at, s_bytes) = &m.published[1];
     let s_bytes = s_bytes.get().0.as_slice();
     assert_eq!(&s_bytes[..], &HELLO[..], "S's bytes are its initializer's");
     assert_eq!(*s_at % 8, 0, "S is aligned as its datum says");
@@ -348,7 +348,7 @@ fn a_static_is_placed_before_the_record_that_names_it() {
     assert_eq!(word(16), m.thunk(SlotId(0)), "T's third word holds f's thunk (f is slot 0)");
     assert_ne!(t_index, s_index);
 
-    let (code_at, code) = &m.copied.get().0[0];
+    let (code_at, code) = &m.copied[0];
     let code = code.get().0.as_slice();
     let first = u32::from_le_bytes(code[0..4].try_into().expect("4 bytes"));
     let second = u32::from_le_bytes(code[4..8].try_into().expect("4 bytes"));
@@ -383,18 +383,18 @@ fn the_oracle_catches_a_wrong_instance_and_a_zero_function_word() {
         Declared { symbol: WireSymbol(g.0), slot: Slot(5) },
     ];
     let placed = |first: Option<Symbol>, declared: &[Declared]| {
-        let mut words = guard(cap::Vec::new(), alloc);
+        let mut words = cap::Vec::new();
         if let Some(symbol) = first {
-            words.get_mut().0.push((0, Some(Target { space: Space::Func, symbol }), 0));
+            words.push((0, Some(Target { space: Space::Func, symbol }), 0));
         }
-        { words.get_mut().0.push((8, Some(Target { space: Space::Func, symbol: F }), 0)); }
-        let array = datum(Place::ReadOnly, &[0; 16], words.get().0.as_slice(), alloc);
+        { words.push((8, Some(Target { space: Space::Func, symbol: F }), 0)); }
+        let array = datum(Place::ReadOnly, &[0; 16], words.as_slice(), alloc);
         let seen = run_declaring(code(alloc), [(S, array)], false, 0, declared);
         assert_eq!(seen.result, Ok(()));
         if first == Some(g) {
             assert!(seen.memory.stubbed.get().0.contains(&SlotId(1)), "g must have a stub before its first call");
         }
-        let bytes = seen.memory.published.get().0[0].2.get().0.as_slice();
+        let bytes = seen.memory.published[0].2.get().0.as_slice();
         let first = u64::from_le_bytes(bytes[..8].try_into().unwrap());
         let second = u64::from_le_bytes(bytes[8..].try_into().unwrap());
         [first, second]
@@ -433,9 +433,9 @@ fn a_written_static_is_placed_in_the_data_area() {
     assert_eq!(seen.result, Ok(()), "the run placed both statics and f");
     let m = &seen.memory;
     assert_eq!(m.rooms.get().0.as_slice(), &[Room::Data, Room::Data], "both in the data area");
-    let (s_index, s_at, s_bytes) = &m.published.get().0[0];
+    let (s_index, s_at, s_bytes) = &m.published[0];
     let s_bytes = s_bytes.get().0.as_slice();
-    let (_, t_at, t_bytes) = &m.published.get().0[1];
+    let (_, t_at, t_bytes) = &m.published[1];
     let t_bytes = t_bytes.get().0.as_slice();
     assert!(*s_at >= DATA && *t_at >= DATA, "apart from the code area: {s_at:#x} {t_at:#x}");
     assert_eq!(&s_bytes[..], &HELLO[..], "S's bytes are its initializer's");
@@ -443,7 +443,7 @@ fn a_written_static_is_placed_in_the_data_area() {
     assert_eq!(*t_at % 16, 0, "T is aligned as its datum says");
     assert!(*t_at >= s_at + crate::wide(HELLO.len()), "the two do not overlap");
     assert_eq!(m.order.get().0.last().copied(), Some("store"), "f's word last: {:?}", m.order.get().0.as_slice());
-    let (code_at, code) = &m.copied.get().0[0];
+    let (code_at, code) = &m.copied[0];
     let code = code.get().0.as_slice();
     let first = u32::from_le_bytes(code[0..4].try_into().expect("4 bytes"));
     let second = u32::from_le_bytes(code[4..8].try_into().expect("4 bytes"));
@@ -458,7 +458,7 @@ const U: Symbol = Symbol([0x55; 32]);
 
 /// `h`: `adrp x0, V@PAGE; ldr x0, [x0, V@PAGEOFF]; ret`: `V`'s address in `x0`, as a `&dyn`'s
 /// metadata is made.
-fn vtable_code(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
+fn vtable_code(alloc: Alloc<'static>) -> cap::Vec<u8> {
     let mut r = Emitted::new_in(alloc);
     {
         for inst in [ADRP_X0, LDR_X0, RET] {
@@ -494,12 +494,12 @@ fn a_vtable_is_placed_as_a_datum_before_the_record_that_names_it() {
     let m = &seen.memory;
     assert_eq!(m.published.get().0.len(), 2, "both vtables placed");
     assert_eq!(m.order.get().0.last().copied(), Some("store"), "h's word last: {:?}", m.order.get().0.as_slice());
-    let (v_index, _, v_bytes) = &m.published.get().0[0];
+    let (v_index, _, v_bytes) = &m.published[0];
     let v_bytes = v_bytes.get().0.as_slice();
-    let (_, u_at, _) = &m.published.get().0[1];
+    let (_, u_at, _) = &m.published[1];
     let word = |at: usize| u64::from_le_bytes(v_bytes[at..at + 8].try_into().expect("8 bytes"));
     assert_eq!((word(0), word(8), word(16), word(24), word(32)), (m.thunk(SlotId(0)), 4, 4, m.thunk(SlotId(0)), *u_at), "V's words");
-    let (code_at, code) = &m.copied.get().0[0];
+    let (code_at, code) = &m.copied[0];
     let code = code.get().0.as_slice();
     let first = u32::from_le_bytes(code[0..4].try_into().expect("4 bytes"));
     let second = u32::from_le_bytes(code[4..8].try_into().expect("4 bytes"));
@@ -531,7 +531,7 @@ fn rejected_tls_descriptor_never_creates_a_pthread_key() {
 
     let mut mode = RunMode::new(alloc);
     let mut memory = Sim::new(alloc);
-    let mut acts = guard(cap::Vec::new(), alloc);
+    let mut acts = cap::Vec::new();
     mode.slots.bound_outside.insert(DESC.0, ());
     mode.tell_thread_locals(WireSymbol(DESC.0), WireSymbol(ENDER.0), &mut acts).unwrap();
     assert_eq!(mode.make_thread_locals(&mut memory), Err(RunModeError::DefinedAfterBound { symbol: DESC }));
@@ -549,7 +549,7 @@ fn tls_words_keep_first_use_indexes_through_table_growth() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut mode = RunMode::new(alloc);
     let mut memory = Sim::new(alloc);
-    let mut acts = guard(cap::Vec::new(), alloc);
+    let mut acts = cap::Vec::new();
     mode.tell_thread_locals(WireSymbol(DESC.0), WireSymbol(ENDER.0), &mut acts).unwrap();
     mode.make_thread_locals(&mut memory).unwrap();
     let made = super::thread_locals::made(&mut mode.thread_locals, RecordId([0; 32]), N).unwrap();
@@ -558,7 +558,7 @@ fn tls_words_keep_first_use_indexes_through_table_growth() {
         let symbol = Symbol([63 - u8::try_from(index).expect("small index"); 32]);
         let template = super::StaticAt { index: u32::try_from(index).expect("small index"), at: DATA, len: 8, align: 8 };
         *word = made.index_word(symbol, Ok(template), &mut memory).unwrap();
-        let writes = &memory.written.get().0;
+        let writes = &memory.written;
         let (at, bytes) = &writes[writes.len() - 2];
         assert_eq!(*at, *word);
         assert_eq!(bytes.get().0.as_slice(), &crate::wide(index).to_le_bytes());
@@ -566,7 +566,7 @@ fn tls_words_keep_first_use_indexes_through_table_growth() {
         assert_eq!(*count_at, AREA + u64::try_from(blaze_code::tls::DESC_COUNT).expect("descriptor offset"));
         assert_eq!(count.get().0.as_slice(), &(crate::wide(index) + 1).to_le_bytes());
     }
-    let writes = memory.written.get().0.len();
+    let writes = memory.written.len();
     for (index, word) in words.iter().enumerate().rev() {
         let symbol = Symbol([63 - u8::try_from(index).expect("small index"); 32]);
         assert_eq!(made.index_word(symbol, Err(RunModeError::ThreadLocalsFull), &mut memory), Ok(*word));
@@ -580,7 +580,7 @@ fn tls_words_keep_first_use_indexes_through_table_growth() {
 
 /// `g`: the access sequence's two loads, `adrp x0, DESC; ldr x0, [x0, DESC]` (the descriptor's
 /// address) and `adrp x1, N; ldr x1, [x1, N]` (`N`'s index), then `ret`.
-fn tls_code(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
+fn tls_code(alloc: Alloc<'static>) -> cap::Vec<u8> {
     let mut r = Emitted::new_in(alloc);
     {
         for inst in [ADRP_X0, LDR_X0, ADRP_X1, LDR_X1, RET] {
@@ -616,22 +616,22 @@ fn a_thread_local_is_numbered_from_its_template_before_the_record_naming_it() {
     let m = &seen.memory;
     assert_eq!(m.ender, Some(m.thunk(SlotId(1))), "the key's destructor is the ender's entry thunk (slot 1, after g)");
     assert_eq!(m.published.get().0.len(), 2, "the template and the descriptor: {:?}", m.order.get().0.as_slice());
-    let (n_index, n_at, n_bytes) = &m.published.get().0[0];
+    let (n_index, n_at, n_bytes) = &m.published[0];
     let n_bytes = n_bytes.get().0.as_slice();
     assert_eq!(&n_bytes[..], &7u32.to_le_bytes()[..], "N's template holds its initial value");
-    let (desc_index, desc_at, header) = &m.published.get().0[1];
+    let (desc_index, desc_at, header) = &m.published[1];
     let header = header.get().0.as_slice();
     assert_eq!(&header[..], &descriptor(KEY, KEY * 8, 0, CAP, desc_at + crate::wide(DESC_BYTES))[..], "the header");
     let row_at = desc_at + crate::wide(DESC_BYTES);
-    let row = m.written.get().0.iter().find(|(at, _)| *at == row_at).expect("row 0 written");
+    let row = m.written.iter().find(|(at, _)| *at == row_at).expect("row 0 written");
     assert_eq!(&row.1.get().0[..], &var_row(4, 8, *n_at, 4)[..], "row 0 is N's template");
-    let count = m.written.get().0.iter().find(|(at, _)| *at == desc_at + u64::try_from(DESC_COUNT).expect("descriptor offset")).expect("count written");
+    let count = m.written.iter().find(|(at, _)| *at == desc_at + u64::try_from(DESC_COUNT).expect("descriptor offset")).expect("count written");
     assert_eq!(&count.1.get().0[..], &1u64.to_le_bytes()[..], "one row");
-    let index_word = &m.written.get().0[1];
+    let index_word = &m.written[1];
     assert_eq!(m.written.get().0.last().unwrap().0, desc_at + u64::try_from(DESC_COUNT).expect("descriptor offset"));
     assert_eq!(&index_word.1.get().0[..], &0u64.to_le_bytes()[..], "N's index is 0");
     assert_eq!(m.order.get().0.last().copied(), Some("store"), "g's word after every row and word: {:?}", m.order.get().0.as_slice());
-    let (code_at, code) = &m.copied.get().0[0];
+    let (code_at, code) = &m.copied[0];
     let code = code.get().0.as_slice();
     let inst = |i: usize| u32::from_le_bytes(code[4 * i..4 * i + 4].try_into().expect("4 bytes"));
     assert_eq!(adrp_ldr_target(inst(0), inst(1), *code_at), Some(m.static_word(*desc_index)), "g's first load reads the descriptor's word");

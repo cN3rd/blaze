@@ -63,10 +63,10 @@ struct BranchJoinState {
 
 impl DropWith<Alloc<'_>> for BranchJoinState {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.before.drop_with(alloc);
-        self.joined.drop_with(alloc);
-        self.result_locals.drop_with(alloc);
-        self.scrutinee_locals.drop_with(alloc);
+        drop(self.before);
+        drop(self.joined);
+        drop(self.result_locals);
+        drop(self.scrutinee_locals);
     }
 }
 
@@ -239,8 +239,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut val_pool = crate::scratch_vec::<PatId>(alloc);
         let mut val_marks = crate::scratch_vec::<usize>(alloc);
         let mut joins = crate::guard_nested_vec(Vec::<BranchJoinState>::new(), alloc);
-        let mut loop_saves = crate::guard_nested_vec(Vec::<Vec<BorrowEdge>>::new(), alloc);
-        let mut defer_scopes = crate::guard_nested_vec(Vec::<Vec<ExprId>>::new(), alloc);
+        let mut loop_saves = Vec::<Vec<BorrowEdge>>::new();
+        let mut defer_scopes = Vec::<Vec<ExprId>>::new();
         let mut ticks: usize = 0;
 
         steps.push(Step::Eval { expr: root, as_place_write: false });
@@ -441,14 +441,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         steps.push(Step::LoopAfter { body, saved_idx, remaining });
                         steps.push(Step::Eval { expr: body, as_place_write: false });
                     } else {
-                        loop_saves.pop().ok_or(CheckError::Malformed(crate::error::Malformed::Expr(body)))?.drop_with(alloc);
+                        drop(loop_saves.pop().ok_or(CheckError::Malformed(crate::error::Malformed::Expr(body)))?);
                         val_marks.push(val_pool.len());
                     }
                 }
                 Step::BlockExitDefers { defer_idx } => {
                     let scope_defers =
                         defer_scopes.pop().ok_or(CheckError::Malformed(crate::error::Malformed::Expr(root)))?;
-                    let scope_defers = LinearGuard::new(scope_defers, |v| v.drop_with(alloc));
+                    let scope_defers = LinearGuard::new(scope_defers, |v| drop(v));
                     if defer_scopes.len() != defer_idx {
                         return Err(CheckError::Malformed(crate::error::Malformed::Expr(root)).into());
                     }

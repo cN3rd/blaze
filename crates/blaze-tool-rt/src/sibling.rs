@@ -214,7 +214,7 @@ pub fn valid_subcommand(name: &str) -> bool {
 /// 3. Nonempty PATH entries in order, excluding previously tested paths.
 #[derive(Debug, PartialEq, Eq)]
 pub struct CandidatePaths<'a> {
-    pub paths: Scratch<'a, Guarded<'a, String>>,
+    pub paths: Scratch<Guarded<'a, String>>,
 }
 
 /// Backslashes in Unix directory names are literal bytes.
@@ -297,23 +297,23 @@ pub fn candidate_paths<'a>(
         .filter(|dir| !dir.is_empty())
         .map(|dir| (dir, beside.as_slice()));
     {
-        let mut paths: Scratch<'a, Guarded<'a, String>> = Scratch::with_capacity(2, alloc);
+        let mut paths: Scratch<Guarded<'a, String>> = Scratch::with_capacity(2, alloc);
         for (dir, parts) in [local, home].into_iter().flatten() {
-            let mut path = guard(String::new(), alloc);
-            join_path(&mut path.0, dir, parts, sep, exe_suffix);
+            let mut path = String::new();
+            join_path(&mut path, dir, parts, sep, exe_suffix);
             if !paths.as_slice().iter().any(|seen| seen.as_str() == path.as_str()) {
                 paths.push(path);
             }
         }
         let preferred = paths.len();
-        let mut seen = guard(BTreeSet::new(), alloc);
+        let mut seen = BTreeSet::new();
         for (dir, parts) in path_dirs {
             // Index borrowed directory components before appending the binary name.
             // A nonempty all-separator directory always denotes the root.
             let normalized = dir.trim_end_matches(['/', sep]);
-            if seen.0.insert(normalized) {
-                let mut path = guard(String::new(), alloc);
-                join_path(&mut path.0, dir, parts, sep, exe_suffix);
+            if seen.insert(normalized) {
+                let mut path = String::new();
+                join_path(&mut path, dir, parts, sep, exe_suffix);
                 if !paths.as_slice().iter().take(preferred).any(|p| p.as_str() == path.as_str()) {
                     paths.push(path);
                 }
@@ -328,7 +328,7 @@ pub fn candidate_paths<'a>(
 #[derive(Debug, PartialEq, Eq)]
 pub struct MissingTool<'a> {
     pub tool: SiblingTool,
-    pub searched: Scratch<'a, Guarded<'a, String>>,
+    pub searched: Scratch<Guarded<'a, String>>,
 }
 
 impl MissingTool<'_> {
@@ -380,15 +380,15 @@ pub fn render_missing_tool_fix_box<'a>(
     missing: &MissingTool<'_>,
     caps: Caps,
     alloc: Alloc<'a>,
-) -> Guarded<'a, String> {
-    let mut rendered = guard(String::new(), alloc);
+) -> String {
+    let mut rendered = String::new();
     let options = [FixOption {
         label: missing.tool.fix_label(),
         file_hint: "",
         command: missing.tool.build_command(),
         code_lines: &[],
     }];
-    fix_box(&mut rendered.0, &FixBox { title: "fix", options: &options }, caps, alloc);
+    fix_box(&mut rendered, &FixBox { title: "fix", options: &options }, caps, alloc);
     rendered
 }
 
@@ -476,7 +476,7 @@ pub fn normalize_tool_argv<'a, 'b>(
     accepted_subs: &[&str],
     raw_argv: &[&'a str],
     alloc: Alloc<'b>,
-) -> Scratch<'b, &'a str> {
+) -> Scratch<&'a str> {
     let tail = raw_argv.get(1..).unwrap_or(&[]);
     let already_has_sub = tail
         .first()

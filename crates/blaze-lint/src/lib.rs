@@ -1484,11 +1484,11 @@ impl<'a> DropWith<Alloc<'a>> for FindingColumns {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { list, args, fixes, edits, text } = self;
-        list.drop_with(alloc);
-        args.drop_with(alloc);
-        fixes.drop_with(alloc);
-        edits.drop_with(alloc);
-        text.drop_with(alloc);
+        drop(list);
+        drop(args);
+        drop(fixes);
+        drop(edits);
+        drop(text);
     }
 }
 

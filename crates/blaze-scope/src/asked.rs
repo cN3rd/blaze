@@ -348,11 +348,11 @@ pub(crate) fn facts_digest(facts: CrateFacts<'_>, alloc: Alloc<'_>) -> ContentId
         feed(&mut h, reaches);
     } else {
         {
-            let mut set = guard(Vec::with_capacity(reaches.len()), alloc);
-            set.0.extend(reaches.iter());
-            set.0.sort_unstable();
-            dedup_sorted(&mut set.0);
-            feed(&mut h, Reaches::Keys(set.0.as_slice()));
+            let mut set = Vec::with_capacity(reaches.len());
+            set.extend(reaches.iter());
+            set.sort_unstable();
+            dedup_sorted(&mut set);
+            feed(&mut h, Reaches::Keys(set.as_slice()));
         }
     }
     h.finish()
@@ -384,14 +384,14 @@ pub(crate) fn encode<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)
 }
 
 fn encode_in<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>], alloc: Alloc<'b>) -> GuardedVec<'b, u8> {
-    let mut handed = guard(<[_]>::to_vec(handed), alloc);
-    handed.0.sort_unstable();
-    dedup_sorted(&mut handed.0);
-    let handed = handed.0.as_slice();
-    let mut asked = guard(<[_]>::to_vec(asked), alloc);
-    asked.0.sort_unstable();
-    dedup_sorted(&mut asked.0);
-    let asked = asked.0.as_slice();
+    let mut handed = <[_]>::to_vec(handed);
+    handed.sort_unstable();
+    dedup_sorted(&mut handed);
+    let handed = handed.as_slice();
+    let mut asked = <[_]>::to_vec(asked);
+    asked.sort_unstable();
+    dedup_sorted(&mut asked);
+    let asked = asked.as_slice();
     // Refuse the whole record before writing a header. A truncated question list
     // could otherwise be accepted by the unchanged-exports fast path.
     let Some((n_handed, n_asked, size)) = record_size(handed.len(), asked.len(), asked.iter().map(|q| q.name.len())) else {

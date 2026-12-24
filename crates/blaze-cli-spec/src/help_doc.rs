@@ -72,12 +72,12 @@ const _: () = assert!(core::mem::size_of::<HelpExample>() == 48);
 
 impl Drop for HelpDoc<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.command, String::new()).drop_with(self.alloc);
-        take_option(&mut self.summary).drop_with(self.alloc);
-        replace_linear(&mut self.usage, Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(replace_linear(&mut self.command, String::new()));
+        drop(take_option(&mut self.summary));
+        drop(replace_linear(&mut self.usage, Vec::new()));
         replace_linear(&mut self.sections, Vec::new()).drop_with_alloc_elems(self.alloc);
         replace_linear(&mut self.examples, Vec::new()).drop_with_alloc_elems(self.alloc);
-        replace_linear(&mut self.notes, Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(replace_linear(&mut self.notes, Vec::new()));
     }
 }
 
@@ -143,8 +143,8 @@ impl fmt::Debug for HelpExample {
 impl<'a> DropWith<Alloc<'a>> for HelpSection {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.title.drop_with(alloc);
-        self.see_also.drop_with(alloc);
+        drop(self.title);
+        drop(self.see_also);
         self.items.drop_with_alloc_elems(alloc);
     }
 }
@@ -152,17 +152,17 @@ impl<'a> DropWith<Alloc<'a>> for HelpSection {
 impl<'a> DropWith<Alloc<'a>> for HelpItem {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.desc.drop_with(alloc);
-        self.badge.drop_with(alloc);
+        drop(self.name);
+        drop(self.desc);
+        drop(self.badge);
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for HelpExample {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.cmd.drop_with(alloc);
-        self.desc.drop_with(alloc);
+        drop(self.cmd);
+        drop(self.desc);
     }
 }
 
@@ -176,7 +176,7 @@ impl<'a> DropWith<Alloc<'a>> for CleanLine<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         if let Self::Owned(line) = self {
-            line.drop_with(alloc);
+            drop(line);
         }
     }
 }
@@ -556,7 +556,7 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
                             let clean_owned = String::from(clean_d);
                             drop(replace_linear(&mut item.desc, clean_owned));
                         }
-                        replace_linear(&mut item.badge, Some(badge_owned)).drop_with(alloc);
+                        drop(replace_linear(&mut item.badge, Some(badge_owned)));
                     }
                 }
                 continue;
@@ -948,7 +948,7 @@ use blaze_own::DropWith;
             promoted.as_str(),
             "Run `git help -a` or `git` with `-v`; don't touch 'other text' or it's fine."
         );
-        promoted.drop_with(alloc);
+        drop(promoted);
     }
 
     #[test]

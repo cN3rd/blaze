@@ -895,7 +895,7 @@ pub fn synthesize_frames(
     }
 
     let samples = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_samples).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
-    let mut samples = LinearGuard::new(samples, |v| v.drop_with(alloc));
+    let mut samples = LinearGuard::new(samples, |v| drop(v));
 
     let fs = u32_to_f32(SAMPLE_RATE_HZ);
     let master_gain = f32_clamp(opts.master_gain, 0.1, 2.0);
@@ -1038,7 +1038,7 @@ pub fn synthesize_sustained_phoneme(
         });
     }
     let frames = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
-    let mut frames = LinearGuard::new(frames, |v| v.drop_with(alloc));
+    let mut frames = LinearGuard::new(frames, |v| drop(v));
     let denom = usize_to_f32(n);
     for i in 0..n {
         let progress = (usize_to_f32(i) + 0.5) / denom;

@@ -165,29 +165,29 @@ fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Resul
         }
         let listing = "opendir(/proc/<pid>/fd)";
         let entries = fs::read_dir(path.as_str()).map_err(|error| io_refused(listing, pid, &error))?;
-        let mut links = guard(Vec::new(), alloc);
+        let mut links = Vec::new();
         for entry in entries {
             let entry = entry.map_err(|error| io_refused(listing, pid, &error))?;
             let Some(fd) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok()) else {
                 continue;
             };
             match fs::read_link(entry.path()) {
-                Ok(target) => links.get_mut().0.push((fd, guard(<[_]>::to_vec(target.as_os_str().as_bytes()), alloc))),
+                Ok(target) => links.push((fd, <[_]>::to_vec(target.as_os_str().as_bytes()))),
                 // Closed since the listing: no longer open.
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => return Err(io_refused("readlink(/proc/<pid>/fd/<n>)", pid, &error)),
             }
         }
         links.as_mut_slice().sort_unstable_by_key(|&(fd, _)| fd);
-        let mut wanted = guard(Vec::new(), alloc);
+        let mut wanted = Vec::new();
         for (_, target) in links.as_slice().iter() {
-            if let FdLink::Socket(inode) = fd_link(target.get().0.as_slice()) {
-                wanted.get_mut().0.push(inode);
+            if let FdLink::Socket(inode) = fd_link(target.as_slice()) {
+                wanted.push(inode);
             }
         }
         wanted.as_mut_slice().sort_unstable();
-        wanted.get_mut().0.dedup();
-        let mut sockets = guard(Vec::new(), alloc);
+        wanted.dedup();
+        let mut sockets = Vec::new();
         if !wanted.as_slice().is_empty() {
             let tables: [(&str, &'static str, Proto, bool); 4] = [
                 ("tcp", "read(/proc/<pid>/net/tcp)", Proto::Tcp, false),
@@ -206,12 +206,12 @@ fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Resul
                     Err(error) if error.kind() == io::ErrorKind::NotFound && v6 => continue,
                     Err(error) => return Err(io_refused(call, pid, &error)),
                 };
-                proc_net_sockets(bytes.as_slice(), proto, v6, wanted.as_slice(), &mut sockets.get_mut().0).map_err(|_| refused(call, pid, Errno::Inval))?;
+                proc_net_sockets(bytes.as_slice(), proto, v6, wanted.as_slice(), &mut sockets).map_err(|_| refused(call, pid, Errno::Inval))?;
             }
         }
         sockets.as_mut_slice().sort_unstable_by_key(|&(inode, _)| inode);
         for (_, target) in links.as_slice().iter() {
-            facts.add_linux_fd(target.get().0.as_slice(), sockets.as_slice());
+            facts.add_linux_fd(target.as_slice(), sockets.as_slice());
         }
         Ok(())
     }

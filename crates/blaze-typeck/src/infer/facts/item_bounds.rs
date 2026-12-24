@@ -310,9 +310,9 @@ impl<'a> FactCache<'a> {
         put: &mut Vec<u32>,
         site: crate::error::ParamSite,
     ) -> Result<STy, Stop> {
-        self.work.value_mut().clear();
-        {  self.work.value_mut().push((root.0, false)); }
-        while let Some((n, expanded)) = self.work.value_mut().pop() {
+        self.work.clear();
+        {  self.work.push((root.0, false)); }
+        while let Some((n, expanded)) = self.work.pop() {
             if self.memo.contains_key(&(c.tab, n)) {
                 continue;
             }
@@ -326,14 +326,14 @@ impl<'a> FactCache<'a> {
                 continue;
             }
             if !expanded {
-                {  self.work.value_mut().push((n, true)); }
-                self.kids.value_mut().clear();
-                {  crate::portable::node_children(c.t, node, self.kids.value_mut())?; }
+                {  self.work.push((n, true)); }
+                self.kids.clear();
+                {  crate::portable::node_children(c.t, node, self.kids)?; }
                 for &ch in self.kids.iter() {
                     if ch >= n {
                         return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: ch }).into());
                     }
-                    {  self.work.value_mut().push((ch, false)); }
+                    {  self.work.push((ch, false)); }
                 }
                 continue;
             }

@@ -106,13 +106,13 @@ pub(super) fn add_macro_side<'a>(
     alloc: Alloc<'a>,
 ) -> Result<(), UnitsError<'a>> {
     let units = graph.units.as_slice();
-    let mut macros = guard(Vec::new(), alloc);
+    let mut macros = Vec::new();
     for (at, u) in units.iter().enumerate() {
         if at_of[at] != usize::MAX && macro_crates.is_macro_crate(u) && members.contains_key(&u.package) {
-            macros.0.push(at);
+            macros.push(at);
         }
     }
-    let macros = macros.0.as_slice();
+    let macros = macros.as_slice();
     if macros.is_empty() {
         return Ok(());
     }
@@ -128,31 +128,31 @@ pub(super) fn add_macro_side<'a>(
 
     // The members' proc macros' dependency closure, by a work list; a proc macro reached is
     // kept and not followed.
-    let cfg_base = cfg_base.0.as_slice();
-    let mut reached = guard(Vec::from_iter(core::iter::repeat_n(false, units.len())), alloc);
-    let mut todo = guard(Vec::<usize>::new(), alloc);
+    let cfg_base = cfg_base.as_slice();
+    let mut reached = Vec::from_iter(core::iter::repeat_n(false, units.len()));
+    let mut todo = Vec::<usize>::new();
     for &at in macros.iter() {
-        todo.0.extend(units[at].deps.iter().map(|d| d.unit.index()));
+        todo.extend(units[at].deps.iter().map(|d| d.unit.index()));
     }
-    while let Some(at) = todo.0.pop() {
-        if reached.0[at] {
+    while let Some(at) = todo.pop() {
+        if reached[at] {
             continue;
         }
-        reached.0[at] = true;
+        reached[at] = true;
         if units[at].kind != UnitKind::ProcMacro {
-            todo.0.extend(units[at].deps.iter().map(|d| d.unit.index()));
+            todo.extend(units[at].deps.iter().map(|d| d.unit.index()));
         }
     }
-    let mut side_at = guard(Vec::from_iter(core::iter::repeat_n(usize::MAX, units.len())), alloc);
+    let mut side_at = Vec::from_iter(core::iter::repeat_n(usize::MAX, units.len()));
     let mut next = crates.len();
     for (at, u) in units.iter().enumerate() {
-        if reached.0[at] && matches!(u.kind, UnitKind::Lib | UnitKind::ProcMacro) {
-            side_at.0[at] = next;
+        if reached[at] && matches!(u.kind, UnitKind::Lib | UnitKind::ProcMacro) {
+            side_at[at] = next;
             next += 1;
         }
     }
 
-    let side_at = side_at.0.as_slice();
+    let side_at = side_at.as_slice();
     for (at, u) in units.iter().enumerate() {
         if side_at[at] == usize::MAX {
             continue;
@@ -280,14 +280,14 @@ fn side_toolchain<'a>(
     view: ToolchainView<'a>,
     out: &mut GuardedVec<'a, UnitCrate<'a>>,
     alloc: Alloc<'a>,
-) -> Result<Option<(SideSysroot, Guarded<'a, Vec<(&'a str, Option<&'a str>)>>)>, UnitsError<'a>> {
+) -> Result<Option<(SideSysroot, Vec<(&'a str, Option<&'a str>)>)>, UnitsError<'a>> {
     let (Some(rows), Some(target_cfg)) = (view.units(MACRO_TARGET), view.cfg(MACRO_TARGET)) else { return Ok(None) };
-    let mut cfg_base = guard(Vec::new(), alloc);
-    cfg_base.0.extend(target_cfg);
-    cfg_base.0.extend_from_slice(PROFILE);
-    let mut all = guard(Vec::new(), alloc);
-    all.0.extend(rows);
-    let all = all.0.as_slice();
+    let mut cfg_base = Vec::new();
+    cfg_base.extend(target_cfg);
+    cfg_base.extend_from_slice(PROFILE);
+    let mut all = Vec::new();
+    all.extend(rows);
+    let all = all.as_slice();
     // core, alloc, std, proc_macro: the first target-side library unit of each role.
     let mut found = [None; 4];
     for (at, row) in all.iter().enumerate() {
@@ -305,29 +305,29 @@ fn side_toolchain<'a>(
     }
     let [Some(core), Some(alloc_unit), Some(std), Some(proc_macro)] = found else { return Ok(None) };
 
-    let mut keep = guard(Vec::from_iter(core::iter::repeat_n(false, all.len())), alloc);
-    let mut todo = guard(Vec::new(), alloc);
-    todo.0.extend([core, alloc_unit, std, proc_macro]);
-    while let Some(u) = todo.0.pop() {
-        if keep.0[u] {
+    let mut keep = Vec::from_iter(core::iter::repeat_n(false, all.len()));
+    let mut todo = Vec::new();
+    todo.extend([core, alloc_unit, std, proc_macro]);
+    while let Some(u) = todo.pop() {
+        if keep[u] {
             continue;
         }
-        keep.0[u] = true;
+        keep[u] = true;
         if all[u].kind != ToolchainKind::ProcMacro {
-            todo.0.extend(all[u].deps().map(|(_, d)| idx(d)));
+            todo.extend(all[u].deps().map(|(_, d)| idx(d)));
         }
     }
     let kept = |row: &UnitRow<'_>| row.kind == ToolchainKind::ProcMacro || (row.kind == ToolchainKind::Lib && !row.for_host);
     let first = out.len();
-    let mut at_of = guard(Vec::from_iter(core::iter::repeat_n(usize::MAX, all.len())), alloc);
+    let mut at_of = Vec::from_iter(core::iter::repeat_n(usize::MAX, all.len()));
     let mut n = 0;
     for (u, row) in all.iter().enumerate() {
-        if keep.0[u] && kept(row) {
-            at_of.0[u] = first + n;
+        if keep[u] && kept(row) {
+            at_of[u] = first + n;
             n += 1;
         }
     }
-    let at_of = at_of.0.as_slice();
+    let at_of = at_of.as_slice();
     for (u, row) in all.iter().enumerate() {
         if at_of[u] == usize::MAX {
             continue;
@@ -364,8 +364,8 @@ fn side_toolchain<'a>(
         }
         let mut features = GuardedVec::new_in(alloc);
         features.extend(row.features());
-        let mut cfg = GuardedVec::with_capacity_in(cfg_base.0.len() + features.len(), alloc);
-        cfg.extend(cfg_base.0.iter().copied());
+        let mut cfg = GuardedVec::with_capacity_in(cfg_base.len() + features.len(), alloc);
+        cfg.extend(cfg_base.iter().copied());
         cfg.extend(features.iter().map(|f| ("feature", Some(*f))));
         let key = toolchain_unit_hasher(&krate.pack, row.kind, krate.edition, features.iter().copied());
         out.push(UnitCrate {

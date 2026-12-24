@@ -479,7 +479,7 @@ impl<'a, N: BodyNames<'a>> BodyNames<'a> for Logged<'_, '_, N> {
 #[derive(Clone, Copy)]
 struct Frame<'t, 'n, 's> {
     text: &'t str,
-    nested: &'n Nested<'s>,
+    nested: &'n Nested,
     locals: &'n Locals<'t, 's>,
     /// The offset of `text` in the body's text.
     offset: u32,
@@ -536,7 +536,7 @@ enum Local {
 }
 
 impl<'t, 's> Locals<'t, 's> {
-    fn index(text: &'t str, nested: &Nested<'_>, alloc: Alloc<'s>) -> Self {
+    fn index(text: &'t str, nested: &Nested, alloc: Alloc<'s>) -> Self {
         let mut out = Self {
             rules: GuardedVec::new_in(alloc),
             names: GuardedVec::new_in(alloc),
@@ -659,10 +659,10 @@ impl<'a, 'p, 'r, 'o, N: BodyNames<'a>> Pass<'p, 'r, 'o, N> {
 
     /// Why the innermost of the frames (its calls, then its local items' texts) makes the body a
     /// surface body.
-    fn frame(&mut self, text: &'a str, nested: Nested<'o>) -> Option<SurfaceWhy> {
+    fn frame(&mut self, text: &'a str, nested: Nested) -> Option<SurfaceWhy> {
         struct OwnedFrame<'a, 'o> {
             text: &'a str,
-            nested: Nested<'o>,
+            nested: Nested,
             locals: Locals<'a, 'o>,
             offset: u32,
             outer: (u32, u32),

@@ -45,7 +45,7 @@ fn attrs<'a, 's>(
     stream: &TokenStream<'s>,
     attrs: &'a [RawAttr],
     expected: &str,
-) -> Result<GuardedVec<'s, MetaItem<'a>>, Declined> {
+) -> Result<GuardedVec<MetaItem<'a>>, Declined> {
     let mut items = { let alloc = stream.allocator(); GuardedVec::<MetaItem<'a>>::empty(alloc) };
     for attr in attrs {
         match attr.path.as_str() {
@@ -168,7 +168,7 @@ fn wrapper(stream: &TokenStream<'_>, range: (usize, usize), name: &str) -> Optio
     (inner.0 == open + 1).then_some(inner)
 }
 
-fn field_shape(stream: &TokenStream<'_>, field: &ParsedField<'_>) -> Result<(FieldShape, String), Declined> {
+fn field_shape(stream: &TokenStream<'_>, field: &ParsedField) -> Result<(FieldShape, String), Declined> {
     if field.ty == "()" {
         return Err(Declined::Shape);
     }
@@ -201,7 +201,7 @@ struct Arg {
 
 fn argument(
     stream: &TokenStream<'_>,
-    field: &ParsedField<'_>,
+    field: &ParsedField,
     field_name: &str,
     legacy_errors: bool,
 ) -> Result<Arg, Declined> {
@@ -344,7 +344,7 @@ struct Fields {
 
 fn fields(
     stream: &TokenStream<'_>,
-    fields: &[ParsedField<'_>],
+    fields: &[ParsedField],
     for_variant: bool,
     legacy_errors: bool,
 ) -> Result<Fields, Declined> {
@@ -419,7 +419,7 @@ fn group(id: &str, plan: &Fields) -> String {
 
 fn command_impl(
     stream: &TokenStream<'_>,
-    adt: &ParsedAdt<'_>,
+    adt: &ParsedAdt,
     parser: bool,
     legacy_errors: bool,
 ) -> Result<String, Declined> {
@@ -474,7 +474,7 @@ fn matches_impl(name: &str, construct: &str, update: &str) -> String {
 
 fn args_impl(
     stream: &TokenStream<'_>,
-    adt: &ParsedAdt<'_>,
+    adt: &ParsedAdt,
     command: &CommandAttrs,
     legacy_errors: bool,
 ) -> Result<String, Declined> {
@@ -505,7 +505,7 @@ fn args_impl(
 
 fn subcommand_impl(
     stream: &TokenStream<'_>,
-    adt: &ParsedAdt<'_>,
+    adt: &ParsedAdt,
     command: &CommandAttrs,
     legacy_errors: bool,
 ) -> Result<String, Declined> {
@@ -639,7 +639,7 @@ fn subcommand_impl(
     ))
 }
 
-fn value_enum(stream: &TokenStream<'_>, adt: &ParsedAdt<'_>) -> Result<String, Declined> {
+fn value_enum(stream: &TokenStream<'_>, adt: &ParsedAdt) -> Result<String, Declined> {
     if !attrs(stream, &adt.attrs, "value")?.is_empty() {
         return Err(Declined::Attribute);
     }

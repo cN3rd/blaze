@@ -298,7 +298,7 @@ struct ActiveCap {
 
 /// Classification of a callee `using` parameter for unified capability + scoped behavioral trait
 /// instance resolution.
-enum ScopedParamKind<'a> {
+enum ScopedParamKind {
     /// Ordinary concrete capability (`using alloc: Alloc<'_>`, `using cx: &Cx`, etc.).
     Concrete,
     /// Attempted to scope an intrinsic soundness trait (`Copy`, `Drop`, `DropWith`, `Send`,
@@ -309,12 +309,12 @@ enum ScopedParamKind<'a> {
     Generic {
         req_ref_mutbl: Option<Mutbl>,
         req_inner: Ty,
-        bounds: crate::zir::Guarded<'a, blaze_own::cap::Vec<(ItemKey, TyList)>>,
+        bounds: blaze_own::cap::Vec<(ItemKey, TyList)>,
     },
     /// Dynamic trait-object scoped behavioral trait parameter (`using ord: &dyn OrdStrategy<T>`).
     Dynamic {
         req_ref_mutbl: Option<Mutbl>,
-        bounds: crate::zir::Guarded<'a, blaze_own::cap::Vec<(ItemKey, TyList)>>,
+        bounds: blaze_own::cap::Vec<(ItemKey, TyList)>,
     },
 }
 
@@ -337,7 +337,7 @@ struct ActiveRegions {
 
 impl DropWith<Alloc<'_>> for ActiveRegions {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.stack.drop_with(alloc);
+        drop(self.stack);
         self.names.drop_with(alloc);
         self.patterns.drop_with(alloc);
     }
@@ -854,9 +854,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         ({ pat_closure_depth.try_resize(n_pats, 0) }).map_err(table_alloc)?;
         // Per enclosing closure/async block frame (index `k` = closure depth `k + 1`):
         // outer-declared region types and owner pats captured by that closure/async block.
-        let mut closure_captures = crate::guard_nested_vec(
-            blaze_own::cap::Vec::<blaze_own::cap::Vec<(RegionTyId, Option<PatId>)>>::new(), alloc,
-        );
+        let mut closure_captures = blaze_own::cap::Vec::<blaze_own::cap::Vec<(RegionTyId, Option<PatId>)>>::new();
         // Per enclosing closure/async block frame: Capless reach capabilities (`RcapSet`)
         // witnessing outer `using` / local-region capabilities captured by that closure.
         let mut closure_rcaps = crate::scratch_vec::<RcapSet>(alloc);
@@ -2550,7 +2548,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         param_name: Name,
         req_ty: Ty,
         alloc: Alloc<'a>,
-    ) -> Result<ScopedParamKind<'a>, Stop> {
+    ) -> Result<ScopedParamKind, Stop> {
         let req_ty = self.ty.shallow_resolve(req_ty);
         let (req_ref_mutbl, req_inner) = if let TyView::Ref(m, inner) = self.ty.view(req_ty) {
             (Some(m), self.ty.shallow_resolve(inner))
@@ -2769,7 +2767,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         ord_u32: u32,
         param_name: Name,
         req_ty: Ty,
-        kind: ScopedParamKind<'a>,
+        kind: ScopedParamKind,
         explicit_empty_using: bool,
         ctx_frames: &[usize],
         ctx_bindings: &[ActiveCap],

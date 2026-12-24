@@ -229,7 +229,7 @@ pub fn lower_func_to_lir<B: Allocator + Copy>(
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
 
-    let mut val_map = LinearGuard::new(CompactVec::<Value>::new(), |v| v.drop_with(alloc));
+    let mut val_map = LinearGuard::new(CompactVec::<Value>::new(), |v| drop(v));
     val_map.resize(module.val_count(), Value(u32::MAX));
 
     for &p in root_params {
@@ -239,7 +239,7 @@ pub fn lower_func_to_lir<B: Allocator + Copy>(
         }
     }
 
-    let mut stack = LinearGuard::new(CompactVec::<LowerFrame>::new(), |v| v.drop_with(alloc));
+    let mut stack = LinearGuard::new(CompactVec::<LowerFrame>::new(), |v| drop(v));
     stack.push(LowerFrame { region: root, next_node: 0, finish: RegionFinish::FuncReturn });
 
     while let Some(top) = stack.as_mut_slice().last_mut() {

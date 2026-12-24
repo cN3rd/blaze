@@ -160,7 +160,7 @@ impl core::fmt::Debug for ProbeBytes<'_> {
 /// Reads a regular file up to `cap` bytes into `alloc`, refusing larger inputs with `InvalidData`.
 pub fn read_file_capped<'a>(path: &Path, cap: usize, alloc: Alloc<'a>) -> io::Result<ProbeBytes<'a>> {
     let file = open_regular(path)?;
-    let mut out = ProbeBytes(LinearGuard::new((CapVec::new(), alloc), |(bytes, alloc)| bytes.drop_with(alloc)));
+    let mut out = ProbeBytes(LinearGuard::new((CapVec::new(), alloc), |(bytes, alloc)| drop(bytes)));
     read_probe(file, cap, &mut out.0.0)?;
     Ok(out)
 }
@@ -317,7 +317,7 @@ pub fn rpc_ask_rustc_probe<'a>(
     let rpc_dir = folder.join(RPC_DIR);
     let mut req_bytes = GuardedVec::new_in(alloc);
     {
-        let mut env_owned = LinearGuard::new(CapVec::new(), |pairs| pairs.drop_with(alloc));
+        let mut env_owned = LinearGuard::new(CapVec::new(), |pairs| drop(pairs));
         if let Err(why) = collect_probe_env(snippet, &mut env_owned, alloc) {
             return fail(&why);
         }
@@ -325,7 +325,7 @@ pub fn rpc_ask_rustc_probe<'a>(
             Ok(read) => read,
             Err(e) => return fail(&format!("inspecting stdout: {e}")),
         };
-        let mut env_refs = LinearGuard::new(CapVec::new(), |pairs| pairs.drop_with(alloc));
+        let mut env_refs = LinearGuard::new(CapVec::new(), |pairs| drop(pairs));
         env_refs.extend(env_owned.iter().map(|(k, v)| (*k, v.as_str())));
         if let Err(e) = fact_shim::encode_probe_rpc_request(
             &ready.token,
@@ -445,7 +445,7 @@ pub fn rpc_ask_rustc_probe<'a>(
     if let Err(e) = std::fs::remove_file(&reply_fifo_path) {
         return fail_and_remove(&format!("removing reply FIFO {reply_fifo_str}: {e}"), &[&res_path]);
     }
-    let mut res_bytes = LinearGuard::new(CapVec::new(), |bytes| bytes.drop_with(alloc));
+    let mut res_bytes = LinearGuard::new(CapVec::new(), |bytes| drop(bytes));
     let read = open_regular(&res_path).and_then(|file| {
         read_probe(file, MAX_RPC_RES_BYTES, &mut res_bytes)
     });
@@ -520,7 +520,7 @@ pub fn rpc_ask_rustc_probe<'a>(
 /// and why; it never runs the machine's tool.
 pub fn shim_main(heap: &Heap) -> i32 {
     let alloc = heap.alloc();
-    let mut argv = LinearGuard::new(CapVec::new(), |args| args.drop_with(alloc));
+    let mut argv = LinearGuard::new(CapVec::new(), |args| drop(args));
     for arg in std::env::args_os() {
         let Ok(arg) = arg.into_string() else { return say_refused("an argument is not UTF-8") };
         {
@@ -528,7 +528,7 @@ pub fn shim_main(heap: &Heap) -> i32 {
         }
     }
     let Some((argv0, rest)) = argv.as_slice().split_first() else { return say_refused("no argv[0]") };
-    let mut args = LinearGuard::new(CapVec::new(), |args| args.drop_with(alloc));
+    let mut args = LinearGuard::new(CapVec::new(), |args| drop(args));
     {
         args.extend(rest.iter().map(|arg| arg.as_str()));
     }
@@ -570,7 +570,7 @@ pub fn shim_main(heap: &Heap) -> i32 {
                     Ok(decoded) => decoded,
                     Err(e) => return say_err("", &e.to_string()),
                 };
-                let mut snippet = LinearGuard::new(CapVec::new(), |bytes| bytes.drop_with(alloc));
+                let mut snippet = LinearGuard::new(CapVec::new(), |bytes| drop(bytes));
                 let (label, read) = match compile.input {
                     Snippet::Stdin => ("reading probe stdin", read_probe(io::stdin().lock(), PROBE_READ_LIMIT, &mut snippet)),
                     Snippet::File(path) => (path, open_regular(Path::new(path)).and_then(|file| {
@@ -703,7 +703,7 @@ mod tests {
     fn bounded_reader_refuses_before_appending_an_over_limit_chunk() {
         let alloc = Heap::process().alloc();
         let input = [0x5au8; 8193];
-        let mut bytes = LinearGuard::new(CapVec::new(), |bytes| bytes.drop_with(alloc));
+        let mut bytes = LinearGuard::new(CapVec::new(), |bytes| drop(bytes));
         read_probe(input.as_slice(), input.len(), &mut bytes).expect("exact limit");
         assert_eq!(bytes.as_slice(), input.as_slice());
         bytes.clear();

@@ -499,14 +499,14 @@ fn collect_chain<'s, I: Copy + Ord + 's, T: Copy>(
     project: impl Fn(Step<I>) -> T,
     alloc: Alloc<'_>,
 ) -> Result<Vec<T>, WitnessAllocError> {
-    let mut steps = guard(Vec::<T>::new(), alloc);
-    let mut seen = guard(BTreeSet::new(), alloc);
+    let mut steps = Vec::<T>::new();
+    let mut seen = BTreeSet::new();
     while seen.insert(step.body) {
         steps.push(project(step));
         let Some(next) = step.next(word, &summary) else { break };
         step = next;
     }
-    Ok(LinearGuard::dismiss(steps))
+    Ok(steps)
 }
 
 // The ladder's original signatures have no allocation error channel. Keep their
@@ -581,7 +581,7 @@ pub struct WitnessDiagnostic<I> {
 impl<I> DropWith<Alloc<'_>> for WitnessDiagnostic<I> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.steps.drop_with(alloc);
+        drop(self.steps);
     }
 }
 
@@ -755,10 +755,10 @@ pub fn try_check_bound_args<'s, I: Copy + Ord + 's>(
     summary: impl Fn(I) -> Option<&'s Summary<I>>,
     alloc: Alloc<'_>,
 ) -> Result<Vec<ArgViolation<I>>, BoundArgError<I>> {
-    let mut out = guard(Vec::new(), alloc);
-    let mut judged = guard(BTreeMap::<I, Judged<I>>::new(), alloc);
+    let mut out = Vec::new();
+    let mut judged = BTreeMap::<I, Judged<I>>::new();
     // Canonicalize before lookup so even the first missing summary is deterministic.
-    let mut ordered = guard(blaze_own::cap::try_to_vec(args).map_err(BoundArgError::Allocation)?, alloc);
+    let mut ordered = blaze_own::cap::try_to_vec(args).map_err(BoundArgError::Allocation)?;
     ordered.sort_unstable_by_key(|a| (a.at.lo, a.at.hi, a.arg, a.bound, a.value));
     for a in ordered.iter() {
         let (row, witness) = match a.value {
@@ -788,5 +788,5 @@ pub fn try_check_bound_args<'s, I: Copy + Ord + 's>(
         };
         out.push(ArgViolation { arg: *a, extra, witness: w });
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }

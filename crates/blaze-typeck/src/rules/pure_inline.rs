@@ -393,7 +393,7 @@ pub struct NonLocalLoweringPlan {
 
 impl DropWith<Alloc<'_>> for NonLocalLoweringPlan {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.branches.drop_with(alloc);
+        drop(self.branches);
     }
 }
 

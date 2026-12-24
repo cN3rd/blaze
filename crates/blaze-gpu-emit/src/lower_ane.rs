@@ -931,7 +931,7 @@ mod tests {
                 Err(NpuIneligibleReason::ExceedsSramBudget { required: 768, available: 256 })
             ));
             let proof = check_npu_eligible(&graph, u64::MAX).map_err(AneEmitError::Ineligible)?;
-            let mut source = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+            let mut source = LinearGuard::new(String::new(), |v| drop(v));
             emit_ane_mil(&graph, &proof, &mut Sink(&mut source, alloc))?;
             let mil = source.as_str();
             assert!(mil.contains("v1_keep = equal(x=v1_mtril, y=v1_mfill)"));
@@ -1042,7 +1042,7 @@ mod tests {
             // score tensors must be included for non-native attention.
             assert_eq!(check_npu_eligible(&graph, 65_536).is_ok(), scale == 0.125);
             let proof = check_npu_eligible(&graph, u64::MAX).map_err(AneEmitError::Ineligible)?;
-            let mut source = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+            let mut source = LinearGuard::new(String::new(), |v| drop(v));
             emit_ane_mil(&graph, &proof, &mut Sink(&mut source, alloc))?;
             assert_eq!(source.as_str().contains("scaled_dot_product_attention("), scale == 0.125);
             if scale != 0.125 {

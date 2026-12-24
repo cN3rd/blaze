@@ -683,7 +683,7 @@ fn parse_block_items<'src>(
     mut policy: NumericPolicy,
     alloc: Alloc<'_>,
 ) -> Result<(), FrontendError> {
-    let mut scopes = LinearGuard::new(Vec::new(), |v: Vec<NumericPolicy>| v.drop_with(alloc));
+    let mut scopes = LinearGuard::new(Vec::new(), |v: Vec<NumericPolicy>| drop(v));
     loop {
         p.skip_ws();
         while p.eat_byte(b';') {
@@ -1098,7 +1098,7 @@ fn lower_grad_builtin(
     let invalid = FrontendError::DiffFailed { line, error: DiffError::InvalidNode };
     let mut slot_to_existing = LinearGuard::new(
         blaze_own::cap::try_from_elem(None, usize::from(ctx.next_slot)).map_err(FrontendError::Allocation)?,
-        |v: Vec<Option<ComputeNodeId>>| v.drop_with(alloc),
+        |v: Vec<Option<ComputeNodeId>>| drop(v),
     );
     for (idx, node) in ctx.graph.nodes().iter().enumerate() {
         if let ComputeOp::Input { slot, .. } = node.op {
@@ -1112,7 +1112,7 @@ fn lower_grad_builtin(
     let rev_nodes = rev.graph.nodes();
     let mut remap = LinearGuard::new(
         blaze_own::cap::try_from_elem(None, rev_nodes.len()).map_err(FrontendError::Allocation)?,
-        |v: Vec<Option<ComputeNodeId>>| v.drop_with(alloc),
+        |v: Vec<Option<ComputeNodeId>>| drop(v),
     );
     // Reverse differentiation produces every input's gradient. Mark the requested
     // gradient's ancestors in verified topological order so auxiliary constants
@@ -1413,7 +1413,7 @@ fn parse_map_body_expr<'src>(
     alloc: Alloc<'_>,
 ) -> Result<ComputeNodeId, FrontendError> {
     // Keep nested unary calls off the native stack.
-    let mut calls = LinearGuard::new(Vec::new(), |v: Vec<&'src str>| v.drop_with(alloc));
+    let mut calls = LinearGuard::new(Vec::new(), |v: Vec<&'src str>| drop(v));
     loop {
         let save = *p;
         let name = p.parse_ident()?;

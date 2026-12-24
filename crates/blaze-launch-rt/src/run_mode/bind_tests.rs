@@ -109,7 +109,7 @@ fn observed_bind_traces_malloc_and_free_without_user_instrumentation() {
     unsafe { my_free(ptr) };
 
     let alloc = blaze_own::testing::heap().alloc();
-    let mut events = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
+    let mut events = blaze_own::cap::Vec::new();
     ring.drain(16, |e| events.extend([e]));
     let events = events.as_slice();
     crate::telemetry::set_alloc_sample_bytes(prev_stride);

@@ -56,8 +56,8 @@ pub struct FpSignature {
 impl<'a> DropWith<Alloc<'a>> for FpSignature {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.returns.drop_with(cx);
-        self.params.drop_with(cx);
+        drop(self.returns);
+        drop(self.params);
     }
 }
 
@@ -155,8 +155,8 @@ pub fn classify_fp_sig(target: FpAbiTarget, params: &[Ty], returns: &[Ty], alloc
     if returns.len() > 1 {
         return None;
     }
-    let mut args = LinearGuard::new(Vec::with_capacity(params.len()), |v| v.drop_with(alloc));
-    let mut rets = LinearGuard::new(Vec::with_capacity(returns.len()), |v| v.drop_with(alloc));
+    let mut args = LinearGuard::new(Vec::with_capacity(params.len()), |v| drop(v));
+    let mut rets = LinearGuard::new(Vec::with_capacity(returns.len()), |v| drop(v));
     let mut stack_bytes = 0u32;
     let (mut gpr, mut fp) = (0, 0);
     for &ty in params {
@@ -426,8 +426,8 @@ pub struct SoftFpPlan {
 impl<'a> DropWith<Alloc<'a>> for SoftFpPlan {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.required_symbols.drop_with(cx);
-        self.instructions.drop_with(cx);
+        drop(self.required_symbols);
+        drop(self.instructions);
         if let Some(signature) = self.signature {
             signature.drop_with(cx);
         }
@@ -450,8 +450,8 @@ pub fn plan_soft_fp_function(view: &View<'_>, target: FpAbiTarget, has_native_fp
     let signature = if compatible && sig.bits & SigRec::VARIADIC == 0
         && (carry || sig.params.iter().chain(sig.rets).all(|p| ParamKind::from_byte(p.kind) == Some(ParamKind::Value)))
     {
-        let mut params = LinearGuard::new(Vec::<Ty>::with_capacity(sig.params.len()), |v| v.drop_with(alloc));
-        let mut rets = LinearGuard::new(Vec::<Ty>::with_capacity(sig.rets.len()), |v| v.drop_with(alloc));
+        let mut params = LinearGuard::new(Vec::<Ty>::with_capacity(sig.params.len()), |v| drop(v));
+        let mut rets = LinearGuard::new(Vec::<Ty>::with_capacity(sig.rets.len()), |v| drop(v));
         params.extend(sig.params.iter().map(|p| Ty(p.ty)));
         rets.extend(sig.register_returns(carry).iter().map(|p| Ty(p.ty)));
         let mut classified = classify_fp_sig(target, params.as_slice(), rets.as_slice(), alloc);

@@ -1629,7 +1629,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
         let alloc = norm_erased.handle();
         {
             let mut norm = match <String as blaze_own::cap::TryAlloc>::try_reserved(8194) {
-                Ok(text) => crate::guarded::guard(text, alloc),
+                Ok(text) => text,
                 Err(error) => {
                     rec.record_failure(error.into());
                     return Allowed::Stop;
@@ -1640,7 +1640,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
                 base,
                 rec.checkout_root.as_str(),
                 rec.temp_dir.as_str(),
-                &mut norm.get_mut().0,
+                &mut norm,
             );
             let op = make_op(resolved);
             // These wrappers forward to libc. Only a seeded provider can

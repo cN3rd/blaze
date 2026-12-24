@@ -186,9 +186,9 @@ const _: () = assert!(core::mem::size_of::<CustomCallPlan>() <= 128);
 impl<'a> DropWith<Alloc<'a>> for CustomCallPlan {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.param_slots.drop_with(alloc);
-        self.return_slots.drop_with(alloc);
-        self.pinned_globals.drop_with(alloc);
+        drop(self.param_slots);
+        drop(self.return_slots);
+        drop(self.pinned_globals);
     }
 }
 
@@ -392,7 +392,7 @@ pub fn plan_module_abi<'a>(
     );
     let mut adj = LinearGuard::new(
         { cap::Vec::with_capacity(n.saturating_mul(2)) },
-        |v| v.drop_with(alloc),
+        |v| drop(v),
     );
     let (adj_offsets, rev_offsets, rev_cursor, fn_scc) = fn_abi.columns_mut();
     // Only the offset columns need the terminal row.
@@ -449,7 +449,7 @@ pub fn plan_module_abi<'a>(
     }
     let mut rev_adj = LinearGuard::new(
         { cap::Vec::from_iter(core::iter::repeat_n(0usize, total_edges)) },
-        |v| v.drop_with(alloc),
+        |v| drop(v),
     );
     for caller in 0..n {
         let start = adj_offsets.get(caller).copied().and_then(|v| usize::try_from(v).ok()).unwrap_or(0);
@@ -470,7 +470,7 @@ pub fn plan_module_abi<'a>(
     let complete = csr_valid && opts.enable_scc_pinning && total_edges != 0 && {
         let sccs = LinearGuard::new(
             tarjan_sccs(n, adj_offsets, &adj, alloc),
-            |order| order.drop_with(alloc),
+            |order| drop(order),
         );
         assign_scc_ids(&sccs, fn_scc)
     };
@@ -1756,11 +1756,11 @@ mod tests {
         let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
         let params = LinearGuard::new(
             { cap::Vec::from_iter(core::iter::repeat_n(Param::of(Ty::I64), n_params)) },
-            |v| v.drop_with(alloc),
+            |v| drop(v),
         );
         let rets = LinearGuard::new(
             { cap::Vec::from_iter(core::iter::repeat_n(Param::of(Ty::I64), n_rets)) },
-            |v| v.drop_with(alloc),
+            |v| drop(v),
         );
         let sig = b.sig(conv, variadic, &params, &rets);
         b.set_signature(sig);
@@ -1769,7 +1769,7 @@ mod tests {
         b.begin(entry);
         let mut ret_vals = LinearGuard::new(
             { cap::Vec::with_capacity(n_rets) },
-            |v| v.drop_with(alloc),
+            |v| drop(v),
         );
         for i in 0..n_params {
             let value = b.param(Ty::I64);
@@ -1793,7 +1793,7 @@ mod tests {
         let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
         let params = LinearGuard::new(
             { cap::Vec::from_iter(core::iter::repeat_n(Param::of(Ty::F64), n_params)) },
-            |v| v.drop_with(alloc),
+            |v| drop(v),
         );
         let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::F64)]);
         b.set_signature(sig);
@@ -1822,7 +1822,7 @@ mod tests {
         };
         let mut params = LinearGuard::new(
             { cap::Vec::with_capacity(1 + n_i64_params) },
-            |v| v.drop_with(alloc),
+            |v| drop(v),
         );
         params.push(sret);
         for _ in 0..n_i64_params {
@@ -2064,7 +2064,7 @@ mod tests {
             };
             let mut ids = [usize::MAX; 2];
             let complete = assign_scc_ids(&order, &mut ids);
-            order.drop_with(alloc);
+            drop(order);
             assert_eq!(complete, valid);
             if valid {
                 assert_eq!(ids, [1, 0]);
@@ -2351,14 +2351,14 @@ mod tests {
         let leaf = pointer_calls(&[]);
         let mut callers = LinearGuard::new(
             { cap::Vec::with_capacity(N / 2) },
-            |v| v.drop_with(alloc),
+            |v| drop(v),
         );
         for target in (1..N).step_by(2) {
             callers.push((pointer_calls(&[(crate::must_ok(u32::try_from(target)), [1, 0])]), [target]));
         }
         let mut inputs = LinearGuard::new(
             { cap::Vec::with_capacity(N) },
-            |v| v.drop_with(alloc),
+            |v| drop(v),
         );
         for (caller, targets) in callers.iter() {
             inputs.push(pin_input(caller, targets));

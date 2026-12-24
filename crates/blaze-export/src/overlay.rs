@@ -416,7 +416,7 @@ pub fn encode_overlay(
         .map_err(|cause| OverlayCodecError::Integer { what: "entry count", cause })?;
     let rows = blaze_own::cap::try_to_vec(entries)
         .map_err(|cause| OverlayCodecError::Allocation { what: "entry table", cause })?;
-    let mut sorted = LinearGuard::new(rows, move |v| v.drop_with(alloc));
+    let mut sorted = LinearGuard::new(rows, move |v| drop(v));
     sorted.sort_unstable_by_key(|e| e.symbol);
     for (left, right) in sorted.iter().zip(sorted.iter().skip(1)) {
         if left.symbol == right.symbol {
@@ -442,7 +442,7 @@ pub fn encode_overlay(
     }
 
     let mut out = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total)
-        .map_err(|cause| OverlayCodecError::Allocation { what: "encoded bytes", cause: cause.into() })?, move |v| v.drop_with(alloc));
+        .map_err(|cause| OverlayCodecError::Allocation { what: "encoded bytes", cause: cause.into() })?, move |v| drop(v));
     let platform_tag: u32 = match platform {
         Platform::MacosArm64 => 0,
         Platform::LinuxArm64 => 1,
@@ -783,7 +783,7 @@ fn plan_overlay<'a>(
     }
     let mut entry_offsets = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len())
         .map_err(|cause| OverlayApplyError::Allocation { what: "entry offsets", cause: cause.into() })?,
-        move |v| v.drop_with(alloc));
+        move |v| drop(v));
     let mut cursor: u64 = 0;
     for entry in entries {
         let align = u64::from(entry.code_align).max(16);
@@ -810,7 +810,7 @@ fn plan_overlay<'a>(
     };
 
     // Pass 2: collect unique branch targets needing 64-bit veneers when out of direct branch reach.
-    let mut veneer_targets = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+    let mut veneer_targets = LinearGuard::new(CapVec::new(), move |v| drop(v));
     for (entry, &offset) in entries.iter().zip(entry_offsets.iter()) {
         let fn_addr = overlay_exec_base.checked_add(offset)
             .ok_or(OverlayApplyError::AddressOverflow { what: "overlay function address" })?;
@@ -889,7 +889,7 @@ fn plan_overlay<'a>(
 
     let mut placed_veneers = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(veneer_count)
         .map_err(|cause| OverlayApplyError::Allocation { what: "veneers", cause: cause.into() })?,
-        move |v| v.drop_with(alloc));
+        move |v| drop(v));
     for (i, &(target_addr, symbol)) in veneer_targets.iter().enumerate() {
         let off = code_end + usize_to_u64(i) * OVERLAY_VENEER_LEN;
         placed_veneers.push(PlacedVeneer {

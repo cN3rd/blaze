@@ -221,11 +221,11 @@ pub struct Scan<I> {
 impl<I> DropWith<Alloc<'_>> for Scan<I> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.via.drop_with(alloc);
-        self.hops.drop_with(alloc);
-        self.calls.drop_with(alloc);
-        self.subs.drop_with(alloc);
-        self.bound_args.drop_with(alloc);
+        drop(self.via);
+        drop(self.hops);
+        drop(self.calls);
+        drop(self.subs);
+        drop(self.bound_args);
     }
 }
 
@@ -385,8 +385,8 @@ struct Slot {
 impl DropWith<Alloc<'_>> for Slot {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.values.drop_with(alloc);
-        self.readers.drop_with(alloc);
+        drop(self.values);
+        drop(self.readers);
     }
 }
 
@@ -411,11 +411,11 @@ impl<F: EffectFacts> DropWith<Alloc<'_>> for Walker<'_, '_, F> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         self.slots.drop_with_alloc_elems(alloc);
-        self.places.drop_with(alloc);
-        self.known.drop_with(alloc);
-        self.edges.drop_with(alloc);
-        self.pending.drop_with(alloc);
-        self.drops.drop_with(alloc);
+        drop(self.places);
+        drop(self.known);
+        drop(self.edges);
+        drop(self.pending);
+        drop(self.drops);
     }
 }
 
@@ -600,7 +600,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
     }
 
     fn location(&mut self, place: PlaceId, alloc: Alloc<'_>) -> Step<Location, F> {
-        let mut path = guard(Vec::new(), alloc);
+        let mut path = Vec::new();
         let mut at = place;
         let mut loc = loop {
             if let Some(loc) = *self.places.get(at.index()).ok_or(Exit::LIMIT)? {
@@ -980,22 +980,22 @@ fn scan_inner<F: EffectFacts>(
     let Ok(places) = blaze_own::cap::try_from_elem(None, body.places.len()) else {
         return Err(Exit::LIMIT);
     };
-    let places = guard(places, alloc);
+    let places = places;
     let Ok(slots) = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(slot_count) else {
         return Err(Exit::LIMIT);
     };
-    let mut w = guard(Walker {
+    let mut w = Walker {
         body,
         facts,
         slots,
         external: locals,
         remaining: budget,
-        places: LinearGuard::dismiss(places),
+        places: places,
         known: BTreeSet::new(),
         edges: BTreeSet::new(),
         pending: Vec::new(),
         drops: Vec::new(),
-    }, alloc);
+    };
     for expected in 0..slot_count {
         if w.slot()? != expected {
             return Err(Exit::LIMIT);
@@ -1004,7 +1004,7 @@ fn scan_inner<F: EffectFacts>(
 
     // Parameters: a pointer parameter's value is its own first hop; one passed by value holds
     // pointers into memory its caller hands in, each hop its type's.
-    let mut hops = guard(Vec::new(), alloc);
+    let mut hops = Vec::new();
     for (local, decl) in body.locals.iter().enumerate().skip(1) {
         let LocalKind::Param(j) = decl.kind else { break };
         let shape = w.shape(decl.ty)?;
@@ -1036,22 +1036,22 @@ fn scan_inner<F: EffectFacts>(
             w.charge(idx(outputs.len()))?;
         }
     }
-    let ssa = guard(build_ssa_consts::<F>(body, alloc)?, alloc);
+    let ssa = build_ssa_consts::<F>(body, alloc)?;
     let cfg = guard(compute_reachable(body, facts, &ssa, alloc)?, alloc);
     w.settle(&cfg.reachable, alloc)?;
-    let summary = guard(air::summarize::<F>(body, alloc)?, alloc);
+    let summary = air::summarize::<F>(body, alloc)?;
     let recursion = guard(recursion::RecursionCtx::new::<F>(body, &ssa, &cfg, &summary, alloc)?, alloc);
     let Ok(safe) = blaze_own::cap::try_from_elem(false, body.blocks.len()) else {
         return Err(Exit::LIMIT);
     };
-    let mut safe = guard(safe, alloc);
+    let mut safe = safe;
     let cycle = loops::unproved_cycle(body, facts, &cfg, &mut safe, &summary, alloc)?;
 
     let mut drops = w.drops.iter().copied();
     let Ok(via_slots) = blaze_own::cap::try_from_elem(None, hops.len()) else {
         return Err(Exit::LIMIT);
     };
-    let mut via_slots = guard(via_slots, alloc);
+    let mut via_slots = via_slots;
     let roots = hops.len().checked_add(1).ok_or(Exit::LIMIT)?;
     let Ok(latest) = blaze_own::cap::try_from_elem(0usize, roots) else {
         return Err(Exit::LIMIT);
@@ -1061,8 +1061,8 @@ fn scan_inner<F: EffectFacts>(
         rows: Vec::new(),
         latest,
     }, alloc);
-    let mut out = guard(Scan {
-        hops: LinearGuard::dismiss(hops),
+    let mut out = Scan {
+        hops: hops,
         trusted: EffectSet::PURE,
         row: EffectSet::PURE,
         witness: [None; EFFECT_BITS],
@@ -1070,7 +1070,7 @@ fn scan_inner<F: EffectFacts>(
         calls: Vec::new(),
         subs: Vec::new(),
         bound_args: Vec::new(),
-    }, alloc);
+    };
 
     for (b, (block, &is_reachable)) in body.blocks.iter().zip(cfg.reachable.iter()).enumerate() {
         if !is_reachable {
@@ -1174,7 +1174,7 @@ fn scan_inner<F: EffectFacts>(
     }
 
     out.via.sort_unstable_by_key(|via| via.param);
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 struct CallOperands {
@@ -1436,8 +1436,8 @@ struct SubBuf {
 impl DropWith<Alloc<'_>> for SubBuf {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.rows.drop_with(alloc);
-        self.latest.drop_with(alloc);
+        drop(self.rows);
+        drop(self.latest);
     }
 }
 
@@ -1560,8 +1560,8 @@ fn value_events<F: EffectFacts>(
 impl DropWith<Alloc<'_>> for Reachable {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.reachable.drop_with(alloc);
-        self.selected.drop_with(alloc);
+        drop(self.reachable);
+        drop(self.selected);
     }
 }
 
@@ -1585,18 +1585,18 @@ fn compute_reachable<F: EffectFacts>(
     let Ok(reachable) = blaze_own::cap::try_from_elem(false, blocks) else {
         return Err(Exit::LIMIT);
     };
-    let reachable = guard(reachable, alloc);
+    let reachable = reachable;
     let Ok(selected) = blaze_own::cap::try_from_elem(None, blocks) else {
         return Err(Exit::LIMIT);
     };
-    let mut cfg = guard(Reachable {
-        reachable: LinearGuard::dismiss(reachable),
+    let mut cfg = Reachable {
+        reachable: reachable,
         selected,
-    }, alloc);
+    };
     if blocks == 0 {
-        return Ok(LinearGuard::dismiss(cfg));
+        return Ok(cfg);
     }
-    let mut work = guard(Vec::new(), alloc);
+    let mut work = Vec::new();
     *cfg.reachable.first_mut().ok_or(Exit::LIMIT)? = true;
     append(&mut work, Block(0))?;
     while let Some(block) = work.pop() {
@@ -1681,7 +1681,7 @@ fn compute_reachable<F: EffectFacts>(
         }
         status?;
     }
-    Ok(LinearGuard::dismiss(cfg))
+    Ok(cfg)
 }
 
 /// Maximum recursion depth when folding single-assignment constant assert conditions (rule 18).
@@ -1698,7 +1698,7 @@ fn build_ssa_consts<F: EffectFacts>(
     let Ok(defs) = blaze_own::cap::try_from_elem(None, locals) else {
         return Err(Exit::LIMIT);
     };
-    let mut defs = guard(defs, alloc);
+    let mut defs = defs;
     // Parameters are caller-provided, never constant.
     for (local, slot) in body.locals.iter().zip(defs.iter_mut()) {
         if matches!(local.kind, LocalKind::Param(_)) {
@@ -1753,7 +1753,7 @@ fn build_ssa_consts<F: EffectFacts>(
             | StmtKind::TailCall { .. } => {}
         }
     }
-    Ok(LinearGuard::dismiss(defs))
+    Ok(defs)
 }
 
 fn operand_ty(body: AirBodyView<'_>, op: Operand) -> Option<AirTy> {

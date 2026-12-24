@@ -379,7 +379,7 @@ impl ConfinedWorker {
             child: Some(started.child),
             raw_stdout,
             raw_stderr,
-            incoming: shared_guard(blaze_own::cap::Vec::new(), shared),
+            incoming: blaze_own::cap::Vec::new(),
         };
 
         let mut stderr_tail = GuardedVec::new_in(alloc);
@@ -815,11 +815,11 @@ impl ConfinedWorkerPool {
                 WorkerTag::ComptimeFrame => {
                     let rc = handle_comptime_frame(call_ctx, &req);
                     let mut reply = GuardedVec::new_in(alloc);
-                    if rc == 0 && call_ctx.comptime_reply.0.len() > MAX_FRAME_BYTES - 2 {
+                    if rc == 0 && call_ctx.comptime_reply.len() > MAX_FRAME_BYTES - 2 {
                         call_ctx.stop = Some(Stop("comptime reply exceeds IPC frame limit".to_owned()));
                     } else if rc == 0 {
                         reply.push(1u8);
-                        reply.extend_from_slice(call_ctx.comptime_reply.0.as_slice());
+                        reply.extend_from_slice(call_ctx.comptime_reply.as_slice());
                     } else {
                         reply.push(0u8);
                     }

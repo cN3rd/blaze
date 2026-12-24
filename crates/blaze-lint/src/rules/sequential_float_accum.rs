@@ -107,7 +107,7 @@ impl<'u> Stream<'u> {
     }
 
     pub(crate) fn finish(self, alloc: Alloc<'_>) {
-        self.loops.drop_with(alloc);
+        drop(self.loops);
     }
 
     fn start_loop(&mut self, view: &View<'u, '_>, sink: &mut Sink<'_, '_>, i: usize) {

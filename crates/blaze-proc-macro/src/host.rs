@@ -720,12 +720,12 @@ impl Runtime {
         let next = AtomicUsize::new(0);
         let shared = self.heap.shared();
         let worker = || {
-            let mut done = shared_guard(blaze_own::cap::Vec::new(), shared);
+            let mut done = blaze_own::cap::Vec::new();
             loop {
                 let at = next.fetch_add(1, Ordering::Relaxed);
                 let Some(module) = modules.get(at) else { return done };
                 { 
-                    done.0.push((at, self.load(module)));
+                    done.push((at, self.load(module)));
                 }
             }
         };
@@ -751,7 +751,7 @@ impl Runtime {
             for handle in handles {
                 match handle.join() {
                     Ok(mut done) => {
-                        while let Some(entry) = done.0.pop() {
+                        while let Some(entry) = done.pop() {
                             all.push(entry);
                         }
                     }
@@ -949,9 +949,9 @@ pub(crate) struct CallContext {
     pub(crate) reply: GuardedVec<'static, u8>,
     /// Reply buffer filled by `host_comptime_frame`, kept live until the next `comptime_frame`
     /// call (matching `blaze_comptime_sys::c_export::InprocFrameFn`).
-    pub(crate) comptime_reply: crate::guarded::Guarded<'static, blaze_own::cap::Vec<u8>>,
+    pub(crate) comptime_reply: blaze_own::cap::Vec<u8>,
     /// Final expansion output frame written once by `host_output`.
-    output: Option<Scratch<'static, u8>>,
+    output: Option<Scratch<u8>>,
     /// First fatal host-side stop recorded during the call.
     pub(crate) stop: Option<Stop>,
     pub(crate) server_error: Option<ServerError>,
@@ -1244,13 +1244,13 @@ unsafe extern "C" fn host_current_dir(ctx_ptr: *mut u8, into: *mut u8, capacity:
 
 /// Encodes `answer` into `ctx.comptime_reply` as a length-prefixed `blaze-comptime` wire frame.
 fn write_comptime_answer(ctx: &mut CallContext, answer: &blaze_comptime::Answer<'_>) -> Result<(), ()> {
-    ctx.comptime_reply.0.clear();
+    ctx.comptime_reply.clear();
     let encoded = { 
-        blaze_comptime::wire::write_answer(answer, &mut ctx.comptime_reply.0, blaze_comptime::WireLimits::SHIPPED)
+        blaze_comptime::wire::write_answer(answer, &mut ctx.comptime_reply, blaze_comptime::WireLimits::SHIPPED)
     };
     if let Err(err) = encoded {
         ctx.stop.get_or_insert_with(|| Stop(format!("failed to encode comptime reply frame: {err:?}")));
-        ctx.comptime_reply.0.clear();
+        ctx.comptime_reply.clear();
         return Err(());
     }
     Ok(())
@@ -1429,7 +1429,7 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
             write_comptime_answer(ctx, &Answer::Error(SysError::Unsupported))
         }
         Call::Return { .. } | Call::Exit { .. } => {
-            ctx.comptime_reply.0.clear();
+            ctx.comptime_reply.clear();
             return 0;
         }
     };
@@ -1479,8 +1479,8 @@ unsafe extern "C" fn host_comptime_frame(
         // frame until the next callback or expansion return. InprocTransport copies it
         // synchronously before either can happen.
         unsafe {
-            *reply_ptr_out = ctx.comptime_reply.0.as_ptr();
-            *reply_len_out = ctx.comptime_reply.0.len();
+            *reply_ptr_out = ctx.comptime_reply.as_ptr();
+            *reply_len_out = ctx.comptime_reply.len();
         }
         0
     }));
@@ -1488,7 +1488,7 @@ unsafe extern "C" fn host_comptime_frame(
         Ok(rc) => rc,
         Err(payload) => {
             ctx.record_panic(payload);
-            ctx.comptime_reply.0.clear();
+            ctx.comptime_reply.clear();
             -1
         }
     }
@@ -1650,7 +1650,7 @@ impl Runtime {
             sandbox: Sandbox::new(package),
             output_limit: limits.output.min(MAX_PAYLOAD_BYTES),
             reply: GuardedVec::new_in(self.heap.alloc()),
-            comptime_reply: crate::guarded::guard(blaze_own::cap::Vec::new(), self.heap.alloc()),
+            comptime_reply: blaze_own::cap::Vec::new(),
             output: None,
             stop: None,
             server_error: None,

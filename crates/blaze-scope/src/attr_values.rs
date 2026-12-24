@@ -662,9 +662,9 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
 
     /// The last form reached is `stream`.
     fn reached(&mut self, stream: &TokenStream<'_>) {
-        let mut text = guard(String::new(), self.alloc());
-        {  write_tokens(stream, &mut text.0); }
-        self.form = self.bump.alloc_str(text.0.as_str());
+        let mut text = String::new();
+        {  write_tokens(stream, &mut text); }
+        self.form = self.bump.alloc_str(text.as_str());
     }
 
     /// The site's value.
@@ -703,9 +703,9 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
                 suffix_len: 0,
                 ..
             } => {
-                let mut text = guard(String::new(), self.alloc());
-                {  write_token(stream, &token, &mut text.0); }
-                attr_literal(text.0.as_str(), self.edition, self.bump).map_err(|error| self.refused(ValueWhy::Literal(error)))
+                let mut text = String::new();
+                {  write_token(stream, &token, &mut text); }
+                attr_literal(text.as_str(), self.edition, self.bump).map_err(|error| self.refused(ValueWhy::Literal(error)))
             }
             TokenKind::Literal {
                 kind: LitKind::Str | LitKind::StrRaw(_) | LitKind::DocStrRaw(_),
@@ -761,7 +761,7 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
             args: TokenStream<'a>,
             site: CallSite,
             depth: usize,
-            nested: blaze_expand::GuardedVec<'a, blaze_expand::NestedCall>,
+            nested: blaze_expand::GuardedVec<blaze_expand::NestedCall>,
             next_idx: usize,
             answers: GuardedVec<'a, TokenStream<'a>>,
             reduce_depth: usize,

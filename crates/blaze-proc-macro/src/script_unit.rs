@@ -386,7 +386,7 @@ fn write_path_pin_cached<'a, S: AsRef<str>, E>(
         Some(hex) => hex,
         None => {
             let pin = path_files(pkg_id).map_err(|error| DepsDigestError::Path { package: pkg_id, error })?;
-            slot.insert(guard(CapString::from(pin.as_ref()), alloc))
+            slot.insert(CapString::from(pin.as_ref()))
         }
     };
     format_into(row, format_args!("files:{}", hex.0.as_str()), alloc);
@@ -498,7 +498,7 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
 
         // Memoize `path_files(pkg_id)` inside this call so each `LockId` is hashed at most once even
         // when multiple units in `active_graph` share a package.
-        let mut path_cache: Scratch<'a, Option<Guarded<'a, CapString>>> =
+        let mut path_cache: Scratch<Option<Guarded<'a, CapString>>> =
             Scratch::with_capacity(lock.packages.len(), alloc);
         for _ in 0..lock.packages.len() {
             path_cache.push(None);
@@ -522,12 +522,12 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
         let mut lines = Scratch::new(alloc);
         if let Some(active_root_unit) = active_root_unit.filter(|_| source.has_extra_wasm_root_feats()) {
             let root_feats = sorted_unit_features(active_root_unit, alloc);
-            let mut row = guard(CapString::from("root-wasm-features "), scratch_alloc);
+            let mut row = CapString::from("root-wasm-features ");
             for (i, f) in root_feats.iter().enumerate() {
                 if i > 0 {
-                    row.0.push(',');
+                    row.push(',');
                 }
-                row.0.push_str(f);
+                row.push_str(f);
             }
             lines.push(row);
         }
@@ -549,21 +549,21 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
             let mut row = format_scratch(scratch_alloc, format_args!("{} {} {} ", u.name.as_str(), u.version.as_str(), kind_word));
             for (i, f) in feats.iter().enumerate() {
                 if i > 0 {
-                    row.0.push(',');
+                    row.push(',');
                 }
-                row.0.push_str(f);
+                row.push_str(f);
             }
-            row.0.push(' ');
+            row.push(' ');
             match (&pkg.checksum, &pkg.source) {
                 (Checksum::Sha256(sum), LockSource::Path | LockSource::Git { .. } | LockSource::Registry { .. }) => {
-                    format_into(&mut row.0, format_args!("checksum:{} {}", sum.as_str(), pkg.source_text.as_str()), alloc);
+                    format_into(&mut row, format_args!("checksum:{} {}", sum.as_str(), pkg.source_text.as_str()), alloc);
                 }
-                (Checksum::Absent, LockSource::Path) => write_path_pin_cached(&mut path_cache, &mut path_files, &mut row.0, u.package, alloc)?,
+                (Checksum::Absent, LockSource::Path) => write_path_pin_cached(&mut path_cache, &mut path_files, &mut row, u.package, alloc)?,
                 (Checksum::Absent, LockSource::Git { commit, .. }) => {
-                    format_into(&mut row.0, format_args!("git:{} {}", commit.as_str(), pkg.source_text.as_str()), alloc);
+                    format_into(&mut row, format_args!("git:{} {}", commit.as_str(), pkg.source_text.as_str()), alloc);
                 }
                 (Checksum::Absent, LockSource::Registry { .. }) => {
-                    format_into(&mut row.0, format_args!("source:{}", pkg.source_text.as_str()), alloc);
+                    format_into(&mut row, format_args!("source:{}", pkg.source_text.as_str()), alloc);
                 }
             }
             lines.push(row);
@@ -578,7 +578,7 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
             let mut row = format_scratch(scratch_alloc, format_args!("lock {} {} ", pkg.name.as_str(), pkg.version));
             match (&pkg.checksum, &pkg.source) {
                 (Checksum::Sha256(sum), LockSource::Path | LockSource::Git { .. } | LockSource::Registry { .. }) => {
-                    format_into(&mut row.0, format_args!("checksum:{}", sum.as_str()), alloc);
+                    format_into(&mut row, format_args!("checksum:{}", sum.as_str()), alloc);
                 }
                 // When `wasm_graph` was supplied for a wasm script but lacked an exact side-and-feature
                 // match, pin lock-reachable path dependencies by their actual file contents so WASI-only
@@ -588,16 +588,16 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
                 // `Cargo.lock` mixes normal/dev deps not in `UnitGraph`'s key (prevents `TwoValues`).
                 (Checksum::Absent, LockSource::Path) => {
                     if wasm_graph.is_some() {
-                        write_path_pin_cached(&mut path_cache, &mut path_files, &mut row.0, pkg_id, alloc)?;
+                        write_path_pin_cached(&mut path_cache, &mut path_files, &mut row, pkg_id, alloc)?;
                     } else {
-                        row.0.push_str("path:lock");
+                        row.push_str("path:lock");
                     }
                 }
                 (Checksum::Absent, LockSource::Git { commit, .. }) => {
-                    format_into(&mut row.0, format_args!("git:{}", commit.as_str()), alloc);
+                    format_into(&mut row, format_args!("git:{}", commit.as_str()), alloc);
                 }
                 (Checksum::Absent, LockSource::Registry { .. }) => {
-                    format_into(&mut row.0, format_args!("source:{}", pkg.source_text.as_str()), alloc);
+                    format_into(&mut row, format_args!("source:{}", pkg.source_text.as_str()), alloc);
                 }
             }
             lock_lines.push(row);
@@ -605,23 +605,23 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
         if lines.is_empty() && lock_lines.is_empty() {
             return Ok(None);
         }
-        let mut joined = guard(CapString::new(), scratch_alloc);
+        let mut joined = CapString::new();
         for rows in [&mut lines, &mut lock_lines] {
-            rows.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+            rows.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
             let mut previous = None;
             for row in rows.iter() {
-                let text = row.0.as_str();
+                let text = row.as_str();
                 if previous == Some(text) {
                     continue;
                 }
-                if !joined.0.is_empty() {
-                    joined.0.push('\n');
+                if !joined.is_empty() {
+                    joined.push('\n');
                 }
-                joined.0.push_str(text);
+                joined.push_str(text);
                 previous = Some(text);
             }
         }
-        Ok(Some(blaze_sha256::digest(joined.0.as_bytes())))
+        Ok(Some(blaze_sha256::digest(joined.as_bytes())))
     }
 }
 

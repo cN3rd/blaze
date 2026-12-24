@@ -113,7 +113,7 @@ fn table_index16(n: usize) -> Result<u16, CheckError> {
 fn scratch_vec<'a, T>(
     alloc: Alloc<'a>,
 ) -> blaze_own::LinearGuard<blaze_own::cap::Vec<T>, impl FnOnce(blaze_own::cap::Vec<T>) + 'a> {
-    blaze_own::LinearGuard::new(blaze_own::cap::Vec::<T>::new(), move |v| v.drop_with(alloc))
+    blaze_own::LinearGuard::new(blaze_own::cap::Vec::<T>::new(), move |v| drop(v))
 }
 
 /// Keep the outer buffer and each row's owned allocations under one cleanup.
@@ -459,7 +459,7 @@ pub struct NamedArgsReport {
 impl DropWith<Alloc<'_>> for NamedArgsReport {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.fixes.drop_with(alloc);
+        drop(self.fixes);
         self.bindings.drop_with_alloc_elems(alloc);
     }
 }
@@ -496,7 +496,7 @@ impl CheckExtrasReport {
 impl DropWith<Alloc<'_>> for CheckExtrasReport {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.named_fixes.drop_with(alloc);
+        drop(self.named_fixes);
         self.bindings.drop_with_alloc_elems(alloc);
     }
 }
@@ -603,7 +603,7 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
                 }
                 report.bindings.sort_unstable_by_key(|binding| binding.call);
                 if extras.collect_named {
-                    core::mem::swap(&mut report.named_fixes, m.named_fixes.value_mut());
+                    core::mem::swap(&mut report.named_fixes, m.named_fixes);
                 }
             }
             let done = writeback_boxed(m, &mut log)?;

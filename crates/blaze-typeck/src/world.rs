@@ -2093,8 +2093,8 @@ pub(crate) struct Hashes<'a> {
     seen: HashMap<crate::portable::MemoIdentity, u32, Alloc<'a>>,
     memo: HashMap<(u32, u32), u64, Alloc<'a>>,
     roots: Vec<Root, Alloc<'a>>,
-    work: crate::zir::Guarded<'a, blaze_own::cap::Vec<(u32, bool)>>,
-    kids: crate::zir::Guarded<'a, blaze_own::cap::Vec<u32>>,
+    work: blaze_own::cap::Vec<(u32, bool)>,
+    kids: blaze_own::cap::Vec<u32>,
 }
 
 impl<'a> Hashes<'a> {
@@ -2116,8 +2116,8 @@ impl<'a> Hashes<'a> {
         if let Some(&d) = self.memo.get(&(tab, root)) {
             return Ok(d);
         }
-        let work = self.work.value_mut();
-        let kids = self.kids.value_mut();
+        let work = self.work;
+        let kids = self.kids;
         work.clear();
         work.push((root, false));
         while let Some((n, expanded)) = work.pop() {

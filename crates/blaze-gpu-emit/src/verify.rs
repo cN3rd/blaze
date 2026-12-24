@@ -325,20 +325,20 @@ pub fn verify_module(
     let v_count = module.val_count();
     let n_count = module.node_count();
 
-    let mut region_seen = LinearGuard::new(CompactVec::<bool>::new(), |v| v.drop_with(alloc));
+    let mut region_seen = LinearGuard::new(CompactVec::<bool>::new(), |v| drop(v));
     region_seen.try_resize(r_count, false).map_err(GpuAirVerifyError::ScratchAllocation)?;
 
-    let mut in_scope = LinearGuard::new(CompactVec::<u8>::new(), |v| v.drop_with(alloc));
+    let mut in_scope = LinearGuard::new(CompactVec::<u8>::new(), |v| drop(v));
     in_scope.try_resize(v_count, 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
 
-    let mut state_consumed = LinearGuard::new(CompactVec::<bool>::new(), |v| v.drop_with(alloc));
+    let mut state_consumed = LinearGuard::new(CompactVec::<bool>::new(), |v| drop(v));
     state_consumed.try_resize(v_count, false).map_err(GpuAirVerifyError::ScratchAllocation)?;
 
-    let mut node_region = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+    let mut node_region = LinearGuard::new(CompactVec::<u32>::new(), |v| drop(v));
     node_region.try_resize(n_count, u32::MAX).map_err(GpuAirVerifyError::ScratchAllocation)?;
 
-    let mut scope_stack = LinearGuard::new(CompactVec::<ValId>::new(), |v| v.drop_with(alloc));
-    let mut stack = LinearGuard::new(CompactVec::<VerifyFrame>::new(), |v| v.drop_with(alloc));
+    let mut scope_stack = LinearGuard::new(CompactVec::<ValId>::new(), |v| drop(v));
+    let mut stack = LinearGuard::new(CompactVec::<VerifyFrame>::new(), |v| drop(v));
 
     for func in module.funcs.as_slice() {
         push_region_frame(
@@ -746,9 +746,9 @@ fn verify_tables(module: &AirGpuModule, alloc: Alloc<'_>) -> Result<(), GpuAirVe
     }
     // Each tuple-pool entry is checked once. Grey entries detect recursive tuple types;
     // the explicit DFS stack bounds nesting without recursion or exponential revisits.
-    let mut marks = LinearGuard::new(CompactVec::<u8>::new(), |v| v.drop_with(alloc));
+    let mut marks = LinearGuard::new(CompactVec::<u8>::new(), |v| drop(v));
     marks.try_resize(module.type_pool.len(), 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
-    let mut stack = LinearGuard::new(CompactVec::<(usize, usize)>::new(), |v| v.drop_with(alloc));
+    let mut stack = LinearGuard::new(CompactVec::<(usize, usize)>::new(), |v| drop(v));
     let bad_index = GpuAirVerifyError::InvalidTypeOrTable { what: "GPU AIR invalid tuple index" };
     for root in 0..module.type_pool.len() {
         let mark = marks.as_mut_slice().get_mut(root).ok_or(bad_index)?;
@@ -2268,7 +2268,7 @@ fn verify_events(
     let n_count = module.node_count();
 
     // Pass 1: collect all Signal declarations and check producer node scope.
-    let mut signals = LinearGuard::new(CompactVec::<SignalEntry>::new(), |v| v.drop_with(alloc));
+    let mut signals = LinearGuard::new(CompactVec::<SignalEntry>::new(), |v| drop(v));
     for &op in ops {
         if let EventOp::Signal { event, producer_node, .. } = op {
             let p_idx = producer_node.index();
@@ -2291,7 +2291,7 @@ fn verify_events(
     }
 
     // Pass 2: verify every Wait references a declared Signal in the same region scope.
-    let mut event_edges = LinearGuard::new(CompactVec::<(u32, u32)>::new(), |v| v.drop_with(alloc));
+    let mut event_edges = LinearGuard::new(CompactVec::<(u32, u32)>::new(), |v| drop(v));
     for &op in ops {
         if let EventOp::Wait { event, consumer_node, .. } = op {
             let c_idx = consumer_node.index();
@@ -2336,9 +2336,9 @@ fn verify_events(
     }
 
     // Pass 4: combined RVSDG dataflow + EventArray DAG check (CSR + Kahn topological sort).
-    let mut out_deg = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+    let mut out_deg = LinearGuard::new(CompactVec::<u32>::new(), |v| drop(v));
     out_deg.try_resize(n_count, 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
-    let mut in_deg = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+    let mut in_deg = LinearGuard::new(CompactVec::<u32>::new(), |v| drop(v));
     in_deg.try_resize(n_count, 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
 
     let invalid = GpuAirVerifyError::InvalidTypeOrTable {
@@ -2355,7 +2355,7 @@ fn verify_events(
 
     // Reuse the degree table for insertion cursors. After filling, each cursor is the
     // exclusive end of its own row, so there is no extra node-count sentinel slot.
-    let mut out_off = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+    let mut out_off = LinearGuard::new(CompactVec::<u32>::new(), |v| drop(v));
     out_off.try_resize(n_count, 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
     let mut running = 0u32;
     for (slot, deg) in out_off.as_mut_slice().iter_mut().zip(out_deg.as_mut_slice().iter_mut()) {
@@ -2363,7 +2363,7 @@ fn verify_events(
         running = running.checked_add(*deg).ok_or(invalid)?;
         *deg = *slot;
     }
-    let mut adj = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+    let mut adj = LinearGuard::new(CompactVec::<u32>::new(), |v| drop(v));
     adj.try_resize(u32_to_usize(running), 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
     visit_edges(module, node_region, event_edges.as_slice(), |u, v| {
         let cursor = out_deg.as_mut_slice().get_mut(u)?;
@@ -2372,7 +2372,7 @@ fn verify_events(
         Some(())
     }).ok_or(invalid)?;
 
-    let mut queue = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+    let mut queue = LinearGuard::new(CompactVec::<u32>::new(), |v| drop(v));
     for (v, (&v_reg, &deg)) in node_region.iter().zip(in_deg.as_slice().iter()).enumerate() {
         if v_reg != u32::MAX && deg == 0 {
             let Ok(node) = u32::try_from(v) else { return Err(invalid) };
@@ -2806,7 +2806,7 @@ pub fn verify_safe_gpu_air(
         }
     }
 
-    let mut stack = LinearGuard::new(CompactVec::<SafeGpuFrame>::new(), |v| v.drop_with(alloc));
+    let mut stack = LinearGuard::new(CompactVec::<SafeGpuFrame>::new(), |v| drop(v));
     push_safe_frame(&mut stack, func.root_region, Uniformity::Uniform, module, policy, alloc)?;
 
     while let Some(top) = stack.as_mut_slice().last_mut() {
@@ -3134,7 +3134,7 @@ fn check_val_pod(
     alloc: Alloc<'_>,
 ) -> Result<(), GpuAirVerifyError> {
     let mut ty = module.val_ty(val).ok_or(GpuAirVerifyError::OutOfScopeValue { region, val })?;
-    let mut seen = LinearGuard::new(CompactVec::<bool>::new(), |v| v.drop_with(alloc));
+    let mut seen = LinearGuard::new(CompactVec::<bool>::new(), |v| drop(v));
     if matches!(ty, AirGpuTy::Tuple { .. }) {
         seen.try_resize(module.type_pool.len(), false).map_err(GpuAirVerifyError::ScratchAllocation)?;
     }

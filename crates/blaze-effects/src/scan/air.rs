@@ -105,7 +105,7 @@ pub(super) fn summarize<F: EffectFacts>(
     let Ok(table) = blaze_own::cap::try_from_elem(initial, body.locals.len()) else {
         return Err(Exit::LIMIT);
     };
-    let mut table = guard(table, alloc);
+    let mut table = table;
     for row in body.statements {
         let borrow = if let StmtKind::BorrowPlace { dest, place, .. }
             | StmtKind::Assign { dest, value: Value::RawAddress { place, .. } } = row.kind
@@ -130,7 +130,7 @@ pub(super) fn summarize<F: EffectFacts>(
             Some(())
         }).ok_or(Exit::LIMIT)?;
     }
-    Ok(LinearGuard::dismiss(table))
+    Ok(table)
 }
 
 pub(super) fn writes(body: AirBodyView<'_>, stmt: StmtKind, root: Local) -> bool {

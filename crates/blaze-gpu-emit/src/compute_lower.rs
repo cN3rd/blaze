@@ -161,7 +161,7 @@ fn lower_compute_body(
     let mut stream_inputs = LinearGuard::new(
         BitCol::try_from_elem(false, if pointwise { 0 } else { n_count })
             .map_err(air_allocation)?,
-        |bits: BitCol| bits.drop_with(alloc),
+        |bits: BitCol| drop(bits),
     );
     // The fixed root, optional tile, output and pointwise loop need at most
     // eight nodes, three regions and sixteen value slots plus root parameters.
@@ -278,13 +278,13 @@ fn lower_compute_body(
     let mut cur_state = init_cur_state;
 
     let mut root_nodes =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<NodeId>| v.drop_with(alloc));
+        LinearGuard::new(CompactVec::new(), |v: CompactVec<NodeId>| drop(v));
     root_nodes.try_reserve_exact(node_bound).map_err(blaze_own::AllocFailure::from).map_err(air_allocation)?;
     let mut node_vals =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<ValId>| v.drop_with(alloc));
+        LinearGuard::new(CompactVec::new(), |v: CompactVec<ValId>| drop(v));
     node_vals.try_resize(n_count, ValId(u32::MAX)).map_err(air_allocation)?;
     let mut node_buf_vals =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<ValId>| v.drop_with(alloc));
+        LinearGuard::new(CompactVec::new(), |v: CompactVec<ValId>| drop(v));
     node_buf_vals.try_resize(n_count, ValId(u32::MAX)).map_err(air_allocation)?;
 
     if pointwise {
@@ -662,7 +662,7 @@ fn append_for<const N: usize>(
     ) -> Result<[ValId; N], ComputeAirLowerError>,
     alloc: Alloc<'_>,
 ) -> Result<[ValId; N], ComputeAirLowerError> {
-    let mut params = LinearGuard::new(CompactVec::new(), |v: CompactVec<_>| v.drop_with(alloc));
+    let mut params = LinearGuard::new(CompactVec::new(), |v: CompactVec<_>| drop(v));
     params.try_reserve_exact(N.checked_add(1).ok_or(AIR_CAPACITY)?).map_err(blaze_own::AllocFailure::from)
         .map_err(air_allocation)?;
     params.push((AirGpuTy::U32, Uniformity::Uniform, EffectMask::PURE));
@@ -673,7 +673,7 @@ fn append_for<const N: usize>(
     let (&iv, tail) = module.region_params(body_region).split_first().ok_or(AIR_PORT)?;
     let Ok(args) = tail.try_into() else { return Err(AIR_PORT) };
     let mut body_nodes =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<_>| v.drop_with(alloc));
+        LinearGuard::new(CompactVec::new(), |v: CompactVec<_>| drop(v));
     let results = build_body(module, &mut body_nodes, iv, args)?;
     module.seal_region(body_region, body_nodes.as_slice(), &results);
 
@@ -707,7 +707,7 @@ fn build_pointwise_output(
     let policy = target.policy;
     let Ok(len) = u32::try_from(target.shape.elem_count()) else { return Err(unsupported(output)) };
     let mut reachable =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<bool>| v.drop_with(alloc));
+        LinearGuard::new(CompactVec::new(), |v: CompactVec<bool>| drop(v));
     reachable.try_resize(nodes.len(), false).map_err(air_allocation)?;
     *reachable.as_mut_slice().get_mut(output).ok_or(unsupported(output))? = true;
     for (idx, node) in nodes.iter().enumerate().rev() {
@@ -773,7 +773,7 @@ fn build_pointwise_output(
     for (slot, &param) in slots.iter_mut().zip(input_params) {
         *slot = param;
     }
-    let mut values = LinearGuard::new(CompactVec::new(), |v: CompactVec<ValId>| v.drop_with(alloc));
+    let mut values = LinearGuard::new(CompactVec::new(), |v: CompactVec<ValId>| drop(v));
     values.try_resize(nodes.len(), ValId(u32::MAX)).map_err(air_allocation)?;
     let [state] = append_for(
         module,
@@ -1639,23 +1639,23 @@ fn annotate_cypress_events(
     alloc: Alloc<'_>,
 ) -> Result<(), blaze_own::AllocFailure> {
     let mut worklist =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<RegionId>| v.drop_with(alloc));
+        LinearGuard::new(CompactVec::new(), |v: CompactVec<RegionId>| drop(v));
     for &func in module.funcs.as_slice() {
         worklist.push(func.root_region);
     }
 
     let mut edges = LinearGuard::new(
         CompactVec::new(),
-        |v: CompactVec<(NodeId, NodeId, ProcKind, ProcKind)>| v.drop_with(alloc),
+        |v: CompactVec<(NodeId, NodeId, ProcKind, ProcKind)>| drop(v),
     );
 
     let mut visited = LinearGuard::new(
         BitCol::try_from_elem(false, module.region_count())?,
-        |v: BitCol| v.drop_with(alloc),
+        |v: BitCol| drop(v),
     );
     let mut before = LinearGuard::new(
         BitCol::try_from_elem(false, module.node_count())?,
-        |v: BitCol| v.drop_with(alloc),
+        |v: BitCol| drop(v),
     );
     while let Some(rid) = worklist.pop() {
         if visited.get(rid.index()) != Some(false) {

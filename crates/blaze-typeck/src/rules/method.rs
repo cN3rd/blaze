@@ -251,7 +251,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 let seg = Segment { name, generic_args, has_args: generic_args.len > 0 };
                 let (mut steps, limit) = self.autoderef(recv, false)?;
-                match self.probe_method(steps.value_mut(), limit, name, scope)? {
+                match self.probe_method(steps, limit, name, scope)? {
                     Ok(pick) => {
                         let Some((inputs, output)) = self.confirm(e, receiver, &pick, seg)? else {
                             self.diag(DiagCode::NoMethod, At::Expr(e), About::found_named(recv, name));

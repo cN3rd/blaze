@@ -178,7 +178,7 @@ impl Table {
 
     /// Row `row`'s answer in the loose form ([`answer_pieces`]'s bytes): what a run's answer is
     /// compared with.
-    fn loose_answer<'a>(&self, row: usize, alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, Corrupt> {
+    fn loose_answer<'a>(&self, row: usize, alloc: Alloc<'a>) -> Result<Scratch<u8>, Corrupt> {
         loosen(&self.atoms()?, self.row(row).checked()?.answer, alloc)
     }
 
@@ -298,7 +298,7 @@ impl Table {
 /// A read list in canonical bytes, each piece handed to `out` in order (measured, then written:
 /// [`CrateResults::insert`]). `Err`: the index of a read whose answer a list does not hold,
 /// before any piece of that read is handed out.
-fn list_pieces(reads: &Reads<'_>, mut out: impl FnMut(&[u8])) -> Result<(), usize> {
+fn list_pieces(reads: &Reads, mut out: impl FnMut(&[u8])) -> Result<(), usize> {
     let count = u32::try_from(reads.list().len()).map_err(|_| crate::wide(u32::MAX))?;
     out(&count.to_le_bytes());
     for (at, read) in reads.list().iter().enumerate() {
@@ -359,7 +359,7 @@ fn read_count(c: &mut Cursor<'_>) -> Result<usize, Corrupt> {
 }
 
 /// The reads of a read list's bytes, in `alloc`.
-fn reads_of<'a>(list: &[u8], alloc: Alloc<'a>) -> Result<Reads<'a>, Corrupt> {
+fn reads_of<'a>(list: &[u8], alloc: Alloc<'a>) -> Result<Reads, Corrupt> {
     let mut c = Cursor { bytes: list };
     let mut reads = Reads::new_in(alloc);
     for _ in 0..read_count(&mut c)? {
@@ -463,7 +463,7 @@ fn dense_produced<'a>(atoms: &Result<Atoms<'_>, Corrupt>, list: &[u8], answer: &
 }
 
 /// A dense answer over `atoms` in the loose form: [`answer_pieces`]'s bytes for the same answer.
-fn loosen<'a>(atoms: &Atoms<'_>, answer: &[u8], alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, Corrupt> {
+fn loosen<'a>(atoms: &Atoms<'_>, answer: &[u8], alloc: Alloc<'a>) -> Result<Scratch<u8>, Corrupt> {
     let mut c = Cursor { bytes: answer };
     let (count, runs, rows) = dense_head(&mut c)?;
     // Measure the repeated atom text, not the compressed ids. Count, kind,
@@ -544,7 +544,7 @@ fn run_bytes((tag, first, len, stride): (u8, u32, u32, u32)) -> [u8; RUN] {
 
 /// A loose answer's part: its tokens interned in `builder` (their ids appended to `ids`), its
 /// origins as greedy maximal runs and the rest of it appended to `made`.
-fn loose_part<'r>(bytes: &[u8], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec<u32>, made: &mut CapVec<u8>) -> Result<Part<'r>, Corrupt> {
+fn loose_part<'r>(bytes: &[u8], builder: &mut AtomsBuilder, ids: &mut CapVec<u32>, made: &mut CapVec<u8>) -> Result<Part<'r>, Corrupt> {
     let mut c = Cursor { bytes };
     let count = c.loose_count()?;
     let first_id = ids.len();
@@ -584,7 +584,7 @@ fn loose_part<'r>(bytes: &[u8], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec
 /// A found row's part: its rows' atoms (of `old`, the found table's) interned in `builder`,
 /// each once (`remap`: an old atom's interned id, `u32::MAX` while it has none: an interned
 /// id is below that), its tail as it lies.
-fn kept_part<'r>(bytes: &'r [u8], old: Option<&Atoms<'_>>, remap: &mut [u32], builder: &mut AtomsBuilder<'_>, ids: &mut CapVec<u32>) -> Result<Part<'r>, Corrupt> {
+fn kept_part<'r>(bytes: &'r [u8], old: Option<&Atoms<'_>>, remap: &mut [u32], builder: &mut AtomsBuilder, ids: &mut CapVec<u32>) -> Result<Part<'r>, Corrupt> {
     let past = Corrupt::Shape("a token row past the table's atoms");
     let mut c = Cursor { bytes };
     let (count, runs, rows) = dense_head(&mut c)?;
@@ -690,9 +690,9 @@ pub struct Verdicts {
 impl Verdicts {
     /// No list of `results`' table valued yet.
     pub fn of(results: &CrateResults) -> Verdicts {
-        let mut lists = shared_guard(CapVec::new(), results.alloc);
+        let mut lists = CapVec::new();
         { 
-            lists.0.extend((0..results.table.lists).map(|_| AtomicU8::new(UNKNOWN)));
+            lists.extend((0..results.table.lists).map(|_| AtomicU8::new(UNKNOWN)));
         }
         Verdicts { lists }
     }
@@ -707,7 +707,7 @@ impl Verdicts {
 /// (over `old`, the atoms of the table they were found in) are mapped onto the new table's
 /// atoms, which are sorted by content: the bytes do not depend on which rows were found and
 /// which were run, or in what order.
-fn file_of<'a>(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows: &mut [(&[u8], &[u8], Answer<'_>)], alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, RecordError> {
+fn file_of<'a>(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows: &mut [(&[u8], &[u8], Answer<'_>)], alloc: Alloc<'a>) -> Result<Scratch<u8>, RecordError> {
     let old = old.map(|result| result.as_ref()).transpose()
         .map_err(|error| RecordError::Table { krate: *krate, what: (*error).clone() })?;
     let allocation = |cause| RecordError::NoRoom { base: *krate, cause };
@@ -909,7 +909,7 @@ pub fn open(store: &DirStore, krate: ContentId, alloc: SharedAlloc<'static>) -> 
         krate,
         table,
         pending: Lock::new("a crate's proc-macro results of this command", Pending {
-            rows: shared_guard(rows, alloc),
+            rows: rows,
             index: std::collections::BTreeMap::new(),
             written: 0,
         }),
@@ -1033,7 +1033,7 @@ impl CrateResults {
         let bytes = { 
             <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len).map_err(|cause| RecordError::NoRoom { base, cause: cause.into() })?
         };
-        Ok(shared_guard(bytes, self.alloc))
+        Ok(bytes)
     }
 
     /// [`CrateResults::insert`] of a read list and an answer already in canonical bytes.
@@ -1071,7 +1071,7 @@ impl CrateResults {
     /// The table this command leaves: the rows it found (but those whose read list some
     /// package of `verdicts` found stale and none found current) and the rows it ran, as a
     /// file. None when it ran nothing since the last keep.
-    fn body(&self, pending: &Pending, verdicts: &[&Verdicts]) -> Result<Option<Scratch<'static, u8>>, RecordError> {
+    fn body(&self, pending: &Pending, verdicts: &[&Verdicts]) -> Result<Option<Scratch<u8>>, RecordError> {
         if pending.rows.0.len() == pending.written {
             return Ok(None);
         }
@@ -1080,7 +1080,7 @@ impl CrateResults {
         }
         let verdict = |list: usize, wanted: u8| verdicts.iter().any(|it| matches!(it.lists.0.get(list), Some(value) if value.load(Ordering::Relaxed) == wanted));
         let alloc = self.alloc.local();
-        let mut rows: Scratch<'_, (&[u8], &[u8], Answer<'_>)> = { Scratch::new(alloc) };
+        let mut rows: Scratch<(&[u8], &[u8], Answer<'_>)> = { Scratch::new(alloc) };
         let count = self.table.rows.checked_add(pending.rows.0.len()).ok_or(RecordError::Table { krate: self.krate, what: Corrupt::Shape("row count") })?;
         rows.try_reserve_exact(count).map_err(|cause| RecordError::NoRoom { base: self.krate, cause: cause.into() })?;
         for at in 0..self.table.rows {

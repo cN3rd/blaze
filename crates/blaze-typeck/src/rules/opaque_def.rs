@@ -87,7 +87,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// Each opaque this body defined with its hidden type, for the record (`Checked::hidden`),
     /// in the order the opaques were met in the signature. An opaque whose hidden type is still
     /// an inference variable (a body that never returns, or one with errors) has no row.
-    pub(crate) fn defined_hidden(&mut self) -> Result<crate::zir::Guarded<'a, blaze_own::cap::Vec<(ItemKey, Ty)>>, CheckError> {
+    pub(crate) fn defined_hidden(&mut self) -> Result<blaze_own::cap::Vec<(ItemKey, Ty)>, CheckError> {
         let mut out = crate::zir::Guarded::new(blaze_own::cap::Vec::new(), self.alloc);
         let mut i = 0;
         while let Some(&(k, v)) = self.deferred.defining.get(i) {
