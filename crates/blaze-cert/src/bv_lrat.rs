@@ -17,7 +17,7 @@ use blaze_int::{Int, idx, len32};
 use blaze_own::cap::{String, Vec};
 use blaze_own::Alloc;
 
-use crate::guarded::{Guarded, format_scratch, guard};
+use crate::guarded::format_scratch;
 
 // =================================================================================================
 // Public Bitvector IR & Builder API
@@ -422,17 +422,17 @@ pub struct LratCert {
 }
 
 #[derive(Debug)]
-pub struct BvCounterexample<'a> {
-    pub bv_values: Vec<(Guarded<'a, String>, u8, u64)>,
-    pub bool_values: Vec<(Guarded<'a, String>, bool)>,
+pub struct BvCounterexample {
+    pub bv_values: Vec<(String, u8, u64)>,
+    pub bool_values: Vec<(String, bool)>,
 }
 
 #[derive(Debug)]
-pub enum BvVerdict<'a> {
+pub enum BvVerdict {
     Proved(LratCert),
-    Refuted(BvCounterexample<'a>),
+    Refuted(BvCounterexample),
     BudgetExceeded { conflicts: u32 },
-    Refused { reason: Guarded<'a, String> },
+    Refused { reason: String },
 }
 
 #[inline]
@@ -645,8 +645,8 @@ pub fn verify_lrat_text<'a>(
 fn verify_lrat_unsat<'a>(
     num_vars: u32,
     num_orig_clauses: u32,
-    mut lit_pool: Guarded<'a, Vec<i32>>,
-    mut clauses: Guarded<'a, Vec<Option<(u32, u32)>>>,
+    mut lit_pool: Vec<i32>,
+    mut clauses: Vec<Option<(u32, u32)>>,
     lrat_text: &str,
     alloc: Alloc<'a>,
 ) -> Result<u32, String>
@@ -686,7 +686,7 @@ fn verify_lrat_unsat<'a>(
                     saw_zero = true;
                     break;
                 }
-                if clauses.get_mut().get_mut(idx(del_id)).and_then(Option::take).is_none() {
+                if (&mut clauses).get_mut(idx(del_id)).and_then(Option::take).is_none() {
                     return Err(format_scratch(
                         alloc,
                         format_args!("LRAT delete {id}: inactive clause {del_id}"),
@@ -761,7 +761,7 @@ fn verify_lrat_unsat<'a>(
                 ));
             }
             if v == 0 {
-                tcb_assign(vals, trail, -lit).ok_or_else(bad_var)?;
+                tcb_assign(vals.as_mut_slice(), &mut trail, -lit).ok_or_else(bad_var)?;
             }
         }
 
@@ -813,10 +813,10 @@ fn verify_lrat_unsat<'a>(
             if unassigned == 0 {
                 conflict = true;
             } else {
-                tcb_assign(vals, trail, unit_lit).ok_or_else(bad_var)?;
+                tcb_assign(vals.as_mut_slice(), &mut trail, unit_lit).ok_or_else(bad_var)?;
             }
         }
-        tcb_undo(vals, trail).ok_or_else(bad_var)?;
+        tcb_undo(vals.as_mut_slice(), &mut trail).ok_or_else(bad_var)?;
         if !conflict {
             return Err(format_scratch(
                 alloc,
@@ -837,12 +837,12 @@ fn verify_lrat_unsat<'a>(
             ));
         }
         while clauses.len() <= idx(id) {
-            clauses.get_mut().push(None);
+            (&mut clauses).push(None);
         }
         for &lit in step_lits.as_slice() {
-            lit_pool.get_mut().push(lit);
+            (&mut lit_pool).push(lit);
         }
-        *clauses.get_mut().get_mut(idx(id)).ok_or_else(|| {
+        *(&mut clauses).get_mut(idx(id)).ok_or_else(|| {
             format_scratch(alloc, format_args!("LRAT step {id}: invalid clause slot"))
         })? = Some((start, len));
         max_id = id;
@@ -1087,12 +1087,12 @@ pub fn trim_lrat_proof<'a>(
 
     while let Some(si) = work.pop() {
         let Some(&step) = steps.as_slice().get(si) else {
-            return Err(Guarded::from_str("trim_lrat_proof: step index out of bounds", alloc));
+            return Err(String::from("trim_lrat_proof: step index out of bounds"));
         };
         let h_start = idx(step.hint_start);
         let h_end = h_start + idx(step.hint_len);
         let Some(hints) = hint_pool.as_slice().get(h_start..h_end) else {
-            return Err(Guarded::from_str("trim_lrat_proof: hint slice out of bounds", alloc));
+            return Err(String::from("trim_lrat_proof: hint slice out of bounds"));
         };
         let prefix = steps.as_slice().get(..si).unwrap_or(&[]);
         for &h in hints {
@@ -1143,7 +1143,7 @@ pub fn trim_lrat_proof<'a>(
         let l_start = idx(step.lit_start);
         let l_end = l_start + idx(step.lit_len);
         let Some(lits) = lit_pool.as_slice().get(l_start..l_end) else {
-            return Err(Guarded::from_str("trim_lrat_proof: literal slice out of bounds", alloc));
+            return Err(String::from("trim_lrat_proof: literal slice out of bounds"));
         };
         for &lit in lits {
             push_i32(&mut push, lit);
@@ -1154,7 +1154,7 @@ pub fn trim_lrat_proof<'a>(
         let h_start = idx(step.hint_start);
         let h_end = h_start + idx(step.hint_len);
         let Some(hints) = hint_pool.as_slice().get(h_start..h_end) else {
-            return Err(Guarded::from_str("trim_lrat_proof: hint slice out of bounds", alloc));
+            return Err(String::from("trim_lrat_proof: hint slice out of bounds"));
         };
         let prefix = steps.as_slice().get(..si).unwrap_or(&[]);
         for &h in hints {
@@ -1162,10 +1162,10 @@ pub fn trim_lrat_proof<'a>(
                 h
             } else {
                 let Ok(dep_idx) = prefix.binary_search_by_key(&h, |s| s.orig_id) else {
-                    return Err(Guarded::from_str("trim_lrat_proof: marked derived hint must precede step", alloc));
+                    return Err(String::from("trim_lrat_proof: marked derived hint must precede step"));
                 };
                 let Some(&mapped_id) = new_ids.as_slice().get(dep_idx) else {
-                    return Err(Guarded::from_str("trim_lrat_proof: mapped hint index out of bounds", alloc));
+                    return Err(String::from("trim_lrat_proof: mapped hint index out of bounds"));
                 };
                 mapped_id
             };
@@ -1186,7 +1186,7 @@ pub fn trim_lrat_for_cnf<'a>(
     lrat_text: &str,
     push: impl FnMut(char),
     alloc: Alloc<'a>,
-) -> Result<LratTrimStats, Guarded<'a, String>>
+) -> Result<LratTrimStats, String>
 {
     let num_orig_clauses = parse_dimacs_clause_count(cnf_text, alloc)?;
     trim_lrat_proof(num_orig_clauses, lrat_text, push, alloc)
@@ -2324,10 +2324,10 @@ impl<'a> VarHeap {
     }
 }
 
-enum SolveOutcome<'a> {
+enum SolveOutcome {
     Invalid(&'static str),
     Sat(Vec<bool>),
-    Unsat { lrat_text: Guarded<'a, String>, conflicts: u32 },
+    Unsat { lrat_text: String, conflicts: u32 },
     BudgetExceeded { conflicts: u32 },
 }
 
@@ -2336,7 +2336,7 @@ struct CdclSolver<'a> {
     num_vars: u32,
     clause_lits: Vec<Lit>,
     clauses: Vec<ClauseMeta>,
-    watches: Vec<Guarded<'a, Vec<Watch>>>,
+    watches: Vec<Vec<Watch>>,
     /// `0` = unassigned, `1` = positive literal TRUE, `-1` = positive literal FALSE.
     assigns: Vec<i8>,
     saved_phase: Vec<bool>,
@@ -2460,8 +2460,8 @@ impl<'a> CdclSolver<'a> {
 
     fn watch_pair(&mut self, clause: u32, a: Lit, b: Lit) -> Option<()> {
         { 
-            self.watches.get_mut(idx(a.0))?.get_mut().push(Watch { clause, blocker: b });
-            self.watches.get_mut(idx(b.0))?.get_mut().push(Watch { clause, blocker: a });
+            (&mut self.watches.get_mut(idx(a.0))?).push(Watch { clause, blocker: b });
+            (&mut self.watches.get_mut(idx(b.0))?).push(Watch { clause, blocker: a });
             Some(())
         }
     }
@@ -2546,7 +2546,7 @@ impl<'a> CdclSolver<'a> {
                     let w = *ws.as_slice().get(i)?;
                     i += 1;
                     if self.lit_val(w.blocker)? > 0 {
-                        *ws.get_mut().get_mut(j)? = w;
+                        *(&mut ws).get_mut(j)? = w;
                         j += 1;
                         continue;
                     }
@@ -2561,7 +2561,7 @@ impl<'a> CdclSolver<'a> {
                     }
                     let first = *self.clause_lits.as_slice().get(start)?;
                     if self.lit_val(first)? > 0 {
-                        *ws.get_mut().get_mut(j)? = Watch { clause: w.clause, blocker: first };
+                        *(&mut ws).get_mut(j)? = Watch { clause: w.clause, blocker: first };
                         j += 1;
                         continue;
                     }
@@ -2570,7 +2570,7 @@ impl<'a> CdclSolver<'a> {
                         let cand = *self.clause_lits.as_slice().get(start + k)?;
                         if self.lit_val(cand)? >= 0 {
                             self.clause_lits.swap(start + 1, start + k);
-                            self.watches.get_mut(idx(cand.0))?.get_mut().push(Watch { clause: w.clause, blocker: first });
+                            (&mut self.watches.get_mut(idx(cand.0))?).push(Watch { clause: w.clause, blocker: first });
                             moved = true;
                             break;
                         }
@@ -2578,13 +2578,13 @@ impl<'a> CdclSolver<'a> {
                     if moved {
                         continue;
                     }
-                    *ws.get_mut().get_mut(j)? = Watch { clause: w.clause, blocker: first };
+                    *(&mut ws).get_mut(j)? = Watch { clause: w.clause, blocker: first };
                     j += 1;
                     if self.lit_val(first)? < 0 {
                         conflict = Some(w.clause);
                         self.qhead = self.trail.len();
                         while i < ws.len() {
-                            *ws.get_mut().get_mut(j)? = *ws.as_slice().get(i)?;
+                            *(&mut ws).get_mut(j)? = *ws.as_slice().get(i)?;
                             i += 1;
                             j += 1;
                         }
@@ -2592,7 +2592,7 @@ impl<'a> CdclSolver<'a> {
                     }
                     self.enqueue(first, Some(w.clause))?;
                 }
-                ws.get_mut().truncate(j);
+                (&mut ws).truncate(j);
                 *self.watches.get_mut(false_idx)? = ws;
                 if conflict.is_some() {
                     return Some(conflict);
@@ -2739,7 +2739,7 @@ impl<'a> CdclSolver<'a> {
         }
     }
 
-    fn analyze_and_learn(&mut self, c_conf: u32) -> Option<(Guarded<'a, Vec<Lit>>, u32, u32)> {
+    fn analyze_and_learn(&mut self, c_conf: u32) -> Option<(Vec<Lit>, u32, u32)> {
         { 
             let cur_level = self.decision_level();
             let mut learned = Vec::new();
@@ -2844,7 +2844,7 @@ impl<'a> CdclSolver<'a> {
         Some(None)
     }
 
-    fn solve(mut self, max_conflicts: u32) -> SolveOutcome<'a> {
+    fn solve(mut self, max_conflicts: u32) -> SolveOutcome {
         { 
             let initial = match self.init_conflict {
                 Ok(conflict) => conflict,
@@ -3037,7 +3037,7 @@ pub(super) fn validate_builder<E>(
     Ok(goal)
 }
 
-pub fn prove_bv<'a>(b: &BvBuilder<'a>, opts: BvOpts, alloc: Alloc<'a>) -> BvVerdict<'a> {
+pub fn prove_bv<'a>(b: &BvBuilder<'a>, opts: BvOpts, alloc: Alloc<'a>) -> BvVerdict {
     {
         let goal = match validate_builder(b, |args| format_scratch(alloc, args)) {
             Ok(g) => g,
@@ -3047,12 +3047,12 @@ pub fn prove_bv<'a>(b: &BvBuilder<'a>, opts: BvOpts, alloc: Alloc<'a>) -> BvVerd
         let mut blaster = BitBlaster::new_in(b, opts.max_vars, alloc);
         for &assume in b.assumes.as_slice() {
             let Some(w) = blaster.blast_pred(b, assume) else {
-                return BvVerdict::Refused { reason: Guarded::from_str("invalid bit-blaster reference", alloc) };
+                return BvVerdict::Refused { reason: String::from("invalid bit-blaster reference") };
             };
             blaster.assert_true(w);
         }
         let Some(goal_wire) = blaster.blast_pred(b, goal) else {
-            return BvVerdict::Refused { reason: Guarded::from_str("invalid bit-blaster goal reference", alloc) };
+            return BvVerdict::Refused { reason: String::from("invalid bit-blaster goal reference") };
         };
         blaster.assert_true(goal_wire.not());
 
@@ -3080,7 +3080,7 @@ pub fn prove_bv<'a>(b: &BvBuilder<'a>, opts: BvOpts, alloc: Alloc<'a>) -> BvVerd
 
         match solver.solve(opts.max_conflicts) {
             SolveOutcome::Invalid(reason) => BvVerdict::Refused {
-                reason: Guarded::from_str(reason, alloc),
+                reason: String::from(reason),
             },
             SolveOutcome::Unsat { lrat_text: raw_lrat_text, conflicts } => {
                 let raw = raw_lrat_text.as_str();
@@ -3103,13 +3103,13 @@ pub fn prove_bv<'a>(b: &BvBuilder<'a>, opts: BvOpts, alloc: Alloc<'a>) -> BvVerd
                 let cap = blaster.clause_lits.len().min(4096) * 6 + 32;
                 let mut cnf_text = String::with_capacity(cap);
                 if blaster.write_dimacs(|ch| cnf_text.push(ch)).is_none() {
-                    return BvVerdict::Refused { reason: Guarded::from_str("invalid DIMACS clause span", alloc) };
+                    return BvVerdict::Refused { reason: String::from("invalid DIMACS clause span") };
                 }
                 // Neither the solver nor the backward trimmer is trusted.
                 let num_proof_steps = match verify_lrat_text(cnf_text.as_str(), lrat_text.as_str(), alloc) {
                     Ok(steps) if steps == trim_stats.trimmed_steps => steps,
                     Ok(_) => return BvVerdict::Refused {
-                        reason: Guarded::from_str("LRAT replay disagrees with trimmed step count", alloc),
+                        reason: String::from("LRAT replay disagrees with trimmed step count"),
                     },
                     Err(err) => {
                         return BvVerdict::Refused {
@@ -3139,12 +3139,12 @@ pub fn prove_bv<'a>(b: &BvBuilder<'a>, opts: BvOpts, alloc: Alloc<'a>) -> BvVerd
                 let mut bv_values = Vec::with_capacity(b.bv_var_widths.len().min(4096));
                 for (i, &width) in b.bv_var_widths.iter().enumerate() {
                     let Some(bv) = blaster.bv_var_bits.as_slice().get(i) else {
-                        return BvVerdict::Refused { reason: Guarded::from_str("missing bitvector wires", alloc) };
+                        return BvVerdict::Refused { reason: String::from("missing bitvector wires") };
                     };
                     let mut val = 0u64;
                     for (bit, wire) in bv.bits.iter().take(usize::from(width)).enumerate() {
                         let Some(is_true) = wire.model_value(model.as_slice()) else {
-                            return BvVerdict::Refused { reason: Guarded::from_str("missing model bit", alloc) };
+                            return BvVerdict::Refused { reason: String::from("missing model bit") };
                         };
                         if is_true {
                             val |= 1u64 << bit;
@@ -3154,25 +3154,25 @@ pub fn prove_bv<'a>(b: &BvBuilder<'a>, opts: BvOpts, alloc: Alloc<'a>) -> BvVerd
                     let Some(name) = b.bv_var_names.as_slice().get(i)
                         .and_then(|range| b.names.as_str().get(range.clone()))
                     else {
-                        return BvVerdict::Refused { reason: Guarded::from_str("invalid bitvector name", alloc) };
+                        return BvVerdict::Refused { reason: String::from("invalid bitvector name") };
                     };
-                    let name = Guarded::from_str(name, alloc);
+                    let name = String::from(name);
                     bv_values.push((name, width, val));
                 }
                 let mut bool_env = Vec::with_capacity(b.bool_var_names.len().min(4096));
                 let mut bool_values = Vec::with_capacity(b.bool_var_names.len().min(4096));
                 for (i, range) in b.bool_var_names.iter().enumerate() {
                     let Some(w) = blaster.bool_var_wires.as_slice().get(i) else {
-                        return BvVerdict::Refused { reason: Guarded::from_str("missing boolean wire", alloc) };
+                        return BvVerdict::Refused { reason: String::from("missing boolean wire") };
                     };
                     let Some(val) = w.model_value(model.as_slice()) else {
-                        return BvVerdict::Refused { reason: Guarded::from_str("missing boolean model value", alloc) };
+                        return BvVerdict::Refused { reason: String::from("missing boolean model value") };
                     };
                     bool_env.push(val);
                     let Some(name) = b.names.as_str().get(range.clone()) else {
-                        return BvVerdict::Refused { reason: Guarded::from_str("invalid boolean name", alloc) };
+                        return BvVerdict::Refused { reason: String::from("invalid boolean name") };
                     };
-                    let name = Guarded::from_str(name, alloc);
+                    let name = String::from(name);
                     bool_values.push((name, val));
                 }
                 // Self-check the counterexample against the exact concrete evaluator.
@@ -3214,7 +3214,6 @@ mod tests {
     use blaze_own::Alloc;
     use blaze_own::cap::String;
 
-    use crate::guarded::guard;
 
     use super::{
         BvBinOp, BvBuilder, BvCmp, BvOpts, BvUnOp, BvVerdict, prove_bv, trim_lrat_for_cnf,
@@ -3250,10 +3249,10 @@ mod tests {
         let a = alloc();
         { let alloc = a;
             for span in [(u32::MAX, 1), (0, 1)] {
-                let mut clauses = guard(super::Vec::new(), a);
-                clauses.get_mut().push(None);
-                clauses.get_mut().push(Some(span));
-                let pool = guard(super::Vec::new(), a);
+                let mut clauses = super::Vec::new();
+                (&mut clauses).push(None);
+                (&mut clauses).push(Some(span));
+                let pool = super::Vec::new();
                 let err = super::verify_lrat_unsat(0, 1, pool, clauses, "2 0 1 0", alloc)
                     .expect_err("bad hint span");
                 assert!(err.as_str().contains("invalid literal range"));
@@ -3598,8 +3597,8 @@ mod tests {
                 .unwrap_or_else(|err| panic!("untrimmed proof must pass TCB: {}", err.as_str()));
             assert_eq!(orig_checked, 7);
 
-            let mut trimmed = guard(String::new(), a);
-            let stats = trim_lrat_proof(4, redundant_lrat, |ch| trimmed.get_mut().push(ch), alloc)
+            let mut trimmed = String::new();
+            let stats = trim_lrat_proof(4, redundant_lrat, |ch| (&mut trimmed).push(ch), alloc)
                 .unwrap_or_else(|err| panic!("lrat-trim must succeed: {}", err.as_str()));
             assert_eq!(stats.original_steps, 7);
             assert_eq!(stats.trimmed_steps, 3);
@@ -3623,14 +3622,14 @@ mod tests {
             assert_eq!(trimmed_checked, stats.trimmed_steps);
 
             // `trim_lrat_for_cnf` must agree and be idempotent on an already-trimmed proof.
-            let mut trimmed_via_cnf = guard(String::new(), a);
-            let cnf_stats = trim_lrat_for_cnf(cnf, redundant_lrat, |ch| trimmed_via_cnf.get_mut().push(ch), alloc)
+            let mut trimmed_via_cnf = String::new();
+            let cnf_stats = trim_lrat_for_cnf(cnf, redundant_lrat, |ch| (&mut trimmed_via_cnf).push(ch), alloc)
                 .unwrap_or_else(|err| panic!("trim_lrat_for_cnf must succeed: {}", err.as_str()));
             assert_eq!(cnf_stats, stats);
             assert_eq!(trimmed_via_cnf.as_str(), trimmed.as_str());
 
-            let mut retrimmed = guard(String::new(), a);
-            let retrim_stats = trim_lrat_proof(4, trimmed.as_str(), |ch| retrimmed.get_mut().push(ch), alloc)
+            let mut retrimmed = String::new();
+            let retrim_stats = trim_lrat_proof(4, trimmed.as_str(), |ch| (&mut retrimmed).push(ch), alloc)
                 .unwrap_or_else(|err| panic!("re-trimming must be idempotent: {}", err.as_str()));
             assert_eq!(retrim_stats.original_steps, 3);
             assert_eq!(retrim_stats.trimmed_steps, 3);

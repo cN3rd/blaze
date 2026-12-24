@@ -1,5 +1,4 @@
-//! Scoped cleanup for capability storage that must survive a function return.
-use core::fmt;
+//! Scoped cleanup for ZIR owners that still need allocator-aware teardown.
 use core::ops::{Deref, DerefMut};
 
 use blaze_own::cap::{String, Vec};
@@ -47,26 +46,12 @@ pub(crate) fn try_append<E>(
     Ok(())
 }
 
-pub(crate) fn vector<T>(alloc: Alloc<'_>) -> Vec<T> {
+pub(crate) fn vector<T>(_alloc: Alloc<'_>) -> Vec<T> {
     Vec::<T>::new()
 }
 
-pub(crate) fn string(alloc: Alloc<'_>) -> String {
+pub(crate) fn string(_alloc: Alloc<'_>) -> String {
     String::new()
-}
-
-impl<'a> String {
-    /// Copy text and release its buffer through the same capability on drop.
-    pub fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
-        String::from(text).freeze()
-    }
-}
-
-impl<T: Copy> Vec<T> {
-    /// Edit elements in place without exposing the buffer or its allocation capability.
-    pub fn as_mut_slice(&mut self) -> &mut [T] {
-        self.as_mut_slice()
-    }
 }
 
 impl<'a, T: DropWith<Alloc<'a>>> Guarded<'a, T, true> {
@@ -106,29 +91,7 @@ impl<T: DropWith<A>, A> DerefMut for Scoped<T, A> {
     }
 }
 
-impl<T: fmt::Debug, const MUT: bool> fmt::Debug for Vec<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&*self, f)
-    }
-}
-
-impl<const MUT: bool> fmt::Debug for String {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(self.as_str(), f)
-    }
-}
-
-impl fmt::Write for String {
-    fn write_str(&mut self, text: &str) -> fmt::Result {
-        { 
-            self.push_str(text);
-        }
-        Ok(())
-    }
-}
-
-/// A worker buffer. Only the shared grant crosses threads, and every operation
-/// that allocates or frees storage derives its local grant from that same grant.
+/// A worker buffer carrying a shared grant for its callers' allocator-aware operations.
 pub(crate) struct SharedVec<'a, T> {
     value: Vec<T>,
     alloc: SharedAlloc<'a>,

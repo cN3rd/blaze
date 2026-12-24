@@ -2466,6 +2466,19 @@ def struct_field_type(path, struct, field):
     return None
 
 
+def in_guard_definition(node):
+    """Whether `node` sits in an impl header (`impl .. for Scoped<..>`) or a type alias: the
+    guard's own definitions, which a rewrite of its uses must leave alone."""
+    while node is not None:
+        parent = node.parent
+        if parent is not None and parent.type == "impl_item" and node.type != "declaration_list":
+            return True
+        if node.type in ("type_item", "declaration_list", "block", "field_declaration_list"):
+            return node.type == "type_item"
+        node = parent
+    return False
+
+
 def type_head(text):
     head = re.sub(r"<.*", "", text.strip().lstrip("&").replace("mut ", "")).split("::")[-1].strip()
     return SAME_HEAD.get(head, head)
@@ -2511,7 +2524,7 @@ def own_teardown_edits(diagnostics):
                     node = node.parent
                 targs = node.child_by_field_name("type_arguments") if node is not None else None
                 kinds = [c for c in (targs.named_children if targs is not None else []) if c.type != "lifetime"]
-                if kinds and (path, node.start_byte) not in seen:
+                if kinds and (path, node.start_byte) not in seen and not in_guard_definition(node):
                     seen.add((path, node.start_byte))
                     inner = kinds[0] if required[1] in ("Scoped",) else kinds[-1] if required[1] not in ("Owner",) else kinds[0]
                     edits.setdefault(path, []).append((node.start_byte, node.end_byte, source[inner.start_byte:inner.end_byte].decode()))
@@ -2671,7 +2684,7 @@ def own_teardown_edits(diagnostics):
                         scopes = [c for c in (item.child_by_field_name("parameters"), item.child_by_field_name("return_type")) if c is not None]
                     for n in (x for scope in scopes for x in walk(scope)):
                         inner = guard_inner(n)
-                        if inner is not None and type_head(inner.text.decode()) == head and (opath, n.start_byte) not in seen:
+                        if inner is not None and type_head(inner.text.decode()) == head and (opath, n.start_byte) not in seen and not in_guard_definition(n):
                             seen.add((opath, n.start_byte))
                             edits.setdefault(opath, []).append((n.start_byte, n.end_byte, osrc[inner.start_byte:inner.end_byte].decode()))
                             done = True

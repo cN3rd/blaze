@@ -33,7 +33,7 @@ use core::fmt;
 
 use blaze_int::Int;
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 
 /// Canonical 6-byte magic header for Blaze Type & Borrow Certificates.
 pub const TYPE_BORROW_CERT_MAGIC: [u8; 6] = *b"BZTC01";
@@ -340,17 +340,6 @@ impl fmt::Debug for TypeBorrowCert {
     }
 }
 
-impl DropWith<Alloc<'_>> for TypeBorrowCert {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        // Pair teardown guards the remaining fields if a release unwinds.
-        drop((
-            self.function_name,
-            ((self.regions, self.locals), (self.steps, self.alias_edges)),
-        ));
-    }
-}
-
 impl TypeBorrowCert {
     /// Construct and seal a canonical `BZTC01` certificate with its exact BLAKE3 digest.
     pub fn seal(
@@ -374,10 +363,9 @@ impl TypeBorrowCert {
         locals: &[LocalDecl],
         steps: &[CertStep],
         alias_edges: &[AliasEdge],
-        alloc: Alloc<'_>,
+        _alloc: Alloc<'_>,
     ) -> Self {
-        let mut cert = LinearGuard::new(
-            Self {
+        let mut cert = Self {
                 magic: TYPE_BORROW_CERT_MAGIC,
                 version: TYPE_BORROW_CERT_VERSION,
                 function_name: String::from(function_name),
@@ -387,15 +375,13 @@ impl TypeBorrowCert {
                 steps: Vec::new(),
                 alias_edges: Vec::new(),
                 blake3_digest: [0u8; 32],
-            },
-            |cert| cert.drop_with(alloc),
-        );
+        };
         cert.regions.extend_from_slice(regions);
         cert.locals.extend_from_slice(locals);
         cert.steps.extend_from_slice(steps);
         cert.alias_edges.extend_from_slice(alias_edges);
         cert.blake3_digest = compute_type_borrow_cert_digest(&cert);
-        LinearGuard::dismiss(cert)
+        cert
     }
 }
 
@@ -1444,12 +1430,12 @@ mod tests {
         locals: &[LocalDecl],
         steps: &[CertStep],
         alias_edges: &[AliasEdge],
-    ) -> impl core::ops::DerefMut<Target = TypeBorrowCert> {
+    ) -> TypeBorrowCert {
         let alloc = blaze_own::testing::heap().alloc();
         let cert = {
             TypeBorrowCert::seal(function_name, regions, locals, steps, alias_edges, alloc)
         };
-        LinearGuard::new(cert, move |cert| cert.drop_with(alloc))
+        cert
     }
 
     /// Standard two-level region fixture:

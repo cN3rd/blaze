@@ -236,7 +236,7 @@ pub struct Need {
 
 // Malformed input has no cfg or name whose answer could complete the pass.
 fn refused_input<'a>(alloc: Alloc<'a>) -> Need {
-    Need { atoms: crate::scratch::vector::<Range>(alloc).freeze() }
+    Need { atoms: crate::scratch::vector::<Range>(alloc) }
 }
 
 fn item_end<'a>(text: &str, alloc: Alloc<'a>) -> Result<u32, Need> {

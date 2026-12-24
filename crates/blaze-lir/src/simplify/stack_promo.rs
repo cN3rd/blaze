@@ -512,7 +512,7 @@ mod tests {
         fn run(&self, view: View<'_>, input: u128) -> EvalOutcome {
             must_ok(verify::verify_in(view, TestHeap));
             let alloc = heap().alloc();
-            let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+            let mut mem = EvalMem::new();
             let id = mem.alloc_bytes(&[0xa5; 32], false, 4, alloc);
             let args = [SimVal::Ptr { alloc: id.0, offset: 0 }, SimVal::Scalar(input)];
             interp::eval(view, &args, &mut mem, self, alloc).outcome
@@ -860,7 +860,7 @@ mod tests {
         assert_eq!(out.stats.deallocs_elided, 1);
         must_ok(verify::verify_in(out.func.view(), TestHeap));
         let alloc = heap().alloc();
-        let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+        let mut mem = EvalMem::new();
         let result = interp::eval(
             out.func.view(), &[SimVal::Scalar(73)], &mut mem, &interp::NoCallees, alloc,
         );

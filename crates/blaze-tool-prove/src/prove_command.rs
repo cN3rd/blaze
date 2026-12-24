@@ -180,7 +180,7 @@ const MAX_INITIAL_ITEMS: usize = 1024;
 
 /// Copies certificate axiom names into the report allocator.
 fn copy_axioms<'a>(
-    axioms: &[blaze_cert::Guarded<'_, CapString>],
+    axioms: &[CapString],
     alloc: Alloc<'a>,
 ) -> Scratch<'a, Guarded<'a, CapString>> {
     {
@@ -473,10 +473,10 @@ fn blake3_hex<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Guarded<'a, CapString> {
 /// Converts a `ProveVerdict` (in any scratch allocator lifetime `'v`) into a structured
 /// `ObligationReport` owned in `alloc` (`'a`), sealing proved CIC `.export` certificates
 /// into canonical `BLAZE-PCC-V1` envelopes audited through [`verify_pcc_envelope`].
-fn report_from_verdict<'v, 'a>(
+fn report_from_verdict<'a>(
     item: &str,
     kind: ObligationKind,
-    verdict: ProveVerdict<'v>,
+    verdict: ProveVerdict,
     budget: ProveBudget,
     hotspot: &str,
     alloc: Alloc<'a>,
@@ -625,7 +625,7 @@ const fn sign_extend_u64(val: u64, width: u8) -> i64 {
 
 /// Formats an exact bit-level `BvCounterexample` into a concise human/JSON counterexample string.
 pub(crate) fn format_bv_counterexample<'a>(
-    ce: &BvCounterexample<'_>,
+    ce: &BvCounterexample,
     signed: Option<&[bool]>,
     alloc: Alloc<'a>,
 ) -> Guarded<'a, CapString> {
@@ -1192,7 +1192,7 @@ pub(crate) fn seal_bv_lrat_report<'a>(
     kind: ObligationKind,
     spec_prefix: &str,
     impl_name: &str,
-    lrat: LratCert<'_>,
+    lrat: LratCert,
     alloc: Alloc<'a>,
 ) -> ObligationReport<'a> {
     let mut spec_desc = copy_text(spec_prefix, alloc);
@@ -1480,7 +1480,7 @@ fn bv_refutation<'a>(
     kind: ObligationKind,
     func: &CicFn<'_>,
     secrets: Option<&[bool]>,
-    ce: &BvCounterexample<'_>,
+    ce: &BvCounterexample,
     reason: &str,
     alloc: Alloc<'a>,
 ) -> ObligationReport<'a> {
@@ -6221,7 +6221,7 @@ fn build_bounded_retry_world<'a>(alloc: Alloc<'a>) -> WorldMachineSpec<'a> {
     wf_implies_prop.set_body(wf);
 
     WorldMachineSpec {
-        name: { blaze_cert::Guarded::from_str("world::bounded_retry", alloc) },
+        name: CapString::from("world::bounded_retry"),
         init_holds_wf,
         step_preserves_wf,
         wf_implies_prop,
@@ -6233,10 +6233,10 @@ fn build_bounded_retry_world<'a>(alloc: Alloc<'a>) -> WorldMachineSpec<'a> {
 fn report_verified_lrat<'a>(
     item: &str,
     kind: ObligationKind,
-    cert: &LratCert<'_>,
-    bases: &[LratCert<'_>],
-    envelope: &blaze_cert::pcc::PccEnvelope<'a>,
-    verified: &VerifiedArtifact<'a>,
+    cert: &LratCert,
+    bases: &[LratCert],
+    envelope: &blaze_cert::pcc::PccEnvelope,
+    verified: &VerifiedArtifact,
     alloc: Alloc<'a>,
 ) -> ObligationReport<'a> {
     if verified.envelope_blake3() != envelope.envelope_blake3 {
@@ -6268,7 +6268,7 @@ fn report_verified_lrat<'a>(
 
 fn world_violation<'a>(
     item: &str,
-    ce: &BvCounterexample<'_>,
+    ce: &BvCounterexample,
     reason: Guarded<'a, CapString>,
     alloc: Alloc<'a>,
 ) -> ObligationReport<'a> {
@@ -6281,7 +6281,7 @@ fn world_violation<'a>(
 
 fn report_from_coind_verdict<'a>(
     fallback_name: &str,
-    verdict: CoindVerdict<'a>,
+    verdict: CoindVerdict,
     budget: ProveBudget,
     alloc: Alloc<'a>,
 ) -> ObligationReport<'a> {
@@ -6313,7 +6313,7 @@ fn report_from_coind_verdict<'a>(
 fn report_verified_k_induction<'a>(
     item: &str,
     kind: ObligationKind,
-    verified: &VerifiedKInduction<'a>,
+    verified: &VerifiedKInduction,
     alloc: Alloc<'a>,
 ) -> ObligationReport<'a> {
     ObligationReport {
@@ -6333,7 +6333,7 @@ fn report_verified_k_induction<'a>(
 
 fn report_from_kind_verdict<'a>(
     item_name: &str,
-    verdict: KIndVerdict<'a>,
+    verdict: KIndVerdict,
     budget: ProveBudget,
     alloc: Alloc<'a>,
 ) -> ObligationReport<'a> {
@@ -6363,7 +6363,7 @@ fn report_from_kind_verdict<'a>(
 
 fn report_from_liveness_verdict<'a>(
     item_name: &str,
-    verdict: LivenessVerdict<'a>,
+    verdict: LivenessVerdict,
     budget: ProveBudget,
     alloc: Alloc<'a>,
 ) -> ObligationReport<'a> {
@@ -6457,7 +6457,7 @@ pub(crate) fn run_world_validation_suite<'a>(
 /// Converts a `SynthVerdict` into a structured `ObligationReport`.
 fn report_from_synth_verdict<'a>(
     fallback_name: &str,
-    verdict: SynthVerdict<'a>,
+    verdict: SynthVerdict,
     budget: ProveBudget,
     alloc: Alloc<'a>,
 ) -> ObligationReport<'a> {
@@ -6553,7 +6553,7 @@ fn push_suite_report<'a>(
     kind: ObligationKind,
     passed: bool,
     summary: &str,
-    verified: Option<&VerifiedArtifact<'a>>,
+    verified: Option<&VerifiedArtifact>,
     pcc_wire: Option<&str>,
     counterexample: Option<&str>,
     alloc: Alloc<'a>,

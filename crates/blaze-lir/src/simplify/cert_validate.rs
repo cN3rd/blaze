@@ -32,7 +32,6 @@ use blaze_cert::pcc::{
     EffectManifest, PccEnvelope, VerifiedArtifact, blake3_bytes, seal_bitvec_lrat,
     seal_coinductive_lrat, verify_pcc_envelope,
 };
-use blaze_cert::Guarded;
 use blaze_own::{Alloc, LinearGuard};
 use blaze_own::cap::{String, Vec};
 
@@ -161,18 +160,18 @@ impl Default for CertValidateOpts {
 
 /// Kernel-verified symbolic translation validation certificate for a LIR pass.
 #[derive(Debug)]
-pub struct LirProofCert<'a> {
-    pub pass_name: Guarded<'a, String>,
-    pub export_text: Guarded<'a, String>,
-    pub(super) axioms: Option<Guarded<'a, Vec<Guarded<'a, String>>>>,
+pub struct LirProofCert {
+    pub pass_name: String,
+    pub export_text: String,
+    pub(super) axioms: Option<Vec<String>>,
     pub proof_steps: u32,
     pub fuel_used: u32,
     pub round_trip_verified: bool,
     pub fingerprint: u64,
 }
 
-impl<'a> LirProofCert<'a> {
-    pub(super) fn from_kernel(cert: ProofCertificate<'a>) -> Self {
+impl LirProofCert {
+    pub(super) fn from_kernel(cert: ProofCertificate) -> Self {
         Self {
             pass_name: cert.theorem_name,
             export_text: cert.export_text,
@@ -185,7 +184,7 @@ impl<'a> LirProofCert<'a> {
     }
 
     /// Exact bitvector proofs have no kernel axioms.
-    pub fn axioms(&self) -> &[Guarded<'a, String>] {
+    pub fn axioms(&self) -> &[String] {
         match &self.axioms {
             Some(names) => names.as_slice(),
             None => &[],
@@ -195,18 +194,18 @@ impl<'a> LirProofCert<'a> {
 
 /// Result of [`certify_lir_equivalence`].
 #[derive(Debug)]
-pub enum LirCertOutcome<'a> {
+pub enum LirCertOutcome {
     /// Equivalence/refinement proved symbolically across all inputs inside `KernelEnv`.
-    Certified(LirProofCert<'a>),
+    Certified(LirProofCert),
     /// Miscompilation caught by falsification, vacuity check, or signature mismatch.
-    Refuted { reason: Guarded<'a, String> },
+    Refuted { reason: String },
     /// Falsification found no bug, but proof search exhausted `fuel` with open subgoals.
-    Open { remaining_goals: Guarded<'a, String>, fuel_used: u32 },
+    Open { remaining_goals: String, fuel_used: u32 },
     /// One of the functions uses an operation/CFG outside the pure scalar DAG subset.
-    Unsupported { reason: Guarded<'a, String> },
+    Unsupported { reason: String },
 }
 
-impl LirCertOutcome<'_> {
+impl LirCertOutcome {
     /// `true` iff the pass was symbolically certified inside `KernelEnv`.
     #[inline]
     pub fn is_certified(&self) -> bool {
@@ -1126,7 +1125,7 @@ pub(crate) fn certify_lir_equivalence_with_proofs<'a>(
     proofs: &[super::semproof::ParamProof],
     opts: CertValidateOpts,
     alloc: Alloc<'a>,
-) -> LirCertOutcome<'a> {
+) -> LirCertOutcome {
     let mut before_cic = match lower_lir_to_cic("before", before, alloc) {
         Ok(f) => f,
         Err(err) => {
@@ -1211,7 +1210,7 @@ pub(crate) fn certify_lir_equivalence_with_proofs<'a>(
         ProveVerdict::Proved(cert) => {
             let fp = cert_fingerprint(pass_name, cert.export_text.as_str(), cert.fingerprint);
             LirCertOutcome::Certified(LirProofCert {
-                pass_name: { Guarded::from_str(pass_name, alloc) },
+                pass_name: { String::from(pass_name) },
                 fingerprint: fp,
                 ..LirProofCert::from_kernel(cert)
             })
@@ -1244,7 +1243,7 @@ pub fn certify_lir_equivalence<'a>(
     after: View<'_>,
     opts: CertValidateOpts,
     alloc: Alloc<'a>,
-) -> LirCertOutcome<'a> {
+) -> LirCertOutcome {
     certify_lir_equivalence_with_proofs(pass_name, before, after, &[], opts, alloc)
 }
 
@@ -1255,35 +1254,35 @@ pub fn certify_lir_equivalence<'a>(
 /// Cryptographically sealed, LRAT-verified exact 2's-complement bitvector translation validation
 /// certificate for a LIR optimization pass (`BLAZE-PCC-V1`).
 #[derive(Debug)]
-pub struct BvTranslationCert<'a> {
-    pub pass_name: Guarded<'a, String>,
+pub struct BvTranslationCert {
+    pub pass_name: String,
     pub before_blake3: [u8; 32],
     pub after_blake3: [u8; 32],
     /// For canonical single-backedge loop TV (`CertKind::CoinductiveLrat`), holds the base-case
     /// (preheader entry) LRAT certificate; `None` for acyclic DAG passes (`CertKind::BitVecLrat`).
-    pub init_lrat_cert: Option<LratCert<'a>>,
-    pub lrat_cert: LratCert<'a>,
-    pub envelope: PccEnvelope<'a>,
-    pub verified: VerifiedArtifact<'a>,
+    pub init_lrat_cert: Option<LratCert>,
+    pub lrat_cert: LratCert,
+    pub envelope: PccEnvelope,
+    pub verified: VerifiedArtifact,
 }
 
 /// Result of exact 2's-complement bitvector CDCL+LRAT translation validation
 /// ([`validate_pass_bv_lrat`]).
 #[derive(Debug)]
-pub enum BvTranslationVerdict<'a> {
+pub enum BvTranslationVerdict {
     /// Pass proved equivalent across all bit patterns, LRAT-checked, and sealed into a
     /// [`VerifiedArtifact`].
-    Certified(BvTranslationCert<'a>),
+    Certified(BvTranslationCert),
     /// Pass miscompiled: concrete bitvector/boolean assignment where `before` and `after` disagree.
-    Miscompiled(BvCounterexample<'a>),
+    Miscompiled(BvCounterexample),
     /// Bounded CDCL conflict budget exceeded without proving or refuting.
     BudgetExceeded { conflicts: u32 },
     /// Input function or signature is outside the pure scalar bitvector DAG subset, or
     /// bit-blasting / PCC verification refused it with a named reason.
-    Refused { reason: Guarded<'a, String> },
+    Refused { reason: String },
 }
 
-impl BvTranslationVerdict<'_> {
+impl BvTranslationVerdict {
     /// `true` iff the pass was bitvector-certified and PCC-sealed into a [`VerifiedArtifact`].
     #[inline]
     pub fn is_certified(&self) -> bool {
@@ -2851,7 +2850,7 @@ fn init_shared_entry_params<'a>(
     bv: &mut BvBuilder<'a>,
     shared_params: &mut Vec<BvVal>,
     alloc: Alloc<'a>,
-) -> Result<(), Guarded<'a, String>> {
+) -> Result<(), String> {
     let before_params = before.params(Block(0));
     let after_params = after.params(Block(0));
     if before_params.len() != after_params.len() || before_params.len() > PARAM_NAMES.len() {
@@ -2941,7 +2940,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
     proofs: &[super::semproof::ParamProof],
     opts: BvOpts,
     alloc: Alloc<'a>,
-) -> BvTranslationVerdict<'a> {
+) -> BvTranslationVerdict {
     let b_hdr_params = before.params(bl.header);
     let a_hdr_params = after.params(al.header);
     let k = b_hdr_params.len();
@@ -3094,7 +3093,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
     for (j, &ty) in phi_tys.as_slice().iter().enumerate() {
         let Some(phi_name) = phi_label(j) else {
             return BvTranslationVerdict::Refused {
-                reason: { Guarded::from_str("canonical loop phi index exceeds max", alloc) },
+                reason: { String::from("canonical loop phi index exceeds max") },
             };
         };
         let pval = match ty {
@@ -3303,7 +3302,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
             );
             match verify_pcc_envelope(&envelope, &effects, alloc) {
                 Ok(verified) => BvTranslationVerdict::Certified(BvTranslationCert {
-                    pass_name: { Guarded::from_str(pass_name, alloc) },
+                    pass_name: { String::from(pass_name) },
                     before_blake3,
                     after_blake3,
                     init_lrat_cert: Some(base_cert),
@@ -3341,7 +3340,7 @@ pub fn validate_pass_bv_lrat<'a>(
     after: View<'_>,
     opts: BvOpts,
     alloc: Alloc<'a>,
-) -> BvTranslationVerdict<'a> {
+) -> BvTranslationVerdict {
     validate_pass_bv_lrat_with_proofs(pass_name, before, after, &[], opts, alloc)
 }
 
@@ -3352,7 +3351,7 @@ pub(crate) fn validate_pass_bv_lrat_with_proofs<'a>(
     proofs: &[super::semproof::ParamProof],
     opts: BvOpts,
     alloc: Alloc<'a>,
-) -> BvTranslationVerdict<'a> {
+) -> BvTranslationVerdict {
     let before_ret_ty = match lower_bv_ret_ty(before) {
         Ok(ty) => ty,
         Err(err) => {
@@ -3472,7 +3471,7 @@ pub(crate) fn validate_pass_bv_lrat_with_proofs<'a>(
             );
             match verify_pcc_envelope(&envelope, &effects, alloc) {
                 Ok(verified) => BvTranslationVerdict::Certified(BvTranslationCert {
-                    pass_name: { Guarded::from_str(pass_name, alloc) },
+                    pass_name: { String::from(pass_name) },
                     before_blake3,
                     after_blake3,
                     init_lrat_cert: None,
@@ -3537,7 +3536,7 @@ mod tests {
         must_ok_msg(b.finish_checked(), "valid LIR test function")
     }
 
-    fn assert_certified_clean(outcome: &LirCertOutcome<'_>, label: &str) {
+    fn assert_certified_clean(outcome: &LirCertOutcome, label: &str) {
         match outcome {
             LirCertOutcome::Certified(cert) => {
                 assert!(
@@ -3863,7 +3862,7 @@ mod tests {
     }
 
     fn assert_bv_pcc_certified<'a>(
-        verdict: &BvTranslationVerdict<'a>,
+        verdict: &BvTranslationVerdict,
         label: &str,
         alloc: Alloc<'a>,
     ) {

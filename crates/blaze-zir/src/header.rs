@@ -438,7 +438,7 @@ pub fn impl_header<'t, 'a>(
         None => (None, span(at, end)),
     };
     let self_ty = self_ty.ok_or(HeaderError::NoSelfType)?;
-    Ok(ImplHeader { flags, params: params.freeze(), trait_, self_ty, delegate_expr })
+    Ok(ImplHeader { flags, params: params, trait_, self_ty, delegate_expr })
 }
 
 /// Extract the optional `by <expr>` trait delegation target from an

@@ -107,12 +107,12 @@ impl<'s> OutlineScratch<'s> {
         messages.clear();
         keys.clear();
         names.clear();
-        file_names = crate::names_digest::file_names_digest("", &[]);
-        file_attrs = AttrSpan::default();
-        own_flags = ItemFlags::NONE;
-        flags = ItemFlags::NONE;
-        extensions = parser::Extensions::NONE;
-        verification = parser::VerificationEnabled::Disabled;
+        *file_names = crate::names_digest::file_names_digest("", &[]);
+        *file_attrs = AttrSpan::default();
+        *own_flags = ItemFlags::NONE;
+        *flags = ItemFlags::NONE;
+        *extensions = parser::Extensions::NONE;
+        *verification = parser::VerificationEnabled::Disabled;
     }
 
     /// What it holds without growing: the outline's item column and the token columns.

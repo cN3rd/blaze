@@ -140,7 +140,7 @@ pub fn split_top_level_with<'a>(
 ) -> Vec<Range> {
     let mut parts = vector::<Range>(alloc);
     serial_ranges(text, options, |range| { parts.push(range) });
-    parts.freeze()
+    parts
 }
 
 fn serial_ranges(text: &str, options: SkipOptions, mut emit: impl FnMut(Range)) {
@@ -235,10 +235,10 @@ fn ranges(cuts: &[u32], len: usize) -> impl Iterator<Item = Range> + '_ {
 
 fn collect_ranges<'a>(cuts: &[u32], len: usize, alloc: Alloc<'a>) -> Vec<Range> {
     let mut parts = vector::<Range>(alloc);
-    if u32::try_from(len).is_err() { return parts.freeze(); }
+    if u32::try_from(len).is_err() { return parts; }
     parts.reserve_exact(cuts.len().saturating_add(1));
     parts.extend(ranges(cuts, len));
-    parts.freeze()
+    parts
 }
 
 fn offset(at: usize) -> u32 {
@@ -492,7 +492,7 @@ fn resplit_in<'a>(
                 parts.push(Part { range, digest: part_digest(bytes) });
             }
         });
-        return Resplit { parts: parts.freeze(), rescanned: Range::new(0, u32::try_from(text.len()).unwrap_or(0)), synced: false };
+        return Resplit { parts: parts, rescanned: Range::new(0, u32::try_from(text.len()).unwrap_or(0)), synced: false };
     }
     let (old, new) = (prev_text.as_bytes(), text.as_bytes());
     let prefix = common_prefix(old, new);
@@ -555,7 +555,7 @@ fn resplit_in<'a>(
             parts.push(Part { range, digest: part.digest });
         }
     }
-    Resplit { parts: parts.freeze(), rescanned: Range::new(from, rescanned_end), synced: synced.is_some() }
+    Resplit { parts: parts, rescanned: Range::new(from, rescanned_end), synced: synced.is_some() }
 }
 
 /// Where each of `chunks` speculative scans of `text` starts ([`speculate`]): 0, then for each
@@ -567,7 +567,7 @@ pub fn chunk_starts<'a>(text: &str, chunks: usize, alloc: Alloc<'a>) -> Vec<u32>
     let bytes = text.as_bytes();
     let chunks = chunks.clamp(1, bytes.len().clamp(1, 256));
     let mut starts = vector::<u32>(alloc);
-    if u32::try_from(text.len()).is_err() { return starts.freeze(); }
+    if u32::try_from(text.len()).is_err() { return starts; }
     starts.push(0);
     for share in 1..chunks {
         let from = bytes.len() / chunks * share;
@@ -592,7 +592,7 @@ pub fn chunk_starts<'a>(text: &str, chunks: usize, alloc: Alloc<'a>) -> Vec<u32>
             Ok(()) => break,
         }
     }
-    starts.freeze()
+    starts
 }
 
 /// One chunk's speculative scan: from its start, as if a cut were there, to its first cut at

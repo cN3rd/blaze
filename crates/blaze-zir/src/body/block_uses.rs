@@ -98,10 +98,10 @@ pub fn in_scope<'a, 'b>(
     name: u64,
     own_item: bool,
     alloc: Alloc<'a>,
-) -> Result<InScope<'a>, TextAt> {
+) -> Result<InScope<'b>, TextAt> {
     let mut found = InScope {
-        uses: vector::<BlockUse<'b>>(alloc).freeze(),
-        locals: vector::<&'b str>(alloc).freeze(),
+        uses: vector::<BlockUse<'b>>(alloc),
+        locals: vector::<&'b str>(alloc),
     };
     let mut at = Some(scope);
     let mut depth = 0u32;
@@ -167,12 +167,12 @@ fn ask_found(
 
 /// Each visible import list depends only on the starting block and the nearest
 /// block declaring the value. Share it across names, including during replay.
-pub(super) struct Lookup<'a> {
+pub(super) struct Lookup<'a, 'b> {
     items: resolve_local::Items<'a>,
-    lists: crate::scratch::Guarded<'a, Map<(u32, Option<u32>), InScope<'a>>>,
+    lists: crate::scratch::Guarded<'a, Map<(u32, Option<u32>), InScope<'b>>>,
 }
 
-impl<'a, 'b> Lookup<'a> {
+impl<'a, 'b> Lookup<'a, 'b> {
     pub(super) fn new(alloc: Alloc<'a>) -> Self {
         Self {
             items: resolve_local::Items::new(alloc),

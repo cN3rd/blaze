@@ -22,7 +22,6 @@ use blaze_solve::witness::Derivations;
 use crate::check::{CheckError, Checker};
 use crate::derivation::{Builtin, StepId, View};
 use crate::emit::{Emitter, NotCertifiable};
-use crate::guarded::{Guarded, guard};
 use crate::questions::Questions;
 use crate::tests::{CHAIN, Fx, K, Row, SIZED, alloc, by, bytes, chain_rows, fixture, fixture_with, imp};
 
@@ -40,7 +39,7 @@ fn record(fx: &mut Fx<Derivations>, pred: Pred) -> Answer {
 }
 
 /// Goal `i` of `fx` solved (`yes`), then its certificate.
-fn certify(fx: &mut Fx<Derivations>, em: &mut Emitter<'static>, i: usize) -> Result<Guarded<'static, CapVec<u8>>, NotCertifiable> {
+fn certify(fx: &mut Fx<Derivations>, em: &mut Emitter<'static>, i: usize) -> Result<CapVec<u8>, NotCertifiable> {
     let a = fx.solve(i);
     assert_eq!(a, Answer::Yes, "goal {i} (line {})", fx.case.goals[i].line);
     let pred = fx.goal(i);
@@ -51,17 +50,14 @@ fn emit_pred(
     fx: &mut Fx<Derivations>,
     em: &mut Emitter<'static>,
     pred: Pred,
-) -> Result<Guarded<'static, CapVec<u8>>, NotCertifiable> {
-    let mut out = guard(CapVec::new(), alloc());
-    let (buf, output_alloc) = out.parts_mut();
-    { 
-        em.emit(&mut fx.solver, &mut fx.tys, &fx.world, TypingMode::Analysis, fx.env, pred, buf)?;
-    }
+) -> Result<CapVec<u8>, NotCertifiable> {
+    let mut out = CapVec::new();
+    em.emit(&mut fx.solver, &mut fx.tys, &fx.world, TypingMode::Analysis, fx.env, pred, &mut out)?;
     Ok(out)
 }
 
 /// The root's certificate in a fresh recording fixture of `text` (and `extra`).
-fn root_certificate(text: &str, extra: &str) -> (Fx<Derivations>, Guarded<'static, CapVec<u8>>) {
+fn root_certificate(text: &str, extra: &str) -> (Fx<Derivations>, CapVec<u8>) {
     let mut fx = fixture_with(text, extra, recording());
     let mut em = Emitter::new_in(alloc());
     let b = certify(&mut fx, &mut em, 0).unwrap_or_else(|e| panic!("not certifiable: {e:?}"));
@@ -370,10 +366,9 @@ fn fn_ptr_emission_preserves_header_binder_and_effects_and_requires_an_output() 
     let bytes = emit_pred(&mut fx, &mut em, pred).expect("emit pointer");
     fx.check(bytes.as_slice()).expect("check pointer");
     let view = View::read(bytes.as_slice()).expect("pointer bytes");
-    let mut words = guard(CapVec::new(), alloc());
-    let (buf, word_alloc) = words.parts_mut();
+    let mut words = CapVec::new();
     { 
-        view.goal(StepId(0)).copy_into(buf);
+        view.goal(StepId(0)).copy_into(&mut words);
     }
     let decoded = Decode::new_in(alloc()).run(&mut fx.tys, words.as_slice()).expect("decode pointer");
     assert_eq!(decoded, Some(pred));

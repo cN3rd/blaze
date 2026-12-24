@@ -1910,7 +1910,7 @@ fn read_field<const N: usize>(bytes: &[u8], off: usize) -> Result<[u8; N], CertD
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{Alloc, DropWith, LinearGuard, cap, testing::TestHeap};
+    use blaze_own::{Alloc, cap, testing::TestHeap};
 
     use super::{
         ContentId, DurableViolation, Erased, Flags, Func, IntCond, Op, SpectrePolicy,
@@ -1929,8 +1929,8 @@ mod tests {
     };
 
     fn clean_layout<'a>(
-        scratch: Alloc<'a>,
-    ) -> LinearGuard<StateLayout, impl FnOnce(StateLayout) + 'a> {
+        _scratch: Alloc<'a>,
+    ) -> StateLayout {
         let layout = StateLayout {
             size: 32,
             align: 3,
@@ -1940,7 +1940,7 @@ mod tests {
             fields: cap::Vec::new(),
             suspend_point_ids: cap::Vec::new(),
         };
-        let mut layout = LinearGuard::new(layout, move |layout: StateLayout| layout.drop_with(scratch));
+        let mut layout = layout;
         { 
             layout.fields.push(StateField {
                 what: Saved::Value(Value(2)),

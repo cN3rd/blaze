@@ -49,7 +49,6 @@ use blaze_solve::{alias, builtin, coherence, structural, trait_goals};
 
 use crate::check::{CheckError, Checker, Cost, FactReads, RowRule, import_list};
 use crate::derivation::{BuildError, Builder, Builtin, By, StepId};
-use crate::guarded::{Guarded, guard};
 
 pub const MAX_EMIT_ROWS: usize = 1 << 16;
 pub const MAX_EMIT_DEPTH: usize = 1 << 10;
@@ -439,7 +438,7 @@ impl<'a> Emitter<'a> {
         let h = ask.impl_header(&mut self.reads, impl_).map_err(NotCertifiable::Stop)?;
         let vars = coherence::fresh_for(tys, &mut self.scratch, &h, self.alloc).map_err(se)?;
         let header = { 
-            import_list(tys, &mut self.scratch, h.portable, h.args, &vars, self.list)
+            import_list(tys, &mut self.scratch, h.portable, h.args, &vars, &mut self.list)
         }.map_err(se)?;
         let mismatch = NotCertifiable::Refused(CheckError::HeaderMismatch { step, impl_ });
         if header.len > want.len {

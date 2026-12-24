@@ -12,7 +12,7 @@ use blaze_own::cap::{String, Vec};
 use blaze_own::Alloc;
 
 use crate::opt_gate::splitmix64;
-use crate::guarded::{Guarded, format_scratch, guard};
+use crate::guarded::format_scratch;
 
 use crate::cic_prelude::Prelude;
 use crate::lean_kernel::{DeclKind, Expr, ExprId, KernelEnv, KernelError, LevelId, NameId};
@@ -175,7 +175,7 @@ impl<'a> CicParams<'a> {
 /// postconditions (`ensures`).
 #[derive(Debug)]
 pub struct CicFn<'a> {
-    pub name: Guarded<'a, String>,
+    pub name: String,
     pub params: CicParams<'a>,
     pub ret_ty: CicTy,
     pub exprs: Vec<CicExpr>,
@@ -217,7 +217,7 @@ impl<'a> CicFn<'a> {
     /// Create a new empty [`CicFn`] in `alloc`.
     pub fn new_in(name: &str, ret_ty: CicTy, alloc: Alloc<'a>) -> Self {
         Self {
-            name: { Guarded::from_str(name, alloc) },
+            name: { String::from(name) },
             params: CicParams(Vec::new()),
             ret_ty,
             exprs: Vec::new(),
@@ -1096,8 +1096,7 @@ fn corner_values_for_ty<'a>(
     literals: &[i128],
     alloc: Alloc<'a>,
 ) -> Vec<EvalVal> {
-    let mut storage = Vec::new();
-    let vals = storage;
+    let mut vals = Vec::new();
     match ty {
         CicTy::Unit => {
             vals.push(EvalVal::Unit);
@@ -1111,14 +1110,14 @@ fn corner_values_for_ty<'a>(
                 0u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 31, 32, 63, 64, 100, 127,
                 128, 255, 256, 1_000, 65_535, 1_000_000,
             ] {
-                push_unique_val(vals, EvalVal::Uint(v));
+                push_unique_val(&mut vals, EvalVal::Uint(v));
             }
             for &lit in literals {
                 for delta in [-1i128, 0, 1] {
                     let c = lit.saturating_add(delta);
                     if c >= 0 && c <= i128::from(1u64 << 30) {
                         let u = u64::try_from(c).unwrap_or(0);
-                        push_unique_val(vals, EvalVal::Uint(u));
+                        push_unique_val(&mut vals, EvalVal::Uint(u));
                     }
                 }
             }
@@ -1155,17 +1154,17 @@ fn corner_values_for_ty<'a>(
                 0xAAAA_AAAA_AAAA_AAAAu64 & m,
             ];
             for v in base {
-                push_unique_val(vals, EvalVal::Uint(v & m));
+                push_unique_val(&mut vals, EvalVal::Uint(v & m));
             }
             for shift in 0..w.min(64) {
                 let p = (1u64 << shift) & m;
-                push_unique_val(vals, EvalVal::Uint(p));
-                push_unique_val(vals, EvalVal::Uint(p.wrapping_sub(1) & m));
+                push_unique_val(&mut vals, EvalVal::Uint(p));
+                push_unique_val(&mut vals, EvalVal::Uint(p.wrapping_sub(1) & m));
             }
             for &lit in literals {
                 for delta in [-1i128, 0, 1] {
                     let u = low_u64_of_i128(lit.wrapping_add(delta)) & m;
-                    push_unique_val(vals, EvalVal::Uint(u));
+                    push_unique_val(&mut vals, EvalVal::Uint(u));
                 }
             }
         }
@@ -1203,22 +1202,22 @@ fn corner_values_for_ty<'a>(
                 wrap_signed(0x2AAA_AAAA_AAAA_AAAAi128, w),
             ];
             for v in base {
-                push_unique_val(vals, EvalVal::Int(wrap_signed(v, w)));
+                push_unique_val(&mut vals, EvalVal::Int(wrap_signed(v, w)));
             }
             for shift in 0..w.saturating_sub(1).min(63) {
                 let p = 1i128 << shift;
-                push_unique_val(vals, EvalVal::Int(wrap_signed(p, w)));
-                push_unique_val(vals, EvalVal::Int(wrap_signed(-p, w)));
+                push_unique_val(&mut vals, EvalVal::Int(wrap_signed(p, w)));
+                push_unique_val(&mut vals, EvalVal::Int(wrap_signed(-p, w)));
             }
             for &lit in literals {
                 for delta in [-1i128, 0, 1] {
                     let c = wrap_signed(lit.wrapping_add(delta), w);
-                    push_unique_val(vals, EvalVal::Int(c));
+                    push_unique_val(&mut vals, EvalVal::Int(c));
                 }
             }
         }
     }
-    storage
+    vals
 }
 
 fn sample_val(ty: CicTy, rng: &mut u64, corners: &[EvalVal], draw_idx: u32) -> EvalVal {
@@ -1282,8 +1281,7 @@ fn visit_test_inputs<T>(
 
     // 1. Check for small exhaustive Cartesian domain.
     let mut total: Option<u64> = Some(1);
-    let mut size_storage = Vec::with_capacity(arity);
-    let sizes = size_storage;
+    let mut sizes = Vec::with_capacity(arity);
     for p in params {
         if let Some(sz) = small_domain_size(p.ty) {
             sizes.push(sz);
@@ -1294,8 +1292,7 @@ fn visit_test_inputs<T>(
         }
     }
     if let Some(total_count) = total.filter(|&n| n <= MAX_EXHAUSTIVE_DOMAIN) {
-        let mut tuple_storage = Vec::from_iter(core::iter::repeat_n(EvalVal::Unit, arity));
-        let tuple = tuple_storage;
+        let mut tuple = Vec::from_iter(core::iter::repeat_n(EvalVal::Unit, arity));
         for combo in 0..total_count {
             let mut rem = combo;
             for ((slot, param), &sz) in tuple.as_mut_slice().iter_mut().zip(params).zip(sizes.as_slice()) {
@@ -1311,8 +1308,7 @@ fn visit_test_inputs<T>(
     }
 
     // 2. Corner-case tables per parameter.
-    let mut corner_storage = Vec::with_capacity(arity);
-    let corners = corner_storage;
+    let mut corners = Vec::with_capacity(arity);
     let mut max_corners = 0usize;
     for p in params {
         let c = corner_values_for_ty(p.ty, literals, alloc);
@@ -1320,8 +1316,7 @@ fn visit_test_inputs<T>(
         corners.push(c);
     }
 
-    let mut tuple_storage = Vec::with_capacity(arity);
-    let tuple = tuple_storage;
+    let mut tuple = Vec::with_capacity(arity);
     for table in corners.as_slice() {
         tuple.push(*table.as_slice().first()?);
     }

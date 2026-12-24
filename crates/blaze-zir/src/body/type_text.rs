@@ -59,7 +59,7 @@ pub fn lower_type_text<'a, 't>(
     edition: Edition,
     cfg: &mut dyn Cfg,
     alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a>> {
+) -> Result<ZirBody<'a, 't>, TypeTextRefused<'t>> {
     lower_type_text_with_extensions(text, edition, Extensions::NONE, cfg, alloc)
 }
 
@@ -70,7 +70,7 @@ pub fn lower_type_text_with_extensions<'a, 't>(
     extensions: Extensions,
     cfg: &mut dyn Cfg,
     alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a>> {
+) -> Result<ZirBody<'a, 't>, TypeTextRefused<'t>> {
     lower_type(text, edition, extensions, cfg, None, None, alloc)
 }
 
@@ -84,7 +84,7 @@ pub fn lower_type_text_expanding<'a, 't>(
     cfg: &mut dyn Cfg,
     expand: &mut dyn Expand,
     alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a>> {
+) -> Result<ZirBody<'a, 't>, TypeTextRefused<'t>> {
     lower_type_text_expanding_with_extensions(text, edition, Extensions::NONE, cfg, expand, alloc)
 }
 
@@ -96,7 +96,7 @@ pub fn lower_type_text_expanding_with_extensions<'a, 't>(
     cfg: &mut dyn Cfg,
     expand: &mut dyn Expand,
     alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a>> {
+) -> Result<ZirBody<'a, 't>, TypeTextRefused<'t>> {
     expand.begin_body();
     lower_type(text, edition, extensions, cfg, Some(expand), None, alloc)
 }
@@ -118,7 +118,7 @@ pub fn lower_type_text_expanding_marked<'a, 't>(
     cfg: &mut dyn Cfg,
     expand: &mut dyn Expand,
     alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a>> {
+) -> Result<ZirBody<'a, 't>, TypeTextRefused<'t>> {
     lower_type_text_expanding_marked_with_extensions(marks, edition, Extensions::NONE, cfg, expand, alloc)
 }
 
@@ -130,7 +130,7 @@ pub fn lower_type_text_expanding_marked_with_extensions<'a, 't>(
     cfg: &mut dyn Cfg,
     expand: &mut dyn Expand,
     alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a>> {
+) -> Result<ZirBody<'a, 't>, TypeTextRefused<'t>> {
     expand.begin_body();
     lower_type(marks.text(), edition, extensions, cfg, Some(expand), Some(marks), alloc)
 }
@@ -143,7 +143,7 @@ fn lower_type<'a, 't>(
     expand: Option<&mut dyn Expand>,
     marks: Option<crate::body::mark_site::ItemMarks<'t>>,
     alloc: Alloc<'a>,
-) -> Result<ZirBody<'a, 't>, TypeTextRefused<'a>> {
+) -> Result<ZirBody<'a, 't>, TypeTextRefused<'t>> {
     let end = offset(text.len());
     let malformed = || TypeTextRefused::Syntax { offset: end, token: "" };
     if end == super::NONE {
@@ -234,11 +234,11 @@ fn input_token_at<'t>(text: &'t str, lexed: &LexedStr<'_>, n: usize) -> (u32, &'
     (offset(text.len()), "")
 }
 
-fn syntax_at_lexed<'a, 't>(
+fn syntax_at_lexed<'t>(
     text: &'t str,
     lexed: &LexedStr<'_>,
     i: usize,
-) -> TypeTextRefused<'a> {
+) -> TypeTextRefused<'t> {
     if i >= lexed.len() {
         return TypeTextRefused::Syntax { offset: offset(text.len()), token: "" };
     }

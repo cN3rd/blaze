@@ -117,9 +117,9 @@ impl From<fmt::Error> for PatchError {
 /// Live client-side state backed by `blaze_ecs::World`.
 pub struct SiteClient<'a> {
     world: GuardedIn<'a, World<'a>>,
+    alloc: Alloc<'a>,
     ui_ent: Entity,
     rows: [Entity; 6],
-    // The guard retains the client allocator shared with the ECS world.
     search_docs: Vec<SearchDoc<'a>>,
 }
 
@@ -167,6 +167,7 @@ impl<'a> SiteClient<'a> {
 
             Ok(Self {
                 world,
+                alloc,
                 ui_ent,
                 rows,
                 search_docs: Vec::new(),
@@ -178,7 +179,7 @@ impl<'a> SiteClient<'a> {
     /// Publish only a complete index. On malformed input, retain the previous one.
     pub fn load_search_json(&mut self, json: &str) -> Result<(), SearchError> {
         let mut rest = json.trim_matches(json_space).strip_prefix('[').ok_or(SearchError::InvalidIndex)?;
-        let alloc = self.search_docs.1;
+        let alloc = self.alloc;
         let mut docs = Vec::new();
         if rest.trim_start_matches(json_space) != "]" {
             loop {
@@ -208,7 +209,7 @@ impl<'a> SiteClient<'a> {
         let terms = q.split_whitespace();
 
         // Native callers can pass queries larger than the WASM arena's buffer limit.
-        let alloc = self.search_docs.1;
+        let alloc = self.alloc;
         let mut scored = Vec::new();
         for (idx, doc) in self.search_docs.as_slice().iter().enumerate() {
             let mut score = 0u64;
@@ -367,7 +368,7 @@ impl<'a> SiteClient<'a> {
         }
 
         out.try_push(']')?;
-        let alloc = self.search_docs.1;
+        let alloc = self.alloc;
         self.world.0.set(self.ui_ent, next_ui, alloc)?;
         Ok(())
     }

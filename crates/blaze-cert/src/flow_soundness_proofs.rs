@@ -43,7 +43,7 @@ use core::str::FromStr;
 use blaze_own::Alloc;
 use blaze_own::cap::{String, Vec};
 
-use crate::guarded::{Guarded, format_scratch, guard};
+use crate::guarded::format_scratch;
 use crate::report::{
     and_all, failed_report, format_counterexample, lookup_bv, or_all, prove_invariant, seal_and_audit_bv_proof,
 };
@@ -70,14 +70,14 @@ pub enum FlowSoundnessKind {
 
 /// Outcome of verifying one `blaze-flow` soundness theorem or planted soundness-regression control.
 #[derive(Debug)]
-pub struct FlowSoundnessReport<'a> {
+pub struct FlowSoundnessReport {
     pub name: String,
     pub kind: FlowSoundnessKind,
     pub passed: bool,
     pub summary: String,
-    pub verified: Option<VerifiedArtifact<'a>>,
-    pub pcc_wire: Option<Guarded<'a, String>>,
-    pub counterexample: Option<Guarded<'a, String>>,
+    pub verified: Option<VerifiedArtifact>,
+    pub pcc_wire: Option<String>,
+    pub counterexample: Option<String>,
 }
 
 // =================================================================================================
@@ -105,7 +105,7 @@ fn bv_saturating_sub(b: &mut BvBuilder<'_>, x: BvId, y: BvId, zero: BvId) -> BvI
     b.bv_ite(x_ge_y, diff, zero)
 }
 
-fn lookup_bool(ce: &BvCounterexample<'_>, name: &str) -> Option<bool> {
+fn lookup_bool(ce: &BvCounterexample, name: &str) -> Option<bool> {
     for entry in ce.bool_values.as_slice() {
         if entry.0.as_str() == name {
             return Some(entry.1);
@@ -416,7 +416,7 @@ fn build_constant_disjoint_problem<'a>(
 /// `crates/blaze-flow/src/loans.rs::constant_disjoint` are sound:
 /// `well_formed(p1, len) && well_formed(p2, len) && constant_disjoint(p1, p2)
 ///  -> !(in_proj(p1, len, cell) && in_proj(p2, len, cell))`.
-pub fn prove_constant_disjoint_soundness<'a>(alloc: Alloc<'a>) -> FlowSoundnessReport<'a> {
+pub fn prove_constant_disjoint_soundness<'a>(alloc: Alloc<'a>) -> FlowSoundnessReport {
     const NAME: &str = "flow_soundness::constant_disjoint_soundness";
     let bv = build_constant_disjoint_problem(false, alloc);
     seal_and_audit_bv_proof(
@@ -439,7 +439,7 @@ pub fn prove_constant_disjoint_soundness<'a>(alloc: Alloc<'a>) -> FlowSoundnessR
 /// and accessed projections `p_acc in {Whole, Index(i), ConstantIndex, Subslice}` that:
 /// `(exists cell < len: in_proj(p_moved, len, cell) && in_proj(p_acc, len, cell))
 ///  -> overlap_for_moves(p_moved, p_acc) == true`.
-pub fn prove_move_overlap_soundness<'a>(alloc: Alloc<'a>) -> FlowSoundnessReport<'a> {
+pub fn prove_move_overlap_soundness<'a>(alloc: Alloc<'a>) -> FlowSoundnessReport {
     const NAME: &str = "flow_soundness::move_overlap_soundness";
 
     let mut b = BvBuilder::new_in(alloc);
@@ -532,7 +532,7 @@ const NESTED_ACT_BORROW_MUT: u64 = 3;
 ///    initialized — nested-index UAF is mathematically impossible).
 /// 2. `(moves_accepts && loans_accepts) -> (cell_init_after == 1 && cell_mut_after == 0)`
 ///    (target cell is both initialized and free of aliasing `&mut` borrows).
-pub fn prove_nested_index_eval_order_soundness<'a>(alloc: Alloc<'a>) -> FlowSoundnessReport<'a> {
+pub fn prove_nested_index_eval_order_soundness<'a>(alloc: Alloc<'a>) -> FlowSoundnessReport {
     const NAME: &str = "flow_soundness::nested_index_eval_order_soundness";
 
     let mut b = BvBuilder::new_in(alloc);
@@ -980,7 +980,7 @@ impl TransitionSystem for TwoPhaseBorrowMachine {
 /// Coinductively proves across all unbounded traces that `blaze-flow`'s two-phase borrow rules
 /// (`Reserved -> Activated -> Released`) guarantee zero aliasing-mutation UB and full `&mut`
 /// exclusivity upon activation, while permitting reads and shared borrows during reservation.
-pub fn prove_two_phase_borrow_soundness<'a>(alloc: Alloc<'a>) -> FlowSoundnessReport<'a> {
+pub fn prove_two_phase_borrow_soundness<'a>(alloc: Alloc<'a>) -> FlowSoundnessReport {
     let sys = TwoPhaseBorrowMachine { allow_write_while_reserved: false };
     prove_invariant(
         &sys,
@@ -1015,7 +1015,7 @@ pub fn prove_two_phase_borrow_soundness<'a>(alloc: Alloc<'a>) -> FlowSoundnessRe
 /// check on `ConstantIndex(offset, min_len, from_end=false)` moved out vs `Index(i)` borrowed.
 /// MUST be refuted by the CDCL+LRAT solver with an exact concrete Dave Plummer UAF witness
 /// (`len >= 1`, `cell == offset == i < len`, uninitialized cell accepted because `is_prefix == false`).
-pub fn verify_planted_moves_prefix_only_uaf<'a>(alloc: Alloc<'a>) -> FlowSoundnessReport<'a> {
+pub fn verify_planted_moves_prefix_only_uaf<'a>(alloc: Alloc<'a>) -> FlowSoundnessReport {
     const NAME: &str = "flow_soundness::planted::moves_prefix_only_dave_plummer_uaf";
 
     let mut b = BvBuilder::new_in(alloc);
@@ -1142,7 +1142,7 @@ pub fn verify_planted_moves_prefix_only_uaf<'a>(alloc: Alloc<'a>) -> FlowSoundne
 /// (`offset >= to` weakened to `offset >= to.saturating_sub(1)`).
 /// MUST be immediately refuted with a concrete colliding `(len, cell, offset, to)` where
 /// `cell == offset == to - 1 < len`.
-pub fn verify_planted_constant_disjoint_off_by_one<'a>(alloc: Alloc<'a>) -> FlowSoundnessReport<'a> {
+pub fn verify_planted_constant_disjoint_off_by_one<'a>(alloc: Alloc<'a>) -> FlowSoundnessReport {
     const NAME: &str = "flow_soundness::planted::constant_disjoint_off_by_one";
 
     let bv = build_constant_disjoint_problem(true, alloc);
@@ -1238,7 +1238,7 @@ pub fn verify_planted_constant_disjoint_off_by_one<'a>(alloc: Alloc<'a>) -> Flow
 /// Allows a mutating write through a `Reserved` two-phase borrow alongside an active shared borrow.
 /// MUST return `CoindVerdict::StepViolated` exhibiting `phase == Reserved`, `shared_count >= 1`,
 /// `ev::op == WriteThroughTwoPhase`, and `next::ub_flag == 1`.
-pub fn verify_planted_two_phase_write_while_reserved<'a>(alloc: Alloc<'a>) -> FlowSoundnessReport<'a> {
+pub fn verify_planted_two_phase_write_while_reserved<'a>(alloc: Alloc<'a>) -> FlowSoundnessReport {
     let sys = TwoPhaseBorrowMachine { allow_write_while_reserved: true };
     let name = sys.name();
 
@@ -1304,7 +1304,7 @@ pub fn verify_planted_two_phase_write_while_reserved<'a>(alloc: Alloc<'a>) -> Fl
 /// Execute all 4 formal machine-checked `blaze-flow` soundness theorems (each sealed into a
 /// fresh-verified LRAT + `BLAZE-PCC-V1` [`VerifiedArtifact`]) plus all 3 causal planted
 /// soundness-regression controls (each refuted with a concrete counterexample).
-pub fn verify_flow_soundness_suite<'a>(alloc: Alloc<'a>) -> Vec<FlowSoundnessReport<'a>>
+pub fn verify_flow_soundness_suite<'a>(alloc: Alloc<'a>) -> Vec<FlowSoundnessReport>
 {
     let mut reports = Vec::with_capacity(7);
     reports.push(prove_constant_disjoint_soundness(alloc));

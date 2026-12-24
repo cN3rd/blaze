@@ -311,15 +311,15 @@ use blaze_own::cap::Vec;
     fn a_target_the_pinned_answers_lack_is_refused_by_name() {
         let alloc = blaze_own::testing::heap().alloc();
         let refused = cut_triples(&[SideTriple::target("riscv64gc-unknown-linux-gnu")], None, &RECORDED, alloc);
-        assert_eq!(refused.map(|v| v.drop_with(alloc)), Err(CutRefused::NotRecorded { side: SideName::Target, triple: "riscv64gc-unknown-linux-gnu" }));
+        assert_eq!(refused.map(drop), Err(CutRefused::NotRecorded { side: SideName::Target, triple: "riscv64gc-unknown-linux-gnu" }));
         let without_wasi = {
             let mut triples = LinearGuard::new(Vec::new(), move |v: Vec<&str>| drop(v));
             triples.extend(RECORDED.iter().copied().filter(|t| *t != MACRO_TRIPLE));
             triples
         };
         let refused = cut_triples(&[SideTriple::target("aarch64-apple-darwin")], Some(SideTriple::macros()), &without_wasi, alloc);
-        assert_eq!(refused.map(|v| v.drop_with(alloc)), Err(CutRefused::NotRecorded { side: SideName::Macro, triple: MACRO_TRIPLE }));
-        assert_eq!(cut_triples(&[], None, &RECORDED, alloc).map(|v| v.drop_with(alloc)), Err(CutRefused::NothingAsked));
+        assert_eq!(refused.map(drop), Err(CutRefused::NotRecorded { side: SideName::Macro, triple: MACRO_TRIPLE }));
+        assert_eq!(cut_triples(&[], None, &RECORDED, alloc).map(drop), Err(CutRefused::NothingAsked));
         // Control: a recorded target is taken.
         let target = match cut_triples(&[SideTriple::target("aarch64-apple-darwin")], None, &RECORDED, alloc) {
             Ok(value) => value,

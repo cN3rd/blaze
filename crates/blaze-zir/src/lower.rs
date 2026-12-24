@@ -401,7 +401,7 @@ fn lower_columns<C: Compress, F: Feed>(
         // A direct expansion is one parser stream. A block sliced out of a source
         // or rendered item keeps the fragment boundaries of its enclosing parse.
         let fragments = file.rendered_expansion || file.token_contexts.is_empty();
-        let mut adapted = crate::scratch::vector::<u32>(scratch.spans.alloc());
+        let mut adapted = crate::scratch::vector::<u32>(alloc);
         let tokens = crate::syntax::metatype_tokens(
             Tokens::new(&file.raw_tokens, fragments), &file.raw_tokens, fragments,
             file.extensions, in_comptime, &mut adapted,

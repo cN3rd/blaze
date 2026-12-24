@@ -678,7 +678,7 @@ fn explorer_inspects_sparse_query_rows_and_preserves_parent_storage() -> Result<
             Ok(batch.push(row))
         },
         a)?;
-        assert_eq!(batch.0.as_slice().get(1), Some(&w.entity_to_value(child, a)?));
+        assert_eq!(batch.as_slice().get(1), Some(&w.entity_to_value(child, a)?));
         let stopped = w.for_each_entity_value(&[parent, child], |_| Err(ReflectError::NotFinite), a);
         assert_eq!(stopped, Err(ReflectError::NotFinite));
         assert!(w.is_reserved(w.child_of()));

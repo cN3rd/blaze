@@ -178,7 +178,7 @@ pub(crate) fn digest<C: Compress, F: Feed>(
     bytes.clear();
     siblings.clear();
     let own = Own { bytes: text.as_bytes(), lexed };
-    { let alloc = bytes.alloc();
+    { let alloc = siblings.alloc();
         sibling_keys::<C>(own, out, bytes, siblings, alloc);
         // Editions use only bits 0..=1. The signature prefixes the item digest,
         // so a gate change invalidates both without changing sibling identities.
@@ -219,6 +219,9 @@ pub(crate) struct Scratch<'a> {
 }
 
 impl<'a> Scratch<'a> {
+    pub(super) fn alloc(&self) -> Alloc<'a> {
+        self.siblings.alloc()
+    }
     /// Empty: nothing is allocated until the first digest.
     pub(crate) fn new(alloc: Alloc<'a>) -> Scratch<'a> {
         Scratch {

@@ -193,7 +193,7 @@ fn run_events<'s>(
     loop {
         if let Some(Level { output, steps, toks, caller_end }) = levels.last_mut() {
             let Some(step) = steps.next(output) else {
-                m.last_end = caller_end;
+                m.last_end = *caller_end;
                 levels.pop();
                 continue;
             };

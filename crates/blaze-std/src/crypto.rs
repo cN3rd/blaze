@@ -959,7 +959,7 @@ mod tests {
 
         // Short ciphertext must fail with CiphertextTooShort.
         assert_eq!(
-            { let alloc = h.alloc(); aead.decrypt_in(nonce, &aad, &[0u8; 15], alloc) }.map(|v| v.drop_with(h.alloc())),
+            { let alloc = h.alloc(); aead.decrypt_in(nonce, &aad, &[0u8; 15], alloc) }.map(drop),
             Err(CryptoError::CiphertextTooShort { len: 15 })
         );
     }
@@ -1146,7 +1146,7 @@ mod tests {
             let tag_bit = 1u8 << u8::try_from(tape.below(8, "tag_bit")).unwrap_or(0);
             bad_tag_ct.as_mut_slice()[tag_pos] ^= tag_bit;
             assert_eq!(
-                { let alloc = h.alloc(); aead.decrypt_in(nonce, aad.as_slice(), bad_tag_ct.as_slice(), alloc) }.map(|v| v.drop_with(h.alloc())),
+                { let alloc = h.alloc(); aead.decrypt_in(nonce, aad.as_slice(), bad_tag_ct.as_slice(), alloc) }.map(drop),
                 Err(CryptoError::Auth(AuthError))
             );
 
@@ -1173,7 +1173,7 @@ mod tests {
                 let aad_bit = 1u8 << u8::try_from(tape.below(8, "aad_bit")).unwrap_or(0);
                 bad_aad.as_mut_slice()[aad_pos] ^= aad_bit;
                 assert_eq!(
-                    { let alloc = h.alloc(); aead.decrypt_in(nonce, bad_aad.as_slice(), sealed.as_slice(), alloc) }.map(|v| v.drop_with(h.alloc())),
+                    { let alloc = h.alloc(); aead.decrypt_in(nonce, bad_aad.as_slice(), sealed.as_slice(), alloc) }.map(drop),
                     Err(CryptoError::Auth(AuthError))
                 );
             }

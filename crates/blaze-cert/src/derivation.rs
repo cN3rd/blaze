@@ -22,7 +22,6 @@ use blaze_solve::term::{Def, Pred, Ty};
 use blaze_solve::tys::Tys;
 use blaze_solve::SolveError;
 
-use crate::guarded::{Guarded, guard};
 
 /// The format's first bytes.
 pub const MAGIC: [u8; 4] = *b"bcrt";

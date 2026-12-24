@@ -1,19 +1,19 @@
 //! Scoped capability storage for build scripts and native proc macros.
-//! The public owners bind growth and teardown to the original allocator.
-//! Nested owners must have ordinary drop glue, including other guarded owners.
+//! The public owners provide bounded initial buffers for build scripts and native proc macros.
+//! Their standard containers and nested owners release themselves on drop.
 
 use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::ops::{Deref, DerefMut};
 
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, replace_linear};
+use blaze_own::{Alloc, replace_linear};
 
 // Only reserve a bounded initial buffer. Further growth follows actual writes.
 const INITIAL_BYTES: usize = 64 * 1024;
 
-// An empty container owns no allocation and can replace the live value at teardown.
-pub(crate) trait Container<'a>: DropWith<Alloc<'a>> {
+// An empty container can replace the live value when a guard is dropped.
+pub(crate) trait Container<'a> {
     fn empty() -> Self;
 }
 
@@ -53,7 +53,7 @@ impl<'a, T: Container<'a>> Guarded<'a, T> {
 
 impl<'a, T: Container<'a>> Drop for Guarded<'a, T> {
     fn drop(&mut self) {
-        replace_linear(&mut self.0, T::empty()).drop_with(self.1);
+        drop(replace_linear(&mut self.0, T::empty()));
     }
 }
 
@@ -71,7 +71,7 @@ impl<'a, T: Container<'a> + PartialEq> PartialEq for Guarded<'a, T> {
 
 impl<'a, T: Container<'a> + Eq> Eq for Guarded<'a, T> {}
 
-/// A scratch vector that releases its allocation on every exit path.
+/// A scratch vector whose standard storage drops on every exit path.
 #[cfg(feature = "runner")]
 pub(crate) struct Scratch<'a, T>(Guarded<'a, Vec<T>>);
 
@@ -108,7 +108,7 @@ pub(crate) fn dedup_sorted<T: Copy + PartialEq>(values: &mut Vec<T>) {
     values.dedup();
 }
 
-/// An owned sequence. Only the slice is exposed, keeping storage paired with its grant.
+/// An owned sequence. Only the slice is exposed.
 pub struct GuardedVec<'a, T>(Guarded<'a, Vec<T>>);
 
 impl<'a, T> GuardedVec<'a, T> {
@@ -293,7 +293,7 @@ impl<T: PartialEq> PartialEq for GuardedVec<'_, T> {
 
 impl<T: Eq> Eq for GuardedVec<'_, T> {}
 
-/// Owned UTF-8 with teardown bound to the same grant used for growth.
+/// Owned UTF-8 with bounded initial capacity.
 pub struct GuardedString<'a>(Guarded<'a, String>);
 
 impl<'a> GuardedString<'a> {

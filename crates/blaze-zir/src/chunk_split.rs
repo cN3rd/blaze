@@ -195,7 +195,7 @@ fn fast_whole_file<'a>(end: u32, alloc: Alloc<'a>) -> Result<ChunkPlan, ChunkSpl
         return Err(ChunkSplitError::AllocFailed);
     };
     let chunks = ranges;
-    Ok(ChunkPlan { chunks: chunks.freeze(), path: SplitPath::FastWholeFile, bytes_scanned: 0 })
+    Ok(ChunkPlan { chunks: chunks, path: SplitPath::FastWholeFile, bytes_scanned: 0 })
 }
 
 /// Scans a mega-file once using SIMD `skip_body` + exact top-level tokenization, cutting only at
@@ -232,7 +232,7 @@ fn scan_mega_file<'a>(
         return Err(ChunkSplitError::AllocFailed);
     }
 
-    Ok(ChunkPlan { chunks: chunks.freeze(), path: SplitPath::MegaFileScanned, bytes_scanned: bytes.len() })
+    Ok(ChunkPlan { chunks: chunks, path: SplitPath::MegaFileScanned, bytes_scanned: bytes.len() })
 }
 
 #[cfg(test)]

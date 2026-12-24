@@ -24,7 +24,7 @@
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{Alloc, DropWith, Erased, cap, replace_linear};
+use blaze_own::{Alloc, Erased, cap};
 use crate::{GuardedVec, guard_vec};
 
 use crate::{
@@ -371,13 +371,6 @@ pub struct MachineGraphSummary {
     pub edges: cap::Vec<MachineEdge>,
 }
 
-impl DropWith<Alloc<'_>> for MachineGraphSummary {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.edges.drop_with(alloc);
-    }
-}
-
 impl MachineGraphSummary {
     /// Returns `true` if suspend point `point` has a reachable `Cancel` transition edge.
     pub fn has_cancel_edge(&self, point: u32) -> bool {
@@ -421,26 +414,7 @@ impl<A: Allocator> MachineSplit<A> {
     where
         A: Copy,
     {
-        self.free_graph();
         self.split.take_parts()
-    }
-
-    fn free_graph(&mut self) {
-        let arena = Erased::new(self.split.poll().allocator());
-        let empty = MachineGraphSummary {
-            points: self.graph.points,
-            state_size: self.graph.state_size,
-            state_align: self.graph.state_align,
-            zero_pin_proven: self.graph.zero_pin_proven,
-            edges: cap::Vec::new(),
-        };
-        replace_linear(&mut self.graph, empty).drop_with(arena.handle());
-    }
-}
-
-impl<A: Allocator> Drop for MachineSplit<A> {
-    fn drop(&mut self) {
-        self.free_graph();
     }
 }
 

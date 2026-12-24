@@ -183,7 +183,7 @@ fn topology(view: ZirView<'_>) -> Result<(), Failure> {
 }
 
 /// Tie the persisted forest back to the generator's chosen depth and leaf shape.
-fn generated_shape(outline: Outline<'_>, nesting: u64) -> Result<(), Failure> {
+fn generated_shape(outline: Outline, nesting: u64) -> Result<(), Failure> {
     let mut parent = None;
     for level in 0..=nesting {
         let mut name = FixedString::<8>::new();
@@ -205,7 +205,7 @@ fn generated_shape(outline: Outline<'_>, nesting: u64) -> Result<(), Failure> {
 }
 
 fn digests(
-    before: Outline<'_>, before_piece: &Range<u32>, after: Outline<'_>, after_piece: &Range<u32>,
+    before: Outline, before_piece: &Range<u32>, after: Outline, after_piece: &Range<u32>,
 ) -> Result<(), Failure> {
     let before_items = before.items().filter(|item| before_piece.contains(&item.range().start));
     let mut after_items = after.items().filter(|item| after_piece.contains(&item.range().start));
@@ -295,7 +295,7 @@ fn arguments(text: &str, open: char, close: char) -> Result<&str, Failure> {
     text.get(start..end).ok_or(Failure::Outline)
 }
 
-fn expansion_path(outline: Outline<'_>, plant: impl Planted<ZirPlant>, alloc: Alloc<'static>) -> Result<(), Failure> {
+fn expansion_path(outline: Outline, plant: impl Planted<ZirPlant>, alloc: Alloc<'static>) -> Result<(), Failure> {
     let definition = outline.items().find(|row| row.kind() == ItemKind::MacroRules).ok_or(Failure::Outline)?;
     let invocation = outline.items().find(|row| row.kind() == ItemKind::MacroCall).ok_or(Failure::Outline)?;
     let edition = MacroEdition::E2021;

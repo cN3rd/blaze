@@ -394,7 +394,7 @@ blaze_sim::kind_test! {
         let exe = this_binary();
         with_plan(&folder, &exe, &super::landlock::SYSTEM, |spec, plan| {
             let prepared = super::landlock::prepare(plan, spec.budget(), false).unwrap();
-            let text = LinearGuard::new(super::confinement(spec, &NoPackages, heap()).unwrap(), |v| v.drop_with(heap()));
+            let text = super::confinement(spec, &NoPackages, heap()).unwrap();
             let rendered = String::from_utf8_lossy(&text).into_owned();
             let attempt = |path: &str| {
                 let mut command = Command::new(&exe);

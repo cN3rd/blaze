@@ -15,7 +15,6 @@ use blaze_solve::error::Stop;
 use blaze_solve::facts::{Ask, Facts, Question, Read};
 
 use crate::check::Checked;
-use crate::guarded::{Guarded, guard};
 
 /// The cap on one certificate's questions (rule 18).
 pub const MAX_QUESTIONS: u32 = 1 << 16;
@@ -83,10 +82,10 @@ impl<'a> Questions {
         for read in recorded {
             reads.push(read);
             if reads.len() == idx(MAX_QUESTIONS * 2) {
-                Self::normalize(reads)?;
+                Self::normalize(&mut reads)?;
             }
         }
-        Self::normalize(reads)?;
+        Self::normalize(&mut reads)?;
         Ok(Self { reads })
     }
 

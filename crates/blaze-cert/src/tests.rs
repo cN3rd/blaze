@@ -28,7 +28,6 @@ use blaze_solve::witness::{Emit, NoDerivation};
 
 use crate::check::{CheckError, Checker};
 use crate::derivation::{Builder, Builtin, By, FormatError, StepId, View};
-use crate::guarded::{Guarded, guard};
 use crate::questions::Questions;
 use crate::{Today, today};
 
@@ -59,12 +58,12 @@ pub(crate) fn fixture_with<E: Emit>(text: &str, extra: &str, emit: E) -> Fx<E> {
     let [case] = f.cases.as_slice() else { panic!("{} cases, want one", f.cases.len()) };
     let alloc = alloc();
     let world = {
-        let mut decls = guard(CapVec::<(u32, &DeclA)>::new(), alloc);
-        decls.get_mut().extend(prelude.decls.iter().map(|(l, d)| (*l, d)));
-        decls.get_mut().extend(f.decls.iter().map(|(l, d)| (*l, d)));
-        decls.get_mut().extend(case.decls.iter().map(|(l, d)| (*l, d)));
+        let mut decls = CapVec::<(u32, &DeclA)>::new();
+        (&mut decls).extend(prelude.decls.iter().map(|(l, d)| (*l, d)));
+        (&mut decls).extend(f.decls.iter().map(|(l, d)| (*l, d)));
+        (&mut decls).extend(case.decls.iter().map(|(l, d)| (*l, d)));
         // Last, so every declaration before keeps its place.
-        decls.get_mut().extend(x.decls.iter().map(|(l, d)| (*l, d)));
+        (&mut decls).extend(x.decls.iter().map(|(l, d)| (*l, d)));
         World::build(decls.as_slice()).unwrap_or_else(|e| panic!("the world: {e}"))
     };
     let mut tys = TestTys::new();
@@ -78,7 +77,7 @@ pub(crate) fn fixture_with<E: Emit>(text: &str, extra: &str, emit: E) -> Fx<E> {
             world.names.pred(&mut a, sc, case.line, p, &mut cl).unwrap_or_else(|e| panic!("the env: {e}"));
         }
         {
-            let sized = guard(CapVec::from_iter(core::iter::repeat_n(false, case.params.len())), alloc);
+            let sized = CapVec::from_iter(core::iter::repeat_n(false, case.params.len()));
             world.names.case_sized(&mut a, case.line, sized.as_slice(), &mut cl).unwrap_or_else(|e| panic!("the env: {e}"));
         }
     }
@@ -116,7 +115,7 @@ impl<E: Emit> Fx<E> {
     }
 
     /// Only question tests need the solver's exported read log.
-    pub(crate) fn solve_with_reads(&mut self, i: usize) -> (Answer, Guarded<'static, CapVec<Read>>) {
+    pub(crate) fn solve_with_reads(&mut self, i: usize) -> (Answer, CapVec<Read>) {
         let pred = self.goal(i);
         let alloc = alloc();
         let mut reads = blaze_own::Vec::new_in(alloc);
@@ -126,7 +125,7 @@ impl<E: Emit> Fx<E> {
             .evaluate(&mut self.tys, &self.world, TypingMode::Analysis, Goal { env: self.env, pred, bound: 0 }, &mut reads)
             .unwrap_or_else(|s| panic!("goal {i}: the solver stopped: {s:?}"));
         self.tys.rollback_to(snap);
-        let log = { guard(<[_]>::to_vec(reads.as_slice()), alloc) };
+        let log = { <[_]>::to_vec(reads.as_slice()) };
         (a, log)
     }
 
@@ -167,17 +166,17 @@ pub(crate) fn imp(label: &str) -> Def {
 }
 
 /// A derivation's bytes from `rows` (goal index, by, nested rows) and back-edges closed after.
-pub(crate) fn bytes<E: Emit>(fx: &mut Fx<E>, rows: &[(usize, Row)], closes: &[(u32, u32)]) -> Guarded<'static, CapVec<u8>> {
+pub(crate) fn bytes<E: Emit>(fx: &mut Fx<E>, rows: &[(usize, Row)], closes: &[(u32, u32)]) -> CapVec<u8> {
     let alloc = alloc();
     let mut b = Builder::new_in(alloc);
     for (g, row) in rows {
         let goal = fx.goal(*g);
         let id = match row {
             Row::By(by, nested) => {
-                let mut children = guard(CapVec::with_capacity(nested.len()), alloc);
-                children.get_mut().extend(nested.iter().copied().map(StepId));
-                let mut args = guard(CapVec::with_capacity(by.args.len()), alloc);
-                args.get_mut().extend(by.args.iter().map(|&u| fx.uint(u)));
+                let mut children = CapVec::with_capacity(nested.len());
+                (&mut children).extend(nested.iter().copied().map(StepId));
+                let mut args = CapVec::with_capacity(by.args.len());
+                (&mut args).extend(by.args.iter().map(|&u| fx.uint(u)));
                 let by = match by.kind {
                     K::Impl(l) => By::Impl { impl_: imp(l), args: args.as_slice() },
                     K::Normalize(l) => By::Normalize { impl_: imp(l), args: args.as_slice() },
@@ -195,8 +194,8 @@ pub(crate) fn bytes<E: Emit>(fx: &mut Fx<E>, rows: &[(usize, Row)], closes: &[(u
     for &(s, t) in closes {
         b.close_cycle(StepId(s), StepId(t)).unwrap_or_else(|e| panic!("{e}"));
     }
-    let mut out = guard(CapVec::new(), alloc);
-    b.finish(out.get_mut()).unwrap_or_else(|e| panic!("{e}"));
+    let mut out = CapVec::new();
+    b.finish((&mut out)).unwrap_or_else(|e| panic!("{e}"));
     out
 }
 
@@ -324,7 +323,7 @@ fn truncated_and_flipped_bytes_never_panic() {
     let mut m = b;
     let mut refusals = 0usize;
     for i in 0..m.len() {
-        m.get_mut()[i] ^= 0xff;
+        (&mut m)[i] ^= 0xff;
         if let Ok(view) = View::read(m.as_slice()) {
             let mut tys = TestTys::new();
             let mut checker = Checker::new_in(alloc());
@@ -333,7 +332,7 @@ fn truncated_and_flipped_bytes_never_panic() {
                 Err(_) => refusals += 1,
             }
         }
-        m.get_mut()[i] ^= 0xff;
+        (&mut m)[i] ^= 0xff;
     }
     assert!(refusals > 0, "no structurally valid mutation was refused");
 }
@@ -1139,8 +1138,8 @@ goal dyn Debug<?R>: Debug => yes
     ));
     let mut builder = Builder::new_in(alloc());
     builder.push(&fx.tys, pred, By::Object { bound: 0 }, &[]).expect("object step");
-    let mut b = guard(CapVec::new(), alloc());
-    {  builder.finish(b.get_mut()).expect("object derivation") };
+    let mut b = CapVec::new();
+    {  builder.finish((&mut b)).expect("object derivation") };
     assert_eq!(fx.check(b.as_slice()), Err(CheckError::ObjectBound { step: StepId(0), index: 0 }));
 }
 
@@ -1188,7 +1187,7 @@ goal W<u32>: Q => yes
 ";
 
 /// The root's certificate in world `Q`: its bytes and its questions.
-fn q_certificate() -> (Guarded<'static, CapVec<u8>>, Questions) {
+fn q_certificate() -> (CapVec<u8>, Questions) {
     let mut fx = fixture(Q, "");
     let (a, solve_reads) = fx.solve_with_reads(0);
     assert_eq!(a, Answer::Yes);

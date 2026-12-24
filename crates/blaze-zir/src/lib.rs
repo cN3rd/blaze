@@ -5,7 +5,7 @@
 //! [`ZirFile::parse`] is the eager AIR entry point; [`lower_file`] outlines function bodies
 //! as raw token rows. [`ZirFile::lower_body`] produces a separate immutable body slab on demand.
 //! The file's ZIR columns grow with the caller's allocator capability and store no allocator.
-//! Scratch storage is guarded so parser recovery and unwinding release each column.
+//! Standard scratch columns release themselves on parser recovery and unwinding.
 #![no_std]
 #![forbid(unsafe_code)]
 #![feature(register_tool, custom_inner_attributes)]

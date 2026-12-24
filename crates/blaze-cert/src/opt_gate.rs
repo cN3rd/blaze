@@ -24,14 +24,15 @@ use core::fmt;
 
 use blaze_int::idx;
 use blaze_own::cap::{String, Vec};
-use blaze_own::{ABTreeSet, Alloc};
+use blaze_own::Alloc;
+use blaze_own::cap::BTreeSet;
 
 use crate::bv_lrat::{
     width_mask as bv_mask, sign_extend_u64 as bv_sign_extend,
     BvBinOp, BvBuilder, BvCmp, BvCounterexample, BvId, BvOpts, BvUnOp, BvVerdict, LratTrimStats,
     PredId, prove_bv,
 };
-use crate::guarded::{Guarded, format_into, format_scratch, guard};
+use crate::guarded::{format_into, format_scratch};
 use crate::pcc::{
     EffectManifest, PccEnvelope, VerifiedArtifact, seal_bitvec_lrat_with_stats, verify_pcc_envelope,
 };
@@ -272,7 +273,7 @@ impl<'a> RuleArena {
     /// Formats `id` into deterministic canonical prefix/infix S-expression text.
     pub fn format_expr<'b>(&self, id: RuleExprId, alloc: Alloc<'b>) -> String {
         let mut out = String::new();
-        self.fmt_into(id, 0, out, alloc);
+        self.fmt_into(id, 0, &mut out, alloc);
         out
     }
 
@@ -290,9 +291,9 @@ impl<'a> RuleArena {
                 out.push_str(" -> ");
             }
             if (1..=MAX_EXPANDED_WEIGHT).contains(&kbo_weight(self, id)) {
-                self.fmt_into(id, 0, out, alloc);
+                self.fmt_into(id, 0, &mut out, alloc);
             } else {
-                format_into(out, format_args!("#{}", id.0), alloc);
+                format_into(&mut out, format_args!("#{}", id.0), alloc);
             }
         }
         out
@@ -375,28 +376,28 @@ pub enum CostRegressionKind {
 
 /// Rejection verdict explaining which of the 4 PR gates refused a candidate rewrite rule.
 #[derive(Debug)]
-pub enum OptGateReject<'a> {
+pub enum OptGateReject {
     /// Rule width or expression graph is structurally malformed.
-    InvalidRule { reason: Guarded<'a, String> },
+    InvalidRule { reason: String },
     /// RHS references a variable not bound on LHS.
     UnboundRhsVar { var: u16 },
     /// Gate 1a: concrete `Option<BitVec>` fuzz counterexample falsified refinement.
     FuzzCounterexample {
-        var_values: Guarded<'a, Vec<(u16, u64)>>,
+        var_values: Vec<(u16, u64)>,
         lhs_val: Option<u64>,
         rhs_val: Option<u64>,
     },
     /// Gate 1b: candidate is structurally subsumed by an existing rule.
-    SubsumedBy { existing_rule: &'a str },
+    SubsumedBy { existing_rule: String },
     /// Gate 2: zero-TCB `bv_lrat` SAT solver refuted semantic refinement with a concrete model.
-    FormalCounterexample { model: BvCounterexample<'a> },
+    FormalCounterexample { model: BvCounterexample },
     /// Gate 2: SAT solver exceeded conflict budget.
     FormalBudgetExceeded { conflicts: u32 },
     /// Gate 2: bit-blaster or PCC verifier refused the rule.
     /// Forward the verifier's owned error buffer without copying its text.
-    FormalRefused { reason: Guarded<'a, String> },
+    FormalRefused { reason: String },
     /// Gate 3a: Menendez–Nagarakatte 1-step or 2-step DAG cycle detected with looping term witness.
-    NonTerminatingCycle { cycle_len: u8, witness: Guarded<'a, String> },
+    NonTerminatingCycle { cycle_len: u8, witness: String },
     /// Gate 3b: directed canonical rule violates static Knuth-Bendix Order (`LHS ≻_KBO RHS`).
     KboOrderViolation { lhs_weight: u32, rhs_weight: u32 },
     /// Gate 4: candidate regressed or failed to dominate under the 5-metric Pareto cost rule.
@@ -411,8 +412,8 @@ pub struct OptGateCert<'a> {
     pub lhs_kbo_weight: u32,
     pub rhs_kbo_weight: u32,
     pub trim_stats: LratTrimStats,
-    pub envelope: PccEnvelope<'a>,
-    pub verified: VerifiedArtifact<'a>,
+    pub envelope: PccEnvelope,
+    pub verified: VerifiedArtifact,
 }
 
 // ============================================================================
@@ -442,11 +443,11 @@ struct RuleDag {
     var_slots: usize,
 }
 
-fn validate_expr_dag<'a>(
+fn validate_expr_dag(
     arena: &RuleArena,
     roots: &[RuleExprId],
-    alloc: Alloc<'a>,
-) -> Result<RuleDag, Guarded<'a, String>> {
+    alloc: impl Copy,
+) -> Result<RuleDag, String> {
     let mut visits = Vec::from_iter(core::iter::repeat_n(Visit::Unseen, arena.exprs.len()));
     let mut dag = RuleDag { order: Vec::new(), var_slots: 0 };
     for &id in roots {
@@ -455,13 +456,13 @@ fn validate_expr_dag<'a>(
     Ok(dag)
 }
 
-fn visit_expr<'a>(
+fn visit_expr(
     arena: &RuleArena,
     id: RuleExprId,
     depth: u32,
     visits: &mut [Visit],
     dag: &mut RuleDag,
-    alloc: Alloc<'a>,
+    alloc: impl Copy,
 ) -> Result<u32, String> {
     if depth >= MAX_EXPR_DEPTH {
         return Err(format_scratch(alloc, format_args!("rule expression exceeded max depth {MAX_EXPR_DEPTH}")));
@@ -503,7 +504,7 @@ fn validate_rule_dag<'a>(
     arena: &RuleArena,
     rule: &RewriteRule<'_>,
     alloc: Alloc<'a>,
-) -> Result<RuleDag, OptGateReject<'a>> {
+) -> Result<RuleDag, OptGateReject> {
     let dag = validate_expr_dag(arena, &[rule.lhs, rule.rhs], alloc)
         .map_err(|reason| OptGateReject::InvalidRule { reason })?;
     let mut weights = Vec::from_iter(core::iter::repeat_n(0u64, arena.exprs.len()));
@@ -528,7 +529,7 @@ fn collect_vars<'a>(
     lhs: RuleExprId,
     out: &mut Vec<u16>,
     alloc: Alloc<'a>,
-) -> Result<(), OptGateReject<'a>> {
+) -> Result<(), OptGateReject> {
     let mut seen = Vec::from_iter(core::iter::repeat_n(false, dag.var_slots));
     // The first root's postorder is a prefix. Any new variable after it is unbound.
     let mut in_rhs = false;
@@ -683,7 +684,7 @@ fn run_gate1_fuzz<'a>(
     dag: &RuleDag,
     vars: &[u16],
     alloc: Alloc<'a>,
-) -> Result<u32, OptGateReject<'a>> {
+) -> Result<u32, OptGateReject> {
     let mask = bv_mask(rule.width);
     let edges = edge_case_corpus(rule.width);
     let mut env = Vec::with_capacity(vars.len());
@@ -777,7 +778,7 @@ fn expr_structurally_eq(arena: &RuleArena, a: RuleExprId, b: RuleExprId) -> bool
     if a == b {
         return arena.get(a).is_some();
     }
-    let mut equal = ABTreeSet::new_in(arena.exprs.allocator());
+    let mut equal = BTreeSet::new();
     equal_pair(arena, a, b, 0, &mut equal)
 }
 
@@ -786,7 +787,7 @@ fn equal_pair(
     a: RuleExprId,
     b: RuleExprId,
     depth: u32,
-    equal: &mut ABTreeSet<'_, (RuleExprId, RuleExprId)>,
+    equal: &mut BTreeSet<(RuleExprId, RuleExprId)>,
 ) -> bool {
     if depth >= MAX_EXPR_DEPTH {
         return false;
@@ -885,7 +886,7 @@ fn collect_one_step_rewrites<'a>(
     out: &mut Vec<RuleExprId>,
     depth: u32,
     alloc: Alloc<'a>,
-) -> Result<(), OptGateReject<'a>> {
+) -> Result<(), OptGateReject> {
     let invalid = || OptGateReject::InvalidRule {
         reason: format_scratch(alloc, format_args!("invalid or oversized rewrite at expression {}", term.0)),
     };
@@ -896,7 +897,7 @@ fn collect_one_step_rewrites<'a>(
 
     // 1. Try rewriting at the current node.
     let mut subst = Vec::new();
-    if match_pattern(arena, rule_lhs, term, subst, 0, alloc) {
+    if match_pattern(arena, rule_lhs, term, &mut subst, 0, alloc) {
         let rewritten = instantiate_subst(arena, rule_rhs, subst.as_slice(), 0).ok_or_else(invalid)?;
         out.push(rewritten);
     }
@@ -904,7 +905,7 @@ fn collect_one_step_rewrites<'a>(
     // 2. Try rewriting inside each immediate child and rebuilding the parent node.
     for (i, child) in expr.children().enumerate() {
         let mut sub = Vec::new();
-        collect_one_step_rewrites(arena, child, rule_lhs, rule_rhs, sub, depth + 1, alloc)?;
+        collect_one_step_rewrites(arena, child, rule_lhs, rule_rhs, &mut sub, depth + 1, alloc)?;
         for &replacement in sub.as_slice() {
             let mut parent = expr;
             let slot = parent.child_slots().into_iter().flatten().nth(i).ok_or_else(invalid)?;
@@ -922,7 +923,7 @@ fn expr_contains_subterm<'a>(
     haystack: RuleExprId,
     needle: RuleExprId,
     alloc: Alloc<'a>,
-) -> Result<bool, OptGateReject<'a>> {
+) -> Result<bool, OptGateReject> {
     let dag = validate_expr_dag(arena, &[haystack], alloc)
         .map_err(|reason| OptGateReject::InvalidRule { reason })?;
     Ok(dag.order.as_slice().iter().rev().any(|&id| expr_structurally_eq(arena, id, needle)))
@@ -935,7 +936,7 @@ fn check_subsumption<'a>(
     candidate: &RewriteRule<'_>,
     existing_rules: &[RewriteRule<'a>],
     alloc: Alloc<'a>,
-) -> Result<(), OptGateReject<'a>> {
+) -> Result<(), OptGateReject> {
     let mut scratch = arena.clone_into(alloc);
     let mut rewrites = Vec::new();
 
@@ -946,9 +947,9 @@ fn check_subsumption<'a>(
         // Check references in the original arena before scratch insertions can alias them.
         let dag = validate_rule_dag(arena, ex, alloc)?;
         let mut vars = Vec::new();
-        collect_vars(arena, &dag, ex.lhs, vars, alloc)?;
+        collect_vars(arena, &dag, ex.lhs, &mut vars, alloc)?;
         rewrites.clear();
-        collect_one_step_rewrites(&mut scratch, candidate.lhs, ex.lhs, ex.rhs, rewrites, 0, alloc)?;
+        collect_one_step_rewrites(&mut scratch, candidate.lhs, ex.lhs, ex.rhs, &mut rewrites, 0, alloc)?;
         if !rewrites.is_empty() {
             validate_expr_dag(&scratch, rewrites.as_slice(), alloc)
                 .map_err(|reason| OptGateReject::InvalidRule { reason })?;
@@ -956,7 +957,7 @@ fn check_subsumption<'a>(
         for &rewritten in rewrites.as_slice() {
             if expr_structurally_eq(&scratch, rewritten, candidate.rhs) {
                 return Err(OptGateReject::SubsumedBy {
-                    existing_rule: ex.name,
+                    existing_rule: String::from(ex.name),
                 });
             }
         }
@@ -1080,7 +1081,7 @@ fn run_gate2_formal<'a>(
     vars: &[u16],
     bv_opts: BvOpts,
     alloc: Alloc<'a>,
-) -> Result<(LratTrimStats, PccEnvelope<'a>, VerifiedArtifact<'a>), OptGateReject<'a>>
+) -> Result<(LratTrimStats, PccEnvelope, VerifiedArtifact), OptGateReject>
 {
     let mut builder = BvBuilder::new_in(alloc);
     let invalid = || OptGateReject::InvalidRule {
@@ -1369,7 +1370,7 @@ fn run_gate3_termination<'a>(
     candidate: &RewriteRule<'_>,
     existing_rules: &[RewriteRule<'_>],
     alloc: Alloc<'a>,
-) -> Result<(u32, u32), OptGateReject<'a>> {
+) -> Result<(u32, u32), OptGateReject> {
     let lhs_w = kbo_weight(arena, candidate.lhs);
     let rhs_w = kbo_weight(arena, candidate.rhs);
 
@@ -1387,10 +1388,7 @@ fn run_gate3_termination<'a>(
 
     // 2. 2-step self-composition cycle (`candidate(candidate(t0))` loops back to or embeds `t0`).
     let mut step2 = Vec::new();
-    collect_one_step_rewrites(
-        &mut scratch, candidate.rhs, candidate.lhs, candidate.rhs, step2, 0,
-        alloc,
-    )?;
+    collect_one_step_rewrites(&mut scratch, candidate.rhs, candidate.lhs, candidate.rhs, &mut step2, 0, alloc)?;
     for &t2 in step2.as_slice() {
         if expr_contains_subterm(&scratch, t2, candidate.lhs, alloc)? {
             let witness = scratch.cycle_witness(candidate, Some(t2), alloc);
@@ -1405,7 +1403,7 @@ fn run_gate3_termination<'a>(
             continue;
         }
         step2.clear();
-        collect_one_step_rewrites(&mut scratch, candidate.rhs, ex.lhs, ex.rhs, step2, 0, alloc)?;
+        collect_one_step_rewrites(&mut scratch, candidate.rhs, ex.lhs, ex.rhs, &mut step2, 0, alloc)?;
         for &t2 in step2.as_slice() {
             if expr_contains_subterm(&scratch, t2, candidate.lhs, alloc)? {
                 let witness = scratch.cycle_witness(candidate, Some(t2), alloc);
@@ -1414,10 +1412,7 @@ fn run_gate3_termination<'a>(
         }
 
         step2.clear();
-        collect_one_step_rewrites(
-            &mut scratch, ex.rhs, candidate.lhs, candidate.rhs, step2, 0,
-            alloc,
-        )?;
+        collect_one_step_rewrites(&mut scratch, ex.rhs, candidate.lhs, candidate.rhs, &mut step2, 0, alloc)?;
         for &u2 in step2.as_slice() {
             if expr_contains_subterm(&scratch, u2, ex.lhs, alloc)? {
                 let witness = scratch.cycle_witness(ex, Some(u2), alloc);
@@ -1525,7 +1520,7 @@ pub fn verify_rewrite_rule_pr<'r, 'a>(
     is_loop: bool,
     bv_opts: BvOpts,
     alloc: Alloc<'a>,
-) -> Result<OptGateCert<'a>, OptGateReject<'a>> {
+) -> Result<OptGateCert<'a>, OptGateReject> {
     // Structural pre-validation.
     if candidate.width == 0 || candidate.width > 64 {
         return Err(OptGateReject::InvalidRule {
@@ -1541,7 +1536,7 @@ pub fn verify_rewrite_rule_pr<'r, 'a>(
     }
     let mut lhs_vars = Vec::new();
     let dag = validate_rule_dag(arena, candidate, alloc)?;
-    collect_vars(arena, &dag, candidate.lhs, lhs_vars, alloc)?;
+    collect_vars(arena, &dag, candidate.lhs, &mut lhs_vars, alloc)?;
 
     // Gate 1: Edge-case + deterministic fuzzing AND structural subsumption check.
     let fuzz_cases_passed = run_gate1_fuzz(arena, candidate, &dag, lhs_vars.as_slice(), alloc)?;
@@ -1614,7 +1609,7 @@ mod tests {
     fn shared_dag_visits_each_id_once_but_counts_every_path() {
         use super::{
             BvBuilder, Vec, collect_vars, count_var_occurrences, eval_expr_poison,
-            guard, kbo_strictly_greater, lower_expr_bv_poison, validate_expr_dag,
+            kbo_strictly_greater, lower_expr_bv_poison, validate_expr_dag,
         };
         let alloc = test_alloc();
         let mut arena = RuleArena::new_in(alloc);
@@ -1628,8 +1623,8 @@ mod tests {
         {
             let dag = validate_expr_dag(&arena, &[bigger, term], alloc).expect("validate fixture DAG");
             assert_eq!(dag.order.len(), 42);
-            let mut vars = guard(Vec::new(), alloc);
-            collect_vars(&arena, &dag, bigger, vars.get_mut(), alloc).expect("collect fixture variables");
+            let mut vars = Vec::new();
+            collect_vars(&arena, &dag, bigger, (&mut vars), alloc).expect("collect fixture variables");
             assert_eq!(vars.as_slice(), &[0]);
             let mut counts = [0u64];
             assert_eq!(count_var_occurrences(&arena, &dag, term, &mut counts, alloc), Some(1u64 << 40));

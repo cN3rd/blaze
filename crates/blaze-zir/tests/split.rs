@@ -16,7 +16,7 @@ fn join_equals_split_on_library() -> Result<(), String> {
         .ok_or("missing workspace root above blaze-zir")?;
     let root = workspace.join("library");
     let alloc = heap().alloc();
-    let mut stack = guarded(Vec::<std::path::PathBuf>::new(), alloc);
+    let mut stack = Vec::<std::path::PathBuf>::new();
     stack.push(root.clone());
     let mut files = 0usize;
     while let Some(dir) = stack.pop() {
@@ -33,7 +33,7 @@ fn join_equals_split_on_library() -> Result<(), String> {
                 let want = { split_top_level(&text, alloc) };
                 for count in [2, 7, 18] {
                     let starts = { chunk_starts(&text, count, alloc) };
-                    let mut chunks = guarded(Vec::<Speculated<'_>>::new(), alloc);
+                    let mut chunks = Vec::<Speculated>::new();
                     chunks.reserve(starts.len());
                     for (i, &start) in starts.iter().enumerate() {
                         let until = starts.get(i + 1).copied().unwrap_or(end);

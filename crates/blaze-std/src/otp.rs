@@ -611,11 +611,7 @@ use core::alloc::Allocator;
 
         let mut blocks = Vec::new_in(alloc);
         let mut current: Option<(String<A>, usize)> = None;
-        let storage = blaze_own::Erased::new(alloc);
-        let scratch = storage.handle();
-        let mut b64_buf = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<u8>::new(), move |v| {
-            blaze_own::DropWith::drop_with(v, scratch)
-        });
+        let mut b64_buf = blaze_own::cap::Vec::<u8>::new();
 
         for (zero_idx, raw_line) in input.split('\n').enumerate() {
             let line_no = zero_idx.saturating_add(1);

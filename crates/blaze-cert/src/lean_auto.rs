@@ -37,7 +37,6 @@ use blaze_own::cap::Vec;
 use blaze_own::{ABTreeMap, ABTreeSet, Alloc};
 
 use crate::opt_gate::splitmix64;
-use crate::guarded::{Guarded, guard};
 
 use crate::lean_kernel::{
     Decl, DeclKind, Expr, ExprId, KernelEnv, KernelError, LevelId, NameId, VerifiedTheorem, kernel_index,
@@ -2220,7 +2219,7 @@ fn try_logical_non_invertible<'a>(
         }
         // Add nullary constructors of `alpha` (e.g. `Nat.zero`, `Bool.true`, `Bool.false`, `True.intro`).
         let (alpha_head, alpha_args_storage) = env.unpack_app_spine(alpha);
-        let alpha_args = alpha_args_storage.get();
+        let alpha_args = (&alpha_args_storage);
         if alpha_args.is_empty() {
             if let Expr::Const { name: ind_n, .. } = env.expr(alpha_head) {
                 if let Some(ctors) = env.inductive_ctors(ind_n) {
@@ -2331,22 +2330,22 @@ fn try_equational_rewrite<'a>(
     let mut lhs_subs = Vec::new();
     let g_lhs_w = env.whnf(g_lhs).unwrap_or(g_lhs);
     { let alloc = env.alloc();
-        collect_subterms(env, g_lhs, lhs_subs, 0, alloc);
+        collect_subterms(env, g_lhs, &mut lhs_subs, 0, alloc);
     }
     if g_lhs != g_lhs_w {
         { let alloc = env.alloc();
-            collect_subterms(env, g_lhs_w, lhs_subs, 0, alloc);
+            collect_subterms(env, g_lhs_w, &mut lhs_subs, 0, alloc);
         }
     }
 
     let mut rhs_subs = Vec::new();
     let g_rhs_w = env.whnf(g_rhs).unwrap_or(g_rhs);
     { let alloc = env.alloc();
-        collect_subterms(env, g_rhs, rhs_subs, 0, alloc);
+        collect_subterms(env, g_rhs, &mut rhs_subs, 0, alloc);
     }
     if g_rhs != g_rhs_w {
         { let alloc = env.alloc();
-            collect_subterms(env, g_rhs_w, rhs_subs, 0, alloc);
+            collect_subterms(env, g_rhs_w, &mut rhs_subs, 0, alloc);
         }
     }
 
@@ -2541,9 +2540,9 @@ fn try_equational_rewrite<'a>(
 /// identical arity of pattern variables, just reordered).
 fn is_permutative_rule(env: &KernelEnv<'_>, lhs: ExprId, rhs: ExprId, mvars: &[u32]) -> bool {
     let (lh, la_storage) = env.unpack_app_spine(lhs);
-    let la = la_storage.get();
+    let la = (&la_storage);
     let (rh, ra_storage) = env.unpack_app_spine(rhs);
-    let ra = ra_storage.get();
+    let ra = (&ra_storage);
     if lh != rh || la.len() != ra.len() || la.is_empty() {
         return false;
     }
@@ -2636,7 +2635,7 @@ fn try_backward_chain<'a>(
             h.ty,
             goal_whnf,
             state.config.seed,
-            candidates,
+            &mut candidates,
         );
     }
 
@@ -2658,7 +2657,7 @@ fn try_backward_chain<'a>(
                     ty,
                     goal_whnf,
                     state.config.seed,
-                    candidates,
+                    &mut candidates,
                 );
             }
         }
@@ -2950,13 +2949,13 @@ fn try_cases_and_induction<'a>(
 fn score_nat_induction_var(env: &KernelEnv<'_>, goal: ExprId, fv_id: u32) -> u32 {
     let mut subs = Vec::new();
     { let alloc = env.alloc();
-        collect_subterms(env, goal, subs, 0, alloc);
+        collect_subterms(env, goal, &mut subs, 0, alloc);
     }
     let mut last_arg_hits = 0u32;
     let mut first_arg_hits = 0u32;
     for &s in subs.as_slice() {
         let (head, args_storage) = env.unpack_app_spine(s);
-        let args = args_storage.get();
+        let args = (&args_storage);
         let Expr::Const { name, .. } = env.expr(head) else { continue };
         if matches!(env.decl_kind(name), Some(DeclKind::Def { is_theorem: false })) {
             let Some((&first, rest)) = args.as_slice().split_first() else { continue };

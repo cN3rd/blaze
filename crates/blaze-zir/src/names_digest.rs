@@ -99,7 +99,7 @@ pub(crate) fn names_digests<C: Compress>(
     alloc: Alloc<'_>,
 ) {
     // The outline can outlive the scratch that batches its messages.
-    let output = out.alloc();
+    let output = alloc;
     let additional = items.len().saturating_sub(out.len());
     {  out.reserve(additional) }
     out.clear();

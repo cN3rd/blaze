@@ -19,7 +19,7 @@ use alloc::vec::Vec;
 use core::alloc::Allocator;
 
 use blaze_hash::{FixedState, Map, MapOpts, Set, SetOpts};
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, SharedAlloc, Vec as OwnVec, cap};
+use blaze_own::{Alloc, Erased, SharedAlloc, Vec as OwnVec, cap};
 use crate::{GuardedVec, guard_vec, guard_filled, scratch_vec};
 
 use crate::{
@@ -175,14 +175,6 @@ pub struct SccOrder {
     pub offsets: cap::Vec<u32>,
 }
 
-impl DropWith<Alloc<'_>> for SccOrder {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.nodes.drop_with(alloc);
-        self.offsets.drop_with(alloc);
-    }
-}
-
 impl SccOrder {
     #[inline]
     pub fn len(&self) -> usize {
@@ -208,7 +200,6 @@ impl SccOrder {
 /// Emits components in **reverse topological order** (sink/leaf SCCs first, root callers last),
 /// with nodes inside each SCC sorted ascending by node index. Invalid CSR input returns
 /// an empty order with no offsets (a valid empty graph has a single zero offset).
-/// Release both columns with `order.drop_with(alloc)` before the allocator expires.
 pub fn tarjan_sccs(
     node_count: usize,
     adj_offsets: &[u32],
@@ -216,7 +207,7 @@ pub fn tarjan_sccs(
     alloc: Alloc<'_>,
 ) -> SccOrder {
     match checked_sccs(node_count, adj_offsets, adj, alloc) {
-        Some(order) => LinearGuard::dismiss(order),
+        Some(order) => order,
         None => SccOrder { nodes: cap::Vec::new(), offsets: cap::Vec::new() },
     }
 }
@@ -226,14 +217,13 @@ struct TarjanFrame {
     edge_pos: u32,
 }
 
-/// Only a complete traversal yields an order. Keep both columns guarded by
-/// their original allocator throughout each optimization pass.
+/// Only a complete traversal yields an order.
 pub(crate) fn checked_sccs<'s>(
     node_count: usize,
     adj_offsets: &[u32],
     adj: &[u32],
     scratch: Alloc<'s>,
-) -> Option<LinearGuard<SccOrder, impl FnOnce(SccOrder) + 's>> {
+) -> Option<SccOrder> {
     u32::try_from(node_count).ok()?;
     if adj_offsets.len() != node_count.checked_add(1)?
         || adj_offsets.first() != Some(&0)
@@ -318,7 +308,7 @@ pub(crate) fn checked_sccs<'s>(
     }
 
     let order = SccOrder { nodes: out_nodes.into_inner(), offsets: out_offsets.into_inner() };
-    Some(LinearGuard::new(order, move |order: SccOrder| order.drop_with(scratch)))
+    Some(order)
 }
 
 /// Internal `Bodies` overlay that serves the module's latest optimized `Func`s for intra-module
@@ -1536,13 +1526,6 @@ pub struct DagReadyHeap {
     entries: cap::Vec<(u64, u32)>,
 }
 
-impl DropWith<Alloc<'_>> for DagReadyHeap {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.entries.drop_with(alloc);
-    }
-}
-
 impl DagReadyHeap {
     pub fn with_capacity(cap: usize) -> Self {
         // A caller's capacity hint alone must not trigger a huge allocation.
@@ -1685,10 +1668,7 @@ where
     if remaining.as_slice() != deps_count {
         return Err(SimplifyError::Refused { inst: 0, what: "inconsistent LTO DAG dependency counts" });
     }
-    let mut ready = LinearGuard::new(
-        DagReadyHeap::with_capacity(node_count),
-        move |heap| heap.drop_with(scratch),
-    );
+    let mut ready = DagReadyHeap::with_capacity(node_count);
     for (u, &deg) in deps_count.iter().enumerate() {
         if deg == 0 {
             let prio = priorities.get(u).copied().unwrap_or(0);
@@ -4781,7 +4761,6 @@ pub(crate) fn for_eval<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Func<A>
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{DropWith, LinearGuard};
     use super::{
         Alloc, AllocRole, Bodies, BodyId, DagOutputs, DagReadyHeap, FixedState, FnAttrs, FnSummary,
         Func, HeapFwdCallRole, HeapSymbol, IndirectSiteEntry, InlinePolicy, LtoRunner, Map, MapOpts,
@@ -6137,10 +6116,7 @@ mod tests {
     fn dag_ready_heap_and_run_dag_sequential_respect_priority_and_detect_cycles() {
         let shared = blaze_own::testing::heap().shared();
         let scratch = shared.local();
-        let mut heap = LinearGuard::new(
-            DagReadyHeap::with_capacity(1),
-            move |heap| heap.drop_with(scratch),
-        );
+        let mut heap = DagReadyHeap::with_capacity(1);
         heap.push(10, 3);
         heap.push(50, 1);
         heap.push(50, 0);
@@ -6360,10 +6336,7 @@ mod tests {
             {
                 let scratch = out_alloc.local();
                 let mut remaining = guard_vec({  <[_]>::to_vec(deps_count) }, scratch);
-                let mut ready = LinearGuard::new(
-                    DagReadyHeap::with_capacity(node_count),
-                    move |heap| heap.drop_with(scratch),
-                );
+                let mut ready = DagReadyHeap::with_capacity(node_count);
                 for (u, &deg) in deps_count.iter().enumerate() {
                     if deg == 0 {
                         ready.push(priorities[u], u32_of(u));

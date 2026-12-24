@@ -732,7 +732,7 @@ impl<'b> ZirBodyView<'b> {
             let start = self.mark_starts.get(i).ok_or(bad)?.checked_sub(raw.start).ok_or(bad)?;
             out.push((start, mark));
         }
-        Ok(out.freeze())
+        Ok(out)
     }
 
     /// The concatenated UTF-8 text of all expansions appended to this view (`expansion_text(0..)`),
@@ -761,7 +761,7 @@ impl<'b> ZirBodyView<'b> {
             let mark = TextMark::from_bytes(bytes).ok_or(bad)?;
             out.push((rel, mark));
         }
-        if out.is_empty() { Ok(None) } else { Ok(Some((exp_str, out.freeze()))) }
+        if out.is_empty() { Ok(None) } else { Ok(Some((exp_str, out))) }
     }
 
     /// The concatenated UTF-8 text of all expansions appended to this view.

@@ -589,7 +589,7 @@ pub(crate) fn outline_source_part<C: Compress, F: Feed>(
     out.extensions = extensions;
     out.verification = verification;
     let input = Lexed { words, ranges };
-    sink_rows(text, input, &mut working.rows, out, true, |tokens, rows| {
+    sink_rows(text, input, &mut working.rows, out, true, working.digest.alloc(), |tokens, rows| {
         ((), parser::source_file_into(tokens, bodies == Bodies::Skipped, rows))
     });
     finish::<C, F>(text, edition, input, Some(&lexed), out, &mut working.digest);
@@ -615,7 +615,7 @@ pub(crate) fn outline_tokens<C: Compress, F: Feed>(
     working.columns.mark(text, tokens)?;
     out.verification = crate::detect_verification_enabled(text);
     let input = Lexed { words: &working.columns.words, ranges: &tokens.ranges };
-    sink_rows(text, input, &mut working.rows, out, true, |tokens, rows| ((), parser::source_file_into(tokens, true, rows)));
+    sink_rows(text, input, &mut working.rows, out, true, working.digest.alloc(), |tokens, rows| ((), parser::source_file_into(tokens, true, rows)));
     finish::<C, F>(text, edition, input, None, out, &mut working.digest);
     Ok(())
 }
@@ -670,7 +670,7 @@ pub(crate) fn project<'s, 'a, C: Compress, F: Feed>(
     out.extensions = file.extensions;
     out.verification = file.verification;
     let fragments = entry != TopEntryPoint::MacroItems;
-    let output = sink_rows(text, input, &mut working.rows, out, fragments, |tokens, rows| {
+    let output = sink_rows(text, input, &mut working.rows, out, fragments, working.digest.alloc(), |tokens, rows| {
         entry.parse_with_sink(tokens, bodies == Bodies::Skipped, rows)
     });
     finish::<C, F>(text, file.edition, input, lexed, out, &mut working.digest);
@@ -680,12 +680,13 @@ pub(crate) fn project<'s, 'a, C: Compress, F: Feed>(
 /// The rows, attributes and parser errors `drive` has the sink write of a text and its
 /// tokens: `drive` is the item grammar over the tokens, given the sink and giving it back with
 /// every node it opened closed.
-fn sink_rows<'a, R>(
+fn sink_rows<R>(
     text: &str,
     input: Lexed<'_>,
     stacks: &mut Stacks,
     out: &mut Outline,
     fragments: bool,
+    alloc: Alloc<'_>,
     drive: impl for<'t, 'o> FnOnce(Tokens<'t>, Rows<'t, 'o>) -> (R, Rows<'t, 'o>),
 ) -> R {
     let Lexed { words, ranges } = input;
@@ -696,7 +697,7 @@ fn sink_rows<'a, R>(
     } else {
         (&[Tokens::EOF_WORD; Tokens::PAD], &[])
     };
-    let mut adapted = crate::scratch::vector::<u32>(out.errors.alloc());
+    let mut adapted = crate::scratch::vector::<u32>(alloc);
     let raw = Tokens::new(words, fragments);
     let tokens = crate::syntax::metatype_tokens(
         raw, words, fragments, out.extensions, false, &mut adapted,
@@ -1555,7 +1556,7 @@ use parser::SyntaxKind::{ATTR, NAME, SOURCE_FILE, STRUCT};
         let edition = Edition::Edition2024;
         working.columns.fill(&LexedStr::new(edition, text), edition);
         let Columns { words, ranges } = &working.columns;
-        sink_rows(text, Lexed { words, ranges }, &mut working.rows, out, true, |_, mut rows| {
+        sink_rows(text, Lexed { words, ranges }, &mut working.rows, out, true, working.digest.alloc(), |_, mut rows| {
             drive(&mut rows);
             ((), rows)
         });

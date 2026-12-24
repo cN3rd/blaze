@@ -341,7 +341,7 @@ impl<'a> BpTree {
 
     /// Transfer ownership of the serialized bytes.
     pub fn into_bytes(self) -> Vec<u8> {
-        self.bytes.freeze()
+        self.bytes
     }
 
     /// Borrow the builder's already validated topology.

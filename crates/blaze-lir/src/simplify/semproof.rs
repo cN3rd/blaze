@@ -44,8 +44,6 @@ use blaze_cert::pcc::{
     EffectManifest, VerifiedArtifact, seal_bitvec_lrat, serialize_envelope, verify_pcc_envelope,
 };
 #[cfg(any(test, feature = "cert"))]
-use blaze_cert::Guarded;
-#[cfg(any(test, feature = "cert"))]
 use blaze_own::{Alloc, cap::String};
 #[cfg(any(test, feature = "cert"))]
 use super::{cert_text, cert_validate::LirProofCert};
@@ -140,9 +138,9 @@ pub struct SemProofOutput<A: Allocator> {
 ///   `BLAZE-PCC-V1` [`VerifiedArtifact`].
 #[cfg(any(test, feature = "cert"))]
 #[derive(Debug)]
-pub struct CertifiedParamProof<'a> {
+pub struct CertifiedParamProof {
     proof: ParamProof,
-    cert: LirProofCert<'a>,
+    cert: LirProofCert,
     pcc_envelope_blake3: Option<[u8; 32]>,
 }
 
@@ -175,9 +173,9 @@ const fn bv_signed_bounds(width: u8) -> (i64, i64) {
 fn format_bv_counterexample<'a>(
     item_name: &str,
     fact_desc: &str,
-    cex: &BvCounterexample<'_>,
+    cex: &BvCounterexample,
     alloc: Alloc<'a>,
-) -> Guarded<'a, String> {
+) -> String {
     let mut msg = cert_text(alloc, format_args!(
         "bv-lrat refuted {fact_desc} for `{item_name}`: counterexample ["
     ));
@@ -209,7 +207,7 @@ fn seal_and_mint_bv_proof<'a>(
     builder: &BvBuilder<'a>,
     opts: BvOpts,
     alloc: Alloc<'a>,
-) -> Result<(CertifiedParamProof<'a>, VerifiedArtifact<'a>), Guarded<'a, String>> {
+) -> Result<(CertifiedParamProof, VerifiedArtifact), String> {
     match prove_bv(builder, opts, alloc) {
         BvVerdict::Proved(lrat) => {
             let effects = EffectManifest::pure_total();
@@ -228,7 +226,7 @@ fn seal_and_mint_bv_proof<'a>(
             let [a, b, c, d, e, f, g, h, ..] = env_hash;
             let fingerprint = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
             let cert = LirProofCert {
-                pass_name: Guarded::from_str(item_name, alloc),
+                pass_name: String::from(item_name),
                 export_text: wire_text,
                 axioms: None,
                 proof_steps: verified.checked_steps(),
@@ -255,18 +253,18 @@ fn seal_and_mint_bv_proof<'a>(
 }
 
 #[cfg(any(test, feature = "cert"))]
-impl<'a> CertifiedParamProof<'a> {
+impl CertifiedParamProof {
     /// Certifies that entry parameter `param_idx` of `func` is always non-zero under `func`'s
     /// preconditions inside `KernelEnv`.
-    pub fn certify_non_zero(
+    pub fn certify_non_zero<'a>(
         func: &CicFn<'a>,
         param_idx: usize,
         opts: ProveOpts,
         alloc: Alloc<'a>,
-    ) -> Result<Self, ProveVerdict<'a>> {
+    ) -> Result<Self, ProveVerdict> {
         let Ok(idx_u32) = u32::try_from(param_idx) else {
             return Err(ProveVerdict::Refused {
-                reason: { Guarded::from_str("param_idx overflows u32", alloc) },
+                reason: { String::from("param_idx overflows u32") },
             });
         };
         match prove_param_refinement(func, idx_u32, ParamFactKind::NonZero, opts, alloc) {
@@ -281,22 +279,22 @@ impl<'a> CertifiedParamProof<'a> {
 
     /// Certifies that entry parameter `param_idx` of `func` always lies in inclusive unsigned
     /// range `[lo, hi]` under `func`'s preconditions inside `KernelEnv`.
-    pub fn certify_range(
+    pub fn certify_range<'a>(
         func: &CicFn<'a>,
         param_idx: usize,
         lo: u64,
         hi: u64,
         opts: ProveOpts,
         alloc: Alloc<'a>,
-    ) -> Result<Self, ProveVerdict<'a>> {
+    ) -> Result<Self, ProveVerdict> {
         if lo > hi {
             return Err(ProveVerdict::Refused {
-                reason: { Guarded::from_str("invalid empty range lo > hi", alloc) },
+                reason: { String::from("invalid empty range lo > hi") },
             });
         }
         let Ok(idx_u32) = u32::try_from(param_idx) else {
             return Err(ProveVerdict::Refused {
-                reason: { Guarded::from_str("param_idx overflows u32", alloc) },
+                reason: { String::from("param_idx overflows u32") },
             });
         };
         match prove_param_refinement(func, idx_u32, ParamFactKind::InRange { lo, hi }, opts, alloc)
@@ -318,14 +316,14 @@ impl<'a> CertifiedParamProof<'a> {
     /// Certifies that `param_bv` is always non-zero under `builder`'s bitvector assumptions
     /// via exact 2's-complement Bitvector CDCL+LRAT and `BLAZE-PCC-V1` envelope auditing
     /// (Rule 74: minted ONLY after `prove_bv` and `verify_pcc_envelope` return `Ok`).
-    pub fn certify_non_zero_from_bv(
+    pub fn certify_non_zero_from_bv<'a>(
         item_name: &str,
         param_idx: u32,
         param_bv: BvId,
         builder: &mut BvBuilder<'a>,
         opts: BvOpts,
         alloc: Alloc<'a>,
-    ) -> Result<(Self, VerifiedArtifact<'a>), Guarded<'a, String>> {
+    ) -> Result<(Self, VerifiedArtifact), String> {
         let Ok(param_idx_usize) = usize::try_from(param_idx) else {
             return Err(cert_text(alloc, format_args!(
                 "param_idx {param_idx} overflows usize for `{item_name}`"
@@ -369,7 +367,7 @@ impl<'a> CertifiedParamProof<'a> {
     /// bitvector assumptions via exact 2's-complement Bitvector CDCL+LRAT and `BLAZE-PCC-V1`
     /// envelope auditing (Rule 74: minted ONLY after `prove_bv` and `verify_pcc_envelope`
     /// return `Ok`).
-    pub fn certify_range_from_bv(
+    pub fn certify_range_from_bv<'a>(
         item_name: &str,
         param_idx: u32,
         param_bv: BvId,
@@ -379,7 +377,7 @@ impl<'a> CertifiedParamProof<'a> {
         builder: &mut BvBuilder<'a>,
         opts: BvOpts,
         alloc: Alloc<'a>,
-    ) -> Result<(Self, VerifiedArtifact<'a>), Guarded<'a, String>> {
+    ) -> Result<(Self, VerifiedArtifact), String> {
         let Ok(param_idx_usize) = usize::try_from(param_idx) else {
             return Err(cert_text(alloc, format_args!(
                 "param_idx {param_idx} overflows usize for `{item_name}`"
@@ -462,7 +460,7 @@ impl<'a> CertifiedParamProof<'a> {
 
     /// Returns the kernel or bitvector certificate for this parameter proof.
     #[inline]
-    pub fn certificate(&self) -> &LirProofCert<'a> {
+    pub fn certificate(&self) -> &LirProofCert {
         &self.cert
     }
 

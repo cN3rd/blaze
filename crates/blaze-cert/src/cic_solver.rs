@@ -36,7 +36,7 @@ use crate::cic_ir::{
     lower_fn_to_outcome_cic, lower_fn_to_prop_cic, lower_params, lower_ty_to_cic,
 };
 use crate::cic_prelude::Prelude;
-use crate::guarded::{Guarded, format_scratch, guard};
+use crate::guarded::format_scratch;
 use crate::lean_auto::{AutoOutcome, FailureReason, auto_prove_portfolio};
 use crate::lean_kernel::{
     DEFAULT_ALLOWED_AXIOMS, Decl, DeclKind, Expr, ExprId, KernelEnv, KernelError, Literal, NameId,
@@ -80,10 +80,10 @@ impl Default for ProveOpts {
 
 /// Kernel-verified proof certificate backed by a checked CIC theorem and portable `.export` text.
 #[derive(Debug)]
-pub struct ProofCertificate<'a> {
-    pub theorem_name: Guarded<'a, String>,
-    pub export_text: Guarded<'a, String>,
-    pub axioms: Vec<Guarded<'a, String>>,
+pub struct ProofCertificate {
+    pub theorem_name: String,
+    pub export_text: String,
+    pub axioms: Vec<String>,
     pub proof_steps: u32,
     pub fuel_used: u32,
     pub round_trip_verified: bool,
@@ -92,12 +92,12 @@ pub struct ProofCertificate<'a> {
 
 /// Outcome of a proof-carrying verification request.
 #[derive(Debug)]
-pub enum ProveVerdict<'a> {
-    Proved(ProofCertificate<'a>),
+pub enum ProveVerdict {
+    Proved(ProofCertificate),
     Refuted(Counterexample),
-    Vacuous { reason: Guarded<'a, String> },
-    Open { remaining_goals: Guarded<'a, String>, fuel_used: u32 },
-    Refused { reason: Guarded<'a, String> },
+    Vacuous { reason: String },
+    Open { remaining_goals: String, fuel_used: u32 },
+    Refused { reason: String },
 }
 
 /// Refinement fact kind certified for optimizer consumption (e.g. `semproof`).
@@ -112,7 +112,7 @@ pub enum ParamFactKind {
 // =================================================================================================
 
 /// Verify a [`CicFn`] theorem or `requires`/`ensures` contract inside `KernelEnv`.
-pub fn prove_fn<'a>(func: &CicFn<'a>, opts: ProveOpts, alloc: Alloc<'a>) -> ProveVerdict<'a> {
+pub fn prove_fn<'a>(func: &CicFn<'a>, opts: ProveOpts, alloc: Alloc<'a>) -> ProveVerdict {
     if !func.has_id_space() {
         return ProveVerdict::Refused {
             reason: format_scratch(alloc, format_args!("CIC parameter or expression IDs exhausted")),
@@ -183,7 +183,7 @@ pub fn prove_refinement<'a>(
     after: &CicFn<'a>,
     opts: ProveOpts,
     alloc: Alloc<'a>,
-) -> ProveVerdict<'a> {
+) -> ProveVerdict {
     if before.params.len() != after.params.len() {
         return ProveVerdict::Refused {
             reason: format_scratch(
@@ -313,10 +313,9 @@ pub fn prove_refinement<'a>(
     } else {
         refines_body
     };
-    let mut req_storage = {
+    let mut req_props = {
         Vec::with_capacity(before.requires.len().min(1024))
     };
-    let req_props = req_storage;
     for &req in before.requires.as_slice() {
         let req_b = match lower_expr_to_cic(&mut env, &prelude, before, req, fvar_exprs, None)
         {
@@ -426,7 +425,7 @@ pub fn prove_param_refinement<'a>(
     kind: ParamFactKind,
     opts: ProveOpts,
     alloc: Alloc<'a>,
-) -> ProveVerdict<'a> {
+) -> ProveVerdict {
     let index = idx(param_idx);
     let Some(param) = func.params.as_slice().get(index) else {
         return ProveVerdict::Refused {
@@ -687,7 +686,7 @@ pub(crate) fn finalize_verified_theorem<'a>(
     proof_steps: u32,
     fuel_used: u32,
     opts: ProveOpts,
-) -> ProveVerdict<'a> {
+) -> ProveVerdict {
     let alloc = env.alloc();
     if let Err(e) = env.check_decl(Decl::Def {
         name: thm_name,
@@ -769,9 +768,9 @@ pub(crate) fn finalize_verified_theorem<'a>(
     let (theorem_name, axioms) = {
         let mut axioms = Vec::with_capacity(vt.used_axioms.len().min(1024));
         for &ax in vt.used_axioms.as_slice() {
-            axioms.push(Guarded::from_str(env.name_str(ax), alloc));
+            axioms.push(String::from(env.name_str(ax)));
         }
-        (Guarded::from_str(thm_str, alloc), axioms)
+        (String::from(thm_str), axioms)
     };
 
     ProveVerdict::Proved(ProofCertificate {
@@ -805,7 +804,7 @@ fn compute_cert_fingerprint(name: &str, export_text: &str) -> u64 {
 
 pub(crate) fn sanitize_ident<'a>(raw: &str, alloc: Alloc<'a>) -> String {
     let mut storage = String::with_capacity(raw.len().max(1));
-    let out = storage;
+    let out = &mut storage;
     for ch in raw.chars() {
         if ch.is_ascii_alphanumeric() || ch == '_' {
             out.push(ch);
@@ -942,7 +941,7 @@ fn normalize_with_proof<'a>(
 
     // 2. Bottom-up normalization of application arguments with congruence proofs.
     let (head, mut args) = env.unpack_app_spine(expr);
-    let cur_args = args.get_mut();
+    let cur_args = (&mut args);
     let mut cur = expr;
     let mut cur_pf = cic_eq_refl(env, prelude, orig_ty, expr).ok()?;
 
@@ -1398,7 +1397,7 @@ fn prove_goal_with_budget<'a>(
     // 1. Direct proof-producing solver (normalizer, And-split, Bool.rec, Word.rec + Nat.rec peeling).
     let direct = {
         let mut hyps = Vec::new();
-        prove_open_goal(env, prelude, hyps, goal_ty, &mut budget, 0, 0, alloc)
+        prove_open_goal(env, prelude, &mut hyps, goal_ty, &mut budget, 0, 0, alloc)
     };
     if let Some(pf) = direct {
         if verify_term_matches(env, pf, goal_ty) {
@@ -1770,9 +1769,9 @@ fn try_bool_case_split<'a>(
     let mut base_hyps = collect_split_base_hyps(hyps.as_slice(), tail_hyps, hyp_idx, alloc);
 
     let pf_false =
-        prove_open_goal(env, prelude, base_hyps, g_false, budget, depth + 1, bool_splits + 1, alloc)?;
+        prove_open_goal(env, prelude, &mut base_hyps, g_false, budget, depth + 1, bool_splits + 1, alloc)?;
     let pf_true =
-        prove_open_goal(env, prelude, base_hyps, g_true, budget, depth + 1, bool_splits + 1, alloc)?;
+        prove_open_goal(env, prelude, &mut base_hyps, g_true, budget, depth + 1, bool_splits + 1, alloc)?;
 
     let prop_lvl = env.level_zero();
     let rec_c = match env.decl_level_params(prelude.bool_rec).len() {
@@ -1852,7 +1851,7 @@ fn try_unpack_word_var<'a>(
     base_hyps.push(LocalHyp { fvar_id: Some(n_id), expr: n_fv, ty: nat_ty });
 
     let sub_pf =
-        prove_open_goal(env, prelude, base_hyps, sub_goal, budget, depth + 1, bool_splits, alloc)?;
+        prove_open_goal(env, prelude, &mut base_hyps, sub_goal, budget, depth + 1, bool_splits, alloc)?;
     let minor_abs = env.abstract_fvar(sub_pf, n_id).ok()?;
     let minor = env.mk_lam(nat_ty, minor_abs);
 
@@ -1909,7 +1908,7 @@ fn try_nat_peel_or_induction<'a>(
 
     if let Some(peel_k) = bound.filter(|&k| k <= MAX_PEEL_BOUND) {
         if let Some(peel_fn_pf) =
-            peel_nat_proof(env, prelude, base_hyps, abs_goal, peel_k, budget, depth + 1, bool_splits, alloc)
+            peel_nat_proof(env, prelude, &mut base_hyps, abs_goal, peel_k, budget, depth + 1, bool_splits, alloc)
         {
             let mut pf = env.mk_app(peel_fn_pf, fv_expr);
             for &(_, h_expr) in tail_hyps {
@@ -1921,7 +1920,7 @@ fn try_nat_peel_or_induction<'a>(
 
     // Strategy B: Direct 1-step structural `Nat.rec` induction (`P 0` and `∀ k, P k → P (succ k)`).
     if let Some(ind_pf) =
-        try_nat_structural_induction(env, prelude, base_hyps, abs_goal, budget, depth + 1, bool_splits, alloc)
+        try_nat_structural_induction(env, prelude, &mut base_hyps, abs_goal, budget, depth + 1, bool_splits, alloc)
     {
         let mut pf = env.mk_app(ind_pf, fv_expr);
         for &(_, h_expr) in tail_hyps {

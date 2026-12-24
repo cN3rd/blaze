@@ -5,7 +5,7 @@
 use core::fmt;
 
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, BrandedAlloc, DropWith, LinearGuard};
+use blaze_own::{Alloc, BrandedAlloc, LinearGuard};
 
 use super::{
     to_idx,
@@ -929,13 +929,6 @@ struct ColoredBranchLayer {
 }
 
 impl ColoredBranchLayer {
-    #[blaze::consumes]
-    fn drop_with_alloc(self, alloc: Alloc<'_>) {
-        self.facts.drop_with(alloc);
-        self.block_start.drop_with(alloc);
-        self.color_parent.drop_with(alloc);
-    }
-
     #[inline]
     fn facts_for_color(&self, block: u32) -> &[ColoredFact] {
         let b = to_idx(block);
@@ -2604,17 +2597,6 @@ struct BlockDpPlan {
     chosen_alt: Vec<u8>,
 }
 
-impl BlockDpPlan {
-    #[blaze::consumes]
-    fn drop_with_alloc(self, alloc: Alloc<'_>) {
-        self.inst_to_class.drop_with(alloc);
-        self.classes.drop_with(alloc);
-        self.in_dp_component.drop_with(alloc);
-        self.selected.drop_with(alloc);
-        self.chosen_alt.drop_with(alloc);
-    }
-}
-
 /// Finds an existing e-class containing `target_alt` (with matching `ty`).
 fn find_class_with_alt(classes: &[DpEClass], ty: Ty, target_alt: DpNodeAlt) -> Option<u16> {
     for (idx, cls) in classes.iter().enumerate() {
@@ -3973,10 +3955,7 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
     // Layer only equalities, slot tags and relational guards over canonical ValueInfo.
     let fact_cap = (n_blocks.saturating_mul(6)).min(to_idx(fuel.max_facts));
     let slots = guard_vec(slot_tag_history(view), alloc);
-    let colored = LinearGuard::new(
-        ColoredBranchLayer::build(view, cfg, slots.as_slice(), fact_cap, alloc)?,
-        move |layer| layer.drop_with_alloc(alloc),
-    );
+    let colored = ColoredBranchLayer::build(view, cfg, slots.as_slice(), fact_cap, alloc)?;
     let rel_facts = guard_vec(
         collect_relational_facts::<P>(view, cfg, facts, &colored, fact_cap, alloc),
         alloc,
@@ -4496,14 +4475,7 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
     for _ in 0..n_blocks {
         dp_plans_raw.push(None);
     }
-    let mut dp_plans = LinearGuard::new(dp_plans_raw, move |mut v| {
-        for slot in v.as_mut_slice() {
-            if let Some(p) = blaze_own::take_option(slot) {
-                p.drop_with_alloc(alloc);
-            }
-        }
-        v.drop_with(alloc);
-    });
+    let mut dp_plans = dp_plans_raw;
     let mut any_dp_rewrite = false;
     for &b_u32 in &cfg.rpo {
         if !*reachable.get(to_idx(b_u32)).ok_or(RULE_BOUNDS)? {
@@ -4518,9 +4490,7 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
             &mut stats,
             alloc,
         )? {
-            if let Some(old) = blaze_own::replace_linear(slot, Some(dp_plan)) {
-                old.drop_with_alloc(alloc);
-            }
+            *slot = Some(dp_plan);
             any_dp_rewrite = true;
         }
     }

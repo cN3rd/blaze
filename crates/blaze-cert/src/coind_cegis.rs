@@ -27,7 +27,7 @@ use crate::bv_lrat::{
     PredId, eval_bin_bv, eval_cmp_bv, eval_un_bv, prove_bv, validate_builder, width_mask,
 };
 use crate::cic_ir::{CicBinOp, CicExpr, CicExprId, CicFn, CicTy, CicUnOp, max_signed, min_signed};
-use crate::guarded::{Guarded, format_scratch, guard};
+use crate::guarded::format_scratch;
 use crate::report::{and_all, lookup_bv};
 use crate::pcc::{
     EffectManifest, K_INDUCTION_MAX_K, KInductionEnvelope, PccEnvelope, VerifiedArtifact,
@@ -103,7 +103,7 @@ fn add_named_vars<'a>(
 ) -> Vec<BvId> {
     {
         let mut out = Vec::with_capacity(widths.len().min(1024));
-        append_named_vars(b, prefix, widths, out, alloc);
+        append_named_vars(b, prefix, widths, &mut out, alloc);
         out
     }
 }
@@ -138,13 +138,13 @@ fn add_state_frames<'a>(
     let mut frames = Vec::new();
     for frame in 0..count {
         let prefix = format_scratch(alloc, format_args!("s{frame}::"));
-        append_named_vars(b, prefix.as_str(), widths, frames, alloc);
+        append_named_vars(b, prefix.as_str(), widths, &mut frames, alloc);
     }
     frames
 }
 
 fn extract_ce_param_values<'a>(
-    ce: &BvCounterexample<'_>,
+    ce: &BvCounterexample,
     params: &[(&str, u8)],
     alloc: Alloc<'a>,
 ) -> Option<Vec<u64>> {
@@ -237,20 +237,20 @@ pub trait RefinementSpec {
 
 /// Outcome of proving a coinductive transition-system invariant or refinement relation.
 #[derive(Debug)]
-pub enum CoindVerdict<'a> {
+pub enum CoindVerdict {
     /// Both initiation and consecution were proved with fresh-verified LRAT certificates,
     /// sealed into a canonical [`PccEnvelope`], and audited into a [`VerifiedArtifact`].
     Proved {
-        name: Guarded<'a, String>,
+        name: String,
         init_cert: LratCert,
         step_cert: LratCert,
-        envelope: PccEnvelope<'a>,
-        verified: VerifiedArtifact<'a>,
+        envelope: PccEnvelope,
+        verified: VerifiedArtifact,
     },
     /// Exact initial state violating `Inv(s)` (or `Rel(s_i, s_s)`).
-    InitViolated(BvCounterexample<'a>),
+    InitViolated(BvCounterexample),
     /// Exact 1-step counterexample `(s, e, s')` satisfying `Inv(s) && Step(s, e, s') && !Inv(s')`.
-    StepViolated(BvCounterexample<'a>),
+    StepViolated(BvCounterexample),
     /// CDCL conflict budget exceeded during `"init"` or `"step"`.
     BudgetExceeded {
         phase: &'static str,
@@ -258,15 +258,15 @@ pub enum CoindVerdict<'a> {
     },
     /// Invalid machine specification or PCC verification refusal.
     Refused {
-        reason: Guarded<'a, String>,
+        reason: String,
     },
 }
 
 fn coind_cert<'a>(
-    verdict: BvVerdict<'a>,
-    violation: impl FnOnce(BvCounterexample<'a>) -> CoindVerdict<'a>,
+    verdict: BvVerdict,
+    violation: impl FnOnce(BvCounterexample) -> CoindVerdict,
     phase: &'static str,
-) -> Result<LratCert, CoindVerdict<'a>> {
+) -> Result<LratCert, CoindVerdict> {
     match verdict {
         BvVerdict::Proved(cert) => Ok(cert),
         BvVerdict::Refuted(ce) => Err(violation(ce)),
@@ -284,7 +284,7 @@ pub fn prove_coinductive_invariant<'a, S: TransitionSystem>(
     sys: &S,
     opts: BvOpts,
     alloc: Alloc<'a>,
-) -> CoindVerdict<'a> {
+) -> CoindVerdict {
     let sys_name = sys.name();
     let state_widths = sys.state_widths();
     let event_widths = sys.event_widths();
@@ -352,7 +352,7 @@ fn seal_coinduction<'a>(
     init_cert: LratCert,
     step_cert: LratCert,
     alloc: Alloc<'a>,
-) -> CoindVerdict<'a> {
+) -> CoindVerdict {
     let manifest = EffectManifest::pure_total();
     let (init_cnf, init_lrat) = cert_cnf_lrat(&init_cert);
     let (step_cnf, step_lrat) = cert_cnf_lrat(&step_cert);
@@ -384,7 +384,7 @@ fn seal_coinduction<'a>(
     };
 
     CoindVerdict::Proved {
-        name: { Guarded::from_str(name, alloc) },
+        name: { String::from(name) },
         init_cert,
         step_cert,
         envelope,
@@ -400,7 +400,7 @@ pub fn prove_transition_refinement<'a, R: RefinementSpec>(
     spec: &R,
     opts: BvOpts,
     alloc: Alloc<'a>,
-) -> CoindVerdict<'a> {
+) -> CoindVerdict {
     let ref_name = spec.name();
     let impl_widths = spec.impl_state_widths();
     let spec_widths = spec.spec_state_widths();
@@ -693,26 +693,26 @@ impl TransitionSystem for BoundedRetryMachine {
 
 /// Outcome of proving a coinductive safety invariant via `k`-induction (`k = 1..=max_k`).
 #[derive(Debug)]
-pub enum KIndVerdict<'a> {
+pub enum KIndVerdict {
     Proved {
-        name: Guarded<'a, String>,
+        name: String,
         k: u32,
-        base_certs: Guarded<'a, Vec<LratCert>>,
+        base_certs: Vec<LratCert>,
         step_cert: LratCert,
-        envelope: KInductionEnvelope<'a>,
-        verified: VerifiedKInduction<'a>,
+        envelope: KInductionEnvelope,
+        verified: VerifiedKInduction,
     },
     /// Exact reachable counterexample trace of length `violation_step + 1` starting from `Init(s_0)`.
     ReachableViolation {
         violation_step: u32,
-        counterexample: BvCounterexample<'a>,
+        counterexample: BvCounterexample,
     },
     BudgetExceeded {
         k_tried: u32,
         conflicts: u32,
     },
     Refused {
-        reason: Guarded<'a, String>,
+        reason: String,
     },
 }
 
@@ -734,7 +734,7 @@ pub fn prove_coinductive_k_induction<'a, S: TransitionSystem>(
     max_k: u32,
     opts: BvOpts,
     alloc: Alloc<'a>,
-) -> KIndVerdict<'a> {
+) -> KIndVerdict {
     let sys_name = sys.name();
     let state_widths = sys.state_widths();
     let event_widths = sys.event_widths();
@@ -885,7 +885,7 @@ pub fn prove_coinductive_k_induction<'a, S: TransitionSystem>(
                     }
                 };
                 return KIndVerdict::Proved {
-                    name: { Guarded::from_str(sys_name, alloc) },
+                    name: { String::from(sys_name) },
                     k,
                     base_certs,
                     step_cert,
@@ -1006,21 +1006,21 @@ pub trait LivenessSpec: TransitionSystem {
 
 /// Outcome of proving liveness / progress via a well-founded unsigned ranking function.
 #[derive(Debug)]
-pub enum LivenessVerdict<'a> {
+pub enum LivenessVerdict {
     Proved {
-        name: Guarded<'a, String>,
+        name: String,
         rank_cert: LratCert,
-        envelope: PccEnvelope<'a>,
-        verified: VerifiedArtifact<'a>,
+        envelope: PccEnvelope,
+        verified: VerifiedArtifact,
     },
     /// Exact 1-step livelock / non-progress counterexample `(s, e, s')` where
     /// `Inv(s) && !Done(s) && Step(s, e, s') && V(s') >=u V(s)`.
-    Livelock(BvCounterexample<'a>),
+    Livelock(BvCounterexample),
     BudgetExceeded {
         conflicts: u32,
     },
     Refused {
-        reason: Guarded<'a, String>,
+        reason: String,
     },
 }
 
@@ -1032,7 +1032,7 @@ pub fn prove_liveness_rank<'a, L: LivenessSpec>(
     sys: &L,
     opts: BvOpts,
     alloc: Alloc<'a>,
-) -> LivenessVerdict<'a> {
+) -> LivenessVerdict {
     let sys_name = sys.name();
     let state_widths = sys.state_widths();
     let event_widths = sys.event_widths();
@@ -1119,7 +1119,7 @@ pub fn prove_liveness_rank<'a, L: LivenessSpec>(
     };
 
     LivenessVerdict::Proved {
-        name: { Guarded::from_str(sys_name, alloc) },
+        name: { String::from(sys_name) },
         rank_cert,
         envelope,
         verified,
@@ -1470,14 +1470,14 @@ impl Default for CegisOpts {
 
 /// Result of running Proof-Carrying CEGIS synthesis on a [`SynthSpec`].
 #[derive(Debug)]
-pub enum SynthVerdict<'a> {
+pub enum SynthVerdict {
     Synthesized {
-        name: Guarded<'a, String>,
+        name: String,
         program: SynthProgram,
-        rust_source: Guarded<'a, String>,
+        rust_source: String,
         cert: LratCert,
-        envelope: PccEnvelope<'a>,
-        verified: VerifiedArtifact<'a>,
+        envelope: PccEnvelope,
+        verified: VerifiedArtifact,
         cegis_rounds: u32,
         candidates_pruned: u32,
     },
@@ -1550,7 +1550,7 @@ fn extract_minimal_program<'a>(
     let mut remap = Vec::from_iter(core::iter::repeat_n(u32::MAX, pool.len()));
     let mut nodes = Vec::new();
     // Enumeration builds at most two edges from the candidate to a leaf.
-    let root_expr = remap_children(candidate, pool, remap.as_mut_slice(), nodes, 2, alloc)?;
+    let root_expr = remap_children(candidate, pool, remap.as_mut_slice(), &mut nodes, 2, alloc)?;
     let Ok(root) = len32(nodes.len()) else { return None };
     nodes.push(root_expr);
     Some(SynthProgram { nodes, root, width })
@@ -1734,7 +1734,7 @@ fn seed_initial_corpus<'a>(
     params: &[(&str, u8)],
     eval_env: &mut [u64],
     alloc: Alloc<'a>,
-) -> (Guarded<'a, Vec<u64>>, usize) {
+) -> (Vec<u64>, usize) {
     let num_params = params.len();
     let mut corpus = Vec::new();
     let mut corpus_len = 0usize;
@@ -1822,10 +1822,9 @@ fn enumerate_candidate_for_corpus<'a>(
 ) -> RoundSearchResult {
     let num_params = params.len();
     let mut pool = ObsEquivPool::new_in(corpus_len, alloc);
-    let mut scratch_storage = {
+    let mut scratch_outs = {
         Vec::with_capacity(corpus_len.min(4096))
     };
-    let scratch_outs = scratch_storage;
     let mut checked: u32 = 0;
     let mut pruned: u32 = 0;
     let store_d0 = opts.max_depth >= 1;
@@ -1835,7 +1834,7 @@ fn enumerate_candidate_for_corpus<'a>(
     // Every depth shares one corpus, pool, and budget. Stop at the first passing candidate.
     let mut consider = |expr, store: bool, pool: &mut ObsEquivPool, checked: &mut u32| {
         *checked = checked.checked_add(1)?;
-        eval_expr_across_corpus(expr, out_width, corpus, num_params, corpus_len, pool, scratch_outs)?;
+        eval_expr_across_corpus(expr, out_width, corpus, num_params, corpus_len, pool, &mut scratch_outs)?;
         if scratch_outs.len() != corpus_len {
             return None;
         }
@@ -2021,7 +2020,7 @@ pub fn synthesize_verified_impl<'a, S: SynthSpec>(
     spec: &S,
     opts: CegisOpts,
     alloc: Alloc<'a>,
-) -> SynthVerdict<'a> {
+) -> SynthVerdict {
     let spec_name = spec.name();
     let params = spec.params();
     let out_width = spec.out_width();
@@ -2117,7 +2116,7 @@ pub fn synthesize_verified_impl<'a, S: SynthSpec>(
                 match verify_pcc_envelope(&envelope, &manifest, alloc) {
                     Ok(verified) => {
                         return SynthVerdict::Synthesized {
-                            name: { Guarded::from_str(spec_name, alloc) },
+                            name: { String::from(spec_name) },
                             program,
                             rust_source,
                             cert,
@@ -2156,7 +2155,7 @@ pub fn synthesize_verified_impl<'a, S: SynthSpec>(
                     };
                 }
                 {
-                    corpus.get_mut().extend_from_slice(ce_inputs.as_slice());
+                    (&mut corpus).extend_from_slice(ce_inputs.as_slice());
                 }
                 corpus_len += 1;
             }
@@ -2273,7 +2272,7 @@ impl SynthSpec for XorSwapCancelU16Spec {
 /// Run Blaze's built-in proof-carrying CEGIS synthesis demos (`max_u8`, `double_u16`, and
 /// `branchless_xor_swap_cancel_u16`), returning each synthesized implementation together with
 /// its independently verified LRAT certificate and Rule-74 [`VerifiedArtifact`].
-pub fn run_builtin_cegis_demos<'a>(alloc: Alloc<'a>) -> Vec<SynthVerdict<'a>> {
+pub fn run_builtin_cegis_demos<'a>(alloc: Alloc<'a>) -> Vec<SynthVerdict> {
     let opts = CegisOpts::default_fast();
     let mut out = Vec::with_capacity(3);
     out.push(synthesize_verified_impl(&MaxU8Spec, opts, alloc));
@@ -2776,7 +2775,7 @@ pub fn synthesize_cic_spec<'a>(
     spec_fn: &CicFn<'_>,
     opts: CegisOpts,
     alloc: Alloc<'a>,
-) -> SynthVerdict<'a> {
+) -> SynthVerdict {
     let checked = { DynamicBvSpec::try_from_cic(spec_fn, alloc) };
     let Ok(dyn_spec) = checked else {
         return SynthVerdict::NotFound { candidates_checked: 0, cegis_rounds: 0 };

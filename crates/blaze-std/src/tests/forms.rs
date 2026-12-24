@@ -717,9 +717,7 @@ fn unified_using_alloc_soa_table_and_columnar_primitives_round_trip() -> Result<
 
         let s = String::from("ok=1");
         assert_eq!(s.as_str(), "ok=1");
-        let mut v = LinearGuard::new(Vec::<String>::new(), move |vec: Vec<String>| {
-            vec.drop_with_alloc_elems(handle);
-        });
+        let mut v = Vec::<String>::new();
         v.push(s);
         assert_eq!(v[0].as_str(), "ok=1");
         drop(v);

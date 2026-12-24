@@ -2276,7 +2276,7 @@ mod tests {
         let run = |view: View<'_>| {
             must_ok_msg(crate::verify_in(view, TestHeap), "stream IR verifies");
             let alloc = heap().alloc();
-            let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+            let mut mem = EvalMem::new();
             let id = mem.alloc_buf(40, alloc);
             let p = SimVal::Ptr { alloc: id, offset: 0 };
             let q = SimVal::Ptr { alloc: id, offset: 8 };

@@ -14,7 +14,7 @@ use core::str::FromStr;
 use blaze_own::Alloc;
 use blaze_own::cap::{String, Vec};
 
-use crate::guarded::{Guarded, format_scratch, guard};
+use crate::guarded::format_scratch;
 use crate::report::{
     and_all, expect_step_violation, failed_report, format_counterexample, prove_invariant,
 };
@@ -47,14 +47,14 @@ pub enum BackendRuntimeKind {
 
 /// Outcome of verifying one backend/runtime theorem or causal planted-bug control.
 #[derive(Debug)]
-pub struct BackendRuntimeReport<'a> {
+pub struct BackendRuntimeReport {
     pub name: String,
     pub kind: BackendRuntimeKind,
     pub passed: bool,
     pub summary: String,
-    pub verified: Option<VerifiedArtifact<'a>>,
-    pub pcc_wire: Option<Guarded<'a, String>>,
-    pub counterexample: Option<Guarded<'a, String>>,
+    pub verified: Option<VerifiedArtifact>,
+    pub pcc_wire: Option<String>,
+    pub counterexample: Option<String>,
 }
 
 fn msb_is_set_64(b: &mut BvBuilder<'_>, x: BvId, c63: BvId, c1: BvId) -> PredId {
@@ -69,7 +69,7 @@ fn msb_is_set_64(b: &mut BvBuilder<'_>, x: BvId, c63: BvId, c1: BvId) -> PredId 
 /// Prove over all `2^128` pairs `(a, b) in u64 x u64` that ARM64 `SUBS Xd, Xn, Xm` hardware
 /// `N, Z, C, V` flags (`AddWithCarry(a, ~b, 1)`) exactly decide all six comparison condition
 /// codes (`EQ`, `NE`, `LO`, `LS`, `LT`, `LE`).
-pub fn prove_arm64_subs_nzcv_flags<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport<'a> {
+pub fn prove_arm64_subs_nzcv_flags<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport {
     const NAME: &str = "backend_runtime::arm64_subs_nzcv_flags";
 
     let mut b = BvBuilder::new_in(alloc);
@@ -223,7 +223,7 @@ pub fn prove_arm64_subs_nzcv_flags<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport
 /// - `!ORN(!a, b) == a & b` where `ORN(x, y) = x | !y` (De Morgan)
 /// - `CSEL` branchless min (`ite(a <u b, a, b) <=u a && <=u b`) and max (`ite(a >u b, a, b) >=u a && >=u b`)
 /// - `a - b == a + (-b)`, `SUB Xd, Xn, Xn == 0`, and `EOR Xd, Xn, Xn == 0`
-pub fn prove_arm64_isel_identities<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport<'a> {
+pub fn prove_arm64_isel_identities<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport {
     const NAME: &str = "backend_runtime::arm64_isel_identities";
 
     let mut b = BvBuilder::new_in(alloc);
@@ -584,7 +584,7 @@ impl TransitionSystem for RegAllocMachine {
 
 /// Coinductively prove across all traces that enforcing live-range interference guarantees zero
 /// register clobbers (`clobbered == 0 && ((v1_live == 1 && v2_live == 1) => reg1 != reg2)`).
-pub fn prove_regalloc_interference_safety<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport<'a> {
+pub fn prove_regalloc_interference_safety<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport {
     let sys = RegAllocMachine { enforce_interference: true };
     prove_invariant(
         &sys,
@@ -612,7 +612,7 @@ pub fn prove_regalloc_interference_safety<'a>(alloc: Alloc<'a>) -> BackendRuntim
 
 /// Planted Control 1: disabling the interference guard (`enforce_interference = false`) MUST
 /// be refuted with `CoindVerdict::StepViolated` exhibiting an exact register clobber.
-pub fn verify_planted_regalloc_missing_interference<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport<'a> {
+pub fn verify_planted_regalloc_missing_interference<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport {
     let sys = RegAllocMachine { enforce_interference: false };
     expect_step_violation(
         &sys,
@@ -802,7 +802,7 @@ impl TransitionSystem for StoreAtomicityMachine {
 
 /// Coinductively prove across all infinite write/fsync/generation-flip/power-loss traces that
 /// Blaze's fsync-before-flip store maintains `committed_valid == 1 && torn_exposed == 0`.
-pub fn prove_store_crash_recovery_atomicity<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport<'a> {
+pub fn prove_store_crash_recovery_atomicity<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport {
     let sys = StoreAtomicityMachine { require_sync_before_flip: true };
     prove_invariant(
         &sys,
@@ -830,7 +830,7 @@ pub fn prove_store_crash_recovery_atomicity<'a>(alloc: Alloc<'a>) -> BackendRunt
 
 /// Planted Control 2: omitting the fsync barrier before generation flip
 /// (`require_sync_before_flip = false`) MUST be refuted with `CoindVerdict::StepViolated`.
-pub fn verify_planted_store_unsynced_gen_flip<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport<'a> {
+pub fn verify_planted_store_unsynced_gen_flip<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport {
     let sys = StoreAtomicityMachine { require_sync_before_flip: false };
     expect_step_violation(
         &sys,
@@ -992,7 +992,7 @@ impl LivenessSpec for SchedulerMachine {
 
 /// Prove BOTH coinductive safety (`prove_coinductive_invariant`) AND zero-hang bounded-progress
 /// liveness (`prove_liveness_rank`) for Blaze's Rule-18 deadline-bounded scheduler.
-pub fn prove_scheduler_zero_hang_liveness<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport<'a> {
+pub fn prove_scheduler_zero_hang_liveness<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport {
     let sys = SchedulerMachine { decrement_deadline: true };
     let name = sys.name();
     let opts = BvOpts::default_fast();
@@ -1113,7 +1113,7 @@ pub fn prove_scheduler_zero_hang_liveness<'a>(alloc: Alloc<'a>) -> BackendRuntim
 
 /// Planted Control 3: disabling deadline countdown (`decrement_deadline = false`) MUST be refuted
 /// with `LivenessVerdict::Livelock` exhibiting an unbounded-wait hang.
-pub fn verify_planted_scheduler_unbounded_wait_hang<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport<'a> {
+pub fn verify_planted_scheduler_unbounded_wait_hang<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport {
     let sys = SchedulerMachine { decrement_deadline: false };
     let name = sys.name();
 
@@ -1158,7 +1158,7 @@ pub fn verify_planted_scheduler_unbounded_wait_hang<'a>(alloc: Alloc<'a>) -> Bac
 
 /// Run all 5 machine-checked backend & runtime proofs plus all 3 causal planted-bug controls,
 /// returning a structured [`BackendRuntimeReport`] for each item.
-pub fn verify_backend_and_runtime_suite<'a>(alloc: Alloc<'a>) -> Vec<BackendRuntimeReport<'a>>
+pub fn verify_backend_and_runtime_suite<'a>(alloc: Alloc<'a>) -> Vec<BackendRuntimeReport>
 {
     let mut reports = Vec::with_capacity(8);
     reports.push(prove_arm64_subs_nzcv_flags(alloc));

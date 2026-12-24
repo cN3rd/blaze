@@ -70,7 +70,7 @@
 //! Owed: debug rows of kept slots (a `VarRec` names a slot; a kept local needs "the state
 //! plus an offset"), so the outputs drop them.
 
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, cap, replace_linear};
+use blaze_own::{Alloc, Erased, cap};
 use crate::{GuardedVec, guard_vec};
 use core::alloc::Allocator;
 use core::fmt;
@@ -201,14 +201,6 @@ pub struct StateLayout {
     pub fields: cap::Vec<StateField>,
     /// Deterministic `SuspendPointId(u64)` stamped for each suspend ordinal `0..points`.
     pub suspend_point_ids: cap::Vec<SuspendPointId>,
-}
-
-impl DropWith<Alloc<'_>> for StateLayout {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.suspend_point_ids.drop_with(alloc);
-        self.fields.drop_with(alloc);
-    }
 }
 
 impl StateLayout {
@@ -451,14 +443,6 @@ impl<A: Allocator> fmt::Debug for OwnedLayout<A> {
 impl<A: Allocator> OwnedLayout<A> {
     pub fn layout(&self) -> &StateLayout {
         &self.layout
-    }
-}
-
-impl<A: Allocator> Drop for OwnedLayout<A> {
-    fn drop(&mut self) {
-        let arena = Erased::new(&self.alloc);
-        let empty = self.layout.empty();
-        replace_linear(&mut self.layout, empty).drop_with(arena.handle());
     }
 }
 
@@ -728,11 +712,11 @@ fn split_inner<A: Allocator + Clone>(
             plant,
             scratch,
         )?;
-        let mut plan = LinearGuard::new(plan, move |plan: Plan<'_>| plan.layout.drop_with(scratch));
+        let mut plan = plan;
         plan.layout.stamp_suspend_point_ids(canonical_view_digest(&body.view))?;
         let poll = emit(&body, &plan, Which::Poll, plant, scratch, alloc.clone())?;
         let drop = emit(&body, &plan, Which::Drop, plant, scratch, alloc.clone())?;
-        (poll, drop, LinearGuard::dismiss(plan).layout)
+        (poll, drop, plan.layout)
     };
     Ok(Split { poll, drop, layout: OwnedLayout { layout, alloc } })
 }

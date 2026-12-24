@@ -9,7 +9,7 @@ use core::ops::Range;
 
 use blaze_ids::b3;
 use blaze_own::cap::{BTreeMap, Vec};
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
 
 use crate::arith::{self, float, mask as width_mask, sext as sign_extend};
 use crate::func::{DataId, MemAttrsRec, RefId, RefKind, SigId};
@@ -378,18 +378,6 @@ impl EvalMem {
 impl Default for EvalMem {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for EvalMem {
-    fn drop_with(mut self, alloc: Alloc<'a>) {
-        while let Some(buf) = self.bufs.pop() {
-            buf.bytes.drop_with(alloc);
-            buf.states.drop_with(alloc);
-            buf.provenance.drop_with(alloc);
-        }
-        self.bufs.drop_with(alloc);
-        self.aliases.slices.drop_with(alloc);
     }
 }
 
@@ -1240,9 +1228,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
         let sig = view.sig(SigId(view.head.sig));
         same_sig(sig, sig).map_err(EvalOutcome::EvalFailed)?;
         let callees: &'v C = self.callees;
-        let mut proofs = blaze_own::LinearGuard::new(
-            BTreeMap::<BodyKey, crate::Verified<'v>>::new(), |map| map.drop_with(alloc),
-        );
+        let mut proofs = BTreeMap::<BodyKey, crate::Verified<'v>>::new();
         {
             proofs.insert(body_key(view), entry);
         }
@@ -1814,7 +1800,7 @@ pub fn eval_with_config<C: CalleeProvider>(
     view: View<'_>, args: &[SimVal], mem: &mut EvalMem, callees: &C, config: InterpConfig, alloc: Alloc<'_>,
 ) -> EvalReport {
     let writes_before = mem.writes;
-    let mut data_bufs = blaze_own::LinearGuard::new(DataBuffers::new(), |map| map.drop_with(alloc));
+    let mut data_bufs = DataBuffers::new();
     let mut interpreter = Interpreter {
         mem, data_bufs: &mut data_bufs, callees, config, steps: 0, vec_ops: 0, volatile: b3::Hasher::new(),
     };
@@ -1856,7 +1842,7 @@ pub fn eval_with_config<C: CalleeProvider>(
 #[cfg(test)]
 mod tests {
     use super::{
-        Alloc, AllocId, ByteState, CalleeProvider, DropWith, EvalMem, EvalOutcome, Flags, IntError,
+        Alloc, AllocId, ByteState, CalleeProvider, EvalMem, EvalOutcome, Flags, IntError,
         InterpConfig, MemAttrsRec, NoCallees, Op, RefId, RefKind, Scalar, SimVal, Ty, UbKind, View,
         arith, eval, eval_with_config, int_bin, supports_body, supports_op, ub, unmodelled_float_flags,
         width_mask,
@@ -1864,7 +1850,6 @@ mod tests {
     use crate::tests::{must_ok_msg, must_some};
     use crate::builder::{Builder, MemAttrs, Param, Variadic};
     use crate::func::{BlockKind, Conv};
-    use blaze_own::LinearGuard;
     use blaze_own::testing::heap;
 
     #[test]
@@ -1912,7 +1897,7 @@ mod tests {
         let mask = b.convert(Op::Bitmask, Flags::NONE, Ty::I8, flags);
         b.ret(&[bits, mask]);
         let func = must_ok_msg(b.finish_verified(), "verified vector overflow");
-        let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+        let mut mem = EvalMem::new();
         let result = eval(func.view(), &[], &mut mem, &NoCallees, alloc);
         assert_eq!(result.outcome, EvalOutcome::Returned([0xfe02_00fe, 0b1011], 2));
     }
@@ -1936,7 +1921,7 @@ mod tests {
         let hi = b.convert(Op::ReduceFmax, Flags::NONE, Ty::F16, square);
         b.ret(&[lo, hi]);
         let func = must_ok_msg(b.finish_verified(), "verified half reductions");
-        let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+        let mut mem = EvalMem::new();
         let result = eval(func.view(), &[], &mut mem, &NoCallees, alloc);
         assert_eq!(result.outcome, EvalOutcome::Returned([0x4000, 0x4600], 2));
     }
@@ -1959,7 +1944,7 @@ mod tests {
             let frozen = b.unary(Op::Freeze, Flags::NONE, byte);
             b.ret(&[frozen]);
             let func = must_ok_msg(b.finish_verified(), "verified frozen load");
-            let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+            let mut mem = EvalMem::new();
             let id = mem.alloc_bytes_with_state(&[1], ByteState::Uninit, false, 0, alloc);
             let arg = SimVal::Ptr { alloc: id.0, offset: 0 };
             assert_eq!(eval(func.view(), &[arg], &mut mem, &NoCallees, alloc).outcome, expected);
@@ -1976,7 +1961,7 @@ mod tests {
         b.begin(entry);
         b.ret(&[]);
         let func = must_ok_msg(b.finish_verified(), "verified return");
-        let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+        let mut mem = EvalMem::new();
         let id = AllocId(mem.alloc_buf(8, alloc));
         let first = must_ok_msg(mem.register_exclusive_slice(id, 0, 4), "first slice");
         let adjacent = must_ok_msg(mem.register_exclusive_slice(id, 4, 4), "adjacent");
@@ -2047,7 +2032,7 @@ mod tests {
             }
             let body = must_ok_msg(b.finish_verified(), "verified countdown");
             let provider = OneCallee(target, body.view());
-            let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+            let mut mem = EvalMem::new();
             let depth = if tail { 0 } else { 64 };
             let config = InterpConfig { max_call_depth: depth, ..InterpConfig::default() };
             let report = eval_with_config(body.view(), &[SimVal::Scalar(64)], &mut mem, &provider, config, alloc);
@@ -2085,7 +2070,7 @@ mod tests {
         let same = b.icmp(crate::IntCond::Eq, left, right);
         b.ret(&[same]);
         let caller = must_ok_msg(b.finish_verified(), "verified address comparison");
-        let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+        let mut mem = EvalMem::new();
         let provider = OneCallee(target, callee.view());
         let report = eval(caller.view(), &[], &mut mem, &provider, alloc);
         assert_eq!(report.outcome, EvalOutcome::Returned([1, 0], 1));
@@ -2126,7 +2111,7 @@ mod tests {
         let x = b.param(Ty::I32);
         b.ret(&[x]);
         let wrong = must_ok_msg(b.finish_verified(), "verified incompatible callee");
-        let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+        let mut mem = EvalMem::new();
         let result = eval(caller.view(), &[SimVal::Scalar(2)], &mut mem, &OneCallee(target, wrong.view()), alloc);
         assert_eq!(result.outcome, EvalOutcome::EvalFailed("callee signature mismatch"));
         for view in [caller.view(), double.view()] {
@@ -2142,7 +2127,7 @@ mod tests {
             (5, EvalOutcome::OutOfFuel),
             (6, EvalOutcome::Returned([42, 21], 2)),
         ] {
-            let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+            let mut mem = EvalMem::new();
             let config = InterpConfig { max_steps, ..InterpConfig::default() };
             let report = eval_with_config(
                 caller.view(), &[SimVal::Scalar(21)], &mut mem, &callees, config, alloc,
@@ -2172,7 +2157,7 @@ mod tests {
             let result = b.unary(Op::Freeze, Flags::NONE, moved);
             b.ret(&[result]);
             let func = must_ok_msg(b.finish_verified(), "verified bulk memory case");
-            let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+            let mut mem = EvalMem::new();
             let id = mem.alloc_bytes_with_state(&[1, 2, 3], ByteState::Uninit, false, 0, alloc);
             let arg = SimVal::Ptr { alloc: id.0, offset: 0 };
             let report = eval(func.view(), &[arg], &mut mem, &NoCallees, alloc);
@@ -2208,7 +2193,7 @@ mod tests {
         b.slot_live(slot);
         b.ret(&[result]);
         let func = must_ok_msg(b.finish_verified(), "verified slot restart");
-        let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+        let mut mem = EvalMem::new();
         let args = [SimVal::Ptr { alloc: 0, offset: 0 }];
         assert_eq!(eval(func.view(), &args, &mut mem, &NoCallees, alloc).outcome, ub(UbKind::DanglingPointer));
         assert_eq!(mem.alloc_bytes(&[17], false, 0, alloc), AllocId(0));
@@ -2232,7 +2217,7 @@ mod tests {
         let value = b.load(Ty::I8, Flags::NONE, ptr, 0, MemAttrs::aligned(0));
         b.ret(&[value]);
         let func = must_ok_msg(b.finish_verified(), "verified relocation");
-        let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+        let mut mem = EvalMem::new();
         assert_eq!(eval(func.view(), &[], &mut mem, &NoCallees, alloc).outcome, EvalOutcome::Returned([7, 0], 1));
         assert_eq!(mem.ptr_addr(1, 0) & ((1 << 18) - 1), 0);
     }
@@ -2251,7 +2236,7 @@ mod tests {
         let root = b.data_addr(data);
         b.ret(&[root]);
         let func = must_ok_msg(b.finish_verified(), "relocations are individually in bounds");
-        let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+        let mut mem = EvalMem::new();
         assert_eq!(
             eval(func.view(), &[], &mut mem, &NoCallees, alloc).outcome,
             EvalOutcome::EvalFailed("overlapping pointer relocations"),
@@ -2281,7 +2266,7 @@ mod tests {
             let value = b.load(ty, Flags::NONE, ptr, 0, attrs);
             b.ret(&[value]);
             let func = must_ok_msg(b.finish_verified(), "verified promised load");
-            let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+            let mut mem = EvalMem::new();
             let id = mem.alloc_bytes(&[byte, 0, 0, 0], false, 0, alloc);
             let arg = SimVal::Ptr { alloc: id.0, offset: 0 };
             assert_eq!(eval(func.view(), &[arg], &mut mem, &NoCallees, alloc).outcome, expected);
@@ -2291,7 +2276,7 @@ mod tests {
     #[test]
     fn partial_pointer_bytes_cannot_be_reinterpreted_at_a_narrower_width() {
         let alloc = heap().alloc();
-        let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+        let mut mem = EvalMem::new();
         let id = mem.alloc_buf(8, alloc);
         let ptr = SimVal::Ptr { alloc: id, offset: 1 };
         assert_eq!(mem.ptr_offset(id, -1, 1, 32, Flags::NONE), Ok(0));
@@ -2328,7 +2313,7 @@ mod tests {
             let y = b.convert(op, Flags::NONE, to_ty, x);
             b.ret(&[y]);
             let func = must_ok_msg(b.finish_verified(), "verified conversion");
-            let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+            let mut mem = EvalMem::new();
             let report = eval(func.view(), &[SimVal::Scalar(input_bits)], &mut mem, &NoCallees, alloc);
             let EvalOutcome::Returned([bits, _], 1) = report.outcome else {
                 panic!("{op:?} {from_ty:?}->{to_ty:?} unexpected outcome: {:?}", report.outcome);

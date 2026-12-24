@@ -1,7 +1,7 @@
 use blaze_own::Alloc;
 use blaze_own::cap::String;
 
-use crate::guarded::{Guarded, format_into, format_scratch, guard};
+use crate::guarded::{format_into, format_scratch};
 
 use crate::bv_lrat::{BvBuilder, BvCounterexample, BvOpts, BvVerdict, PredId, prove_bv};
 use crate::coind_cegis::{CoindVerdict, TransitionSystem, prove_coinductive_invariant};
@@ -19,13 +19,13 @@ pub(crate) fn or_all(b: &mut BvBuilder<'_>, preds: &[PredId]) -> PredId {
     preds.iter().copied().reduce(|x, y| b.pred_or(x, y)).unwrap_or_else(|| b.pred_const(false))
 }
 
-pub(crate) fn lookup_bv(ce: &BvCounterexample<'_>, name: &str) -> Option<u64> {
+pub(crate) fn lookup_bv(ce: &BvCounterexample, name: &str) -> Option<u64> {
     ce.bv_values.as_slice().iter().find(|entry| entry.0.as_str() == name).map(|entry| entry.2)
 }
 
 // These strings move directly into the report fields consumed by blaze-tool-prove.
 pub(crate) fn format_counterexample<'a>(
-    counterexample: &BvCounterexample<'_>,
+    counterexample: &BvCounterexample,
     alloc: Alloc<'a>,
 ) -> String {
     let mut out = String::new();
@@ -33,13 +33,13 @@ pub(crate) fn format_counterexample<'a>(
         if !out.is_empty() {
             out.push_str(", ");
         }
-        format_into(out, format_args!("{}:u{}={}", name.as_str(), width, value), alloc);
+        format_into(&mut out, format_args!("{}:u{}={}", name.as_str(), width, value), alloc);
     }
     for (name, value) in counterexample.bool_values.as_slice() {
         if !out.is_empty() {
             out.push_str(", ");
         }
-        format_into(out, format_args!("{}:bool={}", name.as_str(), value), alloc);
+        format_into(&mut out, format_args!("{}:bool={}", name.as_str(), value), alloc);
     }
     if out.is_empty() {
         out.push_str("<empty counterexample>");
@@ -56,27 +56,27 @@ pub(crate) trait ProofKind<'a> {
         name: &str,
         passed: bool,
         summary: String,
-        evidence: Option<(VerifiedArtifact<'a>, String)>,
+        evidence: Option<(VerifiedArtifact, String)>,
         counterexample: Option<String>,
         alloc: Alloc<'a>,
     ) -> Self::Report;
 }
 
 impl<'a> ProofKind<'a> for crate::backend_and_runtime_proofs::BackendRuntimeKind {
-    type Report = crate::backend_and_runtime_proofs::BackendRuntimeReport<'a>;
+    type Report = crate::backend_and_runtime_proofs::BackendRuntimeReport;
 
     fn report(
         self,
         name: &str,
         passed: bool,
-        summary: Guarded<'a, String>,
-        evidence: Option<(VerifiedArtifact<'a>, Guarded<'a, String>)>,
-        counterexample: Option<Guarded<'a, String>>,
+        summary: String,
+        evidence: Option<(VerifiedArtifact, String)>,
+        counterexample: Option<String>,
         alloc: Alloc<'a>,
     ) -> Self::Report {
         let (verified, pcc_wire) = evidence.unzip();
         crate::backend_and_runtime_proofs::BackendRuntimeReport {
-            name: Guarded::from_str(name, alloc),
+            name: String::from(name),
             kind: self,
             passed,
             summary,
@@ -88,20 +88,20 @@ impl<'a> ProofKind<'a> for crate::backend_and_runtime_proofs::BackendRuntimeKind
 }
 
 impl<'a> ProofKind<'a> for crate::flow_soundness_proofs::FlowSoundnessKind {
-    type Report = crate::flow_soundness_proofs::FlowSoundnessReport<'a>;
+    type Report = crate::flow_soundness_proofs::FlowSoundnessReport;
 
     fn report(
         self,
         name: &str,
         passed: bool,
-        summary: Guarded<'a, String>,
-        evidence: Option<(VerifiedArtifact<'a>, Guarded<'a, String>)>,
-        counterexample: Option<Guarded<'a, String>>,
+        summary: String,
+        evidence: Option<(VerifiedArtifact, String)>,
+        counterexample: Option<String>,
         alloc: Alloc<'a>,
     ) -> Self::Report {
         let (verified, pcc_wire) = evidence.unzip();
         crate::flow_soundness_proofs::FlowSoundnessReport {
-            name: Guarded::from_str(name, alloc),
+            name: String::from(name),
             kind: self,
             passed,
             summary,
@@ -113,20 +113,20 @@ impl<'a> ProofKind<'a> for crate::flow_soundness_proofs::FlowSoundnessKind {
 }
 
 impl<'a> ProofKind<'a> for crate::lang_safety::LangPropertyKind {
-    type Report = crate::lang_safety::LangPropertyReport<'a>;
+    type Report = crate::lang_safety::LangPropertyReport;
 
     fn report(
         self,
         name: &str,
         passed: bool,
-        summary: Guarded<'a, String>,
-        evidence: Option<(VerifiedArtifact<'a>, Guarded<'a, String>)>,
-        counterexample: Option<Guarded<'a, String>>,
+        summary: String,
+        evidence: Option<(VerifiedArtifact, String)>,
+        counterexample: Option<String>,
         alloc: Alloc<'a>,
     ) -> Self::Report {
         let (verified, pcc_wire) = evidence.unzip();
         crate::lang_safety::LangPropertyReport {
-            name: Guarded::from_str(name, alloc),
+            name: String::from(name),
             kind: self,
             passed,
             summary,
@@ -138,20 +138,20 @@ impl<'a> ProofKind<'a> for crate::lang_safety::LangPropertyKind {
 }
 
 impl<'a> ProofKind<'a> for crate::memory_and_array_proofs::MemoryArrayKind {
-    type Report = crate::memory_and_array_proofs::MemoryArrayReport<'a>;
+    type Report = crate::memory_and_array_proofs::MemoryArrayReport;
 
     fn report(
         self,
         name: &str,
         passed: bool,
-        summary: Guarded<'a, String>,
-        evidence: Option<(VerifiedArtifact<'a>, Guarded<'a, String>)>,
-        counterexample: Option<Guarded<'a, String>>,
+        summary: String,
+        evidence: Option<(VerifiedArtifact, String)>,
+        counterexample: Option<String>,
         alloc: Alloc<'a>,
     ) -> Self::Report {
         let (verified, pcc_wire) = evidence.unzip();
         crate::memory_and_array_proofs::MemoryArrayReport {
-            name: Guarded::from_str(name, alloc),
+            name: String::from(name),
             kind: self,
             passed,
             summary,

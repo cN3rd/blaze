@@ -13,7 +13,6 @@ use blaze_own::text::format_into;
 
 use blaze_cert::bv_lrat::{BvCounterexample, BvOpts};
 use blaze_cert::pcc::{VerifiedArtifact, serialize_envelope};
-use blaze_cert::Guarded;
 use blaze_own::{Alloc, cap::{String, Vec}};
 
 use super::cert_text;
@@ -29,20 +28,20 @@ use crate::{
 /// Certification report for one LIR rewrite rule or planted miscompilation control in
 /// [`verify_optimizer_rewrite_suite`].
 #[derive(Debug)]
-pub struct RewriteRuleReport<'a> {
-    pub name: Guarded<'a, String>,
+pub struct RewriteRuleReport {
+    pub name: String,
     pub is_planted_control: bool,
     pub passed: bool,
-    pub summary: Guarded<'a, String>,
-    pub verified: Option<VerifiedArtifact<'a>>,
-    pub pcc_wire: Option<Guarded<'a, String>>,
+    pub summary: String,
+    pub verified: Option<VerifiedArtifact>,
+    pub pcc_wire: Option<String>,
 }
 
 fn format_counterexample<'a>(
     prefix: &str,
-    ce: &BvCounterexample<'_>,
+    ce: &BvCounterexample,
     alloc: Alloc<'a>,
-) -> Guarded<'a, String> {
+) -> String {
     let mut out = cert_text(alloc, format_args!("{prefix}: counterexample ["));
     let mut first = true;
     for (name, width, val) in ce.bv_values.as_slice() {
@@ -81,7 +80,7 @@ fn build_lir_fn<'a, const N: usize>(
 }
 
 fn check_rewrite_rule<'a, const N: usize>(
-    name_owned: Guarded<'a, String>,
+    name_owned: String,
     is_planted_control: bool,
     params: [Ty; N],
     ret: Ty,
@@ -89,7 +88,7 @@ fn check_rewrite_rule<'a, const N: usize>(
     alloc: Alloc<'a>,
     build_before: impl FnOnce(&mut Builder<Alloc<'a>, Full>, [Value; N]),
     build_after: impl FnOnce(&mut Builder<Alloc<'a>, Full>, [Value; N]),
-) -> RewriteRuleReport<'a> {
+) -> RewriteRuleReport {
     let name = name_owned.as_str();
     let before = match build_lir_fn(params, ret, alloc, build_before) {
         Ok(f) => f,
@@ -263,7 +262,7 @@ fn push_width_rewrite_rules<'a>(
     w: &str,
     opts: BvOpts,
     alloc: Alloc<'a>,
-    mut emit: impl FnMut(RewriteRuleReport<'a>),
+    mut emit: impl FnMut(RewriteRuleReport),
 ) {
     // 1. add_zero: x + 0 -> x
     let name = cert_text(alloc, format_args!("add_zero_{w}"));
@@ -830,7 +829,7 @@ pub fn verify_optimizer_rewrite_suite_for_width<'a>(
     ty: Ty,
     width_tag: &str,
     alloc: Alloc<'a>,
-) -> Vec<RewriteRuleReport<'a>> {
+) -> Vec<RewriteRuleReport> {
     let opts = BvOpts::default_fast();
     let mut reports = crate::guard_vec(Vec::with_capacity(27), alloc);
     push_width_rewrite_rules(ty, width_tag, opts, alloc, |r| {
@@ -845,7 +844,7 @@ pub fn verify_optimizer_rewrite_suite_for_width<'a>(
 /// certified rules, each backed by the zero-TCB LRAT checker + `BLAZE-PCC-V1`
 /// [`VerifiedArtifact`]), PLUS 4 planted subtle 2's-complement miscompilation controls at every
 /// width (`16` total planted controls that MUST be refuted with concrete counterexamples).
-pub fn verify_optimizer_rewrite_suite<'a>(alloc: Alloc<'a>) -> Vec<RewriteRuleReport<'a>> {
+pub fn verify_optimizer_rewrite_suite<'a>(alloc: Alloc<'a>) -> Vec<RewriteRuleReport> {
     let opts = BvOpts::default_fast();
     let mut reports = crate::guard_vec(Vec::with_capacity(109), alloc);
 
@@ -857,7 +856,7 @@ pub fn verify_optimizer_rewrite_suite<'a>(alloc: Alloc<'a>) -> Vec<RewriteRuleRe
 
     // 3-operand exact 2's-complement associativity: (x + y) + z -> x + (y + z)
     let r = check_rewrite_rule(
-        Guarded::from_str("add_assoc_i8", alloc),
+        String::from("add_assoc_i8"),
         false,
         [Ty::I8, Ty::I8, Ty::I8],
         Ty::I8,

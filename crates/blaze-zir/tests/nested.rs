@@ -11,9 +11,9 @@ mod tests {
     };
     use blaze_own::{Int, cap::{String, Vec}};
 
-    fn shape(text: &str) -> (bool, impl core::ops::Deref<Target = Vec<u8>>) {
+    fn shape(text: &str) -> (bool, Vec<u8>) {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut buf = guarded(Vec::<u8>::new(), alloc);
+        let mut buf = Vec::<u8>::new();
         let whole = {
             nested::digest_body_blocks(text, &mut |bytes| {
                 buf.extend_from_slice(bytes)
@@ -965,7 +965,7 @@ fn h() {
             "#[cfg(all())]"
         );
         let alloc = heap.alloc();
-        let mut cfgs = guarded(String::new(), alloc);
+        let mut cfgs = String::new();
         nested::for_each_cfg_attr(
             fn_src,
             n.head_calls[0].attrs,
@@ -984,7 +984,7 @@ fn h() {
         let check_cfg = |src: &str, expected: &str| {
             // All fixtures are literals or twenty short nested attributes.
             let end = src.len().narrow_or_stop::<u32>();
-            let mut out = guarded(String::new(), alloc);
+            let mut out = String::new();
             nested::for_each_cfg_attr(
                 src,
                 blaze_surface::Range { start: 0, end },
@@ -1017,8 +1017,8 @@ fn h() {
         check_cfg("#[cfg_attr(all(), non_exhaustive, cfg(any()), allow(dead_code))]", "#[cfg_attr(all(), cfg(any()))]\n");
         check_cfg("#[cfg_attr(all(), non_exhaustive, cfg_attr(any(), derive(Clone), cfg(any())))]", "#[cfg_attr(all(), cfg_attr(any(), cfg(any())))]\n");
         // 20 nested `cfg_attr(all(), ...)` levels ending in `cfg(any())` must not be truncated.
-        let mut deep = guarded(String::new(), alloc);
-        let mut expected = guarded(String::new(), alloc);
+        let mut deep = String::new();
+        let mut expected = String::new();
         deep.push_str("#[");
         for _ in 0..20 {
             deep.push_str("cfg_attr(all(), ");
@@ -1089,7 +1089,7 @@ fn h() {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let make = |cfg: &str| {
-            let mut text = guarded(String::new(), alloc);
+            let mut text = String::new();
             text.push_str("fn many(");
             for _ in 0..=usize::from(u16::MAX) {
                 text.push_str("_: u8,");

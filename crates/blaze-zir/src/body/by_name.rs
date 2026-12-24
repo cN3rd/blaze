@@ -235,7 +235,7 @@ fn diagnostic_name(d: &blaze_expand::Diagnostic) -> &'static str {
 }
 
 /// The text a diagnostic names, from its expansion's `notes`.
-fn diagnostic_text<'a>(d: &blaze_expand::Diagnostic, notes: &[u8], alloc: Alloc<'a>) -> cap::String {
+fn diagnostic_text(d: &blaze_expand::Diagnostic, notes: &[u8], _alloc: Alloc<'_>) -> cap::String {
     use blaze_expand::Diagnostic as D;
     let t = match *d {
         D::NoRuleMatched { expected, .. } => expected,
@@ -259,7 +259,7 @@ fn diagnostic_text<'a>(d: &blaze_expand::Diagnostic, notes: &[u8], alloc: Alloc<
         Some(Ok(text)) => text,
         Some(Err(_)) | None => "(a range off the expansion's notes)",
     };
-    crate::Guarded::from_str(text, alloc)
+    cap::String::from(text)
 }
 
 /// The bound a body's read list met.
@@ -540,7 +540,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
         if after > before {
             { let alloc = self.alloc;
                 self.buffers.call_reads.reserve(1);
-                let path = crate::Guarded::from_str(path, alloc);
+                let path = cap::String::from(path);
                 self.buffers.call_reads.push(crate::body::call_reads::CallReads { at, path, shape, reads: before..after });
             }
         }
@@ -549,7 +549,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
     fn note_finding(&mut self, at: blaze_surface::Range, path: &str, why: NotExpanded<'a>) {
         { let alloc = self.alloc;
             self.buffers.findings.reserve(1);
-            let path = crate::Guarded::from_str(path, alloc);
+            let path = cap::String::from(path);
             self.buffers.findings.push(MacroFinding { at, path, why });
         }
     }

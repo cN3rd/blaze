@@ -2458,10 +2458,10 @@ struct ScanScratch {
 /// One text's scan, its items' own bodies not read ([`NestedItem::body_writes`] all `false`).
 fn scan_one<'a>(text: &str, scratch: &mut ScanScratch, alloc: Alloc<'a>) -> Nested {
     let mut out = Nested {
-        blocks: vector::<Block>(alloc).freeze(),
-        items: vector::<NestedItem>(alloc).freeze(),
-        calls: vector::<NestedCall>(alloc).freeze(),
-        head_calls: vector::<NestedCall>(alloc).freeze(),
+        blocks: vector::<Block>(alloc),
+        items: vector::<NestedItem>(alloc),
+        calls: vector::<NestedCall>(alloc),
+        head_calls: vector::<NestedCall>(alloc),
         end: NestedEnd::Whole,
         surface_by_text: false,
     };
@@ -2728,7 +2728,7 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch, alloc: Alloc<'a>) -> Nest
         let was_struct_head = core::mem::take(&mut after_struct_head);
         let was_can_start_closure = core::mem::take(&mut can_start_closure);
         let block = match stack.last() {
-            Some(Open::Brace(b)) => Some(b),
+            Some(Open::Brace(b)) => Some(*b),
             Some(Open::Other { .. } | Open::Call) | None => None,
         };
         if let Some(st) = block.and_then(|b| block_state_mut(blocks_state, b)) {
@@ -3019,7 +3019,7 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch, alloc: Alloc<'a>) -> Nest
                     }
                     fresh = match stack.last() {
                         Some(Open::Brace(parent)) => {
-                            let Some(st) = block_state(blocks_state, parent) else {
+                            let Some(st) = block_state(blocks_state, *parent) else {
                                 out.end = NestedEnd::Unbalanced;
                                 return out;
                             };
