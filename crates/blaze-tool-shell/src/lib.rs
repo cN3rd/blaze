@@ -134,7 +134,7 @@ impl bstd::error::Why for Ignore {
 }
 
 fn shell_err(msg: core::fmt::Arguments<'_>, heap: &'static Heap) -> CliError {
-    CliError::Tool(format_scratch(heap.alloc(), msg))
+    CliError::Tool(guard(format_scratch(heap.alloc(), msg), heap.alloc()))
 }
 
 fn non_empty_env<'e>(env: Option<&'e Env>, name: &str) -> Result<Option<&'e str>, CliError> {
@@ -187,9 +187,9 @@ fn xdg_home<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Guarded<'a, Text>, CliError> {
     if let Some(dir) = non_empty_env(env, name)? {
-        return Ok(format_scratch(alloc, format_args!("{}", install_base(dir)?)));
+        return Ok(guard(format_scratch(alloc, format_args!("{}", install_base(dir)?)), alloc));
     }
-    Ok(format_scratch(alloc, format_args!("{}{suffix}", home.trim_end_matches('/'))))
+    Ok(guard(format_scratch(alloc, format_args!("{}{suffix}", home.trim_end_matches('/'))), alloc))
 }
 
 /// Anchor the confined walk at / so a link in HOME itself cannot redirect installation.
@@ -521,7 +521,7 @@ fn man(
             {  dir.0.push_str("/man/man1"); }
             dir
         } else {
-            format_scratch(erased.handle(), format_args!("{}", out_dir.unwrap_or(".")))
+            guard(format_scratch(erased.handle(), format_args!("{}", out_dir.unwrap_or("."))), erased.handle())
         };
 
         let dir = open_target_dir(cx, fs, target_label.as_str(), frame, heap)?;
@@ -1406,11 +1406,11 @@ fn collect_member_dirs<'a>(
                 let sep = if parent.is_empty() { "" } else { "/" };
                 let member = format_scratch(alloc, format_args!("{parent}{sep}{}", entries.name(i)));
                 if excluded.as_slice().binary_search(&member.as_str()).is_err() {
-                    dirs.push(member);
+                    dirs.push(guard(member, alloc));
                 }
             }
         } else if !pattern.contains(['*', '?', '[']) && excluded.as_slice().binary_search(&pattern).is_err() {
-            dirs.push(format_scratch(alloc, format_args!("{pattern}")));
+            dirs.push(guard(format_scratch(alloc, format_args!("{pattern}")), alloc));
         }
     }
     dirs.as_mut_slice().sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));

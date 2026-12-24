@@ -2093,7 +2093,7 @@ fn traced_grant_backing_includes_step_a_deterministic_env() {
             .all(|pair| {
                 let (left, _) = &pair[0];
                 let (right, _) = &pair[1];
-                left.0.as_bytes() < right.0.as_bytes()
+                left.as_bytes() < right.as_bytes()
             }),
         "TracedGrantBacking::env_pairs must be strictly sorted and deduplicated"
     );

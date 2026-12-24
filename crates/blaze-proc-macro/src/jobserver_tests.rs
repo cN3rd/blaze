@@ -157,10 +157,10 @@ fn overlapping_runs_of_same_key_use_disjoint_work_dirs_and_clean_up() {
     let rk_a1 = scratch(format_args!("{same_key}-{}-{}", a1.0, a1.1));
     let rk_b0 = scratch(format_args!("{same_key}-{}-{}", b0.0, b0.1));
 
-    let out_a0_rel = scratch(format_args!("out/{}", rk_a0.0.as_str()));
-    let out_a1_rel = scratch(format_args!("out/{}", rk_a1.0.as_str()));
-    let out_b0_rel = scratch(format_args!("out/{}", rk_b0.0.as_str()));
-    let lock_a0_rel = scratch(format_args!("facts/{}.lock", rk_a0.0.as_str()));
+    let out_a0_rel = scratch(format_args!("out/{}", rk_a0.as_str()));
+    let out_a1_rel = scratch(format_args!("out/{}", rk_a1.as_str()));
+    let out_b0_rel = scratch(format_args!("out/{}", rk_b0.as_str()));
+    let lock_a0_rel = scratch(format_args!("facts/{}.lock", rk_a0.as_str()));
     let (_fs_io, fs_root) = crate::record::native_fs_root_for_test(work_dir.as_ref()).required("fs root");
     let work_root = crate::record::subdir_for_abs(&fs_root, &work_dir).required("work root");
     {
@@ -168,11 +168,11 @@ fn overlapping_runs_of_same_key_use_disjoint_work_dirs_and_clean_up() {
         let out_a0 = crate::native_unit::fresh_folder(&work_root, &work_dir, out_a0_rel.as_str(), &[], "tikv-jemalloc-sys", alloc).required("out a0");
         guard_a0.push_dir(out_a0_rel.as_str());
         let _facts_a0 = crate::native_facts::prepare(&placed, &work_dir, rk_a0.as_str(), None, alloc).required("facts a0");
-        guard_a0.push_dir(scratch(format_args!("facts/{}", rk_a0.0.as_str())).as_str());
+        guard_a0.push_dir(scratch(format_args!("facts/{}", rk_a0.as_str())).as_str());
         guard_a0.push_file(lock_a0_rel.as_str());
 
         // Write a nested file in run a0, then start overlapping runs a1 and b0 for the SAME key_hex.
-        let nested_rel = scratch(format_args!("{}/build/lib/libjemalloc.a", out_a0_rel.0.as_str()));
+        let nested_rel = scratch(format_args!("{}/build/lib/libjemalloc.a", out_a0_rel.as_str()));
         let nf = root.create(&cx, &bstd::path::Path::new(nested_rel.as_str()).required("nested")).required("create a0 output");
         nf.write_at(&cx, 0, b"archive-a0", Durable::No).required("write a0");
         nf.close(&cx, Durable::No).required("close a0");
@@ -181,15 +181,15 @@ fn overlapping_runs_of_same_key_use_disjoint_work_dirs_and_clean_up() {
         let _out_a1 = crate::native_unit::fresh_folder(&work_root, &work_dir, out_a1_rel.as_str(), &[], "tikv-jemalloc-sys", alloc).required("out a1");
         guard_a1.push_dir(out_a1_rel.as_str());
         let _facts_a1 = crate::native_facts::prepare(&placed, &work_dir, rk_a1.as_str(), None, alloc).required("facts a1");
-        guard_a1.push_dir(scratch(format_args!("facts/{}", rk_a1.0.as_str())).as_str());
-        guard_a1.push_file(scratch(format_args!("facts/{}.lock", rk_a1.0.as_str())).as_str());
+        guard_a1.push_dir(scratch(format_args!("facts/{}", rk_a1.as_str())).as_str());
+        guard_a1.push_file(scratch(format_args!("facts/{}.lock", rk_a1.as_str())).as_str());
 
         let mut guard_b0 = crate::native_unit::RunWorkGuard::with_world(&fs_root, blaze_own::Share::share(&work_root), alloc);
         let _out_b0 = crate::native_unit::fresh_folder(&work_root, &work_dir, out_b0_rel.as_str(), &[], "tikv-jemalloc-sys", alloc).required("out b0");
         guard_b0.push_dir(out_b0_rel.as_str());
         let _facts_b0 = crate::native_facts::prepare(&placed, &work_dir, rk_b0.as_str(), None, alloc).required("facts b0");
-        guard_b0.push_dir(scratch(format_args!("facts/{}", rk_b0.0.as_str())).as_str());
-        guard_b0.push_file(scratch(format_args!("facts/{}.lock", rk_b0.0.as_str())).as_str());
+        guard_b0.push_dir(scratch(format_args!("facts/{}", rk_b0.as_str())).as_str());
+        guard_b0.push_file(scratch(format_args!("facts/{}.lock", rk_b0.as_str())).as_str());
 
         // Run a0's `list_output` must still see its file cleanly (never ENOENT from a1/b0).
         let out_a0_dir = crate::record::subdir_for_abs(&fs_root, &out_a0).required("out a0 dir");
@@ -205,10 +205,10 @@ fn overlapping_runs_of_same_key_use_disjoint_work_dirs_and_clean_up() {
     }
 
     // All private directories and lock files were cleaned up on drop.
-    assert!(root.stat(&cx, &bstd::path::Path::new(out_a0_rel.0.as_str()).required("p")).required("stat").is_none());
-    assert!(root.stat(&cx, &bstd::path::Path::new(out_a1_rel.0.as_str()).required("p")).required("stat").is_none());
-    assert!(root.stat(&cx, &bstd::path::Path::new(out_b0_rel.0.as_str()).required("p")).required("stat").is_none());
-    assert!(root.stat(&cx, &bstd::path::Path::new(lock_a0_rel.0.as_str()).required("p")).required("stat").is_none());
+    assert!(root.stat(&cx, &bstd::path::Path::new(out_a0_rel.as_str()).required("p")).required("stat").is_none());
+    assert!(root.stat(&cx, &bstd::path::Path::new(out_a1_rel.as_str()).required("p")).required("stat").is_none());
+    assert!(root.stat(&cx, &bstd::path::Path::new(out_b0_rel.as_str()).required("p")).required("stat").is_none());
+    assert!(root.stat(&cx, &bstd::path::Path::new(lock_a0_rel.as_str()).required("p")).required("stat").is_none());
 
     cmd_a.end().required("end cmd_a");
     cmd_b.end().required("end cmd_b");

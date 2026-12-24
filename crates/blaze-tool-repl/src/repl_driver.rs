@@ -246,7 +246,7 @@ impl<'id, 'a> ReplDriver<'id> {
         let session_path = Path::new(base)
             .map_err(|e| crate::guarded::format_scratch(alloc, format_args!("invalid REPL directory: {e}")))?;
         if base.starts_with('-') {
-            return Err(guard(String::from("REPL directory cannot be a command option"), alloc));
+            return Err(String::from("REPL directory cannot be a command option"));
         }
         if !self.dir_initialized {
             if let Some(parent) = session_path.parent_str() {
@@ -1094,7 +1094,7 @@ mod tests {
             let workspace = { let alloc = raw_alloc; repl.ensure_workspace(&cx, &fs, alloc) };
             let session_dir = match workspace {
                 Ok(dir) => dir,
-                Err(msg) => panic!("workspace creation failed: {}", msg.0.as_str()),
+                Err(msg) => panic!("workspace creation failed: {}", msg.as_str()),
             };
             assert!(repl.owns_workspace());
             let mut collision = LinearGuard::new(

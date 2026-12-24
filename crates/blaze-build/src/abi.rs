@@ -120,10 +120,10 @@ pub(crate) fn sig_scratch<'a>(
     inputs: &[Pass],
     ptr_facts: &[u8],
     ret: Pass,
-    alloc: blaze_own::Alloc<'a>,
+    _alloc: blaze_own::Alloc<'a>,
 ) -> (
-    crate::guarded::Guarded<'a, blaze_own::cap::Vec<Param>>,
-    crate::guarded::Guarded<'a, blaze_own::cap::Vec<Param>>,
+    blaze_own::cap::Vec<Param>,
+    blaze_own::cap::Vec<Param>,
 ) {
     {
         let mut params = blaze_own::cap::Vec::with_capacity(inputs.len() + 1);
@@ -219,7 +219,7 @@ mod tests {
         let (params, rets) = sig_scratch(&inputs, &facts, Pass::Ignore, alloc);
         let ptr_facts = |bits| Param { facts: Facts { bits, ..Param::of(Ty::PTR).facts }, ..Param::of(Ty::PTR) };
         assert_eq!(
-            params.0.as_slice(),
+            params.as_slice(),
             &[
                 Param::of(Ty::F32),
                 ptr_facts(ro_slice),
@@ -230,7 +230,7 @@ mod tests {
                 Param::of(Ty::PTR),
             ],
         );
-        assert!(rets.0.is_empty());
+        assert!(rets.is_empty());
 
         // An aggregate `Pass::Ref` return inserts a plain hidden result pointer at index 0 while
         // keeping input pointer facts aligned with their shifted positions.
@@ -241,14 +241,14 @@ mod tests {
             alloc,
         );
         assert_eq!(
-            sret_params.0.as_slice(),
+            sret_params.as_slice(),
             &[Param::of(Ty::PTR), ptr_facts(mut_ref), Param::of(Ty::I64)],
         );
-        assert!(sret_rets.0.is_empty());
+        assert!(sret_rets.is_empty());
 
         // Omitted facts leave even the data pointer unannotated.
         let (plain_params, _) = sig_scratch(&inputs, &[], Pass::Ignore, alloc);
-        assert_eq!(plain_params.0.get(1), Some(&Param::of(Ty::PTR)));
+        assert_eq!(plain_params.get(1), Some(&Param::of(Ty::PTR)));
     }
 
     #[test]
@@ -261,10 +261,10 @@ mod tests {
 
         let (params, rets) = sig_scratch(&[ptr, ptr, rect], &[], rect, alloc);
         assert_eq!(
-            params.0.as_slice(),
+            params.as_slice(),
             &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::F64), Param::of(Ty::F64), Param::of(Ty::F64), Param::of(Ty::F64)],
         );
-        assert_eq!(rets.0.as_slice(), &[Param::of(Ty::F64); 4]);
+        assert_eq!(rets.as_slice(), &[Param::of(Ty::F64); 4]);
 
         // Two CGRects fit in v0..v7; a third CGRect starts at NSRN == 8 with 8-byte lanes (exact).
         assert!(super::check_c_hfa_args(&[rect, rect]).is_ok());

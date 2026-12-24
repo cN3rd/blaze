@@ -24,7 +24,7 @@ use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
 use blaze_own::{Alloc, cap::Vec as CapVec};
-use crate::guarded::{Guarded, guard, scratch as scratch_vec};
+use crate::guarded::scratch as scratch_vec;
 
 use crate::cabi;
 use crate::drop_facts::needs_drop;
@@ -123,9 +123,9 @@ mod shim_plan_tests {
         let a = blaze_own::testing::heap().alloc();
         let dst = [PTy(9), PTy(2), PTy(8), PTy(3), PTy(7), PTy(4), PTy(6), PTy(5), PTy(1)];
         let tags = union_remap(&[PTy(1), PTy(9), PTy(3)], &dst, a)?;
-        assert_eq!(tags.0.as_slice(), &[8, 0, 3]);
+        assert_eq!(tags.as_slice(), &[8, 0, 3]);
         assert!(union_remap(&[PTy(2), PTy(0)], &dst, a).is_err());
-        assert_eq!(union_remap(&[PTy(1)], &[PTy(1), PTy(1)], a)?.0.first().copied(), Some(0));
+        assert_eq!(union_remap(&[PTy(1)], &[PTy(1), PTy(1)], a)?.first().copied(), Some(0));
         Ok(())
     }
 }
@@ -826,7 +826,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
         }
         abi::check_c_hfa_args(&passes).map_err(|why| BuildError::CAbi { item: None, why })?;
         let (params, rets) = abi::sig_scratch(&passes, &[], ret_pass, self.subst.scratch);
-        let sig = self.b.sig(Conv::C, Variadic::No, &params.0, &rets.0);
+        let sig = self.b.sig(Conv::C, Variadic::No, &params, &rets);
         let r = match target {
             ShimTarget::Direct(rf) => self.b.call(Flags::NONE, rf, sig, &values),
             ShimTarget::Pointer(p) => self.b.call_indirect(Flags::NONE, p, sig, &values),
@@ -1374,7 +1374,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
                     _ => Ty::I64,
                 };
                 let dmask = mask(rty.bits(self.b.ptr_bits()));
-                let mut arms = scratch_vec(CapVec::<(u128, blaze_lir::Block, u32, Guarded<'g, CapVec<(i32, PTy)>>)>::new(), self.subst.scratch);
+                let mut arms = scratch_vec(CapVec::<(u128, blaze_lir::Block, u32, CapVec<(i32, PTy)>)>::new(), self.subst.scratch);
                 for v in 0..count {
                     let fields = self.collect_variant_drop_fields(ty, lay, v)?;
                     if fields.is_empty() {
@@ -1399,9 +1399,9 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
                 self.b.switch(discr, (exit, &[]), &cases);
                 for (_, blk, v, fields) in arms.iter() {
                     self.b.begin(*blk);
-                    let mut steps = shim_scratch::<DropStep>(fields.0.len(), self.subst.scratch);
+                    let mut steps = shim_scratch::<DropStep>(fields.len(), self.subst.scratch);
                     let tbi = self.layouts.is_tbi_ptr_variant(lay, *v);
-                    for &(off, ft) in fields.0.iter() {
+                    for &(off, ft) in fields.iter() {
                         let (p, off) = if tbi {
                             let flay = self.layout(ft)?;
                             if self.layouts.get(flay).is_zst() {
@@ -1971,7 +1971,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
                 {  c_passes.push(p); }
             }
             let (c_params, c_rets) = abi::sig_scratch(&c_passes, &[], ret_pass, self.subst.scratch);
-            let c_sig = self.b.sig(Conv::C, Variadic::No, &c_params.0, &c_rets.0);
+            let c_sig = self.b.sig(Conv::C, Variadic::No, &c_params, &c_rets);
             let normal = self.b.create_block(BlockKind::Normal);
             let pad = self.b.create_block(BlockKind::Cleanup);
             let r = self.b.invoke(Flags::NONE, target_ref, c_sig, &c_values, normal, pad);
@@ -2710,7 +2710,7 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
             }
         }
         let (c_params, c_rets) = abi::sig_scratch(&c_passes, &[], fpass, self.subst.scratch);
-        let c_sig = self.b.sig(Conv::C, Variadic::No, &c_params.0, &c_rets.0);
+        let c_sig = self.b.sig(Conv::C, Variadic::No, &c_params, &c_rets);
         let normal = self.b.create_block(BlockKind::Normal);
         let pad = self.b.create_block(BlockKind::Cleanup);
         let r = self.b.invoke(Flags::NONE, target_ref, c_sig, &c_values, normal, pad);
@@ -3415,13 +3415,13 @@ impl<'a, 'g, 't, A: Allocator + Copy> ShimCx<'a, 'g, 't, A> {
 
     fn begin_signature(&mut self, inputs: &[Pass], output: Pass) -> CapVec<Value> {
         let (params, rets) = abi::sig_scratch(inputs, &[], output, self.subst.scratch);
-        let signature = self.b.sig(Conv::C, Variadic::No, &params.0, &rets.0);
+        let signature = self.b.sig(Conv::C, Variadic::No, &params, &rets);
         self.b.set_signature(signature);
         let entry = self.b.create_block(BlockKind::Normal);
         self.b.begin(entry);
         { 
-            let mut values = CapVec::with_capacity(params.0.len());
-            values.extend(params.0.iter().map(|param| self.b.param(param.ty)));
+            let mut values = CapVec::with_capacity(params.len());
+            values.extend(params.iter().map(|param| self.b.param(param.ty)));
             values
         }
     }

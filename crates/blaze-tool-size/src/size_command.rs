@@ -9,7 +9,7 @@ use core::fmt::Write as _;
 
 use blaze_own::cap::{String, Vec};
 use blaze_own::fixed::FixedString;
-use blaze_own::{Alloc, DropWith, Heap};
+use blaze_own::{Alloc, Heap};
 use blaze_report::frame::{self, Background, Caps, Choice, Colour, Form};
 use blaze_report::palette::{Depth, Ground, Token};
 use blaze_report::ui::{Theme, fmt_bytes};
@@ -57,19 +57,10 @@ impl Format {
     }
 }
 
-#[blaze::linear]
 struct Row {
     name: String,
     section: String,
     bytes: u64,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Row {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        drop(self.name);
-        drop(self.section);
-    }
 }
 
 impl Row {
@@ -78,20 +69,11 @@ impl Row {
     }
 }
 
-#[blaze::linear]
 struct SizeReport {
     total: u64,
     format: Format,
     sections: Vec<Row>,
     symbols: Vec<Row>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for SizeReport {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.sections.drop_with_alloc_elems(alloc);
-        self.symbols.drop_with_alloc_elems(alloc);
-    }
 }
 
 impl SizeReport {
@@ -433,19 +415,18 @@ fn render_size_human<'a>(report: &SizeReport, caps: Caps, alloc: Alloc<'a>) -> R
     Ok(out)
 }
 
-fn delta_column(row: &Delta<'_>, theme: &Theme, out: &mut String) {
+fn delta_column(row: &Delta<'_>, theme: &Theme, out: &mut String, alloc: Alloc<'_>) {
     let delta = row.bytes();
     let token = match delta.cmp(&0) {
         Ordering::Less => Token::Success,
         Ordering::Equal => Token::Dim,
         Ordering::Greater => Token::Failure,
     };
-    let alloc = out.1;
     let field = format_scratch(alloc, format_args!("{delta:>+22}"));
     out.push_str(&theme.paint(token, field.as_str()));
 }
 
-fn render_diff_human<'a>(diff: &SizeDiff<'_>, caps: Caps, alloc: Alloc<'a>) -> Result<String, core::fmt::Error> {
+fn render_diff_human<'a>(diff: &SizeDiff<'_>, caps: Caps, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, core::fmt::Error> {
     let theme = Theme {
         depth: match caps.colour {
             Colour::None => Depth::None,
@@ -457,7 +438,7 @@ fn render_diff_human<'a>(diff: &SizeDiff<'_>, caps: Caps, alloc: Alloc<'a>) -> R
         width: usize::from(caps.width),
     };
     let mut out = format_scratch(alloc, format_args!("Total delta (B) "));
-    delta_column(&diff.total, &theme, &mut out);
+    delta_column(&diff.total, &theme, &mut out, alloc);
     if let Some(percent) = diff.percent() {
         write!(out, "  ({percent:+.2}%)")?;
     }
@@ -465,12 +446,12 @@ fn render_diff_human<'a>(diff: &SizeDiff<'_>, caps: Caps, alloc: Alloc<'a>) -> R
     for (title, rows) in [("Sections", diff.sections.as_slice()), ("Changed symbols", diff.symbols.as_slice())] {
         writeln!(out, "\n{title}\n{:>22}  {:<9}  Name", "Delta (B)", "Status")?;
         for row in rows {
-            delta_column(row, &theme, &mut out);
+            delta_column(row, &theme, &mut out, alloc);
             write!(out, "  {:<9}  ", row.status())?;
             write_name(&mut out, row.section, row.name)?;
         }
     }
-    Ok(out)
+    Ok(guard(out, alloc))
 }
 
 // A sparse file's metadata alone must not authorize an address-space-sized frame.

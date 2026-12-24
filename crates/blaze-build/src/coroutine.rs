@@ -464,7 +464,7 @@ fn build_poll_entry<A: Allocator + Copy>(
     let context = Pass::Scalar { ty: Ty::PTR, ext: blaze_lir::func::Ext::None, agg: false };
     let (params, returns) = abi::sig_scratch(&[pin_pass, context], &[], poll_pass, cx.scratch);
     let mut builder = Builder::new_in(target.ptr_bits(), alloc);
-    let sig = builder.sig(Conv::C, Variadic::No, &params.0, &returns.0);
+    let sig = builder.sig(Conv::C, Variadic::No, &params, &returns);
     builder.set_signature(sig);
     let entry = builder.create_block(BlockKind::Normal);
     builder.begin(entry);

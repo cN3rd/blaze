@@ -330,7 +330,7 @@ mod tests {
         );
         let escaped = "$SP$$BP$$RF$$C$$u20$$u7b$$u7d$$u27$foo..bar";
         let symbol = blaze_tool_rt::guarded::format_scratch(alloc, format_args!("_ZN{}{escaped}17h0123456789abcdefE", escaped.len()));
-        assert_eq!(demangle(&symbol.0, alloc).0.as_str(), "@*&, {}'foo::bar");
+        assert_eq!(demangle(&symbol, alloc).0.as_str(), "@*&, {}'foo::bar");
     }
 
     #[test]

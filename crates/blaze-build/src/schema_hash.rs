@@ -784,7 +784,7 @@ mod tests {
     use core::cell::RefCell;
 
     use blaze_own::{Alloc, Erased, Inline, cap::Vec};
-    use crate::guarded::{Guarded, guard};
+    use crate::guarded::guard;
     use blaze_typeck::{
         AdtKind, CtorKind, FnPtrHeader, IntTy, ItemKey, List, Mutbl, Name, PNode, PTy, PTys,
         PortableTys, RecordSchema, UintTy,
@@ -839,14 +839,14 @@ mod tests {
         variants: Vec<MockVariant>,
     }
 
-    struct MockFacts<'a> {
+    struct MockFacts {
         adts: Vec<MockAdt>,
-        reads: RefCell<Guarded<'a, Vec<ItemKey>>>,
+        reads: RefCell<Vec<ItemKey>>,
         record_override: Option<(RecordSchema, [Name; 2])>,
     }
 
-    impl<'a> MockFacts<'a> {
-        fn new(alloc: Alloc<'a>) -> Self {
+    impl MockFacts {
+        fn new(_alloc: Alloc<'_>) -> Self {
             Self {
                 adts: Vec::new(),
                 reads: RefCell::new(Vec::new()),
@@ -860,7 +860,7 @@ mod tests {
             path_pieces: &'static [&'static str],
             repr: ReprAttrs,
             fields: &[(&'static str, Option<u64>, PTy)],
-            alloc: Alloc<'a>,
+            _alloc: Alloc<'_>,
         ) {
             let mut fvec = Vec::new();
             for &(name, offset, ty) in fields {
@@ -908,7 +908,7 @@ mod tests {
         }
     }
 
-    impl SchemaFacts for MockFacts<'_> {
+    impl SchemaFacts for MockFacts {
         fn adt_info(&self, adt: ItemKey, _args: &[PTy]) -> Result<AdtSchemaInfo, SchemaHashError> {
             let entry = self.find(adt)?;
             append(&mut *self.reads.borrow_mut(), adt);
@@ -1066,7 +1066,7 @@ mod tests {
                 Ok(value) => value,
                 Err(err) => panic!("schema: {err:?}"),
             };
-            assert_eq!(inner.reads.borrow().0.as_slice(), &[STRUCT_A]);
+            assert_eq!(inner.reads.borrow().as_slice(), &[STRUCT_A]);
             digest
         };
 
@@ -1105,7 +1105,7 @@ mod tests {
         let h1a = ok(hash_type_schema(&f1, g1.view(), s_1, alloc));
         let h1b = ok(hash_type_schema(&f1, g1.view(), s_1, alloc));
         assert_eq!(h1a, h1b);
-        assert_eq!(f1.reads.borrow().0.as_slice(), &[STRUCT_A, STRUCT_A]);
+        assert_eq!(f1.reads.borrow().as_slice(), &[STRUCT_A, STRUCT_A]);
 
         // Table 2: intern unrelated noise first so every PTy index differs, and stream path in 3 pieces.
         let mut g2 = PortableTys::new_in(alloc);

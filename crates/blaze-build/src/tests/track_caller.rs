@@ -308,7 +308,7 @@ fn a_reify_shim_passes_its_fns_own_definition_site() {
             rows.push(d);
         }
     }
-    assert_eq!(rows.0.len(), 1, "one `Location` row: {text}");
+    assert_eq!(rows.len(), 1, "one `Location` row: {text}");
     let positions = view.data_positions_of(rows[0]);
     assert_eq!(positions.len(), 2, "a line and a column: {text}");
     for p in positions {
@@ -490,7 +490,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
             rows.push(d);
         }
     }
-    assert_eq!(rows.0.len(), 1, "one `Location` row: {text}");
+    assert_eq!(rows.len(), 1, "one `Location` row: {text}");
     let positions = view.data_positions_of(rows[0]);
     assert_eq!(positions.len(), 2, "a line and a column: {text}");
     for p in positions {

@@ -1962,7 +1962,7 @@ mod tests {
             }
         }
         assert_eq!(
-            lits.0.as_slice(),
+            lits.as_slice(),
             &[
                 (LitKind::Str, " hello \\\"world\\\""),
                 (LitKind::Str, " it\\'s a \\\\n backslash"),

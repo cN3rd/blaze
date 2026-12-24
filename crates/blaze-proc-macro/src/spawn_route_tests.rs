@@ -559,12 +559,12 @@ fn compiler_probe_cwd_validation_accepts_out_dir_subdirs_and_rejects_escapes() {
     ] {
         let rel = relative(ok_sub, out_dir)
             .unwrap_or_else(|| panic!("guest_dir_under_rel must accept `{ok_sub}`"));
-        assert_eq!(rel.0.as_str(), want_rel, "normalized rel for `{ok_sub}`");
+        assert_eq!(rel.as_str(), want_rel, "normalized rel for `{ok_sub}`");
         let rel_trail = relative(ok_sub, "/target/debug/build/aws-lc-sys-0123456789abcdef/out/")
             .unwrap_or_else(|| panic!("trailing slash on base: `{ok_sub}`"));
-        assert_eq!(rel_trail.0.as_str(), want_rel);
+        assert_eq!(rel_trail.as_str(), want_rel);
         assert!(
-            matches!(classify(ok_sub, mount, out_dir), ProbeCwd::OutSubdir(path) if path.0.as_str() == want_rel),
+            matches!(classify(ok_sub, mount, out_dir), ProbeCwd::OutSubdir(path) if path.as_str() == want_rel),
             "classify_probe_cwd must return OutSubdir for `{ok_sub}`"
         );
     }

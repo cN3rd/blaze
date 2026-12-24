@@ -312,7 +312,7 @@ pub fn prove_verify_pred_bv_lrat<'id, 'a>(
     width: BvWidth,
     budget: ProveBudget,
     branded: &BrandedAlloc<'id, Alloc<'a>>,
-) -> ObligationReport<'a> {
+) -> ObligationReport {
     let alloc = *branded.alloc();
     let (builder, residual) = match lower_with_residual(ir, pred, env, fuel, width, budget, branded) {
         Ok(lowered) => lowered,

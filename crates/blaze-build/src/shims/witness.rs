@@ -402,7 +402,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
             Adapt::Enum(bridge) => Some(self.witness_enum_buffer(bridge)),
             Adapt::Indirect | Adapt::Unchanged => concrete_result,
         };
-        let mut call_args = shim_scratch(callee_params.0.len(), self.subst.scratch);
+        let mut call_args = shim_scratch(callee_params.len(), self.subst.scratch);
         {  call_args.extend(erased_result); }
         let mut needs_frame = caller_sret != erased_result;
         for &(layout, pass, adapt) in inputs.iter() {
@@ -451,10 +451,10 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
         for &table in tables {
             {  call_args.push(self.witness_table(table)?); }
         }
-        let callee_sig = self.b.sig(Conv::C, Variadic::No, &callee_params.0, &callee_rets.0);
+        let callee_sig = self.b.sig(Conv::C, Variadic::No, &callee_params, &callee_rets);
         let callee_ref = self.func_ref(target)?;
         let (mut integer_words, mut float_words) = (0usize, 0usize);
-        for param in callee_params.0.iter() {
+        for param in callee_params.iter() {
             if param.kind == ParamKind::Sret {
                 continue;
             }

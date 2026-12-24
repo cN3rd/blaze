@@ -677,7 +677,7 @@ pub fn plan_mono_outlines<'a>(
                 return Ok(MonoOutlinePlan::empty_in(alloc));
             };
             {  live_ins.push(LiveIn { pat: PatId(id), ty, is_copy: true }); }
-            if !matches!(u32::try_from(live_ins.0.len()), Ok(len) if len <= opts.max_live_ins) {
+            if !matches!(u32::try_from(live_ins.len()), Ok(len) if len <= opts.max_live_ins) {
                 ok = false;
                 break;
             }
@@ -1575,7 +1575,7 @@ fn collect_root_suffix_live_ins<'a>(
         }
         {  live_ins.push(LiveIn { pat: p, ty: *checked.local_ty.get(ix)?, is_copy }); }
         *in_live.get_mut(ix)? = 1;
-        if !matches!(u32::try_from(live_ins.0.len()), Ok(len) if len <= max_live_ins) {
+        if !matches!(u32::try_from(live_ins.len()), Ok(len) if len <= max_live_ins) {
             return None;
         }
     }

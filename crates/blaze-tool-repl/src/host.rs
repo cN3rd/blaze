@@ -186,11 +186,11 @@ fn pipe_error(alloc: SharedAlloc<'static>, args: fmt::Arguments<'_>) -> std::io:
 }
 
 /// Locates the sibling core `blaze` binary beside `current_exe()`, in `$BLAZE_HOME/bin`, or on PATH.
-pub fn locate_sibling_blaze<'a>(
+pub fn locate_sibling_blaze(
     host: &bstd::host::Host,
     env: Option<&Env>,
-    alloc: Alloc<'a>,
-) -> Result<Guarded<'a, String>, Guarded<'a, String>> {
+    alloc: Alloc<'_>,
+) -> Result<String, String> {
     let exe = host.exe()
         .map_err(|e| format_scratch(alloc, format_args!("locating sibling tool: {e}")))?;
     let bh = blaze_home(env).map_err(|e| format_scratch(alloc, format_args!("reading BLAZE_HOME: {e}")))?;
@@ -203,6 +203,7 @@ pub fn locate_sibling_blaze<'a>(
         .map_err(|e| format_scratch(alloc, format_args!("reading PATH: {e}")))?;
     let mut candidates = candidate_paths(Some(exe.as_ref()), bh, uh, path, "blaze", EXE_SUFFIX, alloc);
     candidates.take_first(|path| std::path::Path::new(path).is_file())
+        .map(|path| path.dismiss().0)
         .ok_or_else(|| format_scratch(alloc, format_args!("cannot locate core `blaze` binary{candidates}")))
 }
 
@@ -600,15 +601,15 @@ pub mod pkg_selector {
             }
 
             // Never fingerprint a truncated workspace as a complete catalog.
-            let mut dirs = guard(BTreeSet::<Guarded<'_, String>>::new(), alloc);
-            let mut add_member = |full, left: &mut usize| -> Result<(), CliError> {
+            let mut dirs = BTreeSet::<String>::new();
+            let mut add_member = |full: String, left: &mut usize| -> Result<(), CliError> {
                 for pat in exclude_pats.iter() {
-                    if bounded_match(pat, Guarded::as_str(&full), left)? {
+                    if bounded_match(pat, full.as_str(), left)? {
                         return Ok(());
                     }
                 }
-                dirs.0.insert(full);
-                if dirs.0.len() > MAX_WORKSPACE_MEMBERS {
+                dirs.insert(full);
+                if dirs.len() > MAX_WORKSPACE_MEMBERS {
                     return Err(CliError::Usage("workspace exceeds the REPL catalog member limit"));
                 }
                 Ok(())
@@ -625,7 +626,7 @@ pub mod pkg_selector {
                 let clean = clean.strip_prefix("./").unwrap_or(clean);
                 Path::new(clean)?;
                 if !clean.contains(['*', '?', '[']) {
-                    add_member(guard(String::from(clean), alloc), &mut work_left)?;
+                    add_member(String::from(clean), &mut work_left)?;
                     continue;
                 }
                 let (parent, leaf_pat) = clean.rsplit_once('/').unwrap_or(("", clean));
@@ -654,16 +655,16 @@ pub mod pkg_selector {
                         continue;
                     }
                     let full = if parent.is_empty() {
-                        guard(String::from(name), alloc)
+                        String::from(name)
                     } else {
                         format_scratch(alloc, format_args!("{parent}/{name}"))
                     };
                     add_member(full, &mut work_left)?;
                 }
             }
-            let mut out = Vec::with_capacity(dirs.0.len().min(MAX_WORKSPACE_MEMBERS));
-            while let Some(dir) = dirs.0.pop_first() {
-                out.push(dir.dismiss().0);
+            let mut out = Vec::with_capacity(dirs.len().min(MAX_WORKSPACE_MEMBERS));
+            while let Some(dir) = dirs.pop_first() {
+                out.push(dir);
             }
             Ok(out)
         })

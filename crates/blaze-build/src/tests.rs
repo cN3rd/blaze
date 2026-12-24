@@ -1330,9 +1330,7 @@ fn union_widen_lowers_and_remaps_tags_via_air_interp() {
 
         // Evaluate `cond = true` and `cond = false` via `blaze_lir::interp::eval`.
         for cond_val in [1u128, 0u128] {
-            let mut mem = blaze_own::LinearGuard::new(EvalMem::new(), |m| {
-                blaze_own::DropWith::drop_with(m, alloc)
-            });
+            let mut mem = EvalMem::new();
             let sret_buf = [0u8; 16];
             let sret = mem.alloc_bytes(&sret_buf[..abc_size], false, abc_align, alloc);
             let report = eval(

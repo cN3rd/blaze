@@ -1694,7 +1694,7 @@ mod tests {
     #[cfg(unix)]
     use super::{
         ConfinedWorker, GuardedVec, Instant, PM_WORKER_FD, WORKER_INIT_DEADLINE, WorkerCallCtx,
-        WorkerTag, shared_guard, worker_cb_dispatch, worker_cb_reply, worker_read_frame,
+        WorkerTag, worker_cb_dispatch, worker_cb_reply, worker_read_frame,
     };
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     use super::{SandboxError, check_platform_confinement, run_worker_main};

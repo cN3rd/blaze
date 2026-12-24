@@ -153,7 +153,7 @@ fn word_spec_termination_checks_the_wrapping_branch() {
         let module = VerificationModule { specs: &[spec], bodies: &[] };
         assert!(matches!(
             prove_verification_module(&module, db, ProveBudget::DEFAULT, a)
-                .map(|reports| reports.drop_with(*a.alloc())),
+                .map(drop),
             Err(VerificationError::Termination { outcome: Outcome::Counterexample, .. })
         ));
         assert!(db.is_empty());
@@ -173,7 +173,7 @@ fn spec_call_requires_the_same_arithmetic_domain() {
             let module = VerificationModule { specs: &[spec], bodies: &[body] };
             assert!(matches!(
                 prove_verification_module(&module, db, ProveBudget::DEFAULT, a)
-                    .map(|reports| reports.drop_with(*a.alloc())),
+                    .map(drop),
                 Err(VerificationError::InvalidCall(_))
             ));
             assert!(db.is_empty());

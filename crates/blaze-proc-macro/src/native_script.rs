@@ -316,13 +316,13 @@ mod d96_tests {
         let primary = |kind, sdk| {
             super::sysroot_primary_read(&make(kind, sdk), alloc)
         };
-        assert_eq!(primary(Sysroot::LinuxHost, "/usr").0.as_str(), "/usr/include");
+        assert_eq!(primary(Sysroot::LinuxHost, "/usr").as_str(), "/usr/include");
         assert_eq!(
-            primary(Sysroot::LinuxHost, "/nix/store/abc-glibc-dev").0.as_str(),
+            primary(Sysroot::LinuxHost, "/nix/store/abc-glibc-dev").as_str(),
             "/nix/store/abc-glibc-dev/include"
         );
         assert_eq!(
-            primary(Sysroot::MacosSdk, "/Applications/Xcode.app/SDKs/MacOSX.sdk").0.as_str(),
+            primary(Sysroot::MacosSdk, "/Applications/Xcode.app/SDKs/MacOSX.sdk").as_str(),
             "/Applications/Xcode.app/SDKs/MacOSX.sdk"
         );
     }

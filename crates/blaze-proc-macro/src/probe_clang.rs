@@ -1931,7 +1931,7 @@ use crate::TestValue as _;
                 } else if s.starts_with(c_tasks_probe::OUTPUT) {
                     {
                         let rel = super::placeholder_filename(s, alloc);
-                        spawned_args.push(format!("{out_dir}/{}", rel.0.as_str()));
+                        spawned_args.push(format!("{out_dir}/{}", rel.as_str()));
                     }
                 } else {
                     spawned_args.push(s.to_owned());
@@ -2537,9 +2537,9 @@ use crate::TestValue as _;
             let unbound_sdk_segs = [super::Segment::SdkRoot];
             {
                 let rendered_lit = super::render_segments(&lit_segs, "/tmp/task-1", None, &[], alloc).required("lit");
-                assert_eq!(rendered_lit.0.as_str(), "-DROOT=\"$OUT_DIR\"");
+                assert_eq!(rendered_lit.as_str(), "-DROOT=\"$OUT_DIR\"");
                 let rendered_real = super::render_segments(&real_segs, "/tmp/task-1", None, &[], alloc).required("real");
-                assert_eq!(rendered_real.0.as_str(), "-DROOT=\"/tmp/task-1\"");
+                assert_eq!(rendered_real.as_str(), "-DROOT=\"/tmp/task-1\"");
                 assert!(
                     super::render_segments(&unbound_sdk_segs, "/tmp/task-1", None, &[], alloc).is_err(),
                     "Segment::SdkRoot without sdk_dir must be refused"
@@ -2665,7 +2665,7 @@ use crate::TestValue as _;
         let col_cx = col_io.cx(super::Duration::from_secs(5), bstd::mem::TASK_FRAME).required("col cx");
         let (n1, rel1, d1) = super::make_unique_task_dir(&col_dir, &col_clock, &col_cx, alloc).required("dir 1");
         let (n2, rel2, _) = super::make_unique_task_dir(&col_dir, &col_clock, &col_cx, alloc).required("dir 2");
-        assert_ne!(n1.0.as_str(), n2.0.as_str());
+        assert_ne!(n1.as_str(), n2.as_str());
         let f_rel = bstd::path::Path::new("tmp.c").required("tmp.c");
         d1.publish(&col_cx, &f_rel, bstd::fs::Content::bytes(b"int x;"), bstd::fs::Durable::No).required("write tmp.c");
         let guard1 = super::TaskDirGuard { io: &col_io, work_root: &col_dir, task_rel: rel1, cleaned: false };

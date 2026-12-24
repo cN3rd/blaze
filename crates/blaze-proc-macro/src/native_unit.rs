@@ -2282,11 +2282,11 @@ pub(crate) mod tests {
         let pkg = "crates/chainspec";
         let out = "/work/out/abc";
         let resolved = |raw: &str| { super::resolve_rerun_path(raw, ws, pkg, out, alloc) };
-        assert!(matches!(resolved("build.rs"), super::RerunTarget::WorkspaceRel(path) if path.0.as_str() == "crates/chainspec/build.rs"));
-        assert!(matches!(resolved("src/zone_verifier/pcrs.json"), super::RerunTarget::WorkspaceRel(path) if path.0.as_str() == "crates/chainspec/src/zone_verifier/pcrs.json"));
-        assert!(matches!(resolved("../../mainnet-network-identity.json"), super::RerunTarget::WorkspaceRel(path) if path.0.as_str() == "mainnet-network-identity.json"));
-        assert!(matches!(resolved("/repo/mainnet-network-identity.json"), super::RerunTarget::WorkspaceRel(path) if path.0.as_str() == "mainnet-network-identity.json"));
-        assert!(matches!(resolved("/workspace/crates/chainspec/build.rs"), super::RerunTarget::WorkspaceRel(path) if path.0.as_str() == "crates/chainspec/build.rs"));
+        assert!(matches!(resolved("build.rs"), super::RerunTarget::WorkspaceRel(path) if path.as_str() == "crates/chainspec/build.rs"));
+        assert!(matches!(resolved("src/zone_verifier/pcrs.json"), super::RerunTarget::WorkspaceRel(path) if path.as_str() == "crates/chainspec/src/zone_verifier/pcrs.json"));
+        assert!(matches!(resolved("../../mainnet-network-identity.json"), super::RerunTarget::WorkspaceRel(path) if path.as_str() == "mainnet-network-identity.json"));
+        assert!(matches!(resolved("/repo/mainnet-network-identity.json"), super::RerunTarget::WorkspaceRel(path) if path.as_str() == "mainnet-network-identity.json"));
+        assert!(matches!(resolved("/workspace/crates/chainspec/build.rs"), super::RerunTarget::WorkspaceRel(path) if path.as_str() == "crates/chainspec/build.rs"));
         assert!(matches!(resolved("/work/out/abc/gen.rs"), super::RerunTarget::OutDir));
         assert!(matches!(resolved("/work/out/abc/../input.rs"), super::RerunTarget::Escape));
         assert!(matches!(resolved("/repo"), super::RerunTarget::WorkspaceRoot));
@@ -2501,9 +2501,9 @@ pub(crate) mod tests {
             })
             .unwrap_or_else(|e| panic!("whitespace home must stage clang.cfg cleanly: {e}"));
             assert!(
-                !cfg_path.0.as_str().bytes().any(|b| b.is_ascii_whitespace()),
+                !cfg_path.as_str().bytes().any(|b| b.is_ascii_whitespace()),
                 "staged clang.cfg path for CCC_OVERRIDE_OPTIONS must be whitespace-free: {}",
-                cfg_path.0.as_str()
+                cfg_path.as_str()
             );
             let cfg_text = std::fs::read_to_string(cfg_path.as_str()).required("read staged clang.cfg");
             assert!(cfg_text.contains(native.shelf), "quoted shelf path with spaces must be preserved in clang.cfg: {cfg_text}");
@@ -2557,27 +2557,27 @@ pub(crate) mod tests {
         })
         .ok()
         .required("private 0700 parent must succeed");
-        assert_eq!(base.0.as_str(), private_s);
+        assert_eq!(base.as_str(), private_s);
         let created = private_dir.join(rel.as_str());
         assert_eq!(std::fs::symlink_metadata(&created).required("meta").mode() & 0o777, 0o700);
 
         // 2. Subsequent call creates a distinct atomic dir without touching the earlier one.
         std::fs::write(created.join("sentinel"), b"keep").required("sentinel");
         let (base2, rel2) = ({ super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", my_uid, alloc) }).ok().required("second dir");
-        assert_eq!(base2.0.as_str(), private_s);
-        assert_ne!(rel.0.as_str(), rel2.0.as_str());
+        assert_eq!(base2.as_str(), private_s);
+        assert_ne!(rel.as_str(), rel2.as_str());
         assert_eq!(std::fs::read(created.join("sentinel")).required("sentinel intact"), b"keep");
 
         // 3. A mode-0700 parent owned by a different uid is refused loudly.
         let wrong_uid = my_uid.wrapping_add(1);
         let uid_err = ({ super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", wrong_uid, alloc) }).err()
             .required("mode-0700 directory owned by another uid must be refused");
-        assert!(uid_err.0.as_str().contains("no whitespace-free private user-owned directory"), "unexpected error: {}", uid_err.0.as_str());
+        assert!(uid_err.as_str().contains("no whitespace-free private user-owned directory"), "unexpected error: {}", uid_err.as_str());
 
         // 4. When only shared/world-writable or whitespace paths are offered, refuses loudly.
         let err = ({ super::create_private_cfg_dir_in(&[("/tmp", false), (shared_s, false), ("/has space", false)], "blaze-test-cfg", my_uid, alloc) }).err()
             .required("must refuse when no private whitespace-free parent exists");
-        assert!(err.0.as_str().contains("no whitespace-free private user-owned directory"), "unexpected error: {}", err.0.as_str());
+        assert!(err.as_str().contains("no whitespace-free private user-owned directory"), "unexpected error: {}", err.as_str());
         let _ = std::fs::remove_dir_all(&root);
     }
 

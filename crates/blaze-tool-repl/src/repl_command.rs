@@ -742,12 +742,12 @@ pub fn eval_pipeline_in_process(
 // File-backed `.blzrepl` snapshot IO + optional private 0600 Unix socket accelerator
 // ---------------------------------------------------------------------------
 
-fn session_home<'a>(
+fn session_home(
     env: Option<&Env>,
-    alloc: Alloc<'a>,
-) -> Result<Option<crate::guarded::Guarded<'a, String>>, CliError> {
+    alloc: Alloc<'_>,
+) -> Result<Option<String>, CliError> {
     if let Some(path) = crate::host::blaze_home(env)? {
-        return Ok(Some({ guard(String::from(path.trim_end_matches('/')), alloc) }));
+        return Ok(Some(String::from(path.trim_end_matches('/'))));
     }
     Ok(crate::user_home(env)?.map(|home| {
         crate::guarded::format_scratch(alloc, format_args!("{}/{}", home.trim_end_matches('/'), crate::store::HOME_FOLDER))
