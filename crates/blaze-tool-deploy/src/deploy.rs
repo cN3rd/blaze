@@ -314,14 +314,14 @@ pub(crate) enum ServerScheme {
 
 /// Validated deploy server base URL (trailing `/` trimmed).
 #[derive(PartialEq, Eq)]
-pub(crate) struct ServerUrl<'a> {
-    base: Guarded<'a, CapString>,
+pub(crate) struct ServerUrl {
+    base: CapString,
     scheme: ServerScheme,
     is_ip_host: bool,
     loopback: bool,
 }
 
-impl<'a> ServerUrl<'a> {
+impl<'a> ServerUrl {
     pub(crate) fn parse_in(raw: &str, alloc: Alloc<'a>) -> Result<Self, DeployError<'a>> {
         if raw.len() > MAX_ENDPOINT_TEXT_BYTES || raw.chars().any(char::is_control) {
             return Err(DeployError::InvalidServerUrl {
@@ -360,7 +360,7 @@ impl<'a> ServerUrl<'a> {
         }
         let socket = origin.at().socket_addr();
         Ok(Self {
-            base: { guard(CapString::from(trimmed), alloc) },
+            base: { CapString::from(trimmed) },
             scheme,
             is_ip_host: socket.is_some(),
             loopback: socket.is_some_and(|addr| addr.ip().is_loopback())
@@ -390,11 +390,11 @@ impl<'a> ServerUrl<'a> {
 /// Intentionally implements neither `Debug` nor `Display` (rule 73) so the raw secret can never
 /// be logged, formatted, or leaked into diagnostics.
 #[derive(PartialEq, Eq)]
-pub(crate) struct DeployToken<'a> {
-    inner: Guarded<'a, CapString>,
+pub(crate) struct DeployToken {
+    inner: CapString,
 }
 
-impl<'a> DeployToken<'a> {
+impl<'a> DeployToken {
     /// Validates `raw` as an HTTP Bearer token (non-empty, visible ASCII without whitespace or
     /// control characters so HTTP header injection is impossible).
     pub(crate) fn parse_in(raw: &str, alloc: Alloc<'a>) -> Result<Self, DeployError<'a>> {
@@ -409,7 +409,7 @@ impl<'a> DeployToken<'a> {
                 why: "deploy auth token must contain only visible ASCII characters (no whitespace or control bytes)",
             });
         }
-        let inner = { guard(CapString::from(raw), alloc) };
+        let inner = { CapString::from(raw) };
         Ok(Self { inner })
     }
 
@@ -484,8 +484,8 @@ pub(crate) enum DeployError<'a> {
     BuildRefused { app: AppName, status: u16, reason: Guarded<'a, CapString> },
 }
 
-fn diagnostic<'a>(alloc: Alloc<'a>, s: &str) -> Guarded<'a, CapString> {
-    guard(CapString::from(s), alloc)
+fn diagnostic<'a>(alloc: Alloc<'a>, s: &str) -> CapString {
+    CapString::from(s)
 }
 
 impl fmt::Display for DeployError<'_> {
@@ -738,17 +738,17 @@ pub(crate) fn parse_package_name_from_cargo_toml<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Guarded<'a, CapString>, DeployError<'a>> {
     let text = core::str::from_utf8(toml_bytes).map_err(|err| DeployError::InvalidManifestToml {
-        why: guard(format_scratch(alloc, format_args!("Cargo.toml is not valid UTF-8: {err}")), alloc),
+        why: format_scratch(alloc, format_args!("Cargo.toml is not valid UTF-8: {err}")),
     })?;
     let parsed = blaze_toml::Document::with_parsed(text, blaze_toml::Limits::CARGO, alloc, |doc| {
         doc.root()
             .get("package")
             .and_then(|pkg| pkg.get("name"))
             .and_then(|name| name.as_str())
-            .map(|name| { guard(CapString::from(name), alloc) })
+            .map(|name| { CapString::from(name) })
     })
     .map_err(|err| DeployError::InvalidManifestToml {
-        why: guard(format_scratch(alloc, format_args!("{err}")), alloc),
+        why: format_scratch(alloc, format_args!("{err}")),
     })?;
     parsed.ok_or(DeployError::MissingPackageName)
 }
@@ -786,7 +786,7 @@ pub(crate) fn resolve_deploy_token_in<'a>(
     env_token: Option<&str>,
     ix_token: Option<&str>,
     alloc: Alloc<'a>,
-) -> Result<Option<DeployToken<'a>>, DeployError<'a>> {
+) -> Result<Option<DeployToken>, DeployError<'a>> {
     if let Some(raw) = flag {
         return DeployToken::parse_in(raw, alloc).map(Some);
     }
@@ -829,18 +829,18 @@ pub(crate) fn plan_upload_delta<'a, 's, 'data>(
     alloc: Alloc<'a>,
 ) -> Result<UploadPlan<'s, 'data>, DeployError<'a>> {
     // One ordered index tracks both requested digests and which ones we found.
-    let mut requested = guard(blaze_own::cap::BTreeMap::new(), alloc);
+    let mut requested = blaze_own::cap::BTreeMap::new();
     for &digest in missing {
         // Duplicate requests replace the same initial false flag before scanning.
-        let _previous = requested.0.insert(digest, false);
+        let _previous = requested.insert(digest, false);
     }
     let mut unique_blobs = {
-        Scratch::with_capacity(requested.0.len().min(snapshot.files.len()), alloc)
+        Scratch::with_capacity(requested.len().min(snapshot.files.len()), alloc)
     };
     let mut synced_files = 0;
     let mut synced_bytes = 0u64;
     for file in snapshot.files.iter() {
-        if let Some(found) = requested.0.get_mut(&file.digest) {
+        if let Some(found) = requested.get_mut(&file.digest) {
             synced_files += 1;
             if !*found {
                 *found = true;
@@ -849,11 +849,11 @@ pub(crate) fn plan_upload_delta<'a, 's, 'data>(
             }
         }
     }
-    for (digest, found) in requested.0.iter() {
+    for (digest, found) in requested.iter() {
         if !*found {
             return Err(DeployError::Protocol {
                 endpoint: DeployEndpoint::Negotiate,
-                detail: guard(format_scratch(alloc, format_args!("server requested unknown blob digest `{digest}`")), alloc),
+                detail: format_scratch(alloc, format_args!("server requested unknown blob digest `{digest}`")),
             });
         }
     }
@@ -870,7 +870,7 @@ fn copy_bytes<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Scratch<u8> {
 fn digest_text<'a, 'h>(hex: &'h [u8; 64], endpoint: DeployEndpoint, alloc: Alloc<'a>) -> Result<&'h str, DeployError<'a>> {
     core::str::from_utf8(hex).map_err(|err| DeployError::Protocol {
         endpoint,
-        detail: guard(format_scratch(alloc, format_args!("invalid UTF-8 in encoded digest: {err}")), alloc),
+        detail: format_scratch(alloc, format_args!("invalid UTF-8 in encoded digest: {err}")),
     })
 }
 
@@ -885,7 +885,7 @@ pub(crate) fn encode_negotiate_request_in<'a>(
     let mut w = JsonWriter::new_in(&mut out, alloc);
     let map_err = |err: bstd::json::StreamError| DeployError::Protocol {
         endpoint: DeployEndpoint::Negotiate,
-        detail: guard(format_scratch(alloc, format_args!("failed to encode negotiate JSON: {err:?}")), alloc),
+        detail: format_scratch(alloc, format_args!("failed to encode negotiate JSON: {err:?}")),
     };
     w.event(&Event::StartMap).map_err(map_err)?;
     w.event(&Event::Key(JsonStr::plain("app"))).map_err(map_err)?;
@@ -922,7 +922,7 @@ pub(crate) fn encode_upload_request_in<'a>(
     let mut w = JsonWriter::new_in(&mut out, alloc);
     let map_err = |err: bstd::json::StreamError| DeployError::Protocol {
         endpoint: DeployEndpoint::Upload,
-        detail: guard(format_scratch(alloc, format_args!("failed to encode upload JSON: {err:?}")), alloc),
+        detail: format_scratch(alloc, format_args!("failed to encode upload JSON: {err:?}")),
     };
     w.event(&Event::StartMap).map_err(map_err)?;
     w.event(&Event::Key(JsonStr::plain("app"))).map_err(map_err)?;
@@ -961,7 +961,7 @@ pub(crate) fn encode_build_request_in<'a>(
     let mut w = JsonWriter::new_in(&mut out, alloc);
     let map_err = |err: bstd::json::StreamError| DeployError::Protocol {
         endpoint: DeployEndpoint::Build,
-        detail: guard(format_scratch(alloc, format_args!("failed to encode build JSON: {err:?}")), alloc),
+        detail: format_scratch(alloc, format_args!("failed to encode build JSON: {err:?}")),
     };
     let manifest_hex_arr: [u8; 64] = blaze_hex::encode_array(&snapshot.manifest_digest.0);
     let manifest_hex = digest_text(&manifest_hex_arr, DeployEndpoint::Build, alloc)?;
@@ -999,8 +999,8 @@ pub(crate) fn encode_build_request_in<'a>(
 fn read_response_in<'a>(
     body: &[u8],
     alloc: Alloc<'a>,
-) -> Result<Value<Alloc<'a>>, Guarded<'a, CapString>> {
-    let invalid = |err: bstd::json::Error| guard(format_scratch(alloc, format_args!("{err}")), alloc);
+) -> Result<Value<Alloc<'a>>, CapString> {
+    let invalid = |err: bstd::json::Error| format_scratch(alloc, format_args!("{err}"));
     let mut reader = bstd::json::Reader::new_in(body, RESPONSE_LIMITS, alloc).map_err(invalid)?;
     let mut counts = [0usize; RESPONSE_LIMITS.most_depth + 1];
     // Allow a full services list with five fields per record and room for stats.
@@ -1026,7 +1026,7 @@ fn read_response_in<'a>(
 }
 
 /// Extracts `"error"` (and optional `"detail"`) from a JSON error body, or falls back to trimmed UTF-8 text.
-fn extract_error_reason<'a>(body: &[u8], alloc: Alloc<'a>) -> Guarded<'a, CapString> {
+fn extract_error_reason<'a>(body: &[u8], alloc: Alloc<'a>) -> CapString {
     if body.len() > MAX_REASON_BYTES {
         return diagnostic(alloc, "server error body exceeds 16 KiB");
     }
@@ -1037,7 +1037,7 @@ fn extract_error_reason<'a>(body: &[u8], alloc: Alloc<'a>) -> Guarded<'a, CapStr
                 if let Some(Value::Text(detail)) = map.get("detail") {
                     let detail = detail.as_str().trim();
                     if !detail.is_empty() {
-                        return guard(format_scratch(alloc, format_args!("{message}: {detail}")), alloc);
+                        return format_scratch(alloc, format_args!("{message}: {detail}"));
                     }
                 }
                 return diagnostic(alloc, message);
@@ -1060,7 +1060,7 @@ fn response_string<'a>(
         .filter(|s| s.len() <= MAX_ENDPOINT_TEXT_BYTES && !s.trim().is_empty() && !s.chars().any(char::is_control))
         .ok_or_else(|| DeployError::Protocol {
             endpoint,
-            detail: guard(format_scratch(alloc, format_args!("missing or invalid response string `{key}`")), alloc),
+            detail: format_scratch(alloc, format_args!("missing or invalid response string `{key}`")),
         })?;
     if key == "code_hash" && (!matches!(text.len(), 16 | 32 | 64)
         || !text.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -1073,16 +1073,16 @@ fn response_string<'a>(
     if matches!(key, "url" | "direct_url") {
         let url = Url::parse(text).map_err(|err| DeployError::Protocol {
             endpoint,
-            detail: guard(format_scratch(alloc, format_args!("invalid response URL `{key}`: {}", err.why.says())), alloc),
+            detail: format_scratch(alloc, format_args!("invalid response URL `{key}`: {}", err.why.says())),
         })?;
         if url.origin().is_none() || !matches!(url.scheme().as_str(), "http" | "https") {
             return Err(DeployError::Protocol {
                 endpoint,
-                detail: guard(format_scratch(alloc, format_args!("expected HTTP(S) URL in `{key}`")), alloc),
+                detail: format_scratch(alloc, format_args!("expected HTTP(S) URL in `{key}`")),
             });
         }
     }
-    Ok({ guard(CapString::from(text), alloc) })
+    Ok({ CapString::from(text) })
 }
 
 fn response_count<'a>(
@@ -1093,7 +1093,7 @@ fn response_count<'a>(
 ) -> Result<u64, DeployError<'a>> {
     map.get(key).and_then(Value::as_u64).ok_or_else(|| DeployError::Protocol {
         endpoint,
-        detail: guard(format_scratch(alloc, format_args!("missing or invalid unsigned response count `{key}`")), alloc),
+        detail: format_scratch(alloc, format_args!("missing or invalid unsigned response count `{key}`")),
     })
 }
 
@@ -1116,7 +1116,7 @@ pub(crate) fn decode_negotiate_response_in<'a>(
 ) -> Result<Scratch<FileDigest>, DeployError<'a>> {
     let val = read_response_in(body, alloc).map_err(|err| DeployError::Protocol {
         endpoint: DeployEndpoint::Negotiate,
-        detail: guard(format_scratch(alloc, format_args!("invalid JSON in negotiate response: {err}")), alloc),
+        detail: format_scratch(alloc, format_args!("invalid JSON in negotiate response: {err}")),
     })?;
     let Value::Map(ref map) = val else {
         return Err(DeployError::Protocol {
@@ -1142,12 +1142,12 @@ pub(crate) fn decode_negotiate_response_in<'a>(
         let Value::Text(hex) = item else {
             return Err(DeployError::Protocol {
                 endpoint: DeployEndpoint::Negotiate,
-                detail: guard(format_scratch(alloc, format_args!("negotiate `missing[{idx}]` is not a hex string")), alloc),
+                detail: format_scratch(alloc, format_args!("negotiate `missing[{idx}]` is not a hex string")),
             });
         };
         let digest = FileDigest::from_lower_hex(hex.as_str()).map_err(|err| DeployError::Protocol {
             endpoint: DeployEndpoint::Negotiate,
-            detail: guard(format_scratch(alloc, format_args!("negotiate `missing[{idx}]` is not a valid 64-char lowercase BLAKE3 hex digest: {err}")), alloc),
+            detail: format_scratch(alloc, format_args!("negotiate `missing[{idx}]` is not a valid 64-char lowercase BLAKE3 hex digest: {err}")),
         })?;
         out.push(digest);
     }
@@ -1171,7 +1171,7 @@ fn decode_upload_receipt<'a>(
     }
     let val = read_response_in(body, alloc).map_err(|err| DeployError::Protocol {
         endpoint: DeployEndpoint::Upload,
-        detail: guard(format_scratch(alloc, format_args!("invalid JSON in upload response: {err}")), alloc),
+        detail: format_scratch(alloc, format_args!("invalid JSON in upload response: {err}")),
     })?;
     let Value::Map(ref map) = val else {
         return Err(DeployError::Protocol {
@@ -1226,7 +1226,7 @@ pub(crate) fn decode_build_response_in<'a>(
     let endpoint = DeployEndpoint::Build;
     let val = read_response_in(body, alloc).map_err(|err| DeployError::Protocol {
         endpoint,
-        detail: guard(format_scratch(alloc, format_args!("invalid JSON in build response: {err}")), alloc),
+        detail: format_scratch(alloc, format_args!("invalid JSON in build response: {err}")),
     })?;
     let map = val.as_map().ok_or_else(|| DeployError::Protocol {
         endpoint,
@@ -1250,18 +1250,18 @@ pub(crate) fn decode_build_response_in<'a>(
     if app.as_str() != expected_app.as_str() {
         return Err(DeployError::Protocol {
             endpoint: DeployEndpoint::Build,
-            detail: guard(format_scratch(alloc, format_args!(
+            detail: format_scratch(alloc, format_args!(
                 "build response app mismatch: expected `{}`, server answered `{}`",
                 expected_app.as_str(),
                 app.as_str()
-            )), alloc),
+            )),
         });
     }
     let url = req_str("url")?;
     let code_digest = req_str("code_digest")?;
     FileDigest::from_lower_hex(code_digest.as_str()).map_err(|err| DeployError::Protocol {
         endpoint,
-        detail: guard(format_scratch(alloc, format_args!("invalid code digest: {err}")), alloc),
+        detail: format_scratch(alloc, format_args!("invalid code digest: {err}")),
     })?;
     let generation = req_u64("generation")?;
     let migrated_instances = req_u64("migrated_instances")?;
@@ -1386,7 +1386,7 @@ impl<'a, 's, 'data> DeployProtocol<'a, 's, 'data> {
                 if stored.is_some_and(|n| usize::try_from(n) != Ok(self.uploaded_blobs)) {
                     return Err(DeployError::Protocol {
                         endpoint: DeployEndpoint::Upload,
-                        detail: guard(format_scratch(self.alloc, format_args!("stored count differs from {} uploaded blobs", self.uploaded_blobs)), self.alloc),
+                        detail: format_scratch(self.alloc, format_args!("stored count differs from {} uploaded blobs", self.uploaded_blobs)),
                     });
                 }
                 let build_body = encode_build_request_in(&self.app, &self.domain, self.snapshot, self.alloc)?;
@@ -1463,7 +1463,7 @@ pub(crate) fn format_deploy_summary_in<'a>(outcome: &DeployOutcome<'_>, alloc: A
 pub(crate) fn format_dry_run_in<'a>(
     app: &AppName,
     domain: &DeployDomain,
-    server: &ServerUrl<'_>,
+    server: &ServerUrl,
     snapshot: &DeploySnapshot<'_>,
     alloc: Alloc<'a>,
 ) -> CapString {
@@ -1538,7 +1538,7 @@ pub(crate) fn decode_binary_deploy_response_in<'a>(
     }
     let val = read_response_in(body, alloc).map_err(|err| DeployError::Protocol {
         endpoint: DeployEndpoint::V1Deploy,
-        detail: guard(format_scratch(alloc, format_args!("invalid JSON in /v1/deploy response: {err}")), alloc),
+        detail: format_scratch(alloc, format_args!("invalid JSON in /v1/deploy response: {err}")),
     })?;
     let Value::Map(ref map) = val else {
         return Err(DeployError::Protocol {
@@ -1552,11 +1552,11 @@ pub(crate) fn decode_binary_deploy_response_in<'a>(
     if service.as_str() != expected_app.as_str() {
         return Err(DeployError::Protocol {
             endpoint: DeployEndpoint::V1Deploy,
-            detail: guard(format_scratch(alloc, format_args!(
+            detail: format_scratch(alloc, format_args!(
                 "/v1/deploy response service mismatch: expected `{}`, server answered `{}`",
                 expected_app.as_str(),
                 service.as_str()
-            )), alloc),
+            )),
         });
     }
     let Some(Value::Bool(reloaded)) = map.get("reloaded") else {
@@ -1578,7 +1578,7 @@ pub(crate) fn format_binary_dry_run_in<'a>(
     digest: FileDigest,
     port: u16,
     supervisor: bool,
-    server: &ServerUrl<'_>,
+    server: &ServerUrl,
     alloc: Alloc<'a>,
 ) -> CapString {
     let human = format_bytes_human_in(size_bytes, alloc);
@@ -1643,7 +1643,7 @@ pub(crate) fn decode_rollback_response_in<'a>(
     }
     let val = read_response_in(body, alloc).map_err(|err| DeployError::Protocol {
         endpoint: DeployEndpoint::V1Rollback,
-        detail: guard(format_scratch(alloc, format_args!("invalid JSON in /v1/rollback response: {err}")), alloc),
+        detail: format_scratch(alloc, format_args!("invalid JSON in /v1/rollback response: {err}")),
     })?;
     let Value::Map(ref map) = val else {
         return Err(DeployError::Protocol {
@@ -1663,11 +1663,11 @@ pub(crate) fn decode_rollback_response_in<'a>(
     if service.as_str() != expected_app.as_str() {
         return Err(DeployError::Protocol {
             endpoint: DeployEndpoint::V1Rollback,
-            detail: guard(format_scratch(alloc, format_args!(
+            detail: format_scratch(alloc, format_args!(
                 "/v1/rollback response service mismatch: expected `{}`, server answered `{}`",
                 expected_app.as_str(),
                 service.as_str()
-            )), alloc),
+            )),
         });
     }
     let code_hash = req_str("code_hash")?;
@@ -1731,7 +1731,7 @@ pub(crate) fn decode_services_response_in<'a>(
     }
     let val = read_response_in(body, alloc).map_err(|err| DeployError::Protocol {
         endpoint: DeployEndpoint::V1Services,
-        detail: guard(format_scratch(alloc, format_args!("invalid JSON in /v1/services response: {err}")), alloc),
+        detail: format_scratch(alloc, format_args!("invalid JSON in /v1/services response: {err}")),
     })?;
     let Value::Map(ref map) = val else {
         return Err(DeployError::Protocol {
@@ -1752,7 +1752,7 @@ pub(crate) fn decode_services_response_in<'a>(
         let Value::Map(smap) = item else {
             return Err(DeployError::Protocol {
                 endpoint: DeployEndpoint::V1Services,
-                detail: guard(format_scratch(alloc, format_args!("/v1/services `services[{idx}]` must be a JSON object")), alloc),
+                detail: format_scratch(alloc, format_args!("/v1/services `services[{idx}]` must be a JSON object")),
             });
         };
         let req_str = |key: &str| response_string(smap, key, DeployEndpoint::V1Services, alloc);
@@ -1854,7 +1854,7 @@ fn open_project_dir<'a>(
         }
         let rel = crate::checkout::checked_path(rel_str).map_err(DeployError::Path)?;
         return fs.home(cx, "/", &rel).map_err(|err| DeployError::WalkLimit {
-            why: guard(format_scratch(alloc, format_args!("cannot open `{raw}`: {err}")), alloc),
+            why: format_scratch(alloc, format_args!("cannot open `{raw}`: {err}")),
         });
     }
     match crate::checkout::checkout(path_arg, frame).map_err(DeployError::Path)? {
@@ -1873,7 +1873,7 @@ fn read_file_bounded<'a>(
     let before = dir.look(cx, rel).map_err(DeployError::Fs)?;
     if before.look.kind != EntryKind::File {
         return Err(DeployError::WalkLimit {
-            why: guard(format_scratch(alloc, format_args!("{} must be a regular file, found {:?}", rel.as_str(), before.look.kind)), alloc),
+            why: format_scratch(alloc, format_args!("{} must be a regular file, found {:?}", rel.as_str(), before.look.kind)),
         });
     }
     if before.look.len > MAX_DEPLOY_FILE_BYTES {
@@ -1885,15 +1885,15 @@ fn read_file_bounded<'a>(
     }
     // Bound the driver request too, even if the file grows between stat and open.
     let probe = usize::try_from(before.look.len + 1).map_err(|err| DeployError::WalkLimit {
-        why: guard(format_scratch(alloc, format_args!("file limit for `{}` exceeds address space: {err}", rel.as_str())), alloc),
+        why: format_scratch(alloc, format_args!("file limit for `{}` exceeds address space: {err}", rel.as_str())),
     })?;
     let scratch = Frame::with_reserve(probe.max(4096), Tag::Other).map_err(|err| DeployError::WalkLimit {
-        why: guard(format_scratch(alloc, format_args!("cannot reserve file buffer: {err}")), alloc),
+        why: format_scratch(alloc, format_args!("cannot reserve file buffer: {err}")),
     })?;
     let mut bytes = Bytes::new_in(&scratch, "deploy source file");
     let read = dir.read_range_confined(cx, rel, 0, probe, &mut bytes).map_err(DeployError::Fs)?;
     let size = u64::try_from(read).map_err(|err| DeployError::WalkLimit {
-        why: guard(format_scratch(alloc, format_args!("size of `{}` exceeds u64: {err}", rel.as_str())), alloc),
+        why: format_scratch(alloc, format_args!("size of `{}` exceeds u64: {err}", rel.as_str())),
     })?;
     if size > MAX_DEPLOY_FILE_BYTES {
         return Err(DeployError::FileTooLarge {
@@ -1906,7 +1906,7 @@ fn read_file_bounded<'a>(
         || dir.look(cx, rel).map_err(DeployError::Fs)? != before
     {
         return Err(DeployError::WalkLimit {
-            why: guard(format_scratch(alloc, format_args!("{} changed while reading", rel.as_str())), alloc),
+            why: format_scratch(alloc, format_args!("{} changed while reading", rel.as_str())),
         });
     }
     Ok({ copy_bytes(bytes.as_slice(), alloc) })
@@ -1931,7 +1931,7 @@ fn read_project_snapshot<'a>(
             EntryKind::Dir => {
                 if is_root && should_include_path(name) {
                     return Err(DeployError::WalkLimit {
-                        why: guard(format_scratch(alloc, format_args!("{name} must be a regular file, found a directory")), alloc),
+                        why: format_scratch(alloc, format_args!("{name} must be a regular file, found a directory")),
                     });
                 }
                 return Ok(!is_excluded_dir(name) && (!is_root || matches!(name, "src" | "crates")));
@@ -1961,7 +1961,7 @@ fn read_project_snapshot<'a>(
             EntryKind::Link | EntryKind::Other | EntryKind::Gone | EntryKind::Unknown => {
                 if !is_root || matches!(name, "Cargo.toml" | "Cargo.lock" | "build.rs" | "src" | "crates") {
                     return Err(DeployError::WalkLimit {
-                        why: guard(format_scratch(alloc, format_args!("{} is not a stable regular file or directory", path.as_str())), alloc),
+                        why: format_scratch(alloc, format_args!("{} is not a stable regular file or directory", path.as_str())),
                     });
                 }
             }
@@ -1972,10 +1972,10 @@ fn read_project_snapshot<'a>(
         WalkFailure::Fs(err) => DeployError::Fs(err),
         WalkFailure::Path(err) => DeployError::Path(err),
         WalkFailure::Visit(err) => err,
-        WalkFailure::Missing(err) => DeployError::WalkLimit { why: guard(format_scratch(alloc, format_args!("{err}")), alloc) },
+        WalkFailure::Missing(err) => DeployError::WalkLimit { why: format_scratch(alloc, format_args!("{err}")) },
         WalkFailure::Limit(why) => DeployError::WalkLimit { why: diagnostic(alloc, why) },
         WalkFailure::Absent(path) => DeployError::WalkLimit {
-            why: guard(format_scratch(alloc, format_args!("{} disappeared during deploy", path.as_str())), alloc),
+            why: format_scratch(alloc, format_args!("{} disappeared during deploy", path.as_str())),
         },
     })?;
 
@@ -1991,7 +1991,7 @@ fn read_project_snapshot<'a>(
             });
         }
         {
-            raw_entries.push((guard(CapString::from(rel.as_str()), alloc), bytes));
+            raw_entries.push((CapString::from(rel.as_str()), bytes));
         }
     }
 
@@ -2043,7 +2043,7 @@ fn read_target<'a, 'p>(
             }
             let entry = if ext == "rs" { "src/main.rs" } else { "src/main.bl" };
             let mut entries = { Scratch::with_capacity(1, alloc) };
-            entries.push((guard(CapString::from(entry), alloc), bytes));
+            entries.push((CapString::from(entry), bytes));
             return Ok(DeployTarget::Source {
                 snapshot: DeploySnapshot::from_entries_in(entries, alloc)?,
                 fallback_name: stem,
@@ -2109,32 +2109,32 @@ struct HttpReply {
 }
 
 /// Transport abstraction chosen ONCE up front from [`ServerUrl`] (rule 3: no fallback).
-enum DeployTransport<'a, 'data> {
+enum DeployTransport<'a> {
     /// Plain `http://<ip>:<port>` directly over `bstd::requests::Http::over` + `bstd::net::Net`.
     BstdHttp {
         cx: &'a Cx,
         http: Http,
-        server: &'a ServerUrl<'data>,
-        token: Option<&'a DeployToken<'data>>,
+        server: &'a ServerUrl,
+        token: Option<&'a DeployToken>,
     },
     /// `https://...` or DNS hostname over `blaze-http` (`feature = "fetch"`).
     #[cfg(feature = "fetch")]
     BlazeHttp {
         handle: blaze_http::driver::Handle,
         shared: blaze_own::SharedAlloc<'static>,
-        server: &'a ServerUrl<'data>,
-        token: Option<&'a DeployToken<'data>>,
+        server: &'a ServerUrl,
+        token: Option<&'a DeployToken>,
         next_key: u64,
     },
 }
 
-impl<'a, 'data> DeployTransport<'a, 'data> {
+impl<'a, 'data> DeployTransport<'a> {
     fn open(
         cx: &'a Cx,
         net: Option<&Net>,
         clock: &Clock,
-        server: &'a ServerUrl<'data>,
-        token: Option<&'a DeployToken<'data>>,
+        server: &'a ServerUrl,
+        token: Option<&'a DeployToken>,
         heap: &'static blaze_own::Heap,
     ) -> Result<Self, DeployError<'static>> {
         // Choose transport ONCE up front from stated facts (rule 3).
@@ -2157,14 +2157,14 @@ impl<'a, 'data> DeployTransport<'a, 'data> {
                 blaze_http::roots::system(places, alloc).map_err(|err| {
                     DeployError::Network {
                         endpoint: DeployEndpoint::Negotiate,
-                        detail: guard(format_scratch(alloc, format_args!("HTTPS TLS root setup failed: {err}")), alloc),
+                        detail: format_scratch(alloc, format_args!("HTTPS TLS root setup failed: {err}")),
                     }
                 })?
             } else {
                 blaze_http::roots::with_roots(blaze_http::roots::empty_roots()).map_err(|err| {
                     DeployError::Network {
                         endpoint: DeployEndpoint::Negotiate,
-                        detail: guard(format_scratch(alloc, format_args!("HTTP TLS config setup failed: {err}")), alloc),
+                        detail: format_scratch(alloc, format_args!("HTTP TLS config setup failed: {err}")),
                     }
                 })?
             };
@@ -2181,7 +2181,7 @@ impl<'a, 'data> DeployTransport<'a, 'data> {
             let handle = blaze_http::driver::Handle::spawn(blaze_http::Client::new(config), 2)
                 .map_err(|err| DeployError::Network {
                     endpoint: DeployEndpoint::Negotiate,
-                    detail: guard(format_scratch(alloc, format_args!("blaze-http driver failed to start: {err}")), alloc),
+                    detail: format_scratch(alloc, format_args!("blaze-http driver failed to start: {err}")),
                 })?;
             Ok(DeployTransport::BlazeHttp { handle, shared, server, token, next_key: 1 })
         }
@@ -2232,14 +2232,14 @@ impl<'a, 'data> DeployTransport<'a, 'data> {
                 let accept = HttpHeader::new("accept", "application/json").map_err(|err| {
                     DeployError::Protocol {
                         endpoint,
-                        detail: guard(format_scratch(alloc, format_args!("invalid accept header: {err}")), alloc),
+                        detail: format_scratch(alloc, format_args!("invalid accept header: {err}")),
                     }
                 })?;
                 let ct_header = match content_type {
                     Some(ct) => Some(HttpHeader::new("content-type", ct).map_err(|err| {
                         DeployError::Protocol {
                             endpoint,
-                            detail: guard(format_scratch(alloc, format_args!("invalid content-type header: {err}")), alloc),
+                            detail: format_scratch(alloc, format_args!("invalid content-type header: {err}")),
                         }
                     })?),
                     None => None,
@@ -2249,7 +2249,7 @@ impl<'a, 'data> DeployTransport<'a, 'data> {
                     Some(val) => Some(HttpHeader::new("authorization", val.as_str()).map_err(|err| {
                         DeployError::Protocol {
                             endpoint,
-                            detail: guard(format_scratch(alloc, format_args!("invalid authorization header: {err}")), alloc),
+                            detail: format_scratch(alloc, format_args!("invalid authorization header: {err}")),
                         }
                     })?),
                     None => None,
@@ -2289,13 +2289,13 @@ impl<'a, 'data> DeployTransport<'a, 'data> {
                 let scratch = Frame::with_reserve(MAX_RESPONSE_BYTES, Tag::Other).map_err(|err| {
                     DeployError::Network {
                         endpoint,
-                        detail: guard(format_scratch(alloc, format_args!("failed to reserve HTTP response frame: {err}")), alloc),
+                        detail: format_scratch(alloc, format_args!("failed to reserve HTTP response frame: {err}")),
                     }
                 })?;
                 let mut resp_bytes = Bytes::with_capacity_in(&scratch, "blaze deploy HTTP response", MAX_RESPONSE_BYTES)
                     .map_err(|err| DeployError::Network {
                         endpoint,
-                        detail: guard(format_scratch(alloc, format_args!("cannot allocate response body: {err}")), alloc),
+                        detail: format_scratch(alloc, format_args!("cannot allocate response body: {err}")),
                     })?;
                 let response = http.request(cx, &req, &mut resp_bytes).map_err(|err| map_bstd_http_err(endpoint, err, alloc))?;
                 if response.body != resp_bytes.len() || response.hops != 0 || response.range.is_some() {
@@ -2372,7 +2372,7 @@ impl<'a, 'data> DeployTransport<'a, 'data> {
                             | Kind::RedirectsNowhere { .. } | Kind::TooBig { .. }
                             | Kind::Io { .. } | Kind::Gzip(_) | Kind::InUse => Err(DeployError::Network {
                                 endpoint,
-                                detail: guard(format_scratch(alloc, format_args!("{err}")), alloc),
+                                detail: format_scratch(alloc, format_args!("{err}")),
                             }),
                         },
                     },
@@ -2405,14 +2405,14 @@ fn map_bstd_http_err<'a>(endpoint: DeployEndpoint, err: HttpError, alloc: Alloc<
         | HttpKind::Unending { .. } | HttpKind::Redirect(_) | HttpKind::MethodRedirect { .. }
         | HttpKind::Location(_) | HttpKind::Transport(_) | HttpKind::Handler(_) | HttpKind::InvalidState
         | HttpKind::Stopped(bstd::Stopped::Cancelled { .. } | bstd::Stopped::OutOfMemory { .. }
-            | bstd::Stopped::Stalled { .. }) => DeployError::Network { endpoint, detail: guard(format_scratch(alloc, format_args!("{err}")), alloc) },
+            | bstd::Stopped::Stalled { .. }) => DeployError::Network { endpoint, detail: format_scratch(alloc, format_args!("{err}")) },
     }
 }
 
 /// Drives [`DeployProtocol`] over `transport` in at most [`MAX_PROTOCOL_STEPS`] exchanges.
 fn drive_deploy<'a>(
     protocol: &mut DeployProtocol<'a, '_, '_>,
-    transport: &mut DeployTransport<'_, '_>,
+    transport: &mut DeployTransport<'_>,
     alloc: Alloc<'a>,
 ) -> Result<DeployOutcome<'a>, DeployError<'a>> {
     let mut step = protocol.start()?;
@@ -2429,7 +2429,7 @@ fn drive_deploy<'a>(
         DeployStep::Done(outcome) => Ok(outcome),
         DeployStep::Post { endpoint, .. } => Err(DeployError::Protocol {
             endpoint,
-            detail: guard(format_scratch(alloc, format_args!("protocol exceeded bound of {MAX_PROTOCOL_STEPS} HTTP steps")), alloc),
+            detail: format_scratch(alloc, format_args!("protocol exceeded bound of {MAX_PROTOCOL_STEPS} HTTP steps")),
         }),
     }
 }
@@ -2517,9 +2517,9 @@ pub(crate) fn command(
             | DeployError::Network { detail: reason, .. } = &mut err
         {
             if reason.as_str().chars().any(char::is_control) {
-                let mut clean = guard(CapString::new(), alloc);
+                let mut clean = CapString::new();
                 for ch in reason.as_str().chars().filter(|ch| !ch.is_control()) {
-                    clean.0.push(ch);
+                    clean.push(ch);
                 }
                 *reason = clean;
             }
@@ -2532,12 +2532,12 @@ pub(crate) fn command(
     let write_reply = |line: &str| -> Result<(), CliError> {
         if let Some(secret) = token.as_ref() {
             if line.contains(secret.inner.as_str()) {
-                let mut safe = guard(CapString::new(), alloc);
+                let mut safe = CapString::new();
                 for (index, part) in line.split(secret.inner.as_str()).enumerate() {
                     if index != 0 {
-                        safe.0.push_str("<redacted>");
+                        safe.push_str("<redacted>");
                     }
-                    safe.0.push_str(part);
+                    safe.push_str(part);
                 }
                 out.line(cx, safe.as_str())?;
                 return Ok(());
@@ -2904,7 +2904,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
         let raw_entries = {
             let mut raw = Scratch::with_capacity(entries.len(), alloc);
             for &(path, body) in entries {
-                let path = guard(CapString::from(path), alloc);
+                let path = CapString::from(path);
                 let mut bytes = Scratch::with_capacity(body.len(), alloc);
                 bytes.extend_from_slice(body);
                 raw.push((path, bytes));
@@ -2937,7 +2937,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
             };
             assert_eq!(endpoint, DeployEndpoint::Negotiate);
             let neg_json = core::str::from_utf8(body.as_slice()).map_err(|err| DeployError::Protocol {
-                endpoint, detail: guard(format_scratch(alloc, format_args!("{err}")), alloc),
+                endpoint, detail: format_scratch(alloc, format_args!("{err}")),
             })?;
             assert!(neg_json.contains("\"app\":\"payments\""));
             assert!(neg_json.contains("\"path\":\"Cargo.toml\""));
@@ -2953,7 +2953,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
             assert_eq!(endpoint, DeployEndpoint::Upload);
             let up_val = read_json_in(body.as_slice(), JsonLimits::SHIPPED, alloc)
                 .map_err(|err| DeployError::Protocol {
-                    endpoint, detail: guard(format_scratch(alloc, format_args!("{err}")), alloc),
+                    endpoint, detail: format_scratch(alloc, format_args!("{err}")),
                 })?;
             let blobs = up_val.as_map().and_then(|map| map.get("blobs")).and_then(Value::as_list)
                 .ok_or(DeployError::Usage("expected upload blobs list"))?;
@@ -3050,15 +3050,15 @@ use core::sync::atomic::{AtomicBool, Ordering};
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let mut list = {
-            let mut list = guard(CapString::from("[0"), alloc);
+            let mut list = CapString::from("[0");
             for _ in 1..MAX_RESPONSE_ITEMS {
-                list.0.push_str(",0");
+                list.push_str(",0");
             }
             list
         };
         let at_limit = format_scratch(alloc, format_args!("{list}]"));
         assert!(read_response_in(at_limit.as_bytes(), alloc).is_ok());
-        list.0.push_str(",0]");
+        list.push_str(",0]");
         assert!(read_response_in(list.as_bytes(), alloc).is_err());
         assert!(read_response_in(b"[[[[[[[[[]]]]]]]]]", alloc).is_err());
         assert!(read_response_in(b"[[1,2],[3,4]]", alloc).is_ok());
@@ -3438,7 +3438,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
         let (status_line, resp_body) = if unauthorized {
             (
                 "401 Unauthorized",
-                diagnostic(alloc, r#"{"ok":false,"error":"unauthorized: missing or invalid bearer token"}"#).dismiss().0,
+                diagnostic(alloc, r#"{"ok":false,"error":"unauthorized: missing or invalid bearer token"}"#),
             )
         } else {
             match path {
@@ -3452,7 +3452,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
                 };
                 let mut st = state.lock();
                 st.negotiate_calls += 1;
-                let mut list = guard(CapString::new(), alloc);
+                let mut list = CapString::new();
                 for entry in files.iter() {
                     let Value::Map(fmap) = entry else { panic!("malformed deploy request entry") };
                     let Some(Value::Text(p)) = fmap.get("path") else { panic!("malformed deploy request entry") };
@@ -3463,11 +3463,11 @@ use core::sync::atomic::{AtomicBool, Ordering};
                     };
                     if !st.blobs.contains_key(&digest) {
                         if !list.is_empty() {
-                            list.0.push(',');
+                            list.push(',');
                         }
-                        list.0.push('"');
-                        list.0.push_str(hex.as_str());
-                        list.0.push('"');
+                        list.push('"');
+                        list.push_str(hex.as_str());
+                        list.push('"');
                     }
                 }
                 ("200 OK", format_scratch(alloc, format_args!(r#"{{"missing":[{list}]}}"#)))
@@ -3848,7 +3848,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
                 let mut header_end = None;
                 let mut content_len = 0usize;
                 let mut content_type = OwnString::new_in(TestHeap);
-                let mut auth = guard(CapString::new(), alloc);
+                let mut auth = CapString::new();
                 while header_end.is_none() {
                     assert!(raw.len() < 16 * 1024, "oversized mock headers");
                     let Ok(n) = stream.read(&mut chunk) else { panic!("mock request read") };
@@ -3892,7 +3892,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
                 let Some(body) = raw.as_slice().get(body_start..end) else { panic!("complete request body") };
 
                 let (status_line, resp_body) = if auth.as_str() != MOCK_DEPLOY_BEARER {
-                    ("401 Unauthorized", diagnostic(alloc, r#"{"error":"invalid_capability_token"}"#).dismiss().0)
+                    ("401 Unauthorized", diagnostic(alloc, r#"{"error":"invalid_capability_token"}"#))
                 } else {
                     let mut st = srv_state.lock();
                     match (method, path) {
@@ -3904,7 +3904,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
                                 st.reject_next = false;
                                 (
                                     "400 Bad Request",
-                                    diagnostic(alloc, r#"{"error":"verification_failed","detail":"SVC instruction forbidden"}"#).dismiss().0,
+                                    diagnostic(alloc, r#"{"error":"verification_failed","detail":"SVC instruction forbidden"}"#),
                                 )
                             } else {
                                 let digest = FileDigest::hash_bytes(body);
@@ -3955,10 +3955,10 @@ use core::sync::atomic::{AtomicBool, Ordering};
                                     )),
                                 )
                             } else {
-                                ("400 Bad Request", diagnostic(alloc, r#"{"error":"no_previous_version"}"#).dismiss().0)
+                                ("400 Bad Request", diagnostic(alloc, r#"{"error":"no_previous_version"}"#))
                             }
                         }
-                        _ => ("404 Not Found", diagnostic(alloc, r#"{"error":"not_found"}"#).dismiss().0),
+                        _ => ("404 Not Found", diagnostic(alloc, r#"{"error":"not_found"}"#)),
                     }
                 };
 

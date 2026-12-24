@@ -1814,9 +1814,9 @@ fn write_run_diagnostic(
     let frame = cx.frame();
     let erased = blaze_own::Erased::new(frame);
     let alloc = erased.handle();
-    let mut drawn = guarded::guard(blaze_own::cap::String::new(), alloc);
+    let mut drawn = blaze_own::cap::String::new();
     match plain::view(view, err.is_terminal()) {
-        View::Json => { plain::json_refused(&mut drawn.0, words, alloc) },
+        View::Json => { plain::json_refused(&mut drawn, words, alloc) },
         mode @ (View::Agent | View::Person) => {
             let caps = if mode == View::Person {
                 diagnostic_caps(env, err, color)?
@@ -1828,7 +1828,7 @@ fn write_run_diagnostic(
             {
                 let mut details = guarded::Scratch::new(alloc);
                 details.extend(lines);
-                frame::message(&mut drawn.0, blaze_report::Severity::Error, headline, details.as_slice(), caps, alloc);
+                frame::message(&mut drawn, blaze_report::Severity::Error, headline, details.as_slice(), caps, alloc);
             }
         }
     }
@@ -3697,7 +3697,7 @@ use std::fmt::Write as _;
         let wire = program::encode_grants_wire(&parsed, true, blaze_own::testing::heap().alloc())
             .expect("encode grants")
             .expect("remote grant wire");
-        assert_eq!(wire.0.as_str(), "1:fs-read=.");
+        assert_eq!(wire.as_str(), "1:fs-read=.");
     }
 
     #[test]

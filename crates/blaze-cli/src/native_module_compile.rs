@@ -4066,7 +4066,7 @@ const MAX_PROC_MACRO_NAMES: usize = 65_536;
 const MAX_PROC_MACRO_MACROS_BYTES: usize = 8 * 1024 * 1024;
 
 /// Only a catalog measured from the borrowed exports can reach the staging transaction.
-struct MacroCatalog(crate::guarded::Guarded<'static, blaze_own::cap::String>);
+struct MacroCatalog(blaze_own::cap::String);
 
 impl MacroCatalog {
     fn encode(entries: &[blaze_scope::task::ProcHarnessEntry<'_>], alloc: Alloc<'static>) -> Result<Self, SelfCompileError> {
@@ -4084,7 +4084,7 @@ impl MacroCatalog {
         let bytes = MAX_PROC_MACRO_MACROS_BYTES - budget.0;
         let text = { <blaze_own::cap::String as blaze_own::cap::TryAlloc>::try_reserved(bytes) }
             .map_err(|why| SelfCompileError::StoreError(std::format!("allocating proc-macro catalog: {why:?}")))?;
-        let mut text = crate::guarded::guard(text, alloc);
+        let mut text = text;
         Self::write(entries, &mut text)?;
         Ok(Self(text))
     }
@@ -4572,15 +4572,15 @@ fn compile_unit_to_native(
     // Collect `root_unit` + transitive host dependency closure in deterministic sorted order (Rule 25).
     let (unit_order, unit_to_pos) = { let alloc = resolve_alloc;
         let mut unit_order = crate::guarded::Scratch::new(alloc);
-        let mut unit_to_pos = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), resolve_alloc);
+        let mut unit_to_pos = blaze_own::cap::BTreeMap::new();
         let mut stack = crate::guarded::Scratch::new(alloc);
         stack.push(root_unit);
         while let Some(uid) = stack.pop() {
-            if unit_to_pos.0.contains_key(&uid) {
+            if unit_to_pos.contains_key(&uid) {
                 continue;
             }
             let pos = unit_order.len();
-            unit_to_pos.0.insert(uid, pos);
+            unit_to_pos.insert(uid, pos);
             unit_order.push(uid);
             let Some(u) = graph.units.get(uid.index()) else {
                 continue;
@@ -4721,7 +4721,7 @@ fn compile_unit_to_native(
         slot,
         root_unit,
         unit_order.as_slice(),
-        &unit_to_pos.0,
+        &unit_to_pos,
         pm_hook.as_ref(),
         &dep_pm_keys_by_unit,
         mode,
@@ -6416,7 +6416,7 @@ struct WaveCodeStore<'s, 'a> {
     pinned: RefCell<Map<CodeKey, &'a [u8], FixedState, Alloc<'a>>>,
     frame: &'a Frame,
     publication: Publication,
-    owner_name: crate::guarded::Guarded<'static, blaze_own::cap::Vec<u8>>,
+    owner_name: blaze_own::cap::Vec<u8>,
 }
 
 impl<'s, 'a> WaveCodeStore<'s, 'a> {
@@ -6435,7 +6435,7 @@ impl<'s, 'a> WaveCodeStore<'s, 'a> {
             pinned: RefCell::new(Map::new(MapOpts { hasher: FixedState, alloc, capacity: None })),
             frame,
             publication: Publication::Idle,
-            owner_name: crate::guarded::guard(blaze_own::cap::Vec::new(), heap_alloc),
+            owner_name: blaze_own::cap::Vec::new(),
         }
     }
 
@@ -6444,8 +6444,8 @@ impl<'s, 'a> WaveCodeStore<'s, 'a> {
     fn set_next_put_owner(&mut self, owner: ItemKey, name: &[u8], poly: Option<&PolyCanonicalArtifact>) {
         self.publication = if poly.is_some() { Publication::Poly(owner) } else { Publication::Ordinary(owner) };
         { 
-            self.owner_name.0.clear();
-            self.owner_name.0.extend_from_slice(name);
+            self.owner_name.clear();
+            self.owner_name.extend_from_slice(name);
         }
     }
 
@@ -6484,7 +6484,7 @@ impl CodeStore for WaveCodeStore<'_, '_> {
                 return Ok(());
             }
             Publication::Ordinary(owner) if class == CodeClass::Toolchain => {
-                classify_entry_shard(owner, self.owner_name.0.as_slice(), bytes, self.ids)
+                classify_entry_shard(owner, self.owner_name.as_slice(), bytes, self.ids)
             }
             Publication::Ordinary(_) | Publication::Idle | Publication::Pointer(..) => None,
         };
@@ -9137,16 +9137,16 @@ use crate::own_process::TestValue;
         let graph = host_graph(units, alloc);
         let unit_order = [UnitId(0), UnitId(1), UnitId(3), UnitId(2)];
         let unit_to_pos = {
-            let mut positions = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
+            let mut positions = blaze_own::cap::BTreeMap::new();
             for (pos, &uid) in unit_order.iter().enumerate() {
-                positions.0.insert(uid, pos);
+                positions.insert(uid, pos);
             }
             positions
         };
-        let order = super::native_module_link_order(&graph, &unit_order, &unit_to_pos.0, alloc);
+        let order = super::native_module_link_order(&graph, &unit_order, &unit_to_pos, alloc);
         assert_eq!(order.len(), 4);
         let pos_of = |uid: UnitId| {
-            let p = *unit_to_pos.0.get(&uid).must("unit position");
+            let p = *unit_to_pos.get(&uid).must("unit position");
             order.iter().position(|&x| x == p).must("present in link order")
         };
         assert_eq!(pos_of(UnitId(0)), 0, "root must come first");
@@ -10223,9 +10223,9 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
         let members = [(pkg_id("local_helper"), "crates/local_helper", blaze_world::PathKind::Member)];
         let keys_for = |unit_order: &[UnitId], output: &[u8]| {
             let positions = {
-                let mut m = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
+                let mut m = blaze_own::cap::BTreeMap::new();
                 for (pos, &uid) in unit_order.iter().enumerate() {
-                    m.0.insert(uid, pos);
+                    m.insert(uid, pos);
                 }
                 m
             };
@@ -10240,7 +10240,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
                     lock: &lock,
                     members: &members,
                     unit_order,
-                    unit_to_pos: &positions.0,
+                    unit_to_pos: &positions,
                     dep_script_bytes: &scripts,
                 },
                 alloc,

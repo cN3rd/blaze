@@ -440,11 +440,11 @@ impl Event<'_, '_> {
 /// Text into bytes in the loop's allocator.
 pub(crate) struct Text<'v, 'a>(pub(crate) &'v mut Scratch<u8>, pub(crate) Alloc<'a>);
 
-struct Words<'v, 'a>(&'v mut Guarded<'a, String>);
+struct Words<'v>(&'v mut String);
 
-impl fmt::Write for Words<'_, '_> {
+impl fmt::Write for Words<'_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        self.0.0.push_str(s);
+        self.0.push_str(s);
         Ok(())
     }
 }
@@ -457,13 +457,13 @@ enum RefusalReason<'e> {
 
 /// A test blaze started and could not finish ([`Event::NotRun`]), its words printed into the
 /// request's frame so the report outlives every child.
-struct NotBuilt<'a, 'r> {
+struct NotBuilt<'r> {
     test: TestId,
     path: &'r str,
     /// The whole cause, as its NOT RUN line prints it.
-    why: Guarded<'a, String>,
+    why: String,
     /// The cause's class ([`crate::test_drive::NotRunCause::group`]), as the closing lines group it.
-    group: Guarded<'a, String>,
+    group: String,
     /// A helper binary not served, not code not built (counted apart).
     bin: bool,
 }
@@ -513,7 +513,7 @@ pub(crate) struct TestLoop<'a, 'r> {
     not_run: Scratch<NotRun<'r>>,
     /// The reason borrows the stopped child's instance only while it is printed into this
     /// request's frame. The report can then outlive every child, even when they finish early.
-    not_built: Scratch<NotBuilt<'a, 'r>>,
+    not_built: Scratch<NotBuilt<'a>>,
     flaky: Scratch<Finding>,
     filtered: u32,
     failed: u32,
@@ -912,9 +912,9 @@ impl<'a, 'r> TestLoop<'a, 'r> {
             Plant::None | Plant::KeepFailures => match why {
                 RefusalReason::BeforeStart(why) => {  self.not_run.push(NotRun { test, path, why: why.words() }); },
                 RefusalReason::Stopped(cause) => {
-                    let mut why = guard(String::new(), self.alloc);
+                    let mut why = String::new();
                     write!(Words(&mut why), "{cause}").map_err(|_| LoopError::Report(ReportError::Write))?;
-                    let mut group = guard(String::new(), self.alloc);
+                    let mut group = String::new();
                     cause.group(&mut Words(&mut group)).map_err(|_| LoopError::Report(ReportError::Write))?;
                     let bin = matches!(cause, crate::test_drive::NotRunCause::Bin(_));
                     {  self.not_built.push(NotBuilt { test, path, why, group, bin }); }
@@ -1016,7 +1016,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                         let owner = current.owner(test)?;
                         current.changes.push(Change { suite: owner, test, last: Some(Last::NotKept(why)), micros: ended.ran.micros, asks: Some(asks) });
                         if let Some(detail) = ended.detail.not_kept_detail.filter(|detail| !detail.is_empty()) {
-                            { let alloc = self.alloc; self.not_kept_details.push((self.entries.len(), guard(str::to_owned(detail), alloc))); }
+                            { let alloc = self.alloc; self.not_kept_details.push((self.entries.len(), str::to_owned(detail))); }
                         }
                     }
                     (Outcome::Passed { .. }, _) | (Outcome::Cached(_) | Outcome::Ignored | Outcome::Bench, _) => {}
@@ -1113,7 +1113,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
     }
 
     pub(crate) fn not_built_at(&self, idx: usize) -> Option<(TestId, &'r str, &str)> {
-        self.not_built.get(idx).map(|row| (row.test, row.path, row.group.0.as_str()))
+        self.not_built.get(idx).map(|row| (row.test, row.path, row.group.as_str()))
     }
 
     pub(crate) fn owner_of_test(&self, test: TestId) -> Option<SuiteId> {
@@ -1151,8 +1151,8 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         for NotBuilt { test, path, why, .. } in self.not_built.iter() {
             // In the text form the driver prints this typed cause itself, which may contain
             // several lines. In JSON the report escapes it into one event.
-            {  refused.push(NotRun { test: *test, path, why: if json { why.0.as_str() } else { "" } }); }
-            {  order.push((*path, *test, Some(true), why.0.as_str())); }
+            {  refused.push(NotRun { test: test, path, why: if json { why.as_str() } else { "" } }); }
+            {  order.push((*path, test, Some(true), why.as_str())); }
         }
         let mut has_not_kept = false;
         for entry in self.entries.iter() {
@@ -1164,14 +1164,14 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                 {  order.push((entry.path, entry.test, None, "")); }
             }
         }
-        let mut rendered = guard(String::new(), self.alloc);
+        let mut rendered = String::new();
         let entries = self.report_entries();
         report::summary_with(&mut Words(&mut rendered), style, &entries, self.filtered, &self.flaky, &refused, self.alloc)?;
         // summary_with emits the refusals first and the ordinary rows second, each sorted
         // by (path, test), then flaky findings and one closing line (plus an optional collapsed
         // `note` footer when `!json && !style.verbose && has_not_kept`). Both iterators borrow
         // the same buffer. Consume one line per typed row without inspecting child output.
-        let mut refusals = rendered.0.as_str().split_inclusive('\n');
+        let mut refusals = rendered.as_str().split_inclusive('\n');
         let mut ordinary = refusals.clone().skip(refused.len());
         order.sort_unstable_by_key(|&(path, test, _, _)| (path, test));
         let mut lines = { let alloc = self.alloc; Scratch::with_capacity(order.len(), alloc) };
@@ -1326,7 +1326,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                 not_run.push((row.why, row.path));
             }
             for row in self.not_built.iter() {
-                not_run.push((row.group.0.as_str(), row.path));
+                not_run.push((row.group.as_str(), row.path));
             }
             let mut failed = Scratch::new(alloc);
             for entry in self.entries.iter() {
@@ -1370,7 +1370,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
             }
         }
         for row in self.not_built.iter() {
-            {  refused.push(NotRun { test: row.test, path: row.path, why: row.why.0.as_str() }); }
+            {  refused.push(NotRun { test: row.test, path: row.path, why: row.why.as_str() }); }
         }
         let entries = self.report_entries();
         report::summary_with(&mut Text(&mut text, self.alloc), style, &entries, self.filtered, &self.flaky, &refused, self.alloc)?;

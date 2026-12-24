@@ -1849,7 +1849,7 @@ pub(crate) fn present(snapshot: &StoreSnapshot, one: &Unopened) -> Result<Result
 /// per unique crate per phase.
 pub(crate) struct CrateRecordsCache<'r> {
     slots: crate::guarded::Scratch<Option<(Input, CrateRecords<'r>)>>,
-    present: crate::guarded::Guarded<'static, blaze_own::cap::Vec<Option<Unopened>>>,
+    present: blaze_own::cap::Vec<Option<Unopened>>,
 }
 
 impl<'r> CrateRecordsCache<'r> {
@@ -1857,7 +1857,7 @@ impl<'r> CrateRecordsCache<'r> {
         {
             let mut slots = crate::guarded::Scratch::new(alloc);
             slots.resize(len, None);
-            CrateRecordsCache { slots, present: crate::guarded::guard(blaze_own::cap::Vec::new(), alloc) }
+            CrateRecordsCache { slots, present: blaze_own::cap::Vec::new() }
         }
     }
 
@@ -1902,10 +1902,10 @@ impl<'r> CrateRecordsCache<'r> {
         at: usize,
         unreadable: Option<&'static str>,
     ) -> Result<Result<Unopened, crate::engine_bodies::CutWhy>, CliError> {
-        if self.present.0.is_empty() && !self.slots.is_empty() {
-            {  self.present.0.resize(self.slots.len(), None); }
+        if self.present.is_empty() && !self.slots.is_empty() {
+            {  self.present.resize(self.slots.len(), None); }
         }
-        if let Some(cached) = self.present.0.get(at).copied().flatten() {
+        if let Some(cached) = self.present.get(at).copied().flatten() {
             return Ok(Ok(cached));
         }
         let scope_name = blaze_drive::key::crate_scope_name(&list.key(at));
@@ -1922,7 +1922,7 @@ impl<'r> CrateRecordsCache<'r> {
         let present = if names.live_names().sections(input).is_some() { Ok(Ok(())) } else { present(snapshot, &unopened) };
         match present {
             Ok(Ok(())) => {
-                if let Some(slot) = self.present.0.get_mut(at) {
+                if let Some(slot) = self.present.get_mut(at) {
                     *slot = Some(unopened);
                 }
                 Ok(Ok(unopened))
@@ -4555,10 +4555,10 @@ use super::{
         let payloads = payloads(&names);
         // Force raw encoding independently of compression thresholds and origin formats.
         let alloc = heap.alloc();
-        let mut raw = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        ({ ExpansionRecord::write_raw("raw", &[], &mut raw.0) }).expect("raw record");
-        let raw_key = blaze_scope::expansion_records::record_key(raw.0.as_slice());
-        let snapshot = kept_with_extra(&names, true, Some(raw.0.as_slice()));
+        let mut raw = blaze_own::cap::Vec::new();
+        ({ ExpansionRecord::write_raw("raw", &[], &mut raw) }).expect("raw record");
+        let raw_key = blaze_scope::expansion_records::record_key(raw.as_slice());
+        let snapshot = kept_with_extra(&names, true, Some(raw.as_slice()));
         let key = names.crates()[0].key;
         let full = SharedExpansionCache::new(heap);
         full.entries.store(MOST_CACHED_EXPANSIONS, core::sync::atomic::Ordering::Relaxed);

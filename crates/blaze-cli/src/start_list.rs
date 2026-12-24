@@ -420,11 +420,11 @@ struct Spans {
 /// The groups of a list being made, in the order pushed; at most [`MOST_ROWS`] rows. Kept as
 /// groups (each part in one arena), so a group is whole by construction: there is no row of
 /// data or names without its code row to push.
-pub(crate) struct Rows<'a> {
+pub(crate) struct Rows {
     data: crate::guarded::Scratch<Datum>,
     named: crate::guarded::Scratch<Symbol>,
     values: crate::guarded::Scratch<u8>,
-    groups: crate::guarded::Guarded<'a, blaze_own::cap::Vec<Spans>>,
+    groups: blaze_own::cap::Vec<Spans>,
     /// The rows the groups take in a list.
     rows: usize,
 }
@@ -436,13 +436,13 @@ fn span(start: usize, end: usize) -> (u32, u32) {
     (Cast::<usize, u32>::truncate(start), Cast::<usize, u32>::truncate(end))
 }
 
-impl<'a> Rows<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Rows<'a> {
+impl<'a> Rows {
+    pub(crate) fn new_in(alloc: Alloc<'a>) -> Rows {
         Rows {
             data: crate::guarded::Scratch::new(alloc),
             named: crate::guarded::Scratch::new(alloc),
             values: crate::guarded::Scratch::new(alloc),
-            groups: crate::guarded::guard(blaze_own::cap::Vec::new(), alloc),
+            groups: blaze_own::cap::Vec::new(),
             rows: 0,
         }
     }
@@ -472,7 +472,7 @@ impl<'a> Rows<'a> {
         self.data.extend_from_slice(data);
         self.named.extend_from_slice(named);
         self.values.extend_from_slice(values);
-        self.groups.0.push(Spans {
+        self.groups.push(Spans {
             data: span(at.0, self.data.len()),
             named: span(at.1, self.named.len()),
             values: span(at.2, self.values.len()),
@@ -501,13 +501,13 @@ impl<'a> Rows<'a> {
     /// Whether no group was pushed.
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
-        self.groups.0.is_empty()
+        self.groups.is_empty()
     }
 
     /// The groups, in the order pushed.
     pub(crate) fn groups(&self) -> impl ExactSizeIterator<Item = Group<'_>> + Clone + '_ {
         let range = |(from, to): (u32, u32)| idx(from)..idx(to);
-        self.groups.0.iter().map(move |at| Group { data: &self.data[range(at.data)], named: &self.named[range(at.named)], values: &self.values[range(at.values)], code: at.code })
+        self.groups.iter().map(move |at| Group { data: &self.data[range(at.data)], named: &self.named[range(at.named)], values: &self.values[range(at.values)], code: at.code })
     }
 
     /// Every row as a [`Line`], in list order: a test's view.

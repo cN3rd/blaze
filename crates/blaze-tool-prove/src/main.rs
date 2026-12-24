@@ -40,7 +40,7 @@ pub(crate) enum CliError {
     Fs(FsError),
     Out(OutError),
     Manifest(blaze_toml::Error),
-    Layout(Guarded<'static, blaze_own::cap::String>),
+    Layout(blaze_own::cap::String),
     LayoutAllocation { reason: blaze_own::TextHead<160>, source: blaze_own::AllocFailure },
     Text { what: &'static str },
     Number { what: &'static str, source: core::num::ParseIntError },
@@ -61,7 +61,7 @@ impl CliError {
         let storage = Alloc::from(diagnostics);
         let saved = {  blaze_own::cap::try_to_owned(reason.as_str()) };
         match saved {
-            Ok(text) => Self::Layout(guard(text, storage)),
+            Ok(text) => Self::Layout(text),
             Err(source) => Self::LayoutAllocation { reason: blaze_own::TextHead::of(reason.as_str()), source },
         }
     }
@@ -191,11 +191,11 @@ pub(crate) mod units {
         }
         let Some(first) = parts.next() else { return Ok("") };
         { let alloc = Alloc::of(frame);
-            let mut joined = guard(String::with_capacity(manifest_path.len().min(4096)), alloc);
-            joined.0.push_str(first);
+            let mut joined = String::with_capacity(manifest_path.len().min(4096));
+            joined.push_str(first);
             for part in parts {
-                joined.0.push('/');
-                joined.0.push_str(part);
+                joined.push('/');
+                joined.push_str(part);
             }
             Ok(&*frame.alloc_str(joined.as_str()))
         }

@@ -679,9 +679,9 @@ pub fn read_geometry_sidecar(sidecar_path: &str) -> Option<LauncherGeometry> {
     LauncherGeometry::decode(&bytes)
 }
 
-fn sidecar_temp<'a>(sidecar_path: &str, pid: u32, alloc: Alloc<'a>) -> Guarded<'a, String> {
-    let mut tmp = guard(String::with_capacity(sidecar_path.len().saturating_add(24)), alloc);
-    format_into(&mut tmp.0, format_args!("{sidecar_path}.tmp.{pid}"), alloc);
+fn sidecar_temp<'a>(sidecar_path: &str, pid: u32, alloc: Alloc<'a>) -> String {
+    let mut tmp = String::with_capacity(sidecar_path.len().saturating_add(24));
+    format_into(&mut tmp, format_args!("{sidecar_path}.tmp.{pid}"), alloc);
     tmp
 }
 
@@ -725,7 +725,7 @@ pub fn write_geometry_sidecar(
     use blaze_sys::posix::proc::rename_at;
 
     let path = { sidecar_temp(sidecar_path, pid, alloc) };
-    let tmp = &path.0;
+    let tmp = &path;
     remove_staged(tmp.as_str())?;
     let flags = OpenFlags::WRITE
         .with(OpenFlags::CREATE)
@@ -925,14 +925,14 @@ pub fn clone_and_patch_launcher(
         .ok_or(ClonePatchError::Slot("slot out of bounds"))?;
 
     let path = {
-        let mut path = guard(String::with_capacity(output_path.len().saturating_add(32)), alloc);
+        let mut path = String::with_capacity(output_path.len().saturating_add(32));
         match output_path.rsplit_once('/') {
-            Some((dir, file)) => format_into(&mut path.0, format_args!("{dir}/.{file}.blaze-jit-{pid}.tmp"), alloc),
-            None => format_into(&mut path.0, format_args!(".{output_path}.blaze-jit-{pid}.tmp"), alloc),
+            Some((dir, file)) => format_into(&mut path, format_args!("{dir}/.{file}.blaze-jit-{pid}.tmp"), alloc),
+            None => format_into(&mut path, format_args!(".{output_path}.blaze-jit-{pid}.tmp"), alloc),
         }
         path
     };
-    let tmp = &path.0;
+    let tmp = &path;
 
     // Clear any stale temp file from a crashed prior run (ignore only ENOENT).
     let clear_staged = || remove_staged(tmp.as_str()).map_err(|error| match error {
@@ -1196,9 +1196,9 @@ impl fmt::Display for JitManifestError {
 impl<'a> JitBuildManifest<'a> {
     /// Serializes this manifest into deterministic `key=value\n` UTF-8 text (all paths hex-encoded
     /// so arbitrary spaces/newlines never corrupt line parsing).
-    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Guarded<'b, String> {
-        let mut text = guard(String::new(), alloc);
-        let out = &mut text.0;
+    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> String {
+        let mut text = String::new();
+        let out = &mut text;
         format_into(out, format_args!(
             "mode=jit-exec\nversion={JIT_MANIFEST_VERSION}\nblaze_hex={}\ncheckout_hex={}\n",
             Hex(self.blaze.as_bytes()), Hex(self.checkout.as_bytes()),
@@ -1378,7 +1378,7 @@ mod tests {
             launcher_digest: [0x44; 32],
         };
         let payload = { original.encode(alloc) };
-        let encoded = &payload.0;
+        let encoded = &payload;
         assert!(encoded.len() < STUB_SLOT_SIZE - STUB_SLOT_HEADER);
         assert!(encoded.as_str().contains("\npackage_hex=68656c6c6f\nbin_hex=68656c6c6f\n"));
 
@@ -1395,7 +1395,7 @@ mod tests {
             ..original.clone()
         };
         let only_encoded = { blaze_home_only.encode(alloc) };
-        let only_decoded = JitBuildManifest::decode(only_encoded.0.as_bytes(), &frame)
+        let only_decoded = JitBuildManifest::decode(only_encoded.as_bytes(), &frame)
             .map_err(|err| err.to_string())?;
         assert_eq!(only_decoded, blaze_home_only);
         assert!(only_decoded.home_root() == Some(HomeRoot::BlazeHome("/tmp/isolated-blaze-home")));

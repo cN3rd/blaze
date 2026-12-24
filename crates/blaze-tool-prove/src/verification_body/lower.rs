@@ -71,23 +71,23 @@ pub(super) fn declare<'id, 'src>(
     }
     for (index, (name, params, width)) in declarations.enumerate() {
         let owner = symbol(index)?;
-        let mut vars = guard(CompactVec::new(), *alloc.alloc());
+        let mut vars = CompactVec::new();
         for (i, param) in params.iter().enumerate() {
             if params.iter().take(i).any(|p| p.name == param.name) {
                 return Err(Error::DuplicateName(TextHead::of(param.name)));
             }
             let var = ir.add_var(param.name, param.sort.lower()?)?;
-            push(&mut vars.0, var)?;
+            push(&mut vars, var)?;
         }
-        let mut calls = guard(CompactVec::new(), *alloc.alloc());
+        let mut calls = CompactVec::new();
         let mut cx = Lower {
             width: width?,
-            ir, env, module, symbols, owner, params, vars: vars.0.as_slice(), calls: &mut calls.0, alloc,
+            ir, env, module, symbols, owner, params, vars: vars.as_slice(), calls: &mut calls, alloc,
         };
         if let Some(spec) = module.specs.get(index) {
             let body = cx.expr(&spec.body, 0)?;
             let measure = spec.decreases.as_ref().map(|e| cx.expr(e, 0)).transpose()?;
-            env.add_spec_def(ir, owner, vars.0.as_slice(), spec.result_sort.lower()?, body, measure)?;
+            env.add_spec_def(ir, owner, vars.as_slice(), spec.result_sort.lower()?, body, measure)?;
         } else {
             let body = module.bodies.get(index - module.specs.len())
                 .ok_or_else(|| Error::InvalidCall(TextHead::of(name)))?;
@@ -95,7 +95,7 @@ pub(super) fn declare<'id, 'src>(
             let pre = cx.pred(&body.requires, 0)?;
             let post = cx.pred(&body.ensures, 0)?;
             let measure = body.decreases.as_ref().map(|e| cx.expr(e, 0)).transpose()?;
-            env.add_lemma_contract(ir, owner, vars.0.as_slice(), pre, post, measure)?;
+            env.add_lemma_contract(ir, owner, vars.as_slice(), pre, post, measure)?;
         }
     }
     env.check_no_mutual_recursion(ir, alloc)?;
@@ -127,10 +127,10 @@ impl<'src, 'id, 'a> Lower<'_, '_, 'src, 'id, 'a> {
             .map(|(_, &var)| var).ok_or_else(|| Error::UnknownVariable(TextHead::of(name)))
     }
 
-    fn args(&mut self, args: &[Expr<'src>], depth: u32) -> Result<Guarded<'a, CompactVec<ExprId>>, Error> {
+    fn args(&mut self, args: &[Expr<'src>], depth: u32) -> Result<CompactVec<ExprId>, Error> {
         let a = *self.alloc.alloc();
-        let mut values = guard(CompactVec::new(), a);
-        for arg in args { push(&mut values.0, self.expr(arg, depth)?)?; }
+        let mut values = CompactVec::new();
+        for arg in args { push(&mut values, self.expr(arg, depth)?)?; }
         Ok(values)
     }
 
@@ -179,7 +179,7 @@ impl<'src, 'id, 'a> Lower<'_, '_, 'src, 'id, 'a> {
                         return Err(Error::InvalidCall(TextHead::of(callee))),
                 };
                 let args = self.args(args, d)?;
-                self.ir.app_n(sym, args.0.as_slice())?
+                self.ir.app_n(sym, args.as_slice())?
             }
             Expr::Ite { cond, then_expr, else_expr } => {
                 let cond = self.pred(cond, d)?;
@@ -229,9 +229,9 @@ impl<'src, 'id, 'a> Lower<'_, '_, 'src, 'id, 'a> {
         Ok(match *stmt {
             Stmt::Nop => self.ir.nop()?,
             Stmt::Seq(items) => {
-                let mut ids = guard(CompactVec::new(), *a.alloc());
-                for item in items { push(&mut ids.0, self.stmt(mode, item, d)?)?; }
-                self.ir.seq(ids.0.as_slice())?
+                let mut ids = CompactVec::new();
+                for item in items { push(&mut ids, self.stmt(mode, item, d)?)?; }
+                self.ir.seq(ids.as_slice())?
             }
             Stmt::Assign { var, expr } => {
                 // A lemma postcondition is instantiated at the original argument.
@@ -283,7 +283,7 @@ impl<'src, 'id, 'a> Lower<'_, '_, 'src, 'id, 'a> {
                 }
                 push(self.calls, index)?;
                 let values = self.args(args, d)?;
-                let args = values.0.as_slice();
+                let args = values.as_slice();
                 // VC generation instantiates the registered template, including argument domains.
                 let (pre, post) = (lemma.requires, lemma.ensures);
                 if is_recursive {

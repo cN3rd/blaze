@@ -481,11 +481,11 @@ pub fn with_cap_bundle<'id, A: Allocator, T>(
 
     let erased = Erased::new(alloc.alloc());
     let profile_alloc = erased.handle();
-    let mut seatbelt_sbpl = guard(Vec::new(), profile_alloc);
-    let mut landlock_plan_text = guard(Vec::new(), profile_alloc);
+    let mut seatbelt_sbpl = Vec::new();
+    let mut landlock_plan_text = Vec::new();
 
     if has_native_ffi {
-        let mut sbpl_sink = BytePut { buf: &mut seatbelt_sbpl.0, alloc: profile_alloc, failed: false };
+        let mut sbpl_sink = BytePut { buf: &mut seatbelt_sbpl, alloc: profile_alloc, failed: false };
         synthesize_macos_seatbelt(&policy_guard, &mut sbpl_sink);
         if sbpl_sink.failed {
             return Err(CapSandboxError::AllocFailure);
@@ -495,7 +495,7 @@ pub fn with_cap_bundle<'id, A: Allocator, T>(
             synthesize_linux_landlock(&policy_guard, alloc).map_err(CapSandboxError::Cap)?,
             move |p: LandlockPlan<'id>| p.free(alloc),
         );
-        let mut ll_sink = BytePut { buf: &mut landlock_plan_text.0, alloc: profile_alloc, failed: false };
+        let mut ll_sink = BytePut { buf: &mut landlock_plan_text, alloc: profile_alloc, failed: false };
         write_landlock_plan(&plan, &mut ll_sink);
         if ll_sink.failed {
             return Err(CapSandboxError::AllocFailure);
@@ -506,8 +506,8 @@ pub fn with_cap_bundle<'id, A: Allocator, T>(
     consume(PreparedCapBundle {
         manifest_bytes: manifest_bytes.as_slice(),
         manifest_digest,
-        seatbelt_sbpl: seatbelt_sbpl.0.as_slice(),
-        landlock_plan_text: landlock_plan_text.0.as_slice(),
+        seatbelt_sbpl: seatbelt_sbpl.as_slice(),
+        landlock_plan_text: landlock_plan_text.as_slice(),
     })
 }
 

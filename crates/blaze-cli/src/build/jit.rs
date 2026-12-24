@@ -1939,7 +1939,7 @@ pub(super) fn build_jit_program<'f>(
                     launcher_digest: geom.launcher_digest,
                 };
                 let encoded = { manifest.encode(alloc) };
-                let manifest_text = &encoded.0;
+                let manifest_text = &encoded;
 
                 #[cfg(target_os = "macos")]
                 let owner = heap.alloc();
@@ -2041,7 +2041,7 @@ pub(super) fn build_jit_program<'f>(
                     launcher_digest,
                 };
                 let encoded = { manifest.encode(alloc) };
-                let manifest_text = &encoded.0;
+                let manifest_text = &encoded;
                 let slot_offset = crate::launcher_stub::find_stub_slot(launcher_bytes.as_slice()).map_err(|why| {
                     box_err(
                         ExportCliError::JitLauncher {

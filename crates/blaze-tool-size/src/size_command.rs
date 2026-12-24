@@ -78,7 +78,7 @@ struct SizeReport {
 
 impl SizeReport {
     fn new<'a>(total: u64, format: Format, alloc: Alloc<'a>) -> Guarded<'a, Self> {
-        guard(Self { total, format, sections: Vec::new(), symbols: Vec::new() }, alloc)
+        Self { total, format, sections: Vec::new(), symbols: Vec::new() }
     }
 
     fn sort(&mut self) {
@@ -200,12 +200,12 @@ fn number<'a>(n: u64) -> Value<Alloc<'a>> {
     Value::Int(Int::from_u64(n))
 }
 
-fn encode_json<'a>(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, CliError> {
+fn encode_json<'a>(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<String, CliError> {
     let text = {
         bstd::json::to_string_planted(value, bstd::json::WriteOptions::COMPACT, blaze_own::planted::NoPlant, alloc)
             .map_err(|err| CliError::context("blaze size: could not encode JSON", err))?
     };
-    let mut json = guard(text, alloc);
+    let mut json = text;
     // Keep literal drawing characters out even when a user-controlled symbol contains them.
     // Escaping them leaves the JSON values unchanged on a baseline round trip.
     let drawing = |ch: char| matches!(ch, '\u{2500}'..='\u{257f}');
@@ -213,7 +213,7 @@ fn encode_json<'a>(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Guarded
         return Ok(json);
     };
     // Keep the serializer's unchanged prefix and escape only the affected suffix.
-    let mut escaped = guard(String::new(), alloc);
+    let mut escaped = String::new();
     let tail = json.as_str().get(start..).ok_or(CliError::Text { what: "blaze size: invalid JSON character boundary" })?;
     let escape_error = |err| CliError::context("blaze size: could not escape JSON", err);
     for ch in tail.chars() {
@@ -221,13 +221,13 @@ fn encode_json<'a>(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Guarded
             let mut code = FixedString::<6>::new();
             write!(code, "\\u{:04x}", u32::from(ch))
                 .map_err(|err| CliError::context("blaze size: could not format JSON escape", err))?;
-            Ok::<_, blaze_own::AllocFailure>(escaped.0.push_str(code.as_str())).map_err(escape_error)?;
+            Ok::<_, blaze_own::AllocFailure>(escaped.push_str(code.as_str())).map_err(escape_error)?;
         } else {
-            escaped.0.push(ch);
+            escaped.push(ch);
         }
     }
-    json.0.truncate(start);
-    Ok::<_, blaze_own::AllocFailure>(json.0.push_str(escaped.as_str())).map_err(escape_error)?;
+    json.truncate(start);
+    Ok::<_, blaze_own::AllocFailure>(json.push_str(escaped.as_str())).map_err(escape_error)?;
     Ok(json)
 }
 
@@ -390,11 +390,11 @@ fn write_name(out: &mut impl core::fmt::Write, section: &str, name: &str) -> cor
     writeln!(out, "{}", name.escape_debug())
 }
 
-fn render_size_human<'a>(report: &SizeReport, caps: Caps, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, core::fmt::Error> {
-    let mut out = guard(String::new(), alloc);
+fn render_size_human<'a>(report: &SizeReport, caps: Caps, alloc: Alloc<'a>) -> Result<String, core::fmt::Error> {
+    let mut out = String::new();
     let heading = format_scratch(alloc, format_args!("{}  {}", report.format.label(), fmt_bytes(report.total)));
     if caps.form == Form::Frames {
-        frame::message(&mut out.0, blaze_report::Severity::Note, heading.as_str(), &[], caps, alloc);
+        frame::message(&mut out, blaze_report::Severity::Note, heading.as_str(), &[], caps, alloc);
     } else {
         writeln!(out, "{}", heading.as_str())?;
     }
@@ -426,7 +426,7 @@ fn delta_column(row: &Delta<'_>, theme: &Theme, out: &mut String, alloc: Alloc<'
     out.push_str(&theme.paint(token, field.as_str()));
 }
 
-fn render_diff_human<'a>(diff: &SizeDiff<'_>, caps: Caps, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, core::fmt::Error> {
+fn render_diff_human<'a>(diff: &SizeDiff<'_>, caps: Caps, alloc: Alloc<'a>) -> Result<String, core::fmt::Error> {
     let theme = Theme {
         depth: match caps.colour {
             Colour::None => Depth::None,
@@ -451,7 +451,7 @@ fn render_diff_human<'a>(diff: &SizeDiff<'_>, caps: Caps, alloc: Alloc<'a>) -> R
             write_name(&mut out, row.section, row.name)?;
         }
     }
-    Ok(guard(out, alloc))
+    Ok(out)
 }
 
 // A sparse file's metadata alone must not authorize an address-space-sized frame.
@@ -681,11 +681,11 @@ mod tests {
         let long = [b'a'; bstd::vfs::MAX_PATH_LEN + 1];
         let Ok(long_path) = core::str::from_utf8(&long) else { panic!("ASCII") };
         assert!(matches!(locate(long_path), Err(CliError::Usage(_))));
-        let mut deep = guard(String::new(), alloc);
+        let mut deep = String::new();
         for _ in 0..128 {
-            deep.0.push_str("a/");
+            deep.push_str("a/");
         }
-        deep.0.push('b');
+        deep.push('b');
         assert!(matches!(locate(deep.as_str()), Err(CliError::Usage(_))));
         let Some(shorter) = deep.as_str().strip_prefix("a/") else { panic!("first directory") };
         assert!(locate(shorter).is_ok());

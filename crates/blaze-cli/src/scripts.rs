@@ -2941,30 +2941,30 @@ fn run(cx: &Cx, job: &ScriptJob<'_>, scratch: &Frame, checkout: &mut crate::engi
 /// Rebases a package-relative sandbox read subject (`file:`, `stat:`, `dir:`, `git:`) under
 /// `prefix` (checkout-relative external package dir) so `collect_reads` tracks the real checkout
 /// leaf path.
-fn rebase_read_subject<'a>(prefix: &str, subject: &str, alloc: Alloc<'a>) -> Option<crate::guarded::Guarded<'a, blaze_own::cap::String>> {
-    let mut out = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
+fn rebase_read_subject<'a>(prefix: &str, subject: &str, alloc: Alloc<'a>) -> Option<blaze_own::cap::String> {
+    let mut out = blaze_own::cap::String::new();
     if let Some((tag, rel)) = subject.split_once(':') {
         match tag {
             "file" | "stat" | "dir" => {
-                out.0.push_str(tag);
-                out.0.push(':');
-                out.0.push_str(prefix);
+                out.push_str(tag);
+                out.push(':');
+                out.push_str(prefix);
                 if !rel.is_empty() {
-                    out.0.push('/');
-                    out.0.push_str(rel);
+                    out.push('/');
+                    out.push_str(rel);
                 }
                 return Some(out);
             }
             "git" => {
                 if let Some((folder, rest)) = rel.split_once('\n') {
-                    out.0.push_str("git:");
-                    out.0.push_str(prefix);
+                    out.push_str("git:");
+                    out.push_str(prefix);
                     if !folder.is_empty() {
-                        out.0.push('/');
-                        out.0.push_str(folder);
+                        out.push('/');
+                        out.push_str(folder);
                     }
-                    out.0.push('\n');
-                    out.0.push_str(rest);
+                    out.push('\n');
+                    out.push_str(rest);
                     return Some(out);
                 }
             }
@@ -3087,11 +3087,11 @@ pub(crate) fn admit_reads_with_probes<'a>(
             let mut rebased = crate::guarded::Scratch::new(alloc);
             for (subject, digest) in tree_reads {
                 let text = rebase_read_subject(prefix, subject, alloc).unwrap_or_else(|| {
-                    crate::guarded::guard(str::to_owned(subject), alloc)
+                    str::to_owned(subject)
                 });
                 rebased.push((text, digest));
             }
-            reads::collect_reads(rebased.iter().map(|(s, d)| (s.0.as_str(), *d)), plant, status, cells).map_err(AdmitError::Unkept)
+            reads::collect_reads(rebased.iter().map(|(s, d)| (s.as_str(), *d)), plant, status, cells).map_err(AdmitError::Unkept)
         },
         None => reads::pinned_reads(tree_reads, result_alloc).map_err(AdmitError::Unkept),
     }
@@ -3216,7 +3216,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
         let test_alloc = env.heap.alloc();
         let snapshot = |text: &str| { 
-            crate::guarded::guard(str::to_owned(text), test_alloc)
+            str::to_owned(text)
         };
         let test_shared = env.heap.shared();
         let open_c = |_cx: &Cx| -> Option<CProbeSetting> {
@@ -3270,7 +3270,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
                         Some(CProbeSetting::Ready(_)) => Some("ready"),
                     };
                     let first = first_c_tag.get_or_insert_with(|| tag.map(snapshot));
-                    let prev = first.as_ref().map(|text| text.0.as_str());
+                    let prev = first.as_ref().map(|text| text.as_str());
                     if prev != tag {
                         return Err(Broke::Oracle(blaze_own::text::format(
                             cx.frame(),
@@ -3290,7 +3290,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
                                 ));
                             }
                             let ver = setting.pins.as_ref().map_or("", |p| p.clang_version_text.as_str());
-                            let prev = first_spawn_ok.get_or_insert_with(|| snapshot(ver)).0.as_str();
+                            let prev = first_spawn_ok.get_or_insert_with(|| snapshot(ver)).as_str();
                             if prev != ver {
                                 return Err(Broke::Oracle(blaze_own::text::format(
                                     cx.frame(),
@@ -3319,7 +3319,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
                                 ).as_str().into()));
                             }
                             let detail = err.detail.as_str();
-                            let prev = first_spawn_err.get_or_insert_with(|| snapshot(detail)).0.as_str();
+                            let prev = first_spawn_err.get_or_insert_with(|| snapshot(detail)).as_str();
                             if prev != detail {
                                 return Err(Broke::Oracle(blaze_own::text::format(
                                     cx.frame(),
@@ -3341,7 +3341,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
                                 ));
                             }
                             let ver = setting.pins.as_ref().map_or("", |p| p.clang_version_text.as_str());
-                            let prev = first_spawn_ok.get_or_insert_with(|| snapshot(ver)).0.as_str();
+                            let prev = first_spawn_ok.get_or_insert_with(|| snapshot(ver)).as_str();
                             if prev != ver {
                                 return Err(Broke::Oracle(blaze_own::text::format(
                                     cx.frame(),
@@ -3361,7 +3361,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
                                 ).as_str().into()));
                             }
                             let detail = err.detail.as_str();
-                            let prev = first_spawn_err.get_or_insert_with(|| snapshot(detail)).0.as_str();
+                            let prev = first_spawn_err.get_or_insert_with(|| snapshot(detail)).as_str();
                             if prev != detail {
                                 return Err(Broke::Oracle(blaze_own::text::format(
                                     cx.frame(),
@@ -3421,7 +3421,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
                                 ).as_str().into()));
                             }
                             let detail = err.detail.as_str();
-                            let prev = first_spawn_err.get_or_insert_with(|| snapshot(detail)).0.as_str();
+                            let prev = first_spawn_err.get_or_insert_with(|| snapshot(detail)).as_str();
                             if prev != detail {
                                 return Err(Broke::Oracle(blaze_own::text::format(
                                     cx.frame(),

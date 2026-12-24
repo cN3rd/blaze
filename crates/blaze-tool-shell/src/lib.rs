@@ -134,7 +134,7 @@ impl bstd::error::Why for Ignore {
 }
 
 fn shell_err(msg: core::fmt::Arguments<'_>, heap: &'static Heap) -> CliError {
-    CliError::Tool(guard(format_scratch(heap.alloc(), msg), heap.alloc()))
+    CliError::Tool(format_scratch(heap.alloc(), msg))
 }
 
 fn non_empty_env<'e>(env: Option<&'e Env>, name: &str) -> Result<Option<&'e str>, CliError> {
@@ -187,9 +187,9 @@ fn xdg_home<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Guarded<'a, Text>, CliError> {
     if let Some(dir) = non_empty_env(env, name)? {
-        return Ok(guard(format_scratch(alloc, format_args!("{}", install_base(dir)?)), alloc));
+        return Ok(format_scratch(alloc, format_args!("{}", install_base(dir)?)));
     }
-    Ok(guard(format_scratch(alloc, format_args!("{}{suffix}", home.trim_end_matches('/'))), alloc))
+    Ok(format_scratch(alloc, format_args!("{}{suffix}", home.trim_end_matches('/'))))
 }
 
 /// Anchor the confined walk at / so a link in HOME itself cannot redirect installation.
@@ -287,15 +287,15 @@ fn validate_tokens(cmd: &bstd::cli::CommandSpec<'_>) -> Result<(), CliError> {
 }
 
 // fmt::Write only returns fmt::Error. Preserve the allocation failure behind it.
-struct RenderText<'a> {
-    text: Guarded<'a, Text>,
+struct RenderText {
+    text: Text,
     failure: Option<blaze_own::AllocFailure>,
 }
 
-impl core::fmt::Write for RenderText<'_> {
+impl core::fmt::Write for RenderText {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
         { 
-            Ok::<_, blaze_own::AllocFailure>(self.text.0.push_str(text)).map_err(|err| {
+            Ok::<_, blaze_own::AllocFailure>(self.text.push_str(text)).map_err(|err| {
                 self.failure = Some(err);
                 core::fmt::Error
             })
@@ -306,9 +306,9 @@ impl core::fmt::Write for RenderText<'_> {
 fn render_text<'a>(
     alloc: Alloc<'a>,
     what: &'static str,
-    render: impl FnOnce(&mut RenderText<'a>) -> core::fmt::Result,
+    render: impl FnOnce(&mut RenderText) -> core::fmt::Result,
 ) -> Result<Guarded<'a, Text>, CliError> {
-    let mut out = RenderText { text: guard(Text::new(), alloc), failure: None };
+    let mut out = RenderText { text: Text::new(), failure: None };
     let result = render(&mut out);
     if let Some(err) = out.failure {
         return Err(CliError::context(what, err));
@@ -521,7 +521,7 @@ fn man(
             {  dir.0.push_str("/man/man1"); }
             dir
         } else {
-            guard(format_scratch(erased.handle(), format_args!("{}", out_dir.unwrap_or("."))), erased.handle())
+            format_scratch(erased.handle(), format_args!("{}", out_dir.unwrap_or(".")))
         };
 
         let dir = open_target_dir(cx, fs, target_label.as_str(), frame, heap)?;
@@ -685,10 +685,10 @@ fn complete(
     }
     let mut rendered = render_text(alloc, "cannot format completion candidates", |out| {
         // Keep provider priority and the first description without rescanning the output.
-        let mut seen = guard(BTreeSet::new(), alloc);
+        let mut seen = BTreeSet::new();
         for candidate in plan.static_candidates.as_slice().iter().chain(dynamic.as_slice()) {
             let value = candidate.value.as_str();
-            if safe_completion_word(value) && seen.0.insert(value) {
+            if safe_completion_word(value) && seen.insert(value) {
                 format_candidates_into(shell, core::slice::from_ref(candidate), out)?;
             }
         }
@@ -865,19 +865,19 @@ fn resolve_run_targets<'a>(
     let mut matches = [PkgMatch::EMPTY; MAX_PKG_INDEX_CANDIDATES];
     let count = search_with_overlay(overlay, query, &mut matches);
 
-    let mut desc = guard(Text::new(), alloc);
+    let mut desc = Text::new();
     for m in matches.iter().take(count) {
         // BZIX checks string offsets, but its targets can still be paths or flags.
         if !valid_github_target(m.entry.target) {
             continue;
         }
-        desc.0.clear();
+        desc.clear();
         let mut entry = m.entry;
         entry.summary = bstd::safety::truncate_utf8(entry.summary, MAX_DESC_BYTES);
         entry.alias = bstd::safety::truncate_utf8(entry.alias, MAX_DESC_BYTES);
         if let Err(err) = write_completion_description(entry, &mut desc) {
             bstd::error::ignored(err, Ignore::WorkspaceScanIo);
-            desc.0.clear();
+            desc.clear();
         }
         let description = bstd::safety::truncate_utf8(desc.as_str(), MAX_DESC_BYTES);
         push_grouped(out, m.entry.target, description, "packages", alloc);
@@ -1221,7 +1221,7 @@ fn fetch_github_candidates_live<'a>(
         body.as_slice(),
         alloc,
     ) {
-        Ok(items) => guarded::guard(items, alloc),
+        Ok(items) => items,
         Err(err) => {
             bstd::error::ignored(err, Ignore::CompletionNetworkFetch);
             return None;
@@ -1236,15 +1236,15 @@ fn fetch_github_candidates_live<'a>(
         ttl_secs: GITHUB_CACHE_TTL_SECS,
         candidates: OwnVec::new_in(alloc),
     };
-    for item in parsed.0.as_slice().iter().take(MAX_GITHUB_RESULTS) {
+    for item in parsed.as_slice().iter().take(MAX_GITHUB_RESULTS) {
         let value = format_scratch(alloc, format_args!("github:{}", item.insert.as_str()));
         if valid_github_target(value.as_str()) {
-            let mut desc = guard(Text::new(), alloc);
+            let mut desc = Text::new();
             push_truncated_str(&mut desc, item.detail.as_str(), MAX_DESC_BYTES);
             let sep = if desc.is_empty() { "" } else { " · " };
-            let room = MAX_DESC_BYTES.saturating_sub(desc.0.len()).saturating_sub(sep.len());
+            let room = MAX_DESC_BYTES.saturating_sub(desc.len()).saturating_sub(sep.len());
             if !item.doc.is_empty() && room >= '…'.len_utf8() {
-                desc.0.push_str(sep);
+                desc.push_str(sep);
                 push_truncated_str(&mut desc, item.doc.as_str(), room);
             }
             match Candidate::with_group_in(value.as_str(), desc.as_str(), "github", alloc) {
@@ -1282,12 +1282,12 @@ fn completion_words_and_description_bounds() {
     assert!(workspace_target("café-cli"));
     assert!(!valid_github_target("github:../../a"));
     assert!(valid_github_target("github:owner/repo.rs"));
-    let mut desc = guard(Text::new(), blaze_own::testing::heap().alloc());
+    let mut desc = Text::new();
     push_truncated_str(&mut desc, "ééé", 5);
     assert_eq!(desc.as_str(), "é…");
     push_truncated_str(&mut desc, "abc", 2);
     assert_eq!(desc.as_str(), "é…");
-    let mut short = guard(Text::new(), blaze_own::testing::heap().alloc());
+    let mut short = Text::new();
     push_truncated_str(&mut short, "\u{10000}a", 4);
     assert_eq!(short.as_str(), "…");
     push_truncated_str(&mut short, "é", 2);
@@ -1406,11 +1406,11 @@ fn collect_member_dirs<'a>(
                 let sep = if parent.is_empty() { "" } else { "/" };
                 let member = format_scratch(alloc, format_args!("{parent}{sep}{}", entries.name(i)));
                 if excluded.as_slice().binary_search(&member.as_str()).is_err() {
-                    dirs.push(guard(member, alloc));
+                    dirs.push(member);
                 }
             }
         } else if !pattern.contains(['*', '?', '[']) && excluded.as_slice().binary_search(&pattern).is_err() {
-            dirs.push(guard(format_scratch(alloc, format_args!("{pattern}")), alloc));
+            dirs.push(format_scratch(alloc, format_args!("{pattern}")));
         }
     }
     dirs.as_mut_slice().sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
@@ -1479,7 +1479,7 @@ fn resolve_workspace_packages<'a>(
     visit_workspace(cx, &fs.root(), frame, alloc, |_, manifest, name| {
         if name.starts_with(query) && workspace_target(name) {
             let description = manifest.get("package").and_then(|p| p.get("description")).and_then(|v| v.as_str());
-            let mut desc = guard(Text::new(), alloc);
+            let mut desc = Text::new();
             push_truncated_str(&mut desc, description.unwrap_or(""), MAX_DESC_BYTES);
             push_grouped(out, name, desc.as_str(), "packages", alloc);
         }
@@ -1793,9 +1793,9 @@ mod tests {
             ("x", super::MAX_PATH_BYTES + 1),
         ] {
             let alloc = heap.alloc();
-            let mut line = guard(Text::new(), alloc);
+            let mut line = Text::new();
             for _ in 0..count {
-                line.0.push_str(chunk);
+                line.push_str(chunk);
             }
             let io = sim_with(&["blaze", "__complete", "--line", line.as_str()], &[]);
             drop(line);
@@ -1808,13 +1808,13 @@ mod tests {
             check_stdout(&io, |out| assert!(out.is_empty()));
         }
         let alloc = heap.alloc();
-        let mut path = guard(Text::new(), alloc);
-        path.0.push_str("a");
+        let mut path = Text::new();
+        path.push_str("a");
         for _ in 1..super::MAX_PATH_DEPTH {
-            path.0.push_str("/a");
+            path.push_str("/a");
         }
         let at_limit = super::bounded_path(path.as_str());
-        path.0.push_str("/a");
+        path.push_str("/a");
         let past_limit = super::bounded_path(path.as_str());
         drop(path);
         assert!(at_limit);

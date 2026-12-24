@@ -2277,14 +2277,14 @@ fn suite_refused(tabled: ItemKey, why: &'static str) -> WalkError<RunError> {
 /// All `MakerStart::Direct(_)` tests in the same suite share ONE resident maker retargeted via
 /// `set_direct_entry`.
 pub(in crate::code_pool) struct SuiteMakersCache<M> {
-    kept: crate::guarded::Guarded<'static, blaze_own::cap::Vec<(SuiteId, MakerKind, M)>>,
+    kept: blaze_own::cap::Vec<(SuiteId, MakerKind, M)>,
     cap: usize,
     evicted: bool,
 }
 
 impl<M> SuiteMakersCache<M> {
     pub(in crate::code_pool) fn new(alloc: Alloc<'static>, cap: usize) -> Self {
-        Self { kept: crate::guarded::guard(blaze_own::cap::Vec::new(), alloc), cap: cap.max(1), evicted: false }
+        Self { kept: blaze_own::cap::Vec::new(), cap: cap.max(1), evicted: false }
     }
 
     #[inline]
@@ -2294,7 +2294,7 @@ impl<M> SuiteMakersCache<M> {
 
     #[inline]
     pub(in crate::code_pool) fn len(&self) -> usize {
-        self.kept.0.len()
+        self.kept.len()
     }
 
     pub(in crate::code_pool) fn get_or_insert_with(
@@ -2308,29 +2308,29 @@ impl<M> SuiteMakersCache<M> {
         retarget_direct: impl Fn(&mut M, Option<ItemKey>, MakerStart) -> bool,
     ) -> Result<&mut M, WalkError<RunError>> {
         let kind = MakerKind::of(entry, start);
-        let found = self.kept.0
+        let found = self.kept
             .iter()
             .position(|(kept_suite, kept_kind, _)| *kept_suite == suite && *kept_kind == kind);
         let at = match found {
             Some(at) => {
-                if let Some(tail) = self.kept.0.get_mut(at..) {
+                if let Some(tail) = self.kept.get_mut(at..) {
                     tail.rotate_left(1);
                 }
-                self.kept.0.len() - 1
+                self.kept.len() - 1
             }
             None => {
                 let maker = make()?;
-                if self.kept.0.len() >= self.cap {
-                    drop(self.kept.0.remove(0));
+                if self.kept.len() >= self.cap {
+                    drop(self.kept.remove(0));
                     self.evicted = true;
                 }
                 { 
-                    self.kept.0.push((suite, kind, maker));
+                    self.kept.push((suite, kind, maker));
                 }
-                self.kept.0.len() - 1
+                self.kept.len() - 1
             }
         };
-        let Some((_, _, maker)) = self.kept.0.get_mut(at) else {
+        let Some((_, _, maker)) = self.kept.get_mut(at) else {
             return Err(suite_refused(tabled, SUITE_ANOTHER_START));
         };
         if made_for(maker) != kind {
@@ -2349,14 +2349,14 @@ impl<M> SuiteMakersCache<M> {
         start: MakerStart,
     ) -> Option<&M> {
         let kind = MakerKind::of(entry, start);
-        self.kept.0
+        self.kept
             .iter()
             .find(|(kept_suite, kept_kind, _)| *kept_suite == suite && *kept_kind == kind)
             .map(|(_, _, maker)| maker)
     }
 
     pub(in crate::code_pool) fn forget(&mut self, suite: SuiteId) {
-        self.kept.0.retain_mut(|(kept_suite, _, _)| *kept_suite != suite);
+        self.kept.retain_mut(|(kept_suite, _, _)| *kept_suite != suite);
     }
 }
 

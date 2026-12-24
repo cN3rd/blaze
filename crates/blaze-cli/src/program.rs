@@ -208,7 +208,7 @@ pub(crate) fn encode_grants_wire<'a>(
     flags: &crate::Flags<'_>,
     is_remote_checkout: bool,
     alloc: blaze_own::Alloc<'a>,
-) -> Result<Option<Guarded<'a, String>>, CliError> {
+) -> Result<Option<String>, CliError> {
     let (spec, any_specified) = crate::host_grants::build_grant_spec(flags, alloc)?;
     if !any_specified && !is_remote_checkout {
         return Ok(None);

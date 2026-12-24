@@ -46,7 +46,7 @@ fn clean(
     let said = io
         .script(|host| {
             let text = core::str::from_utf8(&host.out[before..]).expect("text");
-            crate::guarded::guard(str::to_owned(text), alloc)
+            str::to_owned(text)
         })
         .expect("a simulated world");
     (result, said)
@@ -465,13 +465,13 @@ fn clean_all_removes_only_the_tables_folders() {
     let files = {
         let mut files = Scratch::new(alloc);
         for (path, text) in [("ws/src/lib.rs", "fn f() {}\n"), (H_STORE_TAG.as_str(), TAG), (OWN_HEAD, "head")] {
-            files.push((guard(str::to_owned(path), alloc), text));
+            files.push((str::to_owned(path), text));
         }
         for row in LAYOUT.iter().filter(|row| row.place == super::Place::Home && row.scope != Scope::Store) {
-            files.push((guard(format_scratch(alloc, format_args!("h/{}/f", row.path)), alloc), "x"));
+            files.push((format_scratch(alloc, format_args!("h/{}/f", row.path)), "x"));
         }
         for path in planted {
-            files.push((guard(str::to_owned(path), alloc), "mine"));
+            files.push((str::to_owned(path), "mine"));
         }
         files
     };

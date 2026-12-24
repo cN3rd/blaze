@@ -53,9 +53,9 @@ impl<'a, 't: 'a> SourceTexts<'a> for Fixture<'t> {
 }
 
 /// What one resolve of the fixture wrote and held.
-struct Ran<'o> {
+struct Ran {
     /// The crate's names record.
-    record: Guarded<'o, Vec<u8>>,
+    record: Vec<u8>,
     /// Each expansion's call key, text and origin bytes, in call order.
     texts: Scratch<u8>,
     expansions: usize,
@@ -68,7 +68,7 @@ struct Ran<'o> {
     row: String,
 }
 
-fn run<'o>(mode: CallScratch, text: &str, out: Alloc<'o>) -> Ran<'o> {
+fn run<'o>(mode: CallScratch, text: &str, out: Alloc<'o>) -> Ran {
     let home = Frame::new(Tag::Nameres).unwrap_or_else(|e| panic!("the crate's frame: {e:?}"));
     let erased = Erased::new(&home);
     let bump = erased.bump();
@@ -94,7 +94,7 @@ fn run<'o>(mode: CallScratch, text: &str, out: Alloc<'o>) -> Ran<'o> {
     let bytes = metered.finish(Label::of(format_args!("fixture")));
     let krate = names.krate(0);
     let record = blaze_scope::names_record::encode(blaze_own::Arena::of(bump), krate).unwrap_or_else(|e| panic!("the names record: {e:?}"));
-    let record = { guard(<[_]>::to_vec(&record[..]), out) };
+    let record = { <[_]>::to_vec(&record[..]) };
     let mut made = {
         let mut made = Scratch::with_capacity(krate.expansions.len(), g);
         made.extend(krate.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, m.text, m.origins.ok()))));
@@ -126,8 +126,8 @@ fn the_metered_call_scratch_resets_after_each_call() -> Result<(), core::num::Tr
     let erased = Erased::new(&frame);
     let out = erased.handle();
     let text = {
-        let mut text = guard(String::new(), out);
-        text.0.push_str(
+        let mut text = String::new();
+        text.push_str(
         "#![no_core]
 pub trait Named { fn id() -> u32; }
 macro_rules! named {
@@ -140,18 +140,18 @@ macro_rules! named {
 ",
         );
         for at in 0..CALLS {
-            format_into(&mut text.0, format_args!("named!(S{at}, {at});\n"), out);
+            format_into(&mut text, format_args!("named!(S{at}, {at});\n"), out);
         }
         text
     };
-    let kept = run(CallScratch::Kept, text.0.as_str(), out);
-    let reset = run(CallScratch::Reset, text.0.as_str(), out);
+    let kept = run(CallScratch::Kept, text.as_str(), out);
+    let reset = run(CallScratch::Reset, text.as_str(), out);
     // The control ran no call in the scratch; the driver's ran every call in it.
     assert_eq!(kept.scratch_calls, 0, "the control's Metered runs no work in its scratch");
     assert!(reset.scratch_calls >= u64::try_from(CALLS)?, "every call ran in the scratch ({} of {CALLS})", reset.scratch_calls);
     assert!(kept.expansions >= CALLS, "every call expanded ({} of {CALLS})", kept.expansions);
     // Same bytes out (rule 25).
-    let record_equal = kept.record.0[..] == reset.record.0[..];
+    let record_equal = kept.record[..] == reset.record[..];
     let texts_equal = kept.texts[..] == reset.texts[..];
     let reset_bytes = u128::try_from(reset.peak)? + u128::from(reset.scratch_peak);
     let kept_bytes = u128::try_from(kept.peak)?;

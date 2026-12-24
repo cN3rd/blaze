@@ -2421,9 +2421,9 @@ fn write_workspace_index(
 
     let alloc = Alloc::of(frame);
     let mut strings = { Scratch::new(alloc) };
-    let mut member_rows = { crate::guarded::guard(CapVec::with_capacity(snapshot.members.len() * PKG_INDEX_MEMBER_ROW), alloc) };
+    let mut member_rows = { CapVec::with_capacity(snapshot.members.len() * PKG_INDEX_MEMBER_ROW) };
     let total_bins: usize = snapshot.members.iter().map(|m| m.bins.len()).sum();
-    let mut bin_rows = { crate::guarded::guard(CapVec::with_capacity(total_bins * PKG_INDEX_BIN_ROW), alloc) };
+    let mut bin_rows = { CapVec::with_capacity(total_bins * PKG_INDEX_BIN_ROW) };
     let mut bin_cursor: u32 = 0;
 
     for member in snapshot.members.iter() {
@@ -2440,13 +2440,13 @@ fn write_workspace_index(
         bin_cursor = next_cursor;
         let bins_word = bcount | if member.is_root { MEMBER_IS_ROOT_BIT } else { 0 };
         for word in [name_off, name_len, dir_off, dir_len, manifest_off, manifest_len, edition_off, edition_len, bins_start, bins_word] {
-            member_rows.0.extend_from_slice(&word.to_le_bytes());
+            member_rows.extend_from_slice(&word.to_le_bytes());
         }
         for bin in member.bins.iter() {
             let Some((bname_off, bname_len)) = ({ push_interned(&mut strings, bin.name) }) else { return Ok(()) };
             let Some((broot_off, broot_len)) = ({ push_interned(&mut strings, bin.root) }) else { return Ok(()) };
             for word in [bname_off, bname_len, broot_off, broot_len] {
-                bin_rows.0.extend_from_slice(&word.to_le_bytes());
+                bin_rows.extend_from_slice(&word.to_le_bytes());
             }
         }
     }
@@ -2458,13 +2458,13 @@ fn write_workspace_index(
         IndexedDefaults::Invalid(_) => (DEFAULTS_INVALID, &[]),
     };
 
-    let mut guard_rows = { crate::guarded::guard(CapVec::with_capacity(recorded.guards.len() * PKG_INDEX_GUARD_ROW), alloc) };
+    let mut guard_rows = { CapVec::with_capacity(recorded.guards.len() * PKG_INDEX_GUARD_ROW) };
     for (&(kind, path_str), &stamp) in recorded.guards.iter().zip(guard_stamps.iter()) {
         let Some((path_off, path_len)) = ({ push_interned(&mut strings, path_str) }) else { return Ok(()) };
-        guard_rows.0.extend_from_slice(&[kind, 0, 0, 0]);
-        guard_rows.0.extend_from_slice(&path_off.to_le_bytes());
-        guard_rows.0.extend_from_slice(&path_len.to_le_bytes());
-        push_stamp(&mut guard_rows.0, stamp);
+        guard_rows.extend_from_slice(&[kind, 0, 0, 0]);
+        guard_rows.extend_from_slice(&path_off.to_le_bytes());
+        guard_rows.extend_from_slice(&path_len.to_le_bytes());
+        push_stamp(&mut guard_rows, stamp);
     }
 
     let Ok(start_len) = u32::try_from(start.len()) else { return Ok(()) };
@@ -2477,32 +2477,32 @@ fn write_workspace_index(
     let total_bytes = PKG_INDEX_HEADER
         + start.len()
         + strings.len()
-        + member_rows.0.len()
-        + bin_rows.0.len()
+        + member_rows.len()
+        + bin_rows.len()
         + defaults_slice.len() * 4
-        + guard_rows.0.len();
-    let mut out = { crate::guarded::guard(CapVec::with_capacity(total_bytes), alloc) };
-    out.0.extend_from_slice(PKG_INDEX_MAGIC);
-    out.0.extend_from_slice(&start_len.to_le_bytes());
-    out.0.extend_from_slice(&members_count.to_le_bytes());
-    out.0.extend_from_slice(&bins_count.to_le_bytes());
-    out.0.extend_from_slice(&[defaults_state, u8::from(recorded.root_listed), 0, 0]);
-    out.0.extend_from_slice(&defaults_count.to_le_bytes());
-    out.0.extend_from_slice(&guards_count.to_le_bytes());
-    out.0.extend_from_slice(&strings_bytes.to_le_bytes());
-    out.0.extend_from_slice(&recorded.root_listing_id);
-    out.0.extend_from_slice(start.as_bytes());
-    out.0.extend_from_slice(strings.as_slice());
-    out.0.extend_from_slice(member_rows.0.as_slice());
-    out.0.extend_from_slice(bin_rows.0.as_slice());
+        + guard_rows.len();
+    let mut out = { CapVec::with_capacity(total_bytes) };
+    out.extend_from_slice(PKG_INDEX_MAGIC);
+    out.extend_from_slice(&start_len.to_le_bytes());
+    out.extend_from_slice(&members_count.to_le_bytes());
+    out.extend_from_slice(&bins_count.to_le_bytes());
+    out.extend_from_slice(&[defaults_state, u8::from(recorded.root_listed), 0, 0]);
+    out.extend_from_slice(&defaults_count.to_le_bytes());
+    out.extend_from_slice(&guards_count.to_le_bytes());
+    out.extend_from_slice(&strings_bytes.to_le_bytes());
+    out.extend_from_slice(&recorded.root_listing_id);
+    out.extend_from_slice(start.as_bytes());
+    out.extend_from_slice(strings.as_slice());
+    out.extend_from_slice(member_rows.as_slice());
+    out.extend_from_slice(bin_rows.as_slice());
     for &m_idx in defaults_slice.iter() {
-        out.0.extend_from_slice(&m_idx.to_le_bytes());
+        out.extend_from_slice(&m_idx.to_le_bytes());
     }
-    out.0.extend_from_slice(guard_rows.0.as_slice());
+    out.extend_from_slice(guard_rows.as_slice());
 
     crate::print::ensure_checkout_ignore(cx, root)?;
     let index_path = pkg_index_path(start, frame)?;
-    root.publish(cx, &index_path, Content::bytes(out.0.as_slice()), Durable::No)?;
+    root.publish(cx, &index_path, Content::bytes(out.as_slice()), Durable::No)?;
     Ok(())
 }
 

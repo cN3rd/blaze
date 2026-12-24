@@ -3334,10 +3334,10 @@ mod unresolved_tests {
         let mut message = std::vec::Vec::new_in(alloc);
         super::unresolved_args(&mut message, why, kind, segments, segment);
         let args: std::vec::Vec<_> = core::str::from_utf8(&message).unwrap_or_else(|e| panic!("diagnostic text: {e:?}")).split('\x1f').collect();
-        let mut headline = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
-        let mut label = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
+        let mut headline = blaze_own::cap::String::new();
+        let mut label = blaze_own::cap::String::new();
         let code = {
-            say(Area::Cli, super::rule_of(why), &args, &mut headline.0, &mut label.0, alloc)
+            say(Area::Cli, super::rule_of(why), &args, &mut headline, &mut label, alloc)
         }.unwrap_or_else(|e| panic!("unresolved wording: {e:?}"));
         assert_eq!(code, expected_code);
         assert_eq!(headline.as_str(), expected);

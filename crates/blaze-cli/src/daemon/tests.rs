@@ -700,7 +700,7 @@ mod loopback {
                     assert_eq!(flags.program, ["println", "hello.rs"]);
                     let wire = crate::program::encode_grants_wire(&flags, true, blaze_own::testing::heap().alloc())
                         .unwrap_or_else(|e| panic!("encode request grants: {e:?}")).unwrap_or_else(|| panic!("remote grant wire"));
-                    assert_eq!(wire.0.as_str(), "1:fs-read=.");
+                    assert_eq!(wire.as_str(), "1:fs-read=.");
                     assert_eq!(fs::read(request.cwd.join(flags.program[1]))?.as_slice(), b"println");
                     Ok(0)
                 }));

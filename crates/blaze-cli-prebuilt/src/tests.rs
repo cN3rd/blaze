@@ -900,7 +900,7 @@ fn stream_exec_driver_ten_binary_monorepo_fetches_zero_sibling_bytes_and_reuses_
         // Round-trip `monorepo-index.bzmi` through BZMI01 encode/decode (Rule 74!).
         let bzmi = { let alloc = erased.handle(); must_ok(encode_monorepo_index(&index, alloc), "bzmi") };
         let decoded_index = LinearGuard::new(
-            must_ok(decode_monorepo_index(bzmi.0.as_slice(), alloc), "decode bzmi"),
+            must_ok(decode_monorepo_index(bzmi.as_slice(), alloc), "decode bzmi"),
             |m| m.free(alloc),
         );
         assert_eq!(decoded_index.len(), 10);

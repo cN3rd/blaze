@@ -127,18 +127,18 @@ pub fn workspace_base_name<'a>(
     triple: &str,
     tools: ContentId,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, String>, PublishedError> {
+) -> Result<String, PublishedError> {
     SetName::new("ws", triple).map_err(PublishedError::Set)?;
     let ws_hex = Hex64::from_id(&workspace_id);
     let tools_hex = Hex64::from_id(&tools);
     {
-        let mut name = guard(String::with_capacity(3 + 64 + 1 + triple.len() + 1 + 64), alloc);
-        name.0.push_str("ws.");
-        name.0.push_str(ws_hex.as_str());
-        name.0.push('.');
-        name.0.push_str(triple);
-        name.0.push('.');
-        name.0.push_str(tools_hex.as_str());
+        let mut name = String::with_capacity(3 + 64 + 1 + triple.len() + 1 + 64);
+        name.push_str("ws.");
+        name.push_str(ws_hex.as_str());
+        name.push('.');
+        name.push_str(triple);
+        name.push('.');
+        name.push_str(tools_hex.as_str());
         Ok(name)
     }
 }
@@ -178,18 +178,18 @@ pub fn test_receipt_name<'a>(
     suite_id: ContentId,
     suite_cert: [u8; 32],
     alloc: Alloc<'a>,
-) -> Guarded<'a, String> {
+) -> String {
     let ws_hex = Hex64::from_id(&workspace_id);
     let suite_hex = Hex64::from_id(&suite_id);
     let cert_hex = Hex64::from_bytes(&suite_cert);
     {
-        let mut name = guard(String::with_capacity(9 + 64 + 1 + 64 + 1 + 64), alloc);
-        name.0.push_str("ws-tests.");
-        name.0.push_str(ws_hex.as_str());
-        name.0.push('.');
-        name.0.push_str(suite_hex.as_str());
-        name.0.push('.');
-        name.0.push_str(cert_hex.as_str());
+        let mut name = String::with_capacity(9 + 64 + 1 + 64 + 1 + 64);
+        name.push_str("ws-tests.");
+        name.push_str(ws_hex.as_str());
+        name.push('.');
+        name.push_str(suite_hex.as_str());
+        name.push('.');
+        name.push_str(cert_hex.as_str());
         name
     }
 }
@@ -1343,9 +1343,9 @@ mod tests {
         let cert = [0x42; 32];
 
         let ws_name = workspace_base_name(ws, "aarch64-apple-darwin", tools, alloc).expect("valid triple");
-        assert!(ws_name.0.as_str().starts_with("ws."));
-        assert!(ws_name.0.as_str().contains(".aarch64-apple-darwin."));
-        assert_eq!(ws_name.0.as_str().len(), 3 + 64 + 1 + "aarch64-apple-darwin".len() + 1 + 64);
+        assert!(ws_name.as_str().starts_with("ws."));
+        assert!(ws_name.as_str().contains(".aarch64-apple-darwin."));
+        assert_eq!(ws_name.as_str().len(), 3 + 64 + 1 + "aarch64-apple-darwin".len() + 1 + 64);
 
         let ws_key_1 = workspace_base_set_key(ws, "aarch64-apple-darwin", tools).expect("ws key");
         let ws_key_2 = workspace_base_set_key(ws, "aarch64-apple-darwin", tools).expect("ws key repeat");
@@ -1366,8 +1366,8 @@ mod tests {
         }
 
         let tr_name = test_receipt_name(ws, suite, cert, alloc);
-        assert!(tr_name.0.as_str().starts_with("ws-tests."));
-        assert_eq!(tr_name.0.as_str().len(), 9 + 64 + 1 + 64 + 1 + 64);
+        assert!(tr_name.as_str().starts_with("ws-tests."));
+        assert_eq!(tr_name.as_str().len(), 9 + 64 + 1 + 64 + 1 + 64);
         let tr_key = test_receipt_set_key(ws, suite, cert);
         let tr_id = test_receipt_set_id(ws, suite, cert).expect("receipt set id");
         let tr_id_other = test_receipt_set_id(ws, suite, [0x43; 32]).expect("other cert id");

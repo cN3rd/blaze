@@ -2691,6 +2691,11 @@ def own_teardown_edits(diagnostics):
                     seen.add((path, node.start_byte))
                     value = node.child_by_field_name("value")
                     edits.setdefault(path, []).append((value.end_byte, node.end_byte, ""))
+                elif node is None and source[span["byte_start"]:span["byte_end"]] == b"0" and source[span["byte_start"] - 1:span["byte_start"]] == b"." \
+                        and (path, span["byte_start"]) not in seen and re.match(r"no field `0` on type `(?:[\w:]+::)?(?:String|Vec<|BTreeMap<|BTreeSet<)", msg.get("message", "")):
+                    # Inside a macro's token tree (`assert_eq!(x.0.len(), ..)`): rustc's span is the `0`.
+                    seen.add((path, span["byte_start"]))
+                    edits.setdefault(path, []).append((span["byte_start"] - 1, span["byte_end"], ""))
             elif code == "E0308" and (lambda c: c is not None and (c.child_by_field_name("function").text.decode().split("::")[-1] in DISMISS))(innermost_call(source, span["byte_start"], span["byte_end"], args=True)):
                 # `dismiss(g)` / `LinearGuard::dismiss(g)` of a value that is no longer a guard.
                 call = innermost_call(source, span["byte_start"], span["byte_end"], args=True)

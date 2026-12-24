@@ -549,9 +549,9 @@ impl<'id, 'a> ReplDriver<'id> {
                 }
                 written_cells.push(WrittenCell { path: cell_rel, turn });
                 active_turns.push(turn);
-                last_cargo_toml = Some(guard(String::from(rc.cargo_toml.as_str()), alloc));
-                last_defs_rs = Some(guard(String::from(rc.defs_rs.as_str()), alloc));
-                last_state_rt_rs = Some(guard(String::from(rc.state_rt_rs.as_str()), alloc));
+                last_cargo_toml = Some(String::from(rc.cargo_toml.as_str()));
+                last_defs_rs = Some(String::from(rc.defs_rs.as_str()));
+                last_state_rt_rs = Some(String::from(rc.state_rt_rs.as_str()));
             }
 
             // Cutoffs refer to the original order, before any turn is evicted.
@@ -570,7 +570,7 @@ impl<'id, 'a> ReplDriver<'id> {
             let outcome = candidate.commit(staged, alloc);
             for ev in outcome.evicted_slots.iter() {
                 if ev.reason == EvictReason::StaleType {
-                    stale.push((guard(String::from(ev.name.as_str()), alloc), cutoff));
+                    stale.push((String::from(ev.name.as_str()), cutoff));
                 }
             }
             outcome.free(alloc);
@@ -585,7 +585,7 @@ impl<'id, 'a> ReplDriver<'id> {
         {
             let mut stale_before = BTreeMap::new();
             for (name, cutoff) in stale.iter() {
-                let _previous = stale_before.insert(name.0.as_str(), *cutoff);
+                let _previous = stale_before.insert(name.as_str(), *cutoff);
             }
             // Prune a shadowed binding only if no retained cell needs its
             // value first (including the RHS of the replacement itself).
@@ -651,7 +651,7 @@ impl<'id, 'a> ReplDriver<'id> {
             ("src/defs.rs", last_defs_rs.as_ref()),
         ] {
             if let Some(text) = source {
-                if let Err(msg) = write_file(cx, &stage, path, text.0.as_str(), alloc) {
+                if let Err(msg) = write_file(cx, &stage, path, text.as_str(), alloc) {
                     cleanup_written_cells(cx, &session_dir, &written_cells);
                     return error_eval_response(
                         self.turn(), msg.as_str(), "", "", elapsed_ms(phases, started),
@@ -683,7 +683,7 @@ impl<'id, 'a> ReplDriver<'id> {
             );
         };
         let body_len = body.len();
-        let result = guard(String::from(result), alloc);
+        let result = String::from(result);
         main_rs.truncate(body_len);
         main_rs.push_str("    core::mem::drop(state);\n    match res {\n");
         main_rs.push_str(result.as_str());
@@ -954,16 +954,16 @@ fn ensure_dirs<'a>(
     rel: &str,
     alloc: Alloc<'a>,
 ) -> Result<(), String> {
-    let mut prefix = guard(String::new(), alloc);
+    let mut prefix = String::new();
     for seg in rel.split('/') {
         if seg.is_empty() {
             continue;
         }
-        if !prefix.0.is_empty() {
-            prefix.0.push('/');
+        if !prefix.is_empty() {
+            prefix.push('/');
         }
-        prefix.0.push_str(seg);
-        let seg_path = Path::new(prefix.0.as_str())
+        prefix.push_str(seg);
+        let seg_path = Path::new(prefix.as_str())
             .map_err(|err| crate::guarded::format_scratch(alloc, format_args!("invalid MCP directory path: {err}")))?;
         match root.make_dir_unsynced(cx, &seg_path, Unsynced::No) {
             Ok(_) => {}
@@ -973,12 +973,12 @@ fn ensure_dirs<'a>(
                 })?;
                 if found.look.kind != bstd::fs::EntryKind::Dir {
                     return Err(crate::guarded::format_scratch(
-                        alloc, format_args!("expected real directory at `{}`", prefix.0.as_str()),
+                        alloc, format_args!("expected real directory at `{}`", prefix.as_str()),
                     ));
                 }
             }
             Err(e) => {
-                return Err(crate::guarded::format_scratch(alloc, format_args!("failed to create MCP dir `{}`: {e}", prefix.0.as_str())));
+                return Err(crate::guarded::format_scratch(alloc, format_args!("failed to create MCP dir `{}`: {e}", prefix.as_str())));
             }
         }
     }

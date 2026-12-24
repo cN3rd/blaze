@@ -1443,8 +1443,8 @@ pub(crate) fn collect<'a>(
                     *complete = false;
                     continue;
                 };
-                let tasks = crate::guarded::guard(tasks, task_alloc);
-                for &task_name in tasks.0.iter() {
+                let tasks = tasks;
+                for &task_name in tasks.iter() {
                     if all_used(used) {
                         break;
                     }

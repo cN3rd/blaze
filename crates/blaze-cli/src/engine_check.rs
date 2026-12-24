@@ -2237,7 +2237,7 @@ pub(crate) enum StartScope<'a> {
 /// Transitive unit closure in a `CrateList` for a scoped check: `allowed[at]` is `true` iff crate
 /// row `at` is reachable from the selected root target(s) via direct dependencies and sysroot.
 pub(crate) struct ScopedUnits {
-    allowed: Guarded<'static, CapVec<bool>>,
+    allowed: CapVec<bool>,
 }
 
 impl ScopedUnits {
@@ -2246,7 +2246,7 @@ impl ScopedUnits {
             return None;
         }
         let n = list.len();
-        let mut allowed = { guard(CapVec::from_iter(core::iter::repeat_n(false, n)), alloc) };
+        let mut allowed = { CapVec::from_iter(core::iter::repeat_n(false, n)) };
         let mut stack = { Scratch::new(alloc) };
         match scope {
             CheckScope::Whole => return None,
@@ -2256,9 +2256,9 @@ impl ScopedUnits {
                         && list.package(at) == package
                         && list.root(at).strip_prefix("/0/") == Some(root)
                         && !list.test(at)
-                        && !allowed.0[at]
+                        && !allowed[at]
                     {
-                        allowed.0[at] = true;
+                        allowed[at] = true;
                         stack.push(at);
                     }
                 }
@@ -2279,8 +2279,8 @@ impl ScopedUnits {
                     if !bin_roots.is_empty() && env.test_or_bench {
                         expose_bins_pkgs.insert(list.package(at));
                     }
-                    if !allowed.0[at] {
-                        allowed.0[at] = true;
+                    if !allowed[at] {
+                        allowed[at] = true;
                         stack.push(at);
                     }
                 }
@@ -2294,9 +2294,9 @@ impl ScopedUnits {
                             && !list.test(at)
                             && list.env_facts(at).bin.is_some()
                             && expose_bins_pkgs.contains(list.package(at))
-                            && !allowed.0[at]
+                            && !allowed[at]
                         {
-                            allowed.0[at] = true;
+                            allowed[at] = true;
                             stack.push(at);
                         }
                     }
@@ -2307,7 +2307,7 @@ impl ScopedUnits {
             let toolchain = list.toolchain(at);
             let sysroot = list.sysroot().into_iter().flatten().filter(move |&g| !toolchain && g != at);
             for dep in list.deps(at).chain(sysroot) {
-                if let Some(slot) = allowed.0.get_mut(dep).filter(|slot| !**slot) {
+                if let Some(slot) = allowed.get_mut(dep).filter(|slot| !**slot) {
                     *slot = true;
                     stack.push(dep);
                 }
@@ -2330,18 +2330,18 @@ impl ScopedUnits {
     ) -> Option<ScopedUnits> {
         let package = match scope {
             CheckScope::Bin { package, .. } => package,
-            CheckScope::Export { .. } => return Some(Self { allowed: guard(CapVec::new(), alloc) }),
+            CheckScope::Export { .. } => return Some(Self { allowed: CapVec::new() }),
             CheckScope::Whole | CheckScope::Test { .. } => return None,
         };
         let scoped = scoped?;
         let n = list.len();
-        let mut allowed = { guard(CapVec::from_iter(core::iter::repeat_n(false, n)), alloc) };
+        let mut allowed = { CapVec::from_iter(core::iter::repeat_n(false, n)) };
         for at in 0..n {
             if list.member(at)
                 && scoped.allows(at)
                 && list.package(at) == package
             {
-                if let Some(slot) = allowed.0.get_mut(at) {
+                if let Some(slot) = allowed.get_mut(at) {
                     *slot = true;
                 }
             }
@@ -2350,15 +2350,15 @@ impl ScopedUnits {
     }
 
     pub(crate) fn allows(&self, at: usize) -> bool {
-        self.allowed.0.get(at).copied().unwrap_or(false)
+        self.allowed.get(at).copied().unwrap_or(false)
     }
 
     pub(crate) fn allowed_slice(&self) -> &[bool] {
-        self.allowed.0.as_slice()
+        self.allowed.as_slice()
     }
 
     pub(crate) fn from_allowed(allowed: &[bool], alloc: blaze_own::Alloc<'static>) -> ScopedUnits {
-        let allowed = { guard(<[_]>::to_vec(allowed), alloc) };
+        let allowed = { <[_]>::to_vec(allowed) };
         ScopedUnits { allowed }
     }
 }
@@ -9147,7 +9147,7 @@ fn checking<'f, 's: 'f>(
             let memory = blaze_own::Alloc::from(alloc);
             let result = { let alloc = memory; blaze_engine::LastAnswer::readers(&finished.answer, cell, alloc) };
             match result {
-                Ok(readers) => crate::guarded::guard(readers, memory).0.iter().any(|reader| *reader != name),
+                Ok(readers) => readers.iter().any(|reader| *reader != name),
                 Err(error) => {
                     refused.set(Some(error));
                     false
@@ -15052,12 +15052,12 @@ fn ready_drive<'d, 'f: 'm, 'r, 's, 'w, 'm>(
         return Err(EngineCheckError::ReadyHost { task: name, what: "its run panicked on the ready driver's workers (engine_ready_check.rs `Workers`)" }.into());
     }
     let column_alloc = blaze_own::Alloc::from(alloc);
-    let owed_tasks = crate::guarded::guard({ let alloc = column_alloc; blaze_engine::LastAnswer::owed(&finished.answer, alloc).map_err(EngineError::from)? }, column_alloc);
-    if let Some(planned) = owed_tasks.0.iter().find(|planned| names.binary_search(&planned.name).is_err()) {
+    let owed_tasks = { let alloc = column_alloc; blaze_engine::LastAnswer::owed(&finished.answer, alloc).map_err(EngineError::from)? };
+    if let Some(planned) = owed_tasks.iter().find(|planned| names.binary_search(&planned.name).is_err()) {
         return Err(EngineCheckError::ReadyHost { task: planned.name, what: "owed by the ready scope: the forward wake did not enter it, and the edit moved its key or a cell it reads (engine_ready_edit.rs `wake`)" }.into());
     }
-    let owed_cells = crate::guarded::guard({ let alloc = column_alloc; blaze_engine::LastAnswer::owed_cells(&finished.answer, alloc).map_err(EngineError::from)? }, column_alloc);
-    if let Some((cell, _)) = owed_cells.0.iter().find(|(cell, _)| names.binary_search(&cell.of).is_err()) {
+    let owed_cells = { let alloc = column_alloc; blaze_engine::LastAnswer::owed_cells(&finished.answer, alloc).map_err(EngineError::from)? };
+    if let Some((cell, _)) = owed_cells.iter().find(|(cell, _)| names.binary_search(&cell.of).is_err()) {
         return Err(EngineCheckError::ReadyHost { task: cell.of, what: "a cell it defines is owed by the ready scope: the forward wake did not enter its definer (engine_ready_edit.rs `wake`)" }.into());
     }
     if let Some(error) = stored.and_then(StoredPages::refusal) {
@@ -15776,8 +15776,8 @@ fn resolve_causal_label<'a, 'r>(
     heads: &crate::engine_heads::HeadsStage,
     alloc: blaze_own::Alloc<'a>,
 ) -> (crate::guarded::Guarded<'a, blaze_own::cap::String>, crate::guarded::Guarded<'a, blaze_own::cap::String>) {
-    let mut label = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
-    let mut krate = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
+    let mut label = blaze_own::cap::String::new();
+    let mut krate = blaze_own::cap::String::new();
 
     let outline_path = |file: Name| -> Option<&str> {
         outlined
@@ -15796,14 +15796,14 @@ fn resolve_causal_label<'a, 'r>(
     match name.kind {
         Kind::FileItems => {
             if let Some(path) = outline_path(name) {
-                label.0.push_str(path);
-                krate.0.push_str(crate_from_path(path));
+                label.push_str(path);
+                krate.push_str(crate_from_path(path));
             }
         }
         Kind::BodyCheck | Kind::Signature => {
             let path = file_path();
             if let Some(p) = path {
-                krate.0.push_str(crate_from_path(p));
+                krate.push_str(crate_from_path(p));
             }
             let head = name.kind == Kind::Signature;
             let mut item = blaze_own::cap::String::new();
@@ -15811,76 +15811,76 @@ fn resolve_causal_label<'a, 'r>(
             if named && !item.is_empty() {
                 if let Some(p) = path {
                     if !item.as_str().starts_with(p) {
-                        crate::guarded::format_into(&mut label.0, format_args!("{p}::"), alloc);
+                        crate::guarded::format_into(&mut label, format_args!("{p}::"), alloc);
                     }
                 }
-                label.0.push_str(item.as_str());
-                if head { label.0.push_str(" (head)"); }
+                label.push_str(item.as_str());
+                if head { label.push_str(" (head)"); }
             } else if let Some(p) = path {
-                label.0.push_str(p);
-                label.0.push_str(if head { " (head " } else { "::body " });
+                label.push_str(p);
+                label.push_str(if head { " (head " } else { "::body " });
                 for byte in &name.subject.0[..4] {
-                    crate::guarded::format_into(&mut label.0, format_args!("{byte:02x}"), alloc);
+                    crate::guarded::format_into(&mut label, format_args!("{byte:02x}"), alloc);
                 }
-                if head { label.0.push(')'); }
+                if head { label.push(')'); }
             }
         }
         Kind::CrateScope | Kind::ImplBucket => {
             if let Some((w, at)) = world.and_then(|w| w.crate_at(name.subject).map(|at| (w, at))) {
                 let name_str = w.crate_label(at).0;
-                label.0.push_str(name_str);
-                label.0.push_str(if name.kind == Kind::CrateScope { " (names)" } else { " (impls)" });
-                krate.0.push_str(name_str);
+                label.push_str(name_str);
+                label.push_str(if name.kind == Kind::CrateScope { " (names)" } else { " (impls)" });
+                krate.push_str(name_str);
             }
         }
         Kind::MacroModule => {
             if let Some((w, m)) = world.and_then(|w| w.script_module(name.subject).map(|m| (w, m))) {
                 let name_str = w.crate_label(m.crate_at).0;
-                crate::guarded::format_into(&mut label.0, format_args!("{name_str} (build script module)"), alloc);
-                krate.0.push_str(name_str);
+                crate::guarded::format_into(&mut label, format_args!("{name_str} (build script module)"), alloc);
+                krate.push_str(name_str);
             }
         }
         Kind::Script => {
             if let Some((w, at)) = world.and_then(|w| w.script_readers(name).next().map(|at| (w, at))) {
                 let name_str = w.crate_label(at).0;
-                crate::guarded::format_into(&mut label.0, format_args!("{name_str} (build script)"), alloc);
-                krate.0.push_str(name_str);
+                crate::guarded::format_into(&mut label, format_args!("{name_str} (build script)"), alloc);
+                krate.push_str(name_str);
             }
         }
         Kind::Units => {
             if let Some(path) = manifest_path(name) {
-                crate::guarded::format_into(&mut label.0, format_args!("{path} (units)"), alloc);
+                crate::guarded::format_into(&mut label, format_args!("{path} (units)"), alloc);
                 if let Some((prefix, _)) = path.rsplit_once('/') {
-                    krate.0.push_str(prefix.rsplit('/').next().unwrap_or(prefix));
+                    krate.push_str(prefix.rsplit('/').next().unwrap_or(prefix));
                 }
             }
         }
         Kind::UnitGraph => {
-            label.0.push_str("unit-graph");
+            label.push_str("unit-graph");
         }
         Kind::Lint => {
             if let Some(p) = file_path() {
-                crate::guarded::format_into(&mut label.0, format_args!("{p} (lint)"), alloc);
-                krate.0.push_str(crate_from_path(p));
+                crate::guarded::format_into(&mut label, format_args!("{p} (lint)"), alloc);
+                krate.push_str(crate_from_path(p));
             }
         }
         Kind::Fetch | Kind::ModuleScope | Kind::Group | Kind::Expansion | Kind::Code
         | Kind::Test | Kind::Surface | Kind::Owners | Kind::Links | Kind::Native | Kind::Given => {
             if let Some(p) = outline_path(name) {
-                label.0.push_str(p);
-                krate.0.push_str(crate_from_path(p));
+                label.push_str(p);
+                krate.push_str(crate_from_path(p));
             } else if let Some((w, at)) = world.and_then(|w| w.script_readers(name).next().map(|at| (w, at))) {
                 let name_str = w.crate_label(at).0;
-                crate::guarded::format_into(&mut label.0, format_args!("{name_str} (build script)"), alloc);
-                krate.0.push_str(name_str);
+                crate::guarded::format_into(&mut label, format_args!("{name_str} (build script)"), alloc);
+                krate.push_str(name_str);
             }
         }
     }
 
-    if label.0.is_empty() {
-        crate::guarded::format_into(&mut label.0, format_args!("{} ", name.kind.name()), alloc);
+    if label.is_empty() {
+        crate::guarded::format_into(&mut label, format_args!("{} ", name.kind.name()), alloc);
         for byte in &name.subject.0[..4] {
-            crate::guarded::format_into(&mut label.0, format_args!("{byte:02x}"), alloc);
+            crate::guarded::format_into(&mut label, format_args!("{byte:02x}"), alloc);
         }
     }
 
@@ -15992,7 +15992,7 @@ fn write_causal_provenance(
                 }
                 blaze_engine::Cause::New | blaze_engine::Cause::KeyMoved | blaze_engine::Cause::Owed | blaze_engine::Cause::Inline => {
                     parent_idxs.push(-1);
-                    definer_labels.push(crate::guarded::guard(blaze_own::cap::String::new(), alloc));
+                    definer_labels.push(blaze_own::cap::String::new());
                     cell_kinds.push("");
                     digests.push((0, 0));
                 }

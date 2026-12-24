@@ -2345,7 +2345,7 @@ struct ExprLowerer<'t, 's, 'a> {
     tree: &'t CstTree<'s>,
     cic_fn: CicFn<'s>,
     params: Scratch<(&'s str, u32, CicTy)>,
-    locals: Guarded<'a, BTreeMap<&'s str, (CicExprId, CicTy)>>,
+    locals: BTreeMap<&'s str, (CicExprId, CicTy)>,
     shadowed: Scratch<(&'s str, Option<(CicExprId, CicTy)>)>,
     ret_name: Option<&'s str>,
     ret_ty: CicTy,
@@ -2486,7 +2486,7 @@ impl<'t, 's, 'a> ExprLowerer<'t, 's, 'a> {
             return Ok(self.push_binding(binding));
         }
         // Check innermost local binding first (returns existing DAG CicExprId directly).
-        if let Some(&binding) = self.locals.0.get(name) {
+        if let Some(&binding) = self.locals.get(name) {
             return Ok(binding);
         }
         if allow_result && self.ret_name == Some(name) {
@@ -2684,9 +2684,9 @@ impl<'t, 's, 'a> ExprLowerer<'t, 's, 'a> {
         for &(name, previous) in self.shadowed.as_slice().iter().skip(saved).rev() {
             { let alloc = self.alloc;
                 if let Some(binding) = previous {
-                    let _ = self.locals.0.insert(name, binding);
+                    let _ = self.locals.insert(name, binding);
                 } else {
-                    let _ = self.locals.0.remove(name);
+                    let _ = self.locals.remove(name);
                 }
             };
         }
@@ -2845,7 +2845,7 @@ impl<'t, 's, 'a> ExprLowerer<'t, 's, 'a> {
         }
         if name != "_" {
             { let alloc = self.alloc;
-                let previous = self.locals.0.insert(name, (init_id, ty));
+                let previous = self.locals.insert(name, (init_id, ty));
                 self.shadowed.push((name, previous));
             };
         }
@@ -3263,7 +3263,7 @@ fn lower_fn_node_with_options<'s, 'a>(
         tree,
         cic_fn,
         params,
-        locals: guard(BTreeMap::new(), alloc),
+        locals: BTreeMap::new(),
         shadowed: { Scratch::new(alloc) },
         ret_name,
         ret_ty,
@@ -4269,8 +4269,8 @@ struct VerifyLowerCtx<'id, 'r, 's, 'a> {
     branded: &'r BrandedAlloc<'id, Alloc<'a>>,
     params: &'r [FnParamModel<'s>],
     stable_names: &'r BTreeMap<&'s str, bool>,
-    aliases: Guarded<'a, BTreeMap<&'s str, &'s str>>,
-    vars: Guarded<'a, BTreeMap<&'r str, VarId>>,
+    aliases: BTreeMap<&'s str, &'s str>,
+    vars: BTreeMap<&'r str, VarId>,
     alloc: Alloc<'a>,
 }
 
@@ -4338,7 +4338,7 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
         if let Some(p) = self.find_param(s) {
             return Some(p);
         }
-        let init = *self.aliases.0.get(s)?;
+        let init = *self.aliases.get(s)?;
         self.resolve_ptr_param(init, depth + 1)
     }
 
@@ -4349,11 +4349,11 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
         if let Some(v) = self.find_param(name).and_then(|p| p.val_var) {
             return Some(v);
         }
-        if let Some(&var) = self.vars.0.get(name) {
+        if let Some(&var) = self.vars.get(name) {
             return Some(var);
         }
         let v = self.ir.add_var(name, IntSort::Int).ok()?;
-        { let alloc = self.alloc; let _ = self.vars.0.insert(name, v); };
+        { let alloc = self.alloc; let _ = self.vars.insert(name, v); };
         Some(v)
     }
 
@@ -4744,9 +4744,9 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
     let mut caller_spec_buf = copy_text(item_name, alloc);
     // Guards and initializers are stored as source slices without binding IDs. A later
     // shadow must never inherit a proof about the earlier binding (or vice versa).
-    let mut aliases = guard(BTreeMap::new(), alloc);
+    let mut aliases = BTreeMap::new();
     for binding in blk.locals.as_slice() {
-        let previous = { aliases.0.insert(binding.name, binding.init_src) };
+        let previous = { aliases.insert(binding.name, binding.init_src) };
         if previous.is_some() || params.binary_search_by(|p| p.name.cmp(binding.name)).is_ok() {
             return report_refused(
                 item_name,
@@ -4762,7 +4762,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
         params: params.as_slice(),
         stable_names,
         aliases,
-        vars: guard(BTreeMap::new(), alloc),
+        vars: BTreeMap::new(),
         alloc,
     };
 
@@ -4816,7 +4816,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
         }
         if let Some(rhs) = lower.lower_expr_src(lb.init_src, None, 0) {
             if let Ok(var) = lower.ir.add_var(lb.name, IntSort::Int) {
-                { let _ = lower.vars.0.insert(lb.name, var); };
+                { let _ = lower.vars.insert(lb.name, var); };
                 let next = lower.ir.var(var)
                     .and_then(|lhs| lower.ir.eq(lhs, rhs))
                     .and_then(|eq| lower.ir.and(caller_ctx, eq));
@@ -5232,7 +5232,7 @@ fn lower_unsafe_proof_obligation<'s, 'a>(
         tree: &pred_tree,
         cic_fn: thm,
         params,
-        locals: guard(BTreeMap::new(), alloc),
+        locals: BTreeMap::new(),
         shadowed: { Scratch::new(alloc) },
         ret_name: None,
         ret_ty: CicTy::Bool,
@@ -5303,7 +5303,7 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
 
     // The expression lowerer has names but no binding IDs or assignment versions.
     // Only reuse entry facts for immutable, unique bindings, including inside unsafe.
-    let mut stable_names = guard(BTreeMap::new(), alloc);
+    let mut stable_names = BTreeMap::new();
     if let Some(function) = tree.get(fn_node) {
         let mut id = fn_node;
         while let Some(part) = tree.get(id) {
@@ -5313,8 +5313,8 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
             if part.kind == SyntaxKind::IDENT_PAT {
                 if let Some(name) = tree.find_token(id, SyntaxKind::IDENT, 0) {
                     let stable = tree.first_child_of_kind(id, SyntaxKind::MUT_KW).is_none()
-                        && !stable_names.0.contains_key(name);
-                    { let _ = stable_names.0.insert(name, stable); };
+                        && !stable_names.contains_key(name);
+                    { let _ = stable_names.insert(name, stable); };
                 }
             }
             id += 1;
@@ -5353,7 +5353,7 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
                 opts.budget,
                 item_name.as_str(),
                 blk,
-                &stable_names.0,
+                &stable_names,
                 callees,
                 alloc,
                 branded,
@@ -5378,7 +5378,7 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
                 continue;
             }
             match lower_unsafe_proof_obligation(
-                tree, fn_node, fn_name, pred_src, &stable_names.0, alloc, cic_alloc,
+                tree, fn_node, fn_name, pred_src, &stable_names, alloc, cic_alloc,
             ) {
                 Ok(thm_fn) => {
                     { reports.push(prove_cic_fn_bv_or_cic(
@@ -6682,8 +6682,8 @@ fn run_suites_with_conflict_limit<'a>(
         }
     }
 
-    let rewrites = { guard(verify_optimizer_rewrite_suite(alloc), alloc) };
-    for rep in rewrites.0.as_slice() {
+    let rewrites = { verify_optimizer_rewrite_suite(alloc) };
+    for rep in rewrites.as_slice() {
         let kind = if rep.is_planted_control {
             ObligationKind::CertifiedOptControl
         } else {
@@ -11274,10 +11274,10 @@ pub fn ordinary(x: u32) -> (u32, u32) {
 
         // Oversized `.rs` file (> MAX_SOURCE_FILE_BYTES) inside sibling `pkg_b`.
         let oversized_len = MAX_SOURCE_FILE_BYTES + 128;
-        let mut oversized = { let alloc = heap.alloc(); guard(CapVec::<u8>::with_capacity(oversized_len), alloc) };
-        {  oversized.0.extend_from_slice(b"// ") };
-        while oversized.0.len() < oversized_len {
-            {  oversized.0.push(b'a') };
+        let mut oversized = { let alloc = heap.alloc(); CapVec::<u8>::with_capacity(oversized_len) };
+        {  oversized.extend_from_slice(b"// ") };
+        while oversized.len() < oversized_len {
+            {  oversized.push(b'a') };
         }
 
         for (rel, bytes) in [
@@ -11285,7 +11285,7 @@ pub fn ordinary(x: u32) -> (u32, u32) {
             ("crates/pkg_a/Cargo.toml", PKG_A_TOML.as_bytes()),
             ("crates/pkg_a/src/lib.rs", pkg_a_lib.as_bytes()),
             ("crates/pkg_b/Cargo.toml", pkg_b_toml.as_bytes()),
-            ("crates/pkg_b/src/lib.rs", oversized.0.as_slice()),
+            ("crates/pkg_b/src/lib.rs", oversized.as_slice()),
             ("crates/pkg_bad/Cargo.toml", pkg_bad_toml.as_bytes()),
             ("crates/pkg_bad/src/lib.rs", pkg_bad_lib.as_bytes()),
         ] {

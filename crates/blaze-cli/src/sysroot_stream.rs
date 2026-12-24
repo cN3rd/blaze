@@ -3474,11 +3474,8 @@ mod tests {
             name: "core", version: "0.0.0", edition: "2024", lib: "core", root: "src/lib.rs", dir: "core",
             role: Role::Core, pack_kind: 3, pack_len: u64::try_from(pack.len()).expect("pack size"), pack: pack_id,
         }];
-        let manifest = crate::guarded::guard(
-            blaze_toolchain::record::write(&crates, &[], alloc).expect("toolchain manifest"),
-            alloc,
-        );
-        let manifest_bytes = manifest.0.as_slice();
+        let manifest = blaze_toolchain::record::write(&crates, &[], alloc).expect("toolchain manifest");
+        let manifest_bytes = manifest.as_slice();
         let tc = ToolchainView::id_of_bytes(manifest_bytes);
         let tmp_base = std::env::temp_dir().join(format!("blaze-sysroot-test-{}", std::process::id()));
         let src_shelf = tmp_base.join("src-shelf");

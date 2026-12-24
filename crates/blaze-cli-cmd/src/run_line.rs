@@ -269,7 +269,7 @@ fn write_started_lines(
     }
     let erased = blaze_own::Erased::new(cx.frame());
     let alloc = erased.handle();
-    let mut lines = guarded::guard(blaze_own::cap::String::new(), alloc);
+    let mut lines = blaze_own::cap::String::new();
     let mut buf = TryStringWriter::new(&mut lines);
     use blaze_report::palette::Depth;
     let delimiter = match terminal.depth() {
@@ -289,7 +289,7 @@ fn write_started_lines(
         *failed = Some(RunLineError::Encode);
         return;
     }
-    if let Err(why) = err.write_all(cx, lines.0.as_bytes()).and_then(|()| err.flush(cx)) {
+    if let Err(why) = err.write_all(cx, lines.as_bytes()).and_then(|()| err.flush(cx)) {
         *failed = Some(RunLineError::Out(why));
     }
 }

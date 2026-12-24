@@ -203,7 +203,7 @@ pub fn locate_sibling_blaze(
         .map_err(|e| format_scratch(alloc, format_args!("reading PATH: {e}")))?;
     let mut candidates = candidate_paths(Some(exe.as_ref()), bh, uh, path, "blaze", EXE_SUFFIX, alloc);
     candidates.take_first(|path| std::path::Path::new(path).is_file())
-        .map(|path| path.dismiss().0)
+        .map(|path| path)
         .ok_or_else(|| format_scratch(alloc, format_args!("cannot locate core `blaze` binary{candidates}")))
 }
 
@@ -527,7 +527,7 @@ pub mod pkg_selector {
         max_bytes: usize,
         read_buf: &mut Bytes<'_>,
         alloc: Alloc<'a>,
-    ) -> Result<Option<Guarded<'a, CompactString>>, CliError> {
+    ) -> Result<Option<CompactString>, CliError> {
         let path = Path::new(rel_path)?;
         read_buf.clear();
         let probe = max_bytes.checked_add(1).ok_or(CliError::Usage("invalid file read limit"))?;
@@ -544,7 +544,7 @@ pub mod pkg_selector {
         let text = core::str::from_utf8(read_buf.as_slice()).map_err(|err| {
             CliError::UsageText(format_usage_text(&format_args!("invalid UTF-8 in {rel_path}: {err}")))
         })?;
-        Ok(Some(guard(CompactString::from(text), alloc)))
+        Ok(Some(CompactString::from(text)))
     }
 
     pub fn discover_workspace_member_dirs(
@@ -683,8 +683,8 @@ mod tests {
         let shared = blaze_own::testing::heap().shared();
         assert!(read_sibling_pipe(&b"bad\xfe"[..], "stdout", MAX_SESSION_FRAME_BYTES, shared).is_err());
         let alloc = blaze_own::testing::heap().alloc();
-        let oversized = { guard(Vec::from_iter(core::iter::repeat_n(b' ', MAX_SESSION_FRAME_BYTES + 1)), alloc) };
-        let bytes = oversized.0.as_slice();
+        let oversized = { Vec::from_iter(core::iter::repeat_n(b' ', MAX_SESSION_FRAME_BYTES + 1)) };
+        let bytes = oversized.as_slice();
         assert!(read_sibling_pipe(bytes, "stderr", MAX_SESSION_FRAME_BYTES, shared).is_err());
         assert!(read_sibling_pipe(bytes, "stdout", bytes.len(), shared).is_ok());
     }
@@ -702,7 +702,7 @@ mod tests {
         ] {
             let parsed = parse_store_usage_json_to_table(json, None, alloc)
                 .map(|table| guard(table, alloc))
-                .map_err(|msg| guard(msg, alloc));
+                .map_err(|msg| msg);
             assert!(parsed.is_err(), "accepted malformed store report");
         }
     }
@@ -718,11 +718,11 @@ mod tests {
             };
             assert_eq!(tbl.0.columns.len(), 7);
             assert_eq!(tbl.0.rows.len(), 2);
-            let tab_s = guard(tbl.0.render_in(OutputFormat::Tab, alloc), alloc);
-            assert!(!tab_s.0.as_str().contains('\x1b'));
-            assert!(tab_s.0.as_str().contains("store/CodeRecord"));
-            let tty_s = guard(tbl.0.render_in(OutputFormat::Tty, alloc), alloc);
-            assert!(tty_s.0.as_str().contains("└── ~/.blaze"));
+            let tab_s = tbl.0.render_in(OutputFormat::Tab, alloc);
+            assert!(!tab_s.as_str().contains('\x1b'));
+            assert!(tab_s.as_str().contains("store/CodeRecord"));
+            let tty_s = tbl.0.render_in(OutputFormat::Tty, alloc);
+            assert!(tty_s.as_str().contains("└── ~/.blaze"));
         }
     }
 }

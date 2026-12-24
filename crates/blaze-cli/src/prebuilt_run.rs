@@ -995,7 +995,7 @@ fn launch_verified_executable_during(
     let inherited_cap = crate::env_var(env, crate::cap_sandbox::BLAZE_CAP_MANIFEST_VAR)?;
     let grants_erased = blaze_own::Erased::new(frame);
     let grants_wire = crate::program::encode_grants_wire(flags, true, grants_erased.handle())?;
-    let wire = checked_prebuilt_grants(inherited_cap, grants_wire.as_ref().map(|wire| wire.0.as_str()))?;
+    let wire = checked_prebuilt_grants(inherited_cap, grants_wire.as_ref().map(|wire| wire.as_str()))?;
     let cap_flags = crate::cap_sandbox::CapCliFlags {
         allow_read: flags.cap_allow_read.as_slice(),
         allow_write: flags.cap_allow_write.as_slice(),
@@ -1509,7 +1509,7 @@ mod tests {
             let encoded = {
                 encode_prebuilt_envelope(&hdr, wire_payload.as_slice(), alloc).unwrap_or_else(|_e| panic!("encode bzpa"))
             };
-            encoded.0.as_slice().to_vec()
+            encoded.as_slice().to_vec()
         };
 
         let boot_stream_url = format_boot_stream_url(

@@ -194,17 +194,17 @@ impl<'src, 'id> Session<'_, '_, 'src, 'id, '_> {
         let lemma = env.lemma_contract(owner).ok_or(invalid)?;
         let params = env.lemma_params(lemma);
         let a = self.alloc;
-        let mut calls = guard(CompactVec::new(), *a.alloc());
+        let mut calls = CompactVec::new();
         let stmt = lower::Lower {
             ir: self.ir, env, module, symbols: self.symbols, owner, params: body.params, width,
-            vars: params, calls: &mut calls.0, alloc: a,
+            vars: params, calls: &mut calls, alloc: a,
         }.stmt(body.mode, &body.body, 0)?;
-        let mut digests = guard(CompactVec::new(), *a.alloc());
+        let mut digests = CompactVec::new();
         let mut blocked = None;
-        for &target in calls.0.as_slice() {
+        for &target in calls.as_slice() {
             let callee = lower::symbol(module.specs.len() + target)?;
             let contract = env.lemma_contract(callee).ok_or(invalid)?;
-            lower::push(&mut digests.0, contract.contract_digest)?;
+            lower::push(&mut digests, contract.contract_digest)?;
             if target != index {
                 if matches!(self.visits.get(target), Some(Visit::Visiting)) {
                     return Err(VerifyError::MutualRecursionUnsupported {
@@ -222,7 +222,7 @@ impl<'src, 'id> Session<'_, '_, 'src, 'id, '_> {
             lemma.decreases, Some(owner),
         )?;
         let key = |defs: &[SpecDigest]| ProofKey::derive(
-            body.body_digest, lemma.contract_digest, digests.0.as_slice(), defs,
+            body.body_digest, lemma.contract_digest, digests.as_slice(), defs,
         );
         let mut report = ObligationReport {
             name: body.name, outcome: VerificationOutcome::Verified, failing_vc: None, key: key(&[]),
@@ -253,7 +253,7 @@ impl<'src, 'id> Session<'_, '_, 'src, 'id, '_> {
             }
             if report.outcome == VerificationOutcome::Verified {
                 let cert = ProofKernel::check_contract(
-                    body.body_digest, digests.0.as_slice(), &result,
+                    body.body_digest, digests.as_slice(), &result,
                 ).map_err(VerificationError::Kernel)?;
                 // A caller-supplied body digest and a witness tag alone cannot
                 // establish that the certificate covers these statements.
@@ -368,8 +368,8 @@ pub fn prove_verification_module<'src, 'id>(
     let limits = VerifyLimits::SHIPPED.with_budget(budget);
     let mut ir = LinearGuard::new(VerifyIr::new(limits), |ir: VerifyIr<'id>| ir.free(alloc));
     let mut env = LinearGuard::new(SpecEnv::new(), |env: SpecEnv<'id>| env.free(alloc));
-    let mut symbols = guard(lower::Symbols::new(), *alloc.alloc());
-    lower::declare(module, &mut ir, &mut env, &mut symbols.0, alloc)?;
+    let mut symbols = lower::Symbols::new();
+    lower::declare(module, &mut ir, &mut env, &mut symbols, alloc)?;
     for (i, spec) in module.specs.iter().enumerate() {
         let func = lower::symbol(i)?;
         let def = env.spec_def(func).ok_or(VerifyError::InvalidSpecDef { func })?;
@@ -393,19 +393,19 @@ pub fn prove_verification_module<'src, 'id>(
             }
         }
     }
-    let mut visits = guard(CompactVec::new(), *alloc.alloc());
-    let mut reports = guard(CompactVec::new(), *alloc.alloc());
+    let mut visits = CompactVec::new();
+    let mut reports = CompactVec::new();
     for _body in module.bodies {
-        lower::push(&mut visits.0, Visit::Pending)?;
+        lower::push(&mut visits, Visit::Pending)?;
     }
     let mut session = Session {
-        module, symbols: &symbols.0, ir: &mut ir, env: &env, db,
-        visits: visits.0.as_mut_slice(), budget, alloc,
+        module, symbols: &symbols, ir: &mut ir, env: &env, db,
+        visits: visits.as_mut_slice(), budget, alloc,
     };
     for index in 0..module.bodies.len() {
-        lower::push(&mut reports.0, session.visit(index, 0)?)?;
+        lower::push(&mut reports, session.visit(index, 0)?)?;
     }
-    Ok(reports.dismiss().0)
+    Ok(reports)
 }
 
 /// Verify a self-contained body without separate spec or lemma declarations.

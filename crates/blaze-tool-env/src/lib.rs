@@ -49,14 +49,14 @@ use bstd::mem::{Bytes, Frame, Tag};
 use bstd::out::Out;
 use bstd::path::Path;
 
-struct EnvText<'a> {
-    buffer: Guarded<'a, CapString>,
+struct EnvText {
+    buffer: CapString,
     status: Result<(), blaze_own::AllocFailure>,
 }
 
-impl<'a> EnvText<'a> {
+impl<'a> EnvText {
     fn new(arena: blaze_own::Arena<'a>) -> Self {
-        Self { buffer: guard(CapString::new(), arena.alloc()), status: Ok(()) }
+        Self { buffer: CapString::new(), status: Ok(()) }
     }
 
     fn as_str(&self) -> Result<&str, CliError> {
@@ -65,12 +65,12 @@ impl<'a> EnvText<'a> {
     }
 }
 
-impl Put for EnvText<'_> {
+impl Put for EnvText {
     fn put_str(&mut self, text: &str) {
         // Put cannot return errors. Keep the first failure until the caller reads the text.
         if self.status.is_ok() {
             { 
-                self.status = Ok::<_, blaze_own::AllocFailure>(self.buffer.0.push_str(text));
+                self.status = Ok::<_, blaze_own::AllocFailure>(self.buffer.push_str(text));
             }
         }
     }

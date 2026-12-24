@@ -8,10 +8,10 @@ use blaze_tool_rt::guarded::{Guarded, format_into, guard};
 const MAX_MANGLED_BYTES: usize = 4096;
 const MAX_PATH_DEPTH: usize = 64;
 
-pub(super) fn demangle<'a>(name: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
+pub(super) fn demangle<'a>(name: &str, alloc: Alloc<'a>) -> String {
     {
-        let mut out = guard(String::new(), alloc);
-        decode(name, &mut out.0, alloc);
+        let mut out = String::new();
+        decode(name, &mut out, alloc);
         out
     }
 }
@@ -325,12 +325,12 @@ mod tests {
         let erased = Erased::new(&frame);
         let alloc = erased.handle();
         assert_eq!(
-            demangle("__ZN4demo12_$LT$T$GT$xx17h0123456789abcdefE", alloc).0.as_str(),
+            demangle("__ZN4demo12_$LT$T$GT$xx17h0123456789abcdefE", alloc).as_str(),
             "demo::<T>xx"
         );
         let escaped = "$SP$$BP$$RF$$C$$u20$$u7b$$u7d$$u27$foo..bar";
         let symbol = blaze_tool_rt::guarded::format_scratch(alloc, format_args!("_ZN{}{escaped}17h0123456789abcdefE", escaped.len()));
-        assert_eq!(demangle(&symbol, alloc).0.as_str(), "@*&, {}'foo::bar");
+        assert_eq!(demangle(&symbol, alloc).as_str(), "@*&, {}'foo::bar");
     }
 
     #[test]
@@ -338,13 +338,13 @@ mod tests {
         let Ok(frame) = Frame::with_reserve(1 << 20, Tag::Other) else { panic!("frame") };
         let erased = Erased::new(&frame);
         let alloc = erased.handle();
-        assert_eq!(demangle("__RNvNtCs7_A4demo3mod4func", alloc).0.as_str(), "__RNvNtCs7_A4demo3mod4func");
-        assert_eq!(demangle("__RNvNtCs7_4demo3mod4func", alloc).0.as_str(), "demo::mod::func");
-        assert_eq!(demangle("_RNvC4demou9bcher_kva", alloc).0.as_str(), "demo::bücher");
-        assert_eq!(demangle("_RNCNvC4demo4funcs_0", alloc).0.as_str(), "demo::func::{closure#1}");
-        assert_eq!(demangle("_RNvC4demo4funcC3app", alloc).0.as_str(), "demo::func");
-        assert_eq!(demangle("_RNvC4demo10_leading_42", alloc).0.as_str(), "demo::leading_42");
-        assert_eq!(demangle("_RNvC4demo4funcB1_.llvm.ABC", alloc).0.as_str(), "demo::func");
+        assert_eq!(demangle("__RNvNtCs7_A4demo3mod4func", alloc).as_str(), "__RNvNtCs7_A4demo3mod4func");
+        assert_eq!(demangle("__RNvNtCs7_4demo3mod4func", alloc).as_str(), "demo::mod::func");
+        assert_eq!(demangle("_RNvC4demou9bcher_kva", alloc).as_str(), "demo::bücher");
+        assert_eq!(demangle("_RNCNvC4demo4funcs_0", alloc).as_str(), "demo::func::{closure#1}");
+        assert_eq!(demangle("_RNvC4demo4funcC3app", alloc).as_str(), "demo::func");
+        assert_eq!(demangle("_RNvC4demo10_leading_42", alloc).as_str(), "demo::leading_42");
+        assert_eq!(demangle("_RNvC4demo4funcB1_.llvm.ABC", alloc).as_str(), "demo::func");
     }
 
     #[test]
@@ -356,7 +356,7 @@ mod tests {
             "_RNvC4demou1z", "_RB_", "_RIC4demoE", "_RNvB_3foo", "_RC1é",
             "_ZN6$u+41$E", "_RC18446744073709551616a", "_RC2C2B1_",
         ] {
-            assert_eq!(demangle(spelling, erased.handle()).0.as_str(), spelling);
+            assert_eq!(demangle(spelling, erased.handle()).as_str(), spelling);
         }
     }
 }

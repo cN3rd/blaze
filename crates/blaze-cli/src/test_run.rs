@@ -495,7 +495,7 @@ struct Flight {
     expired: bool,
 }
 
-struct Timeout<'b> {
+struct Timeout {
     row: u32,
     test: TestId,
     deadline: Nanos,
@@ -504,7 +504,7 @@ struct Timeout<'b> {
     micros: u64,
     digest: [u8; 32],
     total: u64,
-    tail: Guarded<'b, CapVec<u8>>,
+    tail: CapVec<u8>,
 }
 
 /// The latest of (the zygote's ready, the run's ask) plus the allowance, the time the run was
@@ -552,7 +552,7 @@ pub(crate) struct Runner<'b, Z: Zygotes> {
     closed: bool,
     exited: Option<(ZygoteExit, Nanos)>,
     flights: Scratch<Flight>,
-    timeouts: Scratch<Timeout<'b>>,
+    timeouts: Scratch<Timeout>,
     /// Runs to answer "cannot be run", in the order the plan started them.
     owed: Scratch<(TestId, CannotRun)>,
     asks: Scratch<Ask>,
@@ -839,7 +839,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
                     self.timeouts.push(Timeout {
                         row: end.row, test: end.test, deadline: flight.deadline, after, keep: end.keep,
                         micros: end.micros, digest: end.output.digest, total: end.output.total,
-                        tail: guard(<[_]>::to_vec(end.output.tail), alloc),
+                        tail: <[_]>::to_vec(end.output.tail),
                     });
                 }
                 Heard::Ended(end) => {
@@ -886,7 +886,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
             flight.expired = false;
             let end = ChildEnd {
                 row: due.row, test: due.test, micros: due.micros, how: How::TimedOut { after: due.after }, keep: due.keep,
-                not_kept_detail: None, text: "", entered: &[], reads: &[], output: Captured { digest: due.digest, total: due.total, tail: due.tail.0.as_slice() },
+                not_kept_detail: None, text: "", entered: &[], reads: &[], output: Captured { digest: due.digest, total: due.total, tail: due.tail.as_slice() },
             };
             ended(&end, &mut self.flights, &mut self.asks, &mut self.digests, suite, machine, answers, out, now, self.alloc)?;
             self.answered += 1;

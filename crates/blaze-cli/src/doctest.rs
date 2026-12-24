@@ -98,9 +98,9 @@ pub(crate) enum DoctestKind {
 }
 
 /// One extracted Rust doctest from a library source file.
-pub(crate) struct Doctest<'a> {
+pub(crate) struct Doctest {
     /// Checkout-relative source file path (e.g. `"src/lib.rs"`).
-    pub(crate) file: Guarded<'a, String>,
+    pub(crate) file: String,
     /// 1-based source line number of the opening fence.
     pub(crate) line: u32,
     /// Byte offset of the physical comment or doc attribute holding the opening fence.
@@ -112,17 +112,17 @@ pub(crate) struct Doctest<'a> {
     /// Effective edition (fence override or crate default).
     pub(crate) edition: DoctestEdition,
     /// Raw code block lines (doc-comment markers stripped, `# ` lines not yet unhidden).
-    pub(crate) raw_code: Guarded<'a, String>,
+    pub(crate) raw_code: String,
     /// Preprocessed Rust code (`# ` hidden lines unhidden, `##` unescaped).
-    pub(crate) code: Guarded<'a, String>,
+    pub(crate) code: String,
     /// Whether the preprocessed code defines an explicit `fn main` for the test to call.
     pub(crate) has_main: bool,
 }
 
-impl<'a> Doctest<'a> {
+impl<'a> Doctest {
     /// Deterministic display name used for filtering and reporting (`<pkg>::<file>:<line>`).
     pub(crate) fn display_name(&self, package: &str, alloc: Alloc<'a>) -> String {
-        format_scratch(alloc, format_args!("{package}::{}:{}", self.file.0.as_str(), self.line))
+        format_scratch(alloc, format_args!("{package}::{}:{}", self.file.as_str(), self.line))
     }
 }
 
@@ -209,7 +209,7 @@ pub(crate) fn extract_file<'a>(
     source: &str,
     default_edition: DoctestEdition,
     alloc: Alloc<'a>,
-) -> Scratch<Doctest<'a>> {
+) -> Scratch<Doctest> {
     let blocks = collect_doc_blocks(source, alloc);
     let mut out = { Scratch::new(alloc) };
     for block in blocks.iter() {
@@ -640,7 +640,7 @@ fn extract_fenced_blocks<'a>(
     file_path: &str,
     block: &DocBlock,
     default_edition: DoctestEdition,
-    out: &mut Vec<Doctest<'a>>,
+    out: &mut Vec<Doctest>,
     alloc: Alloc<'a>,
 ) {
     // Strip common leading spaces across non-empty lines of the doc block (CommonMark/rustdoc).
@@ -665,7 +665,7 @@ fn extract_fenced_blocks<'a>(
             let fence_line = block.lines[idx].line;
             let source_at = block.lines[idx].source_at;
             idx += 1;
-            let mut raw_code = guard(String::new(), alloc);
+            let mut raw_code = String::new();
             let mut closed = false;
             while idx < total {
                 let inner_raw = block.lines[idx].text.as_str();
@@ -676,24 +676,24 @@ fn extract_fenced_blocks<'a>(
                     break;
                 }
                 {
-                    if !raw_code.0.is_empty() {
-                        raw_code.0.push('\n');
+                    if !raw_code.is_empty() {
+                        raw_code.push('\n');
                     }
-                    raw_code.0.push_str(inner_text);
+                    raw_code.push_str(inner_text);
                 }
                 idx += 1;
             }
-            if !closed && raw_code.0.is_empty() {
+            if !closed && raw_code.is_empty() {
                 continue;
             }
             let attrs = parse_fence_info(info, alloc);
             if !attrs.is_rust {
                 continue;
             }
-            let code = { preprocess_hidden_lines(raw_code.0.as_str(), alloc) };
-            let has_main = contains_fn_main(code.0.as_str());
+            let code = { preprocess_hidden_lines(raw_code.as_str(), alloc) };
+            let has_main = contains_fn_main(code.as_str());
             out.push(Doctest {
-                file: guard(str::to_owned(file_path), alloc),
+                file: str::to_owned(file_path),
                 line: fence_line,
                 source_at,
                 kind: attrs.kind,
@@ -711,42 +711,42 @@ fn extract_fenced_blocks<'a>(
 
 /// Wraps `doctest` into a complete standalone Rust `src/main.rs` suitable for `blaze check`
 /// (`compile_fail` and `no_run` doctests), adding `fn main()` unless present or disabled.
-pub(crate) fn wrap_for_check<'a>(doctest: &Doctest<'_>, alloc: Alloc<'a>) -> Guarded<'a, String> {
-    let (attrs, body) = split_crate_attrs(doctest.code.0.as_str(), alloc);
-    let mut out = guard(String::new(), alloc);
-    out.0.push_str(attrs.0.as_str());
-    if doctest.has_main || contains_no_main_attr(attrs.0.as_str()) {
-        out.0.push_str(body.0.as_str());
+pub(crate) fn wrap_for_check<'a>(doctest: &Doctest, alloc: Alloc<'a>) -> String {
+    let (attrs, body) = split_crate_attrs(doctest.code.as_str(), alloc);
+    let mut out = String::new();
+    out.push_str(attrs.as_str());
+    if doctest.has_main || contains_no_main_attr(attrs.as_str()) {
+        out.push_str(body.as_str());
         return out;
     }
-    let no_std = contains_no_std_attr(attrs.0.as_str());
-    let ret_result = !no_std && snippet_returns_result(body.0.as_str());
+    let no_std = contains_no_std_attr(attrs.as_str());
+    let ret_result = !no_std && snippet_returns_result(body.as_str());
     if ret_result {
-        out.0.push_str("#[allow(unused)]\nfn main() -> ::core::result::Result<(), ::std::boxed::Box<dyn ::std::error::Error>> {\n");
+        out.push_str("#[allow(unused)]\nfn main() -> ::core::result::Result<(), ::std::boxed::Box<dyn ::std::error::Error>> {\n");
     } else {
-        out.0.push_str("#[allow(unused)]\nfn main() {\n");
+        out.push_str("#[allow(unused)]\nfn main() {\n");
     }
-    out.0.push_str(body.0.as_str());
-    out.0.push_str("}\n");
+    out.push_str(body.as_str());
+    out.push_str("}\n");
     out
 }
 
 /// Wraps `doctest` into a `src/lib.rs` with a single `#[test]` entry suitable for execution under
 /// Blaze's own `blaze test --lib` runner (`run` and `should_panic` doctests).
-pub(crate) fn wrap_for_test<'a>(doctest: &Doctest<'_>, alloc: Alloc<'a>) -> Guarded<'a, String> {
-    let (attrs, body) = split_crate_attrs(doctest.code.0.as_str(), alloc);
+pub(crate) fn wrap_for_test<'a>(doctest: &Doctest, alloc: Alloc<'a>) -> String {
+    let (attrs, body) = split_crate_attrs(doctest.code.as_str(), alloc);
     let should_panic = matches!(doctest.kind, DoctestKind::ShouldPanic);
-    let mut out = guard(String::new(), alloc);
-    out.0.push_str(attrs.0.as_str());
-    if doctest.has_main && !contains_no_main_attr(attrs.0.as_str()) {
-        out.0.push_str("mod __blaze_dt {\n");
-        out.0.push_str("    #[allow(unused)]\n");
-        out.0.push_str(body.0.as_str());
-        out.0.push_str("    #[test]\n");
+    let mut out = String::new();
+    out.push_str(attrs.as_str());
+    if doctest.has_main && !contains_no_main_attr(attrs.as_str()) {
+        out.push_str("mod __blaze_dt {\n");
+        out.push_str("    #[allow(unused)]\n");
+        out.push_str(body.as_str());
+        out.push_str("    #[test]\n");
         if should_panic {
-            out.0.push_str("    #[should_panic]\n");
+            out.push_str("    #[should_panic]\n");
         }
-        out.0.push_str(
+        out.push_str(
             "    fn __blaze_doctest() {\n\
              \x20       trait __BlazeTerm { fn __check(self); }\n\
              \x20       impl __BlazeTerm for () { fn __check(self) {} }\n\
@@ -764,30 +764,30 @@ pub(crate) fn wrap_for_test<'a>(doctest: &Doctest<'_>, alloc: Alloc<'a>) -> Guar
         return out;
     }
 
-    let no_std = contains_no_std_attr(attrs.0.as_str());
-    let ret_result = !no_std && snippet_returns_result(body.0.as_str());
-    out.0.push_str("#[test]\n");
+    let no_std = contains_no_std_attr(attrs.as_str());
+    let ret_result = !no_std && snippet_returns_result(body.as_str());
+    out.push_str("#[test]\n");
     if should_panic {
-        out.0.push_str("#[should_panic]\n");
+        out.push_str("#[should_panic]\n");
     }
-    out.0.push_str("#[allow(unused)]\nfn __blaze_doctest() {\n");
+    out.push_str("#[allow(unused)]\nfn __blaze_doctest() {\n");
     if ret_result {
-        out.0.push_str("    fn __body() -> ::core::result::Result<(), ::std::boxed::Box<dyn ::std::error::Error>> {\n");
+        out.push_str("    fn __body() -> ::core::result::Result<(), ::std::boxed::Box<dyn ::std::error::Error>> {\n");
     } else {
-        out.0.push_str("    fn __body() {\n");
+        out.push_str("    fn __body() {\n");
     }
-    out.0.push_str(body.0.as_str());
-    out.0.push_str("    }\n");
+    out.push_str(body.as_str());
+    out.push_str("    }\n");
     if ret_result {
-        out.0.push_str(
+        out.push_str(
             "    if let ::core::result::Result::Err(e) = __body() {\n\
              \x20       panic!(\"doctest returned Err({:?})\", e);\n\
              \x20   }\n",
         );
     } else {
-        out.0.push_str("    __body();\n");
+        out.push_str("    __body();\n");
     }
-    out.0.push_str("}\n");
+    out.push_str("}\n");
     out
 }
 
@@ -1276,7 +1276,7 @@ pub(crate) fn is_staged_manifest(path: Option<&str>) -> bool {
 
 fn staged_case_id(
     lib: &LibDoctestTarget,
-    dt: &Doctest<'_>,
+    dt: &Doctest,
     parent: ContentId,
     parent_at: usize,
     toolchain: blaze_toolchain::ToolchainId,
@@ -1288,10 +1288,10 @@ fn staged_case_id(
         .part(lib.version.as_bytes())
         .part(lib.crate_name.as_bytes())
         .part(lib.pkg_dir.as_bytes())
-        .part(dt.file.0.as_bytes())
+        .part(dt.file.as_bytes())
         .id(&parent)
         .part(&(dt.source_at - parent_at).widen_to::<u64>().to_le_bytes())
-        .part(dt.raw_code.0.as_bytes())
+        .part(dt.raw_code.as_bytes())
         .part(dt.edition.as_str().as_bytes())
         .part(&toolchain.0)
         .part(&[u8::from(flags.allow_unsafe)])
@@ -1566,7 +1566,7 @@ fn execute_single_doctest(
     case_rel: &str,
     id: ContentId,
     lib: &LibDoctestTarget,
-    dt: &Doctest<'_>,
+    dt: &Doctest,
     root_lock: Option<&str>,
     test_args: &TestArgs<'_>,
     toolchain: blaze_toolchain::ToolchainId,
@@ -1683,7 +1683,7 @@ fn execute_single_doctest(
     if is_check_only {
         let src = { wrap_for_check(dt, alloc) };
         let main_rel = format_covariant(alloc, format_args!("{case_rel}/src/main.rs"));
-        if let Err(why) = publish_file(main_rel.as_str(), src.0.as_bytes()) {
+        if let Err(why) = publish_file(main_rel.as_str(), src.as_bytes()) {
             return CaseVerdict::NotRun(why);
         }
         let refs: std::vec::Vec<&str> = argv.iter().map(std::string::String::as_str).collect();
@@ -1715,7 +1715,7 @@ fn execute_single_doctest(
     } else {
         let src = { wrap_for_test(dt, alloc) };
         let lib_rel = format_covariant(alloc, format_args!("{case_rel}/src/lib.rs"));
-        if let Err(why) = publish_file(lib_rel.as_str(), src.0.as_bytes()) {
+        if let Err(why) = publish_file(lib_rel.as_str(), src.as_bytes()) {
             return CaseVerdict::NotRun(why);
         }
         // `--lib` prevents recursive doctest extraction while running our generated `#[test]`.
@@ -1949,25 +1949,25 @@ pub const R: &str = r#"/// ```\n/// let inside_raw = 1;\n/// ```"#;
         assert_eq!(dts[0].kind, DoctestKind::Run);
         assert!(!dts[0].ignore);
         assert_eq!(dts[0].edition, DoctestEdition::E2024);
-        assert_eq!(dts[0].code.0.as_str(), "let top = 1 + 1;\nassert_eq!(top, 2);");
+        assert_eq!(dts[0].code.as_str(), "let top = 1 + 1;\nassert_eq!(top, 2);");
 
         assert_eq!(dts[1].line, 8);
         assert!(matches!(&dts[1].kind, DoctestKind::CompileFail { expected_codes } if expected_codes.is_empty()));
         assert!(!dts[1].ignore);
-        assert!(dts[1].code.0.as_str().contains("let x: u32 = 1;"));
+        assert!(dts[1].code.as_str().contains("let x: u32 = 1;"));
 
         assert_eq!(dts[2].line, 15);
         assert_eq!(dts[2].kind, DoctestKind::NoRun);
-        assert_eq!(dts[2].code.0.as_str(), "loop {}");
+        assert_eq!(dts[2].code.as_str(), "loop {}");
 
         assert_eq!(dts[3].line, 23);
         assert_eq!(dts[3].kind, DoctestKind::ShouldPanic);
-        assert_eq!(dts[3].code.0.as_str(), "panic!(\"boom\");");
+        assert_eq!(dts[3].code.as_str(), "panic!(\"boom\");");
 
         assert_eq!(dts[4].line, 29);
         assert_eq!(dts[4].kind, DoctestKind::Run);
         assert_eq!(dts[4].edition, DoctestEdition::E2021);
-        assert_eq!(dts[4].code.0.as_str(), "let a = 1;");
+        assert_eq!(dts[4].code.as_str(), "let a = 1;");
     }
 
     #[test]
@@ -2063,10 +2063,10 @@ pub fn wrap_cases() {}
 
         // Case 1: hidden `# ` unhidden, bare `#` becomes blank, `##` unescaped to `#`, `#![...]` hoisted, wrapped in `fn main()`.
         assert!(!dts[0].has_main);
-        assert!(dts[0].code.0.as_str().contains("use core::fmt::Debug;"));
-        assert!(dts[0].code.0.as_str().contains("#[allow(unused_variables)]"));
+        assert!(dts[0].code.as_str().contains("use core::fmt::Debug;"));
+        assert!(dts[0].code.as_str().contains("#[allow(unused_variables)]"));
         let wrapped_check = { wrap_for_check(&dts[0], alloc) };
-        let wrapped_check = wrapped_check.0.as_str();
+        let wrapped_check = wrapped_check.as_str();
         assert!(wrapped_check.starts_with("#![allow(dead_code)]\n"), "{wrapped_check}");
         assert!(wrapped_check.contains("fn main() {"), "{wrapped_check}");
         assert!(wrapped_check.contains("use core::fmt::Debug;"), "{wrapped_check}");
@@ -2074,17 +2074,17 @@ pub fn wrap_cases() {}
         // Case 2: explicit `fn main()` is NOT double-wrapped.
         assert!(dts[1].has_main);
         let wrapped_main = { wrap_for_check(&dts[1], alloc) };
-        let wrapped_main = wrapped_main.0.as_str();
+        let wrapped_main = wrapped_main.as_str();
         assert_eq!(wrapped_main.matches("fn main(").count(), 1, "{wrapped_main}");
         let wrapped_main_test = { wrap_for_test(&dts[1], alloc) };
-        let wrapped_main_test = wrapped_main_test.0.as_str();
+        let wrapped_main_test = wrapped_main_test.as_str();
         assert!(wrapped_main_test.contains("#[test]"), "{wrapped_main_test}");
         assert!(wrapped_main_test.contains("__BlazeTerm::__check(main())"), "{wrapped_main_test}");
 
         // Case 3: snippet ending with `Ok(())` gets Result-returning wrapper for `?`.
         assert!(!dts[2].has_main);
         let wrapped_res = { wrap_for_check(&dts[2], alloc) };
-        let wrapped_res = wrapped_res.0.as_str();
+        let wrapped_res = wrapped_res.as_str();
         assert!(wrapped_res.contains("fn main() -> ::core::result::Result<(), ::std::boxed::Box<dyn ::std::error::Error>>"), "{wrapped_res}");
     }
 
@@ -2117,13 +2117,13 @@ pub fn wrap_cases() {}
         assert!(!dts[2].has_main);
         assert!(dts[3].has_main);
         let conditional = { wrap_for_check(&dts[0], alloc) };
-        assert!(conditional.0.as_str().contains("fn main() {"));
+        assert!(conditional.as_str().contains("fn main() {"));
         let unconditional = { wrap_for_check(&dts[1], alloc) };
-        assert_eq!(unconditional.0.as_str(), "#![no_main]\nfn helper() {}\n");
+        assert_eq!(unconditional.as_str(), "#![no_main]\nfn helper() {}\n");
         for dt in dts.iter() {
             let run = { wrap_for_test(dt, alloc) };
-            assert!(run.0.as_str().contains("#[test]"));
-            assert!(!run.0.as_str().contains("__BlazeTerm::__check(main())"));
+            assert!(run.as_str().contains("#[test]"));
+            assert!(!run.as_str().contains("__BlazeTerm::__check(main())"));
         }
     }
 
@@ -2150,8 +2150,8 @@ pub fn wrap_cases() {}
         for dt in dts.iter() {
             let check = { wrap_for_check(dt, alloc) };
             let run = { wrap_for_test(dt, alloc) };
-            assert!(check.0.as_str().contains(dt.code.0.as_str()));
-            assert!(run.0.as_str().contains(dt.code.0.as_str()));
+            assert!(check.as_str().contains(dt.code.as_str()));
+            assert!(run.as_str().contains(dt.code.as_str()));
         }
     }
 

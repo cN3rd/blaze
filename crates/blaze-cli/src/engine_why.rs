@@ -709,7 +709,7 @@ mod tests {
         let said = io
             .script(|host| {
                 let text = core::str::from_utf8(&host.out[before..]).expect("utf8 stdout");
-                crate::guarded::guard(str::to_owned(text), alloc)
+                str::to_owned(text)
             })
             .expect("simulated world");
         (status, said)

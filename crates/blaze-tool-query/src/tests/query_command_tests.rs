@@ -127,12 +127,12 @@ fn args(argv: &[&str]) -> Args {
     Args::from_list(ArgList::from_slices_in(argv, test_heap().shared()))
 }
 
-fn stdout(cx: &Cx, out: &Out, io: &Io) -> Guarded<'static, CapString> {
+fn stdout(cx: &Cx, out: &Out, io: &Io) -> CapString {
     assert!(out.flush(cx).is_ok(), "flush stdout");
     let Some(text) = io.script(|host| {
         let Ok(text) = core::str::from_utf8(&host.out) else { panic!("utf8") };
         let alloc = test_heap().alloc();
-        guard(CapString::from(text), alloc)
+        CapString::from(text)
     }) else { panic!("stdout") };
     text
 }
@@ -367,10 +367,10 @@ fn file_and_stdin_inputs_and_option_validation() {
     // Exact 32 KiB file succeeds (leading spaces trimmed before send); 32 KiB + 1 byte is refused.
     let alloc = test_heap().alloc();
     {
-        let mut exact = guard(Vec::from_iter(core::iter::repeat_n(b' ', MAX_EXEC_EXPR_BYTES - "entropy()".len())), alloc);
-        exact.0.extend_from_slice(b"entropy()");
-        assert_eq!(exact.0.len(), MAX_EXEC_EXPR_BYTES);
-        publish("queries/exact_limit.blz", exact.0.as_slice());
+        let mut exact = Vec::from_iter(core::iter::repeat_n(b' ', MAX_EXEC_EXPR_BYTES - "entropy()".len()));
+        exact.extend_from_slice(b"entropy()");
+        assert_eq!(exact.len(), MAX_EXEC_EXPR_BYTES);
+        publish("queries/exact_limit.blz", exact.as_slice());
     }
     transport.expected = Some(ExpectedRequest {
         body: r#"{"expr":"entropy()","format":"blaze-tab"}"#,
@@ -389,22 +389,22 @@ fn file_and_stdin_inputs_and_option_validation() {
     assert_eq!(transport.calls, 6);
 
     {
-        let over = guard(Vec::from_iter(core::iter::repeat_n(b'a', MAX_EXEC_EXPR_BYTES + 1)), alloc);
-        publish("queries/over_limit.blz", over.0.as_slice());
+        let over = Vec::from_iter(core::iter::repeat_n(b'a', MAX_EXEC_EXPR_BYTES + 1));
+        publish("queries/over_limit.blz", over.as_slice());
     }
 
     // Invalid invocations are refused locally with zero extra network calls.
     let calls_before = transport.calls;
     let mut empty_stdin = StaticStdin::new("   \n\t ");
-    let mut long_path = guard(CapString::new(), alloc);
-    let mut deep_path = guard(CapString::new(), alloc);
+    let mut long_path = CapString::new();
+    let mut deep_path = CapString::new();
     for _ in 0..=super::MAX_PATH_BYTES / 2 {
-        long_path.0.push('é');
+        long_path.push('é');
     }
     for _ in 0..super::MAX_PATH_COMPONENTS {
-        deep_path.0.push_str("a/");
+        deep_path.push_str("a/");
     }
-    deep_path.0.push_str("query.blz");
+    deep_path.push_str("query.blz");
     let invalid_cases: &[&[&str]] = &[
         &["blaze", "query", "entropy()", "--file", "queries/borrow_errors.blz"],
         &["blaze", "query", "--file", "queries/over_limit.blz"],
@@ -709,22 +709,22 @@ fn response_row_limit_counts_complete_rows_only() {
     };
     let alloc = test_heap().alloc();
     {
-        let mut tab = guard(CapString::from("id\n"), alloc);
-        let mut json = guard(CapString::from(r#"{"ok":true,"rows":["#), alloc);
+        let mut tab = CapString::from("id\n");
+        let mut json = CapString::from(r#"{"ok":true,"rows":["#);
         for n in 0..super::MAX_EXEC_ROWS {
-            tab.0.push_str("1\n");
+            tab.push_str("1\n");
             if n != 0 {
-                json.0.push(',');
+                json.push(',');
             }
-            json.0.push_str(r#"{"id":[1,2]}"#);
+            json.push_str(r#"{"id":[1,2]}"#);
         }
-        let rows_end = json.0.len();
-        json.0.push_str("]}");
+        let rows_end = json.len();
+        json.push_str("]}");
         assert!(valid(tab.as_str(), ExecOutputFormat::BlazeTab, ResponseWireFormat::BlazeTab));
         assert!(valid(json.as_str(), ExecOutputFormat::Json, ResponseWireFormat::Json));
-        tab.0.push('2');
-        json.0.truncate(rows_end);
-        json.0.push_str(",0]}");
+        tab.push('2');
+        json.truncate(rows_end);
+        json.push_str(",0]}");
         assert!(!valid(tab.as_str(), ExecOutputFormat::BlazeTab, ResponseWireFormat::BlazeTab));
         assert!(!valid(json.as_str(), ExecOutputFormat::Json, ResponseWireFormat::Json));
     }

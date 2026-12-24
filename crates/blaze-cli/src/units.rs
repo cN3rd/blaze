@@ -2258,7 +2258,7 @@ use crate::own_process::TestValue;
         {
             let mut dirs = Scratch::new(alloc);
             for leaf in rows.of(sweep::LeafKind::MacroFiles).filter(|leaf| !leaf.absent()) {
-                dirs.push(crate::guarded::guard(str::to_owned(rows.path(leaf)), alloc));
+                dirs.push(str::to_owned(rows.path(leaf)));
             }
             dirs
         }
@@ -3015,9 +3015,9 @@ version = \"0.1.0\"
         assert_eq!(row.args, 2);
 
         let alloc = blaze_own::testing::heap().alloc();
-        let mut headline = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
-        let mut label = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
-        let name = { say(Area::Cli, STD_NOT_BSTD, &["legacy", "2024"], &mut headline.0, &mut label.0, alloc) }.must("wording renders with 2 args");
+        let mut headline = blaze_own::cap::String::new();
+        let mut label = blaze_own::cap::String::new();
+        let name = { say(Area::Cli, STD_NOT_BSTD, &["legacy", "2024"], &mut headline, &mut label, alloc) }.must("wording renders with 2 args");
         assert_eq!(name, "std-not-bstd");
         assert!(headline.as_str().contains("`legacy`"), "headline: {}", headline.as_str());
         assert!(headline.as_str().contains("`2024`"), "headline: {}", headline.as_str());

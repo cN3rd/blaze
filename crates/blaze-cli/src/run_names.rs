@@ -2093,12 +2093,12 @@ mod delta_tests {
         assert_eq!(&empty[0..4], &TEST_INVENTORY_MAGIC);
         assert_eq!(u32::from_le_bytes([empty[4], empty[5], empty[6], empty[7]]), TEST_INVENTORY_VERSION);
 
-        let mut old_magic = { guard(<[_]>::to_vec(empty.as_slice()), alloc) };
-        old_magic.0[3] = b'0';
-        assert!(TestsDeltaCache::open(blaze_scope::resolve::aligned(old_magic.0.as_slice(), bump)).is_none(), "old magic must be refused");
+        let mut old_magic = { <[_]>::to_vec(empty.as_slice()) };
+        old_magic[3] = b'0';
+        assert!(TestsDeltaCache::open(blaze_scope::resolve::aligned(old_magic.as_slice(), bump)).is_none(), "old magic must be refused");
 
-        let mut old_ver = { guard(<[_]>::to_vec(empty.as_slice()), alloc) };
-        old_ver.0[4..8].copy_from_slice(&0u32.to_le_bytes());
-        assert!(TestsDeltaCache::open(blaze_scope::resolve::aligned(old_ver.0.as_slice(), bump)).is_none(), "previous version 0 must be refused");
+        let mut old_ver = { <[_]>::to_vec(empty.as_slice()) };
+        old_ver[4..8].copy_from_slice(&0u32.to_le_bytes());
+        assert!(TestsDeltaCache::open(blaze_scope::resolve::aligned(old_ver.as_slice(), bump)).is_none(), "previous version 0 must be refused");
     }
 }

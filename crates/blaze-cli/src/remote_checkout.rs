@@ -1139,7 +1139,7 @@ struct StageUnpacker<'a> {
     sha_hex: &'a str,
     url: &'a str,
     alloc: Alloc<'static>,
-    pending_path: Option<Guarded<'static, CapString>>,
+    pending_path: Option<CapString>,
     pending_exec: bool,
     buf: Scratch<u8>,
 }
@@ -1186,7 +1186,7 @@ impl<'a> StageUnpacker<'a> {
             })?;
         }
         self.pending_path = Some({ 
-            guard(str::to_owned(rel_path), self.alloc)
+            str::to_owned(rel_path)
         });
         self.pending_exec = (mode & 0o111) != 0;
         Ok(())
@@ -1249,16 +1249,16 @@ impl<'a> StageUnpacker<'a> {
         let exec = self.pending_exec;
         self.pending_exec = false;
 
-        let path = make_path(rel_path.0.as_str(), self.alloc)?;
+        let path = make_path(rel_path.as_str(), self.alloc)?;
         self.stage_dir
             .publish_unsynced(self.cx, &path, Content::bytes(self.buf.as_slice()), Unsynced::No)
-            .map_err(|error| RemoteCheckoutError::Fs { path: owned_str(rel_path.0.as_str(), self.alloc), error })?;
+            .map_err(|error| RemoteCheckoutError::Fs { path: owned_str(rel_path.as_str(), self.alloc), error })?;
         self.buf.clear();
 
         if exec && !self.cx.is_simulated() {
             #[cfg(unix)]
             {
-                let abs_file = format_scratch(self.alloc, format_args!("{}/{}", self.abs_stage_dir, rel_path.0.as_str()));
+                let abs_file = format_scratch(self.alloc, format_args!("{}/{}", self.abs_stage_dir, rel_path.as_str()));
                 chmod_executable(abs_file.as_str(), self.sha_hex, self.url, self.alloc)?;
             }
         }

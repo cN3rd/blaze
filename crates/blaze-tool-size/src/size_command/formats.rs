@@ -27,8 +27,8 @@ pub(super) fn analyze<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<Guarded<'a, 
     }
 }
 
-struct Section<'a> {
-    name: Guarded<'a, String>,
+struct Section {
+    name: String,
     address: u64,
     size: u64,
 }
@@ -81,14 +81,14 @@ fn string_at<'b>(table: &'b [u8], at: usize, remaining: &mut usize) -> Option<&'
     tail.get(..len)
 }
 
-fn display_name<'a>(raw: &[u8], alloc: Alloc<'a>) -> Guarded<'a, String> {
+fn display_name<'a>(raw: &[u8], alloc: Alloc<'a>) -> String {
     if let Ok(name) = core::str::from_utf8(raw) {
-        return guard(String::from(name), alloc);
+        return String::from(name);
     }
-    let mut name = guard(String::new(), alloc);
+    let mut name = String::new();
     for &byte in raw {
         for ch in core::ascii::escape_default(byte) {
-            name.0.push(char::from(ch));
+            name.push(char::from(ch));
         }
     }
     name
@@ -97,7 +97,7 @@ fn display_name<'a>(raw: &[u8], alloc: Alloc<'a>) -> Guarded<'a, String> {
 fn rows<'a>(
     total: u64,
     format: Format,
-    mut sections: Scratch<Section<'a>>,
+    mut sections: Scratch<Section>,
     mut symbols: Scratch<Symbol<'_>>,
     mut name_bytes: usize,
     alloc: Alloc<'a>,
@@ -129,8 +129,8 @@ fn rows<'a>(
                 };
                 name_bytes = name_bytes.checked_sub(name.as_str().len())?;
                 report.0.symbols.push(Row {
-                    section: String::from(section.name.0.as_str()),
-                    name: name.dismiss().0,
+                    section: String::from(section.name.as_str()),
+                    name: name,
                     bytes: symbol.size.unwrap_or_else(|| end.saturating_sub(symbol.address)),
                 });
             }
@@ -140,7 +140,7 @@ fn rows<'a>(
     sections.reverse();
     while let Some(section) = sections.pop() {
         report.0.sections.push(Row {
-            name: section.name.dismiss().0,
+            name: section.name,
             section: String::new(),
             bytes: section.size,
         });
@@ -186,8 +186,8 @@ fn macho<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, S
                 }
                 for entry in entries.chunks_exact(80) {
                     let mut name = display_name(fixed_name(span(entry, 16, 16)?), alloc);
-                    name.0.push(',');
-                    name.0.push_str(display_name(fixed_name(span(entry, 0, 16)?), alloc).0.as_str());
+                    name.push(',');
+                    name.push_str(display_name(fixed_name(span(entry, 0, 16)?), alloc).as_str());
                     let address = le64(entry, 32)?;
                     let size = le64(entry, 40)?;
                     address.checked_add(size)?;
@@ -336,8 +336,8 @@ fn elf<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, Siz
             None => b"",
         };
         let mut name = display_name(name, alloc);
-        if name.0.is_empty() {
-            format_into(&mut name.0, format_args!("section #{number}"), alloc);
+        if name.is_empty() {
+            format_into(&mut name, format_args!("section #{number}"), alloc);
         }
         if kind != SHT_NOBITS && size != 0 {
             section_data(header)?;
@@ -467,8 +467,8 @@ fn pe<'a>(bytes: &[u8], total: u64, alloc: Alloc<'a>) -> Option<Guarded<'a, Size
         let address = u64::from(le32(entry, 12)?);
         let size = u64::from(if virtual_size == 0 { raw_size } else { virtual_size });
         let mut name = display_name(name, alloc);
-        if name.0.is_empty() {
-            format_into(&mut name.0, format_args!("section #{}", number + 1), alloc);
+        if name.is_empty() {
+            format_into(&mut name, format_args!("section #{}", number + 1), alloc);
         }
         materialized = materialized.checked_sub(name.as_str().len())?;
         sections.push(Section { name, address, size });

@@ -6113,9 +6113,9 @@ impl<'n> blaze_ladder::front2::source::Load<'n> for BodiesLoad<'n> {
                     let expected = find(real).or_else(|| {
                         let stem = crate::sweep::module_slot_stem(real)?;
                         {
-                            let mut slot = crate::guarded::guard(str::to_owned(stem), alloc);
-                            slot.0.push_str(".rs");
-                            find(slot.0.as_str())
+                            let mut slot = str::to_owned(stem);
+                            slot.push_str(".rs");
+                            find(slot.as_str())
                         }
                     });
                     if let Some(saw) = expected {

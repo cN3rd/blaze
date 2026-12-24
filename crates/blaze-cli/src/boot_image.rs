@@ -1165,8 +1165,8 @@ fn build_image_with_cx(
     }
 
     // 5. Pass 2: allocate slabs, fill datums, place code/relro/eh, record fixes & unwind spans.
-    let mut area_bytes = { guard(CapVec::from_iter(core::iter::repeat_n(0u8, area_bytes_len)), alloc) };
-    let mut data_bytes = { guard(CapVec::from_iter(core::iter::repeat_n(0u8, data_bytes_len)), alloc) };
+    let mut area_bytes = { CapVec::from_iter(core::iter::repeat_n(0u8, area_bytes_len)) };
+    let mut data_bytes = { CapVec::from_iter(core::iter::repeat_n(0u8, data_bytes_len)) };
     let mut outside_list = { Scratch::<OutsideEntry>::new(alloc) };
     let mut outside_text = { Scratch::<u8>::new(alloc) };
     let mut outside_map = guard(Map::<[u8; 32], u32, _>::with_hasher(BuildKeyHasher::default()), alloc);
@@ -1201,14 +1201,14 @@ fn build_image_with_cx(
     let mut fixes = { Scratch::with_capacity(fix_count, alloc) };
     fixes.resize(fix_count, FixEntry { offset: 0, index: 0, slab: Slab::Area, kind: FixKind::CodeBase });
     let mut remaining = fixes.as_mut_slice();
-    if code_exec_len > relro_start || relro_start > eh_start || eh_start > area_bytes.0.len() {
+    if code_exec_len > relro_start || relro_start > eh_start || eh_start > area_bytes.len() {
         return Err(BootImageError::BadSection { what: "slab boundaries" });
     }
-    let (exec, ro) = area_bytes.0.split_at_mut(code_exec_len);
+    let (exec, ro) = area_bytes.split_at_mut(code_exec_len);
     let (statics, rest) = ro.split_at_mut(relro_start - code_exec_len);
     let (relro, eh_bytes) = rest.split_at_mut(eh_start - relro_start);
     let mut ro_cursor = SlabCursor { rest: statics, offset: code_exec_len };
-    let mut rw_cursor = SlabCursor { rest: data_bytes.0.as_mut_slice(), offset: 0 };
+    let mut rw_cursor = SlabCursor { rest: data_bytes.as_mut_slice(), offset: 0 };
     let mut datum_jobs = { Scratch::with_capacity(all_datums.len(), alloc) };
     for (di, &(_, dview)) in all_datums.iter().enumerate() {
         if matches!(dview.place(), DatumPlace::Zeroed { .. }) {
@@ -1436,9 +1436,9 @@ fn build_image_with_cx(
         tls_desc_static_index,
         tls_desc_area_off,
         to_u32(code_exec_len, "code_exec_len")?,
-        to_u32(area_bytes.0.len(), "area_bytes_len")?,
+        to_u32(area_bytes.len(), "area_bytes_len")?,
         to_u32(area_reserved_len, "area_reserved_len")?,
-        to_u32(data_bytes.0.len(), "data_bytes_len")?,
+        to_u32(data_bytes.len(), "data_bytes_len")?,
         to_u32(data_reserved_len, "data_reserved_len")?,
         to_u32(slot_list.len(), "slot_count")?,
         to_u32(static_list.len(), "static_count")?,
@@ -1479,11 +1479,11 @@ fn build_image_with_cx(
         };
 
         // Section 1: area_bytes
-        out.extend_from_slice(&area_bytes.0);
+        out.extend_from_slice(&area_bytes);
         pad8(out, start_pos);
 
         // Section 2: data_bytes
-        out.extend_from_slice(&data_bytes.0);
+        out.extend_from_slice(&data_bytes);
         pad8(out, start_pos);
 
         // Section 3: slots (88 bytes each)
@@ -2768,8 +2768,8 @@ mod tests {
         assert_eq!(view.slot(2).code_off, NONE_U32);
         assert_eq!(view.unwind_count(), 3);
         let base = 0x1_0000_0000u64;
-        let mut area = { guard(CapVec::from_iter(core::iter::repeat_n(0u8, view.area_bytes().len())), alloc) };
-        let area = area.0.as_mut_slice();
+        let mut area = { CapVec::from_iter(core::iter::repeat_n(0u8, view.area_bytes().len())) };
+        let area = area.as_mut_slice();
         rebase_buffers(&view, base, 0, &[0x2000], area, &mut [0; 16]).expect("rebase ordered image");
         // 40-byte caller, then two 19-byte leaves, all 16-byte aligned.
         for (i, (slot, group, off)) in [(4, 1, 0), (0, 2, 48), (3, 0, 80)].into_iter().enumerate() {
@@ -2956,8 +2956,8 @@ mod tests {
         assert_eq!(view.fix_count(), 3);
         let base = 0x1_0000_0000u64;
         let write = 0x2_0000_0000u64;
-        let mut area = { guard(CapVec::from_iter(core::iter::repeat_n(0u8, view.area_bytes().len())), alloc) };
-        let area = area.0.as_mut_slice();
+        let mut area = { CapVec::from_iter(core::iter::repeat_n(0u8, view.area_bytes().len())) };
+        let area = area.as_mut_slice();
         rebase_buffers(&view, base, 0, &[write], area, &mut []).expect("rebase Abs64 image");
         let off = view.slot(0).relro_off;
         let start = usize::try_from(off).expect("relro offset");
@@ -3040,15 +3040,15 @@ mod tests {
         let code_base = 0x0000_0001_2000_0000u64;
         let data_base = 0x0000_0002_4000_0000u64;
         let write_addr = 0x0000_7fff_dead_beefu64;
-        let mut area_1 = { guard(CapVec::from_iter(core::iter::repeat_n(0u8, view.area_bytes().len())), alloc) };
-        let area_1 = area_1.0.as_mut_slice();
-        let mut data_1 = { guard(CapVec::from_iter(core::iter::repeat_n(0u8, view.data_bytes().len())), alloc) };
-        let data_1 = data_1.0.as_mut_slice();
+        let mut area_1 = { CapVec::from_iter(core::iter::repeat_n(0u8, view.area_bytes().len())) };
+        let area_1 = area_1.as_mut_slice();
+        let mut data_1 = { CapVec::from_iter(core::iter::repeat_n(0u8, view.data_bytes().len())) };
+        let data_1 = data_1.as_mut_slice();
         rebase_buffers(&view, code_base, data_base, &[write_addr], area_1, data_1).expect("rebase 1");
-        let mut area_2 = { guard(CapVec::from_iter(core::iter::repeat_n(0u8, view.area_bytes().len())), alloc) };
-        let area_2 = area_2.0.as_mut_slice();
-        let mut data_2 = { guard(CapVec::from_iter(core::iter::repeat_n(0u8, view.data_bytes().len())), alloc) };
-        let data_2 = data_2.0.as_mut_slice();
+        let mut area_2 = { CapVec::from_iter(core::iter::repeat_n(0u8, view.area_bytes().len())) };
+        let area_2 = area_2.as_mut_slice();
+        let mut data_2 = { CapVec::from_iter(core::iter::repeat_n(0u8, view.data_bytes().len())) };
+        let data_2 = data_2.as_mut_slice();
         rebase_buffers(&view, code_base, data_base, &[write_addr], area_2, data_2).expect("rebase 2");
         assert_eq!(area_1, area_2);
         assert_eq!(data_1, data_2);
@@ -3073,8 +3073,8 @@ mod tests {
         assert_eq!(read_u64(data_1, rw_off + 8), code_base + geom.thunk_off(0));
 
         // Corruption detection: flipping a byte in the payload must fail digest verify.
-        let mut corrupt = { guard(<[_]>::to_vec(&img_a), alloc) };
-        let corrupt = corrupt.0.as_mut_slice();
+        let mut corrupt = { <[_]>::to_vec(&img_a) };
+        let corrupt = corrupt.as_mut_slice();
         let last = corrupt.len() - 1;
         corrupt[last] ^= 0xff;
         let error = bstd::test::expect_err(ImageView::verify(corrupt));
@@ -3549,8 +3549,8 @@ mod tests {
             Some(BootImageMissReason::MissingExtent));
         assert_eq!(mapping.bytes(), new_image.as_slice(), "old mapping survives a truncated replacement");
         materialize_record(&cx, &records, selected.record, &new_image).expect("replace truncated inode");
-        let mut corrupt = { guard(<[_]>::to_vec(new_image.as_slice()), alloc) };
-        let corrupt = corrupt.0.as_mut_slice();
+        let mut corrupt = { <[_]>::to_vec(new_image.as_slice()) };
+        let corrupt = corrupt.as_mut_slice();
         corrupt[0] ^= 1;
         records.publish(&cx, &path, Content::bytes(corrupt), Durable::No).expect("corrupt copy");
         records.set_mode(&cx, &path, READ_ONLY, Durable::No).expect("seal corrupt copy");

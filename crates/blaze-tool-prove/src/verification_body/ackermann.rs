@@ -71,10 +71,10 @@ struct Lower<'r, 'id, 'a> {
     width: BvWidth,
     steps: StepBudget,
     builder: BvBuilder<'a>,
-    vars: Guarded<'a, BTreeMap<VarId, BvId>>,
-    terms: Guarded<'a, BTreeMap<ExprId, BvId>>,
-    preds: Guarded<'a, BTreeMap<PredId, BvPredId>>,
-    calls: Guarded<'a, BTreeMap<FuncSymId, Scratch<Application>>>,
+    vars: BTreeMap<VarId, BvId>,
+    terms: BTreeMap<ExprId, BvId>,
+    preds: BTreeMap<PredId, BvPredId>,
+    calls: BTreeMap<FuncSymId, Scratch<Application>>,
 }
 
 impl<'a> Lower<'_, '_, 'a> {
@@ -98,7 +98,7 @@ impl<'a> Lower<'_, '_, 'a> {
     }
 
     fn var(&mut self, var: VarId, alloc: Alloc<'a>) -> Result<BvId, BvLowerError> {
-        if let Some(&id) = self.vars.0.get(&var) {
+        if let Some(&id) = self.vars.get(&var) {
             return Ok(id);
         }
         let info = self.ir.var_info(var)?;
@@ -124,14 +124,14 @@ impl<'a> Lower<'_, '_, 'a> {
                 self.builder.add_assume(domain);
             }
         }
-        let _ = self.vars.0.insert(var, id);
+        let _ = self.vars.insert(var, id);
         Ok(id)
     }
 
     fn expr(&mut self, id: ExprId, depth: u32, alloc: Alloc<'a>) -> Result<BvId, BvLowerError>
 {
         self.visit(depth)?;
-        if let Some(&term) = self.terms.0.get(&id) {
+        if let Some(&term) = self.terms.get(&id) {
             return Ok(term);
         }
         let child = depth + 1;
@@ -171,7 +171,7 @@ impl<'a> Lower<'_, '_, 'a> {
                 self.application(func, args, u32::from(args_len), alloc)?
             }
         };
-        let _ = self.terms.0.insert(id, term);
+        let _ = self.terms.insert(id, term);
         Ok(term)
     }
 
@@ -185,7 +185,7 @@ impl<'a> Lower<'_, '_, 'a> {
     fn pred(&mut self, id: PredId, depth: u32, alloc: Alloc<'a>) -> Result<BvPredId, BvLowerError>
 {
         self.visit(depth)?;
-        if let Some(&pred) = self.preds.0.get(&id) {
+        if let Some(&pred) = self.preds.get(&id) {
             return Ok(pred);
         }
         let child = depth + 1;
@@ -214,7 +214,7 @@ impl<'a> Lower<'_, '_, 'a> {
                 }
             }
         };
-        let _ = self.preds.0.insert(id, pred);
+        let _ = self.preds.insert(id, pred);
         Ok(pred)
     }
 
@@ -223,7 +223,7 @@ impl<'a> Lower<'_, '_, 'a> {
     // the caller discards the builder, never solving with a partial axiom set.
     fn application(&mut self, func: FuncSymId, args: Scratch<BvId>, arity: u32, alloc: Alloc<'a>)
         -> Result<BvId, BvLowerError> {
-        let mut calls = match self.calls.0.remove(&func) {
+        let mut calls = match self.calls.remove(&func) {
             Some(calls) => calls,
             None => Scratch::new(alloc),
         };
@@ -233,7 +233,7 @@ impl<'a> Lower<'_, '_, 'a> {
             })?;
             if args == old.args {
                 let result = old.result;
-                let _ = self.calls.0.insert(func, calls);
+                let _ = self.calls.insert(func, calls);
                 return Ok(result);
             }
         }
@@ -250,7 +250,7 @@ impl<'a> Lower<'_, '_, 'a> {
             self.builder.add_assume(axiom);
         }
         calls.push(Application { args, result });
-        let _ = self.calls.0.insert(func, calls);
+        let _ = self.calls.insert(func, calls);
         Ok(result)
     }
 }
@@ -291,10 +291,10 @@ fn lower_with_residual<'id, 'a>(
         width,
         steps,
         builder: BvBuilder::new_in(alloc),
-        vars: guard(BTreeMap::new(), alloc),
-        terms: guard(BTreeMap::new(), alloc),
-        preds: guard(BTreeMap::new(), alloc),
-        calls: guard(BTreeMap::new(), alloc),
+        vars: BTreeMap::new(),
+        terms: BTreeMap::new(),
+        preds: BTreeMap::new(),
+        calls: BTreeMap::new(),
     };
     let goal = { lower.pred(goal, 0, alloc) }?;
     lower.builder.set_goal(goal);

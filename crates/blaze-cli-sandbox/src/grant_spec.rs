@@ -471,7 +471,7 @@ impl<'a> GrantSpec<'a> {
     ///   `env` (`env` / `env=<KEY|PREFIX*>` / `env-write`),
     ///   `proc` (`proc` / `proc=<prog>`),
     ///   `time` (`time` / `time=<secs>`).
-    pub fn encode_wire<'b>(&self, alloc: Alloc<'b>) -> Result<Guarded<'b, String>, GrantSpecError> {
+    pub fn encode_wire<'b>(&self, alloc: Alloc<'b>) -> Result<String, GrantSpecError> {
         // Validate every entry up front — even when a broader flag like `all` or `fs_all_rw`
         // subsumes it — so direct struct mutations can never smuggle wire-injection bytes.
         for path in self.fs_ro.iter() {
@@ -509,7 +509,7 @@ impl<'a> GrantSpec<'a> {
 
         if self.all {
             let all = { blaze_own::cap::try_to_owned("1:all").map_err(|_| GrantSpecError::Alloc)? };
-            return Ok(guard(all, alloc));
+            return Ok(all);
         }
 
         let tokens = {
@@ -580,7 +580,7 @@ impl<'a> GrantSpec<'a> {
             tokens
         };
 
-        let mut out = guard(String::new(), alloc);
+        let mut out = String::new();
         let mut writer = TryStringWriter::new(&mut out);
         if wire::encode_header(&mut writer, tokens.iter().copied()).is_err() || writer.oom {
             return Err(GrantSpecError::Alloc);
@@ -1011,7 +1011,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
             self.expect_byte(b':', "expected `:` after object key")?;
             self.skip_ws();
 
-            match key.0.as_str() {
+            match key.as_str() {
                 "all" => {
                     mark_seen(&mut seen_mask, 1 << 0, "grants", "all")?;
                     spec.all = self.parse_bool_for("all")?;
@@ -1093,7 +1093,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
             }
             Some(b'"') => {
                 let s = self.parse_string()?;
-                match s.0.as_str() {
+                match s.as_str() {
                     "ro" => {
                         spec.fs_all_ro = true;
                         Ok(())
@@ -1139,7 +1139,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
             self.expect_byte(b':', "expected `:` after `fs` key")?;
             self.skip_ws();
 
-            match key.0.as_str() {
+            match key.as_str() {
                 "ro" => {
                     mark_seen(&mut seen_mask, 1 << 0, "fs", "ro")?;
                     self.parse_string_array("fs.ro", &mut spec.fs_ro, |s| {
@@ -1251,11 +1251,11 @@ impl<'src, 'a> JsonParser<'src, 'a> {
                 });
             }
             let item = self.parse_string()?;
-            validate(item.0.as_str())?;
+            validate(item.as_str())?;
             // The raw count already bounds this fresh list. The parser and the list
             // share the spec allocator, so keep the decoded buffer without copying it.
-            if !list.0.0.values.contains(item.0.as_str()) {
-                list.insert_new(item.dismiss().0)?;
+            if !list.0.0.values.contains(item.as_str()) {
+                list.insert_new(item)?;
             }
 
             self.skip_ws();
@@ -1348,48 +1348,48 @@ impl<'src, 'a> JsonParser<'src, 'a> {
         }
     }
 
-    fn parse_string(&mut self) -> Result<Guarded<'a, String>, GrantSpecError> {
+    fn parse_string(&mut self) -> Result<String, GrantSpecError> {
         self.expect_byte(b'"', "expected `\"` to start JSON string")?;
-        let mut out = guard(String::new(), self.alloc);
+        let mut out = String::new();
         let mut chunk_start = self.pos;
 
         while let Some(b) = self.peek() {
             match b {
                 b'"' => {
                     let tail = self.src.get(chunk_start..self.pos).ok_or_else(|| self.syntax("invalid JSON string range"))?;
-                    if out.0.len().saturating_add(tail.len()) > MAX_STRING_BYTES {
+                    if out.len().saturating_add(tail.len()) > MAX_STRING_BYTES {
                         return Err(GrantSpecError::LimitExceeded {
                             what: "JSON string length",
                             limit: MAX_STRING_BYTES,
                         });
                     }
                     { 
-                        Ok::<_, blaze_own::AllocFailure>(out.0.push_str(tail)).map_err(|_| GrantSpecError::Alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(tail)).map_err(|_| GrantSpecError::Alloc)?;
                     }
                     self.pos += 1;
                     return Ok(out);
                 }
                 b'\\' => {
                     let prefix = self.src.get(chunk_start..self.pos).ok_or_else(|| self.syntax("invalid JSON string range"))?;
-                    if out.0.len().saturating_add(prefix.len()) > MAX_STRING_BYTES {
+                    if out.len().saturating_add(prefix.len()) > MAX_STRING_BYTES {
                         return Err(GrantSpecError::LimitExceeded {
                             what: "JSON string length",
                             limit: MAX_STRING_BYTES,
                         });
                     }
                     { 
-                        Ok::<_, blaze_own::AllocFailure>(out.0.push_str(prefix)).map_err(|_| GrantSpecError::Alloc)?;
+                        Ok::<_, blaze_own::AllocFailure>(out.push_str(prefix)).map_err(|_| GrantSpecError::Alloc)?;
                     }
                     self.pos += 1;
                     let ch = self.parse_escape()?;
-                    if out.0.len().saturating_add(ch.len_utf8()) > MAX_STRING_BYTES {
+                    if out.len().saturating_add(ch.len_utf8()) > MAX_STRING_BYTES {
                         return Err(GrantSpecError::LimitExceeded {
                             what: "JSON string length",
                             limit: MAX_STRING_BYTES,
                         });
                     }
                     { 
-                        out.0.push(ch);
+                        out.push(ch);
                     }
                     chunk_start = self.pos;
                 }
@@ -1677,20 +1677,20 @@ fn line_col(src: &str, offset: usize) -> (usize, usize) {
 // Bounded helpers
 // ---------------------------------------------------------------------------
 
-pub struct TryStringWriter<'w, 'a> {
-    out: &'w mut Guarded<'a, String>,
+pub struct TryStringWriter<'w> {
+    out: &'w mut String,
     oom: bool,
 }
 
-impl<'w, 'a> TryStringWriter<'w, 'a> {
-    pub fn new(out: &'w mut Guarded<'a, String>) -> Self {
+impl<'w, 'a> TryStringWriter<'w> {
+    pub fn new(out: &'w mut String) -> Self {
         Self { out, oom: false }
     }
 }
 
-impl fmt::Write for TryStringWriter<'_, '_> {
+impl fmt::Write for TryStringWriter<'_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        let pushed = {  Ok::<_, blaze_own::AllocFailure>(self.out.0.push_str(s)) };
+        let pushed = {  Ok::<_, blaze_own::AllocFailure>(self.out.push_str(s)) };
         if pushed.is_err() {
             self.oom = true;
             return Err(fmt::Error);
@@ -1796,11 +1796,11 @@ mod tests {
 
         let encoded = spec.encode_wire(alloc())?;
         assert_eq!(
-            encoded.0.as_str(),
+            encoded.as_str(),
             "1:fs-read=.,fs-read=/etc/ssl:certs,fs=./out,fs=dir/a=b\"quoted\",net=api.github.com,net=127.0.0.1:8080,net=[::1]:9000,env=CI,env=GITHUB_*,env-write,proc=git,proc=/usr/bin/env,time=1700000000"
         );
 
-        let Some(tokens) = wire::decode_tokens(encoded.0.as_bytes()) else {
+        let Some(tokens) = wire::decode_tokens(encoded.as_bytes()) else {
             panic!("wire header did not decode");
         };
         let decoded: std::vec::Vec<GrantToken<'_>> = tokens.collect();
@@ -1837,17 +1837,17 @@ mod tests {
     #[test]
     fn parse_json_boolean_and_string_variants() -> Result<(), GrantSpecError> {
         let deny = parse_grants_json("{}", alloc())?;
-        assert_eq!(deny.encode_wire(alloc())?.0.as_str(), "1:");
+        assert_eq!(deny.encode_wire(alloc())?.as_str(), "1:");
 
         let all = parse_grants_json(r#"{"all": true}"#, alloc())?;
         assert!(all.all);
-        assert_eq!(all.encode_wire(alloc())?.0.as_str(), "1:all");
+        assert_eq!(all.encode_wire(alloc())?.as_str(), "1:all");
 
         let fs_true = parse_grants_json(r#"{"fs": true, "time": true}"#, alloc())?;
         assert!(fs_true.fs_all_rw);
         assert_eq!(fs_true.time, Some(TimeGrant::Live));
         assert_eq!(
-            fs_true.encode_wire(alloc())?.0.as_str(),
+            fs_true.encode_wire(alloc())?.as_str(),
             "1:fs,time"
         );
 
@@ -1861,13 +1861,13 @@ mod tests {
         assert!(fs_ro.proc_all);
         assert_eq!(fs_ro.time, None);
         assert_eq!(
-            fs_ro.encode_wire(alloc())?.0.as_str(),
+            fs_ro.encode_wire(alloc())?.as_str(),
             "1:fs-read,net,env,proc"
         );
 
         let fs_rw = parse_grants_json(r#"{"fs": "rw"}"#, alloc())?;
         assert!(fs_rw.fs_all_rw);
-        assert_eq!(fs_rw.encode_wire(alloc())?.0.as_str(), "1:fs");
+        assert_eq!(fs_rw.encode_wire(alloc())?.as_str(), "1:fs");
 
         let unicode = parse_grants_json(
             r#"{"fs": {"ro": ["caf\u00e9", "\uD83D\uDE80/launch"]}}"#,
@@ -2016,22 +2016,22 @@ mod tests {
 
         let encoded = spec.encode_wire(alloc())?;
         assert_eq!(
-            encoded.0.as_str(),
+            encoded.as_str(),
             "1:fs-read=.,fs-read=/usr/share,fs=./out,fs=./extra,fs-write=/tmp/logs,net=api.github.com:443,net=[::1]:8080,env=GITHUB_*,env=CI,env-write,proc=git,time=1700000000"
         );
-        assert!(wire::decode_tokens(encoded.0.as_bytes()).is_some());
+        assert!(wire::decode_tokens(encoded.as_bytes()).is_some());
 
         // Unrestricted shorthands
         let mut all = GrantSpec::new_in(alloc());
         all.parse_shorthand("all")?;
-        assert_eq!(all.encode_wire(alloc())?.0.as_str(), "1:all");
+        assert_eq!(all.encode_wire(alloc())?.as_str(), "1:all");
 
         let mut broad = GrantSpec::new_in(alloc());
         for arg in ["fs=ro", "net", "env", "proc", "time"] {
             broad.parse_shorthand(arg)?;
         }
         assert_eq!(
-            broad.encode_wire(alloc())?.0.as_str(),
+            broad.encode_wire(alloc())?.as_str(),
             "1:fs-read,net,env,proc,time"
         );
 
@@ -2132,7 +2132,7 @@ mod tests {
         spec.try_merge(&extra)?;
         assert_eq!(str_slices(&spec.env), vec!["B", "A", "C", "D"]);
         assert_eq!(
-            spec.encode_wire(alloc())?.0.as_str(),
+            spec.encode_wire(alloc())?.as_str(),
             "1:env=B,env=A,env=C,env=D"
         );
         Ok(())
@@ -2162,10 +2162,10 @@ mod tests {
         base.try_merge(&cli)?;
         let wire_out = base.encode_wire(alloc())?;
         assert_eq!(
-            wire_out.0.as_str(),
+            wire_out.as_str(),
             "1:fs-read=.,fs=./out,fs=./cache,net=api.github.com,net=127.0.0.1:8080,env=CI,env=GITHUB_*,env-write,proc=git,time"
         );
-        assert!(wire::decode_tokens(wire_out.0.as_bytes()).is_some());
+        assert!(wire::decode_tokens(wire_out.as_bytes()).is_some());
         Ok(())
     }
 
@@ -2178,7 +2178,7 @@ mod tests {
             |_| Err::<Guarded<'static, String>, &'static str>("stdin should not be read"),
         )?;
         assert_eq!(
-            inline.encode_wire(alloc())?.0.as_str(),
+            inline.encode_wire(alloc())?.as_str(),
             "1:env=HOME"
         );
 
@@ -2188,26 +2188,26 @@ mod tests {
             |path, a| {
                 assert_eq!(path, "policy.json");
                 let text = {  String::from(r#"{"proc": ["git"]}"#) };
-                Ok::<_, &'static str>(guard(text, a))
+                Ok::<_, &'static str>(text)
             },
             |_| Err("stdin should not be read"),
         )?;
         assert_eq!(
-            from_file.encode_wire(alloc())?.0.as_str(),
+            from_file.encode_wire(alloc())?.as_str(),
             "1:proc=git"
         );
 
         let from_stdin = load_grants_spec_with(
             "@-",
             alloc(),
-            |_, _| Err::<Guarded<'static, String>, &'static str>("file should not be read"),
+            |_, _| Err::<String, &'static str>("file should not be read"),
             |a| {
                 let text = {  String::from(r#"{"time": true}"#) };
-                Ok(guard(text, a))
+                Ok(text)
             },
         )?;
         assert_eq!(
-            from_stdin.encode_wire(alloc())?.0.as_str(),
+            from_stdin.encode_wire(alloc())?.as_str(),
             "1:time"
         );
 

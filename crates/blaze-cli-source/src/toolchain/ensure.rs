@@ -500,8 +500,8 @@ fn render_missing_toolchain_fix_box(
         },
     ];
     let options = if include_unset_env { &options[..] } else { &options[..1] };
-    let mut rendered = guarded::guard(blaze_own::cap::String::new(), alloc);
-    fix_box(&mut rendered.0, &FixBox { title: "fix", options }, caps, alloc);
+    let mut rendered = blaze_own::cap::String::new();
+    fix_box(&mut rendered, &FixBox { title: "fix", options }, caps, alloc);
     String::from(rendered.as_str().trim_end_matches('\n'))
 }
 

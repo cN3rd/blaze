@@ -522,42 +522,39 @@ pub fn encode_prebuilt_envelope<'a>(
     hdr: &PrebuiltEnvelopeHeader,
     payload: &[u8],
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, CapVec<u8>>, StreamDriverError> {
+) -> Result<CapVec<u8>, StreamDriverError> {
     let entries = hdr.manifest.entries();
     let entry_count =
         u16::try_from(entries.len()).map_err(|_| StreamDriverError::InvalidPrebuiltEnvelope)?;
     let payload_len =
         u32::try_from(payload.len()).map_err(|_| StreamDriverError::InvalidPrebuiltEnvelope)?;
 
-    let mut out = guard(
-        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(1024usize.saturating_add(payload.len()))
-            .map_err(|_| StreamDriverError::AllocFailure)?,
-        alloc,
-    );
-    out.0.try_extend_from_slice(&PREBUILT_ENVELOPE_MAGIC)
+    let mut out = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(1024usize.saturating_add(payload.len()))
+            .map_err(|_| StreamDriverError::AllocFailure)?;
+    out.try_extend_from_slice(&PREBUILT_ENVELOPE_MAGIC)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(&PREBUILT_ENVELOPE_VERSION.to_le_bytes())
+    out.try_extend_from_slice(&PREBUILT_ENVELOPE_VERSION.to_le_bytes())
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.push(hdr.stream_mode.to_u8());
+    out.push(hdr.stream_mode.to_u8());
     let kind_byte: u8 = match hdr.manifest.artifact_kind {
         ArtifactKind::StandaloneAot => 0,
         ArtifactKind::SignedJitRecords => 1,
     };
-    out.0.push(kind_byte);
+    out.push(kind_byte);
 
     // AttestedBuildManifest fields.
-    push_len16_str(&mut out.0, hdr.manifest.repo.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.commit_sha.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.workflow_ref.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.target_triple.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.blaze_version.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.package.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.bin.as_str())?;
-    out.0.try_extend_from_slice(&hdr.manifest.bundle_blake3.0)
+    push_len16_str(&mut out, hdr.manifest.repo.as_str())?;
+    push_len16_str(&mut out, hdr.manifest.commit_sha.as_str())?;
+    push_len16_str(&mut out, hdr.manifest.workflow_ref.as_str())?;
+    push_len16_str(&mut out, hdr.manifest.target_triple.as_str())?;
+    push_len16_str(&mut out, hdr.manifest.blaze_version.as_str())?;
+    push_len16_str(&mut out, hdr.manifest.package.as_str())?;
+    push_len16_str(&mut out, hdr.manifest.bin.as_str())?;
+    out.try_extend_from_slice(&hdr.manifest.bundle_blake3.0)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(&hdr.manifest.slsa_predicate_digest)
+    out.try_extend_from_slice(&hdr.manifest.slsa_predicate_digest)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(&entry_count.to_le_bytes())
+    out.try_extend_from_slice(&entry_count.to_le_bytes())
         .map_err(|_| StreamDriverError::AllocFailure)?;
     for entry in entries {
         let ek: u8 = match entry.kind {
@@ -565,36 +562,36 @@ pub fn encode_prebuilt_envelope<'a>(
             EntryKind::Executable => 1,
             EntryKind::Symlink => 2,
         };
-        out.0.push(ek);
-        push_len16_str(&mut out.0, entry.path.as_str())?;
-        out.0.try_extend_from_slice(&entry.size_bytes.to_le_bytes())
+        out.push(ek);
+        push_len16_str(&mut out, entry.path.as_str())?;
+        out.try_extend_from_slice(&entry.size_bytes.to_le_bytes())
             .map_err(|_| StreamDriverError::AllocFailure)?;
-        out.0.try_extend_from_slice(&entry.blake3.0)
+        out.try_extend_from_slice(&entry.blake3.0)
             .map_err(|_| StreamDriverError::AllocFailure)?;
     }
 
     // OidcSlsaAttestation fields.
-    push_len16_str(&mut out.0, hdr.attestation.oidc_issuer.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.predicate_type.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.repo.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.commit_sha.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.workflow_ref.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.target_triple.as_str())?;
-    out.0.try_extend_from_slice(&hdr.attestation.subject_sha256)
+    push_len16_str(&mut out, hdr.attestation.oidc_issuer.as_str())?;
+    push_len16_str(&mut out, hdr.attestation.predicate_type.as_str())?;
+    push_len16_str(&mut out, hdr.attestation.repo.as_str())?;
+    push_len16_str(&mut out, hdr.attestation.commit_sha.as_str())?;
+    push_len16_str(&mut out, hdr.attestation.workflow_ref.as_str())?;
+    push_len16_str(&mut out, hdr.attestation.target_triple.as_str())?;
+    out.try_extend_from_slice(&hdr.attestation.subject_sha256)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(&hdr.attestation.subject_blake3.0)
+    out.try_extend_from_slice(&hdr.attestation.subject_blake3.0)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(&hdr.attestation.slsa_predicate_digest)
+    out.try_extend_from_slice(&hdr.attestation.slsa_predicate_digest)
         .map_err(|_| StreamDriverError::AllocFailure)?;
 
     // Optional stream URLs + attested payload bytes.
-    push_len16_str(&mut out.0, hdr.boot_stream_url.as_str())?;
-    push_len16_str(&mut out.0, hdr.header_url.as_str())?;
-    push_len16_str(&mut out.0, hdr.payload_url.as_str())?;
-    push_len16_str(&mut out.0, hdr.monorepo_index_url.as_str())?;
-    out.0.try_extend_from_slice(&payload_len.to_le_bytes())
+    push_len16_str(&mut out, hdr.boot_stream_url.as_str())?;
+    push_len16_str(&mut out, hdr.header_url.as_str())?;
+    push_len16_str(&mut out, hdr.payload_url.as_str())?;
+    push_len16_str(&mut out, hdr.monorepo_index_url.as_str())?;
+    out.try_extend_from_slice(&payload_len.to_le_bytes())
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(payload)
+    out.try_extend_from_slice(payload)
         .map_err(|_| StreamDriverError::AllocFailure)?;
     Ok(out)
 }
@@ -1121,14 +1118,11 @@ pub fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
 fn encode_monorepo_index<'a>(
     index: &MonorepoIndex<'_>,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, CapVec<u8>>, StreamDriverError> {
+) -> Result<CapVec<u8>, StreamDriverError> {
     let entries = index.entries();
     let count = u32::try_from(entries.len()).map_err(|_| StreamDriverError::InvalidMonorepoIndex)?;
-    let mut out = guard(
-        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(BZMI_HEADER_BYTES + BZMI_TRAILER_BYTES)
-            .map_err(|_| StreamDriverError::AllocFailure)?,
-        alloc,
-    );
+    let mut out = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(BZMI_HEADER_BYTES + BZMI_TRAILER_BYTES)
+            .map_err(|_| StreamDriverError::AllocFailure)?;
     let mut hasher = blaze_ids::b3::Hasher::new();
     hasher.update(BZMI_TRAILER_DOMAIN);
 
@@ -1140,10 +1134,10 @@ fn encode_monorepo_index<'a>(
         dst.try_extend_from_slice(bytes).map_err(|_| StreamDriverError::AllocFailure)
     };
 
-    push_h(&mut out.0, &mut hasher, &MONOREPO_INDEX_MAGIC)?;
-    push_h(&mut out.0, &mut hasher, &MONOREPO_INDEX_VERSION.to_le_bytes())?;
-    push_h(&mut out.0, &mut hasher, &count.to_le_bytes())?;
-    push_h(&mut out.0, &mut hasher, &0u32.to_le_bytes())?;
+    push_h(&mut out, &mut hasher, &MONOREPO_INDEX_MAGIC)?;
+    push_h(&mut out, &mut hasher, &MONOREPO_INDEX_VERSION.to_le_bytes())?;
+    push_h(&mut out, &mut hasher, &count.to_le_bytes())?;
+    push_h(&mut out, &mut hasher, &0u32.to_le_bytes())?;
 
     for entry in entries {
         let pkg = entry.key.package.as_str().as_bytes();
@@ -1156,21 +1150,21 @@ fn encode_monorepo_index<'a>(
             u16::try_from(target.len()).map_err(|_| StreamDriverError::InvalidMonorepoIndex)?;
         let url_len = u16::try_from(url.len()).map_err(|_| StreamDriverError::InvalidMonorepoIndex)?;
 
-        push_h(&mut out.0, &mut hasher, &pkg_len.to_le_bytes())?;
-        push_h(&mut out.0, &mut hasher, &bin_len.to_le_bytes())?;
-        push_h(&mut out.0, &mut hasher, &target_len.to_le_bytes())?;
-        push_h(&mut out.0, &mut hasher, &url_len.to_le_bytes())?;
-        push_h(&mut out.0, &mut hasher, &entry.binary.header_digest)?;
-        push_h(&mut out.0, &mut hasher, &entry.binary.total_bytes.to_le_bytes())?;
-        push_h(&mut out.0, &mut hasher, &entry.binary.startup_bytes.to_le_bytes())?;
-        push_h(&mut out.0, &mut hasher, pkg)?;
-        push_h(&mut out.0, &mut hasher, bin)?;
-        push_h(&mut out.0, &mut hasher, target)?;
-        push_h(&mut out.0, &mut hasher, url)?;
+        push_h(&mut out, &mut hasher, &pkg_len.to_le_bytes())?;
+        push_h(&mut out, &mut hasher, &bin_len.to_le_bytes())?;
+        push_h(&mut out, &mut hasher, &target_len.to_le_bytes())?;
+        push_h(&mut out, &mut hasher, &url_len.to_le_bytes())?;
+        push_h(&mut out, &mut hasher, &entry.binary.header_digest)?;
+        push_h(&mut out, &mut hasher, &entry.binary.total_bytes.to_le_bytes())?;
+        push_h(&mut out, &mut hasher, &entry.binary.startup_bytes.to_le_bytes())?;
+        push_h(&mut out, &mut hasher, pkg)?;
+        push_h(&mut out, &mut hasher, bin)?;
+        push_h(&mut out, &mut hasher, target)?;
+        push_h(&mut out, &mut hasher, url)?;
     }
 
     let trailer = hasher.finalize();
-    out.0.try_extend_from_slice(&trailer)
+    out.try_extend_from_slice(&trailer)
         .map_err(|_| StreamDriverError::AllocFailure)?;
     Ok(out)
 }
@@ -2958,7 +2952,7 @@ pub fn emit_stream_bundle_to_dir(
         index.register(package, bin, target, bin_ref).map_err(StreamDriverError::Stream)?;
         let encoded_index = { encode_monorepo_index(&index, alloc)? };
         out_dir
-            .publish(cx, &idx_path, Content::bytes(encoded_index.0.as_slice()), Durable::No)
+            .publish(cx, &idx_path, Content::bytes(encoded_index.as_slice()), Durable::No)
             .map_err(|_: FsError| StreamDriverError::BundleIoFailed)?;
 
         Ok(EmittedStreamBundle {

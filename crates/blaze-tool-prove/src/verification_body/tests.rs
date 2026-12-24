@@ -35,16 +35,16 @@ fn check_module<'src>(
         let Ok(reports) = prove_verification_module(&module, db, ProveBudget::DEFAULT, alloc) else {
             panic!("well-formed typed module");
         };
-        let reports = guard(reports, *alloc.alloc());
-        for (report, body) in zip_exact(reports.0.as_slice(), module.bodies) {
+        let reports = reports;
+        for (report, body) in zip_exact(reports.as_slice(), module.bodies) {
             assert_eq!(report.name, body.name);
         }
-        check(reports.0.as_slice());
+        check(reports.as_slice());
         let Ok(replay) = prove_verification_module(&module, db, ProveBudget::DEFAULT, alloc) else {
             panic!("repeat verification with a populated proof database");
         };
-        let replay = guard(replay, *alloc.alloc());
-        for (first, second) in zip_exact(reports.0.as_slice(), replay.0.as_slice()) {
+        let replay = replay;
+        for (first, second) in zip_exact(reports.as_slice(), replay.as_slice()) {
             assert_eq!(first.key, second.key);
             let expected = match first.outcome {
                 Outcome::Verified | Outcome::Cached => Outcome::Cached,

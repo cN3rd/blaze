@@ -876,26 +876,26 @@ pub fn build_local_portable_pgo<'id>(
 ) -> Result<PortablePgo<'id>, PortablePgoError> {
     let source = PgoSourceBucket::LocalRun(local_bucket_id);
     let owner = *alloc.alloc();
-    let mut raw = guard(CompactVec::new(), owner);
+    let mut raw = CompactVec::new();
     for &(sym, calls) in call_counts {
         let w = weight_for_calls(calls);
         if w == 0 {
             continue;
         }
-        raw.0.push(BodyObservation {
+        raw.push(BodyObservation {
                 key: portable_body_key(sym, cfg_shape_digest),
                 source,
                 count: w,
             });
     }
     for &sym in hot_symbols {
-        raw.0.push(BodyObservation {
+        raw.push(BodyObservation {
                 key: portable_body_key(sym, cfg_shape_digest),
                 source,
                 count: JIT_HOT_BODY_WEIGHT,
             });
     }
-    PortablePgo::from_observations(raw.0.as_slice(), &[], &[], &[])
+    PortablePgo::from_observations(raw.as_slice(), &[], &[], &[])
 }
 
 /// Join-semilattice merge of optional persisted `.blzpgo`, optional external CI/attested `.blzpgo`

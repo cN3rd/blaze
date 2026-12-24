@@ -333,7 +333,7 @@ fn load_snapshot_file<'f>(
     } else if selector.ends_with(".cbor") {
         selector
     } else {
-        suffixed = guard(String::new(), erased.handle());
+        suffixed = String::new();
         write!(suffixed, "{selector}.cbor").map_err(format_error)?;
         suffixed.as_str()
     };
@@ -524,7 +524,7 @@ fn run_jit_prof(
     }
 
     let erased = Erased::new(frame);
-    let mut text = guard(String::new(), erased.handle());
+    let mut text = String::new();
     if json {
         report.render_json(&mut text)
     } else {
@@ -748,7 +748,7 @@ pub(crate) fn run(
                 let reply = rpc_roundtrip(cx, clock, &live_dir()?, pid, &req, RPC_WAIT, frame)?;
                 match reply {
                     RpcResponse::Analysis { advice, .. } => {
-                        let mut buf = guard(String::new(), erased.handle());
+                        let mut buf = String::new();
                         format_advice_into(advice.as_slice(), &mut buf).map_err(format_error)?;
                         out.write_all(cx, buf.as_bytes())?;
                         return Ok(Status::OK);
@@ -767,7 +767,7 @@ pub(crate) fn run(
             }
             let selector = args.rest.first().copied().unwrap_or("latest");
             let snap = load_snapshot_file(cx, &profiles_dir, selector, frame)?;
-            let mut buf = guard(String::new(), erased.handle());
+            let mut buf = String::new();
             if snap.advice.is_empty() {
                 let analyzed = bstd::telemetry::advise::analyze_in(&snap.summary, frame);
                 format_advice_into(analyzed.as_slice(), &mut buf).map_err(format_error)?;

@@ -638,25 +638,25 @@ fn decode_stage_names_expansions_to_v2(
     let bump = erased.bump();
     let alloc = bump.alloc();
     let encoded = {
-        let mut exp_map = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
-        let mut orig_map = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
+        let mut exp_map = blaze_own::cap::BTreeMap::new();
+        let mut orig_map = blaze_own::cap::BTreeMap::new();
         for i in 0..dir.len() {
             let entry = dir.entry_at(i).ok()?;
             let pos = extras.binary_search_by_key(&entry.record, |(k, _)| *k).ok()?;
             let (_, rec_mapping) = extras.get(pos)?;
             let rec = ExpansionRecord::open_in(rec_mapping.bytes(), bump).ok()?;
-            exp_map.0.insert(entry.call, rec.text);
+            exp_map.insert(entry.call, rec.text);
             if entry.call_part.is_empty() && rec.column.is_empty() {
-                orig_map.0.insert(entry.call, &[][..]);
+                orig_map.insert(entry.call, &[][..]);
             } else {
                 let mut joined: OwnVec<u8, Bump<'_>> =
                     OwnVec::with_capacity_in(entry.call_part.len().checked_add(rec.column.len())?, bump);
                 joined.extend_from_slice(entry.call_part);
                 joined.extend_from_slice(rec.column);
-                orig_map.0.insert(entry.call, joined.into_bump_slice());
+                orig_map.insert(entry.call, joined.into_bump_slice());
             }
         }
-        encode_expansions_v2(&exp_map.0, &orig_map.0, alloc)?
+        encode_expansions_v2(&exp_map, &orig_map, alloc)?
     };
     Some(Mapping::copy(encoded.as_slice()))
 }
@@ -2263,19 +2263,19 @@ fn resolve_one_sysroot_crate<'tc>(
     let links = Mapping::copy(links_buf.as_slice());
 
     let exp_v2 = {
-        let mut e_map = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
-        let mut o_map = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
+        let mut e_map = blaze_own::cap::BTreeMap::new();
+        let mut o_map = blaze_own::cap::BTreeMap::new();
         for (call, e) in done.names.expansions.iter() {
             if let Some(m) = e.made.as_ref() {
-                e_map.0.insert(*call, m.text);
+                e_map.insert(*call, m.text);
                 let orig: &[u8] = match &m.origins {
                     Ok(b) => b,
                     Err(_) => &[],
                 };
-                o_map.0.insert(*call, orig);
+                o_map.insert(*call, orig);
             }
         }
-        encode_expansions_v2(&e_map.0, &o_map.0, alloc).ok_or_else(|| std::format!("host sysroot expansion offsets exceed u32 for {}", tc.name))?
+        encode_expansions_v2(&e_map, &o_map, alloc).ok_or_else(|| std::format!("host sysroot expansion offsets exceed u32 for {}", tc.name))?
     };
     let expansions = SharedExpansions::ReadyV2(Mapping::copy(exp_v2.as_slice()));
     let unresolved = count_non_member_unresolved(done.names)?;
@@ -2844,14 +2844,14 @@ use super::{
         let k1 = LibKey(ContentId([0x11; 32]));
         let k2 = LibKey(ContentId([0x22; 32]));
         let v2 = {
-            let mut exps = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
-            let mut origs = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
-            exps.0.insert(k1, "pub fn alpha() -> u32 { 1 }");
-            exps.0.insert(k2, "pub fn beta() -> u32 { 2 }");
-            origs.0.insert(k1, &[][..]);
-            origs.0.insert(k2, &[][..]);
+            let mut exps = blaze_own::cap::BTreeMap::new();
+            let mut origs = blaze_own::cap::BTreeMap::new();
+            exps.insert(k1, "pub fn alpha() -> u32 { 1 }");
+            exps.insert(k2, "pub fn beta() -> u32 { 2 }");
+            origs.insert(k1, &[][..]);
+            origs.insert(k2, &[][..]);
 
-            encode_expansions_v2(&exps.0, &origs.0, alloc).expect("fixture expansions fit the wire format")
+            encode_expansions_v2(&exps, &origs, alloc).expect("fixture expansions fit the wire format")
         };
         let workers = core::num::NonZeroU32::new(2).expect("2");
         let (dir_bytes, extras, _out) = encode_expansions_v2_to_stage_names(
@@ -3015,11 +3015,11 @@ use super::{
         let items = super::items_record::encode_for(fixture.names, false, alloc).expect("items");
         let k1 = LibKey(ContentId([0x33; 32]));
         let v2 = {
-            let mut exps = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
-            let mut origs = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
-            exps.0.insert(k1, "pub const CORE_VAL: u32 = 7;");
-            origs.0.insert(k1, &[][..]);
-            encode_expansions_v2(&exps.0, &origs.0, alloc).expect("fixture expansions fit the wire format")
+            let mut exps = blaze_own::cap::BTreeMap::new();
+            let mut origs = blaze_own::cap::BTreeMap::new();
+            exps.insert(k1, "pub const CORE_VAL: u32 = 7;");
+            origs.insert(k1, &[][..]);
+            encode_expansions_v2(&exps, &origs, alloc).expect("fixture expansions fit the wire format")
         };
 
         let domain = "test stage names exp domain";

@@ -43,8 +43,8 @@ pub(crate) fn run_self_command(
     let frame = cx.frame();
     let alloc = frame.arena().alloc();
     let argv = {
-        let mut argv = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        argv.0.extend(args.each());
+        let mut argv = blaze_own::cap::Vec::new();
+        argv.extend(args.each());
         argv
     };
     let erased = blaze_own::Erased::new(frame);
@@ -57,7 +57,7 @@ pub(crate) fn run_self_command(
         out.flush(cx)?;
         Ok(Status::OK)
     };
-    let parsed = match parse_in(&BLAZE_APP, argv.0.as_slice().get(1..).unwrap_or(&[]), erased.handle())
+    let parsed = match parse_in(&BLAZE_APP, argv.as_slice().get(1..).unwrap_or(&[]), erased.handle())
         .map_err(crate::parse_error_to_cli)?
     {
         ParseOutcome::Matched(parsed) => parsed,

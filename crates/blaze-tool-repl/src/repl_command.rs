@@ -113,9 +113,9 @@ pub fn load_workspace_catalog(
         return Ok(WorkspaceCatalog::empty());
     };
 
-    let ws_edition = parse_workspace_edition(root_toml.0.as_str());
+    let ws_edition = parse_workspace_edition(root_toml.as_str());
     let member_dirs = LinearGuard::new(
-        discover_workspace_member_dirs(cx, root, root_toml.0.as_str(), alloc)?,
+        discover_workspace_member_dirs(cx, root, root_toml.as_str(), alloc)?,
         |dirs| drop(dirs),
     );
     let mut records = LinearGuard::new(CompactVec::<CrateRecord>::new(), |v| v.drop_with_alloc_elems(alloc));
@@ -123,7 +123,7 @@ pub fn load_workspace_catalog(
     let (root_has_lib, root_has_bin) = probe_crate_targets(cx, root, "", alloc)?;
     if let Some(rec) = parse_cargo_toml_crate_record(
         "",
-        root_toml.0.as_str(),
+        root_toml.as_str(),
         ws_edition,
         root_has_lib,
         root_has_bin,
@@ -145,7 +145,7 @@ pub fn load_workspace_catalog(
             let (has_lib, has_bin) = probe_crate_targets(cx, root, dir_name.as_str(), alloc)?;
             if let Some(rec) = parse_cargo_toml_crate_record(
                 dir_name.as_str(),
-                toml.0.as_str(),
+                toml.as_str(),
                 ws_edition,
                 has_lib,
                 has_bin,
@@ -216,27 +216,27 @@ impl PipelineHost for CliPipelineHost<'_> {
         }) {
             return Err(CompactString::from("invalid git ref for `.changed(ref)` (expected 1–4096 bytes, no NUL or leading dash)"));
         }
-        let ws_dir = guard(resolve_workspace_root(self.cx, self.env).map_err(|err| pipeline_error(err))?, alloc);
+        let ws_dir = resolve_workspace_root(self.cx, self.env).map_err(|err| pipeline_error(err))?;
         let path = blaze_tool_rt::cli_util::env_var(self.env, "PATH")
             .map_err(|err| pipeline_error(err))?
             .filter(|path| !path.is_empty())
             .ok_or_else(|| CompactString::from("PATH is required to locate git"))?;
         let status_out = run_git_bounded(
             self.cx,
-            ws_dir.0.as_str(),
+            ws_dir.as_str(),
             path,
             self.clock,
             self.host,
             &["status", "--porcelain=v1", "-uall", "--no-renames", "-z"],
         )?;
-        let status = guard(status_out, alloc);
+        let status = status_out;
         let base = git_ref.filter(|name| *name != "HEAD");
         let diff = if let Some(name) = base {
-            guard(run_git_diff_names(self.cx, ws_dir.0.as_str(), path, self.clock, self.host, name, alloc)?, alloc)
+            run_git_diff_names(self.cx, ws_dir.as_str(), path, self.clock, self.host, name, alloc)?
         } else {
-            guard(CompactString::new(), alloc)
+            CompactString::new()
         };
-        changed_paths(status.0.as_str(), diff.0.as_str(), alloc)
+        changed_paths(status.as_str(), diff.as_str(), alloc)
     }
 
     fn execute_check(&mut self, spec: &CheckSpec<Alloc<'_>>, alloc: Alloc<'_>) -> ActionExecution {
@@ -279,8 +279,8 @@ impl PipelineHost for CliPipelineHost<'_> {
         ).map_err(|err| pipeline_error(err))?;
         let logical_cores = u32::try_from(self.host.cores().get()).map_err(|err| pipeline_error(err))?;
         Ok(RunTelemetry {
-            profile_txt: profile.map(|s| s.dismiss().0),
-            start_txt: start.map(|s| s.dismiss().0),
+            profile_txt: profile.map(|s| s),
+            start_txt: start.map(|s| s),
             logical_cores,
         })
     }
@@ -304,8 +304,8 @@ impl PipelineHost for CliPipelineHost<'_> {
             None
         };
         Ok(KpiLedger {
-            repo_tab: repo.map(|s| s.dismiss().0),
-            local_tab: local.map(|s| s.dismiss().0),
+            repo_tab: repo.map(|s| s),
+            local_tab: local.map(|s| s),
         })
     }
 
@@ -320,7 +320,7 @@ impl PipelineHost for CliPipelineHost<'_> {
         if req.rev_a.as_str().starts_with('-') || req.rev_b.as_str().starts_with('-') {
             return Err(CompactString::from("`runs.ab(...)` revision names must not start with `-`"));
         }
-        let ws_dir = guard(resolve_workspace_root(self.cx, self.env).map_err(|err| pipeline_error(err))?, alloc);
+        let ws_dir = resolve_workspace_root(self.cx, self.env).map_err(|err| pipeline_error(err))?;
         let schedule = interleaved_schedule_in(req.pairs, req.seed);
         let mut obs = CompactVec::new();
 
@@ -332,7 +332,7 @@ impl PipelineHost for CliPipelineHost<'_> {
             };
             let first_ms = match run_ab_single_command(
                 self.cx,
-                ws_dir.0.as_str(),
+                ws_dir.as_str(),
                 self.env,
                 self.clock,
                 self.host,
@@ -351,7 +351,7 @@ impl PipelineHost for CliPipelineHost<'_> {
             };
             let second_ms = match run_ab_single_command(
                 self.cx,
-                ws_dir.0.as_str(),
+                ws_dir.as_str(),
                 self.env,
                 self.clock,
                 self.host,
@@ -460,9 +460,9 @@ fn changed_paths_preserve_git_framing() {
             }
             Err(err) => panic!("{}", guard(err, alloc).0.as_str()),
         }
-        let mut repeated = guard(String::new(), alloc);
+        let mut repeated = String::new();
         for _ in 0..=MAX_GIT_PATHS {
-            repeated.0.push_str("x\0");
+            repeated.push_str("x\0");
         }
         for (status, diff) in [(" M truncated", ""), ("", repeated.as_str())] {
             match changed_paths(status, diff, alloc) {
@@ -1081,7 +1081,7 @@ pub fn run(
     };
 
     let resolved_ws_root = { 
-        guard(resolve_workspace_root(cx, env)?, raw_alloc)
+        resolve_workspace_root(cx, env)?
     };
 
     // Hidden internal daemon mode: `blaze repl --serve-session <name> --workspace <dir>`.
@@ -1090,7 +1090,7 @@ pub fn run(
         let Some(ws_root) = parsed.opt("workspace") else {
             return Err(CliError::Usage("`--serve-session` requires `--workspace <dir>`"));
         };
-        if !cx.is_simulated() && ws_root != resolved_ws_root.0.as_str() {
+        if !cx.is_simulated() && ws_root != resolved_ws_root.as_str() {
             return Err(CliError::Usage("`--workspace` must match the worker's canonical workspace root"));
         }
         return serve_session_worker(
@@ -1132,7 +1132,7 @@ pub fn run(
         OutputFormat::Tab
     };
 
-    let ws_root_name = resolved_ws_root.0.as_str();
+    let ws_root_name = resolved_ws_root.as_str();
     let ws_hex = workspace_hash_hex(ws_root_name);
 
     // `--sessions`: list active & file-backed sessions for this workspace.
@@ -1830,8 +1830,8 @@ fn run_interactive_repl(
 
     { let alloc = raw_alloc;
         let owner = if let (Some(h), Some(name)) = (&home, session_name) {
-            let socket = guard(session_socket_rel(ws_hex, name).map_err(CliError::Usage)?, raw_alloc);
-            Some(lock_session(cx, clock, h.dir(), socket.0.as_str(), None)?)
+            let socket = session_socket_rel(ws_hex, name).map_err(CliError::Usage)?;
+            Some(lock_session(cx, clock, h.dir(), socket.as_str(), None)?)
         } else {
             None
         };
@@ -1963,7 +1963,7 @@ fn list_sessions(
     let entries = home_dir.entries_confined(cx, &repl_folder)?;
     // Both file kinds come from the same directory snapshot. Avoid a separate
     // (potentially racing) stat for each session.
-    let mut names = guard(blaze_own::cap::BTreeMap::<&str, bool>::new(), raw_alloc);
+    let mut names = blaze_own::cap::BTreeMap::<&str, bool>::new();
     if let Some(entries) = &entries {
         for i in 0..entries.len() {
             if !matches!(entries.kind(i), EntryKind::File | EntryKind::Other) {
@@ -1976,14 +1976,14 @@ fn list_sessions(
             let snapshot = rest.strip_suffix(".blzrepl");
             if let Some(name) = snapshot.or_else(|| rest.strip_suffix(".sock")) {
                 if validate_session_name(name).is_ok() {
-                    if let Some(has_snap) = names.0.get_mut(name) {
+                    if let Some(has_snap) = names.get_mut(name) {
                         *has_snap |= snapshot.is_some();
                     } else {
-                        if names.0.len() >= 512 {
+                        if names.len() >= 512 {
                             return Err(CliError::Usage("REPL session listing exceeds 512 sessions"));
                         }
                         { let alloc = raw_alloc;
-                            let _previous = names.0.insert(name, snapshot.is_some());
+                            let _previous = names.insert(name, snapshot.is_some());
                         }
                     }
                 }
@@ -1998,7 +1998,7 @@ fn list_sessions(
             columns.push(CompactString::from(c));
         }
         let mut rows = CompactVec::new();
-        for (&name, &has_snap) in names.0.iter() {
+        for (&name, &has_snap) in names.iter() {
             let ping_res = match session_socket_rel(ws_hex, name) {
                 Ok(sock_rel) => {
                     let ping = SessionRequest::Ping;
@@ -2122,10 +2122,10 @@ fn close_session(
             let reply = SessionReply::Closed;
             let encoded = encode_session_reply(&reply, alloc);
             reply.free(alloc);
-            let text = guard(encoded.map_err(|msg| {
-                CliError::UsageText(crate::format_usage_text(&guard(msg, raw_alloc).0.as_str()))
-            })?, raw_alloc);
-            out.line(cx, text.0.as_str())?;
+            let text = encoded.map_err(|msg| {
+                CliError::UsageText(crate::format_usage_text(&msg.as_str()))
+            })?;
+            out.line(cx, text.as_str())?;
         } else {
             out.line(cx, format_args!("closed session `{name}` (persisted `.blzrepl` retained)"))?;
         }

@@ -146,13 +146,13 @@ pub(crate) fn command(
 
     for rel in candidates.as_slice() {
         crate::check_cancelled()?;
-        let mut joined = guard(CapString::new(), heap_alloc);
+        let mut joined = CapString::new();
         let display = match prefix {
             Some(pre) => {
                 { 
-                    joined.0.push_str(pre);
-                    joined.0.push('/');
-                    joined.0.push_str(rel.as_str());
+                    joined.push_str(pre);
+                    joined.push('/');
+                    joined.push_str(rel.as_str());
                 }
                 joined.as_str()
             }

@@ -5577,7 +5577,7 @@ pub(crate) struct Needs<'a> {
     /// Pairs numbered and not yet told: one `Declare` before the next `Publish`.
     pairs: CapVec<Declared>,
     /// The first answers with a record, in order, up to the start list's cap (the window).
-    first: start_list::Rows<'a>,
+    first: start_list::Rows,
     /// The statics on the child (each in a `Data` sent), by symbol.
     sent: Set<[u8; 32], BuildKeyHasher, Alloc<'a>>,
     /// Statics already emitted into `self.first` (`start_list`), so executed functions that share
@@ -5995,7 +5995,7 @@ impl<'a> Needs<'a> {
     /// This run's first answers with a record, in order, each as its group (its data sent, the
     /// statics it names, its code row; at most the start list's cap): the rows of the list
     /// written at exit.
-    pub(crate) fn first(&self) -> &start_list::Rows<'a> {
+    pub(crate) fn first(&self) -> &start_list::Rows {
         &self.first
     }
 
