@@ -166,7 +166,7 @@ fn read_target_source<'f>(
     path_arg: Option<&str>,
     out: &mut Bytes<'_>,
     alloc: Alloc<'f>,
-) -> Result<(Guarded<'f, String>, bool), CliError> {
+) -> Result<(String, bool), CliError> {
     let Some(raw) = path_arg else {
         let root = fs.root();
         let entry = read_dir_entry(cx, &root, out)?;

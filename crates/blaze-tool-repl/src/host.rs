@@ -10,7 +10,7 @@ use blaze_own::fixed::FixedString;
 use blaze_own::{Alloc, SharedAlloc};
 use blaze_repl::{CellValue, MAX_SESSION_FRAME_BYTES, OutputFormat, StoreUsageQuery, TableValue};
 use blaze_tool_rt::cli_util::{EnvReadError, format_usage_text};
-use blaze_tool_rt::guarded::{Guarded, Scratch, format_scratch, guard};
+use blaze_tool_rt::guarded::{Scratch, format_scratch, guard};
 use blaze_tool_rt::sibling::candidate_paths;
 use blaze_toml::{Document, Limits};
 use bstd::Cx;
@@ -495,7 +495,7 @@ pub fn collect_store_usage_via_blaze(
 
 pub mod pkg_selector {
     use super::{
-        Alloc, BTreeSet, Bytes, CliError, CompactString, Cx, Dir, Document, EntryKind, Guarded,
+        Alloc, BTreeSet, Bytes, CliError, CompactString, Cx, Dir, Document, EntryKind,
         Limits, Path, Pattern, ReadWrite, Scratch, String, Vec, format_scratch, format_usage_text, guard,
     };
 
@@ -510,7 +510,7 @@ pub mod pkg_selector {
         read_buf: &mut Bytes<'_>,
         ignore: W,
         alloc: Alloc<'a>,
-    ) -> Option<Guarded<'a, CompactString>> {
+    ) -> Option<CompactString> {
         match try_read_utf8_bounded(cx, root, rel_path, max_bytes, read_buf, alloc) {
             Ok(text) => text,
             Err(err) => {
@@ -714,7 +714,7 @@ mod tests {
         {
             let tbl = match parse_store_usage_json_to_table(json, Some("└── ~/.blaze\n"), alloc) {
                 Ok(table) => guard(table, alloc),
-                Err(msg) => panic!("store JSON failed: {}", guard(msg, alloc).0.as_str()),
+                Err(msg) => panic!("store JSON failed: {}", msg.as_str()),
             };
             assert_eq!(tbl.0.columns.len(), 7);
             assert_eq!(tbl.0.rows.len(), 2);

@@ -296,18 +296,18 @@ pub fn load_grants_spec_with<'a, FFile, FStdin, E>(
     read_stdin: FStdin,
 ) -> Result<GrantSpec<'a>, LoadGrantsError<E>>
 where
-    FFile: FnOnce(&str, Alloc<'a>) -> Result<Guarded<'a, String>, E>,
-    FStdin: FnOnce(Alloc<'a>) -> Result<Guarded<'a, String>, E>,
+    FFile: FnOnce(&str, Alloc<'a>) -> Result<String, E>,
+    FStdin: FnOnce(Alloc<'a>) -> Result<String, E>,
 {
     match classify_grants_input(raw)? {
         GrantsInput::InlineJson(json) => Ok(parse_grants_json(json, alloc)?),
         GrantsInput::FilePath(path) => {
             let text = read_file(path, alloc).map_err(LoadGrantsError::Read)?;
-            Ok(parse_grants_json(text.0.as_str(), alloc)?)
+            Ok(parse_grants_json(text.as_str(), alloc)?)
         }
         GrantsInput::Stdin => {
             let text = read_stdin(alloc).map_err(LoadGrantsError::Read)?;
-            Ok(parse_grants_json(text.0.as_str(), alloc)?)
+            Ok(parse_grants_json(text.as_str(), alloc)?)
         }
     }
 }
@@ -1735,7 +1735,6 @@ mod tests {
 
     use blaze_own::Alloc;
     use blaze_own::cap::String;
-    use blaze_tool_rt::guarded::{Guarded, guard};
 
     use super::{
         GrantSpec, GrantSpecError, GrantToken, GrantsInput, LoadGrantsError, TimeGrant,
@@ -2174,8 +2173,8 @@ mod tests {
         let inline = load_grants_spec_with(
             r#"{"env": ["HOME"]}"#,
             alloc(),
-            |_, _| Err::<Guarded<'static, String>, &'static str>("file should not be read"),
-            |_| Err::<Guarded<'static, String>, &'static str>("stdin should not be read"),
+            |_, _| Err::<String, &'static str>("file should not be read"),
+            |_| Err::<String, &'static str>("stdin should not be read"),
         )?;
         assert_eq!(
             inline.encode_wire(alloc())?.as_str(),
@@ -2214,7 +2213,7 @@ mod tests {
         let Err(err) = load_grants_spec_with(
             "@missing.json",
             alloc(),
-            |_, _| Err::<Guarded<'static, String>, &'static str>("ENOENT"),
+            |_, _| Err::<String, &'static str>("ENOENT"),
             |_| Err("unused"),
         ) else {
             panic!("accepted missing file");

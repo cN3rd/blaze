@@ -63,6 +63,7 @@ struct Row {
 }
 
 struct Tasks {
+    alloc: Heap,
     ids: HashMap<Name, NodeId, Heap>,
     rows: CapVec<Row>,
     // Each file's scope and impl producers, including shared files. A newly discovered
@@ -153,7 +154,7 @@ impl Tasks {
                 // The first cfg holder keeps the base name. Only additional holders need
                 // view hashing. Build one collision index only if an extra view is needed.
                 if plan.iter().any(|p| p.name.kind == Kind::BodyCheck && !parts.contains_key(&p.name)) {
-                    let index = self.view_index.get_or_insert_with(|| UnitViews::new(&self.list, self.views.1));
+                    let index = self.view_index.get_or_insert_with(|| UnitViews::new(&self.list, self.alloc));
                     for &(_, _, c) in self.producers.get(producers.clone()).ok_or_else(|| CliError::Text { what: "invalid view producers" })? {
                         let slot = self.views.get_mut(c).ok_or_else(|| CliError::Text { what: "invalid check schedule view" })?;
                         let view = *slot.get_or_insert_with(|| index.view(c));
@@ -225,6 +226,7 @@ impl Schedule {
         let mut roots = Vec::new_in(frame);
         let mut tasks = Tasks {
             ids: HashMap::with_capacity_in(planned.len(), alloc),
+            alloc,
             rows: { CapVec::with_capacity(planned.len()) },
             owners: HashMap::with_capacity_in(index.file_members_index.len(), alloc),
             producers: { CapVec::with_capacity(index.file_members_flat.len()) },

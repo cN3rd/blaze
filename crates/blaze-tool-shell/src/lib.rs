@@ -20,7 +20,7 @@ use blaze_own::cap::{BTreeSet, String as Text, Vec};
 use blaze_own::{Alloc, Erased, Heap, String as OwnString, Vec as OwnVec};
 use blaze_tool_rt::cli_util::{env_var, format_usage_text};
 use blaze_tool_rt::entry::parse_error_to_cli;
-use blaze_tool_rt::guarded::{Guarded, Scratch, format_scratch, guard};
+use blaze_tool_rt::guarded::{Scratch, format_scratch};
 use blaze_tool_rt::sibling::SiblingTool;
 use blaze_tool_rt::{BLAZE_VERSION, checkout, guarded, pkg_index};
 use bstd::Cx;
@@ -46,7 +46,7 @@ use bstd::path::Path;
 #[global_allocator]
 static HEAP: blaze_mem::counted::Counted = blaze_mem::counted::Counted;
 
-type CliError = blaze_tool_rt::entry::CliError<Guarded<'static, Text>>;
+type CliError = blaze_tool_rt::entry::CliError<Text>;
 
 /// Freshness TTL for cached `github:` repository completion queries (10 minutes).
 const GITHUB_CACHE_TTL_SECS: u64 = 600;
@@ -185,7 +185,7 @@ fn xdg_home<'a>(
     name: &str,
     suffix: &str,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, Text>, CliError> {
+) -> Result<Text, CliError> {
     if let Some(dir) = non_empty_env(env, name)? {
         return Ok(format_scratch(alloc, format_args!("{}", install_base(dir)?)));
     }
@@ -307,7 +307,7 @@ fn render_text<'a>(
     alloc: Alloc<'a>,
     what: &'static str,
     render: impl FnOnce(&mut RenderText) -> core::fmt::Result,
-) -> Result<Guarded<'a, Text>, CliError> {
+) -> Result<Text, CliError> {
     let mut out = RenderText { text: Text::new(), failure: None };
     let result = render(&mut out);
     if let Some(err) = out.failure {
@@ -320,7 +320,7 @@ fn render_text<'a>(
 fn render_blaze_completions_in<'a>(
     shell: Shell,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, Text>, CliError> {
+) -> Result<Text, CliError> {
     let script = render_text(alloc, "cannot render completion script", |out| {
         render_completions_into(&BLAZE_APP, shell, out)
     })?;
@@ -518,7 +518,7 @@ fn man(
         let target_label = if install {
             let home = require_home(env, "`blaze man --install`", heap)?;
             let mut dir = xdg_home(env, home, "XDG_DATA_HOME", "/.local/share", erased.handle())?;
-            {  dir.0.push_str("/man/man1"); }
+            {  dir.push_str("/man/man1"); }
             dir
         } else {
             format_scratch(erased.handle(), format_args!("{}", out_dir.unwrap_or(".")))
@@ -1256,15 +1256,15 @@ fn fetch_github_candidates_live<'a>(
     Some(entry)
 }
 
-fn push_truncated_str(dst: &mut Guarded<'_, Text>, text: &str, max_bytes: usize) {
+fn push_truncated_str(dst: &mut Text, text: &str, max_bytes: usize) {
     if text.len() <= max_bytes {
-        {  dst.0.push_str(text); }
+        {  dst.push_str(text); }
         return;
     }
     let Some(budget) = max_bytes.checked_sub('…'.len_utf8()) else { return };
     { 
-        dst.0.push_str(bstd::safety::truncate_utf8(text, budget));
-        dst.0.push('…');
+        dst.push_str(bstd::safety::truncate_utf8(text, budget));
+        dst.push('…');
     }
 }
 
@@ -1364,7 +1364,7 @@ fn collect_member_dirs<'a>(
     root: &Dir<ReadWrite>,
     workspace: bstd::toml::Item<'_, '_, '_>,
     alloc: Alloc<'a>,
-) -> Scratch<Guarded<'a, Text>> {
+) -> Scratch<Text> {
     let mut dirs = { Scratch::new(alloc) };
     let Some(members) = workspace.get("members").filter(|v| v.is_array()) else { return dirs };
     fn normalize<'d>(item: bstd::toml::Item<'d, '_, '_>) -> Option<&'d str> {
@@ -1700,7 +1700,7 @@ mod tests {
     use bstd::path::Path;
     use bstd::test::BUDGET;
 
-    use super::{Text, complete, completions, guard, man};
+    use super::{Text, complete, completions, man};
 
     fn sim_with(args: &[&str], envs: &[(&str, &str)]) -> Io {
         let mut world = SimWorld::new(42, Limits::USUAL);

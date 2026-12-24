@@ -2254,7 +2254,7 @@ use crate::own_process::TestValue;
     fn macro_file_dirs<'a>(
         rows: &Rows<'_>,
         alloc: Alloc<'a>,
-    ) -> Scratch<crate::guarded::Guarded<'a, blaze_own::cap::String>> {
+    ) -> Scratch<blaze_own::cap::String> {
         {
             let mut dirs = Scratch::new(alloc);
             for leaf in rows.of(sweep::LeafKind::MacroFiles).filter(|leaf| !leaf.absent()) {

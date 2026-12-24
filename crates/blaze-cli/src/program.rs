@@ -174,7 +174,7 @@ pub(crate) fn run<'h>(
         today,
         pgo_keys,
         overrides,
-        grants_wire.as_ref().map(|wire| wire.0.as_str()),
+        grants_wire.as_ref().map(|wire| wire.as_str()),
         run_verified_id,
         closed_crates_digest,
         counted,
@@ -226,7 +226,7 @@ pub(crate) fn encode_launch_grants_wire_for<'a>(
     is_remote: bool,
     launch: &Launch<'_>,
     alloc: blaze_own::Alloc<'a>,
-) -> Result<Option<Guarded<'a, String>>, CliError> {
+) -> Result<Option<String>, CliError> {
     // PACK-backed checkouts have no on-disk sentinel. Test keys and launches share this decision.
     let remote = is_remote || is_remote_checkout(cx, root)?;
     encode_launch_grants_wire_parts(launch.grants, launch.grants_specs, launch.raw_grants, remote, alloc)
@@ -240,7 +240,7 @@ fn encode_launch_grants_wire_parts<'a>(
     raw_grants: &[&str],
     is_remote_checkout: bool,
     alloc: blaze_own::Alloc<'a>,
-) -> Result<Option<Guarded<'a, String>>, CliError> {
+) -> Result<Option<String>, CliError> {
     let joined = {
         let mut joined = crate::guarded::Scratch::with_capacity(if raw_grants.is_empty() { launch_grants.len() } else { 0 }, alloc);
         if raw_grants.is_empty() {
@@ -344,19 +344,19 @@ mod tests {
         assert_eq!(encode_launch_grants_wire_parts(&[], &[], &[], false, alloc).expect("local empty"), None);
         // Remote checkout with no grants: fail-closed `"1:"` deny-all.
         let remote_empty = encode_launch_grants_wire_parts(&[], &[], &[], true, alloc).expect("remote empty").expect("wire");
-        assert_eq!(remote_empty.0.as_str(), "1:");
+        assert_eq!(remote_empty.as_str(), "1:");
         // Pure bstd hosted `<param>=whole` is skipped for `__BLAZE_GRANTS` on local checkouts,
         // and still fail-closed `"1:"` on remote checkouts.
         assert_eq!(encode_launch_grants_wire_parts(&[("files", "whole")], &[], &[], false, alloc).expect("hosted local"), None);
         let remote_hosted = encode_launch_grants_wire_parts(&[("files", "whole")], &[], &[], true, alloc).expect("hosted remote").expect("wire");
-        assert_eq!(remote_hosted.0.as_str(), "1:");
+        assert_eq!(remote_hosted.as_str(), "1:");
         // Capability grant shorthand encodes via `host_grants::build_grant_spec`.
         let cap = encode_launch_grants_wire_parts(&[("fs", "ro:."), ("net", "example.com:443")], &[], &[], false, alloc)
             .expect("cap grants")
             .expect("wire");
-        assert!(cap.0.as_str().as_bytes().starts_with(crate::grant_spec::VERSION_PREFIX), "got: {}", cap.0.as_str());
-        assert!(cap.0.as_str().contains("fs-read=."), "got: {}", cap.0.as_str());
-        assert!(cap.0.as_str().contains("net=example.com:443"), "got: {}", cap.0.as_str());
+        assert!(cap.as_str().as_bytes().starts_with(crate::grant_spec::VERSION_PREFIX), "got: {}", cap.as_str());
+        assert!(cap.as_str().contains("fs-read=."), "got: {}", cap.as_str());
+        assert!(cap.as_str().contains("net=example.com:443"), "got: {}", cap.as_str());
         // Unified `--grants '{...}'` + bare `--grant time` merges additively.
         let json_and_bare = encode_launch_grants_wire_parts(
             &[],
@@ -367,9 +367,9 @@ mod tests {
         )
         .expect("json + bare grant")
         .expect("wire");
-        assert!(json_and_bare.0.as_str().contains("fs-read=."), "got: {}", json_and_bare.0.as_str());
-        assert!(json_and_bare.0.as_str().contains("env=PATH"), "got: {}", json_and_bare.0.as_str());
-        assert!(json_and_bare.0.as_str().contains("time"), "got: {}", json_and_bare.0.as_str());
+        assert!(json_and_bare.as_str().contains("fs-read=."), "got: {}", json_and_bare.as_str());
+        assert!(json_and_bare.as_str().contains("env=PATH"), "got: {}", json_and_bare.as_str());
+        assert!(json_and_bare.as_str().contains("time"), "got: {}", json_and_bare.as_str());
     }
 
     #[test]

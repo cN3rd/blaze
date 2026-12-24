@@ -458,7 +458,7 @@ fn changed_paths_preserve_git_framing() {
                 drop(paths);
                 assert!(framed);
             }
-            Err(err) => panic!("{}", guard(err, alloc).0.as_str()),
+            Err(err) => panic!("{}", err.as_str()),
         }
         let mut repeated = String::new();
         for _ in 0..=MAX_GIT_PATHS {

@@ -567,7 +567,7 @@ use super::{
                         assert_eq!(index, 1, "only the initialized notification is silent");
                     }
                     Step::Reply(r) => {
-                        replies.push(guarded::guard(r, alloc));
+                        replies.push(r);
                         assert!(matches!(index, 0 | 2), "unexpected immediate reply");
                     }
                     Step::CallEval { id, code, .. } => {
@@ -590,9 +590,9 @@ use super::{
             let [initialize, tools] = replies.as_slice() else {
                 return Err("expected initialize and tools/list replies");
             };
-            assert!(initialize.0.as_str().contains("\"protocolVersion\":\"2025-03-26\""));
-            assert!(tools.0.as_str().contains("\"blaze_eval\""));
-            assert!(tools.0.as_str().contains("\"blaze_rpc\""));
+            assert!(initialize.as_str().contains("\"protocolVersion\":\"2025-03-26\""));
+            assert!(tools.as_str().contains("\"blaze_eval\""));
+            assert!(tools.as_str().contains("\"blaze_rpc\""));
             Ok(())
         }
     }

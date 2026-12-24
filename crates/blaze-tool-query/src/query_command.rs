@@ -27,7 +27,7 @@ use crate::CliError;
 use blaze_tool_rt::auth::{AuthError, RedactedToken, resolve_opt_in_code_db_auth};
 use blaze_tool_rt::checkout::{Checkout, checkout};
 use blaze_tool_rt::cli_util::format_usage_text;
-use blaze_tool_rt::guarded::{Guarded, format_into, format_scratch, guard};
+use blaze_tool_rt::guarded::{format_into, format_scratch};
 
 const MAX_RESPONSE_BYTES: u32 = 8 * 1024 * 1024;
 const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
@@ -537,16 +537,16 @@ fn validate_ok_response<'a>(
     }
 }
 
-struct ServerError<'a> {
-    code: Option<Guarded<'a, CapString>>,
-    detail: Option<Guarded<'a, CapString>>,
+struct ServerError {
+    code: Option<CapString>,
+    detail: Option<CapString>,
 }
 
 fn parse_server_error<'a>(
     bytes: &[u8],
     token: &RedactedToken,
     alloc: Alloc<'a>,
-) -> ServerError<'a> {
+) -> ServerError {
     let empty = || ServerError { code: None, detail: None };
     let limits = Limits { most_bytes: MAX_ERROR_BODY_BYTES, ..Limits::DEFAULT };
     let Ok(mut reader) = Reader::new_in(bytes, limits, alloc) else {
@@ -650,8 +650,8 @@ fn format_http_error<'a>(
     alloc: Alloc<'a>,
 ) -> CapString {
     let err = parse_server_error(body, token, alloc);
-    let code = err.code.as_ref().map(|s| s.0.as_str());
-    let detail = err.detail.as_ref().map(|s| s.0.as_str());
+    let code = err.code.as_ref().map(|s| s.as_str());
+    let detail = err.detail.as_ref().map(|s| s.as_str());
     let safe_org = if token.appears_in(org) { "[REDACTED]" } else { org };
     let mut rendered = CapString::new();
     let msg = &mut rendered;

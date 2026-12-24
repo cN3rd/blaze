@@ -3343,7 +3343,7 @@ fn prefetch_test_startup(
     let profile_settings = dev_profile_settings(cx, root, root_manifest, frame).map_err(StartupPrefetchError::from_cli);
     let erased = blaze_own::Erased::new(frame);
     let grants_wire = crate::program::encode_launch_grants_wire_for(cx, root, is_remote, launch, erased.handle())
-        .map(|opt| opt.map(|wire| blaze_own::String::from_str_in(wire.0.as_str(), heap.shared())))
+        .map(|opt| opt.map(|wire| blaze_own::String::from_str_in(wire.as_str(), heap.shared())))
         .map_err(StartupPrefetchError::from_cli);
     let tools_digest = crate::test_cache::tools_digest(tools);
     TestStartupPrefetch { profile_settings, grants_wire, tools_digest }
@@ -3542,10 +3542,10 @@ pub(crate) fn run_tests_status(
             Some(Ok(v)) => v,
             Some(Err(err)) => err.into_cli_or(|| {
                 crate::program::encode_launch_grants_wire_for(cx, root, is_remote, launch, alloc)
-                    .map(|opt| opt.map(|wire| blaze_own::String::from_str_in(wire.0.as_str(), heap.shared())))
+                    .map(|opt| opt.map(|wire| blaze_own::String::from_str_in(wire.as_str(), heap.shared())))
             })?,
             None => crate::program::encode_launch_grants_wire_for(cx, root, is_remote, launch, alloc)?
-                .map(|wire| blaze_own::String::from_str_in(wire.0.as_str(), heap.shared())),
+                .map(|wire| blaze_own::String::from_str_in(wire.as_str(), heap.shared())),
         };
         let tools_digest = prefetched_tools_digest.unwrap_or_else(|| crate::test_cache::tools_digest(&standing.tools));
         let grants_digest = crate::test_cache::grants_digest(test_grants_wire.as_deref());

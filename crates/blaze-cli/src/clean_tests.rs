@@ -37,7 +37,7 @@ fn world(files: &[(&str, &str)]) -> Io {
 fn clean(
     io: &Io,
     words: &[&str],
-) -> (Result<bstd::entry::Status, CliError>, crate::guarded::Guarded<'static, blaze_own::cap::String>) {
+) -> (Result<bstd::entry::Status, CliError>, blaze_own::cap::String) {
     let cx = io.cx(BUDGET, TASK_FRAME).expect("a root context");
     let before = io.script(|host| host.out.len()).expect("a simulated world");
     let fs = io.need_fs().expect("fs");
@@ -148,7 +148,7 @@ fn clean_removes_the_other_forms_and_keeps_this_blazes_store() {
         (H_STORE_NOTES.as_str(), "mine"),
     ]);
     let (result, said) = clean(&io, &["ws"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     println!("blaze clean ws, with other forms:\n{said}");
     expect_ok(result);
     let legacy = "old head".len() + "old segment".len();
@@ -166,7 +166,7 @@ fn clean_removes_the_other_forms_and_keeps_this_blazes_store() {
         assert!(there(&io, kept), "{kept} was removed");
     }
     let (again, said) = clean(&io, &["ws"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     expect_ok(again);
     assert_eq!(said, format!("{NOTHING}\n"));
 }
@@ -187,7 +187,7 @@ fn the_tag_blaze_writes_is_the_tag_clean_wants() {
 fn clean_removes_exactly_the_checkouts_state() {
     let io = usual();
     let (result, said) = clean(&io, &["ws"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     println!("blaze clean ws:\n{said}");
     expect_ok(result);
     let freed = "profile\n".len() + "0123456789".len() + "abc".len();
@@ -197,7 +197,7 @@ fn clean_removes_exactly_the_checkouts_state() {
         assert!(there(&io, kept), "{kept} was removed");
     }
     let (again, said) = clean(&io, &["ws"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     println!("blaze clean ws, again:\n{said}");
     expect_ok(again);
     assert_eq!(said, format!("{NOTHING}\n"));
@@ -208,7 +208,7 @@ fn clean_removes_exactly_the_checkouts_state() {
 fn clean_store_removes_the_store_and_leaves_the_toolchain() {
     let io = usual();
     let (result, said) = clean(&io, &["ws", "--store"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     println!("blaze clean ws --store:\n{said}");
     expect_ok(result);
     let checkout = "profile\n".len() + "0123456789".len() + "abc".len();
@@ -226,7 +226,7 @@ fn clean_store_removes_the_store_and_leaves_the_toolchain() {
         assert!(there(&io, kept), "{kept} was removed");
     }
     let (again, said) = clean(&io, &["ws", "--store"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     println!("blaze clean ws --store, again:\n{said}");
     expect_ok(again);
     assert_eq!(said, format!("{NOTHING}\n"));
@@ -243,7 +243,7 @@ fn a_checkout_folder_not_blazes_is_refused_and_nothing_goes() {
         root.publish(&cx, &Path::new(WS_NOTES.as_str()).expect("a path"), Content::bytes(b"mine"), Durable::No).expect("write");
     }
     let (result, said) = clean(&io, &["ws", "--store"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     let refusal = match result {
         Err(CliError::Clean(refusal @ CleanError::Unknown { .. })) => refusal,
         other => panic!("not refused by name: {other:?}"),
@@ -284,7 +284,7 @@ fn a_store_without_blazes_tag_is_refused_and_nothing_goes() {
         }
         let io = world(&files);
         let (result, said) = clean(&io, &["ws", "--store"]);
-        let said = said.0.as_str();
+        let said = said.as_str();
         let refusal = match result {
             Err(CliError::Clean(refusal @ CleanError::NotTheStore { .. })) => refusal,
             other => panic!("not refused by name: {other:?}"),
@@ -331,7 +331,7 @@ fn clean_after_run_removes_the_starts_profile() {
     }
     assert!(there(&io, WS_START.as_str()), "run's writer wrote no start.txt");
     let (result, said) = clean(&io, &["ws"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     println!("blaze clean ws, after a run:\n{said}");
     expect_ok(result);
     assert!(said.starts_with(&format!("removed {}: 3 files, ", WS_BLAZE.as_str())), "{said}");
@@ -347,14 +347,14 @@ fn a_home_with_no_store_is_nothing_to_remove() {
     for words in [&["ws"][..], &["ws", "--store"][..]] {
         let io = world(&[("ws/src/lib.rs", "fn f() {}\n"), (H_TOOLCHAIN_RLIB.as_str(), "toolchain")]);
         let (result, said) = clean(&io, words);
-        let said = said.0.as_str();
+        let said = said.as_str();
         assert_eq!(expect_ok(result), bstd::entry::Status::OK, "{words:?}");
         assert_eq!(said, format!("{NOTHING}\n"), "{words:?}");
         assert!(there(&io, H_TOOLCHAIN_RLIB.as_str()));
         let io = world(&[("ws/src/lib.rs", "fn f() {}\n")]);
         assert!(!there(&io, "h"), "the fixture has a home");
         let (result, said) = clean(&io, words);
-        let said = said.0.as_str();
+        let said = said.as_str();
         assert_eq!(expect_ok(result), bstd::entry::Status::OK, "{words:?}, no home folder");
         assert_eq!(said, format!("{NOTHING}\n"), "{words:?}, no home folder");
     }
@@ -366,7 +366,7 @@ fn a_home_with_no_store_is_nothing_to_remove() {
 fn an_untagged_store_root_is_said_and_left_without_store() {
     let io = world(&[(WS_PROFILE.as_str(), "profile\n"), (H_STORE_SEG1.as_str(), "segment bytes")]);
     let (result, said) = clean(&io, &["ws"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     println!("blaze clean ws, an untagged home store:\n{said}");
     expect_ok(result);
     assert_eq!(
@@ -386,7 +386,7 @@ fn an_untagged_store_root_is_said_and_left_without_store() {
 fn nothing_there_is_nothing_to_remove() {
     let io = world(&[("ws/src/lib.rs", "fn f() {}\n"), ("h/.profile", "")]);
     let (result, said) = clean(&io, &["ws", "--store"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     assert_eq!(expect_ok(result), bstd::entry::Status::OK);
     assert_eq!(said, format!("{NOTHING}\n"));
 }
@@ -411,7 +411,7 @@ fn clean_all_removes_store_and_derived_caches_and_keeps_toolchain_and_sources() 
         (H_SOURCES_CRATE.as_str(), "source"),
     ]);
     let (result, said) = clean(&io, &["ws", "--all"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     expect_ok(result);
     assert!(said.contains(&format!("removed /h/{}:", blaze_paths::home::STORE)), "{said}");
     assert!(said.contains(&format!("removed /h/{}:", blaze_paths::home::RUN_RECORDS)), "{said}");
@@ -445,7 +445,7 @@ fn clean_after_a_watch_removes_its_cookies() {
     let io = world(&[("ws/src/lib.rs", "fn f() {}\n"), (WS_PROFILE.as_str(), "p"), (WS_FSEVENTS_COOKIE.as_str(), "")]);
     assert_eq!(super::CheckoutEntry::Cookies.path(), blaze_paths::checkout::FSEVENTS, "blaze-core fsevents.rs `COOKIE_AREA` (private there) moved");
     let (result, said) = clean(&io, &["ws"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     println!("blaze clean ws, after a watch:\n{said}");
     expect_ok(result);
     assert_eq!(said, format!("removed {}: 2 files, 1 bytes freed\n", WS_BLAZE.as_str()));
@@ -484,7 +484,7 @@ fn clean_all_removes_only_the_tables_folders() {
     };
     let io = world(&pairs);
     let (result, said) = clean(&io, &["ws", "--all"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     println!("blaze clean ws --all, with planted folders:\n{said}");
     expect_ok(result);
     for row in of(Scope::All) {
@@ -518,7 +518,7 @@ fn clean_all_refuses_a_linked_folder_and_removes_nothing() {
     let link = blaze_core::FileName::new(&format!("h/{}", crate::test_drive::TEMPS)).expect("a name");
     io.with_sim(|sim| sim.symlink(&link, "/elsewhere")).expect("a simulated world");
     let (result, said) = clean(&io, &["ws", "--all"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     let refusal = match result {
         Err(CliError::Clean(refusal @ CleanError::Link { .. })) => refusal,
         other => panic!("a linked folder was not refused by name: {other:?}\n{said}"),
@@ -683,7 +683,7 @@ fn clean_removes_legacy_v2_checkout_subdir_when_all_entries_are_blazes() {
         (H_TOOLCHAIN_RLIB.as_str(), "toolchain"),
     ]);
     let (result, said) = clean(&io, &["ws"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     println!("blaze clean ws, with legacy v2 subdir:\n{said}");
     expect_ok(result);
     let freed = "new-prof\n".len() + "old-prof\n".len() + "old-start\n".len();
@@ -694,7 +694,7 @@ fn clean_removes_legacy_v2_checkout_subdir_when_all_entries_are_blazes() {
         assert!(there(&io, kept), "{kept} was removed");
     }
     let (again, said) = clean(&io, &["ws"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     expect_ok(again);
     assert_eq!(said, format!("{NOTHING}\n"));
 }
@@ -721,7 +721,7 @@ fn clean_refuses_legacy_v2_checkout_subdir_with_unknown_file_or_link() {
         (OWN_HEAD, "head"),
     ]);
     let (result, said) = clean(&io, &["ws", "--store"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     let refusal = match result {
         Err(CliError::Clean(refusal @ CleanError::Unknown { .. })) => refusal,
         other => panic!("unknown file inside legacy v2 was not refused: {other:?}"),
@@ -743,7 +743,7 @@ fn clean_refuses_legacy_v2_checkout_subdir_with_unknown_file_or_link() {
         (OLD_HOME_TC.as_str(), "toolchain"),
     ]);
     let (result, said) = clean(&legacy_home, &["oldhome"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     match result {
         Err(CliError::Clean(CleanError::Unknown { .. })) => {}
         other => panic!("legacy home as checkout must be refused: {other:?}"),
@@ -760,7 +760,7 @@ fn clean_refuses_legacy_v2_checkout_subdir_with_unknown_file_or_link() {
     let link = blaze_core::FileName::new(WS_V2.as_str()).expect("a name");
     linked.with_sim(|sim| sim.symlink(&link, "/elsewhere")).expect("a simulated world");
     let (result, said) = clean(&linked, &["ws"]);
-    let said = said.0.as_str();
+    let said = said.as_str();
     match result {
         Err(CliError::Clean(CleanError::Link { .. })) => {}
         other => panic!("symlink legacy v2 must be refused: {other:?}"),

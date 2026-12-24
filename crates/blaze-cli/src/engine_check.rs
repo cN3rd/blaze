@@ -15775,7 +15775,7 @@ fn resolve_causal_label<'a, 'r>(
     bodies: &crate::engine_bodies::BodiesStage<'_>,
     heads: &crate::engine_heads::HeadsStage,
     alloc: blaze_own::Alloc<'a>,
-) -> (crate::guarded::Guarded<'a, blaze_own::cap::String>, crate::guarded::Guarded<'a, blaze_own::cap::String>) {
+) -> (blaze_own::cap::String, blaze_own::cap::String) {
     let mut label = blaze_own::cap::String::new();
     let mut krate = blaze_own::cap::String::new();
 
@@ -16016,13 +16016,13 @@ fn write_causal_provenance(
             let &(was_digest, now_digest) = digests.get(i).ok_or_else(missing)?;
             inputs.push(blaze_causal::TaskInput {
                 task_id: causal_task_id(one.name),
-                label: labels.get(i).ok_or_else(missing)?.0.as_str(),
-                crate_name: crate_names.get(i).ok_or_else(missing)?.0.as_str(),
+                label: labels.get(i).ok_or_else(missing)?.as_str(),
+                crate_name: crate_names.get(i).ok_or_else(missing)?.as_str(),
                 stage: causal_stage(one.phase.stage),
                 wave: u32::from(one.phase.wave),
                 cause_kind: causal_cause(one.cause),
                 parent_idx: *parent_idxs.get(i).ok_or_else(missing)?,
-                definer_label: definer_labels.get(i).ok_or_else(missing)?.0.as_str(),
+                definer_label: definer_labels.get(i).ok_or_else(missing)?.as_str(),
                 cell_kind: *cell_kinds.get(i).ok_or_else(missing)?,
                 was_digest,
                 now_digest,

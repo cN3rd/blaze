@@ -508,12 +508,12 @@ pub(crate) struct TestLoop<'a, 'r> {
     entries: Scratch<Entry<'r>>,
     /// Per-entry owned detail strings for `Outcome::Passed { kept: Err(_), .. }` (indexed by
     /// entry index in `entries`), attached right before calling `report::summary_with`.
-    not_kept_details: Scratch<(usize, Guarded<'a, String>)>,
+    not_kept_details: Scratch<(usize, String)>,
     details: Scratch<(u32, Scratch<u8>)>,
     not_run: Scratch<NotRun<'r>>,
     /// The reason borrows the stopped child's instance only while it is printed into this
     /// request's frame. The report can then outlive every child, even when they finish early.
-    not_built: Scratch<NotBuilt<'a>>,
+    not_built: Scratch<NotBuilt<'r>>,
     flaky: Scratch<Finding>,
     filtered: u32,
     failed: u32,
@@ -1131,7 +1131,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         {  out.extend_from_slice(self.entries.as_slice()); }
         for (idx, detail) in self.not_kept_details.iter() {
             if let Some(entry) = out.get_mut(*idx) {
-                entry.not_kept_detail = Some(detail.0.as_str());
+                entry.not_kept_detail = Some(detail.as_str());
             }
         }
         out
@@ -1151,8 +1151,8 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         for NotBuilt { test, path, why, .. } in self.not_built.iter() {
             // In the text form the driver prints this typed cause itself, which may contain
             // several lines. In JSON the report escapes it into one event.
-            {  refused.push(NotRun { test: test, path, why: if json { why.as_str() } else { "" } }); }
-            {  order.push((*path, test, Some(true), why.as_str())); }
+            {  refused.push(NotRun { test: *test, path, why: if json { why.as_str() } else { "" } }); }
+            {  order.push((*path, *test, Some(true), why.as_str())); }
         }
         let mut has_not_kept = false;
         for entry in self.entries.iter() {
