@@ -762,7 +762,7 @@ impl<'n> Anchor<'n> {
             // Iterative meta-item stack: `(meta_start, meta_end, direct_hash)`.
             // `Some(hash)` for a top-level `#[meta]` (rustc starts at `#`); `None` for an inner
             // meta unwrapped from `cfg_attr(..)` (rustc starts at the meta item's first token).
-            let mut metas = Covariant::new(CapVec::new(), alloc);
+            let mut metas = CapVec::new();
             let mut at = 0usize;
             while punct(at, '#') && matches!(kind(at + 1), Some(TokenKind::Open(Delim::Bracket))) {
                 let close = tokens.close_of(at + 1).ok_or(PositionGap::NoItem)?;
@@ -844,7 +844,7 @@ impl<'n> Anchor<'n> {
         // A call's site in `anchor`'s own text, when the outermost call met so far is written
         // in a block of `anchor`'s body (`local_position::block_call_site`).
         let mut invoked: Option<u32> = None;
-        let mut copied = Covariant::new(CapVec::new(), alloc);
+        let mut copied = CapVec::new();
         for _ in 0..=crate::front2::expansion_origin::MOST_LEVELS {
             let (at, start) = match anchor {
                 Self::Item(lib) => {

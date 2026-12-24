@@ -76,7 +76,7 @@ fn digest_rows(list: &ReadList<'_>, scratch: Alloc<'_>, mut keep: Option<&mut Ca
     let questions = list.questions();
     let answers = list.rows.column::<1>();
     h.update(&u64::try_from(questions.len()).unwrap_or(u64::MAX).to_le_bytes());
-    let mut bytes = Covariant::new(CapVec::new(), scratch);
+    let mut bytes = CapVec::new();
     for (q, answer) in questions.iter().zip(answers) {
         bytes.clear();
         q.hash(&mut crate::code_records::Fixed(&mut bytes));
@@ -211,7 +211,7 @@ pub struct Digests {
 
 impl Digests {
     pub fn new_in(alloc: Alloc<'static>) -> Digests {
-        Digests { by_owner: Covariant::new(Map::new(), alloc), rows: Covariant::new(CapVec::new(), alloc) }
+        Digests { by_owner: Covariant::new(Map::new(), alloc), rows: CapVec::new() }
     }
 
     pub fn clear(&mut self) {
@@ -331,7 +331,7 @@ fn provisional_pending_assoc_cycle(
         }
     }
     let Ok(tys) = body.tys.view(&store.tys) else { return None };
-    let mut work = Covariant::new(CapVec::new(), alloc);
+    let mut work = CapVec::new();
     work.extend_from_slice(&body.typeck.type_lists);
     for &opt in body.typeck.opt_types.iter() {
         if let Some(t) = opt {

@@ -265,7 +265,7 @@ impl Bound {
             found,
             symbols: [None; COUNT],
             spans: [(0, 0); COUNT],
-            text: Covariant::new(CapVec::new(), alloc),
+            text: CapVec::new(),
         };
         for r in SoftFloat::ALL {
             let Found::Key(item) = found.found(r) else { continue };

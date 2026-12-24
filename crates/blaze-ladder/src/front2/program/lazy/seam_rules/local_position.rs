@@ -38,7 +38,7 @@ fn local_tag(kind: NestedKind) -> Option<&'static str> {
 fn find(
     krate: CrateItemKey, top: LibKey, text: &str, edition: Edition, seek: Find, alloc: Alloc<'_>,
 ) -> Result<Option<(LibKey, u32)>, PositionGap> {
-    let mut bodies = Covariant::new(Vec::new(), alloc);
+    let mut bodies = Vec::new();
     bodies.push((top, 0u32, text));
     let mut found = None;
     let mut scratch = OutlineScratch::new_in(alloc);
@@ -157,7 +157,7 @@ fn collect_all<'n>(
     scratch: &mut OutlineScratch<'_>,
     outline_frame: &mut Frame,
 ) -> Result<(), PositionGap> {
-    let mut bodies = Covariant::new(Vec::new(), alloc);
+    let mut bodies = Vec::new();
     bodies.push((top, 0u32, text));
     while let Some((parent, base, body)) = bodies.pop() {
         let nested = { blaze_zir::nested::scan(body, alloc) };
@@ -312,7 +312,7 @@ fn copied_from(body: &str, rendered: &str, at: u32, alloc: Alloc<'_>) -> Result<
     if nested.end != NestedEnd::Whole {
         return Err(PositionGap::NoItem);
     }
-    let mut copies = Covariant::new(Vec::new(), alloc);
+    let mut copies = Vec::new();
     let today = blaze_scope::blocks::module_text(body, &nested, &mut |c| { copies.push(c); }, alloc);
     if today.as_str() != rendered {
         return Err(PositionGap::NoItem);
@@ -354,7 +354,7 @@ pub(super) fn written_range(body: &str, chain: ContentId, edition: Edition, allo
     if nested.end != NestedEnd::Whole {
         return Err(PositionGap::NoItem);
     }
-    let mut copies = Covariant::new(Vec::new(), alloc);
+    let mut copies = Vec::new();
     let rendered = blaze_scope::blocks::module_text(body, &nested, &mut |c| { copies.push(c); }, alloc);
     // The one item of this chain in the block module's text as rendered now: an outline of
     // this small text alone (not a lookup in a record; the items record no longer finds an item

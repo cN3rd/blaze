@@ -1201,7 +1201,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // builder then refuses each type naming it, by name.
         let mut given_up = Covariant::new(Set::new(), self.alloc);
         for round in 0.. {
-            let mut missing = Covariant::new(CapVec::new(), self.alloc);
+            let mut missing = CapVec::new();
             let views = core::iter::once(records.store.tys.view())
                 .chain(self.checked.iter().flatten().map(|c| c.types.view()))
                 .chain(census_bodies.iter().map(|(_, c)| c.types.view()))

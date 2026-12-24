@@ -1412,7 +1412,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         let need_edits = owner_site.is_some() || active_marks.is_some();
         blaze_mem::frame::task(blaze_mem::Tag::Parse, |frame| {
         let scratch = blaze_own::Erased::new(frame);
-        let mut qpath_edits = need_edits.then(|| self.heads.mark_alloc()).flatten().map(|alloc| Covariant::new(CapVec::new(), alloc));
+        let mut qpath_edits = need_edits.then(|| self.heads.mark_alloc()).flatten().map(|alloc| CapVec::new());
         let with_values = match super::const_qpath::substitute_mapped(self.heads, &resolve_ty, None, text, scratch.handle(), qpath_edits.as_mut()) {
             Ok(done) => done,
             Err(super::const_qpath::Stop::Need(need)) => return Err(Why::NeedConst(need, r)),
@@ -1460,7 +1460,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 }
                 (None, Some(second_edits)) if with_values.is_some() => Some(second_edits),
                 (Some(first_edits), _) => Some(first_edits),
-                (None, _) => Some(Covariant::new(CapVec::new(), alloc)),
+                (None, _) => Some(CapVec::new()),
             };
             // A macro-written head's expression is lowered with its tokens' marks (anon.rs
             // `head_marks_with_edits`), and keyed by them (`Ask::carry_marks`): zerocopy's
@@ -1566,7 +1566,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         let orig_owner = self.head_owner_of(orig_text);
         let active_marks = self.marks_for_slice(orig_text);
         let need_edits = orig_owner.is_some() || active_marks.is_some();
-        let mut inherent_edits = need_edits.then(|| self.heads.mark_alloc()).flatten().map(|alloc| Covariant::new(CapVec::new(), alloc));
+        let mut inherent_edits = need_edits.then(|| self.heads.mark_alloc()).flatten().map(|alloc| CapVec::new());
         // The substituted text is kept in the allocator of the type table this call holds.
         let substituted = match super::const_inherent::substitute_mapped(self.heads, &inherent_resolve, self_adt, env.module, impl_trait, text, tys.alloc(), inherent_edits.as_mut()) {
             Ok(done) => done,
@@ -1598,7 +1598,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         // `ground_self` hands the expression to an anonymous constant (so `<Self as Port>::LEN`
         // in a struct field is selected and evaluated directly without cycling on the struct).
         let self_qself = super::const_qpath::ground_self(tys.view(), env);
-        let mut qpath_edits = need_edits.then(|| self.heads.mark_alloc()).flatten().map(|alloc| Covariant::new(CapVec::new(), alloc));
+        let mut qpath_edits = need_edits.then(|| self.heads.mark_alloc()).flatten().map(|alloc| CapVec::new());
         let qpath_substituted = match super::const_qpath::substitute_mapped(self.heads, &inherent_resolve, self_qself, text, tys.alloc(), qpath_edits.as_mut()) {
             Ok(done) => done,
             Err(super::const_qpath::Stop::Need(need)) => return Err(Why::NeedConst(need, r)),
@@ -1985,7 +1985,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 // Merged fields `(field_text, Name, PTy)`. Spreads (`f.name.is_none()`) expand
                 // left-to-right when the target is a structural record type, or bind the open
                 // row-polymorphism tail (`..R`) when the target is a row variable/parameter.
-                let mut merged = Covariant::new({ CapVec::<(&str, Name, PTy)>::with_capacity(rows.len()) }, alloc);
+                let mut merged = { CapVec::<(&str, Name, PTy)>::with_capacity(rows.len()) };
                 let mut has_default = false;
                 let mut spread_defaults_tag: u64 = 0;
                 let mut row_tail: Option<PTy> = None;
@@ -2081,8 +2081,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     }
                 }
                 merged.sort_by(|a, b| a.0.cmp(b.0));
-                let mut sorted_names = Covariant::new({ CapVec::with_capacity(merged.len()) }, alloc);
-                let mut sorted_tys = Covariant::new({ CapVec::with_capacity(merged.len() + usize::from(row_tail.is_some())) }, alloc);
+                let mut sorted_names = { CapVec::with_capacity(merged.len()) };
+                let mut sorted_tys = { CapVec::with_capacity(merged.len() + usize::from(row_tail.is_some())) };
                 for &(_, nm, fty) in merged.iter() {
                     sorted_names.push(nm);
                     sorted_tys.push(fty);
@@ -2136,7 +2136,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     Some(list) => view.list(list).map_err(|_| table_full())?,
                     None => kids,
                 };
-                let mut flat = Covariant::new({ CapVec::with_capacity(source.len()) }, alloc);
+                let mut flat = { CapVec::with_capacity(source.len()) };
                 let mut seen = guard(Map::new(), alloc);
                 let mut origins = SmallPath::new(UnionOrigin::Never);
                 for kid in source {
@@ -2216,7 +2216,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 }
                 let safety = if unsafety { tc::Safety::Unsafe } else { tc::Safety::Safe };
                 let alloc = tys.alloc();
-                let mut l = Covariant::new({ CapVec::with_capacity(kids.len() + 1) }, alloc);
+                let mut l = { CapVec::with_capacity(kids.len() + 1) };
                 l.extend_from_slice(kids);
                 if ret.is_none() {
                     let unit = intern_list(tys, &[])?;
@@ -2548,7 +2548,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     #[expect(clippy::too_many_arguments, reason = "the trait, the associated item's own arguments, and the path's site")]
     fn trait_self_assoc(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, tr: LibKey, args: List, name: Name, own: &[PTy], r: Range, shown: &str) -> Result<PTy, Why> {
         let alloc = tys.alloc();
-        let mut found = Covariant::new(CapVec::<(LibKey, List)>::new(), alloc);
+        let mut found = CapVec::<(LibKey, List)>::new();
         if let Some(owner) = self.assoc_owner(tys, tr, args, name, r, shown)? {
             found.push(owner);
         }
@@ -2585,7 +2585,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             Bounds::Done(b) => (b, true),
         };
         let alloc = tys.alloc();
-        let mut found = Covariant::new(CapVec::<(LibKey, List)>::new(), alloc);
+        let mut found = CapVec::<(LibKey, List)>::new();
         for b in bounds.iter().filter(|b| b.param == param) {
             if let Some(owner) = self.assoc_owner(tys, b.trait_, b.args, name, r, shown)? {
                 if !found.contains(&owner) {
@@ -2613,10 +2613,10 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// arguments substituted; `None` when none does, an error when two do.
     pub(super) fn assoc_owner(&self, tys: &mut PortableTys<'_>, tr: LibKey, args: List, name: Name, r: Range, shown: &str) -> Result<Option<(LibKey, List)>, Why> {
         let alloc = tys.alloc();
-        let mut todo = Covariant::new(CapVec::new(), alloc);
+        let mut todo = CapVec::new();
         todo.push((tr, args));
         let mut found: Option<(LibKey, List)> = None;
-        let mut seen = Covariant::new(CapVec::new(), alloc);
+        let mut seen = CapVec::new();
         for _ in 0..MOST_SUPERS {
             let Some((t, a)) = todo.pop() else { break };
             if seen.contains(&(t, a)) {
@@ -2631,11 +2631,11 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 continue;
             }
             let given = tys.view().list(a).map_err(|_| program(format!("a list outside the table"), r))?;
-            let given_v = { Covariant::new(<[_]>::to_vec(given), alloc) };
+            let given_v = { <[_]>::to_vec(given) };
             for &(st, sargs) in self.heads.trait_supers(t).ok_or(Why::Need(t))? {
                 let written = tys.view().list(sargs).map_err(|_| program(format!("a list outside the table"), r))?;
-                let written_v = { Covariant::new(<[_]>::to_vec(written), alloc) };
-                let mut out = Covariant::new({ CapVec::with_capacity(written_v.len()) }, alloc);
+                let written_v = { <[_]>::to_vec(written) };
+                let mut out = { CapVec::with_capacity(written_v.len()) };
                 for &w in written_v.iter() {
                     out.push(subst(tys, w, &given_v)?);
                 }
@@ -2769,8 +2769,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         let marks = super::item_site::item_marks(self.resolver.names, alias, alias_text.text)
             .map_err(|_| Why::Unsupported("trait alias token marks unavailable", r))?;
         let lowered = super::heads::with_lowered(self.resolver.names, alias, alias_text.text, |av| -> Result<OwnedVec<'a, PTy>, Why> {
-            let mut ps = Covariant::new(CapVec::<(Name, u32)>::new(), alloc);
-            let mut defaults = Covariant::new(CapVec::<Option<AliasDefault>>::new(), alloc);
+            let mut ps = CapVec::<(Name, u32)>::new();
+            let mut defaults = CapVec::<Option<AliasDefault>>::new();
             let mut param_i = 1u32;
             for &row in av.rows(av.list(blaze_zir::body::head::GENERICS))? {
                 match lf::GenericParam::decode(row)? {
@@ -2808,7 +2808,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 expanded: None,
                 expanded_marks: None,
             };
-            let mut full = Covariant::new({ CapVec::with_capacity(given.len().max(defaults.len()) + 1) }, alloc);
+            let mut full = { CapVec::with_capacity(given.len().max(defaults.len()) + 1) };
             full.push(self_ty);
             full.extend_from_slice(given);
             for i in given.len()..want {
@@ -2848,7 +2848,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         let filled = self.alias_args_with_defaults(tys, alias, given, self_ty, r)?;
         let head = self.heads.trait_alias(alias).ok_or(Why::Need(alias))?;
         let alloc = tys.alloc();
-        let mut args = Covariant::new({ CapVec::with_capacity(filled.len() + 1) }, alloc);
+        let mut args = { CapVec::with_capacity(filled.len() + 1) };
         args.push(self_ty);
         args.extend_from_slice(&filled);
         for &c in &head.clauses {
@@ -2866,7 +2866,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             return Err(program(format!("a trait written with {} type arguments; it takes {want}", given.len()), r));
         }
         let alloc = tys.alloc();
-        let mut args = Covariant::new({ CapVec::with_capacity(want.min(given.len().max(defaults.len())) + 1) }, alloc);
+        let mut args = { CapVec::with_capacity(want.min(given.len().max(defaults.len())) + 1) };
         args.push(self_ty);
         args.extend_from_slice(given);
         for i in given.len()..want {
@@ -2891,7 +2891,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             return Ok(List::EMPTY);
         }
         let alloc = tys.alloc();
-        let mut args = Covariant::new({ CapVec::<PTy>::with_capacity(want.min(given.len().max(defaults.len())) + 1) }, alloc);
+        let mut args = { CapVec::<PTy>::with_capacity(want.min(given.len().max(defaults.len())) + 1) };
         let dummy_self = intern(tys, PNode::Error)?;
         args.push(dummy_self);
         args.extend_from_slice(given);
@@ -2922,8 +2922,8 @@ fn param_list(tys: &mut PortableTys<'_>, count: u32) -> Result<List, Why> {
 
 /// Whether `root` references `PNode::Param(0)` (used to detect `Self`-dependent defaults).
 fn mentions_param0(tys: tc::PTys<'_>, root: PTy, alloc: Alloc<'_>) -> bool {
-    let mut stack = Covariant::new(CapVec::<PTy>::new(), alloc);
-    let mut kids = Covariant::new(CapVec::new(), alloc);
+    let mut stack = CapVec::<PTy>::new();
+    let mut kids = CapVec::new();
     stack.push(root);
     let mut steps = 0usize;
     while let Some(t) = stack.pop() {
@@ -2983,8 +2983,8 @@ pub fn subst_clause(tys: &mut PortableTys<'_>, c: PClause, args: &[PTy]) -> Resu
     let list = |tys: &mut PortableTys<'_>, l: List| -> Result<List, Why> {
         let alloc = tys.alloc();
         let old_slice = tys.view().list(l).map_err(|_| program(format!("a clause refers past the type table"), Range::new(0, 0)))?;
-        let old = { Covariant::new(<[_]>::to_vec(old_slice), alloc) };
-        let mut new = Covariant::new({ CapVec::with_capacity(old.len()) }, alloc);
+        let old = { <[_]>::to_vec(old_slice) };
+        let mut new = { CapVec::with_capacity(old.len()) };
         for t in old.iter().copied() {
             new.push(subst(tys, t, args)?);
         }
@@ -3883,16 +3883,16 @@ impl<'s> RegionSink<'s> {
     pub fn new_in(alloc: Alloc<'s>) -> RegionSink<'s> {
         RegionSink {
             alloc,
-            slots: Covariant::new(CapVec::new(), alloc),
-            frags: Covariant::new(CapVec::new(), alloc),
-            elided: Covariant::new(CapVec::new(), alloc),
+            slots: CapVec::new(),
+            frags: CapVec::new(),
+            elided: CapVec::new(),
             self_slots: None,
             impl_trait: None,
-            param_bounds: Covariant::new(CapVec::new(), alloc),
-            param_bound_regions: Covariant::new(CapVec::new(), alloc),
-            opaques: Covariant::new(CapVec::new(), alloc),
-            captured: Covariant::new(CapVec::new(), alloc),
-            scratch: Covariant::new(CapVec::new(), alloc),
+            param_bounds: CapVec::new(),
+            param_bound_regions: CapVec::new(),
+            opaques: CapVec::new(),
+            captured: CapVec::new(),
+            scratch: CapVec::new(),
             refused: None,
             part: SigPart::Whole,
             refused_part: SigPart::Whole,
@@ -3905,7 +3905,7 @@ impl<'s> RegionSink<'s> {
     pub fn set_self(&mut self, regions: Option<&[Region]>) {
         let alloc = self.alloc;
         self.self_slots = regions.map(|r| {
-            Covariant::new(<[_]>::to_vec(r), alloc)
+            <[_]>::to_vec(r)
         });
     }
 
@@ -3951,7 +3951,7 @@ impl<'s> RegionSink<'s> {
     pub fn set_impl_trait(&mut self, regions: Option<&[Region]>) {
         let alloc = self.alloc;
         self.impl_trait = regions.map(|r| {
-            Covariant::new(<[_]>::to_vec(r), alloc)
+            <[_]>::to_vec(r)
         });
     }
 
@@ -4440,7 +4440,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         let alloc = s.alloc;
         let tv = tys.view();
         let arity = HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names };
-        let mut merged = Covariant::new({ CapVec::<(&str, Name, u32, u32)>::with_capacity(rows.len()) }, alloc);
+        let mut merged = { CapVec::<(&str, Name, u32, u32)>::with_capacity(rows.len()) };
         let mut kid_idx = 0usize;
         for &row in rows.iter() {
             let f = lf::Field::decode(row)?;
@@ -4859,7 +4859,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 list.extend_from_slice(list_slice);
                 let mut def_pool: Vec<Slot, Alloc<'s>> = Vec::new_in(alloc);
                 let mut def_index: Vec<(u32, u32, u32), Alloc<'s>> = Vec::new_in(alloc);
-                let mut added = Covariant::new(CapVec::<Slot>::new(), alloc);
+                let mut added = CapVec::<Slot>::new();
                 let mut item_lts = DefaultLifetimes::Fixed(&adt_lts);
                 let mut binders = 0u32;
                 for (i, &a) in list.iter().enumerate() {
@@ -4977,7 +4977,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         matches!(node, PNode::Param(pi) if usize::try_from(pi).is_ok_and(|i| (index.len()..full.len()).contains(&i)))
                     });
                 if uses_default {
-                    let mut added = Covariant::new(CapVec::<Slot>::new(), alloc);
+                    let mut added = CapVec::<Slot>::new();
                     let mut item_lts = DefaultLifetimes::Lazy(&mut given);
                     for (i, &a) in full.iter().enumerate().skip(index.len()) {
                         let sub = match subtree(
@@ -5761,7 +5761,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                     }
                                     let mut def_pool: Vec<Slot, Alloc<'s>> = Vec::new_in(alloc);
                                     let mut def_index: Vec<(u32, u32, u32), Alloc<'s>> = Vec::new_in(alloc);
-                                    let mut added = Covariant::new(CapVec::<Slot>::new(), alloc);
+                                    let mut added = CapVec::<Slot>::new();
                                     let mut item_lts = DefaultLifetimes::Fixed(&trait_lt_kinds);
                                     for i in written_trait_args..trait_pos {
                                         let Some(&a) = all_args_copy.get(1 + i) else {
@@ -5930,11 +5930,11 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         let mut vars = 0u32;
         let mut object: Option<SlotKind> = None;
         let mut written = 0u32;
-        let mut resolved_traits = Covariant::new(CapVec::<(LibKey, usize, usize)>::new(), alloc);
-        let mut resolved_args = Covariant::new(CapVec::<Option<SlotKind>>::new(), alloc);
-        let mut alias_direct_bounds = Covariant::new(CapVec::<SlotKind>::new(), alloc);
-        let mut trait_lts = Covariant::new(CapVec::<(ItemKey, u32, u32)>::new(), alloc);
-        let mut lt_pool = Covariant::new(CapVec::<Slot>::new(), alloc);
+        let mut resolved_traits = CapVec::<(LibKey, usize, usize)>::new();
+        let mut resolved_args = CapVec::<Option<SlotKind>>::new();
+        let mut alias_direct_bounds = CapVec::<SlotKind>::new();
+        let mut trait_lts = CapVec::<(ItemKey, u32, u32)>::new();
+        let mut lt_pool = CapVec::<Slot>::new();
         for &b in v.rows(bounds)? {
             let bd = lf::Bound::decode(b)?;
             if let lf::Bound::Lifetime(nm) = bd {
@@ -6017,7 +6017,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     { resolved_traits.push((key, r_start, resolved_args.len() - r_start)); }
                 }
                 Ok(Bounded::Alias(alias)) => {
-                    let mut alias_args = Covariant::new(CapVec::<Slot>::new(), alloc);
+                    let mut alias_args = CapVec::<Slot>::new();
                     if let (Ok(s0), Ok(ln)) = (usize::try_from(lt_start), usize::try_from(written_lts)) {
                         if let Some(slice) = s0.checked_add(ln).and_then(|e0| lt_pool.as_slice().get(s0..e0)) {
                             alias_args.extend_from_slice(slice);
@@ -6550,9 +6550,9 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         _r: Range,
     ) -> Result<Result<TraitDefaultBound, RegionRefusal>, Why> {
         let alloc = s.alloc;
-        let mut resolved_traits = Covariant::new(CapVec::<(LibKey, usize, usize)>::new(), alloc);
-        let mut resolved_args = Covariant::new(CapVec::<Option<SlotKind>>::new(), alloc);
-        let mut alias_direct_bounds = Covariant::new(CapVec::<SlotKind>::new(), alloc);
+        let mut resolved_traits = CapVec::<(LibKey, usize, usize)>::new();
+        let mut resolved_args = CapVec::<Option<SlotKind>>::new();
+        let mut alias_direct_bounds = CapVec::<SlotKind>::new();
         if let Some(ah) = self.heads.trait_alias(root_key) {
             for &ao in ah.super_lifetimes.alias_outlives.iter() {
                 let mapped = match ao {
@@ -6607,8 +6607,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         r: Range,
     ) -> Result<Result<(), RegionRefusal>, Why> {
         let alloc = s.alloc;
-        let mut work = Covariant::new(CapVec::<(LibKey, u32, u32)>::new(), alloc);
-        let mut visited = Covariant::new(CapVec::<LibKey>::new(), alloc);
+        let mut work = CapVec::<(LibKey, u32, u32)>::new();
+        let mut visited = CapVec::<LibKey>::new();
         work.push((root_key, root_start, root_len));
         visited.push(root_key);
         let mut next = 0usize;
@@ -6623,7 +6623,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             };
             let Ok(st) = usize::try_from(start) else { continue };
             let Ok(en) = usize::try_from(start.saturating_add(len)) else { continue };
-            let mut cur_lts = Covariant::new(CapVec::<SlotKind>::new(), alloc);
+            let mut cur_lts = CapVec::<SlotKind>::new();
             if let Some(sl) = lt_pool.get(st..en) {
                 for &slot in sl {
                     cur_lts.push(slot.kind);
@@ -6632,7 +6632,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 continue;
             }
             let lowered = super::heads::with_lowered(self.resolver.names, k, item_text.text, |tv| -> Result<(), Why> {
-                let mut lt_names = Covariant::new(CapVec::<Name>::new(), alloc);
+                let mut lt_names = CapVec::<Name>::new();
                 for &row in tv.rows(tv.list(blaze_zir::body::head::GENERICS))? {
                     if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(row)? {
                         lt_names.push(Name(tv.name(name)?));
@@ -6641,7 +6641,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 if lt_names.len() != cur_lts.len() {
                     return Ok(());
                 }
-                let mut bound_lists = Covariant::new(CapVec::<List>::new(), alloc);
+                let mut bound_lists = CapVec::<List>::new();
                 bound_lists.push(tv.list(blaze_zir::body::head::BOUNDS));
                 for &row in tv.rows(tv.list(blaze_zir::body::head::WHERE))? {
                     if let lf::WherePred::Type { ty, bounds, .. } = lf::WherePred::decode(row)? {
@@ -6658,7 +6658,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         }
                         let lf::TypeRef::Path(bp) = tv.ty(ty)? else { continue };
                         let Ok((babs, btexts, bsegs, br)) = path_texts_of(tv, bp, true) else { continue };
-                        let mut sub_lts = Covariant::new(CapVec::<SlotKind>::new(), alloc);
+                        let mut sub_lts = CapVec::<SlotKind>::new();
                         let mut bad_lt = false;
                         if let Some(blast) = bsegs.last() {
                             if blast.has_args
@@ -6765,13 +6765,13 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     ) -> Result<Laid, Why> {
         let alloc = s.alloc;
         let mut cur_alias_key = alias_key;
-        let mut cur_lts = { Covariant::new(<[_]>::to_vec(use_lifetimes), alloc) };
-        let mut cur_args = { Covariant::new(<[_]>::to_vec(args), alloc) };
-        let mut cur_pool = { Covariant::new(<[_]>::to_vec(pool), alloc) };
-        let mut cur_index = { Covariant::new(<[_]>::to_vec(index), alloc) };
-        let mut cur_assoc_binds = { Covariant::new(<[_]>::to_vec(assoc_binds), alloc) };
+        let mut cur_lts = { <[_]>::to_vec(use_lifetimes) };
+        let mut cur_args = { <[_]>::to_vec(args) };
+        let mut cur_pool = { <[_]>::to_vec(pool) };
+        let mut cur_index = { <[_]>::to_vec(index) };
+        let mut cur_assoc_binds = { <[_]>::to_vec(assoc_binds) };
         let mut cur_depth = depth;
-        let mut post_stack = Covariant::new(CapVec::<AliasDynPost>::new(), alloc);
+        let mut post_stack = CapVec::<AliasDynPost>::new();
 
         loop {
             if cur_depth >= MOST_ALIAS_DEPTH || s.default_depth >= MOST_DEFAULT_DEPTH {
@@ -6791,9 +6791,9 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 Err(_) => return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DynRegion, r))),
             };
             let lowered = super::heads::with_lowered(self.resolver.names, alias_key, alias_text.text, |av| -> Result<Result<AliasDynStep, RegionRefusal>, Why> {
-            let mut lt_names = Covariant::new(CapVec::<Name>::new(), alloc);
-            let mut ps = Covariant::new(CapVec::<(Name, u32)>::new(), alloc);
-            let mut param_defaults = Covariant::new(CapVec::<Option<AliasDefault>>::new(), alloc);
+            let mut lt_names = CapVec::<Name>::new();
+            let mut ps = CapVec::<(Name, u32)>::new();
+            let mut param_defaults = CapVec::<Option<AliasDefault>>::new();
             let mut param_i = 1u32;
             for &row in av.rows(av.list(blaze_zir::body::head::GENERICS))? {
                 match lf::GenericParam::decode(row)? {
@@ -6814,7 +6814,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             }
             let want = u32::try_from(lt_names.len()).unwrap_or(u32::MAX);
             let got = u32::try_from(use_lifetimes.len()).unwrap_or(u32::MAX);
-            let mut given_lts = Covariant::new({ CapVec::<SlotKind>::with_capacity(lt_names.len()) }, alloc);
+            let mut given_lts = { CapVec::<SlotKind>::with_capacity(lt_names.len()) };
             if use_lifetimes.is_empty() {
                 for _ in 0..lt_names.len() {
                     given_lts.push(s.new_elided(r));
@@ -6848,17 +6848,17 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             // Fill any omitted defaulted type/const arguments declared by the trait alias
             // (`trait Alias<T = &'static u8> = Gen<T>;`, `trait Alias<const N: usize = 3> = Gen<N>;`)
             // into `all_args`/`all_pool`/`all_index` with `Slot::quiet`.
-            let mut all_args = Covariant::new({ CapVec::<PTy>::with_capacity(ps.len()) }, alloc);
+            let mut all_args = { CapVec::<PTy>::with_capacity(ps.len()) };
             all_args.extend_from_slice(args);
-            let mut all_pool = Covariant::new({ CapVec::<Slot>::with_capacity(pool.len()) }, alloc);
+            let mut all_pool = { CapVec::<Slot>::with_capacity(pool.len()) };
             all_pool.extend_from_slice(pool);
-            let mut all_index = Covariant::new({ CapVec::<(u32, u32, u32)>::with_capacity(ps.len()) }, alloc);
+            let mut all_index = { CapVec::<(u32, u32, u32)>::with_capacity(ps.len()) };
             all_index.extend_from_slice(index);
             if all_index.len() < ps.len() {
-                let mut subst_so_far = Covariant::new({ CapVec::<PTy>::with_capacity(ps.len() + 1) }, alloc);
+                let mut subst_so_far = { CapVec::<PTy>::with_capacity(ps.len() + 1) };
                 subst_so_far.push(intern(tys, PNode::Param(u32::MAX))?);
                 subst_so_far.extend_from_slice(&all_args);
-                let mut def_elided_map = Covariant::new(CapVec::<(u32, SlotKind)>::new(), alloc);
+                let mut def_elided_map = CapVec::<(u32, SlotKind)>::new();
                 for def_idx in all_index.len()..ps.len() {
                     let def_ty_id = match param_defaults.as_slice().get(def_idx).copied().flatten() {
                         Some(AliasDefault::Type(t)) => t,
@@ -6895,7 +6895,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     let Ok(dstart) = u32::try_from(all_pool.len()) else {
                         return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::TooMany, r)));
                     };
-                    let mut dvisits = Covariant::new(CapVec::<(PTy, PNode, u32)>::new(), alloc);
+                    let mut dvisits = CapVec::<(PTy, PNode, u32)>::new();
                     let def_arity = HeadsArity { heads: self.heads, opaques: &def_sink.opaques, names: self.resolver.names };
                     match each_slot_node(tys.view(), raw_def, &def_arity, alloc, &mut |t, node, own| {
                         dvisits.push((t, node, own));
@@ -6904,7 +6904,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         Ok(value) => value,
                         Err(why) => return Ok(Err(RegionRefusal::from(why))),
                     };
-                    let mut dbinder_at = Covariant::new(CapVec::<u32>::new(), alloc);
+                    let mut dbinder_at = CapVec::<u32>::new();
                     let mut dnext = 0usize;
                     let mut ddb = 0u32;
                     for &(_, dnode, down) in dvisits.iter() {
@@ -6914,7 +6914,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                     if let Some(&(pstart, plen, pb)) = all_index.as_slice().get(pi) {
                                         let Ok(pst) = usize::try_from(pstart) else { return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r))) };
                                         let Ok(pen) = usize::try_from(pstart.saturating_add(plen)) else { return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r))) };
-                                        let mut copied = Covariant::new(CapVec::<Slot>::new(), alloc);
+                                        let mut copied = CapVec::<Slot>::new();
                                         if let Some(psl) = all_pool.as_slice().get(pst..pen) {
                                             copied.extend_from_slice(psl);
                                         } else {
@@ -7032,7 +7032,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         let Some((bp, bseg)) = super::dyn_ty::dyn_bound(av, lf::Bound::Trait { ty, binder, mods }, r)? else {
                             continue;
                         };
-                        let mut bound_names = Covariant::new(CapVec::<Name>::new(), alloc);
+                        let mut bound_names = CapVec::<Name>::new();
                         for &brow in av.rows(binder)? {
                             if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(brow)? {
                                 bound_names.push(Name(av.name(name)?));
@@ -7048,7 +7048,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                             if is_auto_only_alias(found.key) {
                                 // Collect any lifetime or trait default bound from this pure
                                 // auto-trait alias without refusing multiple nested aliases.
-                                let mut sub_lt_slots = Covariant::new(CapVec::<Slot>::new(), alloc);
+                                let mut sub_lt_slots = CapVec::<Slot>::new();
                                 if bseg.has_args && !bseg.parenthesized {
                                     for &arow in av.rows(bseg.args)? {
                                         if let lf::GenericArg::Lifetime(nm) = lf::GenericArg::decode(arow)? {
@@ -7098,7 +7098,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                                 }
                                 has_direct_principal = true;
                             }
-                            let mut sub_lt_slots = Covariant::new(CapVec::<Slot>::new(), alloc);
+                            let mut sub_lt_slots = CapVec::<Slot>::new();
                             if bseg.has_args && !bseg.parenthesized {
                                 for &arow in av.rows(bseg.args)? {
                                     if let lf::GenericArg::Lifetime(nm) = lf::GenericArg::decode(arow)? {
@@ -7150,14 +7150,14 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 if bseg.parenthesized {
                     return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DynRegion, r)));
                 }
-                let mut b_names = Covariant::new(CapVec::<Name>::new(), alloc);
+                let mut b_names = CapVec::<Name>::new();
                 for &brow in av.rows(b_binder)? {
                     if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(brow)? {
                         b_names.push(Name(av.name(name)?));
                     }
                 }
-                let mut sub_lts = Covariant::new(CapVec::<SlotKind>::new(), alloc);
-                let mut sub_arg_items = Covariant::new(CapVec::<NestedAliasArg>::new(), alloc);
+                let mut sub_lts = CapVec::<SlotKind>::new();
+                let mut sub_arg_items = CapVec::<NestedAliasArg>::new();
                 if bseg.has_args {
                     for &arow in av.rows(bseg.args)? {
                         match lf::GenericArg::decode(arow)? {
@@ -7193,11 +7193,11 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     }
                 }
                 let sub_cs = self.heads.const_params(sub_alias_key).unwrap_or(&[]);
-                let mut sub_args = Covariant::new({ CapVec::<PTy>::with_capacity(sub_arg_items.len()) }, alloc);
-                let mut sub_pool = Covariant::new(CapVec::<Slot>::new(), alloc);
-                let mut sub_index = Covariant::new({ CapVec::<(u32, u32, u32)>::with_capacity(sub_arg_items.len()) }, alloc);
-                let mut elided_map = Covariant::new(CapVec::<(u32, SlotKind)>::new(), alloc);
-                let mut subst_args = Covariant::new({ CapVec::<PTy>::with_capacity(all_args.len() + 1) }, alloc);
+                let mut sub_args = { CapVec::<PTy>::with_capacity(sub_arg_items.len()) };
+                let mut sub_pool = CapVec::<Slot>::new();
+                let mut sub_index = { CapVec::<(u32, u32, u32)>::with_capacity(sub_arg_items.len()) };
+                let mut elided_map = CapVec::<(u32, SlotKind)>::new();
+                let mut subst_args = { CapVec::<PTy>::with_capacity(all_args.len() + 1) };
                 subst_args.push(intern(tys, PNode::Param(u32::MAX))?);
                 subst_args.extend_from_slice(&all_args);
                 for (arg_pos, &item) in sub_arg_items.iter().enumerate() {
@@ -7257,7 +7257,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     };
                     let raw_slots = tmp_sink.slots_of(*frag);
                     let start = u32::try_from(sub_pool.len()).map_err(|_| Why::Program("region pool overflow".into(), r))?;
-                    let mut visits = Covariant::new(CapVec::<(PTy, PNode, u32)>::new(), alloc);
+                    let mut visits = CapVec::<(PTy, PNode, u32)>::new();
                     let tmp_arity = HeadsArity { heads: self.heads, opaques: &tmp_sink.opaques, names: self.resolver.names };
                     match each_slot_node(tys.view(), raw_a, &tmp_arity, alloc, &mut |t, node, own| {
                         visits.push((t, node, own));
@@ -7266,7 +7266,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         Ok(value) => value,
                         Err(why) => return Ok(Err(RegionRefusal::from(why))),
                     };
-                    let mut binder_at = Covariant::new(CapVec::<u32>::new(), alloc);
+                    let mut binder_at = CapVec::<u32>::new();
                     let mut next = 0usize;
                     let mut db = 0u32;
                     for &(_, node, own) in visits.iter() {
@@ -7345,7 +7345,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     sub_index.push((start, sub_len, db));
                     sub_args.push(subst(tys, raw_a, &subst_args)?);
                 }
-                let mut sub_assoc_binds = Covariant::new({ CapVec::<(Name, PTy, (u32, u32, u32))>::with_capacity(assoc_binds.len()) }, alloc);
+                let mut sub_assoc_binds = { CapVec::<(Name, PTy, (u32, u32, u32))>::with_capacity(assoc_binds.len()) };
                 for &(bn, bt, (bstart, blen, bb)) in assoc_binds {
                     let Ok(bst) = usize::try_from(bstart) else {
                         return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r)));
@@ -7382,7 +7382,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             // Direct trait bounds (`trait Alias<'a, U> = Gen<&'a u8, U> + Iter<Item = &'a u8> + ...;`):
             // lower and lay the alias's `head::BOUNDS` via `dyn_ty` + `dyn_regions` in `alias_env`,
             // then substitute the alias's lifetime and type parameters into `s.scratch`.
-            let mut bound_arg_tys = Covariant::new(CapVec::new(), alloc);
+            let mut bound_arg_tys = CapVec::new();
             for &row in av.rows(bounds)? {
                 let Some((_, seg)) = super::dyn_ty::dyn_bound(av, lf::Bound::decode(row)?, r)? else { continue };
                 super::dyn_ty::dyn_arg_types_into(av, &seg, r, &mut |t| {
@@ -7391,7 +7391,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             }
             let mut sub_sink = RegionSink::new_in(alloc);
             sub_sink.default_depth = s.default_depth + 1;
-            let mut sub_kids = Covariant::new({ CapVec::<PTy>::with_capacity(bound_arg_tys.len()) }, alloc);
+            let mut sub_kids = { CapVec::<PTy>::with_capacity(bound_arg_tys.len()) };
             for &arg_t in bound_arg_tys.iter() {
                 // A const parameter of the alias written as a bare identifier in a bound
                 // (`trait Alias<const N: usize = 3> = GenConst<N>;`) parses as `GenericArg::Type`;
@@ -7424,7 +7424,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 return Ok(Err(why));
             }
             let def_slots = &sub_sink.scratch;
-            let mut visits = Covariant::new(CapVec::<(PTy, PNode, u32)>::new(), alloc);
+            let mut visits = CapVec::<(PTy, PNode, u32)>::new();
             let sub_arity = HeadsArity { heads: self.heads, opaques: &sub_sink.opaques, names: self.resolver.names };
             match each_slot_node(tys.view(), raw_dyn, &sub_arity, alloc, &mut |t, node, own| {
                 visits.push((t, node, own));
@@ -7434,8 +7434,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 Err(why) => return Ok(Err(RegionRefusal::from(why))),
             };
             s.scratch.clear();
-            let mut binder_at = Covariant::new(CapVec::<u32>::new(), alloc);
-            let mut elided_map = Covariant::new(CapVec::<(u32, SlotKind)>::new(), alloc);
+            let mut binder_at = CapVec::<u32>::new();
+            let mut elided_map = CapVec::<(u32, SlotKind)>::new();
             let mut next = 0usize;
             let mut db = 0u32;
             for (vi, &(_, node, own)) in visits.iter().enumerate() {
@@ -7515,21 +7515,21 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 if next != def_slots.len() {
                     return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r)));
                 }
-                let raw_laid = { Covariant::new(<[_]>::to_vec(&s.scratch), alloc) };
+                let raw_laid = { <[_]>::to_vec(&s.scratch) };
                 let Some(&root_slot) = raw_laid.first() else {
                     return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r)));
                 };
                 // Map each predicate of `raw_dyn` (substituted with `all_args`) to its slice in `raw_laid`.
-                let mut subst_all = Covariant::new({ CapVec::<PTy>::with_capacity(all_args.len() + 1) }, alloc);
+                let mut subst_all = { CapVec::<PTy>::with_capacity(all_args.len() + 1) };
                 subst_all.push(intern(tys, PNode::Param(u32::MAX))?);
                 subst_all.extend_from_slice(&all_args);
-                let mut raw_preds = Covariant::new(CapVec::<PTy>::new(), alloc);
+                let mut raw_preds = CapVec::<PTy>::new();
                 if let Ok(PNode::Dynamic(pl)) = tys.view().node(raw_dyn) {
                     if let Ok(sl) = tys.view().list(pl) {
                         raw_preds.extend_from_slice(sl);
                     }
                 }
-                let mut pred_slices = Covariant::new({ CapVec::<(PTy, usize, usize, u32)>::with_capacity(raw_preds.len()) }, alloc);
+                let mut pred_slices = { CapVec::<(PTy, usize, usize, u32)>::with_capacity(raw_preds.len()) };
                 let mut r_off = 1usize;
                 {
                     let arity_now = HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names };
@@ -7548,8 +7548,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 }
                 // Populate trait & supertrait lifetime slots from the alias's `super_lifetimes`
                 // so supertrait `ExProj` bindings (`&SubAlias<'a, A = &'a u8>`) find owner slots.
-                let mut owner_lts = Covariant::new(CapVec::<(ItemKey, u32, u32)>::new(), alloc);
-                let mut owner_pool = Covariant::new(CapVec::<Slot>::new(), alloc);
+                let mut owner_lts = CapVec::<(ItemKey, u32, u32)>::new();
+                let mut owner_pool = CapVec::<Slot>::new();
                 if let Some(ah) = self.heads.trait_alias(alias_key) {
                     for &(k, e_start, e_end) in ah.super_lifetimes.edges.iter() {
                         let Ok(edge_start) = u32::try_from(owner_pool.len()) else { continue };
@@ -7587,7 +7587,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         }
                     }
                 }
-                let mut made_preds = Covariant::new(CapVec::<PTy>::new(), alloc);
+                let mut made_preds = CapVec::<PTy>::new();
                 if let Ok(PNode::Dynamic(pl)) = tys.view().node(made) {
                     if let Ok(sl) = tys.view().list(pl) {
                         made_preds.extend_from_slice(sl);
@@ -7754,9 +7754,9 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r)));
         };
         if is_alias {
-            let mut pos_args = Covariant::new(CapVec::<PTy>::new(), alloc);
-            let mut pos_index = Covariant::new(CapVec::<(u32, u32, u32)>::new(), alloc);
-            let mut assoc_binds = Covariant::new(CapVec::<(Name, PTy, (u32, u32, u32))>::new(), alloc);
+            let mut pos_args = CapVec::<PTy>::new();
+            let mut pos_index = CapVec::<(u32, u32, u32)>::new();
+            let mut assoc_binds = CapVec::<(Name, PTy, (u32, u32, u32))>::new();
             if !last.parenthesized && last.has_args {
                 let mut at = 0usize;
                 for &row in v.rows(last.args)? {
@@ -7783,8 +7783,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             }
             return self.lay_trait_alias_dyn_regions(tys, made, found_key, lifetimes, (&pos_args, pool, &pos_index), &assoc_binds, whole, s, r, 0);
         }
-        let mut trait_lts = Covariant::new(CapVec::<(ItemKey, u32, u32)>::new(), alloc);
-        let mut lt_pool = Covariant::new(CapVec::<Slot>::new(), alloc);
+        let mut trait_lts = CapVec::<(ItemKey, u32, u32)>::new();
+        let mut lt_pool = CapVec::<Slot>::new();
         let checker_key = self.heads.checker(found_key);
         let written_lts = u32::try_from(lifetimes.len()).unwrap_or(u32::MAX);
         let mut own_lt_len = 0usize;
@@ -7820,15 +7820,15 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         };
         // Lay omitted defaulted type arguments of the trait (`trait Tr<T = &'static u8> {}` written
         // as `&Tr`): substitute any trait lifetimes and earlier arguments via `lay_default_arg`.
-        let mut def_pool = Covariant::new(CapVec::<Slot>::new(), alloc);
-        let mut def_index = Covariant::new(CapVec::<(u32, u32, u32)>::new(), alloc);
-        let mut def_tys = Covariant::new(CapVec::<PTy>::new(), alloc);
+        let mut def_pool = CapVec::<Slot>::new();
+        let mut def_index = CapVec::<(u32, u32, u32)>::new();
+        let mut def_tys = CapVec::<PTy>::new();
         if !is_alias
             && !last.parenthesized
         {
             if let Some((g, _)) = self.heads.trait_head(found_key) {
                 let want_pos = usize::try_from(g).unwrap_or(0).saturating_sub(1);
-                let mut pos_index = Covariant::new(CapVec::<(u32, u32, u32)>::new(), alloc);
+                let mut pos_index = CapVec::<(u32, u32, u32)>::new();
                 if last.has_args {
                     let mut at = 0usize;
                     for &row in v.rows(last.args)? {
@@ -7848,7 +7848,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 }
                 if pos_index.len() < want_pos {
                     let checker_key = self.heads.checker(found_key);
-                    let mut ex_args_buf = Covariant::new(CapVec::<PTy>::new(), alloc);
+                    let mut ex_args_buf = CapVec::<PTy>::new();
                     if let Ok(PNode::Dynamic(preds_list)) = tys.view().node(made) {
                         if let Ok(preds) = tys.view().list(preds_list) {
                             for &pred in preds {
@@ -7864,13 +7864,13 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         }
                     }
                     let own_lt_slice = lt_pool.as_slice().get(..own_lt_len).unwrap_or(&[]);
-                    let mut trait_lt_kinds = Covariant::new({ CapVec::<SlotKind>::with_capacity(own_lt_slice.len()) }, alloc);
+                    let mut trait_lt_kinds = { CapVec::<SlotKind>::with_capacity(own_lt_slice.len()) };
                     for &slot in own_lt_slice {
                         trait_lt_kinds.push(slot.kind);
                     }
                     let trait_want = u32::try_from(trait_lt_kinds.len()).unwrap_or(u32::MAX);
                     let mut item_lts = DefaultLifetimes::Fixed(&trait_lt_kinds);
-                    let mut added = Covariant::new(CapVec::<Slot>::new(), alloc);
+                    let mut added = CapVec::<Slot>::new();
                     for i in pos_index.len()..want_pos {
                         let Some(&a) = ex_args_buf.as_slice().get(i) else {
                             return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r)));
@@ -7927,7 +7927,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             {  s.scratch.push(own); }
             whole.binders
         } else if kid_slots == 0 && !has_def_slots {
-            let mut real = Covariant::new(CapVec::<(PTy, PNode, u32)>::new(), alloc);
+            let mut real = CapVec::<(PTy, PNode, u32)>::new();
             match each_slot_node(tys.view(), made, &arity, alloc, &mut |t, node, own_n| {
                 real.push((t, node, own_n));
                 Ok(())
@@ -7953,22 +7953,22 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         } else {
             let out_of_step = RegionRefusal::not_laid(NotLaidWhy::OutOfStep, r);
             let Ok(pool_base) = u32::try_from(pool.len()) else { return Ok(Err(out_of_step)) };
-            let mut local_pool = Covariant::new({ CapVec::<Slot>::with_capacity(pool.len() + def_pool.len()) }, alloc);
+            let mut local_pool = { CapVec::<Slot>::with_capacity(pool.len() + def_pool.len()) };
             local_pool.extend_from_slice(pool);
             local_pool.extend_from_slice(&def_pool);
-            let mut all_index = Covariant::new({ CapVec::<(u32, u32, u32)>::with_capacity(index.len() + def_index.len()) }, alloc);
+            let mut all_index = { CapVec::<(u32, u32, u32)>::with_capacity(index.len() + def_index.len()) };
             all_index.extend_from_slice(index);
             for &(dstart, dlen, db) in def_index.iter() {
                 all_index.push((pool_base.saturating_add(dstart), dlen, db));
             }
-            let mut all_args = Covariant::new({ CapVec::<PTy>::with_capacity(args.len() + def_tys.len()) }, alloc);
+            let mut all_args = { CapVec::<PTy>::with_capacity(args.len() + def_tys.len()) };
             all_args.extend_from_slice(args);
             all_args.extend_from_slice(&def_tys);
             if last.parenthesized {
                 let output = last.ty.is_some();
                 let inputs = index.len().saturating_sub(usize::from(output));
-                let mut ids = Covariant::new(CapVec::<u32>::new(), alloc);
-                let mut input_slots = Covariant::new(CapVec::<Slot>::new(), alloc);
+                let mut ids = CapVec::<u32>::new();
+                let mut input_slots = CapVec::<Slot>::new();
                 for (k, &(start, len, _)) in index.iter().enumerate() {
                     let Ok(st) = usize::try_from(start) else { return Ok(Err(out_of_step)) };
                     let Ok(en) = usize::try_from(start.saturating_add(len)) else { return Ok(Err(out_of_step)) };
@@ -8003,12 +8003,12 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     }
                 }
             }
-            let mut shadow_written = Covariant::new({ CapVec::<PTy>::with_capacity(index.len()) }, alloc);
+            let mut shadow_written = { CapVec::<PTy>::with_capacity(index.len()) };
             for k in 0..index.len() {
                 let Ok(ku) = u32::try_from(k) else { return Ok(Err(out_of_step)) };
                 shadow_written.push(intern(tys, PNode::Param(SHADOW_BASE.saturating_add(ku)))?);
             }
-            let mut shadow_defaults = Covariant::new({ CapVec::<PTy>::with_capacity(def_index.len()) }, alloc);
+            let mut shadow_defaults = { CapVec::<PTy>::with_capacity(def_index.len()) };
             for k in index.len()..all_index.len() {
                 let Ok(ku) = u32::try_from(k) else { return Ok(Err(out_of_step)) };
                 shadow_defaults.push(intern(tys, PNode::Param(SHADOW_BASE.saturating_add(ku)))?);
@@ -8017,7 +8017,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::DynRegion, r)));
             };
             let arity = HeadsArity { heads: self.heads, opaques: &s.opaques, names: self.resolver.names };
-            let mut real = Covariant::new(CapVec::<(PTy, PNode, u32)>::new(), alloc);
+            let mut real = CapVec::<(PTy, PNode, u32)>::new();
             match each_slot_node(tys.view(), made, &arity, alloc, &mut |t, node, own_n| {
                 real.push((t, node, own_n));
                 Ok(())
@@ -8025,7 +8025,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 Ok(value) => value,
                 Err(why) => return Ok(Err(RegionRefusal::from(why))),
             };
-            let mut seen = Covariant::new(CapVec::<(PTy, PNode, u32)>::new(), alloc);
+            let mut seen = CapVec::<(PTy, PNode, u32)>::new();
             match each_slot_node(tys.view(), shadow, &arity, alloc, &mut |t, node, own_n| {
                 seen.push((t, node, own_n));
                 Ok(())

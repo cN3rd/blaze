@@ -909,7 +909,7 @@ fn collect_direct_call_clobbers<'a>(
     callee_clobbers: &[(u32, CallClobbers)],
     alloc: Alloc<'a>,
 ) -> CapVec<(u32, CallClobbers)> {
-    let mut inst_call_clobbers = Covariant::new(CapVec::new(), alloc);
+    let mut inst_call_clobbers = CapVec::new();
     if !callee_clobbers.is_empty() {
         for inst in 0..view.len() {
             if view.op(inst) != Op::Call {
@@ -1235,7 +1235,7 @@ pub fn emit_code_record_for_machine_with_profile_and_abi_tracked<'a, 'd>(
     {
         collect_direct_call_clobbers(func.view(), abi_opts.callee_clobbers, alloc)
     } else {
-        Covariant::new(CapVec::new(), alloc)
+        CapVec::new()
     };
     let (mut record, called, clobbers, direct_attempt) = if profile == EmitProfile::Fast
         && abi_opts.machine.arch == Arch::Arm64
@@ -1287,7 +1287,7 @@ pub fn emit_code_record_for_machine_with_profile_and_abi_tracked<'a, 'd>(
             .map_err(|why| routines.refusal(why))?;
         (rec, called, clob, None)
     };
-    let mut extra_declared = Covariant::new(CapVec::new(), alloc);
+    let mut extra_declared = CapVec::new();
     for r in called.iter() {
         extra_declared.push(routines.declared(r)?);
     }
@@ -1380,7 +1380,7 @@ pub fn make_getter_entry<'a>(isa: Isa, alloc: Alloc<'a>) -> Result<EncodedRecord
     let func = tls::index::getter(alloc).map_err(CodeRecordError::Getter)?;
     let funcs = tls::index::GETTER_IMPORTS.map(Callee::C);
     let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
-    let mut declared = Covariant::new(CapVec::new(), alloc);
+    let mut declared = CapVec::new();
     make_entry(func.verified(), &names, crate::front2::builtins_shim::Routines::NONE, &mut declared, isa, alloc)
 }
 
@@ -1776,8 +1776,8 @@ pub struct MemoryStore {
 impl<'a> MemoryStore {
     pub fn new_in(alloc: Alloc<'a>) -> MemoryStore {
         MemoryStore {
-            rows: Covariant::new(CapVec::new(), alloc),
-            pointers: Covariant::new(CapVec::new(), alloc),
+            rows: CapVec::new(),
+            pointers: CapVec::new(),
             puts: 0,
         }
     }
@@ -1811,7 +1811,7 @@ impl CodeStore for MemoryStore {
             Err(at) => {
                 let alloc = self.rows.1;
                 {
-                    let value = Covariant::new(<[_]>::to_vec(bytes), alloc);
+                    let value = <[_]>::to_vec(bytes);
                     self.rows.insert(at, (key, value));
                 }
                 Ok(())

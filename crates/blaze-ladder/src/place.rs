@@ -187,7 +187,7 @@ impl Vtables<'_> {
         u32::try_from(images.len()).map_err(|_| PlaceError::LayoutOverflow)?;
         let alloc = Alloc::global();
         let mut at = {
-            Covariant::new(CapVec::with_capacity(images.len()), alloc)
+            CapVec::with_capacity(images.len())
         };
         for image in images {
             let bytes = image.bytes.len().max(size_of::<u64>());

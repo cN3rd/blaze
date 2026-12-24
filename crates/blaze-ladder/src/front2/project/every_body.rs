@@ -90,7 +90,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             work.extend(roots.iter().map(|&listed| (listed, None)));
             work
         };
-        let mut out = { Covariant::new(Vec::with_capacity(work.len()), alloc) };
+        let mut out = { Vec::with_capacity(work.len()) };
         // A queue over `work`: each body checked appends its local fns after the rest.
         let mut next = 0usize;
         while let Some(&(l, within)) = work.get(next) {

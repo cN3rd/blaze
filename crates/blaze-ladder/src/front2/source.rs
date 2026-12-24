@@ -872,7 +872,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         blaze_mem::frame::task(blaze_mem::Tag::Nameres, |frame| {
             let scratch = blaze_own::Erased::new(frame);
             let alloc = scratch.handle();
-            let mut keys = Covariant::new(Vec::new(), alloc);
+            let mut keys = Vec::new();
             for (lib, _, place) in self.items(krate) {
                 let (_, outline) = self.outline_at(krate, place.at).ok_or(PositionGap::NoItem)?;
                 if holds(outline.item(place.item).detail) {
@@ -1066,7 +1066,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         blaze_mem::frame::task(blaze_mem::Tag::Nameres, |frame| {
             let scratch = blaze_own::Erased::new(frame);
             let alloc = scratch.handle();
-            let mut rows = Covariant::new(Vec::new(), alloc);
+            let mut rows = Vec::new();
             rows.extend(self.items(krate).map(|(key, module, _)| (key, module)));
             rows.sort_unstable_by_key(|&(key, _)| key);
             for &(key, module) in rows.iter() {
@@ -1083,7 +1083,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         if c.implicit.proc_macro {
             return true;
         }
-        let mut rows = Covariant::new(Vec::new(), alloc);
+        let mut rows = Vec::new();
         for (key, _, _) in self.items(krate) {
             if self.kind_of_item(key) != Some(ItemKind::Function) {
                 continue;
@@ -1232,7 +1232,7 @@ pub struct Log<'n> {
 
 impl<'n> Log<'n> {
     pub fn new(crate_names: &'n [&'n str], alloc: Alloc<'n>) -> Log<'n> {
-        let errors = { Covariant::new(Vec::with_capacity(8), alloc) };
+        let errors = { Vec::with_capacity(8) };
         Log { crate_names, errors: RefCell::new(errors), dropped: Cell::new(0) }
     }
 
@@ -2351,7 +2351,7 @@ impl<'n> Records<'n> {
         let frame: &'n blaze_mem::Frame = self.frame;
         let crates: &'n [usize] = frame.alloc_slice_fill_with(count, |_| each.next().unwrap_or(usize::MAX));
         // The fact's digest: each crate asked, by key, with its answer.
-        let mut bytes = Covariant::new(Vec::new(), self.alloc);
+        let mut bytes = Vec::new();
         { 
             for krate in lang_crates.iter() {
                 if let Some(key) = self.keys.get(*krate) {

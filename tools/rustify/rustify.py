@@ -2534,6 +2534,20 @@ def own_teardown_edits(diagnostics):
             else:
                 guard_names = GUARD_FNS
             if required and required[1] in GUARD_TYPES:
+                # `Covariant::new(x, alloc)` (the span the path or the whole call): `x`.
+                node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+                call = node
+                while call is not None and call.type != "call_expression":
+                    call = call.parent
+                fn = call.child_by_field_name("function") if call is not None else None
+                segs = fn.text.decode().split("::") if fn is not None else []
+                args = call.child_by_field_name("arguments") if call is not None else None
+                if len(segs) >= 2 and segs[-1] == "new" and segs[-2].split("<")[0] in GUARD_TYPES and args.named_child_count >= 1 \
+                        and fn.start_byte <= span["byte_start"] and (path, call.start_byte) not in seen:
+                    seen.add((path, call.start_byte))
+                    first = args.named_children[0]
+                    edits.setdefault(path, []).append((call.start_byte, call.end_byte, source[first.start_byte:first.end_byte].decode()))
+                    continue
                 # A field or binding typed `Guarded<'a, X>`: the type is `X`.
                 node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
                 # The bound names the guard (`Scoped`); the source may name an alias of it (`Guarded`).

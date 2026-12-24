@@ -197,8 +197,8 @@ pub(super) fn direct_name_in<'a, 'n, S: super::source::NamesSource<'n>>(
             return Ok(None);
         }
     }
-    let start = Start { at: module, abs: false, dollar: None, path: Covariant::new({ <[_]>::to_vec(&[name]) }, alloc) };
-    Ok(Some(UseAt { depth, bound: Some(name), start: Some(start), written: Covariant::new(Vec::new(), alloc), item: module, range }))
+    let start = Start { at: module, abs: false, dollar: None, path: { <[_]>::to_vec(&[name]) } };
+    Ok(Some(UseAt { depth, bound: Some(name), start: Some(start), written: Vec::new(), item: module, range }))
 }
 
 /// Whether a block `use` row resolves only in the type namespace (e.g. `use foo::bar::{self}`
@@ -569,7 +569,7 @@ impl<'a> OwnedHandBlocks {
                 let keys = blaze_scope::blocks::block_modules(krate, body, nested, alloc);
                 <[_]>::to_vec(&keys)
             };
-            Covariant::new(keys, alloc)
+            keys
         };
         let head_module = (!nested.head_calls.is_empty()).then(|| blaze_scope::blocks::head_call_module(krate, body));
         Self::Library { body, modules, head_module }
@@ -634,7 +634,7 @@ pub(super) fn expanded<'a, E: ExpansionTexts + ?Sized>(
     let written = call.filter(|_| blocks.ordinals.iter().any(Option::is_some));
     let modules: Vec<Option<LibKey>> = if let Some(k) = written {
         let block_count = blocks.nested.blocks.len();
-        let mut modules = Covariant::new({ Vec::with_capacity(block_count.min(4096)) }, alloc);
+        let mut modules = { Vec::with_capacity(block_count.min(4096)) };
         modules.resize(block_count, None);
         for (b, block) in blocks.nested.blocks.iter().enumerate() {
             let Some(ordinal) = blocks.ordinals.get(b).copied().flatten() else { continue };
@@ -650,7 +650,7 @@ pub(super) fn expanded<'a, E: ExpansionTexts + ?Sized>(
         }
         modules
     } else {
-        Covariant::new(Vec::new(), alloc)
+        Vec::new()
     };
     Ok(Expanded { blocks, call, modules })
 }
@@ -693,7 +693,7 @@ pub fn build<'a>(
     // The expansions a scope stands in, and every expansion whose text holds such a call:
     // the call's key needs its writer's blocks. Allocated lazily only when a scope actually comes
     // from an expansion, keeping expansion-free and expression-macro bodies zero-alloc here.
-    let mut needed = Covariant::new(Vec::new(), alloc);
+    let mut needed = Vec::new();
     let mut max_needed: Option<usize> = None;
     for s in 0..scopes {
         let s_u32 = u32::try_from(s).map_err(|_| ScopeRefused::Record(TextAt::Row(blaze_zir::body::BadRow { column: "scopes", tag: u16::MAX })))?;
@@ -723,7 +723,7 @@ pub fn build<'a>(
     // Each needed expansion in order: a writer's index is below its calls' (the ZirBodyView's rule),
     // so its key and modules are made first.
     let made_len = max_needed.map_or(0, |last| last.saturating_add(1));
-    let mut made = Covariant::new({ Vec::with_capacity(made_len.min(4096)) }, alloc);
+    let mut made = { Vec::with_capacity(made_len.min(4096)) };
     for j in 0..made_len {
         if !needed.as_slice().get(j).copied().unwrap_or(false) {
             made.push(None);
@@ -734,8 +734,8 @@ pub fn build<'a>(
         made.push(Some(one));
     }
     let mut table = ScopeTable {
-        scopes: Covariant::new({ Vec::with_capacity(scopes.min(4096)) }, alloc),
-        hand_blocks: Covariant::new({ Vec::with_capacity(scopes.min(4096)) }, alloc),
+        scopes: { Vec::with_capacity(scopes.min(4096)) },
+        hand_blocks: { Vec::with_capacity(scopes.min(4096)) },
     };
     for s in 0..scopes {
         let s_u32 = u32::try_from(s).map_err(|_| ScopeRefused::Record(TextAt::Row(blaze_zir::body::BadRow { column: "scopes", tag: u16::MAX })))?;

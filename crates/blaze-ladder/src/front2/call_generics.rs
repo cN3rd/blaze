@@ -90,8 +90,8 @@ pub struct CallBoundsTable {
 impl<'a> CallBoundsTable {
     pub fn new_in(alloc: Alloc<'a>) -> CallBoundsTable {
         CallBoundsTable {
-            rows: Covariant::new(Vec::new(), alloc),
-            reads: Covariant::new(Vec::new(), alloc),
+            rows: Vec::new(),
+            reads: Vec::new(),
         }
     }
 
@@ -180,7 +180,7 @@ fn make<'a>(
         }
     }
     let mut unread_below = 0u32;
-    let mut outlives = Covariant::new(Vec::new(), alloc);
+    let mut outlives = Vec::new();
     // Every `T: 'r` of the list, the inherited too: none is dropped.
     for (n, c) in clauses.iter().enumerate() {
         let tc::PClause::TypeOutlives { ty, region } = *c else { continue };
@@ -198,7 +198,7 @@ fn make<'a>(
     }
     outlives.sort_unstable();
     dedup_sorted(&mut outlives);
-    let mut trait_bounded = Covariant::new(Vec::new(), alloc);
+    let mut trait_bounded = Vec::new();
     for b in bounds.iter() {
         trait_bounded.push(b.param);
     }

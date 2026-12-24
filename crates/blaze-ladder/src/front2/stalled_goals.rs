@@ -118,10 +118,10 @@ impl<'a> AsyncInteriors<'a> {
             wanted: !done.stalled.is_empty(),
             out: None,
             table: None,
-            exact: Covariant::new(CapVec::new(), alloc),
-            fields: Covariant::new(CapVec::new(), alloc),
-            awaits: Covariant::new(CapVec::new(), alloc),
-            refused: Covariant::new(CapVec::new(), alloc),
+            exact: CapVec::new(),
+            fields: CapVec::new(),
+            awaits: CapVec::new(),
+            refused: CapVec::new(),
         }
     }
 
@@ -483,11 +483,11 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             Ok(h) => h,
             Err(why) => return check(why),
         };
-        let mut diagnostics = { Covariant::new(CapVec::with_capacity(found.len()), alloc) };
+        let mut diagnostics = { CapVec::with_capacity(found.len()) };
         for d in found.iter() {
             let about = super::check::diag_about_held(r, scope.spell, tys, &written, d, why, &held);
-            let mut text = { Covariant::new(str::to_owned(&about), alloc) };
-            let mut notes = Covariant::new(CapVec::new(), alloc);
+            let mut text = { str::to_owned(&about) };
+            let mut notes = CapVec::new();
             // The places the chain's held values name, as data (rule 19: which value, where).
             let steps = d.why.and_then(|w| why.get(u32_idx(w.start)..u32_idx(w.start).saturating_add(u32_idx(w.len)))).unwrap_or(&[]);
             for step in steps {

@@ -993,9 +993,9 @@ pub(super) struct ConstProofs {
 impl ConstProofs {
     pub(super) fn new(alloc: Alloc<'static>) -> Self {
         Self {
-            rows: Covariant::new(CapVec::new(), alloc),
+            rows: CapVec::new(),
             by_key: Covariant::new(Map::new(), alloc),
-            filled: Covariant::new(CapVec::new(), alloc),
+            filled: CapVec::new(),
         }
     }
 
@@ -4952,7 +4952,7 @@ impl<'n> Store<'n> {
             goal_hits: Vec::new(),
             trace: None,
             traced: None,
-            more_needs: Covariant::new(CapVec::new(), alloc),
+            more_needs: CapVec::new(),
             inferred_outputs: HashMap::new_in(alloc),
             inferring_output_stack: Vec::new(),
             inferred_output_wanted: None,
@@ -5128,7 +5128,7 @@ impl<'n> Store<'n> {
         self.goal_hits = Vec::new();
         self.trace = None;
         self.traced = None;
-        self.more_needs = Covariant::new(CapVec::new(), work);
+        self.more_needs = CapVec::new();
         self.inferred_outputs = HashMap::new_in(work);
         self.inferring_output_stack = Vec::new();
         self.inferred_output_wanted = None;
@@ -6036,7 +6036,7 @@ impl<'n> Store<'n> {
             if matches!(step, Step::Need(_)) && !self.more_needs.is_empty() {
                 // A seed can re-enter the store. Detach this batch until its last seed,
                 // then return the allocation for the next step.
-                let mut more = core::mem::replace(&mut self.more_needs, Covariant::new(CapVec::new(), work));
+                let mut more = core::mem::replace(&mut self.more_needs, CapVec::new());
                 for k in more.iter().rev() {
                     let (w, ws) = self.need_step(*k);
                     if (w, ws) == (need, need_supers) || self.made_step(w, ws) {
@@ -9520,10 +9520,10 @@ impl<'n> Store<'n> {
         let mut inputs = Vec::with_capacity(param_rows.len() + 1);
         let input_names = { tc::extract_param_names_from_zir(v, alloc) }
             .map_err(|why| Why::Program(format!("cannot read parameter names: {why:?}").into_boxed_str(), Range::new(0, 0)))?;
-        let input_names = Covariant::new(input_names, alloc);
+        let input_names = input_names;
         let positional_opt_out = { tc::extract_param_positional_opt_out_from_zir(v, alloc) }
             .map_err(|why| Why::Program(format!("cannot read positional opt-outs: {why:?}").into_boxed_str(), Range::new(0, 0)))?;
-        let positional_opt_out = Covariant::new(positional_opt_out, alloc);
+        let positional_opt_out = positional_opt_out;
         for (k, &n) in param_rows.iter().enumerate() {
             let prm = lf::Param::decode(n)?;
             // `...` (last, blaze-zir's grammar): no input; `c_variadic` below records it.

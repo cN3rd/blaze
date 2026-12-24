@@ -273,7 +273,7 @@ pub fn want_digest_in<'n, N: crate::front2::source::NamesSource<'n>>(names: N, k
     store.make_lives(names, keys, &heads)
         .map_err(|error| HeadDigestError::Ensure { want, error: HeadError::rows(want, error) })?;
     let store: &crate::front2::heads::Store<'n> = store;
-    let mut digests = Covariant::new(Vec::new(), alloc);
+    let mut digests = Vec::new();
     for at in heads.iter().copied() {
         let head = head_record::from_store(store, at).map_err(|error| HeadDigestError::Record { want, at, error })?;
         // What the head means, not how it is spelled: a reformat moves no reader.
@@ -352,7 +352,7 @@ pub fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
 ) -> Result<Vec<(HeadAt, Head<'n>)>, FreezeError> {
     let boxed = import_with_opaque_origins_boxed(names, keys, store, frozen, text_of, alloc, out)?;
     { 
-        let mut heads = Covariant::new(Vec::with_capacity(boxed.len()), out);
+        let mut heads = Vec::with_capacity(boxed.len());
         for (at, head) in boxed.into_items() {
             heads.push((at, blaze_own::Box::into_inner(head)));
         }
@@ -389,8 +389,8 @@ pub fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
 ) -> Result<Vec<(HeadAt, blaze_own::Box<Head<'n>, Alloc<'static>>)>, FreezeError> {
     let want = frozen.want();
     let entries = frozen.heads();
-    let mut heads = Covariant::new(Vec::new(), out);
-    let mut origins = Covariant::new(Vec::new(), out);
+    let mut heads = Vec::new();
+    let mut origins = Vec::new();
     for entry in entries {
         let rec = |error| FreezeError::failed(FreezeFailure::Record { want, at: entry.at, error });
         let text = match entry.at {
@@ -517,10 +517,10 @@ fn verify_opaque_origins<'n, N: NamesSource<'n>>(
 /// no head of their own kind yet (`HeadAt`), so not listed.
 pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc: Alloc<'a>) -> Vec<HeadAt> {
     {
-        let mut out = Covariant::new(Vec::new(), alloc);
+        let mut out = Vec::new();
         // The owner keys are sorted (singletons or the sorted trait members below).
         let opaques_of = |owners: &[ItemKey], out: &mut Vec<HeadAt>| {
-            let mut found = Covariant::new(Vec::new(), alloc);
+            let mut found = Vec::new();
             found.extend(store.opaques.iter().filter(|(_, (owner, _))| owners.binary_search(owner).is_ok()).map(|(k, _)| *k));
             found.sort_unstable();
             out.extend(found.iter().map(|k| HeadAt::Opaque(*k)));
@@ -538,7 +538,7 @@ pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc
                 let ck = checker_of(lib);
                 out.push(HeadAt::Impl(ck));
                 if let Some(head) = store.impls.get(&ck) {
-                    let mut consts = Covariant::new(Vec::new(), alloc);
+                    let mut consts = Vec::new();
                     let held = |k: &ItemKey| store.fns.contains_key(k) || store.fn_gaps.contains_key(k);
                     consts.extend(head.consts.iter().map(|(_, k)| *k).filter(held));
                     consts.sort_unstable();
@@ -553,13 +553,13 @@ pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc
                 // first 16 bytes of its library key (heads.rs `Store::adt`), which no key origin
                 // names, so a search by origin left every enum's ctors out of the record and its
                 // seeded readers found no `Ok` (lane FL, the cost test's body `res`).
-                let mut ctors = Covariant::new(Vec::new(), alloc);
+                let mut ctors = Vec::new();
                 if let Some(row) = store.adts.get(&adt) {
                     ctors.extend(row.variants.iter().map(|v| v.key).filter(|k| store.ctors.contains_key(k)));
                 }
                 ctors.sort_unstable();
                 out.extend(ctors.iter().map(|k| HeadAt::Ctor(*k)));
-                let mut defaults = Covariant::new(Vec::new(), alloc);
+                let mut defaults = Vec::new();
                 if let Some(d) = store.field_defaults.get(&adt) {
                     defaults.extend(d.iter().flatten().copied().filter(|k| store.fns.contains_key(k)));
                 }
@@ -569,7 +569,7 @@ pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc
             Want::Members(lib) => {
                 out.push(HeadAt::Trait(lib));
                 if let Some(head) = store.maps.traits.get(&lib) {
-                    let mut fns = Covariant::new(Vec::new(), alloc);
+                    let mut fns = Vec::new();
                     let held = |k: &ItemKey| store.fns.contains_key(k) || store.fn_gaps.contains_key(k);
                     fns.extend(head.fns.iter().map(|(_, k)| *k).filter(held));
                     if let Some(extra) = store.trait_defs.probe(checker_of(lib)).loaded() {

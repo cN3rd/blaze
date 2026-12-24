@@ -312,7 +312,7 @@ impl<'id> ToolchainImageBuilder<'id> {
             .and_then(|n| n.checked_add(CHECKSUM_LEN))
             .ok_or(ToolchainImageError::SizeOverflow { what: "image total length" })?;
 
-        let mut out = Covariant::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_len).map_err(blaze_own::AllocFailure::from).map_err(ToolchainImageError::Alloc)?, alloc);
+        let mut out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_len).map_err(blaze_own::AllocFailure::from).map_err(ToolchainImageError::Alloc)?;
 
         // 1. Header (32 bytes, 8-byte aligned).
         out.try_extend_from_slice(&TOOLCHAIN_IMAGE_MAGIC)

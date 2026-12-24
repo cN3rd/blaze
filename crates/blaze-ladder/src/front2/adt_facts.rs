@@ -122,11 +122,11 @@ pub struct AdtFactsInput<'s, 'a> {
 impl<'s, 'a> AdtFactsInput<'s, 'a> {
     pub fn new_in(alloc: Alloc<'a>) -> Self {
         AdtFactsInput {
-            rows: Covariant::new(Vec::new(), alloc),
-            declared: Covariant::new(Vec::new(), alloc),
-            fields: Covariant::new(Vec::new(), alloc),
-            decls: Covariant::new(Vec::new(), alloc),
-            laid: Covariant::new(Vec::new(), alloc),
+            rows: Vec::new(),
+            declared: Vec::new(),
+            fields: Vec::new(),
+            decls: Vec::new(),
+            laid: Vec::new(),
             alloc,
         }
     }
@@ -364,10 +364,10 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         self.rows.retain_mut(|row| previous.replace(row.key) != Some(row.key));
         self.decls.sort_unstable_by_key(|d| (d.owner, d.seq));
         let mut table = AdtFactsTable {
-            rows: Covariant::new(Vec::with_capacity(self.rows.len().min(MOST_ADTS)), alloc),
-            variances: Covariant::new(Vec::new(), alloc),
-            params: Covariant::new(Vec::new(), alloc),
-            regions: Covariant::new(Vec::new(), alloc),
+            rows: Vec::with_capacity(self.rows.len().min(MOST_ADTS)),
+            variances: Vec::new(),
+            params: Vec::new(),
+            regions: Vec::new(),
         };
         for row in self.rows.iter() {
             let input = row.input.finish();
@@ -918,11 +918,11 @@ const IMPLIED_DOMAIN: &str = "blaze-ladder front2 implied v1";
 impl<'a> ImpliedInput<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> Self {
         ImpliedInput {
-            laid: Covariant::new(Vec::new(), alloc),
-            cols: Covariant::new(Vec::new(), alloc),
-            pieces: Covariant::new(Vec::new(), alloc),
+            laid: Vec::new(),
+            cols: Vec::new(),
+            pieces: Vec::new(),
             refused: None,
-            whos: Covariant::new(Vec::new(), alloc),
+            whos: Vec::new(),
             alloc,
         }
     }
@@ -1025,14 +1025,14 @@ const UNSEEN: u32 = u32::MAX;
 
 fn tarjan<'a>(edge_at: &[(u32, u32)], edges: &[u32], alloc: Alloc<'a>) -> Option<Groups> {
     let n = edge_at.len();
-    let mut index = Covariant::new(Vec::from_iter(core::iter::repeat_n(UNSEEN, n)), alloc);
-    let mut low = Covariant::new(Vec::from_iter(core::iter::repeat_n(0u32, n)), alloc);
-    let mut on = Covariant::new(Vec::from_iter(core::iter::repeat_n(false, n)), alloc);
-    let mut stack = Covariant::new(Vec::new(), alloc);
-    let mut calls = Covariant::new(Vec::new(), alloc);
+    let mut index = Vec::from_iter(core::iter::repeat_n(UNSEEN, n));
+    let mut low = Vec::from_iter(core::iter::repeat_n(0u32, n));
+    let mut on = Vec::from_iter(core::iter::repeat_n(false, n));
+    let mut stack = Vec::new();
+    let mut calls = Vec::new();
     let mut out = Groups {
-        members: Covariant::new(Vec::new(), alloc),
-        groups: Covariant::new(Vec::new(), alloc),
+        members: Vec::new(),
+        groups: Vec::new(),
     };
     let mut next = 0u32;
     for root in 0..u32::try_from(n).ok()? {

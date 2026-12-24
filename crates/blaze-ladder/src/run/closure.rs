@@ -55,10 +55,10 @@ impl<'a, J> AffinityScheduler<J> {
         let per_worker_cap = per_worker_cap.max(1);
         let steal_low_water = steal_low_water.clamp(1, per_worker_cap);
         let worker_in_flight = {
-            Covariant::new(Vec::from_iter(core::iter::repeat_n(0, active_workers)), alloc)
+            Vec::from_iter(core::iter::repeat_n(0, active_workers))
         };
         let worker_queues = {
-            let mut queues = Covariant::new(Vec::with_capacity(active_workers), alloc);
+            let mut queues = Vec::with_capacity(active_workers);
             for _ in 0..active_workers {
                 queues.push(Covariant::new(VecDeque::new(), alloc));
             }

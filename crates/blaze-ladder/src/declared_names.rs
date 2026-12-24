@@ -58,7 +58,7 @@ pub struct DeclaredNames {
 
 impl<'a> DeclaredNames {
     pub fn new_in(alloc: Alloc<'a>) -> DeclaredNames {
-        DeclaredNames { rows: Covariant::new(Vec::new(), alloc), text: Covariant::new(Vec::new(), alloc), sorted: true }
+        DeclaredNames { rows: Vec::new(), text: Vec::new(), sorted: true }
     }
 
     /// Empties the table for the next instance (a maker reuses one per instance).

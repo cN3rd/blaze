@@ -97,7 +97,7 @@ pub(super) fn compose_edits(
     alloc: Alloc<'static>,
 ) -> Option<CapVec<TextEdit>> {
     let mut merged = {
-        Covariant::new(CapVec::with_capacity(first.len().checked_add(second.len())?), alloc)
+        CapVec::with_capacity(first.len().checked_add(second.len())?)
     };
     // Advance each input once. Between edits, offsets in the intermediate text
     // translate from the end of the last consumed edit in each pass.
@@ -564,12 +564,12 @@ impl Ask {
                 hash.update(&[0]);
             }
         }
-        let mut member = Covariant::new(CapString::new(), alloc);
+        let mut member = CapString::new();
         format_into(&mut member, format_args!("head {:x}", hash.finish()), alloc);
         let key = anon_const_key(checker_of(self.module), member.as_str());
         self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
         let exp_text = {
-            exp_text.map(|t| Covariant::new(CapString::from(t), alloc))
+            exp_text.map(|t| CapString::from(t))
         };
         self.head_owner = Some(HeadOwned { owner, exp_text, edits, member });
         self
@@ -581,7 +581,7 @@ impl Ask {
 
     pub(super) fn attach_marks(self, rows: &[(u32, TextMark)], leading: u32, alloc: Alloc<'static>) -> Self {
         {
-            let mut kept = Covariant::new(<[_]>::to_vec(rows), alloc);
+            let mut kept = <[_]>::to_vec(rows);
             for (start, _) in kept.iter_mut() {
                 *start -= leading;
             }
@@ -598,7 +598,7 @@ impl Ask {
                 hash.update(&offset.to_le_bytes()).update(&mark.to_bytes());
             }
             {
-                let mut member = Covariant::new(CapString::new(), alloc);
+                let mut member = CapString::new();
                 format_into(&mut member, format_args!("marked {:x}", hash.finish()), alloc);
                 let key = anon_const_key(checker_of(self.module), member.as_str());
                 self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
@@ -626,12 +626,12 @@ impl Ask {
                 .update(&[u8::from(is_const)]);
         }
         {
-            let mut member = Covariant::new(CapString::new(), alloc);
+            let mut member = CapString::new();
             format_into(&mut member, format_args!("shadowed {:x}", hash.finish()), alloc);
             let key = anon_const_key(checker_of(self.module), member.as_str());
             self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
-            let params_vec = Covariant::new(<[_]>::to_vec(params), alloc);
-            let consts_vec = Covariant::new(<[_]>::to_vec(consts), alloc);
+            let params_vec = <[_]>::to_vec(params);
+            let consts_vec = <[_]>::to_vec(consts);
             self.shadowed_params = Some(ShadowedParams { member, params: params_vec, consts: consts_vec });
         }
         self
@@ -704,7 +704,7 @@ pub(super) fn file_parts_marks<'n>(
         return Ok(());
     }
     rows.sort_unstable_by_key(|&(at, _)| at);
-    let bytes = { Covariant::new(blaze_zir::body::mark_site::column_of_copy(decl, rows.as_slice(), alloc)?, alloc) };
+    let bytes = { blaze_zir::body::mark_site::column_of_copy(decl, rows.as_slice(), alloc)? };
     let frame = *columns.allocator();
     let (column, _) = OriginsRef::open(frame.alloc_slice_copy(&bytes))?;
     columns.insert(item, TextMarks { text: decl, column });
@@ -730,7 +730,7 @@ fn file_marks<'n>(
         }
         rows
     };
-    let bytes = { Covariant::new(blaze_zir::body::mark_site::column_of_copy(text, rows.as_slice(), alloc)?, alloc) };
+    let bytes = { blaze_zir::body::mark_site::column_of_copy(text, rows.as_slice(), alloc)? };
     let frame = *columns.allocator();
     let (column, _) = OriginsRef::open(frame.alloc_slice_copy(&bytes))?;
     columns.insert(item, TextMarks { text, column });
@@ -778,7 +778,7 @@ pub fn self_value_typed<H: super::types::Heads + ?Sized>(
             None
         };
         if let Some((owner, exp_text, site)) = head_owner {
-            let edits = edits.unwrap_or_else(|| Covariant::new(CapVec::new(), alloc));
+            let edits = edits.unwrap_or_else(|| CapVec::new());
             ask = ask.in_head_item(owner, exp_text, site, edits, alloc);
         }
         if let Some(rows) = carried_marks {
@@ -811,7 +811,7 @@ pub(super) fn head_marks_with_edits(
     r: blaze_surface::Range,
 ) -> Result<Option<CapVec<(u32, TextMark)>>, Why> {
     let Ok(item) = blaze_zir::body::mark_site::ItemMarks::of(orig, marks) else { return Ok(None) };
-    let mut rows = Covariant::new(CapVec::new(), alloc);
+    let mut rows = CapVec::new();
     if edits.is_empty() {
         if orig != asked {
             return Ok(None);

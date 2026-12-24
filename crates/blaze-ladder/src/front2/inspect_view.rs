@@ -886,13 +886,13 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
             );
             let qualified = { let alloc = scratch;
                 if let Some(cont) = frame.container.as_ref().filter(|cont| !cont.is_empty() && kind != ItemKind::Impl) {
-                    let mut q = Covariant::new(String::with_capacity(cont.len().saturating_add(short_name.len()).min(4096) + 2), alloc);
+                    let mut q = String::with_capacity(cont.len().saturating_add(short_name.len()).min(4096) + 2);
                     q.push_str(cont.as_str());
                     q.push_str("::");
                     q.push_str(short_name);
                     q
                 } else {
-                    Covariant::new(String::from(short_name), alloc)
+                    String::from(short_name)
                 }
             };
 
@@ -924,7 +924,7 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
             {
                 { let alloc = scratch;
                     let container = (kind != ItemKind::Module)
-                        .then(|| Covariant::new(String::from(short_name), alloc));
+                        .then(|| String::from(short_name));
                     next_frames.push(FrameItem {
                         parent: Some(idx),
                         container,
@@ -936,10 +936,10 @@ fn collect_file_items<'src, 'mem, A: Allocator + Copy>(
 
             if index_item {
                 { let alloc = scratch;
-                    let summary = Covariant::new(String::from(summary_opt.unwrap_or("")), alloc);
-                    let doc = doc_opt.unwrap_or_else(|| Covariant::new(String::new(), alloc));
+                    let summary = String::from(summary_opt.unwrap_or(""));
+                    let doc = doc_opt.unwrap_or_else(|| String::new());
                     out_defs.push(DefRecord {
-                        short_name: Covariant::new(String::from(short_name), alloc),
+                        short_name: String::from(short_name),
                         qualified_name: qualified,
                         kind: kind_str,
                         signature: sig,
@@ -1361,7 +1361,7 @@ fn extract_clean_signature<'mem>(
         .trim();
 
     // Collapse multi-line signatures into one clean readable line.
-    let mut out = Covariant::new(String::with_capacity(trimmed.len().min(160)), alloc);
+    let mut out = String::with_capacity(trimmed.len().min(160));
     let mut prev_ws = false;
     for ch in trimmed.chars() {
         if ch.is_whitespace() {
@@ -1388,7 +1388,7 @@ fn extract_doc_from_slice<'mem>(
     max_chars: usize,
     alloc: Alloc<'mem>,
 ) -> Option<String> {
-    let mut out = Covariant::new(String::new(), alloc);
+    let mut out = String::new();
     let mut chars = 0usize;
     let mut truncated = false;
 
@@ -1514,7 +1514,7 @@ fn expand_use_tree<'src, 'mem>(
 ) {
     let mut stack = Vec::new();
     { let alloc = scratch;
-        stack.push(UseTreeEntry { prefix: Covariant::new(Vec::new(), alloc), rest_start: 0, rest_end: tree.len() });
+        stack.push(UseTreeEntry { prefix: Vec::new(), rest_start: 0, rest_end: tree.len() });
     }
     let mut parts = Vec::new();
     let mut steps = 0usize;
@@ -1567,7 +1567,7 @@ fn expand_use_tree<'src, 'mem>(
                 for &(ps, pe) in parts.iter().rev() {
                     { let alloc = scratch;
                         stack.push(UseTreeEntry {
-                            prefix: Covariant::new(<[_]>::to_vec(base.as_slice()), alloc),
+                            prefix: <[_]>::to_vec(base.as_slice()),
                             rest_start: inner_base_off + ps,
                             rest_end: inner_base_off + pe,
                         });

@@ -64,7 +64,7 @@ pub(crate) struct TlsVars {
 
 impl TlsVars {
     pub(crate) fn new() -> TlsVars {
-        TlsVars { order: Covariant::new(CapVec::new(), Alloc::global()) }
+        TlsVars { order: CapVec::new() }
     }
 
     /// How many thread-locals are numbered: the descriptor's `count` once
@@ -317,7 +317,7 @@ pub fn make_ender_entry<'a>(isa: blaze_emit::Isa, alloc: Alloc<'a>) -> Result<En
     let func = index::ender(alloc).map_err(CodeRecordError::Ender)?;
     let funcs = index::ENDER_IMPORTS.map(Callee::C);
     let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
-    let mut declared = Covariant::new(CapVec::new(), alloc);
+    let mut declared = CapVec::new();
     make_entry(func.verified(), &names, crate::front2::builtins_shim::Routines::NONE, &mut declared, isa, alloc)
 }
 

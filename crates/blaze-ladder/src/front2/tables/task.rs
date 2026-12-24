@@ -1384,7 +1384,7 @@ pub fn check_body_item<'n, 'w>(
 fn check_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, work: Alloc<'w>, out: SharedAlloc<'a>, coverage: Coverage) -> Result<BodyChecked<'a, 'w>, TaskError> {
     let BodyReads { out: digest, failed, findings, reads, bytes, held, said, goal_hits, read_tally, work: mut work_bytes, typed, .. } = record_body(tables, task, frame, work, coverage, true)?;
     let mut made = SVec::new_in(out);
-    let mut cells = {  Covariant::new(CapVec::with_capacity(reads.len()), work) };
+    let mut cells = {  CapVec::with_capacity(reads.len()) };
     for read in &reads {
         let Some(id) = cell_id(tables, *read)? else { continue };
         let saw = make.make(&id, &mut made).map_err(TaskError::Make)?;
@@ -1570,17 +1570,17 @@ pub fn compare_asks<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFra
         out: ContentId([0; 32]),
         failed: true,
         findings: 0,
-        reads: Covariant::new(CapVec::new(), work),
-        said: Covariant::new(CapVec::new(), work),
+        reads: CapVec::new(),
+        said: CapVec::new(),
         read_tally: Default::default(),
         work: Default::default(),
-        const_texts: Covariant::new(CapVec::new(), frame.alloc),
-        locals: Covariant::new(CapVec::new(), work),
+        const_texts: CapVec::new(),
+        locals: CapVec::new(),
         typed: None,
         typed_stalled: false,
-        bytes: Covariant::new(CapVec::new(), work),
-        held: Covariant::new(CapVec::new(), work),
-        goal_hits: Covariant::new(CapVec::new(), work),
+        bytes: CapVec::new(),
+        held: CapVec::new(),
+        goal_hits: CapVec::new(),
         asked: blaze_ask::Counts::default(),
     };
     let body = task.planned.name;
@@ -1590,8 +1590,8 @@ pub fn compare_asks<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFra
         }
         // Both refused: equal when they refuse with one text (`TaskError` has no `Eq`).
         (Err(a), Err(o)) => {
-            let mut at = Covariant::new(CapString::new(), work);
-            let mut ot = Covariant::new(CapString::new(), work);
+            let mut at = CapString::new();
+            let mut ot = CapString::new();
             let shown = write!(at, "{a}").is_ok() && write!(ot, "{o}").is_ok();
             if shown && at.as_str() == ot.as_str() { Ok(()) } else { Err(AsksDiffer { body, again: empty(), once: empty(), errors: (Some(a), Some(o)) }) }
         }
@@ -1791,8 +1791,8 @@ pub fn compare_repeats<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &Body
             }
         }
         (Err(a), Err(o)) => {
-            let mut at = Covariant::new(CapString::new(), work);
-            let mut ot = Covariant::new(CapString::new(), work);
+            let mut at = CapString::new();
+            let mut ot = CapString::new();
             if write!(at, "{a}").is_ok() && write!(ot, "{o}").is_ok() && at.as_str() == ot.as_str() {
                 return Ok(Default::default());
             }
@@ -2067,7 +2067,7 @@ fn record_body_as<'n, 'w>(
     let mut guard = body_world(view, &observed, bulk_tables_cache, name, own, frame, asks, alloc, stretch_store)?;
     drop(setup);
     let root = Listed { body, at: None, entry: None };
-    let mut goal_hits = Covariant::new(CapVec::new(), alloc);
+    let mut goal_hits = CapVec::new();
     let mut seed_error = None;
     let check = |w: &mut ProjectWorld<'n, Tables<'_, 'n>>, b| {
         recorder.checking(Some("the body's type and borrow check"));
@@ -2194,21 +2194,21 @@ fn collect_body_reads<'v, 'n, 'w>(
     // Each fn declared in a reached body: checked here, so covered by this check. A local is
     // always written `Free` (every_body.rs `each_from`); the root is the one with no `within`.
     recorder.checking(Some("the body's local function key list"));
-    let mut locals: CapVec<ItemKey> = { Covariant::new(CapVec::with_capacity(reached.len().saturating_sub(1)), alloc) };
+    let mut locals: CapVec<ItemKey> = { CapVec::with_capacity(reached.len().saturating_sub(1)) };
     for one in reached.iter().filter(|one| one.within.is_some()) {
         if let BodyRef::Free(key) = one.listed.body {
             locals.push(key);
         }
     }
     let reading = Cost::enter(frame.cost, Part::Reads);
-    let mut owned_bytes = Covariant::new(CapString::new(), alloc);
+    let mut owned_bytes = CapString::new();
     let sorted_report = matches!(report, ReadReport::Sorted);
     let bytes = match report {
         ReadReport::Entry(encoding) => encoding,
         ReadReport::Distinct | ReadReport::Sorted => &mut owned_bytes,
     };
     bytes.clear();
-    let mut said = Covariant::new(CapVec::new(), alloc);
+    let mut said = CapVec::new();
     let mut failed = false;
     let mut findings = 0u32;
     // Deduplicate `facts.rows` by `(row.fact.key, is_impl_or_opaque)` before `fact_read` /
@@ -2263,11 +2263,11 @@ fn collect_body_reads<'v, 'n, 'w>(
     // THE CONTROL'S INSTRUMENT: the cell of each head the body's own store holds, beside the
     // read list (tests: every one must be in it; the store makes a head only when asked).
     recorder.checking(Some("the body's held head list"));
-    let mut held_keys = Covariant::new(CapVec::new(), alloc);
+    let mut held_keys = CapVec::new();
     if sorted_report {
         world.each_held_head(&mut |k| { held_keys.push(k) });
     }
-    let mut held: CapVec<(TableRead, u128)> = { Covariant::new(CapVec::with_capacity(held_keys.len()), alloc) };
+    let mut held: CapVec<(TableRead, u128)> = { CapVec::with_capacity(held_keys.len()) };
     for &k in held_keys.iter() {
         if let Some(read) = fact_read(view.records(), &world.front.keys, FactKind::Head, k, None, alloc)? {
             held.push((read, k));
@@ -2277,7 +2277,7 @@ fn collect_body_reads<'v, 'n, 'w>(
     recorder.checking(Some("the body's constant definition reads"));
     let world_const_texts = world.take_const_texts().map_err(TaskError::Full)?;
     let const_texts = { 
-        Covariant::new(<[_]>::to_vec(world_const_texts.as_slice()), frame.alloc)
+        <[_]>::to_vec(world_const_texts.as_slice())
     };
     drop(world_const_texts);
     let asked = *world.store.asked.borrow();
@@ -2289,7 +2289,7 @@ fn collect_body_reads<'v, 'n, 'w>(
     // The root's verdict bytes, then each local fn's (a root with no local fn keeps its bytes).
     let digest = ContentId::of(OUT_DOMAIN, bytes.as_bytes());
     let verdict_capacity = bytes.capacity();
-    let bytes = Covariant::new(replace_linear(&mut owned_bytes, CapString::new()).into_bytes(), alloc);
+    let bytes = replace_linear(&mut owned_bytes, CapString::new()).into_bytes();
     let held_bytes = byte_size(held_keys.capacity(), core::mem::size_of::<u128>()) + byte_size(held.capacity(), core::mem::size_of::<(TableRead, u128)>());
     let said_bytes = byte_size(said.capacity(), core::mem::size_of::<Said>())
         + said.iter().map(|s| byte_size(s.words.capacity(), 1) + s.within.as_ref().map_or(0, |w| byte_size(w.capacity(), 1)) + if let SaidWhat::NotChecked { cause } = &s.what { byte_size(cause.capacity(), 1) } else { 0 }).sum::<u64>();
@@ -2334,7 +2334,7 @@ fn local_path<'n, 'a, T>(
     let Some((mut parent, leaf)) = within else { return Ok(None) };
     let root = reached.first().ok_or(TaskError::Write)?.listed.body;
     if parent == root {
-        return Ok(Some(Covariant::new(CapString::from(leaf), alloc)));
+        return Ok(Some(CapString::from(leaf)));
     }
     // Only nested diagnostics need an index. Build it once so sibling paths never
     // rescan the reached list looking for the same parent.
@@ -2360,7 +2360,7 @@ fn local_path<'n, 'a, T>(
         names.push(name);
         parent = outer;
     }
-    let mut path = Covariant::new(CapString::new(), alloc);
+    let mut path = CapString::new();
     for name in names.iter().rev() {
         path.push_str(name);
         path.push_str("::");
@@ -2379,7 +2379,7 @@ fn append_said<'n, 'a>(
     mut local_path: impl FnMut() -> Result<Option<CapString>, TaskError>,
 ) -> Result<(), TaskError> {
     let alloc = said.1;
-    let text = |s: &str| { Covariant::new(CapString::from(s), alloc) };
+    let text = |s: &str| { CapString::from(s) };
     let first = said.len();
     let mut push = |what, start, end, words| -> Result<(), TaskError> {
         let within = if said.len() == first {
@@ -2425,7 +2425,7 @@ fn append_said<'n, 'a>(
     }
     if let Some(refused) = borrows.refused.as_ref().filter(|refused| !matches!(refused, BorrowRefused::Untyped(_))) {
         let (start, end) = refused.range().unwrap_or((0, 0));
-        let mut words = Covariant::new(CapString::new(), alloc);
+        let mut words = CapString::new();
         match refused {
             BorrowRefused::Bound(bound @ blaze_flow::Bound::TierTwo { function, .. }) =>
                 write!(words, "{}", bound.in_function(ItemShown::of(names, keys, *function))),
@@ -2459,9 +2459,9 @@ pub enum Facts {
 
 /// A body's verdict and borrow verdict as canonical bytes: what a body result's `out` digests.
 pub fn verdict_bytes<'a>(verdict: &BodyVerdict<'_>, borrows: &BorrowVerdict, facts: Facts, alloc: Alloc<'a>) -> Result<CapVec<u8>, TaskError> {
-    let mut text = Covariant::new(CapString::new(), alloc);
+    let mut text = CapString::new();
     write_verdict(&mut text, verdict, borrows, facts)?;
-    Ok(Covariant::new(replace_linear(&mut text, CapString::new()).into_bytes(), alloc))
+    Ok(replace_linear(&mut text, CapString::new()).into_bytes())
 }
 
 fn write_verdict(text: &mut CapString, verdict: &BodyVerdict<'_>, borrows: &BorrowVerdict, facts: Facts) -> Result<(), TaskError> {

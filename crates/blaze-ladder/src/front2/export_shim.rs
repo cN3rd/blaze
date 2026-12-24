@@ -44,7 +44,7 @@ use super::reach::Reached;
 use super::source::NamesSource;
 
 fn own_str<'a>(s: &str, alloc: Alloc<'a>) -> String {
-    Covariant::new(String::from(s), alloc)
+    String::from(s)
 }
 
 fn shown_lib<'n, 'a, S: NamesSource<'n>>(names: S, key: LibKey, alloc: Alloc<'a>) -> String {
@@ -351,7 +351,7 @@ pub fn linked_crates<'n, 'a, S: NamesSource<'n>>(
             });
         }
     };
-    let mut out = Covariant::new(Vec::new(), alloc);
+    let mut out = Vec::new();
     for krate in linked.crates() {
         let unread = || ExportRefused::Unread { symbol: own_str(symbol, alloc), krate };
         if names.proc_macro(krate).ok_or_else(unread)? {
@@ -392,7 +392,7 @@ fn definition_in_tier<'n, 'a, S: NamesSource<'n>>(
         if compiler_builtins_weak && !super::builtins_shim::is_compiler_builtins_crate(names, krate) {
             continue;
         }
-        let mut candidates = Covariant::new(Vec::new(), alloc);
+        let mut candidates = Vec::new();
         let listed = names.each_export_candidate(krate, alloc, &mut |key, name, has_no_mangle, has_export_name| {
             // Fast pre-filter: a `#[no_mangle]`-only item can only export its own identifier, so
             // skip it without opening its source file unless its name matches `symbol`.

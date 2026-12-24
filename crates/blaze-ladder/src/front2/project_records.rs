@@ -177,7 +177,7 @@ fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, 
         None => true,
         Some(files) => matches!(names.written_in(key), Some(At::File(file)) if files.0.contains(&file)),
     };
-    let mut items = Covariant::new(Vec::new(), alloc);
+    let mut items = Vec::new();
     names.each_item(krate, &mut |key, _module| { items.push(key) });
     // Each file's text, asked once: a body's start is its text's offset in it.
     let mut files = guard(blaze_hash::cap::Map::new(), alloc);
@@ -192,8 +192,8 @@ fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, 
         }?;
         super::project::every_body::offset_in(base, text)
     };
-    let mut out = Covariant::new(Vec::new(), alloc);
-    let mut members = Covariant::new(Vec::new(), alloc);
+    let mut out = Vec::new();
+    let mut members = Vec::new();
     for &key in items.iter() {
         let Some(kind) = names.kind_of_item(key) else { continue };
         let value = matches!(kind, ItemKind::Const | ItemKind::Static);
@@ -359,7 +359,7 @@ impl<'n> ByChain<'n> {
 /// chain computed by `chain` from the body's entry in its file's outline. Each file is
 /// outlined at most once; the rows and any outline made live in `alloc`.
 pub fn index_by_chain<'n, S: BodySource<'n>>(names: S, listed: &[Listed<'n>], chain: ChainOf<'_>, alloc: Alloc<'n>) -> Result<ByChain<'n>, ChainError<'n>> {
-    let mut placed = Covariant::new(Vec::new(), alloc);
+    let mut placed = Vec::new();
     let mut unplaced = 0u32;
     for l in listed {
         match l.entry {
@@ -368,7 +368,7 @@ pub fn index_by_chain<'n, S: BodySource<'n>>(names: S, listed: &[Listed<'n>], ch
         }
     }
     placed.sort_unstable();
-    let mut rows = Covariant::new(Vec::new(), alloc);
+    let mut rows = Vec::new();
     let mut remaining = placed.as_slice();
     while let Some(&(file, entry, body)) = remaining.first() {
         let count = remaining.iter().take_while(|row| row.0 == file).count();
@@ -407,7 +407,7 @@ pub fn index_outlined_by_chain<'n>(
     chain: ChainOf<'_>,
     alloc: Alloc<'n>,
 ) -> Result<ByChain<'n>, ChainError<'n>> {
-    let mut placed = { Covariant::new(Vec::with_capacity(listed.len()), alloc) };
+    let mut placed = { Vec::with_capacity(listed.len()) };
     for l in listed {
         match l.entry {
             Some((at, entry)) if at == file => { placed.push((entry.0, l.body)) },
@@ -415,7 +415,7 @@ pub fn index_outlined_by_chain<'n>(
         }
     }
     placed.sort_unstable();
-    let mut rows = { Covariant::new(Vec::with_capacity(placed.len()), alloc) };
+    let mut rows = { Vec::with_capacity(placed.len()) };
     chain_rows(file, placed.iter().copied(), text, outline, chain, &mut rows)?;
     by_chain_of(rows, 0, alloc)
 }
@@ -434,7 +434,7 @@ pub fn index_view_by_chain<'n>(
     chain: &dyn Fn(FileItemsView<'_>, ItemIndex) -> ContentId,
     alloc: Alloc<'n>,
 ) -> Result<ByChain<'n>, ChainError<'n>> {
-    let mut placed = { Covariant::new(Vec::with_capacity(listed.len()), alloc) };
+    let mut placed = { Vec::with_capacity(listed.len()) };
     for l in listed {
         match l.entry {
             Some((at, entry)) if at == file => { placed.push((entry.0, l.body)) },
@@ -443,7 +443,7 @@ pub fn index_view_by_chain<'n>(
     }
     placed.sort_unstable();
     let cap = only_entries.map_or(placed.len(), |wanted| wanted.len().min(placed.len()));
-    let mut rows = { Covariant::new(Vec::with_capacity(cap), alloc) };
+    let mut rows = { Vec::with_capacity(cap) };
     for &(entry, body) in placed.iter() {
         let idx = ItemIndex(entry);
         let Some(found) = view.item(idx) else {
@@ -506,7 +506,7 @@ fn by_chain_of<'n>(mut rows: Vec<(u32, ContentId, u32, BodyRef<'n>)>, unplaced: 
             }
         }
     }
-    let mut kept = { Covariant::new(Vec::with_capacity(rows.len()), alloc) };
+    let mut kept = { Vec::with_capacity(rows.len()) };
     kept.extend(rows.iter().map(|&(file, chain, _, body)| (file, chain, body)));
     Ok(ByChain { rows: kept, unplaced })
 }

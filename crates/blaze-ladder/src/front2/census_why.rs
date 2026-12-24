@@ -66,7 +66,7 @@ pub struct WhyBlock<'a> {
 impl<'a> WhyBlock<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> WhyBlock<'a> {
         let lines = {
-            Covariant::new(Vec::with_capacity(MOST_LINES), alloc)
+            Vec::with_capacity(MOST_LINES)
         };
         WhyBlock { lines, more: 0, alloc }
     }
@@ -79,7 +79,7 @@ impl<'a> WhyBlock<'a> {
             return;
         }
         { let alloc = self.alloc;
-            let mut said = Covariant::new(String::new(), alloc);
+            let mut said = String::new();
             if TextWriter(&mut said, alloc).write_fmt(args).is_err() {
                 said.clear();
                 said.push_str("(a line of this block did not format)");
@@ -125,7 +125,7 @@ impl fmt::Write for TextWriter<'_, '_> {
 /// `text` on one line (each newline a space), cut at `most` characters with `...` after.
 pub fn flat_cut<'a>(text: &str, most: usize, alloc: Alloc<'a>) -> String {
     {
-        let mut out = Covariant::new(String::with_capacity(text.len().min(most.saturating_add(3))), alloc);
+        let mut out = String::with_capacity(text.len().min(most.saturating_add(3)));
         for (n, c) in text.chars().enumerate() {
             if n == most {
                 out.push_str("...");
@@ -141,7 +141,7 @@ pub fn flat_cut<'a>(text: &str, most: usize, alloc: Alloc<'a>) -> String {
 /// last thing needed leads. A text with no marker is one link.
 pub fn chain_links<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Vec<&'t str> {
     {
-        let mut links = Covariant::new(Vec::with_capacity(4), alloc);
+        let mut links = Vec::with_capacity(4);
         links.extend(chain_parts(text));
         links.reverse();
         links
@@ -167,7 +167,7 @@ fn chain_parts(text: &str) -> impl Iterator<Item = &str> {
 pub fn marked_line<'a>(text: &str, start: usize, end: usize, alloc: Alloc<'a>) -> Option<(usize, String)> {
     let (number, parts) = marked_parts(text, start, end)?;
     {
-        let mut out = Covariant::new(String::with_capacity(parts.iter().map(|part| part.len()).sum()), alloc);
+        let mut out = String::with_capacity(parts.iter().map(|part| part.len()).sum());
         for part in parts {
             out.push_str(part);
         }
@@ -244,7 +244,7 @@ fn each_plain_segment<'t>(written: &'t str, mut each: impl FnMut(&'t str)) {
 }
 
 fn segment_scratch<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Vec<&'t str> {
-    let mut out = Covariant::new(Vec::with_capacity(4), alloc);
+    let mut out = Vec::with_capacity(4);
     each_plain_segment(written, |segment| {
         out.push(segment);
     });
@@ -254,7 +254,7 @@ fn segment_scratch<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Vec<&'t str> {
 /// Each `ItemKey(..)` token of `text`, in order, each once.
 pub fn key_tokens<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Vec<&'t str> {
     {
-        let mut out = Covariant::new(Vec::with_capacity(4), alloc);
+        let mut out = Vec::with_capacity(4);
         let mut seen = Covariant::new(blaze_hash::cap::Set::new(), alloc);
         for token in key_parts(text) {
             if seen.insert(token, alloc) {
@@ -363,7 +363,7 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
     let module_token = why.find("PathError { module: ").and_then(|at| key_parts(why.get(at..)?).next());
     let mut module = None;
     if let Some(token) = module_token {
-        let mut shown = Covariant::new(String::new(), alloc);
+        let mut shown = String::new();
         let mut matching = None;
         let mut found = 0usize;
         for m in names.modules(krate) {
@@ -397,7 +397,7 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
         Some(ch) => ch.as_slice(),
         None => core::slice::from_ref(&module),
     };
-    let mut shown_chain = Covariant::new(String::new(), alloc);
+    let mut shown_chain = String::new();
     for (i, m) in chain.iter().enumerate() {
         if i > 0 {
             shown_chain.push_str(" < ");
@@ -408,7 +408,7 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
     let notes = expand_notes(c, alloc);
 
     // (i) the calls filed in those modules that were refused or made no text, by place.
-    let mut calls = Covariant::new(Vec::with_capacity(16), alloc);
+    let mut calls = Vec::with_capacity(16);
     for (&key, call) in c.tables.calls.iter() {
         if let Some(depth) = chain.iter().position(|m| *m == call.module) {
             calls.push((depth, call.loc.file, call.loc.offset, key));
@@ -435,7 +435,7 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
                 continue;
             }
         };
-        let mut line = Covariant::new(String::new(), alloc);
+        let mut line = String::new();
         let _ = write!(TextWriter(&mut line, alloc), "call `{}` ({}) at ", call.name, shape(call.kind));
         loc_line(c, call.loc, &mut line, alloc);
         let _ = write!(TextWriter(&mut line, alloc), ": {state}");
@@ -453,7 +453,7 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
 
     // (ii) every call of the crate whose output declares `name`, and every attribute or derive
     // call on an item of that name (its input declares it).
-    let mut writers = Covariant::new(Vec::with_capacity(4), alloc);
+    let mut writers = Vec::with_capacity(4);
     for (&key, call) in c.tables.calls.iter() {
         let on_item = call.kind != CallShape::FnLike && declares_named(call.input, name);
         let made = c.expansions.get(&key).and_then(|e| e.made).is_some_and(|m| outline_declares(m.text, &m.outline, name));
@@ -467,7 +467,7 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
     }
     for &(_, _, key) in writers.iter() {
         let Some(call) = c.tables.calls.get(&key) else { continue };
-        let mut line = Covariant::new(String::new(), alloc);
+        let mut line = String::new();
         let _ = write!(TextWriter(&mut line, alloc), "`{}` ({}) in `{}` at ", call.name, shape(call.kind), c.path_of(call.module).unwrap_or("?"));
         loc_line(c, call.loc, &mut line, alloc);
         match c.expansions.get(&key) {
@@ -522,7 +522,7 @@ fn header_path<'n>(names: &'n Names<'n>, impl_: LibKey, why: &str, block: &mut W
             found += 1;
             let attrs = item_attrs(&c.cfg, &f.outline, item, f.text, alloc);
             let line_no = 1 + f.text.bytes().take(u32_idx(item.range.start)).filter(|&b| b == b'\n').count();
-            let mut cfgs = Covariant::new(String::new(), alloc);
+            let mut cfgs = String::new();
             for a in f.outline.attrs(item) {
                 if matches!(a.kind, AttrKind::Cfg | AttrKind::CfgAttr) {
                     cfgs.push(' ');
@@ -550,7 +550,7 @@ fn member_head<'n>(names: &'n Names<'n>, container: LibKey, said: &str, block: &
         block.line(format_args!("not recorded: the refused range (no `Range {{ start, end }}` in the refusal)"));
         return;
     };
-    let mut shown = Covariant::new(String::new(), alloc);
+    let mut shown = String::new();
     let member = names.members(container).and_then(|ms| {
         ms.iter().find(|m| {
             shown.clear();
@@ -589,7 +589,7 @@ fn refused_range<'n>(names: &'n Names<'n>, owner: LibKey, written_by: Option<Opt
         },
     };
     if let Some(call) = by {
-        let mut line = Covariant::new(String::new(), alloc);
+        let mut line = String::new();
         match c.tables.calls.get(&call) {
             Some(cs) => {
                 let _ = write!(TextWriter(&mut line, alloc), "written by `{}` ({}) at ", cs.name, shape(cs.kind));
@@ -621,7 +621,7 @@ fn refused_range<'n>(names: &'n Names<'n>, owner: LibKey, written_by: Option<Opt
 
 /// Case (b): a chain of constants and bodies, innermost first, each key by its path.
 fn const_chain<'n>(names: &'n Names<'n>, whole: &str, block: &mut WhyBlock<'_>, alloc: Alloc<'_>) {
-    let mut links = Covariant::new(Vec::with_capacity(4), alloc);
+    let mut links = Vec::with_capacity(4);
     for link in chain_parts(whole) {
         links.push(link);
     }
@@ -629,7 +629,7 @@ fn const_chain<'n>(names: &'n Names<'n>, whole: &str, block: &mut WhyBlock<'_>, 
         let role = if i == 0 { "innermost" } else { "needed by" };
         block.line(format_args!("{}. {role}: {link}", i + 1));
     }
-    let mut tokens = Covariant::new(Vec::with_capacity(4), alloc);
+    let mut tokens = Vec::with_capacity(4);
     for token in key_parts(whole) {
         if !tokens.contains(&token) {
             tokens.push(token);
@@ -639,7 +639,7 @@ fn const_chain<'n>(names: &'n Names<'n>, whole: &str, block: &mut WhyBlock<'_>, 
         }
     }
     for (token, key) in keys_by_shown(names, tokens.as_slice(), alloc).iter() {
-        let mut line = Covariant::new(String::new(), alloc);
+        let mut line = String::new();
         let _ = write!(TextWriter(&mut line, alloc), "{token} is {} at ", ItemShown::of_lib(names, *key));
         place_line(names, *key, &mut line, alloc);
         block.line(format_args!("{}", line.as_str()));
@@ -659,7 +659,7 @@ fn other<'n>(names: &'n Names<'n>, row: &LeftOut, block: &mut WhyBlock<'_>, allo
     };
     match key {
         Some(k) => {
-            let mut line = Covariant::new(String::new(), alloc);
+            let mut line = String::new();
             let _ = write!(TextWriter(&mut line, alloc), "the item {} at ", ItemShown::of_lib(names, k));
             place_line(names, k, &mut line, alloc);
             if let Some(LeftAt::In { range, .. }) = row.at {
@@ -791,7 +791,7 @@ fn resolved_macro<'n>(names: &'n Names<'n>, module: LibKey, written: &str, out: 
 
 /// `a::b` with its kind's prefix.
 fn path_text<'a>(kind: PathKind, segments: &[&str], alloc: Alloc<'a>) -> String {
-    let mut out = Covariant::new(String::new(), alloc);
+    let mut out = String::new();
     match kind {
         PathKind::Plain => {}
         PathKind::Crate => out.push_str("crate::"),
@@ -817,7 +817,7 @@ fn path_text<'a>(kind: PathKind, segments: &[&str], alloc: Alloc<'a>) -> String 
 
 /// The crate's expansion notes by call key, sorted.
 fn expand_notes<'c, 'a>(c: &'c CrateNames<'_>, alloc: Alloc<'a>) -> Vec<(LibKey, &'c ExpandNote<'c>)> {
-    let mut out = Covariant::new(Vec::with_capacity(16), alloc);
+    let mut out = Vec::with_capacity(16);
     for n in c.notes.iter() {
         if let NamesNote::Expand { call, note, .. } = n {
             out.push((*call, note));
@@ -836,11 +836,11 @@ fn notes_of<'l, 'c>(notes: &'l [(LibKey, &'c ExpandNote<'c>)], call: LibKey) -> 
 /// The library key each token (`ItemKey(..)`, a key's `Debug`, library or checker) names, by
 /// reading every item and module of every crate once; a token two keys show as is listed twice.
 fn keys_by_shown<'t, 'a>(names: &Names<'_>, tokens: &[&'t str], alloc: Alloc<'a>) -> Vec<(&'t str, LibKey)> {
-    let mut out = Covariant::new(Vec::with_capacity(tokens.len()), alloc);
+    let mut out = Vec::with_capacity(tokens.len());
     if tokens.is_empty() {
         return out;
     }
-    let mut shown = Covariant::new(String::new(), alloc);
+    let mut shown = String::new();
     for krate in 0..names.crates().len() {
         let items = names.items(krate).map(|(key, _, _)| key);
         let modules = names.modules(krate).map(|m| m.key);

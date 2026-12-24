@@ -340,14 +340,14 @@ fn room(slots: &mut CapVec<u32>, rows: usize, hash_of: impl Fn(usize) -> Option<
 impl<'s> Forest {
     fn new_in(scratch: Alloc<'s>) -> Forest {
         Forest {
-            spans: Covariant::new(CapVec::new(), scratch),
-            by_bytes: Covariant::new(CapVec::new(), scratch),
-            memo: Covariant::new(CapVec::new(), scratch),
-            by_ty: Covariant::new(CapVec::new(), scratch),
-            node: Covariant::new(CapVec::new(), scratch),
-            frames: Covariant::new(CapVec::new(), scratch),
-            kids: Covariant::new(CapVec::new(), scratch),
-            done: Covariant::new(CapVec::new(), scratch),
+            spans: CapVec::new(),
+            by_bytes: CapVec::new(),
+            memo: CapVec::new(),
+            by_ty: CapVec::new(),
+            node: CapVec::new(),
+            frames: CapVec::new(),
+            kids: CapVec::new(),
+            done: CapVec::new(),
         }
     }
 

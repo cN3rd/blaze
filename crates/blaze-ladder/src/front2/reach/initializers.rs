@@ -69,7 +69,7 @@ pub(super) struct Initializers {
 
 impl Initializers {
     pub(super) fn new() -> Initializers {
-        Initializers { seen: Covariant::new(CapVec::new(), Alloc::global()), bodies_read: 0, firsts_read: false, coerced: super::instances::Coerced::default() }
+        Initializers { seen: CapVec::new(), bodies_read: 0, firsts_read: false, coerced: super::instances::Coerced::default() }
     }
 
     /// Notes each static and constant `c` names that is not noted yet, with the body that

@@ -410,8 +410,8 @@ impl<'a> RootTable<'a> {
     fn new(alloc: Alloc<'a>) -> Self {
         Self {
             rows: DeclaredList::new_in(alloc),
-            symbols: Covariant::new(CapVec::new(), alloc),
-            name: Covariant::new(CapVec::new(), alloc),
+            symbols: CapVec::new(),
+            name: CapVec::new(),
             alloc,
         }
     }
@@ -569,10 +569,10 @@ fn make_shim_entry<'a>(shim: &Shim<'_>, isa: Isa, alloc: Alloc<'a>) -> Result<En
     let funcs = [Callee::Symbol(shim.lang_start.symbol), Callee::Symbol(shim.main.symbol)];
     let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
     let mut declared = {
-        Covariant::new(<[_]>::to_vec(&[
+        <[_]>::to_vec(&[
             Declared { tabled: shim.lang_start.tabled, name: shim.lang_start.name },
             Declared { tabled: shim.main.tabled, name: shim.main.name },
-        ]), alloc)
+        ])
     };
     make_entry(func.verified(), &names, crate::front2::builtins_shim::Routines::NONE, &mut declared, isa, alloc)
 }

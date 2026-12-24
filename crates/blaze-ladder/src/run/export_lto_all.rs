@@ -1195,9 +1195,9 @@ struct PgoLog {
 impl<'a> PgoLog {
     fn with_capacity_in(cap: usize, alloc: Alloc<'a>) -> Self {
         Self {
-            body_heats: Covariant::new(CapVec::with_capacity(cap), alloc),
-            pgo_weight_rows: Covariant::new(CapVec::with_capacity(cap), alloc),
-            hot_call_edges: Covariant::new(CapVec::new(), alloc),
+            body_heats: CapVec::with_capacity(cap),
+            pgo_weight_rows: CapVec::with_capacity(cap),
+            hot_call_edges: CapVec::new(),
         }
     }
 
@@ -2573,7 +2573,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
         if let Some(&scc_id) = node_scc.get(o.node_idx) {
             scc_member_map.0
                 .entry(scc_id, alloc)
-                .or_insert_with(|| Covariant::new(CapVec::new(), alloc))
+                .or_insert_with(|| CapVec::new())
                 .push(m);
         }
     }
@@ -3211,8 +3211,8 @@ fn plan_batch_zero_abi<'a, F: FrontierView + ?Sized>(
         CapVec::<[Option<bool>; 2]>::with_capacity(bn)
     };
     for _ in 0..bn {
-        direct_callees.push(Covariant::new(CapVec::new(), alloc));
-        intra_callers.push(Covariant::new(CapVec::new(), alloc));
+        direct_callees.push(CapVec::new());
+        intra_callers.push(CapVec::new());
         {
             address_taken.push(false);
             eligibility.push([None; 2]);
@@ -3527,7 +3527,7 @@ fn rank_hot_symbols_from_heats<'a, 's>(
         ranked
     };
     {
-        let mut hot_symbols = Covariant::new(CapVec::with_capacity(ranked.len()), alloc);
+        let mut hot_symbols = CapVec::with_capacity(ranked.len());
         for item in ranked.iter() {
             hot_symbols.push(item.symbol);
         }
@@ -5104,8 +5104,8 @@ where
     let t_lir = cache.now_ns();
     let (mut sources, mut body_bytes_est) = {
         (
-            Covariant::new(CapVec::from_iter(core::iter::repeat_n(MissedLirSource::None, num_nodes)), alloc),
-            Covariant::new(CapVec::from_iter(core::iter::repeat_n(0, num_nodes)), alloc),
+            CapVec::from_iter(core::iter::repeat_n(MissedLirSource::None, num_nodes)),
+            CapVec::from_iter(core::iter::repeat_n(0, num_nodes)),
         )
     };
     let mut fallback_slab = InMemoryLirSlab::with_rows_in(0, shared);
@@ -8088,7 +8088,7 @@ where
             extra_walk_instances: Vec::new_in(shared),
             extra_walk_statics: Vec::new_in(shared),
             extra_walk_tls: Vec::new_in(shared),
-            hot_symbols: Covariant::new(CapVec::new(), alloc),
+            hot_symbols: CapVec::new(),
             profile_digest: [0u8; 32],
             total_eligible: 0,
             optimized_bodies: 0,

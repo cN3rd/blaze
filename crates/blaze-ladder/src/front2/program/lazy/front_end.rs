@@ -56,7 +56,7 @@ pub(super) struct InternalBindings<'n> {
 
 impl<'n> InternalBindings<'n> {
     pub(super) fn new_in(alloc: Alloc<'n>) -> Self {
-        Self { definitions: Covariant::new(CapMap::new(), alloc), callers: Covariant::new(CapSet::new(), alloc), reads: Covariant::new(CapVec::new(), alloc), inline_for_rows: InlineForRows::new_in(alloc), inline_for_spellings: InlineForSpellings::new(), refused: None }
+        Self { definitions: Covariant::new(CapMap::new(), alloc), callers: Covariant::new(CapSet::new(), alloc), reads: CapVec::new(), inline_for_rows: InlineForRows::new_in(alloc), inline_for_spellings: InlineForSpellings::new(), refused: None }
     }
 
     fn read<S: NamesSource<'n>>(&mut self, owner: ItemKey, names: S) -> Result<(), Front2Refusal> {
@@ -122,7 +122,7 @@ impl<'n> InlineForRows<'n> {
         };
         let alloc = *self.by_item.allocator();
         let rows = self.by_item.entry(item).or_insert_with(|| Map::new_in(alloc));
-        let stored = { Covariant::new(<[_]>::to_vec(&key), alloc) };
+        let stored = { <[_]>::to_vec(&key) };
         rows.entry(stored).or_insert(row);
     }
 }
@@ -134,8 +134,8 @@ fn inline_for_arg_key<'a>(tys: PTys<'_>, args: &[PTy], alloc: Alloc<'a>) -> Opti
     if args.len() > MAX_TY_WALK {
         return None;
     }
-    let mut key = { Covariant::new(CapVec::with_capacity(args.len()), alloc) };
-    let mut pending = { Covariant::new(<[_]>::to_vec(args), alloc) };
+    let mut key = { CapVec::with_capacity(args.len()) };
+    let mut pending = { <[_]>::to_vec(args) };
     pending.reverse();
     while let Some(ty) = pending.pop() {
         let node = tys.node(ty).ok()?;
@@ -223,7 +223,7 @@ impl<'n> ExportBindings<'n> {
             linked: None,
             resolved: Covariant::new(CapMap::new(), alloc),
             callers: Covariant::new(CapSet::new(), alloc),
-            reads: Covariant::new(CapVec::new(), alloc),
+            reads: CapVec::new(),
             refused: None,
         }
     }

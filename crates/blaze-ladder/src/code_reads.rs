@@ -343,8 +343,8 @@ impl<'a> ReadLog<'a> {
     pub fn new(plant: ReadPlant, alloc: Alloc<'a>) -> ReadLog<'a> {
         ReadLog {
             buf: RefCell::new(LogBuf {
-                asked: Covariant::new(CapVec::new(), alloc),
-                args: Covariant::new(CapVec::new(), alloc),
+                asked: CapVec::new(),
+                args: CapVec::new(),
             }),
             stopped: Cell::new(None),
             plant,
@@ -493,7 +493,7 @@ impl<'a> ReadLog<'a> {
             return Err(error);
         }
         let buf = self.buf.borrow();
-        let mut bytes = Covariant::new(CapVec::new(), scratch);
+        let mut bytes = CapVec::new();
         let mut rows = {
             CapVec::with_capacity(buf.asked.len())
         };
@@ -515,7 +515,7 @@ impl<'a> ReadLog<'a> {
         let question = |start, len| slice_range(bytes.as_slice(), (start, len));
         rows.sort_unstable_by(|x, y| question(x.0, x.1).cmp(&question(y.0, y.1)));
         let mut out = {
-            Covariant::new(CapVec::with_capacity(rows.len()), scratch)
+            CapVec::with_capacity(rows.len())
         };
         let mut previous: Option<(&[u8], ContentId)> = None;
         for &(q_start, q_len, answer, kind, item) in rows.iter() {
@@ -544,8 +544,8 @@ impl<'a> ReadList {
     /// shim) reads nothing beyond its key.
     pub fn empty(alloc: Alloc<'a>) -> ReadList {
         ReadList {
-            bytes: Covariant::new(CapVec::new(), alloc),
-            rows: Covariant::new(CapVec::new(), alloc),
+            bytes: CapVec::new(),
+            rows: CapVec::new(),
         }
     }
 
@@ -1643,7 +1643,7 @@ impl<'a> Answers<'a> {
         if !self.rows.contains_key(question) {
             let alloc = self.rows.get().1;
             {
-                let key = AnswerQuestion(Covariant::new(<[_]>::to_vec(question), alloc));
+                let key = AnswerQuestion(<[_]>::to_vec(question));
                 self.rows.insert(key, answer, alloc);
             }
         }
@@ -1709,7 +1709,7 @@ pub fn verify_today<'r>(
 ) -> Result<Verified, ReadsError> {
     let log = ReadLog::new(ReadPlant::None, scratch);
     let recorded = Recorded::new(world, &log);
-    let mut args = Covariant::new(CapVec::new(), scratch);
+    let mut args = CapVec::new();
     let mut out = Verified { verdict: Verdict::Holds, asked: 0, known: 0 };
     let mut held = CapVec::new();
     for row in rows {

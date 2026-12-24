@@ -72,7 +72,7 @@ pub struct OutlivesBuf {
 
 impl<'a> OutlivesBuf {
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        OutlivesBuf { params: Covariant::new(Vec::new(), alloc), regions: Covariant::new(Vec::new(), alloc) }
+        OutlivesBuf { params: Vec::new(), regions: Vec::new() }
     }
 
     pub fn clear(&mut self) {

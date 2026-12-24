@@ -185,7 +185,7 @@ impl SightRow {
         if krate >= names.crate_count() {
             return Err(Unseen::NotAnswered { krate });
         }
-        let mut ids = Covariant::new(CapVec::new(), alloc);
+        let mut ids = CapVec::new();
         if names.solved().is_none() && krate == 0 {
             return Ok(SightRow { closure: None, ids });
         }
@@ -902,7 +902,7 @@ fn file_by_text<'n, S: NamesSource<'n>>(names: S, module: LibKey, trait_text: &s
         Some(rest) => (true, rest),
         None => (false, head),
     };
-    let mut texts = Covariant::new(CapVec::new(), alloc);
+    let mut texts = CapVec::new();
     for s in rest.split("::") {
         let s = s.trim();
         let ident = s.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_') && s.chars().all(|c| c.is_alphanumeric() || c == '_');
@@ -1217,11 +1217,11 @@ fn file_rows_in<'n, S: NamesSource<'n>>(
     let mut kept = RowNames {
         run: None,
         selves: Covariant::new(Map::new(), alloc),
-        path_buf: Covariant::new(CapVec::new(), alloc),
+        path_buf: CapVec::new(),
         aliases,
         alloc,
     };
-    let mut impls = Covariant::new(CapVec::new(), alloc);
+    let mut impls = CapVec::new();
     for row in rows.iter() {
         // A refused derive's gap (D193 point 5, blaze-scope `ImplRow::refused_call`): no impl
         // item, so no text to read; filed by what its row reads (`textless`: a trait impl of an
@@ -1656,7 +1656,7 @@ fn inherent_crates<'s, 'n, S: NamesSource<'n>>(facts: BodyHeadFacts<'_, 's, S>, 
 fn push<K: core::hash::Hash + Eq, V>(m: &mut Map<K, CapVec<V>>, k: K, v: V) {
     let owner = m.1;
     { let alloc = owner;
-        m.entry(k, alloc).or_insert_with(|| Covariant::new(CapVec::new(), owner)).push(v);
+        m.entry(k, alloc).or_insert_with(|| CapVec::new()).push(v);
     }
 }
 
@@ -1934,7 +1934,7 @@ impl Buckets {
         // Each refused derive's gap (D193 point 5), as the items record writes it: the solve's
         // values give the same rows (blaze-scope `each_refused_impl_row`, the one home).
         for (krate, c) in names.crates().iter().enumerate() {
-            let mut gaps = Covariant::new(CapVec::new(), alloc);
+            let mut gaps = CapVec::new();
             blaze_scope::items_record::each_refused_impl_row(c, &mut |row| { gaps.push(row) });
             if gaps.is_empty() {
                 continue;
@@ -2192,8 +2192,8 @@ impl BucketIndex {
             any: Covariant::new(Map::new(), alloc),
             unread: Covariant::new(Set::new(), alloc),
             unread_by_shape: Covariant::new(Map::new(), alloc),
-            unread_any: Covariant::new(CapVec::new(), alloc),
-            unread_blind: Covariant::new(CapVec::new(), alloc),
+            unread_any: CapVec::new(),
+            unread_blind: CapVec::new(),
             inherent_by_shape: Covariant::new(Map::new(), alloc),
             inherent_any: Covariant::new(Set::new(), alloc),
             lowered: 0,
@@ -2204,11 +2204,11 @@ impl BucketIndex {
             krates: Covariant::new(Map::new(), alloc),
             homes: Covariant::new(Map::new(), alloc),
             bare: Covariant::new(Set::new(), alloc),
-            crate_state: Covariant::new(CapVec::new(), alloc),
+            crate_state: CapVec::new(),
             by_text: HashSet::new_in(alloc),
             blanket: Covariant::new(Set::new(), alloc),
             bounded: Covariant::new(Map::new(), alloc),
-            lazy_filed: Covariant::new(CapVec::new(), alloc),
+            lazy_filed: CapVec::new(),
             filed_from_rows: 0,
             filed_from_text: 0,
             row_misses: [0; 6],
@@ -2342,7 +2342,7 @@ impl BucketIndex {
             if !self.crate_linked(names, krate) {
                 continue;
             }
-            let mut rows = Covariant::new(CapVec::new(), self.alloc);
+            let mut rows = CapVec::new();
             if !self.no_rows && names.each_impl_row(krate, &mut |row| {  rows.push(row) }) {
                 let mut aliases = self.alias_shapes.take();
                 let alloc = self.alloc;
@@ -2351,7 +2351,7 @@ impl BucketIndex {
                 self.count(counts);
             } else {
                 // Every impl of a source with no impl rows is read from its header's text.
-                let mut impls = Covariant::new(CapVec::new(), self.alloc);
+                let mut impls = CapVec::new();
                 names.each_impl(krate, &mut |at| {  impls.push(at) });
                 // By key: the order impls are filed in is a function of the records.
                 impls.sort_by_key(|at| at.key);
@@ -2670,7 +2670,7 @@ impl Buckets {
         }
         let view = store.tys.view();
         let work_alloc = store.work_alloc();
-        let mut rows = Covariant::new(CapVec::new(), work_alloc);
+        let mut rows = CapVec::new();
         // Both callers supply sorted unique library keys. Filtering this one question in
         // place keeps exact and blanket impls interleaved in checker-key order.
         let mut first_failed = None;
@@ -2730,7 +2730,7 @@ impl Buckets {
             }
         }
         if used_provisional {
-            let list = self.provisional_answers.get_or_init(|| RefCell::new(Covariant::new(CapVec::new(), self.alloc)));
+            let list = self.provisional_answers.get_or_init(|| RefCell::new(CapVec::new()));
             let mut list = list.borrow_mut();
             if !list.iter().any(|&a| a == asked) {
                 {  list.push(asked); }

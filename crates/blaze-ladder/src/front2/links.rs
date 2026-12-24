@@ -64,10 +64,10 @@ pub struct CrateLinks<'a> {
 impl<'a> CrateLinks<'a> {
     pub(crate) fn new(alloc: Alloc<'a>) -> Self {
         Self {
-            decls: Covariant::new(Vec::new(), alloc),
-            foreign: Covariant::new(Vec::new(), alloc),
-            exports: Covariant::new(Vec::new(), alloc),
-            inits: Covariant::new(Vec::new(), alloc),
+            decls: Vec::new(),
+            foreign: Vec::new(),
+            exports: Vec::new(),
+            inits: Vec::new(),
         }
     }
 }
@@ -226,7 +226,7 @@ fn spot(at: At, item: ItemIndex) -> Spot {
 /// The entries of the crate's texts an attribute macro takes as its input (blaze-scope
 /// lower.rs `item`: a `CallSrc` of shape `Attr` whose place is the entry), sorted.
 fn taken_inputs<'a>(c: &CrateNames<'a>, alloc: Alloc<'a>) -> Result<Vec<Spot>, LinksError<'a>> {
-    let mut out = Covariant::new(Vec::new(), alloc);
+    let mut out = Vec::new();
     for src in c.tables.calls.values() {
         let Some(place) = src.place.as_ref() else { continue };
         let Some(at) = place.text else { continue };
@@ -328,7 +328,7 @@ where
     }
     let inputs = taken_inputs(c, alloc)?;
     // The calls whose expansion was walked, sorted: each is walked once.
-    let mut walked = Covariant::new(Vec::new(), alloc);
+    let mut walked = Vec::new();
     for (n, file) in c.files.iter().enumerate() {
         let at = At::File(u32::try_from(n).map_err(|_| gather.attr_err(ItemIndex(0), "file index exceeds u32"))?);
         gather.text(TextOf::File(file.shown), file.text, &file.outline, &|item| entry_of(c, &by_place, &inputs, at, &file.outline, item))?;
@@ -343,7 +343,7 @@ where
     // `prefixed_item!` call inside ring's `extern "C" { .. }` (in the block module of
     // `limbs_less_than_limbs`) had its `#[link_name = ..] fn` read as a module's fn, not as
     // the block's entry: no root, and the extern block's later walk passed the walked call by.
-    let mut rest: Vec<(ItemKey, &'b ExpansionText<'n>)> = Covariant::new(Vec::new(), alloc);
+    let mut rest: Vec<(ItemKey, &'b ExpansionText<'n>)> = Vec::new();
     for (call, expansion) in c.expansions.iter() {
         let Some(m) = expansion.made else { continue };
         let entry = c.tables.calls.get(call).and_then(|src| src.place.as_ref()).and_then(|p| Some((p.text?, p.item)));
@@ -680,7 +680,7 @@ impl<'a, 'c> Gather<'a, 'c> {
             place: TextOf::File(""),
             blocks: Covariant::new(Set::new(), alloc),
             top_foreign: false,
-            met: Covariant::new(Vec::new(), alloc),
+            met: Vec::new(),
             crate_key: None,
             body_of: None,
             whole: "",
@@ -732,7 +732,7 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// walk is bounded by `at`.
     fn item_path(&self, text: &'a str, outline: &Outline, at: ItemIndex) -> Result<&'a str, LinksError<'a>> {
         let alloc = self.bump.alloc();
-        let mut names = Covariant::new(Vec::new(), alloc);
+        let mut names = Vec::new();
         let mut next = Some(at);
         while let Some(i) = next {
             let item = outline.item(i);
@@ -744,7 +744,7 @@ impl<'a, 'c> Gather<'a, 'c> {
             }
             next = item.parent.filter(|p| p.0 < i.0);
         }
-        let mut path = Covariant::new(String::new(), alloc);
+        let mut path = String::new();
         for (n, name) in names.iter().rev().enumerate() {
             if n > 0 {
                 Ok::<_, blaze_own::AllocFailure>(path.push_str("::")).map_err(|_| LinksError::Alloc)?;
@@ -914,7 +914,7 @@ impl<'a, 'c> Gather<'a, 'c> {
         let res = frame.scope(|body_frame| {
             let body_erased = Erased::new(body_frame);
             let alloc = body_erased.handle();
-            let mut work = Covariant::new(Vec::new(), alloc);
+            let mut work = Vec::new();
             work.push((item_text, true));
             while let Some((body, top)) = work.pop() {
                 let nested = { blaze_zir::nested::scan(body, alloc) };
@@ -1002,7 +1002,7 @@ impl<'a, 'c> Gather<'a, 'c> {
                     scratch.scope(|frame| {
                         let erased = Erased::new(frame);
                         let alloc = erased.handle();
-                        let mut item = Covariant::new(String::new(), alloc);
+                        let mut item = String::new();
                         Ok::<_, blaze_own::AllocFailure>(item.push_str(attrs)).map_err(|_| LinksError::Alloc)?;
                         Ok::<_, blaze_own::AllocFailure>(item.push_str("\nmod __blaze_block {}")).map_err(|_| LinksError::Alloc)?;
                         let low = blaze_zir::body::lower_signature(item.as_str(), self.edition, &mut { self.cfg }, alloc)
@@ -1024,7 +1024,7 @@ impl<'a, 'c> Gather<'a, 'c> {
     fn written<'s>(&self, low: &ZirBody<'_, '_>, item_text: &'a str, at: ItemIndex, alloc: Alloc<'s>) -> Result<Vec<Written<'a>>, LinksError<'a>> {
         let v = low.view();
         let bad = self.attr_err(at, "an attribute row the signature's lowering does not hold");
-        let mut out = Covariant::new(Vec::new(), alloc);
+        let mut out = Vec::new();
         for &n in v.rows(v.list(head::ATTRS)).map_err(|_| bad)? {
             let a = v.attr(n).map_err(|_| bad)?;
             let path = v.item_relative(a.path).and_then(|r| cut(item_text, r)).ok_or(bad)?;
@@ -1038,7 +1038,7 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// decl. Gives whether it is off.
     fn extern_block(&mut self, item_text: &'a str, at: ItemIndex) -> Result<bool, LinksError<'a>> {
         let out_alloc = self.bump.alloc();
-        let mut decls = Covariant::new(Vec::new(), out_alloc);
+        let mut decls = Vec::new();
         let off = self.with_lower(item_text, at, |low, alloc| {
             if low.view().cfg_out() {
                 return Ok(true);
@@ -1147,7 +1147,7 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// The top-level comma-separated entries of a `#[link(..)]` list, each trimmed, empty ones
     /// (a trailing comma) dropped. Strings and nested groups are passed over whole.
     fn split_list<'s>(&self, inner: &'a str, at: ItemIndex, alloc: Alloc<'s>) -> Result<Vec<&'a str>, LinksError<'a>> {
-        let mut out = Covariant::new(Vec::new(), alloc);
+        let mut out = Vec::new();
         let mut depth = 0u32;
         let mut in_str = false;
         let mut escaped = false;

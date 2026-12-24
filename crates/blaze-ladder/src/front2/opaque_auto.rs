@@ -175,8 +175,8 @@ impl<'a> HiddenTable<'a> {
             rows: Covariant::new(Map::new(), alloc),
             opaque_owner: Covariant::new(Map::new(), alloc),
             definers: super::tait::Definers::new_in(alloc),
-            leaking: Covariant::new(CapVec::new(), alloc),
-            defining: Covariant::new(CapVec::new(), alloc),
+            leaking: CapVec::new(),
+            defining: CapVec::new(),
             wanted: None,
             cycle: None,
         }
@@ -320,8 +320,8 @@ impl<'a> HiddenTable<'a> {
         let from = done.types.view();
         // The roots: each hidden type, then each async block's output and its interior (the
         // superset, one root, or the exact interior's parts, one root each).
-        let mut roots = Covariant::new(CapVec::with_capacity(done.hidden.len()), alloc);
-        let mut blocks = Covariant::new(CapVec::new(), alloc);
+        let mut roots = CapVec::with_capacity(done.hidden.len());
+        let mut blocks = CapVec::new();
         roots.extend(done.hidden.iter().map(|&(_, t)| t));
         for i in 0..body.exprs.len() {
             let e = tc::ExprId(u32::try_from(i).map_err(|_| HiddenFail::Copy { owner, why: "too many expressions in the defining body" })?);
@@ -351,11 +351,11 @@ impl<'a> HiddenTable<'a> {
         }
         let copied = copy_reached(from, &roots, &mut self.tys, body, head, alloc).map_err(|why| HiddenFail::Copy { owner, why })?;
         let missing = || HiddenFail::Copy { owner, why: "a root missing from the copied hidden types" };
-        let mut hidden = Covariant::new(CapVec::with_capacity(done.hidden.len()), alloc);
+        let mut hidden = CapVec::with_capacity(done.hidden.len());
         for (i, &(k, _)) in done.hidden.iter().enumerate() {
             hidden.push((k, *copied.as_slice().get(i).ok_or_else(missing)?));
         }
-        let mut coroutines = Covariant::new(CapVec::with_capacity(blocks.len()), alloc);
+        let mut coroutines = CapVec::with_capacity(blocks.len());
         for &(at, first, source) in blocks.iter() {
             let (&output, rest) = copied.as_slice().get(first..).and_then(|tail| tail.split_first()).ok_or_else(missing)?;
             let single = || rest.first().copied().ok_or_else(missing);
@@ -931,7 +931,7 @@ fn copy_reached<'a>(
         };
         *mapped.get_mut(i).ok_or(PAST)? = Some(out.intern(copied).map_err(|_| FULL)?);
     }
-    let mut got = Covariant::new(CapVec::with_capacity(roots.len()), alloc);
+    let mut got = CapVec::with_capacity(roots.len());
     for &t in roots {
         got.push(mapped.get(usize::try_from(t.0).map_err(|_| PAST)?).copied().flatten().ok_or(PAST)?);
     }

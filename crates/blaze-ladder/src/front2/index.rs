@@ -66,7 +66,7 @@ fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize)>, scope: Vec<usize>, solved:
 }
 
 fn copy_scope<'a>(scope: &[usize], alloc: Alloc<'a>) -> Vec<usize> {
-    let mut copy = Covariant::new(<[_]>::to_vec(scope), alloc);
+    let mut copy = <[_]>::to_vec(scope);
     copy.sort_unstable();
     dedup_sorted(&mut copy);
     copy
@@ -169,7 +169,7 @@ impl IndexIn {
             let mut langs = Covariant::new(Map::with_capacity(found.len(), alloc), alloc);
             let mut lang_by_key = Covariant::new(Map::<LibKey, IndexName>::with_capacity(found.len(), alloc), alloc);
             for (&name, &(key, _)) in found.iter() {
-                langs.insert(IndexName(Covariant::new(String::from(name), alloc)), key, alloc);
+                langs.insert(IndexName(String::from(name)), key, alloc);
                 // Aliases use the lexicographically smallest name, regardless of iteration order.
                 match lang_by_key.entry(key, alloc) {
                     Entry::Occupied(mut entry) => {
@@ -180,7 +180,7 @@ impl IndexIn {
                         }
                     }
                     Entry::Vacant(entry) => {
-                        entry.insert(IndexName(Covariant::new(String::from(name), alloc)));
+                        entry.insert(IndexName(String::from(name)));
                     }
                 }
             }
@@ -361,7 +361,7 @@ impl<'n> Index<'n> {
     /// command's, which the `Front2` holding the index lives within).
     pub fn new(names: &'n Names<'n>, linked: &Linked, frame: &'n Frame) -> Result<Index<'n>, LangTwice> {
         let alloc: Alloc<'n> = frame.alloc(blaze_own::Erased::new(frame)).handle();
-        let mut impls = Covariant::new(Vec::new(), alloc);
+        let mut impls = Vec::new();
         let mut langs = Covariant::new(Map::new(), alloc);
         let named = |krate: usize| {
             let Some(c) = names.crates().get(krate) else {
@@ -397,7 +397,7 @@ impl<'n> Index<'n> {
         impls.sort_by_key(|i| i.key);
         let impls: &'n [ImplAt<'n>] = frame.alloc_slice_copy(&impls);
         let data = {
-            let scope = Covariant::new(<[_]>::to_vec(linked.roots()), alloc);
+            let scope = <[_]>::to_vec(linked.roots());
             keys_of(&langs, scope, Some(names), alloc)
         };
         Ok(Index { impls, data: IndexData::Owned(data) })

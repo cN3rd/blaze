@@ -133,8 +133,8 @@ impl<'a> Argv<'a> {
         }
         // Reserve both buffers up front so sequential invocations never grow them.
         {
-            let text = Covariant::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(bytes).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?, alloc);
-            let pointers = Covariant::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count + 1).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?, alloc);
+            let text = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(bytes).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?;
+            let pointers = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count + 1).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?;
             Ok(Argv { name, rest, argc, alloc, buffers: RefCell::new(Buffers { text, pointers }) })
         }
     }
@@ -172,8 +172,8 @@ impl<'a> Argv<'a> {
             }
             Err(_) => {
                 let mut buffers = Buffers {
-                    text: Covariant::new(Vec::new(), self.alloc),
-                    pointers: Covariant::new(Vec::new(), self.alloc),
+                    text: Vec::new(),
+                    pointers: Vec::new(),
                 };
                 self.refill(&mut buffers);
                 CStorage::Independent(buffers)

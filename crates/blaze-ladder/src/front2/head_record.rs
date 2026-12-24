@@ -4468,8 +4468,8 @@ impl<'r> In<'r, '_, '_, '_> {
         let always_sized = self.flag("an ADT's syntactic always-sized flag")?;
         let lifetimes = self.u32("an ADT's declared lifetime arity")?;
         let (field_region_at, field_region_list) = { 
-            let mut field_region_at = Covariant::new(CapVec::with_capacity(fields.len()), self.alloc);
-            let mut field_region_list = Covariant::new(CapVec::new(), self.alloc);
+            let mut field_region_at = CapVec::with_capacity(fields.len());
+            let mut field_region_list = CapVec::new();
             for _ in &fields {
                 if self.flag("a field's region row is present")? {
                     let len = self.count("a field's region count")?;
@@ -5135,10 +5135,10 @@ impl FiledRegions {
     pub fn new<F: Arity + ?Sized>(regions: HeadRegions<Mem>, facts: &F, tys: PTys<'_>, alloc: Mem) -> Result<FiledRegions, HeadRecordError> {
         check_parts(&regions)?;
         let mut arity = ArityTable {
-            adts: Covariant::new(CapVec::new(), alloc),
-            opaques: Covariant::new(CapVec::new(), alloc),
-            aliases: Covariant::new(CapVec::new(), alloc),
-            traits: Covariant::new(CapVec::new(), alloc),
+            adts: CapVec::new(),
+            opaques: CapVec::new(),
+            aliases: CapVec::new(),
+            traits: CapVec::new(),
         };
         let mut clash = false;
         each_col(&regions, &mut |col, what| {

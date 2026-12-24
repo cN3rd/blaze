@@ -66,11 +66,11 @@ pub(super) struct TiesTable {
 impl<'a> TiesTable {
     pub(super) fn new_in(alloc: Alloc<'a>) -> TiesTable {
         TiesTable {
-            index: Covariant::new(Vec::new(), alloc),
-            ties: Covariant::new(Vec::new(), alloc),
-            regions: Covariant::new(Vec::new(), alloc),
-            reads: Covariant::new(Vec::new(), alloc),
-            traits: Covariant::new(Vec::new(), alloc),
+            index: Vec::new(),
+            ties: Vec::new(),
+            regions: Vec::new(),
+            reads: Vec::new(),
+            traits: Vec::new(),
         }
     }
 

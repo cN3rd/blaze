@@ -136,7 +136,7 @@ fn close_of(tokens: &[blaze_expand::Token], open: usize) -> Option<usize> {
 pub fn cfg_reads<'a>(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)], alloc: Alloc<'a>) -> Result<Vec<CfgRead>, CfgReadError> {
     let stream = lex(text, edition, alloc).map_err(|_| CfgReadError::Lex)?;
     let tokens = stream.tokens();
-    let mut out: Vec<CfgRead> = Covariant::new(Vec::new(), alloc);
+    let mut out: Vec<CfgRead> = Vec::new();
     let ident = |i: usize| {
         let token = tokens.get(i)?;
         matches!(token.kind, TokenKind::Ident { .. }).then(|| stream.text_of(token))
@@ -232,7 +232,7 @@ impl<'a> ByPlace {
         let owner = names.try_krate(krate)?;
         let key = owner.key;
         let own_crate = u128::from_be_bytes(key.0.fingerprint().0.to_le_bytes());
-        let mut rows = Covariant::new(Vec::new(), alloc);
+        let mut rows = Vec::new();
         for (lib, _module, place) in names.items(krate) {
             let At::File(file) = place.at else { continue };
             let Some((text, outline)) = names.outline_at(place.krate, place.at) else { continue };
@@ -295,7 +295,7 @@ pub struct SharedReads {
 
 /// `facts` (a body's read list, reads.rs) with each key made relative, beside `cfg`.
 pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Vec<CfgRead>, facts: &[Read], alloc: Alloc<'a>) -> SharedReads {
-    let mut out: Vec<Read> = { Covariant::new(Vec::with_capacity(facts.len()), alloc) };
+    let mut out: Vec<Read> = { Vec::with_capacity(facts.len()) };
     for r in facts {
         out.push(Read { fact: Fact { kind: r.fact.kind, key: base.relative.relative(r.fact.key), detail: r.fact.detail }, answer: r.answer });
     }
@@ -346,7 +346,7 @@ pub struct SharedRecords<V> {
 
 impl<'a, V> SharedRecords<V> {
     pub fn new_in(alloc: Alloc<'a>) -> SharedRecords<V> {
-        SharedRecords { rows: Covariant::new(Vec::new(), alloc) }
+        SharedRecords { rows: Vec::new() }
     }
 
     /// Files a record; its place keeps the rows sorted by key.

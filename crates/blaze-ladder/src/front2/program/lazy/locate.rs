@@ -170,7 +170,7 @@ fn probe_container_member<'n, C: MemberCatalog<'n>>(
 type Containers<'n> = CapVec<(LibKey, ItemKind)>;
 
 fn lang_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, alloc: Alloc<'n>) -> Containers<'n> {
-    let mut containers = Covariant::new(CapVec::new(), alloc);
+    let mut containers = CapVec::new();
     catalog.catalog_each_lang(krate, &mut |_, lib| match catalog.catalog_kind_of_item(lib) {
         Some(kind @ (ItemKind::Trait | ItemKind::Impl)) => { containers.push((lib, kind)) },
         Some(ItemKind::Struct) if catalog.catalog_is_ctor(lib) => { containers.push((lib, ItemKind::Struct)) },
@@ -185,7 +185,7 @@ fn lang_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, alloc: Al
 }
 
 fn crate_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, alloc: Alloc<'n>) -> Option<Containers<'n>> {
-    let mut containers = Covariant::new(CapVec::new(), alloc);
+    let mut containers = CapVec::new();
     let listed = catalog.catalog_each_item_kind(krate, &mut |lib, kind, ctor| {
         if matches!(kind, ItemKind::Trait | ItemKind::Impl) || (kind == ItemKind::Struct && ctor) {
             containers.push((lib, kind))
@@ -600,8 +600,8 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             return Err(LazyRefusal::Unanswered { question: "crate_key, edition_of, cfg_atoms", item: self.crate_shown(krate) });
         };
         // The crate's fns, consts and statics whose body holds items, free and members, in key order.
-        let mut tops = Covariant::new(CapVec::new(), alloc);
-        let mut containers = Covariant::new(CapVec::new(), alloc);
+        let mut tops = CapVec::new();
+        let mut containers = CapVec::new();
         let mut unread = 0u32;
         let listed = names.each_item(krate, &mut |lib, _module| match names.kind_of_item(lib) {
             Some(ItemKind::Function | ItemKind::Const | ItemKind::Static) => {
@@ -629,7 +629,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         if !listed {
             return Err(self.unlisted_crate(krate));
         }
-        let mut matching_names = Covariant::new(CapVec::new(), alloc);
+        let mut matching_names = CapVec::new();
         for &container in containers.iter() {
             matching_names.clear();
             names.each_member_matching(

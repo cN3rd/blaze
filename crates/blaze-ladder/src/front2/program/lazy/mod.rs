@@ -225,7 +225,7 @@ impl<'n> Rows<'n> {
     fn new_in(alloc: Alloc<'n>) -> Rows<'n> {
         Rows {
             cols: FnRows::new_in(alloc),
-            text: Covariant::new(CapString::new(), alloc),
+            text: CapString::new(),
             by_key: Covariant::new(CapMap::new(), alloc),
         }
     }
@@ -681,7 +681,7 @@ impl<'n, S: NamesSource<'n>> LazySeed<'n, S> {
             return Ok(());
         }
         let mut consts_eval = SharedLazyConsts(self.consts);
-        let mut asked = Covariant::new(CapVec::new(), self.alloc);
+        let mut asked = CapVec::new();
         for _ in 0..=MOST_FREEZE_CONSTS {
             let c = match state.store.ensure(self.names, &mut state.keys, cell) {
                 Ok(()) => return Ok(()),
@@ -1019,7 +1019,7 @@ impl<'n> LazyProgram<'n, &'n crate::front2::source::Records<'n>> {
 /// Only the owner and the sorted, unique explicit shims seed the link walk.
 fn export_roots<'a>(crate_count: usize, shims: &[usize], alloc: Alloc<'a>) -> CapVec<usize> {
     {
-        let mut roots = Covariant::new(CapVec::with_capacity(1 + shims.len()), alloc);
+        let mut roots = CapVec::with_capacity(1 + shims.len());
         if crate_count != 0 && shims.first() != Some(&0) {
             roots.push(0);
         }
@@ -1041,7 +1041,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         let verified_bridge: &'n VerifiedTextsBridge = front.frame.alloc(VerifiedTextsBridge::new());
         let (seed, buckets) = if seeded_heads {
             let scope = {
-                Covariant::new(<[_]>::to_vec(front.index.scope()), alloc)
+                <[_]>::to_vec(front.index.scope())
             };
             let consts_cell: &'n RefCell<Option<LazyConsts<'n, S>>> = front.frame.alloc(RefCell::new(Some(LazyConsts {
                 names: front.names,
@@ -1089,8 +1089,8 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             #[cfg(test)]
             refork: None,
             rows: Rows::new_in(alloc),
-            live: Covariant::new(CapVec::new(), alloc),
-            const_values: Covariant::new(CapVec::new(), alloc),
+            live: CapVec::new(),
+            const_values: CapVec::new(),
             statics: crate::front2::statics::Statics { values: Vec::new_in(Global), kinds: Vec::new_in(Global), foreign: Vec::new_in(Global) },
             objects: HashMap::new_in(alloc),
             recipes: Vec::new_in(Global),
@@ -1103,17 +1103,17 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             definers: crate::front2::tait::Definers::new_in(alloc),
             internal_bindings: RefCell::new(front_end::InternalBindings::new_in(alloc)),
             export_roots,
-            export_override_crates: Covariant::new(CapVec::new(), alloc),
+            export_override_crates: CapVec::new(),
             export_bindings: RefCell::new(front_end::ExportBindings::new_in(alloc)),
             site_cache: RefCell::new(seam_rules::SiteCache::new_in(alloc)),
             member_rows: RefCell::new(Map::new_in(alloc)),
             shared_members: RefCell::new(Map::new_in(alloc)),
             opaque_owners: opaque::Owners::new_in(alloc),
             facts_by_crate: Map::new_in(alloc),
-            free_live: Covariant::new(CapVec::new(), alloc),
+            free_live: CapVec::new(),
             lang_member_rows: RefCell::new(Map::new_in(alloc)),
             local_rows: Map::new_in(alloc),
-            inline_for_specs: Covariant::new(CapVec::new(), alloc),
+            inline_for_specs: CapVec::new(),
             fixed_spell: Spelling::fixed(),
             adt_scanned_tys: 0,
             object_scanned_tys: 0,

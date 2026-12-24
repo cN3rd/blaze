@@ -103,13 +103,13 @@ pub(super) struct Summaries {
 impl<'a> Summaries {
     fn new(alloc: Alloc<'a>, consumes: bool, linear_params: u64, consumes_params: u64) -> Self {
         Self {
-            nodes: Covariant::new(Vec::new(), alloc),
-            index: Covariant::new(Vec::new(), alloc),
-            variants: Covariant::new(Vec::new(), alloc),
-            fields: Covariant::new(Vec::new(), alloc),
-            callees: Covariant::new(Vec::new(), alloc),
-            drop_with_impls: Covariant::new(Vec::new(), alloc),
-            drop_with_patterns: Covariant::new(Vec::new(), alloc),
+            nodes: Vec::new(),
+            index: Vec::new(),
+            variants: Vec::new(),
+            fields: Vec::new(),
+            callees: Vec::new(),
+            drop_with_impls: Vec::new(),
+            drop_with_patterns: Vec::new(),
             scratch_error: core::cell::Cell::new(None),
             consumes,
             linear_params,
@@ -702,8 +702,8 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
     let owner_consumes_params = owner_head.consumes_params;
     let mut g = Gather {
         s: Summaries::new(alloc, owner_consumes, owner_linear_params, owner_consumes_params),
-        keys: Covariant::new(Vec::new(), alloc),
-        stack: Covariant::new(Vec::new(), alloc),
+        keys: Vec::new(),
+        stack: Vec::new(),
         steps: 0,
         cursor: 0,
         any_mark: owner_linear_params != 0,
@@ -793,7 +793,7 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
     // Gather `DropWith<C>` impl patterns for every reached ADT and 2-tuple so `check_linear` can
     // resolve contextual teardown via `blaze_typeck::rules::drop_with::resolve_drop_with_context`.
     if let Some(dw_tr) = langs.drop_with {
-        let mut shapes = Covariant::new(Vec::with_capacity(g.s.nodes.len() + 4), alloc);
+        let mut shapes = Vec::with_capacity(g.s.nodes.len() + 4);
         for n in g.s.nodes.iter() {
             shapes.push(tc::Shape::Adt(n.key));
         }
@@ -838,7 +838,7 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
         g.s.drop_with_impls.sort_unstable_by_key(|&(sh, _, _)| sh);
     }
     ({  file_reads(&g.s, reads) })?;
-    let mut desugar_containers = Covariant::new(Vec::new(), alloc);
+    let mut desugar_containers = Vec::new();
     for lang in [
         "Try",
         "From",

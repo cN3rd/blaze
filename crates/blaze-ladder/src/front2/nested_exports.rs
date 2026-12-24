@@ -319,9 +319,9 @@ fn walk_in<'a, 'c>(
 ) -> Result<Walk<'a>, NestedRefusal> {
     let alloc = reading.alloc;
     let out = Walk {
-        bodies: Covariant::new(CapVec::new(), alloc),
-        exports: Covariant::new(CapVec::new(), alloc),
-        locals: Covariant::new(CapVec::new(), alloc),
+        bodies: CapVec::new(),
+        exports: CapVec::new(),
+        locals: CapVec::new(),
     };
     let cfg = CrateCfg { atoms: reading.atoms, cfg_version: reading.cfg_version, verification };
     let mut w = Walker { edition: reading.edition, cfg, alloc, library: top.library, every, export_scan, top_body, out };
@@ -350,14 +350,14 @@ fn walk_in<'a, 'c>(
 impl<'a> Walk<'a> {
     fn encloser(&self, i: u32, alloc: Alloc<'a>) -> Result<Encloser<'a>, NestedRefusal> {
         usize::try_from(i).ok().and_then(|index| self.bodies.as_slice().get(index)).copied().ok_or_else(|| NestedRefusal::Attr {
-            path: Covariant::new(String::new(), alloc),
+            path: String::new(),
             why: "an encloser outside the walk's body list",
         })
     }
 
     /// The indices of the enclosers from the top to `within`, outermost first.
     fn line(&self, within: u32, alloc: Alloc<'a>) -> Result<CapVec<u32>, NestedRefusal> {
-        let mut line = Covariant::new(CapVec::new(), alloc);
+        let mut line = CapVec::new();
         let mut at = Some(within);
         // A chain is at most as long as the list.
         for _ in 0..self.bodies.len() {
@@ -372,7 +372,7 @@ impl<'a> Walk<'a> {
     /// The whole path of an item named `last` declared in `within`: the enclosers' names from
     /// the top, then `last` (none when empty: the path of `within` itself), joined by `::`.
     pub fn path(&self, within: u32, last: &str, alloc: Alloc<'a>) -> Result<String, NestedRefusal> {
-        let mut out = Covariant::new(String::new(), alloc);
+        let mut out = String::new();
         for (n, &i) in self.line(within, alloc)?.iter().enumerate() {
             if n > 0 {
                 ({ Ok::<_, blaze_own::AllocFailure>(out.push_str("::")) }).map_err(|_| NestedRefusal::Alloc)?;
@@ -396,7 +396,7 @@ impl<'a> Walk<'a> {
     /// The keys of the bodies from the top to encloser `within`, outermost first: what is
     /// lowered, in this order, before an item declared in `within` is kept.
     pub fn chain_to(&self, within: u32, alloc: Alloc<'a>) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
-        let mut keys: CapVec<LibKey> = Covariant::new(CapVec::new(), alloc);
+        let mut keys: CapVec<LibKey> = CapVec::new();
         for &i in self.line(within, alloc)?.iter() {
             match self.encloser(i, alloc)?.key {
                 Ok(k) => keys.push(k),
@@ -507,7 +507,7 @@ impl<'a, 'c> Walker<'a, 'c> {
         };
         // Row order: by block (the order the blocks' `{` is written: the lowering's scopes),
         // then by text.
-        let mut order = Covariant::new(CapVec::<u32>::new(), alloc);
+        let mut order = CapVec::<u32>::new();
         for i in 0..nested.items.len() {
             let index = u32::try_from(i).map_err(|_| NestedRefusal::Alloc)?;
             order.push(index);
@@ -698,7 +698,7 @@ fn rule_refusal(top: &str, refusal: NestedRefusal) -> Front2Refusal {
 
 /// Crate 0's free fns, consts and statics whose text can hold an export, in key order.
 fn tops<'n, S: NamesSource<'n>>(names: S, alloc: Alloc<'n>) -> Result<CapVec<LibKey>, Front2Refusal> {
-    let mut keys = Covariant::new(CapVec::new(), alloc);
+    let mut keys = CapVec::new();
     let listed = names.each_item(0, &mut |key, _module| {
         if matches!(names.kind_of_item(key), Some(ItemKind::Function | ItemKind::Const | ItemKind::Static)) && names.member_owner(key).is_none() {
             keys.push(key);
@@ -760,7 +760,7 @@ pub(super) fn nested_entries<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(
 /// and the next one's (at last the entry's) head and text are known.
 pub(super) fn enclosing_bodies<'n, S: NamesSource<'n>>(names: S, alloc: Alloc<'n>, entry: LibKey) -> Result<CapVec<LibKey>, Front2Refusal> {
     if !entry.is_inner() {
-        return Ok(Covariant::new(CapVec::new(), alloc));
+        return Ok(CapVec::new());
     }
     for &key in tops(names, alloc)?.iter() {
         let Some((walked, top)) = walk_top(names, key, alloc)? else { continue };

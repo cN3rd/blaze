@@ -110,7 +110,7 @@ impl Tables {
             for slot in list.iter() {
                 if first_of_p {
                     {
-                        let name = Covariant::new(String::from(slot.name.as_str()), alloc);
+                        let name = String::from(slot.name.as_str());
                         fns.push(Met { trait_: slot.trait_, f: slot.f, name, how: IN_TABLE });
                     }
                 }
@@ -118,7 +118,7 @@ impl Tables {
                     match (*self.shapes).get_mut(&slot.f) {
                         Some(v) => v.push(s),
                         None => {
-                            let mut v = Covariant::new(CapVec::new(), alloc);
+                            let mut v = CapVec::new();
                             v.push(s);
                             self.shapes.insert(slot.f, v, alloc);
                         }
@@ -156,7 +156,7 @@ pub(super) fn name_principals(t: tc::PTys<'_>, named: &mut HashMap<ItemKey, (), 
 /// trait its supertrait clauses name, transitively. Order is the closure's; it is a set to its
 /// readers.
 fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey, alloc: Alloc<'static>) -> CapVec<Slot> {
-    let mut out = Covariant::new(CapVec::new(), alloc);
+    let mut out = CapVec::new();
     let mut traits = CapVec::new();
     // A closure that is not whole stopped at a trait whose head was not made (or past the
     // bound): that trait's table is refused by name where it is made (the module's doc); the
@@ -184,7 +184,7 @@ fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey, alloc: Alloc<'static>) 
             // `member`): its origin holds the name each impl's fn is filed under.
             let Some(Origin::Member { name, .. }) = r.keys.origin(f) else { continue };
             {
-                let name = Covariant::new(str::to_owned(name), alloc);
+                let name = str::to_owned(name);
                 out.push(Slot { trait_: t, f, name });
             }
         }

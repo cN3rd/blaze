@@ -145,8 +145,8 @@ impl<'n> Front2Program<'n> {
         alloc: Alloc<'static>,
     ) -> Result<Suite<'n, 'r>, SuiteError> {
         // The roots: every `#[test]` row, in the record's (path) order; a bench is not entered.
-        let mut roots = Covariant::new(CapVec::new(), alloc);
-        let mut listed = Covariant::new(CapVec::new(), alloc);
+        let mut roots = CapVec::new();
+        let mut listed = CapVec::new();
         for i in 0..tests.len() {
             let row = tests.row(i).map_err(SuiteError::Record)?.ok_or(SuiteError::Record(TestsRecordError::Row { row: i, what: "a row inside the count" }))?;
             listed.push((i, row.bench));
@@ -157,7 +157,7 @@ impl<'n> Front2Program<'n> {
         // A suite of given files: no package and no proc-macro runner, so no body sources.
         let made = Self::make_from(names, frame, user, left_out, Starts::Tests(&roots), None, alloc).map_err(SuiteError::Program)?;
         let program = made.program;
-        let mut rows = { Covariant::new(CapVec::with_capacity(listed.len()), alloc) };
+        let mut rows = { CapVec::with_capacity(listed.len()) };
         let mut root = 0usize;
         for &(i, bench) in listed.iter() {
             let row = tests.row(i).map_err(SuiteError::Record)?.ok_or(SuiteError::Record(TestsRecordError::Row { row: i, what: "a row inside the count" }))?;
@@ -181,7 +181,7 @@ impl<'n> Front2Program<'n> {
             rows.push(SuiteRow { path: row.path, test, ignore: row.ignore, should_panic: row.should_panic, entry });
         }
         let mut nodes = {
-            let mut nodes = Covariant::new(CapVec::with_capacity(program.edges.len() * 2 + 1), alloc);
+            let mut nodes = CapVec::with_capacity(program.edges.len() * 2 + 1);
             nodes.push(AMBIENT);
             for &(from, to) in program.edges.iter() {
                 nodes.push(from);
@@ -193,7 +193,7 @@ impl<'n> Front2Program<'n> {
         nodes.sort_unstable();
         dedup_sorted(&mut nodes);
         let mut codes = {
-            let mut codes = Covariant::new(CapVec::with_capacity(program.fns.len()), alloc);
+            let mut codes = CapVec::with_capacity(program.fns.len());
             codes.extend(program.fns.iter().map(|row| (row.key, code_identity(&program, row))));
             codes
         };
@@ -220,11 +220,11 @@ impl<'n, 'r, 'a> Suite<'n, 'r> {
         let index = |k: ItemKey| self.nodes.binary_search(&k).ok();
         let mut seen = {
             let words = self.nodes.len() / 64 + usize::from(self.nodes.len() % 64 != 0);
-            let mut seen = Covariant::new(CapVec::with_capacity(words), alloc);
+            let mut seen = CapVec::with_capacity(words);
             seen.resize(words, 0u64);
             seen
         };
-        let mut work = Covariant::new(CapVec::new(), alloc);
+        let mut work = CapVec::new();
         let mark = |i: usize, seen: &mut [u64], work: &mut CapVec<usize>| {
             let (word, bit) = (i / 64, 1u64 << (i % 64));
             let slot = seen.get_mut(word)?;
@@ -251,7 +251,7 @@ impl<'n, 'r, 'a> Suite<'n, 'r> {
                 }
             }
         }
-        let mut fns = Covariant::new(CapVec::new(), alloc);
+        let mut fns = CapVec::new();
         let mut h = blaze_ids::Hasher::new(REACH_DOMAIN);
         for (i, &k) in self.nodes.iter().enumerate() {
             if k == AMBIENT || *seen.as_slice().get(i / 64)? & (1u64 << (i % 64)) == 0 {

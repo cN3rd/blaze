@@ -781,7 +781,7 @@ pub fn freeze<'n, 'a, N: NamesSource<'n>>(
     let mut store = Store::new(sized, frame, scratch);
     store.pointers = pointers;
     let mut keys = Keys::new_in(scratch);
-    let mut needed = Covariant::new(CapVec::new(), alloc);
+    let mut needed = CapVec::new();
     store.ensure_noting(names, &mut keys, want, &mut |w| { needed.push(w); }).map_err(|error| FreezeError::failed(FreezeFailure::Head { want, error }))?;
     finish(names, &keys, &mut store, want, &needed, alloc)
 }
@@ -806,7 +806,7 @@ pub fn freeze_seeded<'n, 'a, N: NamesSource<'n>, H: ConstSource<'n>>(
     scratch: Alloc<'static>,
     alloc: Alloc<'a>,
 ) -> Result<Frozen<'a>, FreezeError> {
-    let mut needed = Covariant::new(CapVec::new(), alloc);
+    let mut needed = CapVec::new();
     freeze_noting(names, sized, pointers, want, source, frame, scratch, alloc, &mut needed)
 }
 
@@ -1156,7 +1156,7 @@ fn finish_with_scratch<'n, 'a, N: NamesSource<'n>>(
     enc_scratch: &mut head_record::EncodeScratch<'a>,
 ) -> Result<Frozen<'a>, FreezeError> {
     let bytes = export_with_scratch(names, keys, store, want, Plant::None, alloc, enc_scratch)?;
-    let mut reads = Covariant::new(CapVec::new(), alloc);
+    let mut reads = CapVec::new();
     for w in needed.iter().copied() {
         let c = cell_of(names, w)?;
         if c != want {
@@ -1166,7 +1166,7 @@ fn finish_with_scratch<'n, 'a, N: NamesSource<'n>>(
     reads.sort_unstable_by_key(|w| want_bytes(*w));
     crate::guarded::dedup_sorted(&mut reads);
     let mut consts = {
-        let mut consts = Covariant::new(CapVec::with_capacity(store.maps.const_bits.len()), alloc);
+        let mut consts = CapVec::with_capacity(store.maps.const_bits.len());
         consts.extend(store.maps.const_bits.iter().map(|(k, b)| (*k, *b)));
         consts
     };
@@ -1458,9 +1458,9 @@ pub(crate) fn transfer_cell_in_process<'n, N: NamesSource<'n>>(
 
     let head_ats = want_heads(src, cell, scratch);
     let tys_before = dst.tys.view().len_now();
-    let mut heads = {  Covariant::new(CapVec::with_capacity(head_ats.len()), scratch) };
-    let mut origins = Covariant::new(CapVec::new(), scratch);
-    let mut refused_regions = Covariant::new(CapVec::new(), scratch);
+    let mut heads = {  CapVec::with_capacity(head_ats.len()) };
+    let mut origins = CapVec::new();
+    let mut refused_regions = CapVec::new();
     let origin = |key| opaque_origin(names, src_keys, src, key);
     for at in head_ats.iter().copied() {
         let rec = |error| FreezeError::failed(FreezeFailure::Record { want: cell, at, error });
@@ -2220,7 +2220,7 @@ pub fn import<'n, 'a>(
     out: Alloc<'a>,
 ) -> Result<CapVec<(HeadAt, Head<'n>)>, FreezeError> {
     let want = frozen.want();
-    let mut heads = Covariant::new(CapVec::new(), out);
+    let mut heads = CapVec::new();
     for e in frozen.heads() {
         let text = match e.at {
             HeadAt::Fn(_) => text_of(e.at),
@@ -2262,7 +2262,7 @@ pub trait ConstSource<'n>: HeadSource {
 /// The digest seen for each cell of `reads` ([`Frozen::reads`]), from `source`: a head task's
 /// read list (blaze-engine `Done::reads`, each cell named there as a `CellId`).
 pub fn reads_seen<'a, H: HeadSource>(reads: &[Want], source: &mut H, alloc: Alloc<'a>) -> Result<CapVec<(Want, ContentId)>, FreezeError> {
-    let mut out = { Covariant::new(CapVec::with_capacity(reads.len()), alloc) };
+    let mut out = { CapVec::with_capacity(reads.len()) };
     for w in reads.iter().copied() {
         let meaning = source.frozen(w)?.meaning();
         out.push((w, meaning));
@@ -2330,8 +2330,8 @@ fn head_result<'a, H: HeadCells>(source: &mut H, want: Want, id: CellId, key: Ke
             key,
             out: ABSENT,
             bytes: RecordBytes::new_in(alloc),
-            defines: Covariant::new(CapVec::new(), alloc),
-            reads: Covariant::new(CapVec::new(), alloc),
+            defines: CapVec::new(),
+            reads: CapVec::new(),
             failed: Some(e),
         },
     }
@@ -2351,21 +2351,21 @@ fn head_task_made<'a, H: HeadCells>(
     let mut bytes = RecordBytes::with_capacity_in(frozen.bytes().len(), alloc);
     bytes.extend_from_slice(frozen.bytes());
     let (wants, values) = {
-        let wants = Covariant::new(<[_]>::to_vec(read.heads), alloc);
-        let mut values = Covariant::new(CapVec::with_capacity(read.consts.len()), alloc);
+        let wants = <[_]>::to_vec(read.heads);
+        let mut values = CapVec::with_capacity(read.consts.len());
         values.extend(read.consts.iter().map(|(c, bits)| (const_value_cell(*c), const_value_digest(*bits))));
         (wants, values)
     };
     let seen = reads_seen(&wants, source, alloc)?;
     let mut reads = {
-        let mut reads = Covariant::new(CapVec::with_capacity(seen.len() + values.len()), alloc);
+        let mut reads = CapVec::with_capacity(seen.len() + values.len());
         reads.extend(seen.iter().map(|(w, c)| (cell_id(*w), *c)));
         reads.extend_from_slice(&values);
         reads
     };
     reads.sort_unstable();
     crate::guarded::dedup_sorted(&mut reads);
-    let defines = { Covariant::new(<[_]>::to_vec(&[(id.cell, out)]), alloc) };
+    let defines = { <[_]>::to_vec(&[(id.cell, out)]) };
     Ok((out, bytes, defines, reads))
 }
 
@@ -2429,7 +2429,7 @@ pub struct StoreHeadsOpts<'s, 'n, 'a, N> {
 
 impl<'s, 'n, 'a, N: NamesSource<'n>> StoreHeads<'s, 'n, 'a, N> {
     pub fn new(o: StoreHeadsOpts<'s, 'n, 'a, N>) -> StoreHeads<'s, 'n, 'a, N> {
-        StoreHeads { names: o.names, keys: o.keys, store: o.store, kept: Kept { cells: Covariant::new(CapVec::new(), o.alloc) }, alloc: o.alloc }
+        StoreHeads { names: o.names, keys: o.keys, store: o.store, kept: Kept { cells: CapVec::new() }, alloc: o.alloc }
     }
 }
 
@@ -2471,7 +2471,7 @@ pub struct FrozenHeadsOpts<'n, 'a, N> {
 
 impl<'n, 'a, N: NamesSource<'n>> FrozenHeads<'n, 'a, N> {
     pub fn new(o: FrozenHeadsOpts<'n, 'a, N>) -> FrozenHeads<'n, 'a, N> {
-        FrozenHeads { names: o.names, sized: o.sized, pointers: o.pointers, frame: o.frame, scratch: o.scratch, kept: Kept { cells: Covariant::new(CapVec::new(), o.alloc) }, alloc: o.alloc }
+        FrozenHeads { names: o.names, sized: o.sized, pointers: o.pointers, frame: o.frame, scratch: o.scratch, kept: Kept { cells: CapVec::new() }, alloc: o.alloc }
     }
 }
 
@@ -2777,10 +2777,10 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
             kept: Soa::new_in(o.alloc),
             making: Soa::new_in(o.alloc),
             pending_claim: None,
-            free_stores: Covariant::new(CapVec::new(), o.alloc),
+            free_stores: CapVec::new(),
             buffers: None,
-            failed: Covariant::new(CapVec::new(), o.alloc),
-            own: Covariant::new(CapVec::new(), o.alloc),
+            failed: CapVec::new(),
+            own: CapVec::new(),
             plant: FailPlant::Rule,
             attempts: 0,
             consts: o.consts,
@@ -2887,8 +2887,8 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
         self.failed_at.clear();
         // Detach both buffers before calling out. An unwinding visitor drops
         // the unvisited suffix and leaves the source consistently empty.
-        let mut failed = core::mem::replace(&mut self.failed, Covariant::new(CapVec::new(), self.alloc));
-        let mut own = core::mem::replace(&mut self.own, Covariant::new(CapVec::new(), self.alloc));
+        let mut failed = core::mem::replace(&mut self.failed, CapVec::new());
+        let mut own = core::mem::replace(&mut self.own, CapVec::new());
         failed.reverse();
         while let Some((w, unmade, _heads)) = failed.pop() {
             match unmade {
@@ -2959,7 +2959,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
             if parsed.want != want {
                 return Err(FreezeError::failed(FreezeFailure::Read { want, error: FrozenError::WrongCell { found: parsed.want } }));
             }
-            self.kept.push((want, KeptHead::Known(parsed), Covariant::new(CapVec::new(), self.alloc), Covariant::new(CapVec::new(), self.alloc), 0, true));
+            self.kept.push((want, KeptHead::Known(parsed), CapVec::new(), CapVec::new(), 0, true));
             self.index_last(want);
             self.taken += 1;
             return Ok(self.kept.len() - 1);
@@ -3009,7 +3009,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
                 }
             }
         }
-        let provisional = Covariant::new(CapVec::new(), self.alloc);
+        let provisional = CapVec::new();
         let mut guard = ClearScratchGuard(self, provisional);
         guard.0.making.push((want, None, claim));
         let driven = guard.0.drive(want, &mut guard.1);
@@ -3040,13 +3040,13 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
                 want,
                 store: store_boxed(sized, pointers, self.frame, self.scratch),
                 keys: Keys::new_in(self.scratch),
-                stack: Covariant::new(CapVec::new(), self.scratch),
-                const_stack: Covariant::new(CapVec::new(), self.scratch),
+                stack: CapVec::new(),
+                const_stack: CapVec::new(),
                 in_const: None,
                 pending_seed: None,
                 asked: Covariant::new(CapSet::new(), self.alloc),
                 by_eval: 0,
-                noted: Covariant::new(CapVec::new(), self.alloc),
+                noted: CapVec::new(),
                 last_const: want.key(),
             }, self.alloc)
         };
@@ -3188,15 +3188,15 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
                             }
                         }
                     }
-                    let mut noted = { Covariant::new(CapVec::with_capacity(stack.len()), alloc) };
+                    let mut noted = { CapVec::with_capacity(stack.len()) };
                     for slot in stack.column_mut::<1>().iter_mut() {
                         match slot.take() {
                             Some(mut frame) => {
-                                let needs = core::mem::replace(&mut frame.noted, Covariant::new(CapVec::new(), alloc));
+                                let needs = core::mem::replace(&mut frame.noted, CapVec::new());
                                 noted.push(needs);
                                 self.recycle_frame(frame);
                             }
-                            None => { noted.push(Covariant::new(CapVec::new(), alloc)); },
+                            None => { noted.push(CapVec::new()); },
                         }
                     }
                     return Err(self.fail(top, e, stack.column::<0>(), noted));

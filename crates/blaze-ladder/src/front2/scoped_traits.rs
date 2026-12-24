@@ -44,7 +44,7 @@ impl ScopedWitnessTable {
     pub fn new_in(alloc: Alloc<'static>) -> Self {
         Self {
             root: Scope(Covariant::new(Map::new(), alloc)),
-            scopes: Covariant::new(Vec::new(), alloc),
+            scopes: Vec::new(),
         }
     }
 

@@ -605,7 +605,7 @@ impl ClosureTable {
     /// An empty table; `alloc` holds its types and its rows for the build or evaluator that
     /// keeps it.
     pub fn new(alloc: Alloc<'static>) -> ClosureTable {
-        ClosureTable { tys: PortableTys::new_in(alloc), rows: Covariant::new(CapVec::new(), alloc) }
+        ClosureTable { tys: PortableTys::new_in(alloc), rows: CapVec::new() }
     }
 
     /// `alloc` holds the table's types for the build that keeps it, and each closure's scratch.
@@ -2802,7 +2802,7 @@ fn finish_code_record<'d>(
     alloc: Alloc<'static>,
 ) -> Result<(), RunError> {
     let fail = |error| RunError::CodeRecord { function: function_name(), error };
-    let mut declared = { Covariant::new(CapVec::with_capacity(reaches.len()), alloc) };
+    let mut declared = { CapVec::with_capacity(reaches.len()) };
     for (tabled, bytes) in reaches.iter() {
         declared.push(Declared { tabled: *tabled, name: bytes.as_slice() });
     }
@@ -2931,7 +2931,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
                     if row.kind == FnKind::Foreign {
                         // Only the first occurrence misses `canonical`.
                         let name = {  CapString::from(row.symbol) };
-                        let name = Covariant::new(name, self.alloc);
+                        let name = name;
                         { let alloc = self.alloc; self.foreign_static_fns.insert(key, name, alloc) };
                         { let alloc = self.alloc; canonical.0.insert(key, key, alloc) };
                         key
@@ -3790,7 +3790,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
             let callee = self.reached.instances.get(slot).ok_or(RunError::Place(PlaceError::NoEntry { slot: n }))?;
             let row = self.reached.tabled_at(slot)?;
             let tabled = program.function(row).ok_or_else(|| missing_row(row))?.key;
-            let mut bytes = Covariant::new(CapVec::new(), alloc);
+            let mut bytes = CapVec::new();
             ({
                 encode_instance_into(callee.item, callee.args, self.ground.view(), &mut bytes, alloc)
             }).map_err(sym)?;
@@ -3798,7 +3798,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
             reaches.push((tabled, bytes));
             Ok(symbol)
         };
-        let mut funcs = { Covariant::new(CapVec::with_capacity(out.targets.len()), alloc) };
+        let mut funcs = { CapVec::with_capacity(out.targets.len()) };
         for target in out.targets.iter() {
             let callee = match target {
                 Target::Slot(n) => Callee::Symbol(name_of(*n, &mut reaches)?),

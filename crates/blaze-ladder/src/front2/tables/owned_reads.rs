@@ -141,15 +141,15 @@ impl<'a> OwnedRecorder<'a> {
             alloc: o.alloc,
             owning: o.owning,
             by_owner: RefCell::new(Covariant::new(Map::new(), o.alloc)),
-            slots: RefCell::new(Covariant::new(Vec::new(), o.alloc)),
+            slots: RefCell::new(Vec::new()),
             seen: RefCell::new(Covariant::new(Set::new(), o.alloc)),
-            stack: RefCell::new(Covariant::new(Vec::new(), o.alloc)),
+            stack: RefCell::new(Vec::new()),
             last: Cell::new(None),
             offered: Cell::new(0),
             broken: Cell::new(None),
             binding_keys: RefCell::new(BindingKeys::new_in(o.alloc)),
-            sort_buf: RefCell::new(Covariant::new(Vec::new(), o.alloc)),
-            bloom_buf: RefCell::new(Covariant::new(Vec::new(), o.alloc)),
+            sort_buf: RefCell::new(Vec::new()),
+            bloom_buf: RefCell::new(Vec::new()),
         }
     }
 
@@ -185,7 +185,7 @@ impl<'a> OwnedRecorder<'a> {
             return Err(why);
         }
         let Some(at) = self.by_owner.borrow().get().0.get(&want_bytes(cell)).copied() else { return Ok(()) };
-        let mut sorted = core::mem::replace(&mut *self.sort_buf.borrow_mut(), Covariant::new(Vec::new(), self.alloc));
+        let mut sorted = core::mem::replace(&mut *self.sort_buf.borrow_mut(), Vec::new());
         {
             let slots = self.slots.borrow();
             let Some(slot) = usize::try_from(at).ok().and_then(|i| slots.as_slice().get(i)) else {
@@ -219,7 +219,7 @@ impl<'a> OwnedRecorder<'a> {
             return Err(why);
         }
         let Some(at) = self.by_owner.borrow().get().0.get(&want_bytes(cell)).copied() else { return Ok(()) };
-        let mut buf = core::mem::replace(&mut *self.bloom_buf.borrow_mut(), Covariant::new(Vec::new(), self.alloc));
+        let mut buf = core::mem::replace(&mut *self.bloom_buf.borrow_mut(), Vec::new());
         {
             let slots = self.slots.borrow();
             let Some(slot) = usize::try_from(at).ok().and_then(|i| slots.as_slice().get(i)) else {
@@ -261,7 +261,7 @@ impl<'a> OwnedRecorder<'a> {
             return None;
         };
         { let alloc = self.alloc;
-            slots.push(Slot { reads: Covariant::new(Vec::new(), alloc), mod_blooms: Covariant::new(Vec::new(), alloc), full: false });
+            slots.push(Slot { reads: Vec::new(), mod_blooms: Vec::new(), full: false });
             self.by_owner.borrow_mut().insert(key, at, alloc);
         }
         Some(at)

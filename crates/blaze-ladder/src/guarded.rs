@@ -187,7 +187,7 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
 
 /// Format into a string guarded by its allocator, including during formatting.
 pub fn format_covariant<'a>(alloc: Alloc<'a>, args: fmt::Arguments<'_>) -> String {
-    let mut buffer = Covariant::new(String::new(), alloc);
+    let mut buffer = String::new();
     blaze_own::text::format_into(&mut buffer, args);
     buffer
 }

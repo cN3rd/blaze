@@ -490,8 +490,8 @@ impl<'a> BindingSeenFilter<'a> {
         Self {
             l0: [const { Cell::new(0) }; BINDING_FILTER_L0],
             state: RefCell::new(BindingSeenState {
-                entries: Covariant::new(Vec::new(), alloc),
-                names: Covariant::new(Vec::new(), alloc),
+                entries: Vec::new(),
+                names: Vec::new(),
                 buckets: Covariant::new(Map::new(), alloc),
             }),
         }
@@ -864,7 +864,7 @@ impl<'a> Recorder<'a> {
     fn from_scratch(opts: RecorderOpts<'a>, binding_keys: BindingCache<'a>, scratch: Scratch<'a>) -> Recorder<'a> {
         Recorder {
             alloc: opts.alloc,
-            reads: RefCell::new(Covariant::new(Vec::new(), opts.alloc)),
+            reads: RefCell::new(Vec::new()),
             scratch: RefCell::new(scratch),
             transferred_start: 0,
             pending_start: 0,
@@ -885,7 +885,7 @@ impl<'a> Recorder<'a> {
             binding_keys,
             bloom_masks: RefCell::new(Covariant::new(Map::new(), opts.alloc)),
             blooms_dirty: Cell::new(false),
-            mod_blooms: RefCell::new(Covariant::new(Vec::new(), opts.alloc)),
+            mod_blooms: RefCell::new(Vec::new()),
             semantic_deps: RefCell::new(Covariant::new(Set::new(), opts.alloc)),
             last_semantic_dep: Cell::new([0u8; 8]),
         }
@@ -1028,7 +1028,7 @@ impl<'a> Recorder<'a> {
         self.transferred_start = self.pending_start;
         self.pending_start = placements(self.scratch.get_mut()).len();
         let pending = self.reads.get_mut();
-        let empty = Covariant::new(Vec::new(), self.alloc);
+        let empty = Vec::new();
         self.offered.set(0);
         self.memo.set(0);
         self.filtered.set(0);

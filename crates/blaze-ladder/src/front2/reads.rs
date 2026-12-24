@@ -269,7 +269,7 @@ pub struct BodyReads {
 impl<'a> BodyReads {
     /// The list of a body whose check did not run.
     pub fn not_checked(alloc: Alloc<'a>) -> BodyReads {
-        BodyReads { rows: Covariant::new(Vec::new(), alloc), reach: Reach::NotChecked }
+        BodyReads { rows: Vec::new(), reach: Reach::NotChecked }
     }
 
     /// What the list does not hold, for every body alike.
@@ -321,7 +321,7 @@ pub struct Asked {
 
 impl<'a> Asked {
     pub fn new_in(alloc: Alloc<'a>) -> Asked {
-        Asked { finished: None, questions: Covariant::new(Vec::new(), alloc) }
+        Asked { finished: None, questions: Vec::new() }
     }
 }
 
@@ -465,7 +465,7 @@ pub fn facts_with_buckets<'a>(
     buckets: Option<(&super::buckets::Buckets, super::buckets::Seen)>,
     alloc: Alloc<'a>,
 ) -> Result<Vec<Read>, ReadsError> {
-    let mut rows = { Covariant::new(Vec::with_capacity(questions.len()), alloc) };
+    let mut rows = { Vec::with_capacity(questions.len()) };
     let mut bucket_facts = super::buckets::BucketReadUnion::new(alloc);
     let mut cached_sight: Option<super::buckets::Sight<'_>> = None;
     let mut unread_added = false;

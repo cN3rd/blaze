@@ -25,7 +25,7 @@ pub(super) struct CoarseBitset {
 
 impl<'a> CoarseBitset {
     fn new(alloc: Alloc<'a>) -> Self {
-        Self { inline: [0; INLINE_WORDS], spill: Covariant::new(Vec::new(), alloc), touched: Covariant::new(Vec::new(), alloc) }
+        Self { inline: [0; INLINE_WORDS], spill: Vec::new(), touched: Vec::new() }
     }
 
     /// Returns true for a repeat.
@@ -87,8 +87,8 @@ impl<'a, K: Copy + Eq + Hash> DenseReadIndex<K> {
         Self {
             inline: None,
             small: 0,
-            keys: Covariant::new(Vec::new(), alloc),
-            slots: Covariant::new(Vec::new(), alloc),
+            keys: Vec::new(),
+            slots: Vec::new(),
             epoch: GENERATION,
         }
     }

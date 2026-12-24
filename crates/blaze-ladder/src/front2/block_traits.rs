@@ -107,8 +107,8 @@ impl BlockTraits {
     pub fn module(alloc: Alloc<'static>) -> BlockTraits {
         BlockTraits {
             default: None,
-            scopes: Covariant::new(Vec::new(), alloc),
-            keys: Covariant::new(Vec::new(), alloc),
+            scopes: Vec::new(),
+            keys: Vec::new(),
         }
     }
 
@@ -129,8 +129,8 @@ impl BlockTraits {
     /// kept list gets it, still sorted; lists shared by blocks stay shared.
     pub fn add(&mut self, own: ItemKey, alloc: Alloc<'static>) {
         {
-            let mut keys = Covariant::new(Vec::new(), alloc);
-            let mut scopes = Covariant::new(Vec::with_capacity(self.scopes.len()), alloc);
+            let mut keys = Vec::new();
+            let mut scopes = Vec::with_capacity(self.scopes.len());
             // Old range to new, for each distinct range met.
             let mut moved = Vec::<(usize, usize, usize, usize)>::new();
             let mut redo = |at: At, keys: &mut Vec<ItemKey>| -> At {
@@ -194,7 +194,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
         // The mark of the path's first segment: the row's, or, once that segment is taken
         // through a block import, that import's (its path's first segment is first then).
         let mut first_mark = row.first_mark;
-        let mut path = Covariant::new(Vec::new(), alloc);
+        let mut path = Vec::new();
         path.extend_from_slice(row.path);
         // Where the path is walked: the body's module, or the block module of the block `mod`
         // or `extern crate` its first segment names (the scope table's, `Row::module`).
@@ -216,7 +216,7 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
                     if steps > MOST_CHAIN {
                         return Err(Self::gap(row, CHAIN));
                     }
-                    let mut through = Covariant::new(Vec::new(), alloc);
+                    let mut through = Vec::new();
                     through.extend_from_slice(local.path);
                     through.extend_from_slice(path.as_slice().get(1..).ok_or(Self::gap(row, UNRESOLVED))?);
                     path = through;
@@ -398,7 +398,7 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
     let reader = Reader { names, locals, module };
     // The base: the module's traits and those of the blocks around the body's item, when the
     // body is a local item's (its declaration's block, then each block and item outward).
-    let mut base = Covariant::new(Vec::new(), alloc);
+    let mut base = Vec::new();
     base.extend_from_slice(module_traits);
     let mut base_refused: Option<LocalGap> = None;
     let mut cur = owner;
@@ -427,7 +427,7 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
     let Some(b) = body else { return out };
     // Each block's own rows, read once: `own[s]` is its range in `own_keys` and its refusal.
     let blocks = b.parents.len();
-    let mut own_keys = Covariant::new(Vec::new(), alloc);
+    let mut own_keys = Vec::new();
     let mut own = Vec::with_capacity(blocks);
     for s in (0..=u32::MAX).take(blocks) {
         let start = own_keys.len();
@@ -442,7 +442,7 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
     // Each block's answer: `None` is the default's. A block that adds nothing answers as its
     // parent does.
     let mut answer = Vec::with_capacity(blocks);
-    let mut list = Covariant::new(Vec::new(), alloc);
+    let mut list = Vec::new();
     for (s, (&(start, end, refused), &parent)) in (0..=u32::MAX).zip(own.iter().zip(b.parents.iter())) {
         if start == end && refused.is_none() {
             match parent {

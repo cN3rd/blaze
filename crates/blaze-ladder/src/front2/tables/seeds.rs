@@ -240,13 +240,13 @@ impl<'a> FrozenTable<'a> {
     /// Every cell `freezing` froze, copied into `alloc`.
     pub fn of<'n, N: NamesSource<'n>>(freezing: &Freezing<'n, '_, N>, alloc: Alloc<'a>) -> Result<FrozenTable<'a>, TableError> {
         let mut heads = freezing.heads.borrow_mut();
-        let mut wants = Covariant::new(Vec::new(), alloc);
+        let mut wants = Vec::new();
         wants.extend(heads.cells());
         if wants.len() > MOST_CELLS {
             return Err(TableError::Full { cells: wants.len() });
         }
         let mut cells = {
-            Covariant::new(Vec::with_capacity(wants.len()), alloc)
+            Vec::with_capacity(wants.len())
         };
         for w in wants.iter().copied() {
             let frozen = heads.frozen(w).map_err(TableError::Freeze)?;
@@ -260,7 +260,7 @@ impl<'a> FrozenTable<'a> {
     /// header), copied into `alloc`: the request's table from its head tasks' records. A cell
     /// handed twice with equal bytes is kept once; with other bytes it is refused (rule 21).
     pub fn from_frozen<'b>(each: impl Iterator<Item = &'b [u8]>, alloc: Alloc<'a>) -> Result<FrozenTable<'a>, TableError> {
-        let mut cells = Covariant::new(Vec::new(), alloc);
+        let mut cells = Vec::new();
         for bytes in each {
             if cells.len() == MOST_CELLS {
                 return Err(TableError::Full { cells: MOST_CELLS + 1 });

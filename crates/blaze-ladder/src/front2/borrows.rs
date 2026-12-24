@@ -502,7 +502,7 @@ pub struct BorrowVerdict {
 
 impl<'a> BorrowVerdict {
     fn new_in(alloc: Alloc<'a>) -> BorrowVerdict {
-        BorrowVerdict { findings: Covariant::new(Vec::new(), alloc), refused: None, within: None }
+        BorrowVerdict { findings: Vec::new(), refused: None, within: None }
     }
 
     /// Checked to its end with no finding.
@@ -766,44 +766,44 @@ impl<'a> BorrowFacts<'a> {
 
     fn new_in(alloc: Alloc<'a>) -> BorrowFacts<'a> {
         BorrowFacts {
-            adts: Covariant::new(Vec::new(), alloc),
-            variants: Covariant::new(Vec::new(), alloc),
-            fields: Covariant::new(Vec::new(), alloc),
-            field_params: Covariant::new(Vec::new(), alloc),
-            field_leads: Covariant::new(Vec::new(), alloc),
+            adts: Vec::new(),
+            variants: Vec::new(),
+            fields: Vec::new(),
+            field_params: Vec::new(),
+            field_leads: Vec::new(),
             field_regions: Covariant::new(Map::new(), alloc),
-            suppressed_field_regions: Covariant::new(Vec::new(), alloc),
-            copy_args: Covariant::new(Vec::new(), alloc),
-            copy_need: Covariant::new(Vec::new(), alloc),
-            inst_copy: Covariant::new(Vec::new(), alloc),
-            inst_copy_outlives: Covariant::new(Vec::new(), alloc),
-            drop_args: Covariant::new(Vec::new(), alloc),
-            drop_need: Covariant::new(Vec::new(), alloc),
-            inst_drop: Covariant::new(Vec::new(), alloc),
-            drop_strict: Covariant::new(Vec::new(), alloc),
-            drop_strict_need: Covariant::new(Vec::new(), alloc),
-            drop_lifetimes: Covariant::new(Vec::new(), alloc),
-            drop_lt_need: Covariant::new(Vec::new(), alloc),
-            param_copy: Covariant::new(Vec::new(), alloc),
-            alias_copy: Covariant::new(Vec::new(), alloc),
-            callees: Covariant::new(Vec::new(), alloc),
+            suppressed_field_regions: Vec::new(),
+            copy_args: Vec::new(),
+            copy_need: Vec::new(),
+            inst_copy: Vec::new(),
+            inst_copy_outlives: Vec::new(),
+            drop_args: Vec::new(),
+            drop_need: Vec::new(),
+            inst_drop: Vec::new(),
+            drop_strict: Vec::new(),
+            drop_strict_need: Vec::new(),
+            drop_lifetimes: Vec::new(),
+            drop_lt_need: Vec::new(),
+            param_copy: Vec::new(),
+            alias_copy: Vec::new(),
+            callees: Vec::new(),
             calls: super::call_generics::CallBoundsTable::new_in(alloc),
             ties: ties::TiesTable::new_in(alloc),
-            shapes: Covariant::new(Vec::new(), alloc),
-            shape_refused: Covariant::new(Vec::new(), alloc),
-            object_traits: Covariant::new(Vec::new(), alloc),
-            trait_counts: Covariant::new(Vec::new(), alloc),
-            auto_traits: Covariant::new(Vec::new(), alloc),
-            alias_counts: Covariant::new(Vec::new(), alloc),
+            shapes: Vec::new(),
+            shape_refused: Vec::new(),
+            object_traits: Vec::new(),
+            trait_counts: Vec::new(),
+            auto_traits: Vec::new(),
+            alias_counts: Vec::new(),
             fn_binders: true,
-            variance_at: Covariant::new(Vec::new(), alloc),
-            variance_list: Covariant::new(Vec::new(), alloc),
-            items: Covariant::new(Vec::new(), alloc),
-            unknown: Covariant::new(Vec::new(), alloc),
-            unknown_why: Covariant::new(Vec::new(), alloc),
+            variance_at: Vec::new(),
+            variance_list: Vec::new(),
+            items: Vec::new(),
+            unknown: Vec::new(),
+            unknown_why: Vec::new(),
             unread: None,
-            unmade: Covariant::new(Vec::new(), alloc),
-            reads: Covariant::new(Vec::new(), alloc),
+            unmade: Vec::new(),
+            reads: Vec::new(),
             implied: super::adt_outlives::OutlivesBuf::new_in(alloc),
             implied_state: None,
             constant_initializer: false,
@@ -816,12 +816,12 @@ impl<'a> BorrowFacts<'a> {
             discriminant_kind: None,
             pointee: None,
             try_as_dyn: None,
-            deref_impls: Covariant::new(Vec::new(), alloc),
-            assoc_items: Covariant::new(Vec::new(), alloc),
-            rpitit_opaques: Covariant::new(Vec::new(), alloc),
-            impl_fns: Covariant::new(Vec::new(), alloc),
-            owner_trait_impls: Covariant::new(Vec::new(), alloc),
-            callee_param_views: Covariant::new(Vec::new(), alloc),
+            deref_impls: Vec::new(),
+            assoc_items: Vec::new(),
+            rpitit_opaques: Vec::new(),
+            impl_fns: Vec::new(),
+            owner_trait_impls: Vec::new(),
+            callee_param_views: Vec::new(),
         }
     }
 
@@ -1345,7 +1345,7 @@ fn copy_impl_state<'n, S: NamesSource<'n>>(
         answer.as_slice()
     } else {
         let partial = partial_impls(r, trait_, shape)?;
-        copy = Covariant::new(<[_]>::to_vec(partial), alloc);
+        copy = <[_]>::to_vec(partial);
         copy.as_slice()
     };
     let mut saw_neg = false;
@@ -1410,9 +1410,9 @@ fn auto_copy_walk<'n, 'a, S: NamesSource<'n>>(
     use tc::PNode as N;
     const WHAT: &str = "an auto-`Copy` struct's field types";
     let table = |error| FactUnread::Table { item: Some(root), what: WHAT, error };
-    let mut stack = Covariant::new(Vec::<(tc::PTy, Option<usize>)>::new(), alloc);
-    let mut envs = Covariant::new(Vec::<(Option<usize>, tc::List)>::new(), alloc);
-    let mut nested_need: Vec<bool> = Covariant::new(Vec::new(), alloc);
+    let mut stack = Vec::<(tc::PTy, Option<usize>)>::new();
+    let mut envs = Vec::<(Option<usize>, tc::List)>::new();
+    let mut nested_need: Vec<bool> = Vec::new();
     if let Some(row) = r.store.adts.get(&root) {
         for f in row.fields.iter() {
             stack.push((f.ty, None));
@@ -1680,10 +1680,10 @@ struct GatherWork {
 impl<'a> GatherWork {
     fn new_in(alloc: Alloc<'a>) -> Self {
         Self {
-            items: Covariant::new(Vec::new(), alloc),
-            opaques: Covariant::new(Vec::new(), alloc),
-            traits: Covariant::new(Vec::new(), alloc),
-            selected: Covariant::new(Vec::new(), alloc),
+            items: Vec::new(),
+            opaques: Vec::new(),
+            traits: Vec::new(),
+            selected: Vec::new(),
         }
     }
 }
@@ -1724,7 +1724,7 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
     gather_callees_and_seeds(r, ctx, &mut g, &mut work, alloc);
     gather_selected_impls_and_traits(r, ctx, &mut g, &mut work, alloc);
     gather_transitive_trait_heads(r, owner, &mut g, &mut work, alloc);
-    let mut owner_copy_adts = Covariant::new(Vec::<u128>::new(), alloc);
+    let mut owner_copy_adts = Vec::<u128>::new();
     if let Some(copy_tr) = langs.copy {
         gather_alias_copy(r, ctx, copy_tr, &mut g, &mut owner_copy_adts, alloc);
     }
@@ -1733,7 +1733,7 @@ fn gather_facts_in<'n, 'a, S: NamesSource<'n>>(
     // The types the owner assumes well-formed (RFC 1214): its signature's and its impl's
     // header's, laid now; the ADTs they name join the roots of the ADT facts.
     let implied_in = owner_implied_input(r, owner, alloc);
-    let mut roots = Covariant::new(Vec::with_capacity(adts.len()), alloc);
+    let mut roots = Vec::with_capacity(adts.len());
     roots.extend_from_slice(&adts);
     roots.extend(implied_in.adts());
     roots.sort_unstable();
@@ -1900,8 +1900,8 @@ struct CopySupers<'a> {
 impl<'a> CopySupers<'a> {
     fn new(alloc: Alloc<'a>) -> Self {
         Self {
-            direct: Covariant::new(Vec::new(), alloc),
-            outlives: Covariant::new(Vec::new(), alloc),
+            direct: Vec::new(),
+            outlives: Vec::new(),
             recorded: Covariant::new(Set::new(), alloc),
         }
     }
@@ -1932,20 +1932,20 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
     g: &mut BorrowFacts<'a>,
     alloc: Alloc<'a>,
 ) -> Vec<(u32, tc::regions::Region)> {
-    let mut param_outlives = Covariant::new(Vec::<(u32, tc::regions::Region)>::new(), alloc);
-    let mut lt_pool = Covariant::new(Vec::<Option<tc::regions::Region>>::new(), alloc);
-    let mut param_traits = Covariant::new(Vec::<(u32, tc::ItemKey, usize, usize)>::new(), alloc);
+    let mut param_outlives = Vec::<(u32, tc::regions::Region)>::new();
+    let mut lt_pool = Vec::<Option<tc::regions::Region>>::new();
+    let mut param_traits = Vec::<(u32, tc::ItemKey, usize, usize)>::new();
     collect_owner_param_traits(r, owner, langs, g, &mut lt_pool, &mut param_traits, alloc);
     if !param_traits.is_empty() {
-        let mut visited = Covariant::new(Vec::<(tc::ItemKey, usize, usize)>::new(), alloc);
-        let mut stack = Covariant::new(Vec::<(tc::ItemKey, usize, usize)>::new(), alloc);
+        let mut visited = Vec::<(tc::ItemKey, usize, usize)>::new();
+        let mut stack = Vec::<(tc::ItemKey, usize, usize)>::new();
         let mut supers = CopySupers::new(alloc);
         let mut clauses_recorded = Covariant::new(Set::new(), alloc);
         let mut known = Covariant::new(Map::<u32, (bool, bool)>::new(), alloc);
         for &param in g.param_copy.iter() {
             known.insert(param, (true, false), alloc);
         }
-        let mut next_view = Covariant::new(Vec::new(), alloc);
+        let mut next_view = Vec::new();
         for &(param, start_trait, start_lo, start_len) in param_traits.iter() {
             let (mut found_copy, mut found_static) = known.get().0.get(&param).copied().unwrap_or((false, false));
             if found_copy && found_static {
@@ -2186,7 +2186,7 @@ impl LocalMethodViews {
     pub(super) fn new(alloc: Alloc<'static>) -> Self {
         Self {
             local: blaze_hash::HashMap::new_in(alloc),
-            active: Covariant::new(Vec::new(), alloc),
+            active: Vec::new(),
             #[cfg(test)]
             checks: 0,
         }
@@ -2610,7 +2610,7 @@ fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     const MAX_METHODS: usize = 32;
     // Across crates, lower_member resolves the defining crate from the method head
     // and source_member records the body read for the caller's dependencies.
-    let mut queue = Covariant::new(Vec::new(), alloc);
+    let mut queue = Vec::new();
     let mut slots = blaze_hash::HashMap::new_in(alloc);
     // Items are already sorted and unique. Even with more than 32 roots,
     // every explicit parameter (including receiver views) must be emitted.
@@ -2632,8 +2632,8 @@ fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
         }
     }
     let roots = queue.len();
-    let mut summaries = Covariant::new(Vec::new(), alloc);
-    let mut views = Covariant::new(Vec::new(), alloc);
+    let mut summaries = Vec::new();
+    let mut views = Vec::new();
     while let Some(&method) = queue.as_slice().get(summaries.len()) {
         let summary = method_summary(r, method, alloc)?;
         for edge in summary.uses.iter() {
@@ -2735,7 +2735,7 @@ fn gather_selected_impls_and_traits<'n, 'a, S: NamesSource<'n>>(
                     selected.push((container.0, None));
                     // Also record unique impls of `tr`'s `Self`-supertraits for `SelfTy` (e.g.
                     // `Cloned<I>: Iterator` inside `impl DoubleEndedIterator for Cloned<I>`).
-                    let mut work = Covariant::new(Vec::<tc::ItemKey>::new(), alloc);
+                    let mut work = Vec::<tc::ItemKey>::new();
                     let mut seen = Covariant::new(Set::new(), alloc);
                     work.push(tr);
                     seen.insert(tr, alloc);
@@ -2960,7 +2960,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
 ) {
     let GatherCtx { owner, c, .. } = ctx;
     let mut visited = Covariant::new(Set::new(), alloc);
-    let mut stack = Covariant::new(Vec::new(), alloc);
+    let mut stack = Vec::new();
     let mut supers = CopySupers::new(alloc);
     let mut reaches_copy = |r: &mut Records<'_, 'n, S>, start: tc::ItemKey, g: &mut BorrowFacts<'a>| {
         visited.clear();
@@ -2984,8 +2984,8 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
     // Index owner bounds by the outer item, keeping clause order within each
     // chain. Actual type equality still compares all arguments across tables.
     let mut first = Covariant::new(Map::<(tc::ItemKey, Option<tc::Name>), usize>::new(), alloc);
-    let mut bounds = Covariant::new(Vec::new(), alloc);
-    let mut owner_adt_traits = Covariant::new(Vec::new(), alloc);
+    let mut bounds = Vec::new();
+    let mut owner_adt_traits = Vec::new();
     if let Some(p) = r.store.preds.get(&owner) {
         let tys = r.store.tys.view();
         for cl in p.clauses.iter().rev() {
@@ -3001,7 +3001,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
     }
 
     let mut cache = Covariant::new(Map::<tc::ItemKey, bool>::new(), alloc);
-    let mut candidates = Covariant::new(Vec::new(), alloc);
+    let mut candidates = Vec::new();
     let body_tys = c.types.view();
     for (idx, &node) in body_tys.nodes().enumerate() {
         let Some(key) = copy_subject(node) else { continue };
@@ -3153,7 +3153,7 @@ fn gather_rpitit_metadata<'n, 'a, S: NamesSource<'n>>(
             }
         }
     }
-    let mut stack = Covariant::new(Vec::new(), alloc);
+    let mut stack = Vec::new();
     for &k in items.iter().skip(initial) {
         let impl_fn = tc::ItemKey(k);
         if !r.store.fns.contains_key(&impl_fn) {
@@ -3277,7 +3277,7 @@ fn collect_body_adts<'n, 'a, S: NamesSource<'n>>(
     work: &GatherWork,
     alloc: Alloc<'a>,
 ) -> Vec<u128> {
-    let mut adts = Covariant::new(Vec::<u128>::new(), alloc);
+    let mut adts = Vec::<u128>::new();
     for n in c.types.view().nodes() {
         if let tc::PNode::Adt(k, _) = n {
             adts.push(k.0);
@@ -3285,7 +3285,7 @@ fn collect_body_adts<'n, 'a, S: NamesSource<'n>>(
     }
     let reader = r.store.regions.reader(alloc);
     let tys = r.store.tys.view();
-    let mut stack = Covariant::new(Vec::new(), alloc);
+    let mut stack = Vec::new();
     region_roots(r, work, &g.assoc_items, &reader, |root| {
         walk_bounded(tys, root, &mut stack, 4096, |node| {
             if let tc::PNode::Adt(a, _) = node {
@@ -3307,7 +3307,7 @@ fn gather_adt_rows<'n, 'a, S: NamesSource<'n>>(
     alloc: Alloc<'a>,
 ) {
     let mut alias_guard: Option<fields::FieldAliasGuard<'a>> = None;
-    let mut variant_lens = Covariant::new(Vec::new(), alloc);
+    let mut variant_lens = Vec::new();
     for &k in adts.iter() {
         variant_lens.clear();
         gather_one_adt(r, ctx, k, adt_facts, &mut alias_guard, &mut variant_lens, g, alloc);
@@ -3505,7 +3505,7 @@ fn gather_one_adt<'n, 'a, S: NamesSource<'n>>(
     } else {
         None
     };
-    let mut absent = Covariant::new(Vec::new(), alloc);
+    let mut absent = Vec::new();
     let spans = if plant == FactsPlant::NoFieldRegions {
         absent.resize(field_count, NO_ROW);
         absent.as_slice()
@@ -3670,7 +3670,7 @@ fn gather_head_reads_and_shapes<'n, 'a, S: NamesSource<'n>>(
     // Each selected impl's row (rule 21): its regions as read (header, lifetimes and the
     // value of each associated type read), so `type A = Inner<'a>` edited to
     // `Inner<'static>` rechecks the body; the type check's reads hold only its types.
-    let mut names = Covariant::new(Vec::<tc::Name>::new(), alloc);
+    let mut names = Vec::<tc::Name>::new();
     let mut i = 0;
     while let Some(&(imp, _)) = selected.get(i) {
         names.clear();
@@ -3833,7 +3833,7 @@ struct TypeWalk<'a> {
 
 impl<'a> TypeWalk<'a> {
     fn new(alloc: Alloc<'a>) -> Self {
-        Self { stack: Covariant::new(Vec::new(), alloc), seen: Covariant::new(Set::new(), alloc) }
+        Self { stack: Vec::new(), seen: Covariant::new(Set::new(), alloc) }
     }
 
     fn push(&mut self, t: tc::PTy, alloc: Alloc<'_>) {
@@ -4097,7 +4097,7 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
     let swap_list = |l: tc::List| -> Option<tc::List> {
         let items = tys.view().list(l).ok()?;
         {
-            let mut out = Covariant::new(Vec::new(), alloc);
+            let mut out = Vec::new();
             for (i, &it) in items.iter().enumerate() {
                 let sw = swap_one(it)?;
                 if out.is_empty() {
@@ -4294,15 +4294,15 @@ fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &
     };
     // Discover each key once in stack order. Sort only the finished rows for filing.
     let mut seen = Covariant::new(Set::new(), alloc);
-    let mut rows = Covariant::new(Vec::new(), alloc);
-    let mut todo = Covariant::new(Vec::new(), alloc);
+    let mut rows = Vec::new();
+    let mut todo = Vec::new();
     for &k in roots {
         if seen.len() < MOST_ADTS && seen.insert(k, alloc) {
             todo.push(k);
         }
     }
-    let mut walk = Covariant::new(Vec::<tc::PTy>::new(), alloc);
-    let mut traits_found = Covariant::new(Vec::new(), alloc);
+    let mut walk = Vec::<tc::PTy>::new();
+    let mut traits_found = Vec::new();
     let mut traits_seen = Covariant::new(Set::new(), alloc);
     while let Some(k) = todo.pop() {
         let key = tc::ItemKey(k);
@@ -4656,7 +4656,7 @@ impl CallArguments<'static> {
     ) -> Result<Option<blaze_own::Box<Self, Alloc<'static>>>, super::check::CheckFail> {
         let Some(report) = report.filter(|r| !r.bindings.is_empty()) else { return Ok(None) };
         let alloc = report.get().1;
-        let mut specs = Covariant::new(Vec::new(), alloc);
+        let mut specs = Vec::new();
         super::check::visit_labels(body, |_, _, spec, _| {
             specs.push(spec);
             Ok(())
@@ -4946,7 +4946,7 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
         next = next_nested(&view, of);
         Some(of)
     }).filter(|of| !of.is_nested(&view));
-    let mut forbid_env_escape = Covariant::new(Vec::new(), alloc);
+    let mut forbid_env_escape = Vec::new();
     for of in nested_inner_first(&view, alloc).iter().copied().chain(outer) {
         let closure_usage = if let (true, FlowOf::Closure(closure)) = (plant != FactsPlant::NoClosureRequirements, of) {
             Some(classify_closure_env_use(closure, &view, done, r.store, &langs, &lowering, alloc))
@@ -5238,7 +5238,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 
     fn replay_borrows<'a>(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, inspection: Inspection<'_, '_>, alloc: Alloc<'a>) -> Option<(BodyVerdict<'a>, BorrowVerdict)> {
         let mut outcome = None;
-        let mut reads = Covariant::new(Vec::new(), alloc);
+        let mut reads = Vec::new();
         let verdict = self.check_from_checked_then(body, checked, alloc, |r, lowered, done| {
             outcome = Some(borrow_and_decide(r, lowered, done, &mut reads, inspection, FactsPlant::None, alloc));
         })?;
@@ -5251,7 +5251,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// [`BorrowRefused::Untyped`]: not checked, never clean.
     fn check_borrows_in<'a>(&mut self, body: BodyRef<'n>, inspection: Inspection<'_, '_>, plant: FactsPlant, alloc: Alloc<'a>) -> (BodyVerdict<'a>, BorrowVerdict) {
         let mut outcome = None;
-        let mut reads = Covariant::new(Vec::new(), alloc);
+        let mut reads = Vec::new();
         let mut typed = None;
         // The check files an auto-trait goal that fails only on an async block's superset
         // interior as a stalled row; the borrow check lowers each async body once, and the
@@ -5293,7 +5293,7 @@ fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
     let mut slot = r.store.borrow_scratch.take();
     let result = super::check::with_round_scratch(&mut slot, |scratch| {
         let mut interiors = AsyncInteriors::new_in(done, scratch);
-        let mut rows = Covariant::new(Vec::new(), scratch);
+        let mut rows = Vec::new();
         let checked = { let alloc = scratch; borrows_of(r, body, done, &mut rows, &mut interiors, inspection, plant, alloc) };
         let decision = if done.stalled.is_empty() || !done.diags.is_empty() {
             Decision::Nothing
@@ -5331,7 +5331,7 @@ fn finish_borrows<'a>(mut verdict: BodyVerdict<'a>, outcome: Option<(BorrowVerdi
         }
         None => {
             let why = if verdict.diagnostics.is_empty() { Untyped::TypesNotChecked } else { Untyped::TypeErrors };
-            BorrowVerdict { findings: Covariant::new(Vec::new(), alloc), refused: Some(BorrowRefused::Untyped(why)), within: None }
+            BorrowVerdict { findings: Vec::new(), refused: Some(BorrowRefused::Untyped(why)), within: None }
         }
     };
     (verdict, borrows)

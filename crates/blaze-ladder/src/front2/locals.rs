@@ -831,11 +831,11 @@ impl<'n> Locals<'n> {
             .map_err(|r| bad(Why::Unsupported(r.form(), whole)))?;
         // The blocks whose module is known to exist: one that binds a kept item's name, and
         // the blocks around it.
-        let mut known = Covariant::new(Vec::new(), alloc);
+        let mut known = Vec::new();
         known.resize(nested.blocks.len(), false);
         let maps = self.bodies.get().1;
         let parents = self.storage::<Option<u32>>(scopes).put_iter((0..scopes).map(|_| None::<u32>));
-        let mut rows: Vec<Row<'n>> = Covariant::new(Vec::new(), alloc);
+        let mut rows: Vec<Row<'n>> = Vec::new();
         for (s, slot) in (0..count).zip(parents.iter_mut()) {
             let scope = view.scope(ScopeId(s)).map_err(|b| bad(Why::from(b)))?;
             *slot = scope.parent.map(|p| p.0);
@@ -874,7 +874,7 @@ impl<'n> Locals<'n> {
                             true => None,
                             false => {
                                 let unwritten = |_| bad(Why::Unsupported("a local item's copied text whose marks' column cannot be written", range));
-                                let bytes = { Covariant::new(blaze_zir::body::mark_site::column_of_copy(copy, &marked, alloc).map_err(unwritten)?, alloc) };
+                                let bytes = { blaze_zir::body::mark_site::column_of_copy(copy, &marked, alloc).map_err(unwritten)? };
                                 let bytes: &'n [u8] = self.copy_slice(&bytes);
                                 let (column, _) = blaze_expand::origin_column::OriginsRef::open(bytes).map_err(unwritten)?;
                                 Some(TextMarks { text: copy, column })
@@ -1034,10 +1034,10 @@ impl<'n> Locals<'n> {
             }
         }
         let rows: &'n [Row<'n>] = self.copy_slice(&rows);
-        let mut blocks = Covariant::new(Vec::new(), alloc);
+        let mut blocks = Vec::new();
         if let Some(ms) = modules.as_ref() {
             for (b, block) in nested.blocks.iter().enumerate() {
-                if let (Some(true), Some(module)) = (known.0.get(b).copied(), ms.as_ref().modules.get(b).copied().flatten()) {
+                if let (Some(true), Some(module)) = (known.get(b).copied(), ms.as_ref().modules.get(b).copied().flatten()) {
                     blocks.push(BlockModule { open: block.open, close: block.close, module });
                 }
             }
@@ -1110,13 +1110,13 @@ impl<'n> Locals<'n> {
                 return (None, None);
             };
             let block_count = exp_blocks.nested.blocks.len();
-            let mut exp_modules = Covariant::new(Vec::new(), alloc);
+            let mut exp_modules = Vec::new();
             exp_modules.resize(block_count, None);
             for (b, block) in exp_blocks.nested.blocks.iter().enumerate() {
                 let Some(ordinal) = exp_blocks.ordinals.get(b).copied().flatten() else { continue };
                 let outer = match block.parent {
                     None | Some(0) => Some(call_key),
-                    Some(p) => usize::try_from(p).ok().and_then(|idx| exp_modules.0.get(idx)).copied().flatten(),
+                    Some(p) => usize::try_from(p).ok().and_then(|idx| exp_modules.get(idx)).copied().flatten(),
                 };
                 let name = blaze_scope::expanded_blocks::expansion_block_name(call_key, ordinal, alloc);
                 let Some(slot) = exp_modules.as_mut_slice().get_mut(b) else { return (None, None) };
@@ -1133,22 +1133,22 @@ impl<'n> Locals<'n> {
                 .skip(1)
                 .rev()
                 .find(|(_, b)| b.open < wrapped_offset && wrapped_end < b.close)
-                .and_then(|(idx, _)| exp_modules.0.get(idx).copied().flatten());
-            let mut mapped: Vec<Option<LibKey>> = Covariant::new({ Vec::with_capacity(nested.blocks.len().min(4096)) }, alloc);
+                .and_then(|(idx, _)| exp_modules.get(idx).copied().flatten());
+            let mut mapped: Vec<Option<LibKey>> = { Vec::with_capacity(nested.blocks.len().min(4096)) };
             let mut any = false;
             for blk in nested.blocks.iter() {
                 let module = if blk.open >= ha.prefix {
                     super::anon::orig_offset(ha.edits, blk.open - ha.prefix)
                         .and_then(|rel| wrapped_offset.checked_add(rel))
                         .and_then(|target_open| exp_blocks.nested.blocks.binary_search_by_key(&target_open, |b| b.open).ok())
-                        .and_then(|idx| exp_modules.0.get(idx).copied().flatten())
+                        .and_then(|idx| exp_modules.get(idx).copied().flatten())
                 } else {
                     enclosing_module
                 };
                 any |= module.is_some();
                 mapped.push(module);
             }
-            let mut call_keys: Vec<(u32, LibKey)> = Covariant::new(Vec::new(), alloc);
+            let mut call_keys: Vec<(u32, LibKey)> = Vec::new();
             let lookup_exp_call = |start: u32| -> Option<LibKey> {
                 let rel = start.checked_sub(ha.prefix)?;
                 let owner_start = wrapped_offset.checked_add(super::anon::orig_offset(ha.edits, rel)?)?;
@@ -1156,7 +1156,7 @@ impl<'n> Locals<'n> {
                 let owner_mod = if block == 0 {
                     call_key
                 } else {
-                    usize::try_from(block).ok().and_then(|idx| exp_modules.0.get(idx)).copied().flatten()?
+                    usize::try_from(block).ok().and_then(|idx| exp_modules.get(idx)).copied().flatten()?
                 };
                 Some(blaze_scope::task::key_of(crate_key, owner_mod, "MacroCall", "", n))
             };
@@ -1197,7 +1197,7 @@ impl<'n> Locals<'n> {
             .rev()
             .find(|(_, b)| b.open < ha.expr_offset && expr_end < b.close)
             .and_then(|(idx, _)| owner_modules.get(idx).copied().flatten());
-        let mut mapped: Vec<Option<LibKey>> = Covariant::new({ Vec::with_capacity(nested.blocks.len().min(4096)) }, alloc);
+        let mut mapped: Vec<Option<LibKey>> = { Vec::with_capacity(nested.blocks.len().min(4096)) };
         let mut any = false;
         for blk in nested.blocks.iter() {
             let module = if blk.open >= ha.prefix {
@@ -1214,7 +1214,7 @@ impl<'n> Locals<'n> {
         // Map direct macro calls inside the synthetic head constant back to their `blaze-scope`
         // `MacroCall` keys in `owner_nested` (covering both braced calls in `owner_nested.calls`
         // and unbraced calls in `owner_nested.head_calls`, preserving exact owner-item ordinals).
-        let mut call_keys: Vec<(u32, LibKey)> = Covariant::new(Vec::new(), alloc);
+        let mut call_keys: Vec<(u32, LibKey)> = Vec::new();
         let lookup_owner_call = |start: u32| -> Option<LibKey> {
             let rel = start.checked_sub(ha.prefix)?;
             let owner_start = ha.expr_offset.checked_add(super::anon::orig_offset(ha.edits, rel)?)?;

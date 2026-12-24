@@ -61,7 +61,7 @@ where
     'n: 'b,
 {
     let alloc = bump.alloc();
-    let mut out = Covariant::new(Vec::new(), alloc);
+    let mut out = Vec::new();
     match scope_links(c, bump) {
         Ok(links) => { write_table(&links, &mut out) }?,
         Err(refused) => {
@@ -259,7 +259,7 @@ pub fn program_layout<'a>(
 }
 
 fn as_natives<'a>(crates: &'a [ProgramCrate<'a>], alloc: Alloc<'a>) -> Result<Vec<CrateNative<'a>>, NativeError<'a>> {
-    let mut natives = Covariant::new(Vec::new(), alloc);
+    let mut natives = Vec::new();
     natives.try_reserve_exact(crates.len()).map_err(|_| NativeError::Alloc)?;
     for c in crates.iter() {
         natives.push(CrateNative { package: c.package, outputs: c.outputs, links: c.links });

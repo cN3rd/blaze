@@ -88,9 +88,9 @@ pub(super) struct ImplsCellReplay {
 impl ImplsCellReplay {
     pub(super) fn empty_in(alloc: blaze_own::Alloc<'static>) -> Self {
         Self {
-            cells: Covariant::new(CapVec::new(), alloc),
-            root_crates: Covariant::new(CapVec::new(), alloc),
-            incoherent_checked_crates: Covariant::new(CapVec::new(), alloc),
+            cells: CapVec::new(),
+            root_crates: CapVec::new(),
+            incoherent_checked_crates: CapVec::new(),
             used_incoherent: false,
         }
     }
@@ -195,7 +195,7 @@ pub(super) fn heads_of_with_lib(
     lib: &dyn Fn(ItemKey) -> Option<LibKey>,
     alloc: blaze_own::Alloc<'static>,
 ) -> Result<CapVec<(Head, Shape)>, ImplQuestionError> {
-    let mut out = Covariant::new(CapVec::new(), alloc);
+    let mut out = CapVec::new();
     match classify_shape_head(&shape) {
         ShapeHead::Primitive(prim) => push_prim_head(&mut out, prim),
         ShapeHead::AnyInt => {
@@ -261,7 +261,7 @@ impl BucketIndex {
         // `local` judges filed impls, never which crates are asked.
         let Homes { all, bare, blanket, local: _ } = home;
         let alloc = self.indexed.alloc;
-        let mut reads = Covariant::new(CapVec::new(), alloc);
+        let mut reads = CapVec::new();
         if [all, bare, blanket].contains(&Home::Incoherent) {
             if let Some(digest) = self.indexed.incoherent {
                 reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer: digest });
@@ -284,7 +284,7 @@ impl BucketIndex {
         // The buckets asked of each crate, how an impl found in each is filed, and whether the
         // bucket is the "any" head's (where a self path the writer read to no constructor is:
         // `PathSelf`).
-        let mut wanted = Covariant::new(CapVec::new(), alloc);
+        let mut wanted = CapVec::new();
         // The asked trait's crate (`PathSelf::Trait`).
         let mut trait_krate = None;
         let (trait_, shape) = match ask {
@@ -324,7 +324,7 @@ impl BucketIndex {
             let unfiled = match self.indexed.unfiled.get(&krate).copied() {
                 Some(digest) => digest,
                 None => {
-                    let mut rows = Covariant::new(CapVec::new(), alloc);
+                    let mut rows = CapVec::new();
                     // No record, or one that did not read: the source filed why.
                     let Some(digest) = names.unfiled(krate, &mut |row, why| { rows.push((row, why)) }) else { continue };
                     filed += rows.len();
@@ -338,7 +338,7 @@ impl BucketIndex {
                 let digest = match self.indexed.filed.get().0.get(&(krate, *key)).copied() {
                     Some(digest) => digest,
                     None => {
-                        let mut got = Covariant::new(CapVec::new(), alloc);
+                        let mut got = CapVec::new();
                         self.indexed.lookups += 1;
                         let Some(digest) = names.bucket(krate, key, &mut |it| { got.push(it) }) else { continue };
                         for it in got.iter() {
@@ -395,7 +395,7 @@ impl BucketIndex {
     /// resolve what the writer's did not), else by the header's text.
     fn file_unfiled<'n, S: NamesSource<'n>>(&mut self, names: S, krate: usize, rows: &[(ImplRow<'n>, NotFiled)]) {
         let mut plain = { let alloc = self.indexed.alloc;
-            Covariant::new(CapVec::with_capacity(rows.len()), alloc)
+            CapVec::with_capacity(rows.len())
         };
         for (row, why) in rows.iter() {
             // Match the order of blaze_scope's NOT_FILED labels.

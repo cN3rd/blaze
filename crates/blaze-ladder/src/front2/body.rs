@@ -99,7 +99,7 @@ impl<'a> CrateBodyScopes<'a> {
             let bump = blaze_own::Bump::of(arena);
             let alloc = bump.alloc();
             {
-                let mut records = Covariant::new(CapVec::with_capacity(count.saturating_sub(1).min(4096)), alloc);
+                let mut records = CapVec::with_capacity(count.saturating_sub(1).min(4096));
                 for index in 1..count {
                     records.push((index, blaze_scope::scope_record::DepRecord::open(proof(index)?)));
                 }
@@ -581,7 +581,7 @@ struct BodyNeeds {
 
 impl BodyNeeds {
     fn new(alloc: Alloc<'static>) -> Self {
-        Self { order: Covariant::new(CapVec::new(), alloc), index: Covariant::new(Set::new(), alloc) }
+        Self { order: CapVec::new(), index: Covariant::new(Set::new(), alloc) }
     }
 
     fn clear(&mut self) {
@@ -1704,7 +1704,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
         }
         let abs = text.starts_with("::");
         let rest = text.strip_prefix("::").unwrap_or(text);
-        let mut segments = Covariant::new(CapVec::new(), self.mark_alloc);
+        let mut segments = CapVec::new();
         for word in rest.split("::").map(str::trim) {
             let ident = word.strip_prefix("r#").unwrap_or(word);
             if word != "$crate" && (ident.is_empty() || !ident.chars().all(|c| c == '_' || c.is_alphanumeric())) {
@@ -2011,7 +2011,7 @@ pub(super) fn trim_marks(
 }
 
 fn copy_scratch<'a, T: Copy>(src: &[T], alloc: Alloc<'a>) -> CapVec<T> {
-    Covariant::new(<[_]>::to_vec(src), alloc)
+    <[_]>::to_vec(src)
 }
 
 /// Lowers `owner`'s body from rewritten item text `text` (produced by `inline for` unrolling),

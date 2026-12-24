@@ -527,12 +527,12 @@ impl<'a> WalkEdgeCache<'a> {
     /// Creates an empty edge cache backed by `alloc`.
     pub fn new_in(alloc: Alloc<'a>) -> WalkEdgeCache<'a> {
         WalkEdgeCache {
-            entries: Covariant::new(CapVec::new(), alloc),
-            callee_rows: Covariant::new(CapVec::new(), alloc),
-            name_arena: Covariant::new(CapVec::new(), alloc),
-            statics: Covariant::new(CapVec::new(), alloc),
-            vtables: Covariant::new(CapVec::new(), alloc),
-            thread_locals: Covariant::new(CapVec::new(), alloc),
+            entries: CapVec::new(),
+            callee_rows: CapVec::new(),
+            name_arena: CapVec::new(),
+            statics: CapVec::new(),
+            vtables: CapVec::new(),
+            thread_locals: CapVec::new(),
             index: Covariant::new(Map::new(), alloc),
         }
     }
@@ -587,10 +587,10 @@ impl<'a> WalkEdgeCache<'a> {
 
         let (mut sorted_callees, mut sorted_statics, mut sorted_vtables, mut sorted_tls) = {
             (
-                Covariant::new(<[_]>::to_vec(callees), scratch),
-                Covariant::new(<[_]>::to_vec(statics), scratch),
-                Covariant::new(<[_]>::to_vec(vtables), scratch),
-                Covariant::new(<[_]>::to_vec(thread_locals), scratch),
+                <[_]>::to_vec(callees),
+                <[_]>::to_vec(statics),
+                <[_]>::to_vec(vtables),
+                <[_]>::to_vec(thread_locals),
             )
         };
         sorted_callees.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
@@ -665,7 +665,7 @@ impl<'a> WalkEdgeCache<'a> {
     /// ascending by `(symbol, content_digest)`, Rule 25).
     pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Result<CapVec<u8>, EntryError> {
         let mut order = {
-            let mut order = Covariant::new(CapVec::with_capacity(self.entries.len()), alloc);
+            let mut order = CapVec::with_capacity(self.entries.len());
             order.extend(0..self.entries.len());
             order
         };
@@ -683,7 +683,7 @@ impl<'a> WalkEdgeCache<'a> {
         });
 
         {
-            let mut out = Covariant::new(CapVec::new(), alloc);
+            let mut out = CapVec::new();
             out.extend_from_slice(CALL_EDGES_MAGIC);
             out.extend_from_slice(&ENTRY_FORM.to_le_bytes());
             let entry_count = u32::try_from(order.len())
@@ -936,11 +936,11 @@ pub fn instance_key(
         }
     }
     {
-        let mut items = Covariant::new(CapVec::new(), alloc);
+        let mut items = CapVec::new();
         each_item(name, |item| items.push(item)).ok()?;
         items.sort_unstable();
         dedup_sorted(&mut items);
-        let mut facts = Covariant::new(CapVec::with_capacity(items.len()), alloc);
+        let mut facts = CapVec::with_capacity(items.len());
         for &item in items.iter() {
             facts.push(ids.crate_fact(item)?);
         }
@@ -1069,10 +1069,10 @@ pub struct DeclaredList {
 impl<'a> DeclaredList {
     pub fn new_in(alloc: Alloc<'a>) -> DeclaredList {
         DeclaredList {
-            rows: Covariant::new(CapVec::new(), alloc),
-            text: Covariant::new(CapVec::new(), alloc),
-            statics: Covariant::new(CapVec::new(), alloc),
-            thread_locals: Covariant::new(CapVec::new(), alloc),
+            rows: CapVec::new(),
+            text: CapVec::new(),
+            statics: CapVec::new(),
+            thread_locals: CapVec::new(),
         }
     }
 
@@ -1702,10 +1702,10 @@ pub struct Scratch {
 impl<'a> Scratch {
     pub fn new_in(alloc: Alloc<'a>) -> Scratch {
         Scratch {
-            name: Covariant::new(CapVec::new(), alloc),
+            name: CapVec::new(),
             made: EntryBuffer::new(CapVec::new(), alloc),
-            facts: Covariant::new(CapVec::new(), alloc),
-            items: Covariant::new(CapVec::new(), alloc),
+            facts: CapVec::new(),
+            items: CapVec::new(),
             declared: DeclaredList::new_in(alloc),
         }
     }
@@ -1751,10 +1751,10 @@ impl<'a> Walk<'a> {
         Walk {
             alloc,
             rows: WalkRows::new_in(alloc),
-            depth_nodes: Covariant::new(CapVec::new(), alloc),
-            arena: Covariant::new(CapVec::new(), alloc),
-            edges: Covariant::new(CapVec::new(), alloc),
-            slots: Covariant::new(CapVec::new(), alloc),
+            depth_nodes: CapVec::new(),
+            arena: CapVec::new(),
+            edges: CapVec::new(),
+            slots: CapVec::new(),
             recursion_limit: DEFAULT_RECURSION_LIMIT,
             most_name_items: 0,
             verified: 0,
@@ -1930,7 +1930,7 @@ impl<'a> Walk<'a> {
     fn grow<E>(&mut self, most: usize) -> Result<(), WalkError<E>> {
         let len = self.slots.len().checked_mul(2).ok_or(WalkError::Cap { most })?.max(16);
         { 
-            self.slots = Covariant::new(CapVec::from_iter(core::iter::repeat_n(0, len)), self.alloc);
+            self.slots = CapVec::from_iter(core::iter::repeat_n(0, len));
         }
         for (row, symbol) in self.rows.symbols().iter().enumerate() {
             if let Err(at) = self.find(symbol) {
@@ -2331,10 +2331,10 @@ impl<'a> Walk<'a> {
         let tabled_col = self.rows.tabled();
         let names = self.rows.names();
         let mut callees = {
-            Covariant::new(CapVec::with_capacity(declared_rows.len()), scratch)
+            CapVec::with_capacity(declared_rows.len())
         };
-        let mut statics = Covariant::new(CapVec::new(), scratch);
-        let mut thread_locals = Covariant::new(CapVec::new(), scratch);
+        let mut statics = CapVec::new();
+        let mut thread_locals = CapVec::new();
         for &child_u32 in declared_rows {
             let Ok(child) = usize::try_from(child_u32) else {
                 continue;

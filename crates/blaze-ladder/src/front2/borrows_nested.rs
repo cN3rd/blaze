@@ -104,8 +104,8 @@ pub struct Requirements {
 impl<'a> Requirements {
     pub fn new_in(alloc: Alloc<'a>) -> Requirements {
         Requirements {
-            closures: Covariant::new(Vec::new(), alloc),
-            needs: Covariant::new(Vec::new(), alloc),
+            closures: Vec::new(),
+            needs: Vec::new(),
         }
     }
 
@@ -158,7 +158,7 @@ pub fn nested_inner_first<'a>(view: &tc::BodyView<'_>, alloc: Alloc<'a>) -> Vec<
     }
     {
         order_nested(&mut out, alloc);
-        let mut flows = Covariant::new(Vec::with_capacity(out.len()), alloc);
+        let mut flows = Vec::with_capacity(out.len());
         for &(_, _, _, e) in out.iter() {
             flows.push(if matches!(view.exprs.get(e.ix()), Some(tc::Expr::AsyncBlock { .. })) {
                 FlowOf::AsyncBlock(e)

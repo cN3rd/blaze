@@ -161,7 +161,7 @@ pub fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn Cfg, all
             let raw = slice(block_text, a.range)?;
             // The expander takes an outer attribute. An inner block attribute
             // applies to this same block, with identical predicate and metas.
-            let mut outer = Covariant::new(String::new(), alloc);
+            let mut outer = String::new();
             let attr = if a.inner {
                 outer.push_str("#[");
                 outer.push_str(blaze_scope::task::strip_attr(raw));
@@ -172,13 +172,13 @@ pub fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn Cfg, all
                 raw
             };
             if !attr_keeps(attr, a.kind, edition, cfg, alloc, Some(&mut wasm_import))? {
-                return Ok((abi, Covariant::new(Vec::new(), alloc)));
+                return Ok((abi, Vec::new()));
             }
         } else if a.kind == AttrKind::Other {
             wasm_import |= wasm_import_attr(slice(block_text, a.range)?);
         }
     }
-    let mut out = Covariant::new(Vec::new(), alloc);
+    let mut out = Vec::new();
     for (_, child) in outline.children(Some(at)) {
         // A form the reading refuses is refused only when the cfg keeps it ([cfg.attr.effect]:
         // a removed form is not there to refuse).
@@ -289,7 +289,7 @@ fn attr_keeps(
             // Use exactly the active metas from this expansion. Re-asking the
             // predicate can duplicate cfg reads or lose an unanswered atom.
             if let Some(found) = wasm_import.as_deref_mut() {
-                let mut meta = Covariant::new(String::new(), alloc);
+                let mut meta = String::new();
                 {
                     let mut prev = None;
                     for token in span {

@@ -115,7 +115,7 @@ impl Default for Coerced {
             shapes: Covariant::new(Set::new(), alloc),
             tables: Covariant::new(Set::new(), alloc),
             named: HashMap::new_in(Global),
-            open: Covariant::new(CapVec::new(), alloc),
+            open: CapVec::new(),
             open_all: false,
         }
     }
@@ -256,7 +256,7 @@ impl Default for Instances {
             first_read: false,
             by_trait: Covariant::new(Map::new(), alloc),
             by_trait_of: None,
-            unread_shapes: Covariant::new(CapVec::new(), alloc),
+            unread_shapes: CapVec::new(),
             at_param: Covariant::new(Map::new(), alloc),
             coerced: Coerced::default(),
             tables: Tables::default(),
@@ -497,7 +497,7 @@ impl Instances {
             };
             if let Some(Origin::Member { container, kind: MemberKind::Fn, name }) = r.keys.origin(*k) {
                 {
-                    let name = Covariant::new(str::to_owned(name), alloc);
+                    let name = str::to_owned(name);
                     fns.push(Met { trait_: *container, f: *k, name, how });
                 }
             }
@@ -507,7 +507,7 @@ impl Instances {
         for (k, &how) in self.decided.iter() {
             if let Some(Origin::Member { container, kind: MemberKind::Fn, name }) = r.keys.origin(*k) {
                 {
-                    let name = Covariant::new(str::to_owned(name), alloc);
+                    let name = str::to_owned(name);
                     fns.push(Met { trait_: *container, f: *k, name, how });
                 }
             }
@@ -529,7 +529,7 @@ impl Instances {
             let Some(lib) = r.index.lang(lang) else { continue };
             match r.keys.item(lib).and_then(|tr| r.keys.member(tr, MemberKind::Fn, name).map(|f| (tr, f))) {
                 Ok((tr, f)) => {
-                    let name = Covariant::new(str::to_owned(name), alloc);
+                    let name = str::to_owned(name);
                     fns.push(Met { trait_: tr, f, name, how: BY_BUILDER });
                 },
                 // Two origins under the fn's key: refused by name, as the walk's own entries are.
@@ -545,7 +545,7 @@ impl Instances {
         self.tables.add(r, [&self.coerced, inits], &mut fns);
         fns.sort_unstable_by_key(|m| m.f);
         {
-            let mut out: CapVec<Met> = Covariant::new(CapVec::with_capacity(fns.len()), alloc);
+            let mut out: CapVec<Met> = CapVec::with_capacity(fns.len());
             for m in fns {
                 match out.last_mut() {
                     Some(last) if last.f == m.f => last.how |= m.how,
@@ -575,7 +575,7 @@ impl Instances {
                             ks.extend_from_slice(&b.negative_of(trait_, Shape::Param, b.home_of(trait_, Shape::Param)));
                         }
                         let view = r.store.tys.view();
-                        let mut lowered = Covariant::new(CapVec::new(), alloc);
+                        let mut lowered = CapVec::new();
                         for &k in ks.iter() {
                             if let Some(h) = r.store.impls.get(&checker_of(k)) {
                                 if h.trait_ == Some(trait_) {
@@ -608,7 +608,7 @@ impl Instances {
                 match by_trait.get_mut(&t) {
                     Some(v) => v.push(s),
                     None => {
-                        let mut v = Covariant::new(CapVec::new(), alloc);
+                        let mut v = CapVec::new();
                         v.push(s);
                         by_trait.insert(t, v, alloc);
                     }

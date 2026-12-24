@@ -88,13 +88,13 @@ pub fn exact_interiors<'n, 'a, S: NamesSource<'n>>(
     let nested = NestedFacts::new(facts.read_by(&reader, r.store.tys.view()));
     let tys = body.tys.view(&r.store.tys)?;
     let view = tc::BodyView { types: tys, ..exec.body() };
-    let mut blocks = Covariant::new(Vec::new(), alloc);
+    let mut blocks = Vec::new();
     for (_, block) in coroutines {
         // The WITNESS lowering (one_call.rs `Erased`): what the state stores needs no region, so
         // a region refusal of the borrow lowering (tempo's 45 and 65 rows) no longer leaves the
         // row a superset; only a form or layout refusal does (typeck.md "Witness records", W1).
         let got = match lower_async_witness(&view, done, block, &nested, alloc).and_then(|w| w.interior_parts(done, block, alloc)) {
-            Ok(parts) => BlockInterior::Exact(Covariant::new({ <[_]>::to_vec(&parts) }, alloc)),
+            Ok(parts) => BlockInterior::Exact({ <[_]>::to_vec(&parts) }),
             Err(why) => BlockInterior::Refused(why),
         };
         blocks.push((block, got));

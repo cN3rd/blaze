@@ -1503,7 +1503,7 @@ where
     }
 
     let arg_violations = match check_bound_args(root_bound_args.as_slice(), |i| solver.summary(i), alloc) {
-        Ok(vs) => Covariant::new(vs, alloc),
+        Ok(vs) => vs,
         Err(unsolved) => return EffectCheckOutcome::Error(EffectCheckError::UnsolvedBoundArg(unsolved)),
     };
 
@@ -1512,7 +1512,7 @@ where
     }
 
     let count = arg_violations.len() + usize::from(declared_violation.is_some());
-    let mut findings = Covariant::new(CapVec::with_capacity(count.min(4096)), alloc);
+    let mut findings = CapVec::with_capacity(count.min(4096));
     if let Some((declared, violation)) = declared_violation {
         let written = (owner_summary.declared != ItemRow::Unmarked).then_some(declared);
         findings.push(format_declared_finding(root, written, violation, solver, provider, alloc));
@@ -1642,9 +1642,9 @@ fn format_declared_finding<'a, P: EffectProvider>(
     alloc: Alloc<'a>,
 ) -> EffectFinding {
     let steps = violation.witness.zip(violation.word.first())
-        .map(|(first, word_ix)| Covariant::new(chain(root, first, word_ix, |i| solver.summary(i), alloc), alloc));
+        .map(|(first, word_ix)| chain(root, first, word_ix, |i| solver.summary(i), alloc));
     let span = violation.witness.map_or(Span::default(), |w| w.at);
-    let mut msg = Covariant::new(String::new(), alloc);
+    let mut msg = String::new();
     msg.push('`');
     provider.format_inst(root, &mut msg);
     msg.push_str("` violates ");
@@ -1686,11 +1686,11 @@ fn format_arg_finding<'a, P: EffectProvider>(
 ) -> EffectFinding {
     let steps = match (violation.arg.value, violation.witness.zip(violation.extra.first())) {
         (Target::Body(callee_inst) | Target::Allocator(callee_inst), Some((first, word_ix))) => {
-            Some(Covariant::new(chain(callee_inst, first, word_ix, |i| solver.summary(i), alloc), alloc))
+            Some(chain(callee_inst, first, word_ix, |i| solver.summary(i), alloc))
         }
         (Target::Body(_) | Target::Allocator(_), None) | (Target::Row { .. } | Target::Unseen(_), _) => None,
     };
-    let mut msg = Covariant::new(String::new(), alloc);
+    let mut msg = String::new();
     msg.push('`');
     provider.format_inst(owner, &mut msg);
     let _ = write!(

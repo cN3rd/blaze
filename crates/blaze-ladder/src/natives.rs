@@ -193,7 +193,7 @@ pub(crate) fn asked<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) -> Resu
 /// stub's), deduplicated by install name, in link order.
 fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>], alloc: Alloc<'a>) -> Result<Vec<Linked<'a>>, NativeError<'a>>
 {
-    let mut linked = Covariant::new(Vec::<Linked<'a>>::new(), alloc);
+    let mut linked = Vec::<Linked<'a>>::new();
     linked.try_reserve_exact(asked.len()).map_err(|_| NativeError::Alloc)?;
     for one in asked {
         let library = match one.source {
@@ -335,7 +335,7 @@ fn platform_code(platform: Platform) -> u8 {
 /// The link line of the program (NATIVE.md 3.2).
 fn link_line<'a>(inputs: &NativeInputs<'_, 'a>, alloc: Alloc<'a>) -> Result<LinkLine<'a>, NativeError<'a>> {
     let platform = inputs.platform;
-    let mut line = LinkLine { inputs: Covariant::new(Vec::new(), alloc), libraries: Covariant::new(Vec::new(), alloc) };
+    let mut line = LinkLine { inputs: Vec::new(), libraries: Vec::new() };
     // The C library, which every program's image loads: asked by the program's crate.
     let program = inputs.crates.first().map_or("", |krate| krate.package);
     add_library(&mut line, platform, program, Library { kind: LibraryKind::Dylib, name: "c" })?;
@@ -541,7 +541,7 @@ fn sorted_names<'a>(
     pick: impl Fn(&'a CrateLinks<'a>) -> &'a [&'a str],
     alloc: Alloc<'a>,
 ) -> Result<Vec<&'a str>, NativeError<'a>> {
-    let mut names = Covariant::new(Vec::new(), alloc);
+    let mut names = Vec::new();
     for krate in crates {
         for &name in pick(krate.links) {
             push(&mut names, name)?;
@@ -557,7 +557,7 @@ fn sorted_names<'a>(
 /// crates exporting one name are refused where the program is assembled (blaze-export
 /// `MergeError::TwoExports`, from the exports' items), not here.
 fn export_names<'a>(crates: &[CrateNative<'a>], alloc: Alloc<'a>) -> Result<Vec<&'a str>, NativeError<'a>> {
-    let mut names = Covariant::new(Vec::new(), alloc);
+    let mut names = Vec::new();
     for krate in crates {
         for export in krate.links.exports.iter() {
             push(&mut names, export.name)?;
