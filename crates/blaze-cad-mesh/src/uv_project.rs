@@ -405,7 +405,7 @@ pub fn project_uvs_planted<'a>(
     let tangents = crate::uv::compute_tangents(&projected.view(), opts.alloc, s)
         .map_err(ProjectUvError::Tangents)?;
     let mut out = projected.into_vecs();
-    blaze_own::replace_linear(&mut out.data.tangents, tangents).drop_with(opts.alloc);
+    drop(blaze_own::replace_linear(&mut out.data.tangents, tangents));
     built(out).map_err(ProjectUvError::Built)
 }
 
@@ -435,7 +435,7 @@ pub fn attach_tangents_planted<'a>(
             *w = -*w;
         }
     }
-    blaze_own::replace_linear(&mut out.data.tangents, tangents).drop_with(opts.alloc);
+    drop(blaze_own::replace_linear(&mut out.data.tangents, tangents));
 
     built(out).map_err(ProjectUvError::Built)
 }

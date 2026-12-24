@@ -295,13 +295,13 @@ fn entity_id_file_lookup_compact_parse_and_hex_colors() {
 
         // Zero-alloc lookup via entity_file(dev, ino), including boundary u64 values.
         let mut meta = EntityMeta::new(LinearGuard::dismiss(file_id));
-        replace_linear(&mut meta.display_name, Some(core::convert::identity::<&str>("blaze").into())).drop_with(alloc);
-        replace_linear(&mut meta.symbol, Some(core::convert::identity::<&str>("flame").into())).drop_with(alloc);
+        drop(replace_linear(&mut meta.display_name, Some(core::convert::identity::<&str>("blaze").into())));
+        drop(replace_linear(&mut meta.symbol, Some(core::convert::identity::<&str>("flame").into())));
         meta.color = parse_hex_color("#ff8800");
         reg.bind_entity(meta, alloc).expect("bind file");
 
         let mut max_meta = EntityMeta::new(EntityId::file(0, u64::MAX, alloc));
-        replace_linear(&mut max_meta.display_name, Some(core::convert::identity::<&str>("edge").into())).drop_with(alloc);
+        drop(replace_linear(&mut max_meta.display_name, Some(core::convert::identity::<&str>("edge").into())));
         reg.bind_entity(max_meta, alloc).expect("bind max file");
 
         let found = reg.entity_file(16777234, 9812345).expect("entity_file hit");
@@ -561,7 +561,7 @@ fn json_rpc_all_ops_and_error_paths() {
 
         // TooLarge check
         let (resp, mutated) = {
-            let mut oversized = LinearGuard::new(Vec::with_capacity(MAX_MESSAGE_BYTES + 1), |v| v.drop_with(alloc));
+            let mut oversized = LinearGuard::new(Vec::with_capacity(MAX_MESSAGE_BYTES + 1), |v| drop(v));
             oversized.resize(MAX_MESSAGE_BYTES + 1, b' ');
             reg.apply_json(oversized.as_slice(), TEST_META, alloc)
         };
@@ -595,7 +595,7 @@ fn osc_7770_json_and_compact_kv_modes() {
         assert!(!out2.mutated);
         let expected_reply = LinearGuard::new(
             encode_osc_7770_json(out2.response_json.as_str(), alloc).expect("OSC reply"),
-            |s| s.drop_with(alloc),
+            |s| drop(s),
         );
         assert_eq!(out2.reply_osc.as_deref(), Some(expected_reply.as_str()));
         let (code, _) = expected_reply.as_str().strip_prefix("\x1b]").unwrap().split_once(';').unwrap();
@@ -679,22 +679,22 @@ fn canonical_snapshot_exact_deterministic_roundtrip() {
 
         let mut e_host = LinearGuard::new(EntityMeta::new(EntityId::new(EntityKind::Host, "hydra")), |m| m.drop_with(alloc));
         e_host.attrs.reserve(2);
-        replace_linear(&mut e_host.symbol, Some(core::convert::identity::<&str>("alpha").into())).drop_with(alloc);
-        replace_linear(&mut e_host.display_name, Some(core::convert::identity::<&str>("Hydra").into())).drop_with(alloc);
+        drop(replace_linear(&mut e_host.symbol, Some(core::convert::identity::<&str>("alpha").into())));
+        drop(replace_linear(&mut e_host.display_name, Some(core::convert::identity::<&str>("Hydra").into())));
         e_host.attrs.push((core::convert::identity::<&str>("z").into(), core::convert::identity::<&str>("last").into()));
         e_host.attrs.push((core::convert::identity::<&str>("a").into(), core::convert::identity::<&str>("first").into()));
         reg.bind_entity(LinearGuard::dismiss(e_host), alloc).unwrap();
 
         let mut e_file = EntityMeta::new(EntityId::file(99, 1234, alloc));
-        replace_linear(&mut e_file.symbol, Some(core::convert::identity::<&str>("zeta").into())).drop_with(alloc);
+        drop(replace_linear(&mut e_file.symbol, Some(core::convert::identity::<&str>("zeta").into())));
         e_file.color = Some([0xFF, 0x00, 0xAA, 0xFF]);
-        replace_linear(&mut e_file.badge, Some(core::convert::identity::<&str>("main").into())).drop_with(alloc);
-        replace_linear(&mut e_file.hint_path, Some(core::convert::identity::<&str>("/repo").into())).drop_with(alloc);
+        drop(replace_linear(&mut e_file.badge, Some(core::convert::identity::<&str>("main").into())));
+        drop(replace_linear(&mut e_file.hint_path, Some(core::convert::identity::<&str>("/repo").into())));
         reg.bind_entity(e_file, alloc).unwrap();
 
-        let snap1 = LinearGuard::new(reg.encode_snapshot(alloc), |s| s.drop_with(alloc));
+        let snap1 = LinearGuard::new(reg.encode_snapshot(alloc), |s| drop(s));
         let decoded = TermRegistry::decode_snapshot(snap1.as_bytes(), alloc).expect("decode snapshot");
-        let snap2 = LinearGuard::new(decoded.encode_snapshot(alloc), |s| s.drop_with(alloc));
+        let snap2 = LinearGuard::new(decoded.encode_snapshot(alloc), |s| drop(s));
 
         // Exact byte-for-byte deterministic round-trip!
         assert_eq!(snap1.as_str(), snap2.as_str());
@@ -767,14 +767,14 @@ fn framing_conflicts_and_opaque_ids() {
     let alloc = test_alloc();
     {
         let mut reg = TermRegistry::new_in(alloc);
-        let frame = LinearGuard::new(encode_osc_7770_json("\"\u{9c}🔥\x07\x1b\"", alloc).expect("OSC frame"), |s| s.drop_with(alloc));
+        let frame = LinearGuard::new(encode_osc_7770_json("\"\u{9c}🔥\x07\x1b\"", alloc).expect("OSC frame"), |s| drop(s));
         assert_eq!(frame.as_str(), "\x1b]7770;\"\\u009c\\ud83d\\udd25\\u0007\\u001b\"\x1b\\");
         let out = LinearGuard::new(reg.apply_osc_7770(
             b"op=entity.bind;kind=file;id=01:2;name=a;display_name=b", TEST_META, alloc,
         ), |o| o.drop_with(alloc));
         assert!(!out.mutated);
         reg.bind_entity(EntityMeta::new(EntityId::new(EntityKind::File, "01:2")), alloc).unwrap();
-        let snap = LinearGuard::new(reg.encode_snapshot(alloc), |s| s.drop_with(alloc));
+        let snap = LinearGuard::new(reg.encode_snapshot(alloc), |s| drop(s));
         let restored = TermRegistry::decode_snapshot(snap.as_bytes(), alloc).unwrap();
         assert_eq!(reg, restored);
 

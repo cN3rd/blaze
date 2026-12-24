@@ -61,9 +61,9 @@ pub struct Hull {
 impl DropWith<Alloc<'_>> for Hull {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.points.drop_with(alloc);
-        self.sources.drop_with(alloc);
-        self.triangles.drop_with(alloc);
+        drop(self.points);
+        drop(self.sources);
+        drop(self.triangles);
     }
 }
 

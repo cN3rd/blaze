@@ -579,7 +579,7 @@ pub fn unwrap_uvs_planted<'a>(
     let mesh_no_tan = built(out).map_err(UvError::Shape)?;
     let tangents = compute_tangents_planted(&mesh_no_tan.view(), opts.alloc, s, plant)?;
     let mut vecs = mesh_no_tan.into_vecs();
-    blaze_own::replace_linear(&mut vecs.data.tangents, tangents).drop_with(opts.alloc);
+    drop(blaze_own::replace_linear(&mut vecs.data.tangents, tangents));
     let mesh = built(vecs).map_err(UvError::Shape)?;
 
     Ok(UvMapped {

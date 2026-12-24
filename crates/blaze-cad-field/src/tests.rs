@@ -123,7 +123,7 @@ fn test_vec<T: Copy>(items: impl IntoIterator<Item = T>) -> crate::Buffers<Vec<T
     let iter = items.into_iter();
     let mut values: crate::Buffers<Vec<T>> = LinearGuard::new(
         {  ok(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(iter.size_hint().0)) },
-        |v: Vec<T>| v.drop_with(alloc()),
+        |v: Vec<T>| drop(v),
     );
     { 
         for item in iter {
@@ -3092,7 +3092,7 @@ fn nurbs_partition_of_unity_endpoints_quarter_circle_and_sweep() {
         [Length::mm(40.0), Length::mm(10.0), Length::mm(60.0)],
     ];
     let w3 = [1.0, 1.5, 0.8, 1.2, 1.0];
-    let k3 = LinearGuard::new(ok(crate::clamped_uniform_knots(ctrl3.len(), 3)), |v: Vec<_>| v.drop_with(alloc()));
+    let k3 = LinearGuard::new(ok(crate::clamped_uniform_knots(ctrl3.len(), 3)), |v: Vec<_>| drop(v));
     let curve = crate::NurbsCurve3 {
         degree: 3,
         control_points: &ctrl3,
@@ -3100,7 +3100,7 @@ fn nurbs_partition_of_unity_endpoints_quarter_circle_and_sweep() {
         knots: &k3,
     };
     let frames = LinearGuard::new(ok(curve
-        .sample_bishop_frames(10, Length::mm(4.0), Length::mm(4.0), Vec3::new(0.0, 1.0, 0.0), alloc())), |v: Vec<_>| v.drop_with(alloc()));
+        .sample_bishop_frames(10, Length::mm(4.0), Length::mm(4.0), Vec3::new(0.0, 1.0, 0.0), alloc())), |v: Vec<_>| drop(v));
     assert_eq!(frames.len(), 10);
     for fr in frames.iter() {
         let t_v = Vec3::from_array(fr.tangent);
@@ -3119,7 +3119,7 @@ fn nurbs_partition_of_unity_endpoints_quarter_circle_and_sweep() {
     assert!(ok(eval_point(&ts, ok(curve.eval(0.5)), &mut sc)) < 0.0);
 
     // Feed `sample_guide_rail` into `guided_loft`.
-    let rail_pts = LinearGuard::new(ok(curve.sample_guide_rail(6, 0, alloc())), |v: Vec<_>| v.drop_with(alloc()));
+    let rail_pts = LinearGuard::new(ok(curve.sample_guide_rail(6, 0, alloc())), |v: Vec<_>| drop(v));
     let prof_c = ok(g.profile(ProfileOpts { profile: Profile::Circle { radius: Length::mm(8.0) }, .. }));
     let stations = [
         GuidedStation { z: Length::mm(0.0), profile: prof_c, .. },
@@ -3145,7 +3145,7 @@ fn nurbs_partition_of_unity_endpoints_quarter_circle_and_sweep() {
     assert!((bez.eval(0.0) - Vec3::ZERO).length() < 1e-12);
     assert!((bez.eval(1.0) - Vec3::new(0.030, 0.0, 0.020)).length() < 1e-12);
     let bframes = LinearGuard::new(ok(bez
-        .sample_bishop_frames(8, Length::mm(3.0), Length::mm(3.0), Vec3::new(0.0, 0.0, 1.0), alloc())), |v: Vec<_>| v.drop_with(alloc()));
+        .sample_bishop_frames(8, Length::mm(3.0), Length::mm(3.0), Vec3::new(0.0, 0.0, 1.0), alloc())), |v: Vec<_>| drop(v));
     let bswept = ok(g.sweep_frames(SweepFramesOpts { frames: &bframes, .. }));
     let tb = ok(compile(&g, bswept.id(), CompileOpts { alloc: alloc(), .. }));
     assert!(ok(eval_point(&tb, bez.eval(0.5), &mut sc)) < 0.0);

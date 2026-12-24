@@ -118,7 +118,7 @@ pub struct NamedDesc {
 
 impl NamedDesc {
     fn new(name: &str, desc: &str, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        let name = LinearGuard::new(blaze_own::cap::try_to_owned(name)?, |s| s.drop_with(alloc));
+        let name = LinearGuard::new(blaze_own::cap::try_to_owned(name)?, |s| drop(s));
         let desc = blaze_own::cap::try_to_owned(desc)?;
         Ok(Self { name: LinearGuard::dismiss(name), desc })
     }
@@ -180,7 +180,7 @@ impl<'a> RejectedValue<'a> {
 
 impl Drop for RejectedValue<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.text, String::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.text, String::new()));
     }
 }
 
@@ -287,21 +287,21 @@ impl fmt::Debug for UserConfig<'_> {
 
 impl<'a> DropWith<Alloc<'a>> for SymbolRule {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.symbol.drop_with(alloc);
-        self.label.drop_with(alloc);
+        drop(self.symbol);
+        drop(self.label);
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for NamedDesc {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.desc.drop_with(alloc);
+        drop(self.name);
+        drop(self.desc);
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for CompletionSpecOverride {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.command.drop_with(alloc);
+        drop(self.command);
         self.flags.drop_with_alloc_elems(alloc);
         self.subcommands.drop_with_alloc_elems(alloc);
     }
@@ -310,8 +310,8 @@ impl<'a> DropWith<Alloc<'a>> for CompletionSpecOverride {
 impl Drop for UserConfig<'_> {
     fn drop(&mut self) {
         replace_linear(&mut self.host, SymbolRule::empty()).drop_with(self.alloc);
-        replace_linear(&mut self.hosts, Vec::new()).drop_with_alloc_elems(self.alloc);
-        replace_linear(&mut self.projects, Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(replace_linear(&mut self.hosts, Vec::new()));
+        drop(replace_linear(&mut self.projects, Vec::new()));
         replace_linear(&mut self.completions, Vec::new()).drop_with_alloc_elems(self.alloc);
     }
 }
@@ -564,10 +564,10 @@ fn parse_symbol_rule(v: Item<'_, '_, '_>, alloc: Alloc<'_>) -> Result<Option<Sym
     }
     let mut rule = LinearGuard::new(SymbolRule::empty(), |r| r.drop_with(alloc));
     if let Some(s) = symbol {
-        replace_linear(&mut rule.symbol, Some(blaze_own::cap::try_to_owned(s)?)).drop_with(alloc);
+        drop(replace_linear(&mut rule.symbol, Some(blaze_own::cap::try_to_owned(s)?)));
     }
     if let Some(s) = label {
-        replace_linear(&mut rule.label, Some(blaze_own::cap::try_to_owned(s)?)).drop_with(alloc);
+        drop(replace_linear(&mut rule.label, Some(blaze_own::cap::try_to_owned(s)?)));
     }
     Ok(Some(LinearGuard::dismiss(rule)))
 }
@@ -774,7 +774,7 @@ mod tests {
             assert!(rule_key(key.as_str()));
             key.push_str("a");
             assert!(!rule_key(key.as_str()));
-            key.drop_with(alloc);
+            drop(key);
         }
     }
 

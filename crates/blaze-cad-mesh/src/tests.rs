@@ -2549,7 +2549,7 @@ fn uv_unwrap_and_tangents_are_valid_non_overlapping_and_deterministic() {
         assert_eq!(m1.atlas_utilization.to_bits(), m2.atlas_utilization.to_bits(), "{name} utilization must be identical");
 
         // Standalone compute_tangents agrees bit-for-bit with unwrap_uvs's tangents.
-        let standalone = guard(ok(compute_tangents(&m1.mesh.view(), heap(), heap()), "compute_tangents"), heap());
+        let standalone = ok(compute_tangents(&m1.mesh.view(), heap(), heap()), "compute_tangents");
         let embedded = some(m1.mesh.view().tangents(), "embedded tangents");
         assert_eq!(standalone.len(), embedded.len());
         for (i, (a, b)) in standalone.iter().zip(embedded.iter()).enumerate() {

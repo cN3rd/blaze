@@ -15,7 +15,7 @@ fn preview(name: &str, bytes: &[u8]) -> LinearGuard<PreviewDoc, fn(PreviewDoc)> 
 
 fn repeated(unit: &str) -> LinearGuard<String, fn(String)> {
     let mut text = LinearGuard::<String, fn(String)>::new(String::new(), |s| {
-        s.drop_with(heap().alloc())
+        drop(s)
     });
     { 
         for _ in 0..4096 {
@@ -387,7 +387,7 @@ shared = { workspace = true }
 fn toml_dependency_cells_bound_retained_capacity() {
     let heap = blaze_own::testing::heap().alloc();
     let long = repeated("λ");
-    let mut text = LinearGuard::new(String::new(), |s| s.drop_with(heap));
+    let mut text = LinearGuard::new(String::new(), |s| drop(s));
     for part in [
         "[dependencies]\na = { path = \"", long.as_str(),
         "\" }\nb = { version = \"", long.as_str(), "\" }",

@@ -57,7 +57,7 @@ pub struct RawGpuSample {
 impl<'a> DropWith<Alloc<'a>> for RawGpuSample {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.model.drop_with(alloc);
+        drop(self.model);
     }
 }
 
@@ -170,10 +170,10 @@ pub struct RawProcess {
 impl<'a> DropWith<Alloc<'a>> for RawProcess {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.cwd.drop_with(alloc);
-        self.exe_path.drop_with(alloc);
-        self.app_bundle_path.drop_with(alloc);
+        drop(self.name);
+        drop(self.cwd);
+        drop(self.exe_path);
+        drop(self.app_bundle_path);
     }
 }
 
@@ -192,7 +192,7 @@ pub struct RawSnapshot {
 impl<'a> DropWith<Alloc<'a>> for RawSnapshot {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.cores.drop_with(alloc);
+        drop(self.cores);
         self.gpu.drop_with(alloc);
         self.processes.drop_with_alloc_elems(alloc);
     }
@@ -347,11 +347,11 @@ pub struct ProcessRow {
 impl<'a> DropWith<Alloc<'a>> for ProcessRow {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.tree_prefix.drop_with(alloc);
-        self.name.drop_with(alloc);
-        self.cwd.drop_with(alloc);
-        self.exe_path.drop_with(alloc);
-        self.app_bundle_path.drop_with(alloc);
+        drop(self.tree_prefix);
+        drop(self.name);
+        drop(self.cwd);
+        drop(self.exe_path);
+        drop(self.app_bundle_path);
     }
 }
 
@@ -485,15 +485,15 @@ pub struct FolderProcEntry {
 impl<'a> DropWith<Alloc<'a>> for FolderProcEntry {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.parent_name.drop_with(alloc);
-        self.cwd.drop_with(alloc);
-        self.rel_dir.drop_with(alloc);
-        self.exe_path.drop_with(alloc);
-        self.app_bundle_path.drop_with(alloc);
-        self.origin_app_name.drop_with(alloc);
-        self.origin_app_bundle_path.drop_with(alloc);
-        self.origin_chain.drop_with(alloc);
+        drop(self.name);
+        drop(self.parent_name);
+        drop(self.cwd);
+        drop(self.rel_dir);
+        drop(self.exe_path);
+        drop(self.app_bundle_path);
+        drop(self.origin_app_name);
+        drop(self.origin_app_bundle_path);
+        drop(self.origin_chain);
     }
 }
 
@@ -512,9 +512,9 @@ pub struct FolderProcSummary {
 impl<'a> DropWith<Alloc<'a>> for FolderProcSummary {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.folder.drop_with(alloc);
+        drop(self.folder);
         self.entries.drop_with_alloc_elems(alloc);
-        self.primary_name.drop_with(alloc);
+        drop(self.primary_name);
     }
 }
 
@@ -547,10 +547,10 @@ struct ComputedProc {
 impl<'a> DropWith<Alloc<'a>> for ComputedProc {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.cwd.drop_with(alloc);
-        self.exe_path.drop_with(alloc);
-        self.app_bundle_path.drop_with(alloc);
+        drop(self.name);
+        drop(self.cwd);
+        drop(self.exe_path);
+        drop(self.app_bundle_path);
     }
 }
 
@@ -1013,9 +1013,9 @@ impl<'a> SysMonEngine<'a> {
             });
         }
 
-        panes_in_folder.drop_with(alloc);
-        pane_by_pid.drop_with(alloc);
-        by_pid.drop_with(alloc);
+        drop(panes_in_folder);
+        drop(pane_by_pid);
+        drop(by_pid);
 
         sort_entries(entries.as_mut_slice(), |a, b| {
             b.is_hot
@@ -1059,14 +1059,14 @@ fn sort_entries<T>(#[blaze::consumes] rows: &mut [T], compare: impl FnMut(&T, &T
 }
 
 fn release_monitor(#[blaze::consumes] (state, alloc): (MonitorState, Alloc<'_>)) {
-    state.prev_procs.drop_with(alloc);
+    drop(state.prev_procs);
     state.rows.drop_with_alloc_elems(alloc);
     state.computed_procs.drop_with_alloc_elems(alloc);
     state.gpu.drop_with(alloc);
-    state.core_utils.drop_with(alloc);
-    state.prev_cores.drop_with(alloc);
-    state.collapsed.drop_with(alloc);
-    state.filter.drop_with(alloc);
+    drop(state.core_utils);
+    drop(state.prev_cores);
+    drop(state.collapsed);
+    drop(state.filter);
 }
 
 impl MonitorState {
@@ -1080,7 +1080,7 @@ impl MonitorState {
 
         // Keep both owners guarded until all allocations for the new baseline
         // have succeeded. Reverse insertion makes the first PID win.
-        let mut next_prev_procs = LinearGuard::new(BTreeMap::new(), |map| map.drop_with(alloc));
+        let mut next_prev_procs = LinearGuard::new(BTreeMap::new(), |map| drop(map));
         for (first_index, proc) in snap.processes.as_mut_slice().iter_mut().enumerate().rev() {
             next_prev_procs.insert(proc.pid, PrevProcCounters {
                 first_index,
@@ -1093,7 +1093,7 @@ impl MonitorState {
             if proc.app_bundle_path.is_none() {
                 if let Some(bundle) = extract_app_bundle_path(proc.exe_path.as_str()) {
                     let path = core::convert::identity::<&str>(bundle).into();
-                    replace_linear(&mut proc.app_bundle_path, Some(path)).drop_with(alloc);
+                    drop(replace_linear(&mut proc.app_bundle_path, Some(path)));
                 }
             }
         }
@@ -1130,7 +1130,7 @@ impl MonitorState {
             }
             self.total_cpu_pct = 0.0;
         }
-        replace_linear(&mut self.prev_cores, snap.cores).drop_with(alloc);
+        drop(replace_linear(&mut self.prev_cores, snap.cores));
 
         // 2. Per-process CPU %, GPU %, and disk bytes/sec deltas.
         let dt_ns = self
@@ -1193,11 +1193,11 @@ impl MonitorState {
             });
         }
 
-        snap.processes.drop_with(alloc);
+        drop(snap.processes);
         // Canonical traversal makes cycle breaks and floating-point rollups
         // independent of the host's process enumeration order.
         sort_entries(self.computed_procs.as_mut_slice(), |a, b| a.pid.cmp(&b.pid));
-        replace_linear(&mut self.prev_procs, LinearGuard::dismiss(next_prev_procs)).drop_with(alloc);
+        drop(replace_linear(&mut self.prev_procs, LinearGuard::dismiss(next_prev_procs)));
         self.prev_timestamp_ns = Some(snap.timestamp_ns);
         self.wall_time_secs = snap.wall_time_secs;
         self.process_count = self.computed_procs.len();
@@ -1306,7 +1306,7 @@ impl MonitorState {
                 start_time_secs: proc.start_time_secs,
             });
         }
-        matching.drop_with(alloc);
+        drop(matching);
     }
 
     fn rebuild_tree_rows(&mut self, alloc: Alloc<'_>) {
@@ -1331,7 +1331,7 @@ impl MonitorState {
             };
             parent_idx.push(parent);
         }
-        pid_to_idx.drop_with(alloc);
+        drop(pid_to_idx);
 
         // 3. Break any multi-node parent cycles defensively so the graph is a strict forest.
         // state: 0 = unvisited, 1 = on current path, 2 = verified acyclic.
@@ -1369,7 +1369,7 @@ impl MonitorState {
         }
 
         path.clear();
-        state.drop_with(alloc);
+        drop(state);
 
         // 4. Build parent -> children adjacency lists and roots list.
         let mut children: Vec<Vec<usize>> = Vec::with_capacity(initial);
@@ -1404,7 +1404,7 @@ impl MonitorState {
                 }
             }
         }
-        path.drop_with(alloc);
+        drop(path);
 
         // 6. Bottom-up rollup of subtree CPU, GPU, memory, disk, threads, descendant counts, and filter visibility.
         #[derive(Clone, Copy)]
@@ -1449,8 +1449,8 @@ impl MonitorState {
             }
         }
 
-        order.drop_with(alloc);
-        parent_idx.drop_with(alloc);
+        drop(order);
+        drop(parent_idx);
 
         // 7. Filter roots and child lists to visible nodes, and sort each sibling list by subtree values.
         let sort = self.sort;
@@ -1587,10 +1587,10 @@ impl MonitorState {
                 }
             }
         }
-        stack.drop_with(alloc);
-        roots.drop_with(alloc);
-        children.drop_with_alloc_elems(alloc);
-        totals.drop_with(alloc);
+        drop(stack);
+        drop(roots);
+        drop(children);
+        drop(totals);
     }
 }
 

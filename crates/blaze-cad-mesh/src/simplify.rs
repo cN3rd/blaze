@@ -484,7 +484,7 @@ struct Queue<P> {
 impl<P> DropWith<Alloc<'_>> for Queue<P> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.heap.drop_with(alloc);
+        drop(self.heap);
     }
 }
 

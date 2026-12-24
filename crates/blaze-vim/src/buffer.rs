@@ -43,7 +43,7 @@ impl<'a> OwnedBuf<'a> {
     pub fn try_from_str_in(s: &str, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         let text = { blaze_own::cap::try_to_owned(s) }?;
         fn release(#[blaze::consumes] (text, alloc): (String, Alloc<'_>)) {
-            text.drop_with(alloc);
+            drop(text);
         }
         let release: for<'b> fn((String, Alloc<'b>)) = release;
         Ok(Self { storage: LinearGuard::new((text, alloc), release) })

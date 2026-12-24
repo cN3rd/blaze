@@ -66,7 +66,7 @@ pub struct LodChain<'a> {
 impl DropWith<Alloc<'_>> for LodChain<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.levels.drop_with(alloc);
+        drop(self.levels);
     }
 }
 

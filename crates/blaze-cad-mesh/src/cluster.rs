@@ -83,10 +83,10 @@ pub struct Clusters {
 impl DropWith<Alloc<'_>> for Clusters {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.clusters.drop_with(alloc);
-        self.vertices.drop_with(alloc);
-        self.triangles.drop_with(alloc);
-        self.sources.drop_with(alloc);
+        drop(self.clusters);
+        drop(self.vertices);
+        drop(self.triangles);
+        drop(self.sources);
     }
 }
 

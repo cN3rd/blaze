@@ -43,10 +43,10 @@ impl<'a> DropWith<Alloc<'a>> for MdInline {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         match self {
-            Self::Text(s) | Self::Code(s) | Self::Bold(s) | Self::Italic(s) => s.drop_with(alloc),
+            Self::Text(s) | Self::Code(s) | Self::Bold(s) | Self::Italic(s) => drop(s),
             Self::Link { label, url } => {
-                label.drop_with(alloc);
-                url.drop_with(alloc);
+                drop(label);
+                drop(url);
             }
         }
     }
@@ -64,12 +64,12 @@ pub fn parse_inline_markdown_in<'a>(
 
     // Index backtick runs and links right-to-left. Many unmatched openers can
     // share a suffix, so repeatedly searching the suffix would be quadratic.
-    let mut ticks = LinearGuard::new(Vec::<usize>::new(), move |v| v.drop_with(alloc));
+    let mut ticks = LinearGuard::new(Vec::<usize>::new(), move |v| drop(v));
     // Each candidate holds the opener, the tick width or link split, and the closer.
-    let mut candidates = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut candidates = LinearGuard::new(Vec::new(), move |v| drop(v));
     let mut link = None;
     let has_links = input.contains("](");
-    let mut closes = LinearGuard::new(Vec::<usize>::new(), move |v| v.drop_with(alloc));
+    let mut closes = LinearGuard::new(Vec::<usize>::new(), move |v| drop(v));
     let mut url_end = None;
     let mut chars = input.char_indices().rev().peekable();
     while let Some((i, ch)) = chars.next() {
@@ -149,7 +149,7 @@ pub fn parse_inline_markdown_in<'a>(
                 (input.get(i + 1..middle), input.get(middle + 2..end))
             {
                 flush_plain(&mut out);
-                let label = LinearGuard::new(String::from(core::convert::identity::<&str>(label)), move |s| s.drop_with(alloc));
+                let label = LinearGuard::new(String::from(core::convert::identity::<&str>(label)), move |s| drop(s));
                 let url = core::convert::identity::<&str>(url).into();
                 out.push(MdInline::Link { label: LinearGuard::dismiss(label), url });
                 i = end + 1;

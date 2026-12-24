@@ -65,14 +65,14 @@ struct ScratchBuffers<'a> {
 
 impl<'a> DropWith<Alloc<'a>> for ScratchBuffers<'a> {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.one.drop_with(alloc);
-        self.four.drop_with(alloc);
-        self.eight.drop_with(alloc);
-        self.boxes.drop_with(alloc);
-        self.choices.drop_with(alloc);
-        self.grads.drop_with(alloc);
-        self.grads_four.drop_with(alloc);
-        self.grads_eight.drop_with(alloc);
+        drop(self.one);
+        drop(self.four);
+        drop(self.eight);
+        drop(self.boxes);
+        drop(self.choices);
+        drop(self.grads);
+        drop(self.grads_four);
+        drop(self.grads_eight);
     }
 }
 

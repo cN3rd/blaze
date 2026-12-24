@@ -32,7 +32,7 @@ pub enum Token<'src> {
 impl<'a> DropWith<Alloc<'a>> for Token<'_> {
     fn drop_with(self, alloc: Alloc<'a>) {
         if let Self::StartTag { attrs, .. } = self {
-            attrs.drop_with(alloc);
+            drop(attrs);
         }
     }
 }
@@ -206,7 +206,7 @@ impl<'src> Tokenizer<'src> {
             self.pos = self.pos.saturating_add(1);
         }
         let name = self.src.get(name_start..self.pos).unwrap_or("");
-        let mut attrs = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+        let mut attrs = LinearGuard::new(Vec::new(), |v| drop(v));
         let mut self_closing = false;
 
         loop {

@@ -462,11 +462,11 @@ impl MuGraph {
 
 impl<'a> DropWith<Alloc<'a>> for MuGraph {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.ops.drop_with(alloc);
-        self.shapes.drop_with(alloc);
-        self.levels.drop_with(alloc);
-        self.layouts.drop_with(alloc);
-        self.degrees.drop_with(alloc);
+        drop(self.ops);
+        drop(self.shapes);
+        drop(self.levels);
+        drop(self.layouts);
+        drop(self.degrees);
     }
 }
 
@@ -608,7 +608,7 @@ fn filled<T: Copy>(count: usize, value: T) -> Result<Vec<T>, MuGraphError> {
 
 fn live_nodes(graph: &MuGraph, output: NodeId, alloc: Alloc<'_>) -> Result<Vec<bool>, MuGraphError>
 {
-    let mut live = LinearGuard::new(filled(graph.ops.len(), false)?, |v: Vec<bool>| v.drop_with(alloc));
+    let mut live = LinearGuard::new(filled(graph.ops.len(), false)?, |v: Vec<bool>| drop(v));
     *live.as_mut_slice().get_mut(output.index()).ok_or(MuGraphError::InvalidOperand(output))? = true;
     for i in (0..=output.index()).rev() {
         if *live.get(i).ok_or(MuGraphError::ShapeMismatch)? {
@@ -672,7 +672,7 @@ fn evaluate<A: TensorArithmetic>(
     trial: u8,
     alloc: Alloc<'_>,
 ) -> Result<Vec<A::Value>, MuGraphError> {
-    let mut offsets = LinearGuard::new(filled(graph.ops.len(), 0usize)?, |v: Vec<usize>| v.drop_with(alloc));
+    let mut offsets = LinearGuard::new(filled(graph.ops.len(), 0usize)?, |v: Vec<usize>| drop(v));
     let mut total = 0usize;
     for (i, &needed) in live.iter().enumerate() {
         if needed {
@@ -682,7 +682,7 @@ fn evaluate<A: TensorArithmetic>(
             total = total.checked_add(count).ok_or(MuGraphError::Allocation)?;
         }
     }
-    let mut values = LinearGuard::new(filled(total, A::ZERO)?, |v: Vec<A::Value>| v.drop_with(alloc));
+    let mut values = LinearGuard::new(filled(total, A::ZERO)?, |v: Vec<A::Value>| drop(v));
     for (i, &needed) in live.iter().enumerate() {
         if !needed {
             continue;
@@ -948,8 +948,8 @@ pub fn verify_schwartz_zippel(
     {
         return Err(mismatch);
     }
-    let live_a = LinearGuard::new(live_nodes(lhs, a, alloc)?, |v: Vec<bool>| v.drop_with(alloc));
-    let live_b = LinearGuard::new(live_nodes(rhs, b, alloc)?, |v: Vec<bool>| v.drop_with(alloc));
+    let live_a = LinearGuard::new(live_nodes(lhs, a, alloc)?, |v: Vec<bool>| drop(v));
+    let live_b = LinearGuard::new(live_nodes(rhs, b, alloc)?, |v: Vec<bool>| drop(v));
     for (graph, live, other, other_live) in [
         (lhs, live_a.as_slice(), rhs, live_b.as_slice()),
         (rhs, live_b.as_slice(), lhs, live_a.as_slice()),
@@ -965,10 +965,10 @@ pub fn verify_schwartz_zippel(
         let left = evaluate(lhs, a, &live_a, &arith, trial, alloc)?;
         let difference = evaluate(rhs, b, &live_b, &arith, trial, alloc).map(|right| {
             let index = left.iter().zip(right.iter()).position(|(a, b)| a != b);
-            right.drop_with(alloc);
+            drop(right);
             index
         });
-        left.drop_with(alloc);
+        drop(left);
         if let Some(elem_index) = difference? {
             return Err(MuGraphError::Inequivalent { trial, elem_index });
         }
@@ -1232,9 +1232,9 @@ fn remapped(ids: &[NodeId], id: NodeId) -> NodeId {
 }
 
 fn compact(graph: &MuGraph, output: NodeId, alloc: Alloc<'_>) -> Result<MuGraph, MuGraphError> {
-    let live = LinearGuard::new(live_nodes(graph, output, alloc)?, |v: Vec<bool>| v.drop_with(alloc));
+    let live = LinearGuard::new(live_nodes(graph, output, alloc)?, |v: Vec<bool>| drop(v));
     let mut ids = LinearGuard::new(filled(graph.ops.len(), NodeId(u32::MAX))?, |v: Vec<NodeId>| {
-        v.drop_with(alloc);
+        drop(v);
     });
     let mut result = LinearGuard::new(MuGraph::new(), |v: MuGraph| v.drop_with(alloc));
     for (i, &op) in graph.ops().iter().enumerate() {
@@ -1260,7 +1260,7 @@ fn candidate(
 ) -> Result<MuGraph, MuGraphError> {
     let mut result = LinearGuard::new(MuGraph::new(), |v: MuGraph| v.drop_with(alloc));
     let mut ids = LinearGuard::new(filled(graph.ops.len(), NodeId(u32::MAX))?, |v: Vec<NodeId>| {
-        v.drop_with(alloc);
+        drop(v);
     });
     let mut scores_id = None;
     let mut product_id = None;
@@ -1553,7 +1553,7 @@ mod tests {
         let output = graph.output().ok_or(MuGraphError::ShapeMismatch)?;
         let live = live_nodes(graph, output, alloc)?;
         let result = evaluate(graph, output, &live, &Reference(seed), 0, alloc);
-        live.drop_with(alloc);
+        drop(live);
         result
     }
 
@@ -1619,10 +1619,10 @@ mod tests {
         let result = eval_f64(rhs, seed, alloc).map(|right| {
             let agrees = left.len() == right.len()
                 && left.iter().zip(right.iter()).all(|(&a, &b)| (a - b).abs() <= tolerance);
-            right.drop_with(alloc);
+            drop(right);
             agrees
         });
-        left.drop_with(alloc);
+        drop(left);
         result
     }
 

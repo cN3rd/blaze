@@ -214,21 +214,21 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
     /// Return deterministically ordered tabs currently docked in `leaf`.
     pub fn tabs_of<'a>(&self, world: &World<'a>, leaf: Entity, alloc: Alloc<'a>) -> Result<blaze_ecs::guarded::Guarded<'a, Vec<Entity>>, UiError>
 {
-        let children = blaze_ecs::guarded::guard(world.children_of(leaf, alloc)?, alloc);
-        let children = &children.0;
+        let children = world.children_of(leaf, alloc)?;
+        let children = &children;
         let storage = Erased::new(self.alloc);
-        let mut pairs = blaze_ecs::guarded::guard(Vec::<(u32, Entity)>::new(), storage.handle());
+        let mut pairs = Vec::<(u32, Entity)>::new();
         for &e in children.as_slice() {
             if world.get::<DockTab>(e)?.is_some() {
                 let ord = world.get::<ChildOrder>(e)?.map_or(u32::MAX, |o| o.0);
-                pairs.0.push((ord, e));
+                pairs.push((ord, e));
             }
         }
         // children_of returns entity order, so this preserves ties on ChildOrder.
-        pairs.0.as_mut_slice().sort_unstable();
-        let mut out = blaze_ecs::guarded::guard(Vec::new(), alloc);
-        for &(_, e) in pairs.0.as_slice() {
-            out.0.push(e);
+        pairs.as_mut_slice().sort_unstable();
+        let mut out = Vec::new();
+        for &(_, e) in pairs.as_slice() {
+            out.push(e);
         }
         Ok(out)
     }
@@ -317,10 +317,10 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
             return Ok(());
         }
 
-        let mut stack = blaze_ecs::guarded::guard(Vec::<(Entity, Rect)>::new(), storage.handle());
-        stack.0.push((root, bounds));
+        let mut stack = Vec::<(Entity, Rect)>::new();
+        stack.push((root, bounds));
 
-        while let Some((node, r)) = stack.0.pop() {
+        while let Some((node, r)) = stack.pop() {
             if let Some(split) = world.get::<DockSplit>(node)?.copied() {
                 // DockSplit links are independently writable. Distinct siblings and a
                 // single matching parent prevent shared subtrees and non-root cycles.
@@ -362,8 +362,8 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
                 }
                 self.splitters.push(DockSplitterRect { split: node, dir: split.dir, rect: srect, parent_rect: r });
                 // Push second first so first pops first (left-to-right / top-to-bottom).
-                stack.0.push((split.second, rb));
-                stack.0.push((split.first, ra));
+                stack.push((split.second, rb));
+                stack.push((split.first, ra));
             } else if let Some(leaf_comp) = world.get::<DockLeaf>(node)?.copied() {
                 let header = Rect::new(r.x, r.y, r.w, DOCK_HEADER_H.min(r.h));
                 let body = Rect::new(r.x, r.y + header.h, r.w, (r.h - header.h).max(0.0));

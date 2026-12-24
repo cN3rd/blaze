@@ -176,7 +176,7 @@ pub struct BakedImage {
 impl DropWith<Alloc<'_>> for BakedImage {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.pixels.drop_with(alloc);
+        drop(self.pixels);
     }
 }
 

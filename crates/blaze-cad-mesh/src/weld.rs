@@ -178,7 +178,7 @@ pub fn weld<'a>(soup: Soup<'_>, opts: WeldOpts<'a, '_>) -> Result<Welded<'a>, We
     let mesh = built(out).map_err(WeldError::Built)?;
     let normals = vertex_normals(&mesh.view(), opts.alloc).map_err(WeldError::Normals)?;
     let mut vecs = mesh.into_vecs();
-    blaze_own::replace_linear(&mut vecs.data.normals, normals).drop_with(opts.alloc);
+    drop(blaze_own::replace_linear(&mut vecs.data.normals, normals));
     Ok(Welded { mesh: built(vecs).map_err(WeldError::Built)?, degenerate, duplicates, twins })
 }
 

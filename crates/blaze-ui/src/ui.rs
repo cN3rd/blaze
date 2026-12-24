@@ -42,7 +42,7 @@ pub(crate) fn spawn_ordered<'a>(world: &mut World<'a>, name: &str, order: u32, a
     let mut unique = <String as blaze_own::cap::TryAlloc>::try_reserved(name.len().saturating_add(11)).map_err(blaze_own::AllocFailure::from)?;
     let result = write_text(&mut unique, format_args!("{name}#{order}"), alloc)
         .and_then(|()| world.spawn_named(unique.as_str(), alloc).map_err(UiError::from));
-    unique.drop_with(alloc);
+    drop(unique);
     result
 }
 
@@ -104,7 +104,7 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> DropWith<A
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { reactive, world, bindings, alloc: storage, .. } = self;
-        bindings.drop_with(Erased::new(storage).handle());
+        drop(bindings);
         reactive.drop_with(alloc);
         world.drop_with(alloc);
     }
@@ -408,7 +408,7 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> UiContext<
         let reserved = {  self.bindings.try_reserve(1) };
         let result = reserved.map_err(blaze_own::AllocFailure::from).map_err(UiError::Alloc)
             .and_then(|()| self.apply_binding(entity, memo, &mut scratch, alloc));
-        scratch.drop_with(alloc);
+        drop(scratch);
         if let Err(err) = result {
             self.reactive.dispose(memo.node_id(), alloc);
             self.mark_full_dirty();
@@ -466,7 +466,7 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> UiContext<
         let before = self.reactive.memo_evals;
         let _ = self.reactive.flush(alloc)?;
         let cur_epoch = self.reactive.epoch();
-        let mut scratch = guard(String::new(), alloc);
+        let mut scratch = String::new();
         let world = &self.world;
         let reactive = &mut self.reactive;
         self.bindings.retain_mut(|binding| {
@@ -480,7 +480,7 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> UiContext<
             let &binding = self.bindings.get(i).ok_or(UiError::CapacityExceeded)?;
             if binding.last_epoch != cur_epoch {
                 // An error must leave this binding eligible for retry, even without a signal change.
-                if let Err(err) = self.apply_binding(binding.entity, binding.memo, &mut scratch.0, alloc) {
+                if let Err(err) = self.apply_binding(binding.entity, binding.memo, &mut scratch, alloc) {
                     self.mark_full_dirty();
                     return Err(err);
                 }
@@ -498,8 +498,8 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> UiContext<
     /// Remove all `ChildOf` children of `parent` (cascading despawn cleanly).
     pub fn clear_children(&mut self, parent: Entity, alloc: Alloc<'a>) -> Result<(), UiError>
 {
-        let children = blaze_ecs::guarded::guard(self.world.children_of(parent, alloc)?, alloc);
-        let children = &children.0;
+        let children = self.world.children_of(parent, alloc)?;
+        let children = &children;
         if !children.is_empty() {
             for &c in children.as_slice() {
                 if self.world.is_alive(c) {
@@ -914,8 +914,8 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> UiContext<
 
             if !self.dirty_layout_roots.is_empty() {
                 let storage = Erased::new(self.layout.allocator());
-                let mut saved_paint = blaze_ecs::guarded::guard(Vec::new(), storage.handle());
-                blaze_own::swap_linear(&mut saved_paint.0, &mut self.layout.paint_order);
+                let mut saved_paint = Vec::new();
+                blaze_own::swap_linear(&mut saved_paint, &mut self.layout.paint_order);
                 let uploaded_clips = self.draw.clips.len();
                 for &boundary in self.dirty_layout_roots.iter() {
                     if !self.world.is_alive(boundary) {
@@ -949,7 +949,7 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> UiContext<
                     }
                     self.full_layout_dirty = false;
                 }
-                blaze_own::swap_linear(&mut saved_paint.0, &mut self.layout.paint_order);
+                blaze_own::swap_linear(&mut saved_paint, &mut self.layout.paint_order);
                 self.dirty_layout_roots.clear();
             }
 
@@ -1044,8 +1044,8 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> UiContext<
             )?;
 
             let storage = Erased::new(self.layout.allocator());
-            let mut combined_paint = blaze_ecs::guarded::guard(Vec::new(), storage.handle());
-            blaze_own::swap_linear(&mut combined_paint.0, &mut self.layout.paint_order);
+            let mut combined_paint = Vec::new();
+            blaze_own::swap_linear(&mut combined_paint, &mut self.layout.paint_order);
 
             let leaf_count = self.dock.leaves.len();
             for li in 0..leaf_count {
@@ -1076,10 +1076,10 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> UiContext<
                     alloc,
                 )?);
                 { 
-                    combined_paint.0.try_extend_from_slice(self.layout.paint_order.as_slice())?;
+                    combined_paint.try_extend_from_slice(self.layout.paint_order.as_slice())?;
                 }
             }
-            blaze_own::swap_linear(&mut combined_paint.0, &mut self.layout.paint_order);
+            blaze_own::swap_linear(&mut combined_paint, &mut self.layout.paint_order);
         }
 
         self.full_layout_dirty = false;

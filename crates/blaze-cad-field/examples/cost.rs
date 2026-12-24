@@ -21,7 +21,7 @@ use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::Vec};
 use blaze_units::Length;
 
 fn model(g: &mut Graph<'_>, parts: u32, alloc: Alloc<'_>) -> Result<Solid<Bound>, CadError> {
-    let mut layer = LinearGuard::new(Vec::new(), |v: Vec<Solid<Bound>>| v.drop_with(alloc));
+    let mut layer = LinearGuard::new(Vec::new(), |v: Vec<Solid<Bound>>| drop(v));
     for i in 0..parts {
         let x = Length::nm(i64::from(i) * 12_000_000);
         let s = match i % 3 {
@@ -46,7 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let len = usize::try_from(n)?;
     let column = || {
         let values = { blaze_own::cap::try_from_elem(0.0, len)? };
-        Ok::<_, AllocFailure>(LinearGuard::new(values, move |v: Vec<f64>| v.drop_with(alloc)))
+        Ok::<_, AllocFailure>(LinearGuard::new(values, move |v: Vec<f64>| drop(v)))
     };
     let (mut xs, mut ys, mut zs, mut out) = (column()?, column()?, column()?, column()?);
     for k in [0u32, 2, 4, 6, 8] {

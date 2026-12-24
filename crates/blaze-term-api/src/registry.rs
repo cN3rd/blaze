@@ -184,7 +184,7 @@ impl<'a> TermRegistry<'a> {
         let record_rev = self.next_revision()?;
         let storage = self.records.alloc;
         let name = { blaze_own::cap::try_to_owned(name) }.map_err(ApiError::Allocation)?;
-        let name = LinearGuard::new(name, |s| s.drop_with(storage));
+        let name = LinearGuard::new(name, |s| drop(s));
         let source = if alloc.same(storage) {
             LinearGuard::dismiss(source)
         } else {
@@ -453,12 +453,12 @@ fn normalize_attrs(attrs: &mut Vec<(String, String)>, alloc: Alloc<'_>) -> Resul
         return Ok(());
     }
     // Reserve before moving pairs, then drop the references before their backing buffer.
-    let output = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(attrs.len())?, |v| v.drop_with_alloc_elems(alloc));
+    let output = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(attrs.len())?, |v| drop(v));
     let order = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(attrs.len())?;
     let mut input = LinearGuard::new(replace_linear(attrs, LinearGuard::dismiss(output)), |v| {
-        v.drop_with_alloc_elems(alloc)
+        drop(v)
     });
-    let mut order = LinearGuard::new(order, |v| v.drop_with(alloc));
+    let mut order = LinearGuard::new(order, |v| drop(v));
     for entry in input.iter_mut().enumerate() {
         order.push(entry);
     }

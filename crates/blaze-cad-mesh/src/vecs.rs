@@ -30,7 +30,7 @@ pub(crate) struct V<'a, T> {
 
 impl<T> Drop for V<'_, T> {
     fn drop(&mut self) {
-        replace_linear(&mut self.data, cap::Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.data, cap::Vec::new()));
     }
 }
 
@@ -200,8 +200,8 @@ pub struct Spots {
 impl DropWith<Alloc<'_>> for Spots {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.of_vertex.drop_with(alloc);
-        self.first.drop_with(alloc);
+        drop(self.of_vertex);
+        drop(self.first);
     }
 }
 

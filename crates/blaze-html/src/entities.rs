@@ -7,7 +7,7 @@ use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
 
 /// Decode all HTML character references in `src` into a new `String` in `alloc`.
 pub fn decode_entities(src: &str, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
-    let mut out = LinearGuard::new(<String as blaze_own::cap::TryAlloc>::try_reserved(src.len().min(4096))?, |s| s.drop_with(alloc));
+    let mut out = LinearGuard::new(<String as blaze_own::cap::TryAlloc>::try_reserved(src.len().min(4096))?, |s| drop(s));
     decode_to(src, |text| Ok::<_, blaze_own::AllocFailure>(out.push_str(text)))?;
     Ok(LinearGuard::dismiss(out))
 }

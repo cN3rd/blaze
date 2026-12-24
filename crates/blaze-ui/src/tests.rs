@@ -225,8 +225,8 @@ fn two_pass_layout_flex_clip_and_input_interaction_work_end_to_end() -> Result<(
             "ec"
         );
 
-        let mut events = guard(Vec::new(), alloc);
-        let evs = &mut events.0;
+        let mut events = Vec::new();
+        let evs = &mut events;
         ui.drain_events(evs)?;
         assert!(evs.iter().any(|e| matches!(e, UiEvent::Click { action: 77, .. })));
         assert!(evs.iter().any(|e| matches!(e, UiEvent::ToggleChanged { action: 88, checked: true, .. })));
@@ -408,7 +408,7 @@ fn self_hosting_workbench_renders_full_gpu_buffers_and_inspects_own_ecs() -> Res
         let Some(pane) = app.ui.world.entity_by_name("Pane::Inspector") else {
             panic!("missing entity Pane::Inspector");
         };
-        let targets = guard(app.ui.world.targets_of(pane, inspects_rel, alloc)?, alloc);
+        let targets = app.ui.world.targets_of(pane, inspects_rel, alloc)?;
         assert_eq!(targets.0.as_slice(), &[app.inspected]);
 
         // Switch theme live via `IsA` prefab cascade and re-render cleanly.
@@ -456,8 +456,8 @@ fn incremental_3000_rows_sparse_edit_noop_hover_reactive_and_boundary() -> Resul
 
         let mut count = guard(IncrementalCount::<u32>::new(&mut ui.reactive, alloc)?, alloc);
         let unread = &mut count.0;
-        let mut rows = guard(Vec::new(), alloc);
-        let rows = &mut rows.0;
+        let mut rows = Vec::new();
+        let rows = &mut rows;
         rows.try_reserve_exact(3000).map_err(blaze_own::AllocFailure::from)?;
         let mut name_buf = FixedString::<8>::new();
         let mut lbl_buf = FixedString::<16>::new();
@@ -620,8 +620,8 @@ fn virtual_list_100k_rows_fixed_and_variable_heights() -> Result<(), UiError> {
         assert_eq!(ui.world.live_count(), entities_after_mount);
 
         // 2. Variable-height Fenwick VirtualList over 10,000 rows (heights 20..59px).
-        let mut heights = guard(Vec::new(), alloc);
-        let heights = &mut heights.0;
+        let mut heights = Vec::new();
+        let heights = &mut heights;
         heights.try_reserve_exact(10_000).map_err(blaze_own::AllocFailure::from)?;
         let mut expected_total = 0.0f32;
         for i in 0u32..10_000u32 {
@@ -739,20 +739,20 @@ fn rust_gpu_slug_shader_emits_wgsl_and_msl_and_evaluates_on_cpu_at_any_zoom() ->
     pb.line_to([0.9, 0.8])?;
     pb.line_to([0.1, 0.8])?;
     let Some(outline) = pb.finish()? else { panic!("expected a square outline") };
-    let mut curves = guard(Vec::new(), alloc);
-    let mut bands = guard(Vec::new(), alloc);
-    let meta = pack_outline_into(&outline, &mut curves.0, &mut bands.0, alloc)?;
-    let curves = &curves.0;
-    let bands = &bands.0;
+    let mut curves = Vec::new();
+    let mut bands = Vec::new();
+    let meta = pack_outline_into(&outline, &mut curves, &mut bands, alloc)?;
+    let curves = &curves;
+    let bands = &bands;
     assert!(meta.drawable);
 
     // 3. Evaluate BOTH `slug_render_cpu` AND the ACTUAL Rust GPU fragment shader `slug_site_fs`
     //    at 16 ppem (100% zoom) and 256 ppem (1600% trackpad zoom)!
-    let mut curves_v4 = guard(Vec::<GVec4>::new(), alloc);
+    let mut curves_v4 = Vec::<GVec4>::new();
     for &[a, b, c, d] in curves.as_slice() {
-        curves_v4.0.push(gvec4(a, b, c, d));
+        curves_v4.push(gvec4(a, b, c, d));
     }
-    let curves_v4 = &curves_v4.0;
+    let curves_v4 = &curves_v4;
     let tex_px = [GVec4::splat(1.0)];
     let tex = gpu::Texture2d::from_rgba32f(1, 1, &tex_px);
     let smp = gpu::Sampler::LINEAR_CLAMP;

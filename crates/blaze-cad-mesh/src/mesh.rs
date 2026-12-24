@@ -313,15 +313,15 @@ pub(crate) struct MeshBuffers {
 impl DropWith<Alloc<'_>> for MeshBuffers {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.positions.drop_with(alloc);
-        self.normals.drop_with(alloc);
-        self.tangents.drop_with(alloc);
-        self.uvs.drop_with(alloc);
-        self.colours.drop_with(alloc);
-        self.triangles.drop_with(alloc);
-        self.parts.drop_with(alloc);
-        self.roles.drop_with(alloc);
-        self.creases.drop_with(alloc);
+        drop(self.positions);
+        drop(self.normals);
+        drop(self.tangents);
+        drop(self.uvs);
+        drop(self.colours);
+        drop(self.triangles);
+        drop(self.parts);
+        drop(self.roles);
+        drop(self.creases);
     }
 }
 

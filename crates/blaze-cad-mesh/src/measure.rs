@@ -66,7 +66,7 @@ pub struct Components {
 impl DropWith<Alloc<'_>> for Components {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.of_triangle.drop_with(alloc);
+        drop(self.of_triangle);
     }
 }
 

@@ -79,7 +79,7 @@ pub struct QuantizedPositions {
 impl DropWith<Alloc<'_>> for QuantizedPositions {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.values.drop_with(alloc);
+        drop(self.values);
     }
 }
 
@@ -205,8 +205,8 @@ impl DropWith<Alloc<'_>> for OctNormals {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         match self {
-            Self::Eight(values) => values.drop_with(alloc),
-            Self::Sixteen(values) => values.drop_with(alloc),
+            Self::Eight(values) => drop(values),
+            Self::Sixteen(values) => drop(values),
         }
     }
 }

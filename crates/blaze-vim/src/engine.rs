@@ -53,7 +53,7 @@ impl core::fmt::Debug for Register {
 impl<'a> DropWith<Alloc<'a>> for Register {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.text.drop_with(alloc);
+        drop(self.text);
     }
 }
 
@@ -87,7 +87,7 @@ struct UndoSnap {
 impl<'a> DropWith<Alloc<'a>> for UndoSnap {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.text.drop_with(alloc);
+        drop(self.text);
     }
 }
 
@@ -204,8 +204,8 @@ impl<'a> VimMachine<'a> {
             storage.register.drop_with(storage.alloc);
             storage.undo_stack.slots.drop_with_alloc_elems(storage.alloc);
             storage.redo_stack.slots.drop_with_alloc_elems(storage.alloc);
-            storage.recording_keys.drop_with(storage.alloc);
-            storage.last_dot.drop_with(storage.alloc);
+            drop(storage.recording_keys);
+            drop(storage.last_dot);
         }
         let release: for<'b> fn(VimStorage<'b>) = release;
         let storage = VimStorage {
@@ -655,7 +655,7 @@ impl<'a> VimMachine<'a> {
                         {
                             let mut rep = LinearGuard::new(
                                 String::with_capacity(bytes.min(MAX_INITIAL_EDIT_BYTES)),
-                                move |s| s.drop_with(alloc),
+                                move |s| drop(s),
                             );
                             for _ in 0..chars_replaced {
                                 rep.push(ch);
@@ -1184,7 +1184,7 @@ impl<'a> VimMachine<'a> {
                 self.push_undo_raw(text);
                 let alloc = self.storage.alloc;
                 {
-                    let mut joined = LinearGuard::new(String::new(), move |s| s.drop_with(alloc));
+                    let mut joined = LinearGuard::new(String::new(), move |s| drop(s));
                     let mut end = first.end;
                     let mut cursor = end;
                     for _ in 0..joins {
@@ -1516,7 +1516,7 @@ impl<'a> VimMachine<'a> {
                     self.push_undo_raw(buf.text());
                     let alloc = self.storage.alloc;
                     let paste = replace_linear(&mut self.storage.register.text, String::new());
-                    let mut paste = LinearGuard::new(paste, move |text| text.drop_with(alloc));
+                    let mut paste = LinearGuard::new(paste, move |text| drop(text));
                     self.storage.register.set(selected, sel_kind);
                     if linewise && !separator && selected.ends_with('\n') {
                         self.storage.register.text.push('\n');
@@ -1840,7 +1840,7 @@ impl<'a> VimMachine<'a> {
                 {
                     let mut out = LinearGuard::new(
                         String::with_capacity(slice.len().min(MAX_INITIAL_EDIT_BYTES)),
-                        move |s| s.drop_with(alloc),
+                        move |s| drop(s),
                     );
                     for ch in slice.chars() {
                         if op == Operator::Lowercase || (op == Operator::ToggleCase && ch.is_uppercase()) {
@@ -1874,7 +1874,7 @@ impl<'a> VimMachine<'a> {
                     let bytes = slice.len().saturating_add(16);
                     let mut out = LinearGuard::new(
                         String::with_capacity(bytes.min(MAX_INITIAL_EDIT_BYTES)),
-                        move |s| s.drop_with(alloc),
+                        move |s| drop(s),
                     );
                     for (i, line) in slice.split('\n').enumerate() {
                         if i > 0 {
@@ -1927,7 +1927,7 @@ impl<'a> VimMachine<'a> {
         {
             let mut payload = LinearGuard::new(
                 String::with_capacity(capacity.min(MAX_INITIAL_EDIT_BYTES)),
-                move |s| s.drop_with(alloc),
+                move |s| drop(s),
             );
 
             match reg_kind {

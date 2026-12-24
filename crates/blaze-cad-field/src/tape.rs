@@ -322,13 +322,13 @@ pub(crate) struct TapeBuffers<'a> {
 
 impl<'a> DropWith<Alloc<'a>> for TapeBuffers<'a> {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.instrs.drop_with(alloc);
-        self.pool.drop_with(alloc);
-        self.tables.drop_with(alloc);
-        self.data.drop_with(alloc);
-        self.grid_blocks.drop_with(alloc);
-        self.grid_summaries.drop_with(alloc);
-        self.prog.drop_with(alloc);
+        drop(self.instrs);
+        drop(self.pool);
+        drop(self.tables);
+        drop(self.data);
+        drop(self.grid_blocks);
+        drop(self.grid_summaries);
+        drop(self.prog);
     }
 }
 
@@ -761,10 +761,10 @@ struct Parts {
 impl<'a> DropWith<Alloc<'a>> for Parts {
     fn drop_with(self, alloc: Alloc<'a>) {
         let Parts { instrs, pool, tables, data, root: _ } = self;
-        instrs.drop_with(alloc);
-        pool.drop_with(alloc);
-        tables.drop_with(alloc);
-        data.drop_with(alloc);
+        drop(instrs);
+        drop(pool);
+        drop(tables);
+        drop(data);
     }
 }
 
@@ -972,10 +972,10 @@ impl<'a> DropWith<Alloc<'a>> for EmitBuffers<'a> {
         self.by_instr.drop_with(alloc);
         self.by_group.drop_with(alloc);
         self.by_table.drop_with(alloc);
-        self.instrs.drop_with(alloc);
-        self.pool.drop_with(alloc);
-        self.tables.drop_with(alloc);
-        self.data.drop_with(alloc);
+        drop(self.instrs);
+        drop(self.pool);
+        drop(self.tables);
+        drop(self.data);
     }
 }
 

@@ -901,15 +901,15 @@ impl<'a> DropWith<Alloc<'a>> for GraphBuffers<'a> {
         self.profile_by_digest.drop_with(alloc);
         self.names.drop_with(alloc);
         self.grids.drop_with(alloc);
-        self.nodes.drop_with(alloc);
-        self.profiles.drop_with(alloc);
-        self.segs.drop_with(alloc);
-        self.stations.drop_with(alloc);
-        self.spline_spans.drop_with(alloc);
-        self.guided_lofts.drop_with(alloc);
-        self.var_fields.drop_with(alloc);
-        self.radius_stops.drop_with(alloc);
-        self.grid_values.drop_with(alloc);
+        drop(self.nodes);
+        drop(self.profiles);
+        drop(self.segs);
+        drop(self.stations);
+        drop(self.spline_spans);
+        drop(self.guided_lofts);
+        drop(self.var_fields);
+        drop(self.radius_stops);
+        drop(self.grid_values);
     }
 }
 

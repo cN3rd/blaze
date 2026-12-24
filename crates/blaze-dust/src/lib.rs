@@ -112,7 +112,7 @@ impl<'a> DropWith<Alloc<'a>> for QueuedDir {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { path, .. } = self;
-        path.drop_with(alloc);
+        drop(path);
     }
 }
 
@@ -122,7 +122,7 @@ impl<'a> DropWith<Alloc<'a>> for DustMachine {
         let Self { queue, active_dir, seen_inodes, .. } = self;
         active_dir.drop_with(alloc);
         queue.drop_with_alloc_elems(alloc);
-        seen_inodes.drop_with(alloc);
+        drop(seen_inodes);
     }
 }
 
@@ -248,7 +248,7 @@ impl DustMachine {
                     || (separator && ({ child.push('/'); false }))
                     || Ok::<_, blaze_own::AllocFailure>(child.push_str(entry.name)).is_err()
                 {
-                    child.drop_with(alloc);
+                    drop(child);
                     self.progress.capped = true;
                     return true;
                 }
@@ -418,7 +418,7 @@ pub fn format_iec_bytes_in<'a>(
         Ok(formatted) => formatted,
         Err(_) => String::new(),
     };
-    LinearGuard::new(result, move |s| s.drop_with(alloc))
+    LinearGuard::new(result, move |s| drop(s))
 }
 
 #[cfg(test)]

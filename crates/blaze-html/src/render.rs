@@ -82,15 +82,15 @@ pub enum RenderBlock {
 
 impl<'a> DropWith<Alloc<'a>> for RenderSpan {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.text.drop_with(alloc);
-        self.href.drop_with(alloc);
+        drop(self.text);
+        drop(self.href);
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for RenderTable {
     fn drop_with(self, alloc: Alloc<'a>) {
         self.headers.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc));
-        self.alignments.drop_with(alloc);
+        drop(self.alignments);
         self.rows.into_iter().rev().for_each(|row| {
             row.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc));
         });
@@ -105,16 +105,16 @@ impl<'a> DropWith<Alloc<'a>> for RenderBlock {
             | Self::Quote { spans }
             | Self::Details { summary: spans, .. } => spans.drop_with_alloc_elems(alloc),
             Self::Bullet { marker, spans, .. } => {
-                marker.drop_with(alloc);
+                drop(marker);
                 spans.drop_with_alloc_elems(alloc);
             }
             Self::Image { src, alt, .. } => {
-                src.drop_with(alloc);
-                alt.drop_with(alloc);
+                drop(src);
+                drop(alt);
             }
             Self::CodeFence { lang, code } => {
-                lang.drop_with(alloc);
-                code.drop_with(alloc);
+                drop(lang);
+                drop(code);
             }
             Self::Table(table) => table.drop_with(alloc),
             Self::Rule | Self::Blank => {}
@@ -331,7 +331,7 @@ fn render_document_scoped(
                                     doc.resolve_img(id)
                                 };
                                 if let Some(choice) = choice {
-                                    let src = LinearGuard::new(blaze_own::cap::try_to_owned(choice.src)?, |s| s.drop_with(alloc));
+                                    let src = LinearGuard::new(blaze_own::cap::try_to_owned(choice.src)?, |s| drop(s));
                                     let alt = blaze_own::cap::try_to_owned(choice.alt)?;
                                     crate::push_owned(&mut blocks, RenderBlock::Image {
                                         src: LinearGuard::dismiss(src),
@@ -677,7 +677,7 @@ fn trim_span_edges(spans: &mut Vec<RenderSpan>, alloc: Alloc<'_>) -> Result<(), 
             let rest = first.text.as_str().trim_start();
             if rest.len() < first.text.len() {
                 let shifted = blaze_own::cap::try_to_owned(rest)?;
-                blaze_own::replace_linear(&mut first.text, shifted).drop_with(alloc);
+                drop(blaze_own::replace_linear(&mut first.text, shifted));
             }
         }
     }
@@ -723,7 +723,7 @@ fn append_collapsed_text(
 ) -> Result<(), AllocFailure> {
     // A single ancestor's URL can otherwise be compared and cloned for every styled run.
     let href = href.filter(|url| url.len() <= 8 * 1024 && crate::href::safe_href(url) == *url);
-    let mut buf = LinearGuard::new(<String as blaze_own::cap::TryAlloc>::try_reserved(raw.len().min(4096))?, |s| s.drop_with(alloc));
+    let mut buf = LinearGuard::new(<String as blaze_own::cap::TryAlloc>::try_reserved(raw.len().min(4096))?, |s| drop(s));
     let mut prev_ws = spans
         .last()
         .map_or(false, |s| s.text.as_str().ends_with(' '));
@@ -766,8 +766,8 @@ fn collect_pre_code(
     cx: &BrandedAlloc<'_, Alloc<'_>>,
     alloc: Alloc<'_>,
 ) -> Result<(String, String), AllocFailure> {
-    let mut lang = LinearGuard::new(String::new(), |s| s.drop_with(alloc));
-    let mut code = LinearGuard::new(String::new(), |s| s.drop_with(alloc));
+    let mut lang = LinearGuard::new(String::new(), |s| drop(s));
+    let mut code = LinearGuard::new(String::new(), |s| drop(s));
     let mut stack = LinearGuard::new(BrandedVec::<NodeId>::new(), |v| v.free(cx));
     stack.try_push(cx, pre_id).map_err(|e| e.why)?;
 
@@ -930,7 +930,7 @@ fn collect_table(
         let mut cells = LinearGuard::new(Vec::<Vec<RenderSpan>>::new(), |v| {
             v.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc))
         });
-        let mut cell_aligns = LinearGuard::new(Vec::<TextAlign>::new(), |v| v.drop_with(alloc));
+        let mut cell_aligns = LinearGuard::new(Vec::<TextAlign>::new(), |v| drop(v));
         let mut saw_th = false;
 
         for (cid, cell_node) in doc.children(tr_id) {
@@ -986,7 +986,7 @@ fn format_ordered_marker(n: u32, alloc: Alloc<'_>) -> Result<String, AllocFailur
             val /= 10;
         }
     }
-    let mut out = LinearGuard::new(<String as blaze_own::cap::TryAlloc>::try_reserved(14)?, |s| s.drop_with(alloc));
+    let mut out = LinearGuard::new(<String as blaze_own::cap::TryAlloc>::try_reserved(14)?, |s| drop(s));
     if let Some(slice) = digits.get(idx..).and_then(|s| core::str::from_utf8(s).ok()) {
         Ok::<_, blaze_own::AllocFailure>(out.push_str(slice))?;
     }

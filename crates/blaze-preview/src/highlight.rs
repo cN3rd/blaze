@@ -43,7 +43,7 @@ impl<'a> DropWith<Alloc<'a>> for CodeSpan {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { text, .. } = self;
-        text.drop_with(alloc);
+        drop(text);
     }
 }
 

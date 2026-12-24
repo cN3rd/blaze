@@ -14,7 +14,7 @@ fn decodes_named_and_numeric_entities() {
     let decoded = {
         decode_entities("Install &middot; Docs &amp; &lt;code&gt; &#x2192; &#65;", a)
     }.expect("entity storage");
-    let decoded = LinearGuard::new(decoded, |text| text.drop_with(a));
+    let decoded = LinearGuard::new(decoded, |text| drop(text));
     assert_eq!(decoded.as_str(), "Install · Docs & <code> → A");
 }
 
@@ -30,7 +30,7 @@ fn numeric_references_consume_digits_once_and_replace_invalid_scalars() {
         ("&amp;#65; &#+65; &#x+41; &#; &#x;", "&#65; &#+65; &#x+41; &#; &#x;"),
     ] {
         let decoded = { decode_entities(raw, a) }.expect("entity storage");
-        let decoded = LinearGuard::new(decoded, |text| text.drop_with(a));
+        let decoded = LinearGuard::new(decoded, |text| drop(text));
         assert_eq!(decoded.as_str(), expected);
     }
 }
@@ -40,7 +40,7 @@ fn deep_fragments_preserve_outer_quote_and_bound_unmatched_closes() {
     let h = heap();
     let a = h.alloc();
     {
-        let mut html = LinearGuard::new(String::new(), |s| s.drop_with(a));
+        let mut html = LinearGuard::new(String::new(), |s| drop(s));
         for _ in 0..256 {
             html.push_str("<blockquote>");
         }
@@ -63,7 +63,7 @@ fn deep_fragments_preserve_outer_quote_and_bound_unmatched_closes() {
         };
         assert_eq!(quote, Some("outer"));
 
-        let mut fragment = LinearGuard::new(String::new(), |s| s.drop_with(a));
+        let mut fragment = LinearGuard::new(String::new(), |s| drop(s));
         fragment.push_str("<custom>");
         for _ in 0..255 {
             fragment.push_str("<div>");
@@ -320,7 +320,7 @@ fn sim_fuzz_never_panics_and_respects_bounds() {
         ];
         let count = usize::try_from(t.int_in(1..=48, "count")).unwrap_or(1);
         {
-            let mut s = LinearGuard::new(String::new(), |s| s.drop_with(a));
+            let mut s = LinearGuard::new(String::new(), |s| drop(s));
             for _ in 0..count {
                 let idx = usize::try_from(t.below(u64::try_from(tokens.len()).expect("token count fits u64"), "tok")).unwrap_or(0);
                 if let Some(piece) = tokens.get(idx) {

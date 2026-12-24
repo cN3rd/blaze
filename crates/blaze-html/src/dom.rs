@@ -387,15 +387,15 @@ pub struct Document {
 
 impl<'a> DropWith<Alloc<'a>> for Attr {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.value.drop_with(alloc);
+        drop(self.name);
+        drop(self.value);
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for NodeKind {
     fn drop_with(self, alloc: Alloc<'a>) {
         match self {
-            Self::Text(text) | Self::Element { tag_name: text, .. } => text.drop_with(alloc),
+            Self::Text(text) | Self::Element { tag_name: text, .. } => drop(text),
             Self::Document | Self::Comment => {}
         }
     }
@@ -658,17 +658,17 @@ fn parse_html_scoped(
                 }
                 // The root occupies one slot, so open.len() is the incoming element's depth.
                 if opens && open.len() > limits.max_depth {
-                    attrs.drop_with(alloc);
+                    drop(attrs);
                     doc.truncated = true;
                     break;
                 }
-                let attrs = LinearGuard::new(attrs, |v| v.drop_with(alloc));
+                let attrs = LinearGuard::new(attrs, |v| drop(v));
                 let (Ok(attr_start), Ok(attr_count)) = (u32::try_from(doc.attrs.len()), u32::try_from(attrs.len())) else {
                     doc.truncated = true;
                     break;
                 };
                 for raw_attr in attrs.iter() {
-                    let mut lname = LinearGuard::new(blaze_own::cap::try_to_owned(raw_attr.name)?, |s| s.drop_with(alloc));
+                    let mut lname = LinearGuard::new(blaze_own::cap::try_to_owned(raw_attr.name)?, |s| drop(s));
                     lname.as_mut_str().make_ascii_lowercase();
                     let val = decode_entities(raw_attr.value, alloc)?;
                     crate::push_owned(&mut doc.attrs, Attr { name: LinearGuard::dismiss(lname), value: val })?;
