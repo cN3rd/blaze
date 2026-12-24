@@ -79,7 +79,7 @@ fn consume_probe(p: Probe) -> u8 {
 }
 "#;
 
-fn run(rest: &str) -> Result<u8, blaze_ladder::Covariant<'static, blaze_own::cap::String>> {
+fn run(rest: &str) -> Result<u8, blaze_ladder::blaze_own::cap::String> {
     let heap = blaze_own::testing::heap();
     let text = blaze_ladder::format_covariant(heap.alloc(), format_args!("{HEAD}{rest}"));
     let files = [SourceFile { path: "src/main.rs", text: text.as_str() }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];

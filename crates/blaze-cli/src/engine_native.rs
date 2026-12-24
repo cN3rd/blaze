@@ -297,12 +297,12 @@ pub(crate) struct ExportNative<'a> {
     /// `None` when the program links no native C objects, initializers, Rust words, or extra libs.
     pub(crate) image: Option<blaze_native::image::Image<'a>>,
     /// Sorted by `name`, for `blaze_export::RecordsProgramIn::exports`.
-    pub(crate) exports: Covariant<'a, CapVec<blaze_export::CExport<'a>>>,
+    pub(crate) exports: CapVec<blaze_export::CExport<'a>>,
     /// The library items of the Rust functions the native image's C words call, for `run_roots`.
-    pub(crate) items: Covariant<'a, CapVec<blaze_id::ItemKey>>,
+    pub(crate) items: CapVec<blaze_id::ItemKey>,
     /// Rust `#[link_section = ".init_array..."]` (Linux) or `"__DATA,__mod_init_func"` (macOS)
     /// initializer statics across all crates in the program closure: `(library item key, priority)`.
-    pub(crate) inits: Covariant<'a, CapVec<(blaze_id::ItemKey, Option<u32>)>>,
+    pub(crate) inits: CapVec<(blaze_id::ItemKey, Option<u32>)>,
 }
 
 /// Keep the first initializer of each adjacent run for the same library item.
@@ -1236,7 +1236,7 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
 fn referenced_exports<'s>(
     linked: &[ProgramCrate<'s>],
     image: blaze_native::image::Image<'s>,
-    inits: Covariant<'s, CapVec<(blaze_id::ItemKey, Option<u32>)>>,
+    inits: CapVec<(blaze_id::ItemKey, Option<u32>)>,
     alloc: blaze_own::Alloc<'s>,
 ) -> Result<ExportNative<'s>, (&'s str, blaze_ladder::symbols::SymbolError)> {
     let mut exports = Covariant::new(CapVec::new(), alloc);

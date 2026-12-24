@@ -472,10 +472,10 @@ pub(crate) struct TrackedOwners<'a> {
     clock: &'a bstd::clock::Clock,
     /// Project reads relative to the frozen cell's crate, including recursive requests.
     interface_reads: bool,
-    stack: RefCell<Covariant<'static, blaze_own::cap::Vec<(Want, bool)>>>,
+    stack: RefCell<blaze_own::cap::Vec<(Want, bool)>>,
     refusal: LocalCell<Option<&'static str>>,
     /// Absolute data-file indices read by constant evaluations in this ask.
-    data_owners: RefCell<Covariant<'static, blaze_own::cap::Vec<(usize, Option<Want>)>>>,
+    data_owners: RefCell<blaze_own::cap::Vec<(usize, Option<Want>)>>,
     closed_depth: LocalCell<u32>,
     closed_started: LocalCell<Option<bstd::clock::Instant>>,
     dep_freeze_ns: LocalCell<u64>,

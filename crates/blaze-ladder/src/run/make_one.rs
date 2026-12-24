@@ -8260,7 +8260,7 @@ fn read_list_tail_bytes(reads: &crate::code_records::reads::ReadList) -> Option<
     Some(total)
 }
 
-type ReadRow<'a> = (Covariant<'a, CapVec<u8>>, ContentId);
+type ReadRow<'a> = (CapVec<u8>, ContentId);
 
 fn poly_read_rows<'a>(rows: &'a [ReadRow<'_>]) -> impl ExactSizeIterator<Item = (&'a [u8], ContentId)> {
     rows.iter().map(|(question, answer)| (question.as_slice(), *answer))
@@ -10667,7 +10667,7 @@ mod ask_progress_tests {
         MakerState::new(program, main, TEST_ISA, OverflowChecks::Off, blaze_build::UbChecks::Off, panic, alloc)
     }
 
-    fn instance_name<'a>(item: ItemKey, args: List, ground: PTys<'_>, alloc: Alloc<'a>) -> Covariant<'a, CapVec<u8>> {
+    fn instance_name<'a>(item: ItemKey, args: List, ground: PTys<'_>, alloc: Alloc<'a>) -> CapVec<u8> {
         let mut name = Covariant::new(CapVec::new(), alloc);
         crate::must_ok(encode_instance_into(item, args, ground, &mut name, alloc), "encode instance");
         name
@@ -10781,7 +10781,7 @@ fn main() -> i32 { id(2i32) }
         walk
     }
 
-    fn declared_instances<'a, 'b>(view: &EntryView<'b>, alloc: Alloc<'a>) -> Result<Covariant<'a, CapVec<Declared<'b>>>, EntryError> {
+    fn declared_instances<'a, 'b>(view: &EntryView<'b>, alloc: Alloc<'a>) -> Result<CapVec<Declared<'b>>, EntryError> {
         let mut declared = Covariant::new(CapVec::new(), alloc);
         view.each_declared(
             |d| {

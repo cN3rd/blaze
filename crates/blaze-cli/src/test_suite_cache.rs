@@ -133,7 +133,7 @@ struct CachedDatum {
     entered: Option<CachedEntered>,
     unkeyed: bool,
     purity: Result<(), NotKept>,
-    purity_detail: Option<Covariant<'static, String>>,
+    purity_detail: Option<String>,
 }
 
 /// Cached function publication resolved once per suite.
@@ -143,10 +143,10 @@ pub(crate) struct CachedPub {
     pub bytes: CapScratch<'static, u8>,
     pub declares: CapScratch<'static, Symbol>,
     pub named: CapScratch<'static, Symbol>,
-    pub values: Covariant<'static, Vec<u8>>,
+    pub values: Vec<u8>,
     pub lands: bool,
     pub purity: Result<(), NotKept>,
-    pub purity_detail: Option<Covariant<'static, String>>,
+    pub purity_detail: Option<String>,
     pub entered: Option<CachedEntered>,
     pub unkeyed: bool,
     pub tabled: Option<ItemKey>,
@@ -2092,7 +2092,7 @@ pub(crate) struct ChildResolver<'r, 'c, 'h, 'a> {
     pub watch: &'r dyn Watch,
     pub tally: &'r mut Tally,
     pub keep: &'r mut Result<(), NotKept>,
-    pub keep_detail: &'r mut Option<Covariant<'static, String>>,
+    pub keep_detail: &'r mut Option<String>,
     pub entered_fns: &'r mut Vec<EnteredFn<'c>>,
     pub cache_alloc: Alloc<'c>,
     pub alloc: Alloc<'a>,
@@ -2119,7 +2119,7 @@ impl<'r, 'c, 'h, 'a> ChildResolver<'r, 'c, 'h, 'a> {
         watch: &'r dyn Watch,
         tally: &'r mut Tally,
         keep: &'r mut Result<(), NotKept>,
-        keep_detail: &'r mut Option<Covariant<'static, String>>,
+        keep_detail: &'r mut Option<String>,
         entered_fns: &'r mut Vec<EnteredFn<'c>>,
         cache_alloc: Alloc<'c>,
         alloc: Alloc<'a>,
@@ -2158,7 +2158,7 @@ impl Resolve for ChildResolver<'_, '_, '_, '_> {
         self.publication_with_native(symbol, &mut values, &mut needs_native)
     }
 
-    fn publication(&mut self, symbol: &Symbol, values: &mut Covariant<'_, Vec<u8>>) -> Result<Resolved<'_>, ParentError> {
+    fn publication(&mut self, symbol: &Symbol, values: &mut Vec<u8>) -> Result<Resolved<'_>, ParentError> {
         let mut needs_native = false;
         self.publication_with_native(symbol, values, &mut needs_native)
     }
@@ -2166,7 +2166,7 @@ impl Resolve for ChildResolver<'_, '_, '_, '_> {
     fn publication_with_native(
         &mut self,
         symbol: &Symbol,
-        values: &mut Covariant<'_, Vec<u8>>,
+        values: &mut Vec<u8>,
         needs_native: &mut bool,
     ) -> Result<Resolved<'_>, ParentError> {
         let mut cache = self.cache.borrow_mut();

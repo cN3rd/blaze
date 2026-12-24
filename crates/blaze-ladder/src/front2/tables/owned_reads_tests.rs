@@ -88,7 +88,7 @@ struct Counted<'r, S> {
     names: S,
     index: &'r Index<'static>,
     bump: blaze_own::Bump<'static>,
-    asked: Covariant<'static, Vec<LibKey>>,
+    asked: Vec<LibKey>,
 }
 
 impl<S: crate::front2::source::NamesSource<'static>> ConstValues<'static> for Counted<'_, S> {
@@ -104,16 +104,16 @@ type Reads = Vec<TableRead>;
 /// What one run froze: each cell's own names reads and evaluation reads (sorted, each once), by
 /// want; the source's lowerings, own wants and re-entries; every constant asked.
 struct Run {
-    reads: Covariant<'static, Vec<(Want, Reads, Reads)>>,
-    bytes: Covariant<'static, Vec<(Want, Covariant<'static, Vec<u8>>)>>,
+    reads: Vec<(Want, Reads, Reads)>,
+    bytes: Vec<(Want, Covariant<'static, Vec<u8>>)>,
     lowered: u32,
     own: u32,
     reentered: u32,
     /// What the constant evaluator lowered in the freezes' stores (head.rs `Frozen::eval_lowered`).
     eval_lowered: u32,
     /// Each cell lowered past its own wants: (cell, lowered, own), the source's per-cell count.
-    past_own: Covariant<'static, Vec<(Want, u32, u32)>>,
-    asked: Covariant<'static, Vec<LibKey>>,
+    past_own: Vec<(Want, u32, u32)>,
+    asked: Vec<LibKey>,
 }
 
 impl Run {

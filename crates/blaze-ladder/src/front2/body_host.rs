@@ -679,7 +679,7 @@ mod tests {
         fn seen(&self, krate: usize) -> Option<blaze_expand::seen::SeenRoot<'_>> {
             (krate == 0).then_some(blaze_expand::seen::SeenRoot::Package)
         }
-        fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<super::Covariant<'b, super::String>> {
+        fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<super::super::String> {
             // As `CrateEnv::shown_file` for the dependency tempo-node 1.0.0.
             let mut out = super::Covariant::new(super::String::new(), alloc);
             core::fmt::Write::write_fmt(&mut out, format_args!("tempo-node-1.0.0/{path}")).ok()?;

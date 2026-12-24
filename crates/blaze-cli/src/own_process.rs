@@ -1294,7 +1294,7 @@ fn persist_slot_index<D: Driver>(
 fn plan_opt_probes<'id>(
     previous: Option<PrevWarmImage<'_>>,
     cert: CertMatch,
-    probes: &mut Covariant<'_, CapVec<CurrentSlotSpec>>,
+    probes: &mut CapVec<CurrentSlotSpec>,
     identity: WarmImageIdentity,
     alloc: &BrandedAlloc<'id, Alloc<'_>>,
 ) -> Result<bool, OwnError> {
@@ -3582,11 +3582,11 @@ pub(crate) struct TierUpFront<'a, 'l, F, D: Driver> {
     machine: ExportLtoMachine,
     producer: LtoProducerId,
     blzlir_keys: RefCell<ByHash<[u8; 32], [u8; 32], Alloc<'a>>>,
-    captured_blzlir_keys: RefCell<Covariant<'a, CapVec<CasKey>>>,
+    captured_blzlir_keys: RefCell<CapVec<CasKey>>,
     deferred_error: RefCell<Option<ParentError>>,
     has_personality: Cell<bool>,
     loaded_opt_records: RefCell<ByHash<[u8; 32], &'l [u8], Alloc<'a>>>,
-    loaded_opt_keys: RefCell<Covariant<'a, CapVec<(CasKey, CasKey)>>>,
+    loaded_opt_keys: RefCell<CapVec<(CasKey, CasKey)>>,
     loaded_opt_symbols: RefCell<ByHash<[u8; 32], (), Alloc<'a>>>,
     opt_rejected_dependency: Cell<u32>,
     opt_rejected_target: Cell<u32>,
@@ -3627,8 +3627,8 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
         symbol: [u8; 32],
         key: CodeKey,
         baseline: impl Fn(&[u8; 32]) -> Option<[u8; 32]>,
-        selected_deps: Option<&mut Covariant<'_, CapVec<([u8; 32], [u8; 32])>>>,
-        roots: &mut Covariant<'_, CapVec<(CasKey, CasKey)>>,
+        selected_deps: Option<&mut CapVec<([u8; 32], [u8; 32])>>,
+        roots: &mut CapVec<(CasKey, CasKey)>,
     ) -> Result<Option<VerifiedRecordBytes<'l>>, ParentError> {
         let alloc = roots.get().1;
         match load_opt_cas_for_machine_with_deps(
@@ -3669,7 +3669,7 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
 
     fn collect_loaded_opt_keys<'id>(
         &self,
-        out: &mut Covariant<'_, CapVec<(CasKey, CasKey)>>,
+        out: &mut CapVec<(CasKey, CasKey)>,
         tiers: &mut SymbolTierTable<'id, '_>,
         alloc: &BrandedAlloc<'id, Alloc<'_>>,
     ) {
@@ -3682,7 +3682,7 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
         }
     }
 
-    fn collect_captured_blzlir_keys(&self, out: &mut Covariant<'_, CapVec<CasKey>>) {
+    fn collect_captured_blzlir_keys(&self, out: &mut CapVec<CasKey>) {
         for &key in self.captured_blzlir_keys.borrow().iter() {
             {  out.push(key); }
         }
@@ -3720,12 +3720,12 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
 impl<F: Publication, D: Driver> Publication for TierUpFront<'_, '_, F, D> {
     fn for_verified_publication(
         &mut self, symbol: [u8; 32], record: blaze_tier::record::VerifiedRecordBytes<'_>, no_personality: bool,
-        values: &mut Covariant<'_, CapVec<u8>>,
+        values: &mut CapVec<u8>,
     ) -> Result<bool, ParentError> {
         self.inner.for_verified_publication(symbol, record, no_personality, values)
     }
 
-    fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut Covariant<'_, CapVec<u8>>) -> Result<bool, ParentError> {
+    fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut CapVec<u8>) -> Result<bool, ParentError> {
         self.inner.for_publication(symbol, record, no_personality, values)
     }
 }
@@ -3755,7 +3755,7 @@ impl<F: Front, D: Driver> Front for TierUpFront<'_, '_, F, D> {
         self.inner.record_of(entry)
     }
 
-    fn statics_named(&self, entry: &[u8], out: &mut Covariant<'_, CapVec<WireSymbol>>) -> Result<(), EntryError> {
+    fn statics_named(&self, entry: &[u8], out: &mut CapVec<WireSymbol>) -> Result<(), EntryError> {
         self.inner.statics_named(entry, out)
     }
 
@@ -3833,7 +3833,7 @@ impl<F: Front, D: Driver> Front for TierUpFront<'_, '_, F, D> {
         symbol: WireSymbol,
         base_key: CodeKey,
         baseline: &dyn Fn(&[u8; 32]) -> Option<[u8; 32]>,
-        _out: &'b mut Covariant<'_, CapVec<u8>>,
+        _out: &'b mut CapVec<u8>,
     ) -> Result<Option<VerifiedRecordBytes<'b>>, ParentError>
     where
         Self: 'b,
@@ -3902,7 +3902,7 @@ fn resolve_opt_values_in<'r, 'a, 'm, F: Front, StoreD: Driver>(
     lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, StoreD>, Chosen<'r, 'a>>,
     symbol: [u8; 32],
     opt_bytes: VerifiedRecordBytes<'_>,
-    out: &mut Covariant<'_, CapVec<u8>>,
+    out: &mut CapVec<u8>,
 ) -> Result<bool, ParentError> {
     let view = read_preverified(opt_bytes).map_err(|why| ParentError::Decode { symbol, why })?;
     out.clear();
@@ -5093,8 +5093,8 @@ impl<'a, 'b> VerifiedPromotion<'a, 'b> {
         prom: PromotedOpt<'_, 'b>,
         lazy: &mut Lazy<'r, 'l, TierUpFront<'l, 'm, F, D>, Chosen<'r, 'l>>,
         needs: &Needs<'_>,
-        values_out: &'a mut Covariant<'_, CapVec<u8>>,
-        inlined_out: &'a mut Covariant<'_, CapVec<Slot>>,
+        values_out: &'a mut CapVec<u8>,
+        inlined_out: &'a mut CapVec<Slot>,
     ) -> Result<Option<Self>, ParentError> {
         let PromotedOpt { record_id, code_bytes, inlined_callees } = prom;
         values_out.clear();
@@ -5164,7 +5164,7 @@ fn append_tier_up_skip(
 struct PendingOsrReady<'a> {
     record_id: [u8; 32],
     code_bytes: blaze_ladder::code_records::EncodedRecord<'a>,
-    values: Covariant<'a, CapVec<u8>>,
+    values: CapVec<u8>,
 }
 
 #[expect(
@@ -5210,7 +5210,7 @@ fn compile_osr_ready_payload<'r, 'a, 'm, F: Front, StoreD: Driver>(
     blzlir_cache: Option<&BlzlirBodyCache>,
     isa: Isa,
     machine: ExportLtoMachine,
-    blzlir_cas_keys: &mut Covariant<'a, CapVec<CasKey>>,
+    blzlir_cas_keys: &mut CapVec<CasKey>,
     alloc: Alloc<'a>,
 ) -> Option<PendingOsrReady<'a>> {
     let fast_rec_id = needs.published_record(&symbol)?;
@@ -5818,11 +5818,11 @@ struct TieredRun<'s, 'r, 'a, 'm, 't, 'b, 'n, 'id, F: Front> {
     host_cores: usize,
     heap: &'static blaze_own::Heap,
     wave: Option<ReachableWave<'a>>,
-    startup_spec_jobs: &'s mut Covariant<'a, CapVec<(run_parent::PooledJob, u64)>>,
+    startup_spec_jobs: &'s mut CapVec<(run_parent::PooledJob, u64)>,
     tier_table: &'s mut SymbolTierTable<'id, 't>,
     brand_alloc: &'s BrandedAlloc<'id, Alloc<'a>>,
-    opt_cas_keys: &'s mut Covariant<'a, CapVec<(CasKey, CasKey)>>,
-    blzlir_cas_keys: &'s mut Covariant<'a, CapVec<CasKey>>,
+    opt_cas_keys: &'s mut CapVec<(CasKey, CasKey)>,
+    blzlir_cas_keys: &'s mut CapVec<CasKey>,
     pending_typed_batches: &'s mut GuardedVec<'static, WorkerTypedBatch>,
     pending_dep_air: &'s mut GuardedVec<'static, DepBodyIrRecord>,
     hit_program_air: &'s mut Scratch<'a, CasKey>,
@@ -6114,7 +6114,7 @@ fn persist_tier_up<'r, 'a, 'm, 't, 'id, F: Front, D: Driver>(
     blzlir_cache: Option<&BlzlirBodyCache>,
     table: &mut SymbolTierTable<'id, 't>,
     brand_alloc: &BrandedAlloc<'id, Alloc<'_>>,
-    opt_cas_keys: &mut Covariant<'a, CapVec<(CasKey, CasKey)>>,
+    opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
 ) -> bool {
     let front = lazy.image_sources().0;
     let sym = done.symbol;
@@ -6189,7 +6189,7 @@ fn prepare_tier_up_dispatch<'r, 'a, 'm, 't, F: Front, StoreD: Driver>(
     isa: Isa,
     machine: ExportLtoMachine,
     shared: SharedAlloc<'static>,
-    blzlir_cas_keys: &mut Covariant<'a, CapVec<CasKey>>,
+    blzlir_cas_keys: &mut CapVec<CasKey>,
     alloc: Alloc<'a>,
 ) -> Result<run_parent::TierUpPlan<TierUpDispatch<'t>>, ParentError>
 where
@@ -6247,8 +6247,8 @@ fn request_tier_up<'r, 'a, 'm, 't, 'id, F: Front, StoreD: Driver>(
     shared: SharedAlloc<'static>,
     tier_table: &mut SymbolTierTable<'id, 't>,
     brand_alloc: &BrandedAlloc<'id, Alloc<'_>>,
-    opt_cas_keys: &mut Covariant<'a, CapVec<(CasKey, CasKey)>>,
-    blzlir_cas_keys: &mut Covariant<'a, CapVec<CasKey>>,
+    opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
+    blzlir_cas_keys: &mut CapVec<CasKey>,
     pending_tier_up_jobs: &mut ByHash<[u8; 32], TierUpDispatch<'t>, Alloc<'a>>,
     sched: &mut JitScheduler<'a>,
     out_flush: &mut OutFlush,
@@ -6397,7 +6397,7 @@ fn compile_affinity(job: &run_parent::PooledJob) -> u64 {
 
 // Walk retains the immutable content key, even if the instance pointer moves.
 fn enqueue_speculative(
-    jobs: &mut Covariant<'_, CapVec<(run_parent::PooledJob, u64)>>,
+    jobs: &mut CapVec<(run_parent::PooledJob, u64)>,
     pending: &mut PendingCompiles<'_>,
     sched: &mut JitScheduler<'_>,
     now: Nanos,
@@ -6515,8 +6515,8 @@ struct TieredState<'a, 't> {
     settle_blocked: ByHash<[u8; 32], [u8; 32], Alloc<'a>>,
     effects: GuardedVec<'a, JitEffect>,
     follow_effects: GuardedVec<'a, JitEffect>,
-    new_spec_jobs: Covariant<'a, CapVec<(run_parent::PooledJob, u64)>>,
-    new_cached_ready: Covariant<'a, CapVec<[u8; 32]>>,
+    new_spec_jobs: CapVec<(run_parent::PooledJob, u64)>,
+    new_cached_ready: CapVec<[u8; 32]>,
 }
 
 enum Turn {
@@ -6546,8 +6546,8 @@ fn drain_tiered_effects<'r, 'a, 'm, 't, 'id, C, F, StoreD, P, D>(
     shared: SharedAlloc<'static>,
     tier_table: &mut SymbolTierTable<'id, 't>,
     brand_alloc: &BrandedAlloc<'id, Alloc<'_>>,
-    opt_cas_keys: &mut Covariant<'a, CapVec<(CasKey, CasKey)>>,
-    blzlir_cas_keys: &mut Covariant<'a, CapVec<CasKey>>,
+    opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
+    blzlir_cas_keys: &mut CapVec<CasKey>,
     alloc: Alloc<'a>,
 ) -> Result<(), LoopError>
 where
@@ -6970,12 +6970,12 @@ fn drive_tiered_with_live<'r, 'a, 'm, 't, 'id, C, S, F, StoreD, P, D>(
     pool: &mut P,
     dock: &mut D,
     shared: SharedAlloc<'static>,
-    startup_spec_jobs: &mut Covariant<'a, CapVec<(run_parent::PooledJob, u64)>>,
+    startup_spec_jobs: &mut CapVec<(run_parent::PooledJob, u64)>,
     wave: Option<ReachableWave<'a>>,
     tier_table: &mut SymbolTierTable<'id, 't>,
     brand_alloc: &BrandedAlloc<'id, Alloc<'_>>,
-    opt_cas_keys: &mut Covariant<'a, CapVec<(CasKey, CasKey)>>,
-    blzlir_cas_keys: &mut Covariant<'a, CapVec<CasKey>>,
+    opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
+    blzlir_cas_keys: &mut CapVec<CasKey>,
     mut live_reload: Option<LiveDriver<'_>>,
     alloc: Alloc<'a>,
 ) -> Result<Ran, LoopError>
@@ -7024,8 +7024,8 @@ where
                    lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, StoreD>, Chosen<'r, 'a>>,
                    out: &mut WireOut<Alloc<'a>>, pool: &mut P, dock: &mut D,
                    tier_table: &mut SymbolTierTable<'id, 't>,
-                   opt_cas_keys: &mut Covariant<'a, CapVec<(CasKey, CasKey)>>,
-                   blzlir_cas_keys: &mut Covariant<'a, CapVec<CasKey>>| -> Result<(), LoopError> {
+                   opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
+                   blzlir_cas_keys: &mut CapVec<CasKey>| -> Result<(), LoopError> {
         drain_tiered_effects(
             turn, state, run_start, child, bounds, needs, lazy, out, lent, isa, machine,
             jit_config, pool, dock, shared, tier_table, brand_alloc, opt_cas_keys,
@@ -9303,7 +9303,7 @@ use core::num::NonZeroUsize;
             seed: u64,
             refuse_main: bool,
             shared: SharedAlloc<'static>,
-            in_flight: Covariant<'a, CapVec<(JitWorkerId, run_parent::PooledJob, u8)>>,
+            in_flight: CapVec<(JitWorkerId, run_parent::PooledJob, u8)>,
             compile_counts: ByHash<[u8; 32], usize, Alloc<'a>>,
             peak_in_flight: usize,
         }
@@ -9992,7 +9992,7 @@ use core::num::NonZeroUsize;
             machine: ExportLtoMachine,
             tier_local: blaze_mem::ArenaLocal<'t>,
             leaf_blzlir: &'t [u8],
-            in_flight_tier_ups: Covariant<'a, CapVec<(TierUpWorkerId, TierUpDispatch<'t>)>>,
+            in_flight_tier_ups: CapVec<(TierUpWorkerId, TierUpDispatch<'t>)>,
             cached_dispatches: usize,
             lower_dispatches: usize,
         }

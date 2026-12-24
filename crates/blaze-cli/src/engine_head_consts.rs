@@ -162,7 +162,7 @@ pub(crate) fn lang_index<'n>(tables: Tables<'_, 'n>, reads: &dyn ReadSink, lang:
 /// the evaluator made until then (a superset of its own: never a read missed, rule 21). At
 /// most [`MOST_READS`] reads (rule 18); past it, [`EvalSink::reads`] refuses.
 pub(crate) struct EvalSink<'a> {
-    reads: core::cell::RefCell<Covariant<'a, blaze_own::cap::Vec<TableRead>>>,
+    reads: core::cell::RefCell<blaze_own::cap::Vec<TableRead>>,
     full: core::cell::Cell<bool>,
     /// The binding reads' cell keys, each derived once (front2 recorder.rs `ReadSink::binding`).
     binding_keys: core::cell::RefCell<blaze_scope::cell_key::BindingKeys<'a>>,

@@ -20,7 +20,7 @@ struct NodeSummary<'a> {
     key: ItemKey,
     whole: FieldView,
     direct: FieldView,
-    callee_uses: Covariant<'a, Vec<(ItemKey, u16)>>,
+    callee_uses: Vec<(ItemKey, u16)>,
     escapes_whole: bool,
 }
 
@@ -31,7 +31,7 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     owner: ItemKey,
     callee_keys: &[u128],
-    out: &mut Covariant<'a, Vec<(u128, u16, FieldView)>>,
+    out: &mut Vec<(u128, u16, FieldView)>,
     alloc: Alloc<'a>,
 ) -> Result<(), super::FactUnread> {
     // 1. Copy every explicit `FnHead::param_views` entry.

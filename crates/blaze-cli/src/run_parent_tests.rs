@@ -68,7 +68,7 @@ pub(super) fn today_rows<'b>(bytes: &'b [u8], alloc: Alloc<'_>) -> TodayRows<'b>
 }
 
 /// The groups of the list in `bytes`, under its own certificate.
-fn today_groups<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Covariant<'a, CapVec<TodayGroup<'b>>> {
+fn today_groups<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> CapVec<TodayGroup<'b>> {
     let mut out = Covariant::new(CapVec::new(), alloc);
     out.extend(today_rows(bytes, alloc).groups());
     out
@@ -156,7 +156,7 @@ fn a_symbol_is_declared_once_and_an_unknown_one_refused() {
 /// A `Resolve` over a fixed table that counts each symbol's asks: symbol 1's record
 /// declares symbols 2 and 3; symbol 2's declares 1 (a cycle); symbol 9 is unknown.
 struct Counting<'a> {
-    asks: Covariant<'a, CapVec<(u8, u32)>>,
+    asks: CapVec<(u8, u32)>,
     one: [Symbol; 2],
     two: [Symbol; 1],
 }
@@ -551,7 +551,7 @@ pub(super) struct ToyFront<'t> {
 }
 
 impl Publication for ToyFront<'_> {
-    fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, _values: &mut Covariant<'_, CapVec<u8>>) -> Result<bool, ParentError> {
+    fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, _values: &mut CapVec<u8>) -> Result<bool, ParentError> {
         if !no_personality {
             return Ok(false);
         }
@@ -587,7 +587,7 @@ impl<'t> Front for ToyFront<'t> {
         Ok(entry)
     }
 
-    fn statics_named(&self, entry: &[u8], out: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> {
+    fn statics_named(&self, entry: &[u8], out: &mut CapVec<Symbol>) -> Result<(), EntryError> {
         for_each_toy_named(entry, |sym| {  out.push(sym) });
         Ok(())
     }
@@ -1117,7 +1117,7 @@ fn the_wire_checker_catches_a_publish_before_its_data() {
     let erased = blaze_own::Erased::new(&frame);
     let alloc = erased.handle();
     let mut folder = ToyFolder::default();
-    let mut entry: Covariant<'_, CapVec<u8>> = Covariant::new(CapVec::new(), alloc);
+    let mut entry: CapVec<u8> = Covariant::new(CapVec::new(), alloc);
     static_rows(SHOUT, |bytes| entry.extend_from_slice(bytes));
     entry.extend_from_slice(&SHOUT.to_le_bytes());
     let record = (&mut folder).file(&entry).expect("filed");
@@ -1342,7 +1342,7 @@ struct Landing<'t> {
 }
 
 impl Publication for Landing<'_> {
-    fn for_publication(&mut self, _symbol: [u8; 32], record: &[u8], no_personality: bool, _values: &mut Covariant<'_, CapVec<u8>>) -> Result<bool, ParentError> {
+    fn for_publication(&mut self, _symbol: [u8; 32], record: &[u8], no_personality: bool, _values: &mut CapVec<u8>) -> Result<bool, ParentError> {
         Ok(no_personality && record.ends_with(&A.to_le_bytes()))
     }
 }
@@ -1372,7 +1372,7 @@ impl<'t> Front for Landing<'t> {
         Ok(entry)
     }
 
-    fn statics_named(&self, entry: &[u8], out: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> {
+    fn statics_named(&self, entry: &[u8], out: &mut CapVec<Symbol>) -> Result<(), EntryError> {
         self.toy.statics_named(entry, out)
     }
 
@@ -1435,7 +1435,7 @@ fn a_record_that_lands_with_no_routine_is_refused_naming_its_fn() {
 
 /// A sink that writes each event down as its `Debug` text, and says whether it wants paths.
 struct Recorder<'a> {
-    seen: core::cell::RefCell<Covariant<'a, CapVec<Covariant<'a, CapString>>>>,
+    seen: core::cell::RefCell<CapVec<Covariant<'a, CapString>>>,
     paths: bool,
 }
 
@@ -1461,12 +1461,12 @@ struct Watched<'t, 'a> {
     named: &'t Cell<usize>,
 }
 
-fn toy_path<'a>(item: u128, alloc: Alloc<'a>) -> Covariant<'a, CapString> {
+fn toy_path<'a>(item: u128, alloc: Alloc<'a>) -> CapString {
     format_covariant(alloc, format_args!("toy::{item:#x}"))
 }
 
 impl Publication for Watched<'_, '_> {
-    fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut Covariant<'_, CapVec<u8>>) -> Result<bool, ParentError> {
+    fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut CapVec<u8>) -> Result<bool, ParentError> {
         self.toy.for_publication(symbol, record, no_personality, values)
     }
 }
@@ -1496,7 +1496,7 @@ impl<'t> Front for Watched<'t, '_> {
         self.toy.record_of(entry)
     }
 
-    fn statics_named(&self, entry: &[u8], out: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> {
+    fn statics_named(&self, entry: &[u8], out: &mut CapVec<Symbol>) -> Result<(), EntryError> {
         self.toy.statics_named(entry, out)
     }
 
@@ -1633,7 +1633,7 @@ fn lazy_native_sends_before_first_foreign_record_and_reuses_declared_slots() {
         fn publication_with_native(
             &mut self,
             symbol: &Symbol,
-            _values: &mut Covariant<'_, CapVec<u8>>,
+            _values: &mut CapVec<u8>,
             needs_native: &mut bool,
         ) -> Result<Resolved<'_>, ParentError> {
             if *symbol == self.foreign_1 || *symbol == self.foreign_2 {
@@ -1666,7 +1666,7 @@ fn lazy_native_sends_before_first_foreign_record_and_reuses_declared_slots() {
     assert_eq!(foreign_frames.first().map(|s| s.as_str()), Some("Native 5 2"), "Native must precede foreign Publish: {foreign_frames:?}");
     let (_, first) = Down::decode(split(&out).expect("frame").expect("one").0).expect("down");
     let Down::Native { words: told, .. } = first else { panic!("first frame must be Native") };
-    let pairs: Covariant<'_, CapVec<(Symbol, u32)>> = {
+    let pairs: CapVec<(Symbol, u32)> = {
         let mut p = Covariant::new(CapVec::new(), alloc);
         for it in told.iter() {
             p.push((it.symbol, it.slot.0));
@@ -1727,7 +1727,7 @@ fn publish_precomputed_emits_bytes_declare_data_publish_and_answers_later_needs_
     assert_eq!(out.len(), len_after_first);
 
     // Wire order: Bytes before Declare, Declare before Data, Data before Publish.
-    let mut seen: Covariant<'_, CapVec<&str>> = Covariant::new(CapVec::new(), alloc);
+    let mut seen: CapVec<&str> = Covariant::new(CapVec::new(), alloc);
     let mut rest = out.as_slice();
     while let Some((item, len)) = split(rest).expect("whole frame") {
         let (_, down) = Down::decode(item).expect("valid down frame");
@@ -1758,7 +1758,7 @@ fn publish_precomputed_emits_bytes_declare_data_publish_and_answers_later_needs_
         fn resolve(&mut self, _symbol: &Symbol) -> Result<Resolved<'_>, ParentError> {
             panic!("pre-published symbol must not hit the resolver");
         }
-        fn publication(&mut self, _symbol: &Symbol, _values: &mut Covariant<'_, CapVec<u8>>) -> Result<Resolved<'_>, ParentError> {
+        fn publication(&mut self, _symbol: &Symbol, _values: &mut CapVec<u8>) -> Result<Resolved<'_>, ParentError> {
             panic!("pre-published symbol must not hit the resolver");
         }
     }
@@ -2175,8 +2175,8 @@ fn prewarm_pgo_frontier_cold_start_bfs_and_publish_unsolicited() {
     pgo.insert(symbol_of(B).0, 500);
     pgo.insert(symbol_of(LEAF).0, 1200);
 
-    let mut jobs: Covariant<'_, CapVec<(PooledJob, u64)>> = Covariant::new(CapVec::new(), alloc);
-    let mut cached_ready: Covariant<'_, CapVec<([u8; 32], u64)>> = Covariant::new(CapVec::new(), alloc);
+    let mut jobs: CapVec<(PooledJob, u64)> = Covariant::new(CapVec::new(), alloc);
+    let mut cached_ready: CapVec<([u8; 32], u64)> = Covariant::new(CapVec::new(), alloc);
     let enqueued = lazy.prewarm_pgo_frontier(None, &[], Some(&pgo), 64, shared, &mut jobs, &mut cached_ready);
     assert_eq!(calls.get(), 0, "cold-start PGO frontier warm-up must not compile on the main thread");
     assert_eq!(enqueued, 2, "must enqueue both uncached B and transitive uncached LEAF");
@@ -2334,7 +2334,7 @@ fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
 
     struct FanFront;
     impl Publication for FanFront {
-        fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut Covariant<'_, CapVec<u8>>) -> Result<bool, ParentError> {
+        fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut CapVec<u8>) -> Result<bool, ParentError> {
             Ok(false)
         }
     }
@@ -2357,7 +2357,7 @@ fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
         fn record_of<'e>(&self, entry: &'e [u8]) -> Result<&'e [u8], EntryError> {
             Ok(entry)
         }
-        fn statics_named(&self, _: &[u8], _: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> {
+        fn statics_named(&self, _: &[u8], _: &mut CapVec<Symbol>) -> Result<(), EntryError> {
             Ok(())
         }
         fn each_vtable(&self, _: [u8; 32], _: &[u8], _: &mut dyn FnMut(Symbol, &[u8]) -> Result<(), ParentError>) -> Result<(), ParentError> {
@@ -2562,7 +2562,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
 
         struct ChainFront;
         impl Publication for ChainFront {
-            fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut Covariant<'_, CapVec<u8>>) -> Result<bool, ParentError> { Ok(false) }
+            fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut CapVec<u8>) -> Result<bool, ParentError> { Ok(false) }
         }
         impl Front for ChainFront {
             type Start = ChainStart;
@@ -2573,7 +2573,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             fn maker(&mut self, _: &ChainStart, _: &ChainIds) -> Result<ChainMaker, ParentError> { Ok(ChainMaker) }
             fn form(&self) -> &dyn Form { &CHAIN_FORM }
             fn record_of<'e>(&self, entry: &'e [u8]) -> Result<&'e [u8], EntryError> { Ok(entry) }
-            fn statics_named(&self, _: &[u8], _: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> { Ok(()) }
+            fn statics_named(&self, _: &[u8], _: &mut CapVec<Symbol>) -> Result<(), EntryError> { Ok(()) }
             fn each_vtable(&self, _: [u8; 32], _: &[u8], _: &mut dyn FnMut(Symbol, &[u8]) -> Result<(), ParentError>) -> Result<(), ParentError> { Ok(()) }
             fn item_text_bytes(&mut self, item: ItemKey) -> Option<usize> {
                 if item.0 == D2_BIG { Some(COLD_DEPTH2_MAX_TEXT_BYTES + 1) } else { Some(256) }
@@ -2836,7 +2836,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
 
     struct SizedFront;
     impl Publication for SizedFront {
-        fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut Covariant<'_, CapVec<u8>>) -> Result<bool, ParentError> {
+        fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut CapVec<u8>) -> Result<bool, ParentError> {
             Ok(false)
         }
     }
@@ -2859,7 +2859,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
         fn record_of<'e>(&self, entry: &'e [u8]) -> Result<&'e [u8], EntryError> {
             Ok(entry)
         }
-        fn statics_named(&self, _: &[u8], _: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> {
+        fn statics_named(&self, _: &[u8], _: &mut CapVec<Symbol>) -> Result<(), EntryError> {
             Ok(())
         }
         fn each_vtable(&self, _: [u8; 32], _: &[u8], _: &mut dyn FnMut(Symbol, &[u8]) -> Result<(), ParentError>) -> Result<(), ParentError> {
@@ -3017,7 +3017,7 @@ struct OptFront<'t> {
 }
 
 impl Publication for OptFront<'_> {
-    fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut Covariant<'_, CapVec<u8>>) -> Result<bool, ParentError> {
+    fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut CapVec<u8>) -> Result<bool, ParentError> {
         if let Some(vals) = self.opt_values.get(&symbol)
             && blaze_tier::record::read(record).is_ok_and(|v| v.position_slots() != 0)
         {
@@ -3048,7 +3048,7 @@ impl<'t> Front for OptFront<'t> {
     fn record_of<'e>(&self, entry: &'e [u8]) -> Result<&'e [u8], EntryError> {
         self.inner.record_of(entry)
     }
-    fn statics_named(&self, entry: &[u8], out: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> {
+    fn statics_named(&self, entry: &[u8], out: &mut CapVec<Symbol>) -> Result<(), EntryError> {
         self.inner.statics_named(entry, out)
     }
     fn each_vtable(&self, symbol: [u8; 32], entry: &[u8], each: &mut dyn FnMut(Symbol, &[u8]) -> Result<(), ParentError>) -> Result<(), ParentError> {
@@ -3059,7 +3059,7 @@ impl<'t> Front for OptFront<'t> {
         symbol: Symbol,
         _base_key: CodeKey,
         _baseline: &dyn Fn(&[u8; 32]) -> Option<[u8; 32]>,
-        out: &'b mut Covariant<'_, CapVec<u8>>,
+        out: &'b mut CapVec<u8>,
     ) -> Result<Option<VerifiedRecordBytes<'b>>, ParentError>
     where
         Self: 'b,
@@ -3626,7 +3626,7 @@ impl Make for SnowMaker {
 
 struct SnowFront;
 impl Publication for SnowFront {
-    fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut Covariant<'_, CapVec<u8>>) -> Result<bool, ParentError> {
+    fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut CapVec<u8>) -> Result<bool, ParentError> {
         Ok(false)
     }
 }
@@ -3649,7 +3649,7 @@ impl Front for SnowFront {
     fn record_of<'e>(&self, entry: &'e [u8]) -> Result<&'e [u8], EntryError> {
         Ok(entry)
     }
-    fn statics_named(&self, entry: &[u8], out: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> {
+    fn statics_named(&self, entry: &[u8], out: &mut CapVec<Symbol>) -> Result<(), EntryError> {
         let item = u128::from_le_bytes(entry[..16].try_into().expect("item"));
         if item == S_A || item == S_B {
             {  out.push(snow_static_symbol()); }
@@ -3738,7 +3738,7 @@ fn speculative_prefetch_does_not_snowball_start_list_or_bpg1_across_five_runs() 
         }
 
         let mut worker = SnowMaker;
-        let mut finish_job = |job: PooledJob, lazy: &mut Lazy<'_, '_, SnowFront, &mut ToyFolder>, out_callees: &mut Covariant<'_, CapVec<(PooledJob, u64)>>| {
+        let mut finish_job = |job: PooledJob, lazy: &mut Lazy<'_, '_, SnowFront, &mut ToyFolder>, out_callees: &mut CapVec<(PooledJob, u64)>| {
             let mut entry = EntryBuffer::new(CapVec::new(), alloc);
             match job.order.kind {
                 RowKind::Instance => {

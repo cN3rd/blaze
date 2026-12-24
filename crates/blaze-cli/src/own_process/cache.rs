@@ -141,7 +141,7 @@ impl<'m> CachedLir<'m> {
         }
     }
 
-    pub(super) fn retain(self, roots: &mut Covariant<'_, CapVec<CasKey>>) -> &'m [u8] {
+    pub(super) fn retain(self, roots: &mut CapVec<CasKey>) -> &'m [u8] {
         if let Some(pointer) = self.pointer {
             {  roots.push(pointer); }
         }
@@ -350,7 +350,7 @@ pub(crate) fn save_opt_cas_with_inlined<D: Driver>(
     code_bytes: &[u8],
     inlined_callees: &[([u8; 32], [u8; 32])],
     mut base_key_of: impl FnMut(&[u8; 32]) -> Option<[u8; 32]>,
-    opt_cas_keys: &mut Covariant<'_, CapVec<(CasKey, CasKey)>>,
+    opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
     alloc: Alloc<'_>,
 ) -> Result<bool, LentError> {
     if inlined_callees.len() > MAX_OPT_INLINED_DEPS {
@@ -398,8 +398,8 @@ pub(super) fn load_opt_cas_for_machine_with_deps<'m, D: Driver>(
     host_features: u64,
     producer: LtoProducerId,
     mut base_key_of: impl FnMut(&[u8; 32]) -> Option<[u8; 32]>,
-    selected_deps: Option<&mut Covariant<'_, CapVec<([u8; 32], [u8; 32])>>>,
-    opt_cas_keys: &mut Covariant<'_, CapVec<(CasKey, CasKey)>>,
+    selected_deps: Option<&mut CapVec<([u8; 32], [u8; 32])>>,
+    opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
     alloc: Alloc<'_>,
 ) -> Result<OptLookup<'m>, LentError> {
     let portable = portable_opt_machine(isa).features;
@@ -665,8 +665,8 @@ fn save_local_opt_record<D: Driver>(
 
 pub(super) struct ImageOptScan<'s, 'f, 'a> {
     pub(super) frame: &'f Frame,
-    pub(super) scratch: &'s mut Covariant<'a, CapVec<u8>>,
-    pub(super) roots: &'s mut Covariant<'a, CapVec<(CasKey, CasKey)>>,
+    pub(super) scratch: &'s mut CapVec<u8>,
+    pub(super) roots: &'s mut CapVec<(CasKey, CasKey)>,
     pub(super) overrides: &'s mut ByHash<[u8; 32], OptOverride<'f>, Alloc<'a>>,
 }
 
@@ -676,7 +676,7 @@ pub(crate) fn scan_exit_image<'f, 'r, 'a, 'm: 'f, 's, F: Front, D: Driver>(
     lazy: &mut Lazy<'r, 'a, TierUpFront<'a, 'm, F, D>, Chosen<'r, 'a>>,
     needs: &mut Needs<'_>,
     frame: &'f Frame,
-    roots: &mut Covariant<'s, CapVec<(CasKey, CasKey)>>,
+    roots: &mut CapVec<(CasKey, CasKey)>,
     overrides: &mut ByHash<[u8; 32], OptOverride<'f>, Alloc<'s>>,
 ) -> Result<bool, ParentError> {
     let alloc = roots.get().1;

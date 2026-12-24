@@ -327,13 +327,13 @@ pub(crate) enum TestExecOutcome<'a> {
     /// Test returned normally.
     Returned,
     /// Only a string payload can satisfy an expected message, even an empty one.
-    Panicked { payload: Option<Covariant<'a, String>>, truncated: bool },
+    Panicked { payload: Option<String>, truncated: bool },
     /// The process exited without reporting the entry's return or panic.
     PrematureExit { code: i32 },
     /// Test exceeded its per-test bounded watchdog deadline (or SFI fuel budget).
     TimedOut { elapsed: Nanos, budget: Nanos },
     /// Test triggered an SFI verifier or sandbox trap; isolated to this test only.
-    SfiTrap { kind: SfiTrapKind, detail: Covariant<'a, String> },
+    SfiTrap { kind: SfiTrapKind, detail: String },
 }
 
 impl<'a> TestExecOutcome<'a> {
@@ -351,7 +351,7 @@ impl<'a> TestExecOutcome<'a> {
     }
 
     /// Both execution routes feed the same report and payload into the test loop.
-    pub(crate) fn into_report(self, alloc: Alloc<'a>) -> (How, Covariant<'a, String>) {
+    pub(crate) fn into_report(self, alloc: Alloc<'a>) -> (How, String) {
         let empty = || Covariant::new(String::new(), alloc);
         match self {
             Self::Returned => (How::Reported(Said::Returned), empty()),
@@ -485,7 +485,7 @@ pub(crate) struct JitCompletedTest<'a> {
 pub(crate) struct JitPoolCore<'a, 's> {
     width: usize,
     active: Scratch<'a, ActiveSlot<'s>>,
-    completed: Covariant<'a, Vec<JitCompletedTest<'a>>>,
+    completed: Vec<JitCompletedTest<'a>>,
     stats: TestExecutionStats,
     alloc: Alloc<'a>,
 }
@@ -604,7 +604,7 @@ impl<'a, 's> JitPoolCore<'a, 's> {
         }
     }
 
-    pub(crate) fn drain_completed(&mut self) -> Covariant<'a, Vec<JitCompletedTest<'a>>> {
+    pub(crate) fn drain_completed(&mut self) -> Vec<JitCompletedTest<'a>> {
         core::mem::replace(&mut self.completed, Covariant::new(Vec::new(), self.alloc))
     }
 }
@@ -615,7 +615,7 @@ struct LocalEnded<'a> {
     test: TestId,
     micros: u64,
     how: How,
-    text: Covariant<'a, String>,
+    text: String,
 }
 
 impl LocalEnded<'_> {

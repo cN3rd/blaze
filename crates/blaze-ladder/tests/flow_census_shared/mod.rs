@@ -151,7 +151,7 @@ impl Gauge for Clock {
 
 /// Counts by name, each with its first [`EXAMPLES`] examples; printed largest first.
 struct Groups {
-    by: Covariant<'static, Map<Text, (usize, Covariant<'static, Vec<Text>>)>>,
+    by: Covariant<'static, Map<Text, (usize, Vec<Text>)>>,
 }
 
 impl Groups {
@@ -272,7 +272,7 @@ fn why_untyped(types: &BodyVerdict<'_>) -> &'static str {
 
 /// Every fn body of crate `krate` with a body text, in key order: free fns (a declaration
 /// ending in `;` has none), then, at each impl's or trait's key, its fn members.
-fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize, alloc: Alloc<'static>) -> Covariant<'static, Vec<Entry<'n>>> {
+fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize, alloc: Alloc<'static>) -> Vec<Entry<'n>> {
     let resolver = world.front.resolver;
     let mut items = Covariant::new(Vec::new(), alloc);
     for (k, _, _) in names.items(krate) {
@@ -342,11 +342,11 @@ fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize, alloc:
 struct Tally {
     no_body: usize,
     not_clean: Groups,
-    panics: Covariant<'static, Vec<usize>>,
+    panics: Vec<usize>,
     whole: usize,
     accepted: usize,
     refused: Groups,
-    findings: Covariant<'static, Vec<Text>>,
+    findings: Vec<Text>,
     finding_bodies: usize,
     kinds: ABTreeMap<'static, &'static str, usize>,
     /// The cost meter's parts over every body checked, and the borrows part over the clean ones.
@@ -354,7 +354,7 @@ struct Tally {
     checked: usize,
     borrows_ns: u64,
     /// (wall time of the body's check, its borrows part, its index in the listing), clean bodies.
-    slowest: Covariant<'static, Vec<(Duration, u64, usize)>>,
+    slowest: Vec<(Duration, u64, usize)>,
 }
 
 impl Tally {

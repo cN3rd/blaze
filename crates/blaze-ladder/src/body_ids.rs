@@ -2929,7 +2929,7 @@ use super::{
     const CALLS: [(u128, &[(u128, Option<u128>)]); 5] =
         [(MAIN, &[(HELPER, None), (TWICE, Some(APP)), (PLAIN, None)]), (HELPER, &[]), (TWICE, &[(LEAF, None)]), (PLAIN, &[(LEAF, None)]), (LEAF, &[])];
 
-    fn name_of<'a>(item: u128, arg: Option<u128>, alloc: Alloc<'a>) -> Covariant<'a, CapVec<u8>> {
+    fn name_of<'a>(item: u128, arg: Option<u128>, alloc: Alloc<'a>) -> CapVec<u8> {
         let mut out = Covariant::new(CapVec::new(), alloc);
         out.extend_from_slice(&item.to_le_bytes());
         match arg {
@@ -3011,7 +3011,7 @@ use super::{
     /// points at static `T` (crate `lib`). The maker counts its calls of each kind.
     struct StaticModel<'a> {
         fns: usize,
-        statics: Covariant<'a, CapVec<ItemKey>>,
+        statics: CapVec<ItemKey>,
     }
 
     const S: u128 = 0xA0E1;
@@ -3851,8 +3851,8 @@ use super::{
     fn toolchain_fn_declaring_program_item_is_classified_as_program() {
         struct RecordingStore<'a> {
             inner: MemoryStore<'a>,
-            put_classes: Covariant<'a, CapVec<(CodeKey, CodeClass)>>,
-            point_classes: Covariant<'a, CapVec<(CodeKey, CodeClass)>>,
+            put_classes: CapVec<(CodeKey, CodeClass)>,
+            point_classes: CapVec<(CodeKey, CodeClass)>,
         }
         impl CodeStore for RecordingStore<'_> {
             fn get(&self, key: CodeKey) -> Result<Option<&[u8]>, StoreError> {

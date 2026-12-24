@@ -182,7 +182,7 @@ impl Total {
 }
 
 /// `v`'s text, its first line only (a refusal's later lines are its detail).
-fn first_line<'a>(a: Alloc<'a>, v: &impl Display) -> Covariant<'a, String> {
+fn first_line<'a>(a: Alloc<'a>, v: &impl Display) -> String {
     let mut all = Covariant::new(String::new(), a);
     write!(all, "{v}").must(WRITES);
     let end = all.as_str().lines().next().map_or(0, str::len);
@@ -192,7 +192,7 @@ fn first_line<'a>(a: Alloc<'a>, v: &impl Display) -> Covariant<'a, String> {
 
 /// Each question's last answer: the log's indices, one per question, sorted by question; and
 /// how many questions were given more than one answer.
-fn last_answers(log: &[Entry<'_>], a: Alloc<'static>) -> (Covariant<'static, CapVec<usize>>, usize) {
+fn last_answers(log: &[Entry<'_>], a: Alloc<'static>) -> (CapVec<usize>, usize) {
     let mut order = Covariant::new(CapVec::new(), a);
     { 
         order.extend(0..log.len());

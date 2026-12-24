@@ -1153,7 +1153,7 @@ impl CheckoutHash {
 
 /// Formats the logical per-checkout head name `test.head.<checkout_hash>.<suite_id>`.
 #[cfg_attr(not(test), allow(dead_code, reason = "diagnostic and cache-naming helper"))]
-pub(crate) fn suite_head_name<'a>(checkout: CheckoutHash, suite: ContentId, alloc: Alloc<'a>) -> Covariant<'a, String> {
+pub(crate) fn suite_head_name<'a>(checkout: CheckoutHash, suite: ContentId, alloc: Alloc<'a>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     {
         let mut out = Covariant::new(String::with_capacity(10 + 64 + 1 + 64), alloc);
@@ -1485,7 +1485,7 @@ pub(crate) enum PurityDetail<'a> {
 }
 
 /// Formats a [`PurityDetail`] into an owned display string for `not kept` diagnostics.
-pub(crate) fn format_purity_detail(detail: PurityDetail<'_>, alloc: Alloc<'static>) -> Covariant<'static, String> {
+pub(crate) fn format_purity_detail(detail: PurityDetail<'_>, alloc: Alloc<'static>) -> String {
     {
         let mut out = Covariant::new(String::new(), alloc);
         match detail {
@@ -2111,13 +2111,13 @@ type CrateFactRow = ([u8; 8], [u8; 32], [u8; 32]);
 /// `test_drive` to [`TestCache::record_reads`].
 pub(crate) struct RecordedRead<'a> {
     pub kind: ReadKind,
-    pub target: Covariant<'a, String>,
+    pub target: String,
 }
 
 struct ReadEntry<'a> {
     name: ReadName,
     kind: ReadKind,
-    target: Covariant<'a, String>,
+    target: String,
     now_digest: Option<ReadDigest>,
 }
 

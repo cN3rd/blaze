@@ -457,7 +457,7 @@ pub(super) fn forget_laid_in(coroutines: &crate::front2::coroutines::Coroutines,
     }
 }
 
-type LaidRows<'a> = (LaidState, Covariant<'a, CapVec<StateName>>);
+type LaidRows<'a> = (LaidState, CapVec<StateName>);
 
 /// Phases 1 and 2 of [`lay_and_build`]'s answer.
 enum Ordered<'a> {

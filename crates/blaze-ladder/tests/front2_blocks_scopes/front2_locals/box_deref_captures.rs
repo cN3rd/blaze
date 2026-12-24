@@ -139,11 +139,11 @@ fn main() {}
 struct Verdict {
     name: &'static str,
     types_clean: bool,
-    borrow_codes: Covariant<'static, Vec<&'static str>>,
+    borrow_codes: Vec<&'static str>,
     stopped: bool,
 }
 
-fn check_borrow_cases(wanted: &[&'static str]) -> Covariant<'static, Vec<Verdict>> {
+fn check_borrow_cases(wanted: &[&'static str]) -> Vec<Verdict> {
     let alloc = blaze_own::testing::heap().alloc();
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
@@ -327,7 +327,7 @@ fn poll_once<F: future::Future>(mut f: F) -> F::Output {
 }
 "#;
 
-fn run(body: &str) -> Result<u8, Covariant<'static, String>> {
+fn run(body: &str) -> Result<u8, String> {
     let alloc = blaze_own::testing::heap().alloc();
     let text = format_covariant(alloc, format_args!("{RUN_HEAD}{body}"));
     let files = [

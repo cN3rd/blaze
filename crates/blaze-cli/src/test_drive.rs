@@ -1178,7 +1178,7 @@ pub(crate) struct Output<'o> {
 }
 
 struct OutputStream<'o> {
-    tail: Covariant<'o, cap::Vec<u8>>,
+    tail: cap::Vec<u8>,
     total: u64,
     hasher: Hasher,
 }
@@ -1235,7 +1235,7 @@ impl<'o> Output<'o> {
 }
 
 struct FinishedOutput<'o> {
-    tail: Covariant<'o, cap::Vec<u8>>,
+    tail: cap::Vec<u8>,
     total: u64,
     digest: [u8; 32],
 }
@@ -1252,8 +1252,8 @@ impl FinishedOutput<'_> {
 pub(crate) struct RunOutcome {
     pub how: How,
     pub keep: Result<(), NotKept>,
-    pub keep_detail: Option<Covariant<'static, cap::String>>,
-    pub panic_text: Covariant<'static, cap::String>,
+    pub keep_detail: Option<cap::String>,
+    pub panic_text: cap::String,
     pub entered: Scratch<'static, FnName>,
     pub reads: Scratch<'static, ReadName>,
 }
@@ -1471,7 +1471,7 @@ async fn next_turn() {
 /// What [`OneEach`] heard, kept until the runner reads it.
 enum Item {
     Ready,
-    Ended { row: u32, test: TestId, micros: u64, how: How, keep: Result<(), NotKept>, keep_detail: Option<Covariant<'static, cap::String>>, text: Covariant<'static, cap::String>, entered: Scratch<'static, FnName>, reads: Scratch<'static, ReadName>, output: FinishedOutput<'static> },
+    Ended { row: u32, test: TestId, micros: u64, how: How, keep: Result<(), NotKept>, keep_detail: Option<cap::String>, text: cap::String, entered: Scratch<'static, FnName>, reads: Scratch<'static, ReadName>, output: FinishedOutput<'static> },
     CannotBuild { row: u32, test: TestId, why: InstanceRefusal },
     /// A workspace binary the test started could not be served; the test's process is stopped.
     NotServed { row: u32, test: TestId, why: crate::test_bins::BinServeError },
@@ -2325,7 +2325,7 @@ mod pool_tests {
         width: u32,
         budget: Nanos,
         count: usize,
-    ) -> Result<(Status, Covariant<'static, cap::String>), RunError> {
+    ) -> Result<(Status, cap::String), RunError> {
         let g = blaze_own::testing::heap().alloc();
         let config = LoopConfig {
             plan: blaze_run::plan::Config {
@@ -2669,7 +2669,7 @@ pub(crate) struct EntryCheck<'c, 'h, 'a> {
     pub image: Result<&'c [LibKey], &'c str>,
     pub roots_cache: &'c RefCell<RootsCache<'a>>,
     pub roots_alloc: Alloc<'a>,
-    said: Covariant<'c, cap::String>,
+    said: cap::String,
 }
 
 impl Refuse for EntryCheck<'_, '_, '_> {
@@ -3195,7 +3195,7 @@ pub(crate) struct Launched<'c, 'h, 'l, 'a, 'p, 's, 'n, 'q> {
 /// Formats the D177 `__BLAZE_PROVIDER` environment value (`1:<64-hex-seed>:os`) for a harnessed
 /// test, deriving the 32-byte seed purely from the test's item key (covered by `TestId`, rule 21)
 /// while keeping wall clock on `:os` so `SystemTime::now()` remains `NotKept::Clock`.
-fn format_test_provider<'a>(test: LibKey, alloc: Alloc<'a>) -> Covariant<'a, cap::String> {
+fn format_test_provider<'a>(test: LibKey, alloc: Alloc<'a>) -> cap::String {
     let seed = ContentId::of("blaze test provider seed 1", &test.0.0).0;
     let mut out = Covariant::new(cap::String::with_capacity(2 + 64 + 3), alloc);
     out.push_str("1:");
@@ -3206,7 +3206,7 @@ fn format_test_provider<'a>(test: LibKey, alloc: Alloc<'a>) -> Covariant<'a, cap
 
 /// Adapt the process launcher's managed profile at its API boundary.
 #[cfg(any(target_os = "macos", test))]
-fn base_profile<'a, 's>(temp: &'s str, control: Option<&'s str>, alloc: Alloc<'a>) -> Result<Covariant<'a, cap::String>, blaze_run::child::ChildError<'s>> {
+fn base_profile<'a, 's>(temp: &'s str, control: Option<&'s str>, alloc: Alloc<'a>) -> Result<cap::String, blaze_run::child::ChildError<'s>> {
     let profile = blaze_run::child::seatbelt(temp, control, alloc)?;
     Ok(Covariant::new(str::to_owned(profile.as_str()), alloc))
 }
@@ -3215,7 +3215,7 @@ fn base_profile<'a, 's>(temp: &'s str, control: Option<&'s str>, alloc: Alloc<'a
 /// executable, which `(deny default)` refuses (blaze-launch-rt native_lib.rs, step 2). That one
 /// file, by its literal path, nothing else: it is the parent's own record, named by its key.
 #[cfg(any(target_os = "macos", test))]
-fn with_native<'a>(mut profile: Covariant<'a, cap::String>, store: &str, native: Option<crate::engine_native::NativeSend<'_>>) -> Result<Covariant<'a, cap::String>, OneError> {
+fn with_native<'a>(mut profile: cap::String, store: &str, native: Option<crate::engine_native::NativeSend<'_>>) -> Result<cap::String, OneError> {
     let Some(send) = native else { return Ok(profile) };
     if store.contains(['"', '\\', '\n']) || !send.hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(OneError::Profile { why: Box::from("the native library's path holds a quote, a backslash or a line break, which a profile string cannot hold") });
@@ -3233,7 +3233,7 @@ fn with_native<'a>(mut profile: Covariant<'a, cap::String>, store: &str, native:
 /// Grants explicit read-only Seatbelt access to a materialized `BZEX01` warm-boot image so
 /// spawned helper binaries (`CARGO_BIN_EXE_*`) can open and read-only `mmap` the warm slab.
 #[cfg(any(target_os = "macos", test))]
-fn with_boot_image<'a>(mut profile: Covariant<'a, cap::String>, image_path: &str) -> Result<Covariant<'a, cap::String>, OneError> {
+fn with_boot_image<'a>(mut profile: cap::String, image_path: &str) -> Result<cap::String, OneError> {
     if image_path.contains(['"', '\\', '\n']) {
         return Err(OneError::Profile {
             why: Box::from("the warm-boot image's path holds a quote, a backslash or a line break, which a profile string cannot hold"),
@@ -3249,7 +3249,7 @@ fn with_boot_image<'a>(mut profile: Covariant<'a, cap::String>, image_path: &str
 
 /// Allows the launcher to create the single per-row marker beside `stderr-<row>`.
 #[cfg(any(target_os = "macos", test))]
-fn with_unwound<'a>(mut profile: Covariant<'a, cap::String>, unwound: Option<&str>) -> Result<Covariant<'a, cap::String>, OneError> {
+fn with_unwound<'a>(mut profile: cap::String, unwound: Option<&str>) -> Result<cap::String, OneError> {
     let Some(path) = unwound else { return Ok(profile) };
     if path.contains(['"', '\\', '\n']) {
         return Err(OneError::Profile { why: Box::from("the unwind marker's path holds a quote, a backslash or a line break, which a profile string cannot hold") });
@@ -3531,7 +3531,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         let eager_native = self.native.map_or(false, |send| {
             send.load_mode == crate::engine_native::NativeLoadMode::Eager || !self.tests.harnessed()
         });
-        let (mut keep, mut keep_detail): (Result<(), NotKept>, Option<Covariant<'static, cap::String>>) = if !self.tests.harnessed() {
+        let (mut keep, mut keep_detail): (Result<(), NotKept>, Option<cap::String>) = if !self.tests.harnessed() {
             (Err(NotKept::Untraced), Some({  Covariant::new(str::to_owned("custom harness"), self.tables) }))
         } else if eager_native {
             (Err(NotKept::Foreign), Some({  Covariant::new(str::to_owned("eager native image"), self.tables) }))
@@ -4563,7 +4563,7 @@ fn seatbelt_profile<'a>(
     bin_boot_images: &[&str],
     frame: &Frame,
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, cap::String>, OneError> {
+) -> Result<cap::String, OneError> {
     let profile = base_profile(temp, control, alloc).map_err(|why| {
         let text = blaze_own::text::format(frame, core::format_args!("{why}"));
         OneError::Profile { why: text.as_str().into() }
@@ -4614,7 +4614,7 @@ enum ChildCompletion<'a> {
 }
 
 impl<'a> ChildCompletion<'a> {
-    fn report(self, stderr: &str, expected: blaze_scope::tests_record::ShouldPanic<'_>, alloc: Alloc<'a>) -> (How, Covariant<'a, cap::String>) {
+    fn report(self, stderr: &str, expected: blaze_scope::tests_record::ShouldPanic<'_>, alloc: Alloc<'a>) -> (How, cap::String) {
         // The plan accepts any string for an empty expectation. Missing text cannot prove it.
         let needs_text = matches!(expected, blaze_scope::tests_record::ShouldPanic::WithMessage(""));
         let missing = || (How::NoReport { code: 101, torn: 0 }, Covariant::new(cap::String::new(), alloc));
@@ -6465,7 +6465,7 @@ mod should_panic_tests {
     use blaze_launch::wire::run::{PANIC_PAYLOAD_MAX, PanicPayload};
     use blaze_run::plan::ShouldPanic;
 
-    fn resolved(protocol: CompletionProtocol, code: i32, marker: &[u8], stderr: &str) -> (How, Covariant<'static, cap::String>) {
+    fn resolved(protocol: CompletionProtocol, code: i32, marker: &[u8], stderr: &str) -> (How, cap::String) {
         let heap = blaze_own::testing::heap().alloc();
         resolve_child_completion(protocol, child_outcome(Exit::Exited(code)), marker, heap).report(stderr, blaze_scope::tests_record::ShouldPanic::Yes, heap)
     }
@@ -6588,7 +6588,7 @@ mod should_panic_tests {
         }
     }
 
-    fn run_cases(cases: &[ScriptedCase]) -> Result<(Status, Covariant<'static, cap::String>), RunError> {
+    fn run_cases(cases: &[ScriptedCase]) -> Result<(Status, cap::String), RunError> {
         let g = blaze_own::testing::heap().alloc();
         let budget = Nanos(10_000_000_000);
         let config = LoopConfig {
@@ -8256,7 +8256,7 @@ mod process_per_test_tests {
         runs: &R,
         paths: &[&'p str],
         plan: Config<'p>,
-    ) -> (Status, Covariant<'static, cap::String>, u32) {
+    ) -> (Status, cap::String, u32) {
         let heap = blaze_own::testing::heap().alloc();
         let config = LoopConfig {
             plan,

@@ -92,7 +92,7 @@ pub(crate) enum DoctestKind<'a> {
     /// Check / compile only; must compile with 0 errors (not executed).
     NoRun,
     /// Compilation must fail and emit every error code listed on the fence.
-    CompileFail { expected_codes: Covariant<'a, Vec<Covariant<'a, String>>> },
+    CompileFail { expected_codes: Vec<Covariant<'a, String>> },
     /// Compile and execute; must panic.
     ShouldPanic,
 }
@@ -130,7 +130,7 @@ impl<'a> Doctest<'a> {
 struct DocLine<'a> {
     line: u32,
     source_at: usize,
-    text: Covariant<'a, String>,
+    text: String,
 }
 
 /// One logical block of contiguous doc comments/attributes (all outer or all inner).
@@ -400,7 +400,7 @@ fn try_parse_doc_attr<'a>(
     start: usize,
     start_line: u32,
     alloc: Alloc<'a>,
-) -> Option<(bool, Covariant<'a, String>, usize, u32)> {
+) -> Option<(bool, String, usize, u32)> {
     let bytes = source.as_bytes();
     let len = bytes.len();
     let mut i = start + 1;
@@ -463,7 +463,7 @@ fn parse_raw_string_literal<'a>(
     start: usize,
     mut line: u32,
     alloc: Alloc<'a>,
-) -> Option<(Covariant<'a, String>, usize, u32)> {
+) -> Option<(String, usize, u32)> {
     let bytes = source.as_bytes();
     let len = bytes.len();
     let mut i = start + 1;
@@ -501,7 +501,7 @@ fn parse_quoted_string_literal<'a>(
     start: usize,
     mut line: u32,
     alloc: Alloc<'a>,
-) -> Option<(Covariant<'a, String>, usize, u32)> {
+) -> Option<(String, usize, u32)> {
     let bytes = source.as_bytes();
     let len = bytes.len();
     if start >= len || bytes[start] != b'"' {
@@ -942,11 +942,11 @@ fn scan_external_mods<'s, 'f, 'a>(
 /// Discovered library crate eligible for doctests.
 #[derive(Debug)]
 pub(crate) struct LibDoctestTarget<'a> {
-    pub(crate) package: Covariant<'a, String>,
-    pub(crate) version: Covariant<'a, String>,
-    pub(crate) crate_name: Covariant<'a, String>,
-    pub(crate) pkg_dir: Covariant<'a, String>,
-    pub(crate) lib_root: Covariant<'a, String>,
+    pub(crate) package: String,
+    pub(crate) version: String,
+    pub(crate) crate_name: String,
+    pub(crate) pkg_dir: String,
+    pub(crate) lib_root: String,
     pub(crate) edition: DoctestEdition,
 }
 
@@ -1052,7 +1052,7 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
     lib_root: &'f str,
     frame: &'f Frame,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, (&'f str, Covariant<'a, String>)>, CliError> {
+) -> Result<Scratch<'a, (&'f str, String)>, CliError> {
     // A path is shared by the worklist, visited set and sorted output.
     let mut visited = guard(blaze_hash::cap::Set::new(), alloc);
     let mut results = { Scratch::new(alloc) };
@@ -1159,7 +1159,7 @@ fn join_rel<'f>(dir: &str, child: &str, suffix: &str, frame: &'f Frame) -> Resul
 
 /// Computes the relative path from a nested scratch directory (of depth `depth` segments beneath the
 /// checkout root) back to `pkg_dir` (which is relative to the checkout root; `""` for root pkg).
-fn rel_path_to_pkg<'a>(depth: usize, pkg_dir: &str, alloc: Alloc<'a>) -> Covariant<'a, String> {
+fn rel_path_to_pkg<'a>(depth: usize, pkg_dir: &str, alloc: Alloc<'a>) -> String {
     let mut s = Covariant::new(String::new(), alloc);
     for idx in 0..depth {
         if idx > 0 {
@@ -1247,7 +1247,7 @@ enum CaseVerdict {
     NotRun(std::string::String),
 }
 
-fn compile_fail_verdict(status: Status, expected: &[Covariant<'_, String>], emitted: &[std::string::String], captured: &str) -> CaseVerdict {
+fn compile_fail_verdict(status: Status, expected: &[String], emitted: &[std::string::String], captured: &str) -> CaseVerdict {
     if status == Status::OK {
         return if expected.is_empty() {
             CaseVerdict::Failed("compile_fail doctest compiled unexpectedly".to_owned())

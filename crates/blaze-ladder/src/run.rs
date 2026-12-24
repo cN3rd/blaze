@@ -4451,8 +4451,8 @@ mod missing_record_retry_tests {
         withhold_discriminant: bool,
         can_fill: bool,
         left_out_why: Option<&'static str>,
-        asked: RefCell<Covariant<'static, CapVec<(AskedKind, ItemKey)>>>,
-        filled: Covariant<'static, CapVec<(AskedKind, ItemKey)>>,
+        asked: RefCell<CapVec<(AskedKind, ItemKey)>>,
+        filled: CapVec<(AskedKind, ItemKey)>,
         make_asked_calls: usize,
         alloc: Alloc<'static>,
     }

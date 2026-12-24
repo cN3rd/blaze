@@ -3686,7 +3686,7 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
         let view = body.lowered.view();
 
         for &(site, start, end) in top_sites.iter() {
-            let collect_bounds = |inner_ty: PTy| -> Option<(Covariant<'_, Vec<(ItemKey, List)>>, Option<ItemKey>)> {
+            let collect_bounds = |inner_ty: PTy| -> Option<(Vec<(ItemKey, List)>, Option<ItemKey>)> {
                 {
                     let mut matched: Vec<(ItemKey, List)> = Covariant::new(Vec::new(), alloc);
                     let mut sized = None;
@@ -4630,7 +4630,7 @@ pub fn specialize_one_generic_inline_for<'n, S: NamesSource<'n>>(
     }
 }
 
-type ConcreteCall = (ItemKey, Covariant<'static, Vec<PTy>>);
+type ConcreteCall = (ItemKey, Vec<PTy>);
 
 /// Discovers every concrete call `(callee, concrete_args)` targeting any reached generic
 /// `inline for` function, specializes & unrolls each concrete instance, and reaches all newly
@@ -4680,7 +4680,7 @@ pub fn specialize_generic_inline_fors<'n>(
         let add_call = |calls: &mut Vec<ConcreteCall>,
                         tys: PTys<'_>,
                         callee: ItemKey,
-                        args: Covariant<'static, Vec<PTy>>| {
+                        args: Vec<PTy>| {
             if args.is_empty() {
                 return;
             }

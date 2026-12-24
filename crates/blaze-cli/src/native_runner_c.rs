@@ -262,9 +262,9 @@ impl LinuxSysrootPin<'_> {
 struct Setup<'e> {
     setting: OwnedNativeSetting<'static>,
     /// `<shelf>/bin/clang`, canonical (`clang-23`).
-    clang: Covariant<'static, String>,
+    clang: String,
     /// The home's file area, canonical (scripts.rs `file_area`).
-    area: Covariant<'static, String>,
+    area: String,
     /// The shelf's digest: its folder's name.
     compiler: [u8; 32],
     sysroot: blaze_build_script::toolchain::Sysroot,
@@ -1365,7 +1365,7 @@ impl CheckoutLimits {
 /// The sorted relative file list and content-addressed BLAKE3 digest of a checkout package folder.
 struct CheckoutWalk<'a> {
     /// Relative `/`-separated file paths under the package root, sorted in ascending byte order.
-    files: Scratch<'a, Covariant<'a, String>>,
+    files: Scratch<'a, String>,
     /// Content-addressed BLAKE3 digest (`CHECKOUT_PKG_DOMAIN`) over sorted file entries.
     digest: ContentId,
     /// Limits used for the walk (reused when verifying during snapshot lay).

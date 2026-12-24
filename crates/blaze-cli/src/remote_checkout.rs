@@ -75,37 +75,37 @@ static STAGE_SEQ: AtomicU64 = AtomicU64::new(0);
 #[derive(Debug)]
 pub enum RemoteCheckoutError {
     /// The remote specifier was malformed or refused by `blaze_fetch::github::parse_remote_spec`.
-    Spec { raw: Covariant<'static, CapString>, why: Covariant<'static, CapString> },
+    Spec { raw: CapString, why: CapString },
     /// `HOME` was not set or could not be opened as a second filesystem tree (`Fs::home`).
-    NoHome { home: Option<Covariant<'static, CapString>>, why: Covariant<'static, CapString> },
+    NoHome { home: Option<CapString>, why: CapString },
     /// HTTPS client setup or an HTTP/HTTPS request failed (TLS, driver, timeout, non-200 status,
     /// response over limit, or blaze built without the `fetch` feature).
-    Http { url: Covariant<'static, CapString>, why: Covariant<'static, CapString> },
+    Http { url: CapString, why: CapString },
     /// `RemoteResolveMachine` could not resolve the ref to a 40-hex commit SHA or exceeded its
     /// step bound.
-    Resolve { raw: Covariant<'static, CapString>, why: Covariant<'static, CapString> },
+    Resolve { raw: CapString, why: CapString },
     /// Tarball decompression, path validation, permission preservation, or extraction failed.
     Unpack {
-        sha: Covariant<'static, CapString>,
-        url: Covariant<'static, CapString>,
-        why: Covariant<'static, CapString>,
+        sha: CapString,
+        url: CapString,
+        why: CapString,
     },
     /// A filesystem operation on the remote checkout cache or staging directory failed.
-    Fs { path: Covariant<'static, CapString>, error: FsError },
+    Fs { path: CapString, error: FsError },
     /// Publication failed and the competing checkout could not be inspected.
     Publish {
-        path: Covariant<'static, CapString>,
+        path: CapString,
         rename: FsError,
-        probe: Covariant<'static, CapString>,
+        probe: CapString,
     },
     /// A failed checkout or lost publication race left a staging directory behind.
     Cleanup {
-        path: Covariant<'static, CapString>,
-        cause: Covariant<'static, CapString>,
+        path: CapString,
+        cause: CapString,
         error: WalkError<core::convert::Infallible>,
     },
     /// A relative path inside the remote checkout cache or tarball was invalid.
-    Path { raw: Covariant<'static, CapString>, error: PathError },
+    Path { raw: CapString, error: PathError },
 }
 
 impl fmt::Display for RemoteCheckoutError {
@@ -163,11 +163,11 @@ fn stage_leaf_name<'a>(sha_hex: &str, pid: u32, seq: u64, alloc: Alloc<'a>) -> G
 }
 
 
-fn owned_str(text: &str, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
+fn owned_str(text: &str, alloc: Alloc<'static>) -> CapString {
     Covariant::new(str::to_owned(text), alloc)
 }
 
-fn format_owned(args: fmt::Arguments<'_>, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
+fn format_owned(args: fmt::Arguments<'_>, alloc: Alloc<'static>) -> CapString {
     format_covariant(alloc, args)
 }
 
@@ -419,11 +419,11 @@ pub(crate) fn prepare_inner<'f>(
     Ok(located)
 }
 
-fn pack_leaf(sha: blaze_git::Oid, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
+fn pack_leaf(sha: blaze_git::Oid, alloc: Alloc<'static>) -> CapString {
     format_owned(format_args!("{sha}.pack"), alloc)
 }
 
-fn tree_leaf(sha: blaze_git::Oid, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
+fn tree_leaf(sha: blaze_git::Oid, alloc: Alloc<'static>) -> CapString {
     format_owned(format_args!("{sha}.tree-v1"), alloc)
 }
 
@@ -1334,7 +1334,7 @@ enum HttpMethod {
 enum HttpReply {
     // Keep the driver's buffer. Only the ref resolver needs a local copy.
     Response { status: u16, body: blaze_own::Vec<u8, blaze_own::SharedAlloc<'static>> },
-    TransportError { net: NetFailure, detail: Covariant<'static, CapString> },
+    TransportError { net: NetFailure, detail: CapString },
 }
 
 /// Lazy single-client `blaze-http` handle created on the first network request (never on a

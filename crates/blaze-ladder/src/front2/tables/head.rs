@@ -2337,7 +2337,7 @@ fn head_result<'a, H: HeadCells>(source: &mut H, want: Want, id: CellId, key: Ke
     }
 }
 
-type HeadTaskMade<'a> = (ContentId, RecordBytes<'a>, Covariant<'a, CapVec<(Cell, ContentId)>>, Covariant<'a, CapVec<(CellId, ContentId)>>);
+type HeadTaskMade<'a> = (ContentId, RecordBytes<'a>, CapVec<(Cell, ContentId)>, CapVec<(CellId, ContentId)>);
 
 /// What [`head_task`] made of `want`: its meaning, bytes, defines and sorted reads.
 fn head_task_made<'a, H: HeadCells>(

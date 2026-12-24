@@ -839,7 +839,7 @@ fn moving_module_across_path_files_invalidates_file_macro_head_const_key() {
             Some(inputs.environment_inventory(core::iter::empty(), core::iter::empty()))
         }
         fn folder(&self, _: usize) -> Option<&str> { None }
-        fn shown_file<'b>(&self, _: usize, path: &str, alloc: Alloc<'b>) -> Option<blaze_ladder::Covariant<'b, blaze_own::cap::String>> {
+        fn shown_file<'b>(&self, _: usize, path: &str, alloc: Alloc<'b>) -> Option<blaze_ladder::blaze_own::cap::String> {
             Some({ blaze_ladder::Covariant::new(str::to_owned(path), alloc) })
         }
         fn script_file(&self, _: usize, _: &str) -> Option<Result<Option<&[u8]>, blaze_expand::HostError>> { None }

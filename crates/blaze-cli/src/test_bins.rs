@@ -158,18 +158,18 @@ impl BinPool<'_, '_, '_> {
 
 /// Why binary launcher stubs could not be prepared before running tests.
 pub(crate) enum BinStubError {
-    Roots { package: Covariant<'static, String>, bin: Covariant<'static, String>, why: blaze_ladder::run::special::RootsError },
-    Parent { package: Covariant<'static, String>, bin: Covariant<'static, String>, why: ParentError },
+    Roots { package: String, bin: String, why: blaze_ladder::run::special::RootsError },
+    Parent { package: String, bin: String, why: ParentError },
     Cache(Covariant<'static, Box<DriveError>>),
     Path(PathError),
     Fs(FsError),
     Home(bstd::fs::HomeError),
-    Socket { path: Covariant<'static, String>, errno: Errno },
-    Stub { path: Covariant<'static, String>, errno: Errno },
-    StubSlot { path: Covariant<'static, String>, why: &'static str },
-    MachoSignature { path: Covariant<'static, String>, why: &'static str },
-    PathInvalid { path: Covariant<'static, String> },
-    BootImage { package: Covariant<'static, String>, bin: Covariant<'static, String>, why: crate::boot_image::BootImageError },
+    Socket { path: String, errno: Errno },
+    Stub { path: String, errno: Errno },
+    StubSlot { path: String, why: &'static str },
+    MachoSignature { path: String, why: &'static str },
+    PathInvalid { path: String },
+    BootImage { package: String, bin: String, why: crate::boot_image::BootImageError },
 }
 
 /// Typed host-side failure while serving code to a spawned workspace binary during `blaze test`.
@@ -178,8 +178,8 @@ pub(crate) struct BinServeError {
     /// Owning `(suite, row)` from the completed 12-byte handshake, or `None` if the failure
     /// occurred before a valid owner handshake completed.
     pub owner: Option<(u32, u32)>,
-    pub package: Covariant<'static, String>,
-    pub bin: Covariant<'static, String>,
+    pub package: String,
+    pub bin: String,
     pub why: BinServeWhy,
 }
 
@@ -194,7 +194,7 @@ pub(crate) enum BinServeWhy {
     /// this peer is refused at its handshake, and nothing is made for it again (no retry, rule 3).
     Unservable,
     /// Building, loading, or materializing a `BZEX01` warm-boot image failed (rule 3: no fallback).
-    BootImage(Covariant<'static, String>),
+    BootImage(String),
 }
 
 impl BinServeWhy {
@@ -258,11 +258,11 @@ impl fmt::Display for BinServeError {
     }
 }
 
-fn owned_text(s: &str, alloc: Alloc<'static>) -> Covariant<'static, String> {
+fn owned_text(s: &str, alloc: Alloc<'static>) -> String {
     Covariant::new(str::to_owned(s), alloc)
 }
 
-fn owned_boot_err(why: crate::boot_image::BootImageError, alloc: Alloc<'static>) -> Covariant<'static, String> {
+fn owned_boot_err(why: crate::boot_image::BootImageError, alloc: Alloc<'static>) -> String {
     let s = format_covariant(alloc, format_args!("{why}"));
     bstd::error::ignored(why, Ignore::BootImageReported);
     s
@@ -313,8 +313,8 @@ impl fmt::Display for BinStubError {
 /// and normal drops never leave stale directories or sockets behind.
 #[cfg(unix)]
 struct PrivateSocketDir {
-    dir: Covariant<'static, String>,
-    socket: Covariant<'static, String>,
+    dir: String,
+    socket: String,
     tables: Alloc<'static>,
 }
 
@@ -375,9 +375,9 @@ fn remove_in_cleanup(path: &str, how: blaze_sys::posix::proc::Unlink, tables: Al
 /// read-only at `/target/debug/bin` separately from the socket directory).
 #[cfg_attr(not(unix), expect(dead_code, reason = "constructed only by Unix BinServer::prepare_row_stubs"))]
 pub(crate) struct PrivateBinsDir {
-    dir: Covariant<'static, String>,
-    pkg_dirs: Scratch<'static, Covariant<'static, String>>,
-    files: Scratch<'static, Covariant<'static, String>>,
+    dir: String,
+    pkg_dirs: Scratch<'static, String>,
+    files: Scratch<'static, String>,
     tables: Alloc<'static>,
 }
 
@@ -405,8 +405,8 @@ impl Drop for PrivateBinsDir {
 /// ONE patched and Mach-O-signed `blaze-launcher` binary per workspace binary (`bin_id`).
 #[cfg(unix)]
 struct PrivateSharedStubsDir {
-    dir: Covariant<'static, String>,
-    files: Scratch<'static, Covariant<'static, String>>,
+    dir: String,
+    files: Scratch<'static, String>,
     tables: Alloc<'static>,
 }
 
@@ -427,7 +427,7 @@ impl Drop for PrivateSharedStubsDir {
 struct SharedStubsPool<'a> {
     dir_guard: Option<PrivateSharedStubsDir>,
     dir_handle: Option<Dir<ReadWrite>>,
-    stubs: Scratch<'a, Option<Covariant<'a, String>>>,
+    stubs: Scratch<'a, Option<String>>,
     signed_count: usize,
 }
 
@@ -453,7 +453,7 @@ impl<'a> SharedStubsPool<'a> {
 pub(crate) struct RowStubs<'f> {
     pub guard: PrivateBinsDir,
     pub env_pairs: Scratch<'f, (&'f str, &'f str)>,
-    pub bin_map: Option<Covariant<'f, String>>,
+    pub bin_map: Option<String>,
     /// Materialized `BZEX01` warm-boot image paths referenced by this row's sidecars so macOS
     /// Seatbelt grants explicit read-only access to each image path.
     pub boot_images: Scratch<'f, &'f str>,
@@ -462,8 +462,8 @@ pub(crate) struct RowStubs<'f> {
 /// One materialized `BZEX01` warm-boot slab generation attached to a [`BinRuntime`].
 struct BinBootImage<'a> {
     generation: u32,
-    path: Covariant<'a, String>,
-    path_hex: Covariant<'a, String>,
+    path: String,
+    path_hex: String,
     rec_key: blaze_cas::Key,
     warm_count: usize,
 }
@@ -472,9 +472,9 @@ struct BinRuntime<'a, 'h, 'm> {
     package: &'a str,
     bin_name: &'a str,
     cache_id: blaze_ids::ContentId,
-    env_name: Covariant<'a, String>,
-    guest_path: Covariant<'a, String>,
-    entry_line: Covariant<'a, String>,
+    env_name: String,
+    guest_path: String,
+    entry_line: String,
     roots: Roots<'static>,
     entry_sym: [u8; 32],
     native: Option<crate::engine_native::NativeSend<'a>>,
@@ -539,7 +539,7 @@ trait BinBackend<'a> {
         owner: Option<(u32, u32)>,
         image_gen: u32,
         keep: &mut Result<(), NotKept>,
-        keep_detail: &mut Option<Covariant<'static, String>>,
+        keep_detail: &mut Option<String>,
         outbox: &mut WireOut<Alloc<'a>>,
         out_at: usize,
         max_outbox: usize,
@@ -558,7 +558,7 @@ trait BinBackend<'a> {
         out_at: usize,
         max_outbox: usize,
         keep: &mut Result<(), NotKept>,
-        keep_detail: &mut Option<Covariant<'static, String>>,
+        keep_detail: &mut Option<String>,
         entered_fns: &mut Scratch<'a, EnteredFn<'a>>,
     ) -> Result<(usize, bool), BinServeError>;
 }
@@ -576,7 +576,7 @@ struct PeerConn<'a, S, T> {
     outbox: WireOut<Alloc<'a>>,
     out_at: usize,
     keep: Result<(), NotKept>,
-    keep_detail: Option<Covariant<'static, String>>,
+    keep_detail: Option<String>,
     entered_fns: Scratch<'a, EnteredFn<'a>>,
     eof: bool,
     dead: bool,
@@ -586,7 +586,7 @@ struct OwnerEvidence<'a> {
     suite: u32,
     row: u32,
     keep: Result<(), NotKept>,
-    keep_detail: Option<Covariant<'static, String>>,
+    keep_detail: Option<String>,
     entered_fns: Scratch<'a, EnteredFn<'a>>,
 }
 
@@ -1011,7 +1011,7 @@ impl<'a, S, T> BinProtocol<'a, S, T> {
         listener: ListenerPoll,
         entered_fns: &mut Scratch<'a, EnteredFn<'a>>,
         keep: &mut Result<(), NotKept>,
-        keep_detail: &mut Option<Covariant<'static, String>>,
+        keep_detail: &mut Option<String>,
     ) -> Result<(), BinServeError> {
         match listener {
             ListenerPoll::Err(errno) => {
@@ -1126,7 +1126,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
         owner: Option<(u32, u32)>,
         image_gen: u32,
         keep: &mut Result<(), NotKept>,
-        keep_detail: &mut Option<Covariant<'static, String>>,
+        keep_detail: &mut Option<String>,
         outbox: &mut WireOut<Alloc<'a>>,
         out_at: usize,
         max_outbox: usize,
@@ -1265,7 +1265,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
         out_at: usize,
         max_outbox: usize,
         keep: &mut Result<(), NotKept>,
-        keep_detail: &mut Option<Covariant<'static, String>>,
+        keep_detail: &mut Option<String>,
         entered_fns: &mut Scratch<'a, EnteredFn<'a>>,
     ) -> Result<(usize, bool), BinServeError> {
         if session.parked.is_some() {
@@ -1396,9 +1396,9 @@ pub(crate) struct BinServer<'a, 'h, 'm, 'p, 's, 'n> {
     fs: &'a bstd::fs::Fs,
     records_dir: Dir<ReadWrite>,
     sock_nonce: u64,
-    launcher_abs: Covariant<'a, String>,
-    store_dir: Covariant<'a, String>,
-    store_hex: Covariant<'a, String>,
+    launcher_abs: String,
+    store_dir: String,
+    store_hex: String,
     cached_launcher: RefCell<Option<LauncherTemplate<'a>>>,
     shared_stubs: RefCell<SharedStubsPool<'a>>,
     sock_dir_guard: PrivateSocketDir,
@@ -1412,7 +1412,7 @@ pub(crate) struct BinServer<'a, 'h, 'm, 'p, 's, 'n> {
     /// Failures [`BinServer::pump`] met that are one test's ([`BinServeError::is_tests`]), in the
     /// order met: each peer is already dead; the caller drains them ([`BinServer::not_served`])
     /// and gives each owner its NOT RUN while every other peer goes on being served.
-    not_served: Covariant<'a, Vec<BinServeError>>,
+    not_served: Vec<BinServeError>,
     lent: &'m CommandLent,
     tables: Alloc<'static>,
     alloc: Alloc<'a>,
@@ -1925,7 +1925,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         row: u32,
         entered_fns: &mut Scratch<'a, EnteredFn<'a>>,
         keep: &mut Result<(), NotKept>,
-        keep_detail: &mut Option<Covariant<'static, String>>,
+        keep_detail: &mut Option<String>,
     ) -> Result<(), BinServeError> {
         use blaze_sys::posix::io::{PollEvents, PollFd, poll};
 
@@ -2499,7 +2499,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         _row: u32,
         _entered_fns: &mut Scratch<'a, EnteredFn<'a>>,
         _keep: &mut Result<(), NotKept>,
-        _keep_detail: &mut Option<Covariant<'static, String>>,
+        _keep_detail: &mut Option<String>,
     ) -> Result<(), BinServeError> {
         match self.never {}
     }
@@ -2723,7 +2723,7 @@ fn prepare_shared_row_stub_files<'a, 'f>(
     row_alloc: Alloc<'f>,
     tables: Alloc<'static>,
     alloc: Alloc<'a>,
-) -> Result<Covariant<'f, String>, BinStubError> {
+) -> Result<String, BinStubError> {
     // 1. Lazily create + patch + Mach-O sign ONE shared binary for `bin_id` across all rows.
     let shared_path_existing = shared_stubs.stubs.get(bin_id).and_then(|opt| opt.as_ref()).is_some();
     if !shared_path_existing {
@@ -3018,7 +3018,7 @@ use super::{
             owner: Option<(u32, u32)>,
             _image_gen: u32,
             keep: &mut Result<(), NotKept>,
-            _keep_detail: &mut Option<Covariant<'static, String>>,
+            _keep_detail: &mut Option<String>,
             outbox: &mut WireOut<Alloc<'a>>,
             _out_at: usize,
             _max_outbox: usize,
@@ -3044,7 +3044,7 @@ use super::{
             _out_at: usize,
             max_outbox: usize,
             keep: &mut Result<(), NotKept>,
-            _keep_detail: &mut Option<Covariant<'static, String>>,
+            _keep_detail: &mut Option<String>,
             entered_fns: &mut Scratch<'a, EnteredFn<'a>>,
         ) -> Result<(usize, bool), BinServeError> {
             let Some((item, taken)) = split(inbox).map_err(|why| BinServeError {
@@ -3796,7 +3796,7 @@ use super::{
                 owner: Option<(u32, u32)>,
                 _: u32,
                 _: &mut Result<(), NotKept>,
-                _: &mut Option<Covariant<'static, String>>,
+                _: &mut Option<String>,
                 _: &mut WireOut<Alloc<'a>>,
                 _: usize,
                 _: usize,
@@ -3820,7 +3820,7 @@ use super::{
                 _: usize,
                 _: usize,
                 _: &mut Result<(), NotKept>,
-                _: &mut Option<Covariant<'static, String>>,
+                _: &mut Option<String>,
                 _: &mut Scratch<'a, EnteredFn<'a>>,
             ) -> Result<(usize, bool), BinServeError> {
                 Ok((0, true))
@@ -4058,7 +4058,7 @@ use super::{
                 owner: Option<(u32, u32)>,
                 _image_gen: u32,
                 _keep: &mut Result<(), NotKept>,
-                _keep_detail: &mut Option<Covariant<'static, String>>,
+                _keep_detail: &mut Option<String>,
                 _outbox: &mut WireOut<Alloc<'a>>,
                 _out_at: usize,
                 _max_outbox: usize,
@@ -4084,7 +4084,7 @@ use super::{
                 _out_at: usize,
                 _max_outbox: usize,
                 _keep: &mut Result<(), NotKept>,
-                _keep_detail: &mut Option<Covariant<'static, String>>,
+                _keep_detail: &mut Option<String>,
                 _entered_fns: &mut Scratch<'a, EnteredFn<'a>>,
             ) -> Result<(usize, bool), BinServeError> {
                 if session.asked || inbox.is_empty() {
@@ -4482,7 +4482,7 @@ use super::{
             owner: Option<(u32, u32)>,
             image_gen: u32,
             keep: &mut Result<(), NotKept>,
-            _keep_detail: &mut Option<Covariant<'static, String>>,
+            _keep_detail: &mut Option<String>,
             outbox: &mut WireOut<Alloc<'a>>,
             _out_at: usize,
             _max_outbox: usize,
@@ -4527,7 +4527,7 @@ use super::{
             _: usize,
             _: usize,
             _: &mut Result<(), NotKept>,
-            _: &mut Option<Covariant<'static, String>>,
+            _: &mut Option<String>,
             _: &mut Scratch<'a, EnteredFn<'a>>,
         ) -> Result<(usize, bool), BinServeError> {
             Ok((0, true))

@@ -675,7 +675,7 @@ mod tests {
 
     /// Each `-l<name>` resolved for macOS from the stub text given: what the caller reads from
     /// the SDK and hands back as [`NativeInputs::installs`].
-    fn linked<'a>(stubs: &[(&'a str, &'a [u8])], alloc: Alloc<'a>) -> Covariant<'a, Vec<Linked<'a>>> {
+    fn linked<'a>(stubs: &[(&'a str, &'a [u8])], alloc: Alloc<'a>) -> Vec<Linked<'a>> {
         let mut out = Covariant::new(Vec::new(), alloc);
         for &(name, bytes) in stubs {
             let Ok(Source::Stub(at)) = libraries::source(Platform::MacosArm64, Library { kind: LibraryKind::Dylib, name }) else {

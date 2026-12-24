@@ -2651,7 +2651,7 @@ pub(crate) struct Owners<'s> {
     listings: &'s Listings,
     /// The crates (by key prefix) asked of so far, sorted by prefix: each one's listing, or the
     /// words its listing was refused with ([`HeadAt::Unlisted`]).
-    filled: Covariant<'static, blaze_own::cap::Vec<([u8; 8], Result<&'static Listing, ListingError>)>>,
+    filled: blaze_own::cap::Vec<([u8; 8], Result<&'static Listing, ListingError>)>,
 }
 
 impl<'s> Owners<'s> {

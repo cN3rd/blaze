@@ -17,7 +17,7 @@ use super::{ProgramCrate, Source, Table, open_table, program_image, program_key,
 use crate::front2::links::{CrateLinks, LinkKind, text_links};
 use crate::guarded::Covariant;
 
-fn table_of<'a>(text: &'a str, bump: Bump<'a>) -> Covariant<'a, Vec<u8>> {
+fn table_of<'a>(text: &'a str, bump: Bump<'a>) -> Vec<u8> {
     let links = text_links("app", text, &[], bump).unwrap_or_else(|e| panic!("the text's links: {e:?}"));
     let alloc = bump.alloc();
     let mut out = Covariant::new(Vec::new(), alloc);

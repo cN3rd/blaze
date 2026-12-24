@@ -1850,7 +1850,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             let reader = r.store.regions.reader(r.store.work_alloc());
             let owner_cregs = reader.clauses(owner).ok();
             let alloc = self.alloc;
-            let clause_regs = |nth: usize| -> Option<Covariant<'a, Vec<Region>>> {
+            let clause_regs = |nth: usize| -> Option<Vec<Region>> {
                 let nth32 = u32::try_from(nth).ok()?;
                 let cv = owner_cregs?.iter().find(|c| c.nth == nth32)?;
                 let mut v = Covariant::new({ Vec::with_capacity(cv.col.as_slice().len().min(MAX_INITIAL_ROWS)) }, alloc);
@@ -2000,7 +2000,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                 let alloc = self.alloc;
                 let mut hstack = Covariant::new(Vec::new(), alloc);
                 for (s_nth, sc) in def.supertraits.iter().enumerate() {
-                    let s_regs = || -> Option<Covariant<'a, Vec<Region>>> {
+                    let s_regs = || -> Option<Vec<Region>> {
                         let nth32 = u32::try_from(s_nth).ok()?;
                         let cv = tr_cregs?.iter().find(|c| c.nth == nth32)?;
                         let sl = cv.col.as_slice();
@@ -2159,7 +2159,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                         h.tag(1);
                         h.u32(sat_u32(ap.clauses.len()));
                         for (a_nth, ac) in ap.clauses.iter().enumerate() {
-                            let a_regs = || -> Option<Covariant<'a, Vec<Region>>> {
+                            let a_regs = || -> Option<Vec<Region>> {
                                 if !same_lts {
                                     return None;
                                 }

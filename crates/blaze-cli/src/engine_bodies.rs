@@ -247,7 +247,7 @@ fn list_owed_files<'n, 'a>(
     items: &ItemsRecord<'_>,
     owed_files: &[u32],
     alloc: blaze_own::Alloc<'a>,
-) -> Covariant<'a, CapVec<blaze_ladder::front2::project_records::Listed<'n>>> {
+) -> CapVec<blaze_ladder::front2::project_records::Listed<'n>> {
     use blaze_ladder::front2::keys::MemberKind;
     use blaze_ladder::front2::project::{BodyAt, BodyRef};
     use blaze_ladder::front2::project_records::Listed;
@@ -3010,7 +3010,7 @@ struct DeferredMemberRecord<'h> {
     all_outlined: bool,
     whole: bool,
     cut_missing: Option<(Name, bool)>,
-    held_kept: Covariant<'static, CapVec<crate::engine_members_record::Held<'h>>>,
+    held_kept: CapVec<crate::engine_members_record::Held<'h>>,
     not_held_kept: Scratch<'static, Name>,
     reach: Scratch<'static, Name>,
 }
@@ -5112,7 +5112,7 @@ pub(crate) struct BodiesStage<'f> {
     /// Every `CrateScope` and `ImplBucket` task this request entered so far, sorted, in the
     /// request's heap ([`BodiesStage::note_entered`]): the crates whose grain facts are read
     /// again. `None`: none entered yet.
-    grains_entered: Option<Covariant<'static, CapVec<Name>>>,
+    grains_entered: Option<CapVec<Name>>,
     /// The grains record this request put, for the driver to name under the checkout's grains
     /// root ([`BodiesStage::grains_record`]).
     grains_key: Option<Key>,
@@ -5127,7 +5127,7 @@ pub(crate) struct BodiesStage<'f> {
     /// moved from the record ([`StandingMembers`]). `None`: every member visited ([`EveryMember`]).
     outlines_moved: Option<Scratch<'static, Name>>,
     /// The `FileItems` tasks entered in earlier phases of this request (`note_entered`), sorted.
-    outlines_entered: Option<Covariant<'static, CapVec<Name>>>,
+    outlines_entered: Option<CapVec<Name>>,
     /// The files the request has an outline of (a place in the stored answer's root) and did not
     /// read back (the ready setup's, sorted: [`BodiesStage::unread_outlines`]). A visited
     /// member's held file among them is the setup's typed refusal (`groups`), never a
@@ -5155,7 +5155,7 @@ pub(crate) struct BodiesStage<'f> {
     /// The entered rows of bodies two units or more reach (sorted by name, each once), kept
     /// across the request's Bodies phases for its lines ([`BodiesStage::lines`]). On the
     /// process heap, made by the first phase that has a reach.
-    shared_rows: Option<Covariant<'static, CapVec<TaskRow>>>,
+    shared_rows: Option<CapVec<TaskRow>>,
     /// The crate (by name) the tests plant unreadable (engine_check.rs `Opts::unreadable`, as
     /// engine_records.rs `plant_unreadable` reads it for [`scope_of_cached`]): a scope made by need
     /// ([`scope_by_need`]) cuts at it as [`scope_of_cached`] does. The command's is `None`.
@@ -13063,7 +13063,7 @@ fn env_in<'l: 'n, 'n>(lent: Option<EnvLent<'_, 'l>>, stretch: StretchBump<'n>) -
 /// placements succeed, so an unplaceable read continues to refuse every row that needs it.
 struct EvalReads<'a> {
     placed: usize,
-    ids: Covariant<'a, CapVec<CellId>>,
+    ids: CapVec<CellId>,
 }
 
 enum EvalReadError {

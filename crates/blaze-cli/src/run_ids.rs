@@ -366,7 +366,7 @@ pub(crate) struct BodyFacts {
 pub(crate) struct BodyScratch<'a> {
     /// The checker keys the check covered (the join, [`workspace_of`]); empty when the answer was
     /// asked with the body's text and file already known, or when the check filed a failure.
-    pub(crate) covers: Covariant<'a, CapVec<ItemKey>>,
+    pub(crate) covers: CapVec<ItemKey>,
 }
 
 impl<'a> BodyScratch<'a> {
@@ -5812,10 +5812,10 @@ use super::{
     }
 
     struct SpyAnswer<'a> {
-        trees: Covariant<'a, CapVec<TreeEntry<'a>>>,
-        checks: Covariant<'a, CapVec<CheckEntry<'a>>>,
-        outs: Covariant<'a, CapVec<(Name, ContentId)>>,
-        skipped: Covariant<'a, CapVec<Name>>,
+        trees: CapVec<TreeEntry<'a>>,
+        checks: CapVec<CheckEntry<'a>>,
+        outs: CapVec<(Name, ContentId)>,
+        skipped: CapVec<Name>,
         opens: CoreCell<usize>,
         body_reads: CoreCell<usize>,
         out_reads: CoreCell<usize>,

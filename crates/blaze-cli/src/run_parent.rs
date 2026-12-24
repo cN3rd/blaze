@@ -713,10 +713,10 @@ pub(crate) trait Resolve {
     fn resolve(&mut self, symbol: &Symbol) -> Result<Resolved<'_>, ParentError>;
     /// Resolve a publication, appending the values for its position rows in sealed order.
     #[cfg(not(test))]
-    fn publication(&mut self, symbol: &Symbol, values: &mut Covariant<'_, CapVec<u8>>) -> Result<Resolved<'_>, ParentError>;
+    fn publication(&mut self, symbol: &Symbol, values: &mut CapVec<u8>) -> Result<Resolved<'_>, ParentError>;
     /// The slot-bookkeeping model's records have no positions.
     #[cfg(test)]
-    fn publication(&mut self, symbol: &Symbol, _values: &mut Covariant<'_, CapVec<u8>>) -> Result<Resolved<'_>, ParentError> {
+    fn publication(&mut self, symbol: &Symbol, _values: &mut CapVec<u8>) -> Result<Resolved<'_>, ParentError> {
         self.resolve(symbol)
     }
     /// Resolves a publication and sets `*needs_native = true` when the record or any accompanying
@@ -724,7 +724,7 @@ pub(crate) trait Resolve {
     fn publication_with_native(
         &mut self,
         symbol: &Symbol,
-        values: &mut Covariant<'_, CapVec<u8>>,
+        values: &mut CapVec<u8>,
         _needs_native: &mut bool,
     ) -> Result<Resolved<'_>, ParentError> {
         self.publication(symbol, values)
@@ -735,7 +735,7 @@ pub(crate) trait Resolve {
     fn try_unsolicited_with_native(
         &mut self,
         symbol: &Symbol,
-        values: &mut Covariant<'_, CapVec<u8>>,
+        values: &mut CapVec<u8>,
         needs_native: &mut bool,
     ) -> Result<Resolved<'_>, ParentError> {
         self.publication_with_native(symbol, values, needs_native)
@@ -827,10 +827,10 @@ impl Start for Roots<'_> {
 /// Prepare a record for publication. Supply its source-position values and, if the
 /// program has no personality, say whether the record needs one.
 pub(crate) trait Publication {
-    fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut Covariant<'_, CapVec<u8>>) -> Result<bool, ParentError>;
+    fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut CapVec<u8>) -> Result<bool, ParentError>;
 
     fn for_verified_publication(
-        &mut self, symbol: [u8; 32], record: VerifiedRecordBytes<'_>, no_personality: bool, values: &mut Covariant<'_, CapVec<u8>>,
+        &mut self, symbol: [u8; 32], record: VerifiedRecordBytes<'_>, no_personality: bool, values: &mut CapVec<u8>,
     ) -> Result<bool, ParentError> {
         self.for_publication(symbol, record.bytes(), no_personality, values)
     }
@@ -861,7 +861,7 @@ pub(crate) trait Front: Publication {
     /// Each static the entry's RECORD names (its `Space::Static` targets, read from the record:
     /// code_records.rs `statics::each_static_named`), onto `out`: what [`Needs::publish`] checks
     /// is on the child before the record.
-    fn statics_named(&self, entry: &[u8], out: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> {
+    fn statics_named(&self, entry: &[u8], out: &mut CapVec<Symbol>) -> Result<(), EntryError> {
         blaze_ladder::code_records::statics::each_static_named(entry, |symbol| {  out.push(Symbol(symbol.0)) })
     }
     /// Each vtable the entry carries, its symbol and its datum's bytes, to `each`: what
@@ -952,7 +952,7 @@ pub(crate) trait Front: Publication {
         _symbol: Symbol,
         _base_key: CodeKey,
         _baseline: &dyn Fn(&[u8; 32]) -> Option<[u8; 32]>,
-        _out: &'b mut Covariant<'_, CapVec<u8>>,
+        _out: &'b mut CapVec<u8>,
     ) -> Result<Option<VerifiedRecordBytes<'b>>, ParentError>
     where
         Self: 'b,
@@ -1024,7 +1024,7 @@ const _: fn() = || {
 /// fn (`None`: a special record). The same decoded record supplies the position values.
 fn prepare_publication<F: Front>(
     front: &mut F, personality: Option<CodeSymbol>, function: Option<ItemKey>, symbol: [u8; 32],
-    record: &[u8], proof: Option<VerifiedRecordBytes<'_>>, values: &mut Covariant<'_, CapVec<u8>>,
+    record: &[u8], proof: Option<VerifiedRecordBytes<'_>>, values: &mut CapVec<u8>,
 ) -> Result<(), ParentError> {
     let needs_personality = match proof {
         Some(checked) if core::ptr::eq(checked.bytes(), record) => front.for_verified_publication(symbol, checked, personality.is_none(), values)?,
@@ -1554,13 +1554,13 @@ impl<'h, 'r> Front for CommandFront<'h, '_, 'r> {
 
 impl Publication for CommandFront<'_, '_, '_> {
     fn for_verified_publication(
-        &mut self, symbol: [u8; 32], record: VerifiedRecordBytes<'_>, no_personality: bool, values: &mut Covariant<'_, CapVec<u8>>,
+        &mut self, symbol: [u8; 32], record: VerifiedRecordBytes<'_>, no_personality: bool, values: &mut CapVec<u8>,
     ) -> Result<bool, ParentError> {
         let alloc = values.get().1;
         verified_publication(symbol, record, no_personality, values, || self.names(), alloc)
     }
 
-    fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut Covariant<'_, CapVec<u8>>) -> Result<bool, ParentError> {
+    fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut CapVec<u8>) -> Result<bool, ParentError> {
         let alloc = values.get().1;
         record_publication(symbol, record, no_personality, values, || self.names(), alloc)
     }
@@ -1992,9 +1992,9 @@ struct Started<'a, S, I, M> {
 /// Owned variant of [`start_list::Group`] used by [`Lazy::collect_unchanged_workspace_groups`]
 /// when overlaying unchanged workspace functions into a `BZEX01` boot image on `Held::Other`.
 pub(crate) struct OwnedGroup<'a> {
-    pub data: Covariant<'a, CapVec<Datum>>,
-    pub named: Covariant<'a, CapVec<Symbol>>,
-    pub values: Covariant<'a, CapVec<u8>>,
+    pub data: CapVec<Datum>,
+    pub named: CapVec<Symbol>,
+    pub values: CapVec<u8>,
     pub code: Row,
 }
 
@@ -2022,23 +2022,23 @@ pub(crate) struct Lazy<'r, 'a, F: Front, D: Folder> {
     /// may run (run_ids.rs `Runnable::listed`): their records are published, and the walk steps
     /// such a row (found in the store) only to reach a callee the program asks for, under that
     /// proof, never the gate again (rule 74).
-    placed: Covariant<'a, CapVec<([u8; 32], Runnable, CodeKey)>>,
+    placed: CapVec<([u8; 32], Runnable, CodeKey)>,
     /// The last record's declared symbols, handed out in [`Resolved::Record`].
-    declares: Covariant<'a, CapVec<Symbol>>,
+    declares: CapVec<Symbol>,
     /// The rows stepped walking forward from the roots to reach a callee no placed row led to
     /// (answer (c)): not handed to the program yet, so each is served when the program asks.
-    ahead: Covariant<'a, CapVec<Ahead<'a>>>,
+    ahead: CapVec<Ahead<'a>>,
     /// The statics told (or being told in the answer at hand), by symbol: each is sent
     /// once a run, with the first record that reaches it.
     told: Set<[u8; 32], BuildKeyHasher, Alloc<'a>>,
     /// The last record's statics not told before, handed out in [`Resolved::Record`].
-    data: Covariant<'a, CapVec<Datum>>,
+    data: CapVec<Datum>,
     /// The static rows of the answer at hand still to serve (a work list: a static's value may
     /// name another).
-    statics: Covariant<'a, CapVec<usize>>,
+    statics: CapVec<usize>,
     /// The statics the answer at hand's record and data name, handed out in
     /// [`Resolved::Record`].
-    named: Covariant<'a, CapVec<Symbol>>,
+    named: CapVec<Symbol>,
     tally: Tally,
     /// Whether, and for what, the front end was built ([`ensure`]'s first build).
     built: Built,
@@ -2046,35 +2046,35 @@ pub(crate) struct Lazy<'r, 'a, F: Front, D: Folder> {
     codes: Codes,
     /// Under `Pooled`: all rows currently in `How::Making` (both demanded and speculative)
     /// across concurrent Tier-0 worker threads, enabling true multi-demand parallelism.
-    in_flight: Covariant<'a, CapVec<InFlight>>,
+    in_flight: CapVec<InFlight>,
     /// Monotonic sequence number assigned to each [`InFlight`] entry so `row == None` lookups
     /// only wait on in-flight work that could actually declare the demanded symbol.
     next_flight_seq: u64,
     /// Bounded per-symbol wait state for `row == None` lookups while `in_flight` is non-empty.
-    unknown_probes: Covariant<'a, CapVec<UnknownProbe>>,
+    unknown_probes: CapVec<UnknownProbe>,
     /// Symbols already settled as `PooledLookup::Unknown` after draining their in-flight window,
     /// so the follow-on `Needs::answer` -> `Lazy::resolve` settles `Resolved::Unknown` promptly
     /// even if unrelated speculative jobs remain in `in_flight`.
-    settled_unknown: Covariant<'a, CapVec<[u8; 32]>>,
+    settled_unknown: CapVec<[u8; 32]>,
     /// Legacy single-ask cursor for `Lazy::publication` / `asked()` / `made()` (`test_drive.rs`).
     last_asked: Option<[u8; 32]>,
     /// Speculative pre-warm / prefetch errors held per symbol until/unless the child actually
     /// requests that symbol via `Up::Need` (never failing a run for an uncalled branch).
-    held_errors: Covariant<'a, CapVec<([u8; 32], ParentError)>>,
+    held_errors: CapVec<([u8; 32], ParentError)>,
     /// Under `Pooled`: the rows the forward walk stepped for the need at hand, kept across
     /// its waits so the bound [`MOST_WALKED`] is the need's, not each try's.
     walked: usize,
     /// Under `Pooled`: the ready pass's work list (a row's statics, then theirs), reused.
-    readying: Covariant<'a, CapVec<usize>>,
+    readying: CapVec<usize>,
     /// Scratch for fronts without an immutable pin for optimized code.
-    opt_buf: Covariant<'a, CapVec<u8>>,
+    opt_buf: CapVec<u8>,
     /// Canonical `-O0` `RecordId` for `start_list` when the last `publication` served an opt
     /// `CodeRecord` directly from CAS.
     last_start_record: Option<RecordId>,
     /// Canonical `-O0` source-position values matching `last_start_record` when `publication`
     /// served a positioned opt `CodeRecord` directly from CAS.
-    last_start_values: Covariant<'a, CapVec<u8>>,
-    last_start_named: Covariant<'a, CapVec<Symbol>>,
+    last_start_values: CapVec<u8>,
+    last_start_named: CapVec<Symbol>,
     /// Bounded top-N per-function compilation timings collected from `maker.take_last_make()`
     /// (plus background prefetch workers) for `blaze run --stats`.
     top_compile: Option<crate::compile_stats::CompileTopStats>,
@@ -2171,8 +2171,8 @@ pub(crate) enum PooledLookup {
 
 fn clear_unknown_state(
     symbol: [u8; 32],
-    unknown_probes: &mut Covariant<'_, CapVec<UnknownProbe>>,
-    settled_unknown: &mut Covariant<'_, CapVec<[u8; 32]>>,
+    unknown_probes: &mut CapVec<UnknownProbe>,
+    settled_unknown: &mut CapVec<[u8; 32]>,
 ) {
     if let Some(pos) = unknown_probes.iter().position(|p| p.symbol == symbol) {
         unknown_probes.swap_remove(pos);
@@ -2190,7 +2190,7 @@ fn pick_unknown_in_flight(
     symbol: [u8; 32],
     walk_len: usize,
     in_flight: &[InFlight],
-    unknown_probes: &mut Covariant<'_, CapVec<UnknownProbe>>,
+    unknown_probes: &mut CapVec<UnknownProbe>,
 ) -> Option<[u8; 32]> {
     if in_flight.is_empty() {
         if let Some(pos) = unknown_probes.iter().position(|p| p.symbol == symbol) {
@@ -2413,7 +2413,7 @@ enum Stepped {
 /// key; or made, with its entry kept (the scratch's bytes are the next step's).
 enum Ahead<'a> {
     Found { row: WalkRow, key: CodeKey },
-    Made { row: WalkRow, made: Made, entry: Covariant<'a, CapVec<u8>> },
+    Made { row: WalkRow, made: Made, entry: CapVec<u8> },
 }
 
 impl Ahead<'_> {
@@ -2429,7 +2429,7 @@ impl Ahead<'_> {
 enum Served<'a> {
     Found(CodeKey),
     MadeNow(Made),
-    MadeAhead(Made, Covariant<'a, CapVec<u8>>),
+    MadeAhead(Made, CapVec<u8>),
 }
 
 impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
@@ -2783,8 +2783,8 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         pgo_weights: Option<&dyn PgoWeights>,
         spec_limit: usize,
         shared: blaze_own::SharedAlloc<'static>,
-        out_callees: &mut Covariant<'_, CapVec<(PooledJob, u64)>>,
-        out_cached_ready: &mut Covariant<'_, CapVec<[u8; 32]>>,
+        out_callees: &mut CapVec<(PooledJob, u64)>,
+        out_cached_ready: &mut CapVec<[u8; 32]>,
     ) {
         if let Some(row) = self.last_served_row.take() {
             self.prefetch_direct_callees(row, 0, PrefetchPolicy::Profile(pgo_weights), spec_limit, shared, out_callees, out_cached_ready);
@@ -2800,8 +2800,8 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         pgo_weights: Option<&dyn PgoWeights>,
         spec_limit: usize,
         shared: blaze_own::SharedAlloc<'static>,
-        out_callees: &mut Covariant<'_, CapVec<(PooledJob, u64)>>,
-        out_cached_ready: &mut Covariant<'_, CapVec<[u8; 32]>>,
+        out_callees: &mut CapVec<(PooledJob, u64)>,
+        out_cached_ready: &mut CapVec<[u8; 32]>,
     ) {
         let Some(row) = self.started.as_ref().and_then(|s| s.walk.row_of(&CodeSymbol(symbol))) else {
             return;
@@ -2821,8 +2821,8 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         shared: blaze_own::SharedAlloc<'static>,
         front: Option<&blaze_ladder::front2::program::lazy::SharedLazyFrontHandle>,
         frontier: &mut crate::code_pool::ReachableWave<'a>,
-        jobs: &mut Covariant<'_, CapVec<(PooledJob, u64)>>,
-        cached: &mut Covariant<'_, CapVec<[u8; 32]>>,
+        jobs: &mut CapVec<(PooledJob, u64)>,
+        cached: &mut CapVec<[u8; 32]>,
     ) {
         let Some(row) = self.started.as_ref().and_then(|s| s.walk.row_of(&CodeSymbol(parent))) else {
             return;
@@ -2955,8 +2955,8 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         mut policy: PrefetchPolicy<'_, 'a>,
         spec_limit: usize,
         shared: blaze_own::SharedAlloc<'static>,
-        out_callees: &mut Covariant<'_, CapVec<(PooledJob, u64)>>,
-        out_cached_ready: &mut Covariant<'_, CapVec<[u8; 32]>>,
+        out_callees: &mut CapVec<(PooledJob, u64)>,
+        out_cached_ready: &mut CapVec<[u8; 32]>,
     ) {
         let pgo_weights = match &policy {
             PrefetchPolicy::Profile(weights) => *weights,
@@ -3098,8 +3098,8 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         pgo_weights: Option<&dyn PgoWeights>,
         spec_limit: usize,
         shared: blaze_own::SharedAlloc<'static>,
-        out_jobs: &mut Covariant<'_, CapVec<(PooledJob, u64)>>,
-        out_cached_ready: &mut Covariant<'_, CapVec<([u8; 32], u64)>>,
+        out_jobs: &mut CapVec<(PooledJob, u64)>,
+        out_cached_ready: &mut CapVec<([u8; 32], u64)>,
     ) -> usize {
         if !self.can_prefetch(spec_limit, spec_limit) {
             return 0;
@@ -3331,8 +3331,8 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         pgo_weights: Option<&dyn PgoWeights>,
         spec_limit: usize,
         shared: blaze_own::SharedAlloc<'static>,
-        out_callees: &mut Covariant<'_, CapVec<(PooledJob, u64)>>,
-        out_cached_ready: &mut Covariant<'_, CapVec<[u8; 32]>>,
+        out_callees: &mut CapVec<(PooledJob, u64)>,
+        out_cached_ready: &mut CapVec<[u8; 32]>,
     ) -> Result<bool, ParentError> {
         let Some(pos) = self.in_flight.iter().position(|f| f.symbol == symbol) else {
             return Ok(false);
@@ -3424,8 +3424,8 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         pgo_weights: Option<&dyn PgoWeights>,
         spec_limit: usize,
         shared: blaze_own::SharedAlloc<'static>,
-        out_callees: &mut Covariant<'_, CapVec<(PooledJob, u64)>>,
-        out_cached_ready: &mut Covariant<'_, CapVec<[u8; 32]>>,
+        out_callees: &mut CapVec<(PooledJob, u64)>,
+        out_cached_ready: &mut CapVec<[u8; 32]>,
     ) -> Result<bool, ParentError> {
         let Some(pos) = self.in_flight.iter().position(|f| f.symbol == symbol) else {
             return Ok(false);
@@ -3753,8 +3753,8 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         already_placed: &[([u8; 32], Runnable, CodeKey)],
         available_statics_in: &[[u8; 32]],
         alloc: Alloc<'g>,
-    ) -> Result<Covariant<'g, CapVec<(OwnedGroup<'g>, Runnable)>>, ParentError> {
-        let mut out: Covariant<'g, CapVec<(OwnedGroup<'g>, Runnable)>> = Covariant::new(CapVec::new(), alloc);
+    ) -> Result<CapVec<(OwnedGroup<'g>, Runnable)>, ParentError> {
+        let mut out: CapVec<(OwnedGroup<'g>, Runnable)> = Covariant::new(CapVec::new(), alloc);
         if symbols.is_empty() {
             return Ok(out);
         }
@@ -3765,7 +3765,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
 
         let mut placed_set: Set<[u8; 32], BuildKeyHasher, Alloc<'g>> =
             Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: Some(already_placed.len()) });
-        let mut placed_sorted: Covariant<'g, CapVec<([u8; 32], Runnable, CodeKey)>> = { Covariant::new(CapVec::with_capacity(already_placed.len()), alloc) };
+        let mut placed_sorted: CapVec<([u8; 32], Runnable, CodeKey)> = { Covariant::new(CapVec::with_capacity(already_placed.len()), alloc) };
         for &(sym, proof, key) in already_placed {
             placed_set.insert(sym);
             {  placed_sorted.push((sym, proof, key)) };
@@ -3889,14 +3889,14 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                 let decoded = DecodedEntry::read(front, &**store, under, entry).map_err(unread)?;
                 let record = decoded.record(front).map_err(unread)?;
                 let rec_id = RecordId(blaze_blake3::hash(record));
-                let mut values: Covariant<'g, CapVec<u8>> = Covariant::new(CapVec::new(), alloc);
+                let mut values: CapVec<u8> = Covariant::new(CapVec::new(), alloc);
                 if let Err(why) = prepare_publication(front, personality, Some(tabled), sym.0, record, decoded.proof(), &mut values) {
                     {  held_errors.push((sym.0, why)) };
                     continue;
                 }
-                let mut named: Covariant<'g, CapVec<Symbol>> = Covariant::new(CapVec::new(), alloc);
+                let mut named: CapVec<Symbol> = Covariant::new(CapVec::new(), alloc);
                 decoded.statics_named(front, &mut named).map_err(unread)?;
-                let mut data: Covariant<'g, CapVec<Datum>> = Covariant::new(CapVec::new(), alloc);
+                let mut data: CapVec<Datum> = Covariant::new(CapVec::new(), alloc);
                 let mut new_statics = Covariant::new(blaze_hash::cap::Set::with_hasher(BuildKeyHasher::default()), alloc);
                 decoded.each_vtable(front, sym.0, &mut |vtable, vbytes| {
                     if !avail_statics.contains(&vtable.0) {
@@ -3910,7 +3910,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     folder.kept(datum.record, Kept::Vtable { under }, &mut **store)?;
                 }
                 // Resolve any newly reached static/thread-local dependencies from CAS (never making).
-                let mut static_work: Covariant<'g, CapVec<usize>> = Covariant::new(CapVec::new(), alloc);
+                let mut static_work: CapVec<usize> = Covariant::new(CapVec::new(), alloc);
                 for &d in started.walk.declared(row) {
                     let Ok(idx) = usize::try_from(d) else { continue };
                     if matches!(started.walk.kind(idx), RowKind::Static | RowKind::ThreadLocal)
@@ -4145,7 +4145,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         &mut self,
         symbol: [u8; 32],
         record: VerifiedRecordBytes<'_>,
-        values: &mut Covariant<'_, CapVec<u8>>,
+        values: &mut CapVec<u8>,
     ) -> Result<(), ParentError> {
         self.front.for_verified_publication(symbol, record, false, values)?;
         Ok(())
@@ -4320,7 +4320,7 @@ fn remove_placed(placed: &mut CapVec<([u8; 32], Runnable, CodeKey)>, sym: [u8; 3
 #[expect(clippy::too_many_arguments, reason = "placed-row self-healing step needs the walk, store, front end, builder, and tally")]
 fn step_placed_or_recompute<'a, F: Front>(
     started: &mut Started<'a, F::Start, F::Ids, F::Maker>,
-    placed: &mut Covariant<'a, CapVec<([u8; 32], Runnable, CodeKey)>>,
+    placed: &mut CapVec<([u8; 32], Runnable, CodeKey)>,
     front: &mut F,
     store: &mut dyn CodeStore,
     builder: &Builder,
@@ -4449,8 +4449,8 @@ fn begin_row_pooled<'a, F: Front>(
     started: &mut Started<'a, F::Start, F::Ids, F::Maker>,
     store: &mut dyn CodeStore,
     builder: &Builder,
-    ahead: &mut Covariant<'a, CapVec<Ahead<'a>>>,
-    in_flight: &mut Covariant<'a, CapVec<InFlight>>,
+    ahead: &mut CapVec<Ahead<'a>>,
+    in_flight: &mut CapVec<InFlight>,
     next_flight_seq: &mut u64,
     top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
     row: usize,
@@ -4534,7 +4534,7 @@ fn step<'a, F: Front>(
     store: &mut dyn CodeStore,
     builder: &Builder,
     codes: Codes,
-    pooled: Option<(&mut Covariant<'a, CapVec<InFlight>>, &mut Option<[u8; 32]>, &mut u64)>,
+    pooled: Option<(&mut CapVec<InFlight>, &mut Option<[u8; 32]>, &mut u64)>,
     top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
     cleared: Cleared,
 ) -> Result<Took, ParentError> {
@@ -4655,7 +4655,7 @@ fn serve<'a, F: Front>(
     store: &mut dyn CodeStore,
     builder: &Builder,
     codes: Codes,
-    ahead: &mut Covariant<'a, CapVec<Ahead<'a>>>,
+    ahead: &mut CapVec<Ahead<'a>>,
     top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
     row: usize,
     twice: impl FnOnce() -> ParentError,
@@ -4691,13 +4691,13 @@ fn ready<'a, F: Front>(
     started: &mut Started<'a, F::Start, F::Ids, F::Maker>,
     store: &mut dyn CodeStore,
     builder: &Builder,
-    in_flight: &mut Covariant<'a, CapVec<InFlight>>,
+    in_flight: &mut CapVec<InFlight>,
     last_asked: &mut Option<[u8; 32]>,
     next_flight_seq: &mut u64,
-    ahead: &mut Covariant<'a, CapVec<Ahead<'a>>>,
+    ahead: &mut CapVec<Ahead<'a>>,
     top_compile: &mut Option<crate::compile_stats::CompileTopStats>,
     told: &Set<[u8; 32], BuildKeyHasher, Alloc<'a>>,
-    readying: &mut Covariant<'_, CapVec<usize>>,
+    readying: &mut CapVec<usize>,
     row: usize
 ) -> Result<bool, ParentError> {
     readying.clear();
@@ -4745,7 +4745,7 @@ fn entry_of<'e>(served: &'e Served<'_>, store: &'e dyn CodeStore, scratch: &'e S
 /// The rows `row`'s entry declares, split by kind: an instance's symbol onto `declares` (its
 /// slot is told before the record is published); a static not told yet onto `statics`, and
 /// into `told` at once (so a cycle of statics is one batch, each once).
-fn callees(walk: &Walk<'_>, row: usize, declares: &mut Covariant<'_, CapVec<Symbol>>, told: &mut Set<[u8; 32], BuildKeyHasher, Alloc<'_>>, statics: &mut Covariant<'_, CapVec<usize>>) {
+fn callees(walk: &Walk<'_>, row: usize, declares: &mut CapVec<Symbol>, told: &mut Set<[u8; 32], BuildKeyHasher, Alloc<'_>>, statics: &mut CapVec<usize>) {
     for &callee in walk.declared(row) {
         let callee = bstd::int::idx(callee);
         let symbol = walk.symbol(callee).0;
@@ -4831,7 +4831,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
         Ok(answer)
     }
 
-    fn publication(&mut self, symbol: &Symbol, values: &mut Covariant<'_, CapVec<u8>>) -> Result<Resolved<'_>, ParentError> {
+    fn publication(&mut self, symbol: &Symbol, values: &mut CapVec<u8>) -> Result<Resolved<'_>, ParentError> {
         let Lazy { cx, front, folder, store, builder, alloc, started, placed, declares, ahead, told, data, statics, named, tally, built, codes, in_flight, next_flight_seq, unknown_probes, settled_unknown, last_asked, held_errors, walked, readying, opt_buf, last_start_record, last_start_values, last_start_named, top_compile, last_served_row, speculative_begun: _, executed_speculative: _ } = self;
         *last_start_record = None;
         last_start_values.clear();
@@ -5114,7 +5114,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
     fn try_unsolicited_with_native(
         &mut self,
         symbol: &Symbol,
-        values: &mut Covariant<'_, CapVec<u8>>,
+        values: &mut CapVec<u8>,
         needs_native: &mut bool,
     ) -> Result<Resolved<'_>, ParentError> {
         if self.last_asked.is_some()
@@ -5330,8 +5330,8 @@ pub(crate) fn ahead_of_closed<'b, F: Front, D: Folder, A: Allocator>(
 
 struct OptOverride<'a> {
     record: RecordId,
-    values: Covariant<'a, CapVec<u8>>,
-    named: Covariant<'a, CapVec<Symbol>>,
+    values: CapVec<u8>,
+    named: CapVec<Symbol>,
 }
 
 fn place_groups<'b, F: Front, D: Folder, A: Allocator>(
@@ -5487,8 +5487,8 @@ impl Met {
 /// order) if any actually-executed function names one of its statics (Rule 74/76).
 struct SpecBatch<'a> {
     owner: [u8; 32],
-    data: Covariant<'a, CapVec<Datum>>,
-    named: Covariant<'a, CapVec<Symbol>>,
+    data: CapVec<Datum>,
+    named: CapVec<Symbol>,
 }
 
 /// Deferred unsolicited publication. Execution promotes it during the walk.
@@ -5496,7 +5496,7 @@ struct SpecBatch<'a> {
 /// making the callee an execution observation.
 struct SpecGroup<'a> {
     row: Row,
-    named: Covariant<'a, CapVec<Symbol>>,
+    named: CapVec<Symbol>,
 }
 
 pub(crate) const DEMAND_LIMIT: usize = 20_000;
@@ -5530,7 +5530,7 @@ impl<'a> DemandReplay<'a> {
         needs: &Needs<'_>,
         limit: usize,
         shared: blaze_own::SharedAlloc<'static>,
-        cached: &mut Covariant<'_, CapVec<[u8; 32]>>,
+        cached: &mut CapVec<[u8; 32]>,
     ) -> Option<PooledJob> {
         if !lazy.can_prefetch_wave(limit) {
             return None;
@@ -5568,14 +5568,14 @@ impl<'a> DemandReplay<'a> {
 /// pairs not yet told, and the first-answer order the next start list is.
 pub(crate) struct Needs<'a> {
     pub(crate) replay: Option<DemandReplay<'a>>,
-    demand_order: Covariant<'a, CapVec<[u8; 32]>>,
+    demand_order: CapVec<[u8; 32]>,
     demand_seen: ByHash<[u8; 32], (), Alloc<'a>>,
     /// Each symbol met, by its bytes; at most [`MOST_SLOTS`] (rule 18, checked at each insert).
     met: ByHash<[u8; 32], Met, Alloc<'a>>,
     /// Each declared slot's symbol, by slot: slots are dense, in the order they were numbered.
-    slots: Covariant<'a, CapVec<Symbol>>,
+    slots: CapVec<Symbol>,
     /// Pairs numbered and not yet told: one `Declare` before the next `Publish`.
-    pairs: Covariant<'a, CapVec<Declared>>,
+    pairs: CapVec<Declared>,
     /// The first answers with a record, in order, up to the start list's cap (the window).
     first: start_list::Rows<'a>,
     /// The statics on the child (each in a `Data` sent), by symbol.
@@ -5585,7 +5585,7 @@ pub(crate) struct Needs<'a> {
     /// `start_list`.
     first_sent: Set<[u8; 32], BuildKeyHasher, Alloc<'a>>,
     /// Wire datum batches sent for speculative publishes, indexed by wire order.
-    spec_batches: Covariant<'a, CapVec<SpecBatch<'a>>>,
+    spec_batches: CapVec<SpecBatch<'a>>,
     /// Maps each static symbol sent in a speculative batch to its `spec_batches` index.
     spec_datum_batch: ByHash<[u8; 32], usize, Alloc<'a>>,
     /// Unsolicited speculative publishes not yet proven executed by the child.
@@ -5595,9 +5595,9 @@ pub(crate) struct Needs<'a> {
     cleared: Set<[u8; 32], BuildKeyHasher, Alloc<'a>>,
     /// The current run's values for records carrying source positions, kept until its last
     /// need so a repeat publication sends the same values. These groups cannot be replayed.
-    positioned: ByHash<[u8; 32], Covariant<'a, CapVec<u8>>, Alloc<'a>>,
+    positioned: ByHash<[u8; 32], CapVec<u8>, Alloc<'a>>,
     /// The data of the `Data` at hand (those not sent before), reused.
-    batch: Covariant<'a, CapVec<Datum>>,
+    batch: CapVec<Datum>,
     /// The next message's id.
     next_id: u64,
     /// A `Publish` (or `Positioned`) was written: no program-defined C name may be declared
@@ -5607,10 +5607,10 @@ pub(crate) struct Needs<'a> {
     /// later answer (which may stand on that group's statics) is kept.
     closed: bool,
     /// A placed group's data and names, gathered from its rows ([`Needs::place_ahead`]), reused.
-    group_data: Covariant<'a, CapVec<Datum>>,
-    group_named: Covariant<'a, CapVec<Symbol>>,
+    group_data: CapVec<Datum>,
+    group_named: CapVec<Symbol>,
     /// The placed groups' slots, in the list's order ([`Needs::place_ahead`]), reused.
-    group_slots: Covariant<'a, CapVec<Slot>>,
+    group_slots: CapVec<Slot>,
     alloc: Alloc<'a>,
     /// The start list's count ([`StartTally`]): code rows and datum rows placed, first answers,
     /// symbols asked of the resolver.
@@ -6060,10 +6060,10 @@ impl<'a> Needs<'a> {
         if self.closed {
             return Ok(());
         }
-        let mut pull_batches: Covariant<'_, CapVec<usize>> = Covariant::new(CapVec::new(), self.alloc);
+        let mut pull_batches: CapVec<usize> = Covariant::new(CapVec::new(), self.alloc);
         if !self.spec_datum_batch.is_empty() {
             let mut visited = Set::new(SetOpts { hasher: blaze_hash::FixedState, alloc: self.alloc, capacity: None });
-            let mut work: Covariant<'_, CapVec<Symbol>> = {  Covariant::new(CapVec::with_capacity(direct_named.len()), self.alloc) };
+            let mut work: CapVec<Symbol> = {  Covariant::new(CapVec::with_capacity(direct_named.len()), self.alloc) };
             {  work.extend_from_slice(direct_named) };
             let mut wi = 0usize;
             while wi < work.len() {
@@ -6086,7 +6086,7 @@ impl<'a> Needs<'a> {
         }
         let values: &[u8] = self.positioned.get(&row.record.0).map_or(&[], |values| values.as_slice());
         if pull_batches.is_empty() {
-            let mut filtered_data: Covariant<'_, CapVec<Datum>> = {  Covariant::new(CapVec::with_capacity(direct_data.len()), self.alloc) };
+            let mut filtered_data: CapVec<Datum> = {  Covariant::new(CapVec::with_capacity(direct_data.len()), self.alloc) };
             for &datum in direct_data {
                 if !self.first_sent.contains(&datum.symbol.0) {
                     {  filtered_data.push(datum) };
@@ -6108,10 +6108,10 @@ impl<'a> Needs<'a> {
                 .push_answer(filtered_data.as_slice(), direct_named, values, row)
                 .map_err(ParentError::StartList);
         }
-        let mut combined_data: Covariant<'_, CapVec<Datum>> = Covariant::new(CapVec::new(), self.alloc);
+        let mut combined_data: CapVec<Datum> = Covariant::new(CapVec::new(), self.alloc);
         let mut seen_in_batch: Set<[u8; 32], BuildKeyHasher, Alloc<'_>> =
             Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc: self.alloc, capacity: None });
-        let mut combined_named: Covariant<'_, CapVec<Symbol>> = {  Covariant::new(CapVec::with_capacity(direct_named.len()), self.alloc) };
+        let mut combined_named: CapVec<Symbol> = {  Covariant::new(CapVec::with_capacity(direct_named.len()), self.alloc) };
         {  combined_named.extend_from_slice(direct_named) };
         for &batch_idx in pull_batches.iter() {
             let batch = self.spec_batches.as_slice().get(batch_idx)
@@ -6276,7 +6276,7 @@ impl<'a> Needs<'a> {
             // A positioned group: keep canonical `-O0` values under `row.record.0` for `first_answer`,
             // and store opt's own resolved position values under `record.0` when overridden.
             if view.values().next().is_some() {
-                let mut values: Covariant<'a, CapVec<u8>> = Covariant::new(CapVec::new(), self.alloc);
+                let mut values: CapVec<u8> = Covariant::new(CapVec::new(), self.alloc);
                 for chunk in view.values() {
                     {  values.extend_from_slice(chunk) };
                 }
@@ -6590,7 +6590,7 @@ impl<'a> Needs<'a> {
         data: &[Datum],
         named: &[Symbol],
         sent: Sent<'_>,
-        values: Covariant<'a, CapVec<u8>>,
+        values: CapVec<u8>,
         needs_native: bool,
         count_resolved: bool,
         out: &mut std::vec::Vec<u8, A>,
@@ -6687,7 +6687,7 @@ pub(crate) fn compile_osr_variant_in<'a>(
     }
     let loop_hdr = fast_view.loop_header(hdr_idx);
     let live_range = fast_view.live_of(loop_hdr);
-    let mut live_keys: Covariant<'a, CapVec<LiveKey>> = { Covariant::new(CapVec::with_capacity(live_range.len()), alloc) };
+    let mut live_keys: CapVec<LiveKey> = { Covariant::new(CapVec::with_capacity(live_range.len()), alloc) };
     for row in live_range {
         {  live_keys.push(LiveKey(fast_view.live(row).value)) };
     }
@@ -6701,7 +6701,7 @@ pub(crate) fn compile_osr_variant_in<'a>(
     let variant_func = entry_variant(verified_base.view(), hdr_block, live_keys.as_slice(), alloc).ok()?;
     let verified_variant = blaze_lir::verify::verify_in(variant_func.view(), alloc).ok()?;
 
-    let mut funcs: Covariant<'a, CapVec<Callee<'_>>> = { Covariant::new(CapVec::with_capacity(built.funcs.len()), alloc) };
+    let mut funcs: CapVec<Callee<'_>> = { Covariant::new(CapVec::with_capacity(built.funcs.len()), alloc) };
     for callee in built.funcs.iter() {
         match *callee {
             BuiltCallee::Symbol(sym) => {  funcs.push(Callee::Symbol(sym)) },
@@ -6713,7 +6713,7 @@ pub(crate) fn compile_osr_variant_in<'a>(
             }
         }
     }
-    let mut c_statics: Covariant<'a, CapVec<ForeignStatic<'_>>> = { Covariant::new(CapVec::with_capacity(built.c_statics.len()), alloc) };
+    let mut c_statics: CapVec<ForeignStatic<'_>> = { Covariant::new(CapVec::with_capacity(built.c_statics.len()), alloc) };
     for cs in built.c_statics.iter() {
         let st = usize::try_from(cs.start).ok()?;
         let end = st.checked_add(usize::try_from(cs.len).ok()?)?;
@@ -6949,7 +6949,7 @@ fn positioned_groups_are_listed_with_their_values_and_replayed_under_todays_cert
                 sent: Sent::NONE,
             })
         }
-        fn publication(&mut self, symbol: &Symbol, values: &mut Covariant<'_, CapVec<u8>>) -> Result<Resolved<'_>, ParentError> {
+        fn publication(&mut self, symbol: &Symbol, values: &mut CapVec<u8>) -> Result<Resolved<'_>, ParentError> {
             if *symbol == FUNCTION {
                 { 
                     position_values(&self.view, symbol.0, values, |item, site| {

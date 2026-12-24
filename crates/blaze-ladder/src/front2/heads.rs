@@ -980,7 +980,7 @@ impl Maps {
     }
 }
 
-pub(super) type ConstInputs = Result<Covariant<'static, CapVec<TableRead>>, ReadsFull>;
+pub(super) type ConstInputs = Result<CapVec<TableRead>, ReadsFull>;
 
 pub(super) struct ConstCapture(Option<Recorder<'static>>);
 

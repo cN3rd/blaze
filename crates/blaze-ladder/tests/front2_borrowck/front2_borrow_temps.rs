@@ -343,9 +343,9 @@ fn const_deref_mut_not_promoted() -> &'static mut [u8] {
 fn main() {}
 "#;
 
-type Verdict = (Covariant<'static, Vec<&'static str>>, Option<BorrowRefused>);
+type Verdict = (Vec<&'static str>, Option<BorrowRefused>);
 
-fn verdicts(names_wanted: impl Iterator<Item = &'static str>) -> Covariant<'static, Vec<(&'static str, Verdict)>> {
+fn verdicts(names_wanted: impl Iterator<Item = &'static str>) -> Vec<(&'static str, Verdict)> {
     let heap = blaze_own::testing::heap();
     let alloc = heap.alloc();
     let home = crate::must_ok(std::env::var("HOME"), "HOME");

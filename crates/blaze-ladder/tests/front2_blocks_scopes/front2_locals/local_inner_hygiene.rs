@@ -413,7 +413,7 @@ fn fn_key(names: &'static Names<'static>, records: &'static Records<'static>, na
     panic!("function `{name}` not found in app");
 }
 
-fn issues(out: &BodyOut<'_>) -> Covariant<'static, Vec<Covariant<'static, String>>> {
+fn issues(out: &BodyOut<'_>) -> Vec<Covariant<'static, String>> {
     let g = a();
     let mut rows = Covariant::new(Vec::new(), g);
     { 

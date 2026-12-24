@@ -153,7 +153,7 @@ struct WorkspaceGraph {
     packages: Scratch<'static, WorkspacePackage>,
     // Use the same Hash implementation for owned keys and borrowed [u8] probes.
     // FixedState specializes only the latter to a raw byte hash.
-    by_dir: Guarded<'static, Map<Covariant<'static, Vec<u8>>, usize, BuildHasherDefault<FixedHasher>>>,
+    by_dir: Guarded<'static, Map<Vec<u8>, usize, BuildHasherDefault<FixedHasher>>>,
     dependents: Scratch<'static, Scratch<'static, usize>>,
 }
 
@@ -792,7 +792,7 @@ impl MemberPattern<'_> {
         root: &Dir<ReadWrite>,
         tree: Option<&SourceTree>,
         alloc: Alloc<'static>,
-    ) -> Result<Covariant<'static, Vec<Text>>, CliError> {
+    ) -> Result<Vec<Text>, CliError> {
         let mut dirs = Covariant::new(Vec::new(), alloc);
         dirs.push(Covariant::new(String::new(), alloc));
         for part in self.parts.iter() {
@@ -1057,7 +1057,7 @@ pub(crate) fn detect_changed_files<'a>(
     root: &Dir<ReadWrite>,
     frame: &Frame,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, Covariant<'a, String>>, CliError> {
+) -> Result<Scratch<'a, String>, CliError> {
     let mut files = CheckoutGitFiles::new(cx, root, frame);
     let answer = {
         git::answer(Question::Status { untracked: true, all: true }, "", Vcs::Served, &mut files, alloc)

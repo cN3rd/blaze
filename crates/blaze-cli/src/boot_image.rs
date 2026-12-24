@@ -3183,7 +3183,7 @@ mod tests {
 
     struct DummyFront;
     impl Publication for DummyFront {
-        fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut blaze_ladder::Covariant<'_, CapVec<u8>>) -> Result<bool, ParentError> {
+        fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut blaze_ladder::CapVec<u8>) -> Result<bool, ParentError> {
             unreachable!("image construction reads the start list's resolved position values")
         }
     }

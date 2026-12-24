@@ -124,8 +124,8 @@ pub(crate) enum DiffOutcome {
 #[must_use = "commit an unchanged edit, defer it, or submit it for acknowledgement"]
 #[derive(Debug)]
 pub(crate) struct PendingEdit {
-    pub(crate) changed_fns: Scratch<'static, (PathBuf, Covariant<'static, String>, bool)>,
-    snapshots: std::vec::Vec<(PathBuf, Option<Covariant<'static, Vec<ParsedFnSnapshot>>>)>,
+    pub(crate) changed_fns: Scratch<'static, (PathBuf, String, bool)>,
+    snapshots: std::vec::Vec<(PathBuf, Option<Vec<ParsedFnSnapshot>>)>,
     paths: BTreeSet<PathBuf>,
 }
 
@@ -154,7 +154,7 @@ struct PendingTxn {
 pub(crate) struct ParsedFnSnapshot {
     /// Item identity includes its enclosing module/trait/impl and duplicate disambiguator.
     pub(crate) key: [u8; 32],
-    pub(crate) name: Covariant<'static, String>,
+    pub(crate) name: String,
     pub(crate) sig_hash: FnSigHash,
     pub(crate) body_hash: [u8; 32],
 }
@@ -164,7 +164,7 @@ pub(crate) fn inspect_source_functions(
     path: &Path,
     src: &str,
     alloc: Alloc<'static>,
-) -> Result<Covariant<'static, Vec<ParsedFnSnapshot>>, HotReloadError> {
+) -> Result<Vec<ParsedFnSnapshot>, HotReloadError> {
     let file = LinearGuard::new(
         blaze_zir::outline_auto_extensions(src, Edition::Edition2024, Bodies::Parsed, alloc)
             .map_err(|why| {
@@ -232,7 +232,7 @@ pub(crate) struct LiveReloadSession {
     /// Re-sending the bytes of a retained record is a fatal wire error.
     inline_records: BTreeSet<[u8; 32]>,
     pending_txns: HashMap<u64, PendingTxn>,
-    source_snapshots: BTreeMap<PathBuf, Covariant<'static, Vec<ParsedFnSnapshot>>>,
+    source_snapshots: BTreeMap<PathBuf, Vec<ParsedFnSnapshot>>,
     retry_paths: BTreeSet<PathBuf>,
     watch_lost: bool,
 }
@@ -672,8 +672,8 @@ impl LiveReloadSession {
     fn inspect_changed_path(
         &mut self,
         path: &Path,
-        changed_fns: &mut Vec<(PathBuf, Covariant<'static, String>, bool)>,
-    ) -> Result<Option<Covariant<'static, Vec<ParsedFnSnapshot>>>, HotReloadError> {
+        changed_fns: &mut Vec<(PathBuf, String, bool)>,
+    ) -> Result<Option<Vec<ParsedFnSnapshot>>, HotReloadError> {
         let alloc = self.heap.alloc();
         let text = read_source(path)?;
         if text.is_some() {

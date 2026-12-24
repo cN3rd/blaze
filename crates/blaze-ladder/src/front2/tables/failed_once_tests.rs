@@ -83,7 +83,7 @@ fn label(names: Src, w: Want) -> &'static str {
 
 /// One order's run: each cell's line, by its bytes; and the cells kept frozen and failed.
 struct Run {
-    lines: Covariant<'static, Vec<([u8; WANT_BYTES], &'static str, Text)>>,
+    lines: Vec<([u8; WANT_BYTES], &'static str, Text)>,
     frozen: usize,
     failed: usize,
 }

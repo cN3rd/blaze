@@ -3320,7 +3320,7 @@ mod closure_param_regions_tests {
         }
     }
 
-    fn region_rows<'a>(body: &TypeckBody, alloc: blaze_own::Alloc<'a>) -> Covariant<'a, CapVec<RegionRow>> {
+    fn region_rows<'a>(body: &TypeckBody, alloc: blaze_own::Alloc<'a>) -> CapVec<RegionRow> {
         let mut out = Covariant::new(CapVec::with_capacity(body.closure_param_regions.len()), alloc);
         for r in body.closure_param_regions.iter() {
             out.push((r.param, r.path, r.own, r.kind));
@@ -3328,7 +3328,7 @@ mod closure_param_regions_tests {
         out
     }
 
-    fn lower_regions<'a>(source: &str, fn_name: &str, alloc: blaze_own::Alloc<'a>) -> Covariant<'a, CapVec<RegionRow>> {
+    fn lower_regions<'a>(source: &str, fn_name: &str, alloc: blaze_own::Alloc<'a>) -> CapVec<RegionRow> {
         let frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "frame");
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
@@ -3359,7 +3359,7 @@ mod closure_param_regions_tests {
         region_rows(&body.typeck, alloc)
     }
 
-    fn lower_member_regions<'a>(source: &str, method_name: &str, alloc: blaze_own::Alloc<'a>) -> Covariant<'a, CapVec<RegionRow>> {
+    fn lower_member_regions<'a>(source: &str, method_name: &str, alloc: blaze_own::Alloc<'a>) -> CapVec<RegionRow> {
         let frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "frame");
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
