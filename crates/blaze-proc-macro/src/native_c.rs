@@ -140,24 +140,25 @@ enum Fact {
 /// snapshot after compilation so the lookup memo cannot mask changed inputs.
 pub struct DiskFacts<'a> {
     fs_root: &'a bstd::fs::Dir<bstd::fs::ReadWrite>,
-    memo: Lock<Guarded<'a, CapVec<(ContentId, Fact)>>>,
+    memo: Lock<CapVec<(ContentId, Fact)>>,
+    alloc: Alloc<'a>,
 }
 
 impl<'a> DiskFacts<'a> {
     pub fn new(fs_root: &'a bstd::fs::Dir<bstd::fs::ReadWrite>, alloc: Alloc<'a>) -> DiskFacts<'a> {
-        DiskFacts { fs_root, memo: Lock::new("native_c.facts", CapVec::new()) }
+        DiskFacts { fs_root, memo: Lock::new("native_c.facts", CapVec::new()), alloc }
     }
 
     fn held(&self, key: ContentId) -> Result<(Option<Fact>, Alloc<'a>), u16> {
         let memo = self.memo.try_lock_for(LOCK_MOST).ok_or(BUSY)?;
-        let found = memo.0.binary_search_by(|(k, _)| k.0.cmp(&key.0)).ok().and_then(|at| memo.0.get(at)).map(|entry| entry.1);
-        Ok((found, memo.1))
+        let found = memo.binary_search_by(|(k, _)| k.0.cmp(&key.0)).ok().and_then(|at| memo.get(at)).map(|entry| entry.1);
+        Ok((found, self.alloc))
     }
 
     fn keep(&self, key: ContentId, fact: Fact) -> Result<(), u16> {
         let mut memo = self.memo.try_lock_for(LOCK_MOST).ok_or(BUSY)?;
-        if let Err(at) = memo.0.binary_search_by(|(k, _)| k.0.cmp(&key.0)) {
-            memo.0.insert(at, (key, fact));
+        if let Err(at) = memo.binary_search_by(|(k, _)| k.0.cmp(&key.0)) {
+            memo.insert(at, (key, fact));
         }
         Ok(())
     }

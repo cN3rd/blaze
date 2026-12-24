@@ -63,9 +63,9 @@ const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(editi
 /// The outputs record of a build script that printed `printed`.
 fn record(printed: &str) -> OutputsRef<'static> {
     let out = Outputs::read(printed.as_bytes(), "/target/debug/build/dep-0123456789abcdef/out", OutputLimits::DEFAULT, a()).unwrap_or_else(|e| panic!("{e:?}"));
-    let mut bytes = crate::guarded::guard(blaze_own::cap::Vec::new(), a());
-    {  out.encode(&mut bytes.0); }
-    let bytes: &'static [u8] = Box::leak(bytes.0.as_slice().to_vec().into_boxed_slice());
+    let mut bytes = blaze_own::cap::Vec::new();
+    {  out.encode(&mut bytes); }
+    let bytes: &'static [u8] = Box::leak(bytes.as_slice().to_vec().into_boxed_slice());
     OutputsRef::open(bytes).unwrap_or_else(|e| panic!("{e:?}"))
 }
 

@@ -357,7 +357,7 @@ pub fn total_macro_archive(name: &str, version: &str, checksum: &str) -> bool {
 /// Synthetic module exports with indices in catalog order.
 pub(crate) fn patched_module_exports(
     crate_name: &str, shared: blaze_own::SharedAlloc<'static>,
-) -> Option<crate::guarded::SharedGuarded<'static, blaze_own::cap::Vec<crate::module::Exported>>> {
+) -> Option<blaze_own::cap::Vec<crate::module::Exported>> {
     let exports = patched_exports(crate_name)?;
     let mut out = blaze_own::cap::Vec::new();
     { 
@@ -974,7 +974,7 @@ fn emit(plan: &Plan, input: &TokenStream<'_>) -> Option<String> {
         Planned::Serde(p) => emit_serde(p, input.allocator()),
         Planned::Bytemuck(p) => emit_bytemuck(p),
         Planned::Thiserror(p) => emit_thiserror(p, input),
-        Planned::DeriveMore(adt, which) => emit_derive_more(adt, which),
+        Planned::DeriveMore(adt, which) => emit_derive_more(adt, *which),
         Planned::Strum(p) => Some(emit_strum(p)),
         Planned::Source(code) => Some(code.clone()),
         Planned::Zerocopy(p) => Some(emit_zerocopy(p)),

@@ -318,22 +318,22 @@ impl fmt::Display for ComptimeScriptError {
 impl core::error::Error for ComptimeScriptError {}
 
 /// Backing storage for `Roots`, `Mounts`, and `EnvGrant` slices borrowed by `Grants<'g>`.
-pub struct TracedGrantBacking<'a> {
+pub struct TracedGrantBacking {
     tree_mount: OwnString,
     out_mount: OwnString,
     cwd: OwnString,
-    deps: Scratch<(Guarded<'a, OwnString>, Guarded<'a, OwnString>)>,
-    pub(crate) env_pairs: Scratch<(Guarded<'a, OwnString>, Guarded<'a, OwnString>)>,
+    deps: Scratch<(OwnString, OwnString)>,
+    pub(crate) env_pairs: Scratch<(OwnString, OwnString)>,
 }
 
-impl<'a> TracedGrantBacking<'a> {
+impl TracedGrantBacking {
     /// Prepares canonical mount spellings and sorted environment entries for a traced script.
     pub fn prepare(
         package: &str,
         root: &ScriptRoot,
         env: &Env<'_>,
         deps: &DepViews,
-        alloc: Alloc<'a>,
+        alloc: Alloc<'_>,
     ) -> Result<Self, ComptimeScriptError> {
         let out_dir = env
             .get("OUT_DIR")
@@ -391,7 +391,7 @@ impl<'a> TracedGrantBacking<'a> {
                     });
                 };
                 // Keep the last value in each stable run. Earlier swaps only touch the prefix.
-                if !matches!(tail.first(), Some(next) if entry.0.0.as_str() == next.0.0.as_str()) {
+                if !matches!(tail.first(), Some(next) if entry.0.as_str() == next.0.as_str()) {
                     env_pairs.swap(kept, read);
                     kept += 1;
                 }
@@ -413,7 +413,7 @@ pub struct TracedGrantSlices<'g> {
 }
 
 impl<'g, 'a> TracedGrantSlices<'g> {
-    pub fn new(backing: &'g TracedGrantBacking<'_>, alloc: Alloc<'a>) -> Result<Self, ComptimeScriptError> {
+    pub fn new(backing: &'g TracedGrantBacking, alloc: Alloc<'a>) -> Result<Self, ComptimeScriptError> {
         {
             let mut roots = Scratch::with_capacity(2 + backing.deps.len(), alloc);
             let mut mounts = Scratch::with_capacity(2 + backing.deps.len(), alloc);
@@ -429,8 +429,8 @@ impl<'g, 'a> TracedGrantSlices<'g> {
                     package: String::new(),
                     why: format!("too many dependency mounts ({}): {error:?}", backing.deps.len()),
                 })?;
-                roots.push(Root { name: label.0.as_str(), kind: RootKind::Tree { tree: Digest([0; 32]) } });
-                mounts.push(Mount { spelling: mount.0.as_bytes(), root: root_id });
+                roots.push(Root { name: label.as_str(), kind: RootKind::Tree { tree: Digest([0; 32]) } });
+                mounts.push(Mount { spelling: mount.as_bytes(), root: root_id });
             }
 
             let mut env = Scratch::new(alloc);
@@ -439,7 +439,7 @@ impl<'g, 'a> TracedGrantSlices<'g> {
                 why: format!("environment grants: {error}"),
             })?;
             for (k, v) in backing.env_pairs.iter() {
-                env.push(EnvGrant { name: k.0.as_bytes(), value: EnvValue::Set(v.0.as_bytes()) });
+                env.push(EnvGrant { name: k.as_bytes(), value: EnvValue::Set(v.as_bytes()) });
             }
 
             Ok(Self { roots, mounts, env, cwd: backing.cwd.as_bytes() })

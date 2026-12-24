@@ -72,7 +72,7 @@ use blaze_roots::{Digest, Mount, Root, RootId, RootKind, Roots};
 use bstd::procs::Exit;
 use bstd::procs::hermetic::{Capture, ClockSpec, Fault, Hermetic, HermeticCapOpts, HermeticOpts, HermeticSpec, HermeticStreams, Level, Program, ReportSpec, Stop};
 
-use crate::guarded::{Guarded, Scratch, SharedGuarded, guard, join_parts as joined, shared_guard};
+use crate::guarded::{Guarded, Scratch, guard, join_parts as joined};
 use crate::native_c::{DiskFacts, FileArea, GuestToday, Laid, ShelfClang, refused, replace_all};
 use crate::native_script::{NATIVE_BUDGET, OutDir, list_files, slice_contains as holds, store_out_dir};
 use crate::record::subdir_for_abs;
@@ -200,7 +200,7 @@ fn describe(error: &TaskError<'_, '_>, f: &mut fmt::Formatter<'_>) -> fmt::Resul
 }
 
 /// A worker's answer, as bytes in the shared heap.
-type Bytes = SharedGuarded<'static, CapVec<u8>>;
+type Bytes = CapVec<u8>;
 
 const MADE: u8 = 0;
 const FAILED: u8 = 1;
@@ -449,8 +449,8 @@ pub fn run_tasks<'a, 'b>(
         let discovery = DiskFacts::new(setting.fs_root, alloc);
         let before = GuestToday { laid: sources, facts: &discovery };
         for (index, job) in jobs.iter().enumerate() {
-            let Some(answer) = answers.0.get(index).ok_or_else(|| no_worker("missing discovery slot"))?.as_ref() else { continue };
-            let Answer::Made { reads, .. } = decode(&answer.0) else { continue };
+            let Some(answer) = answers.get(index).ok_or_else(|| no_worker("missing discovery slot"))?.as_ref() else { continue };
+            let Answer::Made { reads, .. } = decode(answer) else { continue };
             let unit = units.get(job.unit).ok_or_else(|| no_worker("missing discovery unit"))?;
             let snapshot = compile_inputs(&roots, &unit.searched, reads.as_bytes(), &before).map_err(|words| no_worker(&words))?;
             replay.push(*job);
@@ -465,10 +465,10 @@ pub fn run_tasks<'a, 'b>(
     let now = GuestToday { laid: sources, facts: &admission };
     for (at, &(index, snapshot)) in snapshots.iter().enumerate() {
         // Even failure or cancellation must replace the discovery answer.
-        let slot = answers.0.get_mut(index).ok_or_else(|| no_worker("missing discovery slot"))?;
-        *slot = rebuilt.0.get_mut(at).ok_or_else(|| no_worker("missing replay slot"))?.take();
+        let slot = answers.get_mut(index).ok_or_else(|| no_worker("missing discovery slot"))?;
+        *slot = rebuilt.get_mut(at).ok_or_else(|| no_worker("missing replay slot"))?.take();
         let Some(answer) = slot.as_ref() else { continue };
-        if let Answer::Made { reads, .. } = decode(&answer.0) {
+        if let Answer::Made { reads, .. } = decode(answer) {
             let unit = jobs.get(index).and_then(|job| units.get(job.unit)).ok_or_else(|| no_worker("missing replay unit"))?;
             let after = compile_inputs(&roots, &unit.searched, reads.as_bytes(), &now).map_err(|words| no_worker(&words))?;
             if after != snapshot {
@@ -491,7 +491,7 @@ pub fn run_tasks<'a, 'b>(
             }
             Looked::Miss { pre, free_slot } => (pre, free_slot),
         };
-        let answer = answers.0.get(answer_at).and_then(|it| it.as_ref());
+        let answer = answers.get(answer_at).and_then(|it| it.as_ref());
         answer_at += 1;
         let text = *texts.get(index(unit.request)?).ok_or_else(|| no_worker("a planned compile has no recorded request"))?;
         let command = || { c_tasks_tree::command(text, alloc) };
@@ -500,7 +500,7 @@ pub fn run_tasks<'a, 'b>(
             objects.push(FileRef { sha256: [0; 32], len: 0 });
             continue;
         };
-        match decode(&answer.0) {
+        match decode(answer) {
             Answer::Made { object, reads } => {
                 let paths = reads.split_terminator('\0');
                 let current = c_tasks::StateToday { outputs, state: unit.state, rest: &now };
@@ -652,7 +652,7 @@ fn decode(bytes: &[u8]) -> Answer<'_> {
 
 /// Each job's answer, in job order (`None`: not run, a failure stopped new compiles first);
 /// `Err` when a worker could not start.
-fn empty_worker_answers(count: usize, shared: blaze_own::SharedAlloc<'static>) -> SharedGuarded<'static, CapVec<Option<Bytes>>> {
+fn empty_worker_answers(count: usize, shared: blaze_own::SharedAlloc<'static>) -> CapVec<Option<Bytes>> {
     {
         let mut answers = CapVec::with_capacity(count.min(c_tasks::MOST_REQUESTS));
         for _ in 0..count {
@@ -667,7 +667,7 @@ fn compile_all<'b>(
     sources: &[&[Laid<'_>]],
     roots: GuestRoots<'_>,
     jobs: &[Job<'b>],
-) -> Result<SharedGuarded<'static, CapVec<Option<Bytes>>>, std::string::String> {
+) -> Result<CapVec<Option<Bytes>>, std::string::String> {
     let heap: &'static Heap = setting.heap;
     let shared = heap.shared();
     let mut answers = empty_worker_answers(jobs.len(), shared);
@@ -703,8 +703,8 @@ fn compile_all<'b>(
     });
     for one in done {
         let mut one = one?;
-        while let Some((job, answer)) = one.0.pop() {
-            *answers.0.get_mut(job).ok_or_else(|| format!("invalid compile worker job {job}"))? = Some(answer);
+        while let Some((job, answer)) = one.pop() {
+            *answers.get_mut(job).ok_or_else(|| format!("invalid compile worker job {job}"))? = Some(answer);
         }
     }
     Ok(answers)
@@ -720,7 +720,7 @@ fn worker<'b>(
     n: usize,
     next: &AtomicUsize,
     stop: &AtomicBool,
-) -> Result<SharedGuarded<'static, CapVec<(usize, Bytes)>>, std::string::String> {
+) -> Result<CapVec<(usize, Bytes)>, std::string::String> {
     let heap: &'static Heap = setting.heap;
     let shared = heap.shared();
     let mut answers = CapVec::new();
@@ -969,7 +969,7 @@ fn scratch_text<'a>(text: &str, alloc: Alloc<'a>) -> CapString {
     CapString::from(text)
 }
 
-type StepVars<'a> = CapVec<(Guarded<'a, CapString>, Guarded<'a, CapString>)>;
+type StepVars<'a> = CapVec<(CapString, CapString)>;
 
 /// Writes `bytes` to `path` inside a process tree's staging directory.
 fn write_tree_file<E>(path: &str, bytes: &[u8], on_err: impl FnOnce(&dyn fmt::Display) -> E) -> Result<std::fs::File, E> {
@@ -1016,12 +1016,12 @@ fn lay_tree<'a>(
 }
 
 fn push_unique<'a>(
-    out: &mut CapVec<(Guarded<'a, CapString>, [u8; 32])>,
+    out: &mut CapVec<(CapString, [u8; 32])>,
     host: &str,
     digest: [u8; 32],
     alloc: Alloc<'a>,
 ) {
-    if !host.is_empty() && !out.iter().any(|(seen, _)| seen.0.as_str() == host) {
+    if !host.is_empty() && !out.iter().any(|(seen, _)| seen.as_str() == host) {
         out.push((CapString::from(host), digest));
     }
 }
@@ -1030,7 +1030,7 @@ impl ShelfTree<'_> {
     /// The folders/files a step reads, each a tree root by what names it: the laid roots, the SDK,
     /// the shelf, each granted tool's runtime folders (by the tool's digest). Every host spelling
     /// is deduplicated before returning so `blaze_roots::Mounts::new` never sees a duplicate mount.
-    fn read_roots<'a>(&self, alloc: Alloc<'a>) -> Scratch<(Guarded<'a, CapString>, [u8; 32])> {
+    fn read_roots<'a>(&self, alloc: Alloc<'a>) -> Scratch<(CapString, [u8; 32])> {
         let mut out = Scratch::new(alloc);
         for laid in self.sources.iter().filter(|laid| laid.guest != self.roots.out) {
             push_unique(&mut out, laid.host, laid.digest, alloc);
@@ -1059,8 +1059,8 @@ impl ShelfTree<'_> {
                 }
                 if let Some(dyn_linker) = self.setting.sdk_dynamic_linker {
                     let covered = out.iter().any(|(seen, _)| {
-                        seen.0.as_str() == dyn_linker
-                            || dyn_linker.strip_prefix(seen.0.as_str()).map_or(false, |rest| rest.starts_with('/'))
+                        seen.as_str() == dyn_linker
+                            || dyn_linker.strip_prefix(seen.as_str()).map_or(false, |rest| rest.starts_with('/'))
                     });
                     if !covered {
                         push_unique(&mut out, dyn_linker, self.setting.sdk.digest, alloc);
@@ -1098,7 +1098,7 @@ impl ShelfTree<'_> {
 /// read root, any external whitespace-free `clang.cfg` directory (Codex #4730283384), and the
 /// writable process-tree output directory.
 fn build_tree_mounts<'a, 'b>(
-    read_roots: &'b [(Guarded<'a, CapString>, [u8; 32])],
+    read_roots: &'b [(CapString, [u8; 32])],
     external_cfg_dir: Option<&'b str>,
     output_folder: &'b str,
     key: ContentId,
@@ -1114,7 +1114,7 @@ fn build_tree_mounts<'a, 'b>(
     for (at, (folder, digest)) in read_roots.iter().enumerate() {
         let id = RootId::from_index(at).map_err(|e| fail(&["too many folders read by a process tree: ", &format!("{e:?}")]))?;
         root_list.push(Root { name: "a folder a process tree reads", kind: RootKind::Tree { tree: Digest(*digest) } });
-        mounts.push(Mount { spelling: folder.0.as_bytes(), root: id });
+        mounts.push(Mount { spelling: folder.as_bytes(), root: id });
     }
     if let Some(ext_dir) = external_cfg_dir {
         let id = RootId::from_index(root_list.len()).map_err(|e| fail(&["too many folders read by a process tree: ", &format!("{e:?}")]))?;
@@ -1219,9 +1219,9 @@ impl TreeRunner for ShelfTree<'_> {
             let short = named.as_str().get(..16).unwrap_or(named.as_str());
             let tag = { joined(&["blaze-tree-cfg-", work_tag, "-", short], alloc) };
             let (base, rel) = crate::native_unit::create_private_cfg_dir(tag.as_str(), alloc)
-                .map_err(|why| fail(&[tag.as_str(), ": ", why.0.as_str()]))?;
-            let dir = { joined(&[base.0.as_str(), "/", rel.0.as_str()], alloc) };
-            external_cfg_guard.push_external_dir(base.0.as_str(), rel.0.as_str());
+                .map_err(|why| fail(&[tag.as_str(), ": ", why.as_str()]))?;
+            let dir = { joined(&[base.as_str(), "/", rel.as_str()], alloc) };
+            external_cfg_guard.push_external_dir(base.as_str(), rel.as_str());
             Some(dir)
         } else {
             None
@@ -1404,7 +1404,7 @@ impl TreeRunner for ShelfTree<'_> {
                     }
                     vars.push((scratch_text(name, alloc), value));
                 }
-                let set = |vars: &StepVars<'a>, name: &str| vars.iter().any(|(set, _)| set.0.as_str() == name);
+                let set = |vars: &StepVars<'a>, name: &str| vars.iter().any(|(set, _)| set.as_str() == name);
                 if !set(&vars, "AR") {
                     vars.push((scratch_text("AR", alloc), joined(&[shelf, "/bin/llvm-ar"], alloc)));
                 }
@@ -1431,13 +1431,13 @@ impl TreeRunner for ShelfTree<'_> {
                     vars.push((scratch_text(name, alloc), scratch_text(value, alloc)));
                 }
                 // Sorted by name, a later value of one name the one kept.
-                vars.sort_by(|(left, _), (right, _)| left.0.as_str().cmp(right.0.as_str()));
+                vars.sort_by(|(left, _), (right, _)| left.as_str().cmp(right.as_str()));
                 vars
             };
             let env = {
                 let mut env: Scratch<(&str, &str)> = Scratch::with_capacity(vars.len(), alloc);
                 for (name, value) in vars.iter() {
-                    let (name, value) = (name.0.as_str(), value.0.as_str());
+                    let (name, value) = (name.as_str(), value.as_str());
                     match env.last_mut() {
                         Some(last) if last.0 == name => *last = (name, value),
                         Some(_) | None => env.push((name, value)),
@@ -1575,12 +1575,12 @@ fn inject_prefix_map_flags<'a>(
     maps.push_str(" -Wno-unused-command-line-argument");
     let trimmed = maps.as_str().trim_start();
     for flags in PREFIX_MAP_FLAG_VARS {
-        match vars.iter_mut().rev().find(|(name, _)| name.0.as_str() == flags) {
+        match vars.iter_mut().rev().find(|(name, _)| name.as_str() == flags) {
             Some((_, value)) => {
-                if value.0.is_empty() {
-                    value.0.push_str(trimmed);
+                if value.is_empty() {
+                    value.push_str(trimmed);
                 } else {
-                    value.0.push_str(maps.as_str());
+                    value.push_str(maps.as_str());
                 }
             }
             None => vars.push((scratch_text(flags, alloc), scratch_text(trimmed, alloc))),
@@ -1598,10 +1598,10 @@ fn inject_linux_clang_override<'a>(
 ) {
     let options = linux_clang_override_options(cfg_path, alloc);
     let mut override_val = scratch_text(options.as_str(), alloc);
-    match vars.iter().rposition(|(name, _)| name.0.as_str() == "CCC_OVERRIDE_OPTIONS") {
+    match vars.iter().rposition(|(name, _)| name.as_str() == "CCC_OVERRIDE_OPTIONS") {
         Some(at) => {
             if let Some((_, existing)) = vars.get_mut(at) {
-                let rest = existing.0.as_str().strip_prefix('#').unwrap_or(existing.0.as_str()).trim();
+                let rest = existing.as_str().strip_prefix('#').unwrap_or(existing.as_str()).trim();
                 if !rest.is_empty() {
                     override_val.push(' ');
                     override_val.push_str(rest);
@@ -1624,7 +1624,7 @@ mod tree_spelling_tests {
     };
 
     fn lookup<'a>(vars: &'a StepVars<'_>, name: &str) -> Option<&'a str> {
-        vars.iter().rev().find(|(k, _)| k.0.as_str() == name).map(|(_, v)| v.0.as_str())
+        vars.iter().rev().find(|(k, _)| k.as_str() == name).map(|(_, v)| v.as_str())
     }
 
     #[test]
@@ -1662,12 +1662,12 @@ mod tree_spelling_tests {
         let pairs = [("/package", "/h/pkg"), ("/out", "/h/t/out")];
         {
             let host = to_host("--prefix=/out -I/package/include /outer a/out /out/lib:/package CC=/out/x", &pairs, alloc);
-            assert_eq!(host.0.as_str(), "--prefix=/h/t/out -I/h/pkg/include /outer a/out /h/t/out/lib:/h/pkg CC=/h/t/out/x");
-            assert_eq!(to_host("/out", &pairs, alloc).0.as_str(), "/h/t/out", "a whole word");
-            assert_eq!(to_host("x-/out", &pairs, alloc).0.as_str(), "x-/out", "CONTROL: a flag starts with '-'");
+            assert_eq!(host.as_str(), "--prefix=/h/t/out -I/h/pkg/include /outer a/out /h/t/out/lib:/h/pkg CC=/h/t/out/x");
+            assert_eq!(to_host("/out", &pairs, alloc).as_str(), "/h/t/out", "a whole word");
+            assert_eq!(to_host("x-/out", &pairs, alloc).as_str(), "x-/out", "CONTROL: a flag starts with '-'");
         }
         let shown = { to_guest("error: /h/t/out/src/a.c:1: no /h/pkg/b.h", &pairs, alloc) };
-        assert_eq!(shown.0.as_str(), "error: /out/src/a.c:1: no /package/b.h");
+        assert_eq!(shown.as_str(), "error: /out/src/a.c:1: no /package/b.h");
     }
 
     #[test]
@@ -1691,25 +1691,25 @@ mod tree_spelling_tests {
 
         // 1. All flag vars initially unset: CFLAGS, CXXFLAGS, CPPFLAGS, ASFLAGS all get the prefix maps.
         let unset = {
-            let mut vars = guard(StepVars::new(), alloc);
-            inject_prefix_map_flags(&mut vars.0, &shown, alloc);
+            let mut vars = StepVars::new();
+            inject_prefix_map_flags(&mut vars, &shown, alloc);
             vars
         };
         for var in PREFIX_MAP_FLAG_VARS {
-            let found = unset.0.iter().find(|(k, _)| k.0.as_str() == var).map(|(_, v)| v.0.as_str());
+            let found = unset.iter().find(|(k, _)| k.as_str() == var).map(|(_, v)| v.as_str());
             assert_eq!(found, Some(expected_maps), "{var} must receive prefix-map flags when initially unset");
         }
 
         // 2. CXXFLAGS already set (plus empty CPPFLAGS): preserves existing flags, appends maps,
         //    and still inserts unset siblings cleanly.
         let preset = {
-            let mut vars = guard(StepVars::new(), alloc);
-            vars.0.push((scratch_text("CXXFLAGS", alloc), scratch_text("-O2 -std=c++17", alloc)));
-            vars.0.push((scratch_text("CPPFLAGS", alloc), scratch_text("", alloc)));
-            inject_prefix_map_flags(&mut vars.0, &shown, alloc);
+            let mut vars = StepVars::new();
+            vars.push((scratch_text("CXXFLAGS", alloc), scratch_text("-O2 -std=c++17", alloc)));
+            vars.push((scratch_text("CPPFLAGS", alloc), scratch_text("", alloc)));
+            inject_prefix_map_flags(&mut vars, &shown, alloc);
             vars
         };
-        let lookup = |name: &str| preset.0.iter().rev().find(|(k, _)| k.0.as_str() == name).map(|(_, v)| v.0.as_str());
+        let lookup = |name: &str| preset.iter().rev().find(|(k, _)| k.as_str() == name).map(|(_, v)| v.as_str());
         assert_eq!(
             lookup("CXXFLAGS"),
             Some("-O2 -std=c++17 -ffile-prefix-map=/h/work/abc-123-0/out=/out -ffile-prefix-map=/h/pkg=/package -Wno-unused-command-line-argument"),
@@ -1783,20 +1783,20 @@ mod tree_spelling_tests {
         let cfg_path = "/h/work/trees/abc/clang.cfg";
 
         let mixed_vars = {
-            let mut vars = guard(StepVars::new(), alloc);
-            vars.0.push((scratch_text("CFLAGS", alloc), scratch_text("-O2 -Wl,--sysroot=/linker-only", alloc)));
-            vars.0.push((scratch_text("CXXFLAGS", alloc), scratch_text("--sysroot=/custom", alloc)));
-            vars.0.push((scratch_text("LDFLAGS", alloc), scratch_text("-Wl,--as-needed", alloc)));
-            inject_linux_clang_override(&mut vars.0, cfg_path, alloc);
+            let mut vars = StepVars::new();
+            vars.push((scratch_text("CFLAGS", alloc), scratch_text("-O2 -Wl,--sysroot=/linker-only", alloc)));
+            vars.push((scratch_text("CXXFLAGS", alloc), scratch_text("--sysroot=/custom", alloc)));
+            vars.push((scratch_text("LDFLAGS", alloc), scratch_text("-Wl,--as-needed", alloc)));
+            inject_linux_clang_override(&mut vars, cfg_path, alloc);
             vars
         };
         assert_eq!(
-            lookup(&mixed_vars.0, "CCC_OVERRIDE_OPTIONS"),
+            lookup(&mixed_vars, "CCC_OVERRIDE_OPTIONS"),
             Some("#^--config=/h/work/trees/abc/clang.cfg s/^-isysroot$/--sysroot/ s/^-isysroot(.+)/--sysroot=\\1/")
         );
-        assert_eq!(lookup(&mixed_vars.0, "CFLAGS"), Some("-O2 -Wl,--sysroot=/linker-only"));
-        assert_eq!(lookup(&mixed_vars.0, "CXXFLAGS"), Some("--sysroot=/custom"));
-        assert_eq!(lookup(&mixed_vars.0, "LDFLAGS"), Some("-Wl,--as-needed"));
+        assert_eq!(lookup(&mixed_vars, "CFLAGS"), Some("-O2 -Wl,--sysroot=/linker-only"));
+        assert_eq!(lookup(&mixed_vars, "CXXFLAGS"), Some("--sysroot=/custom"));
+        assert_eq!(lookup(&mixed_vars, "LDFLAGS"), Some("-Wl,--as-needed"));
 
         // Simulated `configure` output (`Makefile` / `config.status`) recording effective `CFLAGS`
         // and `LDFLAGS` must pass step 6's host-path check with zero `TreeRan::HostPath` matches.
@@ -1804,29 +1804,29 @@ mod tree_spelling_tests {
             alloc,
             format_args!(
                 "CFLAGS = {}\nCXXFLAGS = {}\nCPPFLAGS = {}\nASFLAGS = {}\nLDFLAGS = {}\n",
-                lookup(&mixed_vars.0, "CFLAGS").unwrap_or(""),
-                lookup(&mixed_vars.0, "CXXFLAGS").unwrap_or(""),
-                lookup(&mixed_vars.0, "CPPFLAGS").unwrap_or(""),
-                lookup(&mixed_vars.0, "ASFLAGS").unwrap_or(""),
-                lookup(&mixed_vars.0, "LDFLAGS").unwrap_or(""),
+                lookup(&mixed_vars, "CFLAGS").unwrap_or(""),
+                lookup(&mixed_vars, "CXXFLAGS").unwrap_or(""),
+                lookup(&mixed_vars, "CPPFLAGS").unwrap_or(""),
+                lookup(&mixed_vars, "ASFLAGS").unwrap_or(""),
+                lookup(&mixed_vars, "LDFLAGS").unwrap_or(""),
             ),
         );
         let leaked_host = shown
             .iter()
             .map(|(_, host)| *host)
-            .find(|host| holds(generated_makefile.0.as_bytes(), host.as_bytes()))
-            .or_else(|| holds(generated_makefile.0.as_bytes(), folder.as_bytes()).then_some(folder));
-        assert_eq!(leaked_host, None, "generated Makefile must not contain any host folder: {}", generated_makefile.0.as_str());
+            .find(|host| holds(generated_makefile.as_bytes(), host.as_bytes()))
+            .or_else(|| holds(generated_makefile.as_bytes(), folder.as_bytes()).then_some(folder));
+        assert_eq!(leaked_host, None, "generated Makefile must not contain any host folder: {}", generated_makefile.as_str());
 
         // Existing `CCC_OVERRIDE_OPTIONS` is preserved after our per-invocation config/rewrites.
         let preset_override = {
-            let mut vars = guard(StepVars::new(), alloc);
-            vars.0.push((scratch_text("CCC_OVERRIDE_OPTIONS", alloc), scratch_text("#+-O1", alloc)));
-            inject_linux_clang_override(&mut vars.0, cfg_path, alloc);
+            let mut vars = StepVars::new();
+            vars.push((scratch_text("CCC_OVERRIDE_OPTIONS", alloc), scratch_text("#+-O1", alloc)));
+            inject_linux_clang_override(&mut vars, cfg_path, alloc);
             vars
         };
         assert_eq!(
-            lookup(&preset_override.0, "CCC_OVERRIDE_OPTIONS"),
+            lookup(&preset_override, "CCC_OVERRIDE_OPTIONS"),
             Some("#^--config=/h/work/trees/abc/clang.cfg s/^-isysroot$/--sysroot/ s/^-isysroot(.+)/--sysroot=\\1/ +-O1")
         );
     }
@@ -1885,7 +1885,7 @@ mod tree_spelling_tests {
             demand: &[],
         };
         let read_roots = { tree.read_roots(alloc) };
-        let hosts: std::vec::Vec<&str> = read_roots.iter().map(|(h, _)| h.0.as_str()).collect();
+        let hosts: std::vec::Vec<&str> = read_roots.iter().map(|(h, _)| h.as_str()).collect();
         assert_eq!(
             hosts,
             std::vec![
@@ -1970,7 +1970,7 @@ mod tree_spelling_tests {
             demand: &[],
         };
         let read_roots = { tree.read_roots(alloc) };
-        let hosts: std::vec::Vec<&str> = read_roots.iter().map(|(h, _)| h.0.as_str()).collect();
+        let hosts: std::vec::Vec<&str> = read_roots.iter().map(|(h, _)| h.as_str()).collect();
         assert!(hosts.contains(&"/usr/include"), "FHS must grant /usr/include: {hosts:?}");
         assert!(hosts.contains(&"/usr/lib/aarch64-linux-gnu/crt1.o"), "FHS must grant hashed crt1.o: {hosts:?}");
         assert!(hosts.contains(&"/usr/lib/aarch64-linux-gnu/libc.so.6"), "FHS must grant hashed libc.so.6: {hosts:?}");

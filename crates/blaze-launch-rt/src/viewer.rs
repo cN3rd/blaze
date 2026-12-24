@@ -47,7 +47,7 @@ use blaze_sys::Fd;
 use blaze_sys::posix::io::{PollEvents, PollFd};
 use blaze_own::{Alloc, Arc, Share, SharedAlloc, cap::{String as CapString, Vec as CapVec}};
 
-use crate::guarded::{Covariant, Guarded, format as format_guarded, guard};
+use crate::guarded::format as format_guarded;
 use crate::telemetry::{Event, MappedRing};
 
 use self::pump::{Action, ConnId, Listed, Pump, Ring, RingStats, RunMeta};
@@ -402,7 +402,7 @@ impl<'a> Loop<'a> {
             watch,
             _viewer_lock: viewer_lock,
             pump: Pump::new(pump::Config::new(config.idle_expiry), now, alloc),
-            conns: Covariant::new(CapVec::new(), alloc),
+            conns: CapVec::new(),
             next_conn: 0,
             fds: CapVec::new(),
             seen: CapVec::new(),
@@ -496,7 +496,7 @@ impl<'a> Loop<'a> {
         None
     }
 
-    fn act(&mut self, action: &Action<'a>) -> Option<Ended> {
+    fn act(&mut self, action: &Action) -> Option<Ended> {
         match action {
             Action::ListDir => {
                 if let Err(error) = self.list() {
@@ -1116,7 +1116,7 @@ fn nanos_since_epoch(at: SystemTime) -> u64 {
 }
 
 /// The file at `path`, refused (`FileTooLarge`) past `most` bytes.
-fn read_bounded<'a, P: AsRef<Path> + ?Sized>(path: &P, most: usize, alloc: Alloc<'a>) -> io::Result<Guarded<'a, CapVec<u8>>> {
+fn read_bounded<P: AsRef<Path> + ?Sized>(path: &P, most: usize, alloc: Alloc<'_>) -> io::Result<CapVec<u8>> {
     use std::os::unix::fs::OpenOptionsExt;
 
     // The viewer has one event loop. A FIFO must not wait for a writer on open.
@@ -1412,7 +1412,7 @@ mod tests {
         for (len, header) in [(0usize, 2usize), (125, 2), (126, 4), (65535, 4), (65536, 10)] {
             let mut out = CapVec::new();
             let payload = CapVec::from_iter(core::iter::repeat_n(7u8, len));
-            assert!(push_ws_frame(&mut out.get_mut().0, 0, 0x82, payload.as_slice()));
+            assert!(push_ws_frame(&mut out, 0, 0x82, payload.as_slice()));
             assert_eq!(out.as_slice().len(), header + len, "a frame of {len} bytes");
         }
     }
@@ -1458,10 +1458,10 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut out = CapVec::from_iter(core::iter::repeat_n(0u8, MOST_QUEUED - 3));
-            assert!(!push_ws_frame(&mut out.get_mut().0, 0, 0x8a, b"hi"));
+            assert!(!push_ws_frame(&mut out, 0, 0x8a, b"hi"));
             assert_eq!(out.as_slice().len(), MOST_QUEUED - 3);
-            assert!(push_ws_frame(&mut out.get_mut().0, 1, 0x8a, b"hi"));
-            assert!(!push_ws_frame(&mut out.get_mut().0, 1, 0x88, &[]));
+            assert!(push_ws_frame(&mut out, 1, 0x8a, b"hi"));
+            assert!(!push_ws_frame(&mut out, 1, 0x88, &[]));
         }
     }
 

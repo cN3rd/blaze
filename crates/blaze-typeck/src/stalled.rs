@@ -327,7 +327,7 @@ fn decide<'a, 's, W: World>(
                 superset_open: false,
                 in_foreign: false,
                 first_superset: None,
-                open_interiors: Guarded::new(CapVec::new(), alloc),
+                open_interiors: CapVec::new(),
                 remaining: MAX_TYPE_STEPS,
             };
             let g = import_row(row, &mut cx, &mut src, record, body.owner)?;
@@ -539,7 +539,7 @@ fn verify_without_superset<'a, W: World>(
         superset_open: true,
         in_foreign: false,
         first_superset: None,
-        open_interiors: Guarded::new(CapVec::new(), alloc),
+        open_interiors: CapVec::new(),
         remaining: MAX_TYPE_STEPS,
     };
     let goal2 = import_row(row, &mut cx2, &mut src, record, body.owner)?;
@@ -804,7 +804,7 @@ fn unsize_storage<W: World>(
                             superset_open: true,
                             in_foreign: false,
                             first_superset: None,
-                            open_interiors: Guarded::new(CapVec::new(), alloc),
+                            open_interiors: CapVec::new(),
                             remaining: MAX_TYPE_STEPS,
                         };
                         import(cx, &mut src, types, field, &[], 0)?

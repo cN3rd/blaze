@@ -1110,7 +1110,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             bindings: crate::zir::Guarded::new(crate::CallBindings::new(), alloc),
             target_ptr_bits: None,
             arg_specs: &[],
-            named_fixes: crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc),
+            named_fixes: Vec::new(),
             callee_head: Vec::new_in(alloc),
             callee_links: Vec::new_in(alloc),
             defs: Vec::new_in(alloc),
@@ -1121,7 +1121,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             capture_place_rows: Vec::new_in(alloc),
             capture_proj_rows: Vec::new_in(alloc),
             diags: Vec::new_in(alloc),
-            why_steps: crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc),
+            why_steps: Vec::new(),
             alias_work: Vec::new_in(alloc),
             alias_done: HashMap::new_in(alloc),
             alias_items: Vec::new_in(alloc),
@@ -1172,7 +1172,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             unsized_arg_hints: Vec::new_in(alloc),
             deferred: crate::zir::Guarded::new(DeferredChecks::new(), alloc),
             opening: false,
-            rpitit: crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc),
+            rpitit: Vec::new(),
             promoted: Vec::new_in(alloc),
             projected: Vec::new_in(alloc),
             sig_rows: false,
@@ -1975,7 +1975,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 v.push(self.ty.list_get(l, i));
             }
         }
-        Ok(crate::zir::Guarded::new(blaze_own::LinearGuard::dismiss(v), self.alloc))
+        Ok(blaze_own::LinearGuard::dismiss(v))
     }
 
     /// One level of `t`, resolved at its top.
@@ -2506,7 +2506,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     /// the walk).
     fn why_chain(&mut self, trait_: ItemKey, args: TyList) -> Result<Option<crate::diag::PendingWhy>, Stop> {
         let start = self.why_steps.len();
-        let Some(leaf) = self.ty.why_chain(Goal::Trait { trait_, args }, self.why_steps, &mut self.reads)? else {
+        let Some(leaf) = self.ty.why_chain(Goal::Trait { trait_, args }, &mut self.why_steps, &mut self.reads)? else {
             self.why_steps.truncate(start);
             return Ok(None);
         };
@@ -2548,7 +2548,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     /// `None`, and no step, when the goal is decided under the walk.
     fn why_maybe_chain(&mut self, goal: Goal) -> Result<Option<crate::diag::PendingWhy>, Stop> {
         let start = self.why_steps.len();
-        let Some(leaf) = self.ty.why_maybe_chain(goal, self.why_steps, &mut self.reads)? else {
+        let Some(leaf) = self.ty.why_maybe_chain(goal, &mut self.why_steps, &mut self.reads)? else {
             self.why_steps.truncate(start);
             return Ok(None);
         };
@@ -4032,7 +4032,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let out = {
             let mut out = out;
             if self.plant == Plant::AutoderefShort && out.0.len() > 1 {
-                out.0.value_mut().pop();
+                out.0.pop();
             }
             out
         };
@@ -4040,9 +4040,9 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     }
 
     fn autoderef_all(&mut self, base: Ty, raw_ptrs: bool) -> Result<(blaze_own::cap::Vec<Step>, bool), Stop> {
-        let mut steps = crate::zir::Guarded::new(blaze_own::cap::Vec::new(), self.alloc);
+        let mut steps = Vec::new();
         let mut cur = self.try_structurally_resolve(base)?;
-        steps.value_mut().push(Step { ty: cur, overloaded: false });
+        steps.push(Step { ty: cur, overloaded: false });
         for _ in 0..RECURSION_LIMIT {
             let (next, overloaded) = match self.view(cur) {
                 TyView::Ref(_, t) | TyView::OutRef(t) => (t, false),
@@ -4065,7 +4065,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 | TyView::ExAuto(_) => return Ok((steps, false)),
             };
             cur = self.try_structurally_resolve(next)?;
-            steps.value_mut().push(Step { ty: cur, overloaded });
+            steps.push(Step { ty: cur, overloaded });
         }
         Ok((steps, true))
     }

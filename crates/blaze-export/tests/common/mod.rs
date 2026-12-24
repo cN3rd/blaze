@@ -1,4 +1,4 @@
-//! Test fixtures and exported bytes share one test heap for allocation and teardown.
+//! Test fixtures needing explicit teardown use the test heap; exported bytes drop normally.
 
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 
@@ -8,7 +8,7 @@ pub(crate) type TestResult<T = ()> = Result<T, self::test_alloc::boxed::Box<dyn 
 
 pub(crate) type TestGuard<T> = LinearGuard<T, fn(T)>;
 
-pub(crate) type TestBytes = TestGuard<Vec<u8>>;
+pub(crate) type TestBytes = Vec<u8>;
 
 pub(crate) fn guard_bytes(#[blaze::consumes] bytes: Vec<u8>) -> TestBytes {
     bytes

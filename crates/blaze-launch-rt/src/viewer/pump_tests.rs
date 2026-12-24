@@ -64,11 +64,11 @@ fn with_run(waiting: u64) -> Pump<'static, Queue> {
     pump
 }
 
-fn frames(actions: &[Action<'_>]) -> usize {
+fn frames(actions: &[Action]) -> usize {
     actions.iter().filter(|action| matches!(action, Action::BroadcastBinary { .. })).count()
 }
 
-fn listings(actions: &[Action<'_>]) -> usize {
+fn listings(actions: &[Action]) -> usize {
     actions.iter().filter(|action| matches!(action, Action::ListDir)).count()
 }
 
@@ -274,7 +274,7 @@ fn collected_runs_and_survivors_keep_id_order() {
         [Action::Remove { stem: first }, Action::Remove { stem: second }, Action::BroadcastText { .. }]
             if first.as_str() == "a" && second.as_str() == "c"
     ));
-    assert!(pump.runs.get().0.iter().map(|run| run.id.as_str()).eq(["b", "d"]));
+    assert!(pump.runs.iter().map(|run| run.id.as_str()).eq(["b", "d"]));
 }
 
 #[test]

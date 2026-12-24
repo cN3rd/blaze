@@ -23,7 +23,7 @@ use core::time::Duration;
 
 use blaze_own::{Alloc, cap::{String, Vec}};
 
-use crate::guarded::{Covariant, Guarded, guard, write_fmt};
+use crate::guarded::write_fmt;
 
 use super::resources::push_json_text;
 
@@ -74,16 +74,16 @@ pub(super) struct RunMeta {
     pub slots: Vec<(u32, String)>,
 }
 
-impl<'a> RunMeta {
+impl RunMeta {
     /// The meta of run `stem` from the file's `text`; for a field the text lacks (or no text:
     /// the file is missing), the package is the stem and the start `now_ms`.
-    pub(super) fn parse(text: Option<&str>, stem: &str, now_ms: u64, alloc: Alloc<'a>) -> RunMeta {
+    pub(super) fn parse(text: Option<&str>, stem: &str, now_ms: u64, alloc: Alloc<'_>) -> RunMeta {
         {
             let mut meta = RunMeta {
                 pid: 0,
                 package: String::from(stem),
                 started_ms: now_ms,
-                slots: Covariant::new(Vec::new(), alloc),
+                slots: Vec::new(),
             };
             let mut slots = Vec::new();
             for (line_no, line) in text.unwrap_or("").lines().enumerate() {
@@ -168,46 +168,46 @@ impl Config {
 }
 
 /// What the driver is asked to do.
-pub(super) enum Action<'a> {
+pub(super) enum Action {
     /// List the runs directory and answer [`Pump::listed`].
     ListDir,
     /// Attach `<stem>.telem` and read `<stem>.meta`; answer [`Pump::attached`] or
     /// [`Pump::attach_failed`].
-    Attach { stem: Guarded<'a, String> },
+    Attach { stem: String },
     /// Read the build `<name>`; answer [`Pump::build_read`].
-    ReadBuild { name: Guarded<'a, String>, modified: u64 },
+    ReadBuild { name: String, modified: u64 },
     /// Watch process `pid` for its exit; answer [`Pump::exited`] when it exits (at once if it
     /// is gone already) or [`Pump::watch_failed`].
     WatchExit { pid: u32 },
     /// Delete `<stem>.telem` and `<stem>.meta`: its run is dead and collected.
-    Remove { stem: Guarded<'a, String> },
+    Remove { stem: String },
     /// A text frame to one viewer.
-    SendText { to: ConnId, text: Guarded<'a, String> },
+    SendText { to: ConnId, text: String },
     /// A text frame to every viewer.
-    BroadcastText { text: Guarded<'a, String> },
+    BroadcastText { text: String },
     /// A binary frame to every viewer.
-    BroadcastBinary { bytes: Guarded<'a, Vec<u8>> },
+    BroadcastBinary { bytes: Vec<u8> },
     /// Something refused, for the viewer's log.
-    Report { error: PumpError<'a> },
+    Report { error: PumpError },
     /// The idle expiry passed: stop serving.
     Stop,
 }
 
 /// What the core refused, by what it is about.
 #[derive(Debug)]
-pub(super) enum PumpError<'a> {
+pub(super) enum PumpError {
     /// `<stem>.telem` did not attach in `tries` tries; `why` is the last refusal.
-    AttachRefused { stem: Guarded<'a, String>, tries: u32, why: Guarded<'a, String> },
+    AttachRefused { stem: String, tries: u32, why: String },
     /// Run `stem`'s process `pid` could not be watched for its exit: `errno`. The run stays
     /// live (nothing says it ended), so the viewer does not expire while it is listed.
-    WatchRefused { stem: Guarded<'a, String>, pid: u32, errno: u16, name: &'static str },
+    WatchRefused { stem: String, pid: u32, errno: u16, name: &'static str },
     /// The runs directory holds more runs than [`Config::runs_most`]: `stem` is not tracked.
-    TooManyRuns { stem: Guarded<'a, String> },
+    TooManyRuns { stem: String },
     /// ... or more builds than [`Config::builds_most`]: `name` is not read.
-    TooManyBuilds { name: Guarded<'a, String> },
+    TooManyBuilds { name: String },
 }
 
-impl core::fmt::Display for PumpError<'_> {
+impl core::fmt::Display for PumpError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             PumpError::AttachRefused { stem, tries, why } => {
@@ -271,7 +271,7 @@ pub(super) struct Pump<'a, R: Ring> {
     idle_since: Option<Duration>,
     ticks: u32,
     stopped: bool,
-    actions: Vec<Action<'a>>,
+    actions: Vec<Action>,
     runs_changed: bool,
     builds_changed: bool,
     scratch: Vec<u8>,
@@ -284,16 +284,16 @@ impl<'a, R: Ring> Pump<'a, R> {
             alloc,
             config,
             now,
-            runs: Covariant::new(Vec::new(), alloc),
-            builds: Covariant::new(Vec::new(), alloc),
+            runs: Vec::new(),
+            builds: Vec::new(),
             viewers: Vec::new(),
-            attaching: Covariant::new(Vec::new(), alloc),
+            attaching: Vec::new(),
             listing: Listing::Idle,
             next_tick: None,
             idle_since: None,
             ticks: 0,
             stopped: false,
-            actions: Covariant::new(Vec::new(), alloc),
+            actions: Vec::new(),
             runs_changed: false,
             builds_changed: false,
             scratch: Vec::new(),
@@ -305,7 +305,7 @@ impl<'a, R: Ring> Pump<'a, R> {
 
     /// Emit each full snapshot once after its batch of changes. Queuing every
     /// intermediate prefix would retain quadratic bytes until the next take.
-    pub(super) fn take_actions(&mut self) -> Vec<Action<'a>> {
+    pub(super) fn take_actions(&mut self) -> Vec<Action> {
         { 
             if self.runs_changed {
                 let text = self.runs_json();

@@ -1419,7 +1419,7 @@ impl HermeticClangProbe {
         let (dir_name, task_rel, task_dir) = {
             make_unique_task_dir(&work_root, &clock, &stage_cx, alloc)
         }?;
-        let task_real = format_scratch(alloc, format_args!("{}/{}", self.work_root.as_str(), dir_name.0.as_str()));
+        let task_real = format_scratch(alloc, format_args!("{}/{}", self.work_root.as_str(), dir_name.as_str()));
         let guard = TaskDirGuard { io: &self.io, work_root: &work_root, task_rel, cleaned: false };
 
         let run_res = {
@@ -1518,11 +1518,11 @@ impl HermeticClangProbe {
             };
             let local_name = placeholder_filename(spelled.as_str(), alloc);
             let file_rel = bstd::path::Path::new(local_name.as_str())
-                .map_err(|e| own_fmt(format_args!("invalid probe input `{}`: {e}", local_name.0.as_str()), alloc))?;
-            let host_file = format_scratch(alloc, format_args!("{task_real}/{}", local_name.0.as_str()));
+                .map_err(|e| own_fmt(format_args!("invalid probe input `{}`: {e}", local_name.as_str()), alloc))?;
+            let host_file = format_scratch(alloc, format_args!("{task_real}/{}", local_name.as_str()));
             task_dir
                 .publish(stage_cx, &file_rel, bstd::fs::Content::bytes(bytes), bstd::fs::Durable::No)
-                .map_err(|e| own_fmt(format_args!("write probe input {}: {e}", host_file.0.as_str()), alloc))?;
+                .map_err(|e| own_fmt(format_args!("write probe input {}: {e}", host_file.as_str()), alloc))?;
             placeholders.push((spelled.as_str(), host_file));
         }
 
@@ -1534,7 +1534,7 @@ impl HermeticClangProbe {
                 if spelled.as_str().starts_with(c_tasks_probe::OUTPUT)
                     && !placeholders.iter().any(|(k, _)| *k == spelled.as_str()) {
                     let local_name = placeholder_filename(spelled.as_str(), alloc);
-                    let host_file = format_scratch(alloc, format_args!("{task_real}/{}", local_name.0.as_str()));
+                    let host_file = format_scratch(alloc, format_args!("{task_real}/{}", local_name.as_str()));
                     placeholders.push((spelled.as_str(), host_file));
                 }
             }
@@ -1751,7 +1751,7 @@ fn make_unique_task_dir<'a>(
     clock: &bstd::clock::Clock,
     cx: &bstd::cx::Cx,
     alloc: Alloc<'a>,
-) -> Result<(Guarded<'a, String>, bstd::path::Path, bstd::fs::Dir<bstd::fs::ReadWrite>), GuardedString<'a>>
+) -> Result<(String, bstd::path::Path, bstd::fs::Dir<bstd::fs::ReadWrite>), GuardedString<'a>>
 {
     let wall = clock.wall().as_ns();
     let pid = process::id();
@@ -1759,7 +1759,7 @@ fn make_unique_task_dir<'a>(
         let seq = PROBE_SEQ.fetch_add(1, Ordering::Relaxed);
         let dir_name = format_scratch(alloc, format_args!("p-{pid}-{wall:x}-{seq}"));
         let task_rel = bstd::path::Path::new(dir_name.as_str())
-            .map_err(|e| own_fmt(format_args!("invalid c-probe task dir `{}`: {e}", dir_name.0.as_str()), alloc))?;
+            .map_err(|e| own_fmt(format_args!("invalid c-probe task dir `{}`: {e}", dir_name.as_str()), alloc))?;
         match work_root.make_dir(cx, &task_rel, bstd::fs::Durable::No) {
             Ok(dir) => return Ok((dir_name, task_rel, dir)),
             Err(e) if e.kind == bstd::fs::FsKind::Exists => continue,

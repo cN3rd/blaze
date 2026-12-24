@@ -247,13 +247,10 @@ impl<'a> FirstCalls<'a> {
         if self.closed || self.seen.contains_key(&symbol) {
             return Ok(());
         }
-        let seen = self.seen;
-        { let alloc = *alloc;
-            // Reserve before inserting. Either failure must leave the symbol retryable.
-            self.startup.order.try_reserve(1)?;
-            if seen.insert(symbol, ()).is_none() {
-                self.startup.order.push(symbol);
-            }
+        // Reserve before inserting. A failed reservation must leave the symbol retryable.
+        self.startup.order.try_reserve(1)?;
+        if self.seen.insert(symbol, ()).is_none() {
+            self.startup.order.push(symbol);
         }
         Ok(())
     }

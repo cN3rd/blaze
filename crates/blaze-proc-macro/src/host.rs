@@ -48,7 +48,7 @@ use blaze_own::Alloc;
 use bstd::sync::PublishOnce;
 
 use crate::{
-    guarded::{Scratch, shared_guard},
+    guarded::Scratch,
     confined_worker::{ConfinedWorkerPool, MAX_PAYLOAD_BYTES, WORKER_EXPAND_DEADLINE},
     hook::AtomicList,
     module::{Exported, ModuleRecord, SAFETY_MARKER_FILE, sha256_hex},
@@ -1075,7 +1075,7 @@ pub(crate) fn output_from_host(ctx: &mut CallContext, slice: &[u8]) {
         ctx.stop = Some(Stop(format!("gave {} bytes of output, more than its {}", slice.len(), ctx.output_limit)));
         return;
     }
-    { let alloc = ctx.comptime_reply.1;
+    { let alloc = Alloc::global();
         let mut output = Scratch::new(alloc);
         match output.try_extend_from_slice(slice) {
             Ok(()) => ctx.output = Some(output),
@@ -1321,7 +1321,7 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
         }
         Call::EnvAll => {
             let package = ctx.sandbox.track_env_names();
-            let alloc = ctx.comptime_reply.1;
+            let alloc = Alloc::global();
             let mut words = { Scratch::new(alloc) };
             for name in package.env_names() {
                 match ctx.sandbox.var(name) {
@@ -1409,7 +1409,7 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
             if len > WireLimits::SHIPPED.most_random {
                 write_comptime_answer(ctx, &Answer::Error(SysError::TooLarge))
             } else {
-                let alloc = ctx.comptime_reply.1;
+                let alloc = Alloc::global();
                 let mut zeros = { Scratch::new(alloc) };
                 if let Err(error) = { zeros.try_resize(crate::wide(len), 0u8) } {
                     ctx.stop = Some(Stop(format!("allocating {len} bytes of deterministic entropy: {error:?}")));

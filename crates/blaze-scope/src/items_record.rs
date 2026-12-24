@@ -1667,8 +1667,8 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     // The impl or refused call key breaks ties, so sorting needs no heap scratch.
     impls.sort_unstable_by(|a, b| (a.trait_path.as_bytes(), a.module, a.key).cmp(&(b.trait_path.as_bytes(), b.module, b.key)));
     #[cfg(test)]
-    if plant::is(plant::Plant::DropImpl) && !impls.0.is_empty() {
-        impls.0.remove(0);
+    if plant::is(plant::Plant::DropImpl) && !impls.is_empty() {
+        impls.remove(0);
     }
     let impls = impls.as_slice();
 
@@ -4881,11 +4881,11 @@ extern "system" { pub fn host_call(); }
         );
         for text in [chars, deep.as_str(), "{ #![blaze::sans_io] }", "{ #![bad[ } { #![blaze::sans_io] }"] {
             {
-                let mut intervals = guard(blaze_own::cap::Vec::new(), alloc);
-                let index = SansIoFileIndex::new(text, &mut intervals.0, alloc);
+                let mut intervals = blaze_own::cap::Vec::new();
+                let index = SansIoFileIndex::new(text, &mut intervals, alloc);
                 for offset in 0..=text.len() + 1 {
                     assert_eq!(
-                        index.contains(intervals.0.as_slice(), offset),
+                        index.contains(intervals.as_slice(), offset),
                         enclosing_block_has_sans_io(text, offset),
                         "scope at byte {offset} of {text:?}",
                     );

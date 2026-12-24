@@ -421,7 +421,7 @@ impl<'o, 'a> Stream<'o, 'a> {
             None
         };
         let enclosing_functions = (active.0 & bit(Check::CognitiveComplexity) != 0)
-            .then(|| crate::LintOutput::keep(Vec::new(), alloc));
+            .then(|| crate::LintOutput::keep_std(Vec::new(), alloc));
         Self { active, wave2_state, enclosing_functions, out: Some(out), ..Self::disabled() }
     }
 

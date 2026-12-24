@@ -509,9 +509,9 @@ fn an_include_of_a_concat_of_env_out_dir_reads_the_build_script_s_file() {
     outputs
         .add_file("private.rs", b"pub mod serde_core_private { pub struct Content; }\n", blaze_build_script::outputs::FileLimits::DEFAULT, Alloc::global())
         .unwrap_or_else(|e| panic!("the record's file: {e:?}"));
-    let mut bytes = crate::guarded::guard(blaze_own::cap::Vec::new(), Alloc::global());
-    {  outputs.encode(&mut bytes.0); }
-    let bytes: &'static [u8] = Vec::leak(bytes.0.as_slice().to_vec());
+    let mut bytes = blaze_own::cap::Vec::new();
+    {  outputs.encode(&mut bytes); }
+    let bytes: &'static [u8] = Vec::leak(bytes.as_slice().to_vec());
     let record = blaze_build_script::outputs::OutputsRef::open(bytes).unwrap_or_else(|e| panic!("the record opens: {e:?}"));
     let mut serde = input("serde", "/serde/src/lib.rs", &[]);
     serde.shown_from = "/serde/";

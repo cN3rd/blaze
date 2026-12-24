@@ -896,7 +896,7 @@ pub(super) struct HashIndexMap<'a, V> {
 
 impl<'a, V> HashIndexMap<'a, V> {
     pub(super) fn new_in(alloc: Alloc<'a>) -> Self {
-        Self { entries: Covariant::new(cap::Vec::new(), alloc), slots: cap::Vec::new(), alloc }
+        Self { entries: cap::Vec::new(), slots: cap::Vec::new(), alloc }
     }
 
     pub(super) fn len(&self) -> usize {
@@ -1081,7 +1081,7 @@ impl<'a> TierUpTracker {
 
     fn ensure_slot(&mut self, slot: SlotId) {
         let want = slot.index().saturating_add(1);
-        let states = self.states;
+        let states = &mut self.states;
         { 
             while states.len() < want {
                 states.push(AtomicU8::new(TierState::Cold.as_u8()));
@@ -1214,7 +1214,7 @@ struct PendingPatch {
 
 /// Verified opt `CodeRecord` bytes delivered via `TierUpDown::Ready`, held under `BYTES_HELD_MOST`.
 struct TierUpRecords<'a> {
-    held: HashIndexMap<'a, Guarded<'a, cap::Vec<u8>>>,
+    held: HashIndexMap<'a, cap::Vec<u8>>,
     counted: u64,
     alloc: Alloc<'a>,
 }
@@ -1252,7 +1252,7 @@ impl<'a> TierUpRecords<'a> {
     }
 
     fn get(&self, record: RecordId) -> Option<&[u8]> {
-        self.held.get(&record.0).map(|bytes| bytes.get().0.as_slice())
+        self.held.get(&record.0).map(|bytes| bytes.as_slice())
     }
 }
 
@@ -1264,7 +1264,7 @@ pub struct RunMode<'a> {
     /// One input per emitted placement, including ordinary publications with zero rows and
     /// optional inlined callee slots for optimized promotions.
     /// A repeated answer that FirstCall coalesces has no placement and takes no entry.
-    position_inputs: Covariant<'a, cap::VecDeque<(Act, Guarded<'a, cap::Vec<u8>>, Guarded<'a, cap::Vec<Slot>>)>>,
+    position_inputs: Covariant<'a, cap::VecDeque<(Act, cap::Vec<u8>, cap::Vec<Slot>)>>,
     /// The unified two-word observe + inlining-deoptimization state machine for every slot.
     observe: Observe<Alloc<'a>>,
     /// Frames for the parent, written by the driver ([`RunMode::outbox`]).
@@ -1280,7 +1280,7 @@ pub struct RunMode<'a> {
     personality: Option<SlotId>,
     /// The program's native library: waiting for the parent's `Native`, declared, or loaded
     /// (run_mode/native.rs).
-    native: native::NativeState<'a>,
+    native: native::NativeState,
     /// Every static placed or being placed, indexed by symbol: its word's number and its address.
     statics: HashIndexMap<'a, StaticAt>,
     /// The statics the parent told and [`Act::Statics`] has not placed yet, in its order.
@@ -1305,7 +1305,7 @@ pub struct RunMode<'a> {
     /// Queued live `Down::PatchSlot` transactions waiting for `Act::HotPatch`.
     pending_patches: Covariant<'a, cap::VecDeque<PendingPatch>>,
     /// Queued live `Down::UpdateBlob` updates waiting for `Act::UpdateBlob`.
-    pending_blobs: Covariant<'a, cap::VecDeque<(u64, Guarded<'a, cap::Vec<u8>>)>>,
+    pending_blobs: Covariant<'a, cap::VecDeque<(u64, cap::Vec<u8>)>>,
     /// Bounded generation ring of retired code/gate addresses pinned for in-flight call frames.
     retired_code: RetiredCodeRing<'a>,
     /// Monotonic hot-reload generation counter incremented on each committed `Down::PatchSlot`.
@@ -2027,7 +2027,7 @@ impl<'a> RunMode<'a> {
                 &mut binder,
                 &mut code,
                 &mut relro,
-                values.get().0.as_slice(),
+                values.as_slice(),
             );
             if let Some(why) = binder.refused {
                 return Err(why);
@@ -2479,7 +2479,7 @@ impl<'a> RunMode<'a> {
                 record,
                 refused: None,
             };
-            let placed = place_resolved(&view, symbol, At { code: code_at, relro: relro_at }, &mut binder, &mut code, &mut relro, values.get().0.as_slice());
+            let placed = place_resolved(&view, symbol, At { code: code_at, relro: relro_at }, &mut binder, &mut code, &mut relro, values.as_slice());
             if let Some(why) = binder.refused {
                 return Err(why);
             }
@@ -2515,7 +2515,7 @@ impl<'a> RunMode<'a> {
         let mut obs_writes = cap::Vec::new();
         match region {
             Region::Area => self.observe.publish(Slot(slot.0), code_at, &mut obs_writes),
-            Region::Hot => self.observe.publish_optimized(Slot(slot.0), code_at, inlined.get().0.as_slice(), &mut obs_writes),
+            Region::Hot => self.observe.publish_optimized(Slot(slot.0), code_at, inlined.as_slice(), &mut obs_writes),
         }
         // When placing a cold Area function eligible for tier-up counting, arm its `Count` observe
         // stub BEFORE `Step::Flush` inside this open `CodePatchBatch` so `code_at` and the adjacent
@@ -2944,7 +2944,7 @@ impl<'a> RunMode<'a> {
         let Some((asset_id, bytes)) = self.pending_blobs.get_mut().0.pop_front() else {
             return Ok(());
         };
-        let generation = memory.publish_hot_blob(asset_id, bytes.get().0.as_slice())?;
+        let generation = memory.publish_hot_blob(asset_id, bytes.as_slice())?;
         self.emit_hot_patch_up(HotPatchUp::BlobUpdated { asset_id, generation })
     }
 }
@@ -3693,8 +3693,7 @@ impl<'a> BatchedCode {
 
     fn stage_word(&mut self, at: usize, word: u64) -> Result<(), crate::sys::SysError> {
         if self.batch_depth > 0 && self.pending_exec_len > 0 {
-            let words = self.pending_words;
-            {  words.push((at, word)); }
+            self.pending_words.push((at, word));
             Ok(())
         } else {
             self.code.store(at, word)
@@ -3747,12 +3746,12 @@ impl<'a> ObserveStubs {
 
     #[cfg(unix)]
     fn insert(&mut self, slot: SlotId, kind: ObserveKind, at: u64) -> Result<(), RunModeError> {
-        let heads = self.heads;
+        let heads = &mut self.heads;
         if heads.len() <= slot.index() {
             {  heads.resize(slot.index() + 1, NONE); }
         }
         let head = heads.get_mut(slot.index()).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })?;
-        let rows = self.rows;
+        let rows = &mut self.rows;
         let index = u32::try_from(rows.len()).map_err(|_| RunModeError::NotBuilt { what: "observe stub index overflow" })?;
         {  rows.push((kind, at, *head)); }
         *head = index;
@@ -4062,7 +4061,7 @@ impl<'a, B: Bind> NativeMemory<'a, B> {
     }
 
     fn note_thunk(&mut self, index: usize) -> Result<(), RunModeError> {
-        let bits = self.emitted_thunks;
+        let bits = &mut self.emitted_thunks;
         let word = index / 64;
         if bits.len() <= word {
             {  bits.resize(word + 1, 0); }
@@ -4078,11 +4077,11 @@ impl<'a, B: Bind> NativeMemory<'a, B> {
 
     fn register_count_stub(&mut self, slot: SlotId, stub_at: u64, counter_at: u64) -> Result<(), RunModeError> {
         let counter_at = usize::try_from(counter_at).map_err(|_| RunModeError::DataPast { at: counter_at, len: 16 })?;
-        let indices = self.count_index;
+        let indices = &mut self.count_index;
         if indices.len() <= slot.index() {
             {  indices.resize(slot.index() + 1, NONE); }
         }
-        let rows = self.count_stubs;
+        let rows = &mut self.count_stubs;
         let index = indices.get_mut(slot.index()).ok_or(RunModeError::Undeclared { slot: Slot(slot.0) })?;
         *index = u32::try_from(rows.len()).map_err(|_| RunModeError::NotBuilt { what: "counter stub index overflow" })?;
         {  rows.push(CountStub { slot, stub_at, counter_at, acked: false }); }
@@ -4659,8 +4658,7 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
             out_entries.push(entry_at);
         }
         let _ = batch.finish().map_err(RunModeError::Sys)?;
-        let (gates, storage) = self.pending_gates;
-        {  gates.push(gate_at); }
+        self.pending_gates.push(gate_at);
         Ok(gate_at)
     }
 
@@ -4669,11 +4667,10 @@ impl<B: Bind> Memory for NativeMemory<'_, B> {
         if gate_at % crate::arch::GATE_ALIGN != 0 {
             return Err(RunModeError::NotBuilt { what: "an unaligned hot-patch gate flag" });
         }
-        let gates = self.pending_gates;
-        let index = gates.iter().position(|&flag| flag == gate_at)
+        let index = self.pending_gates.iter().position(|&flag| flag == gate_at)
             .ok_or(RunModeError::DataPast { at: gate_at, len: 8 })?;
         self.code.store_word(gate_off, 1).map_err(RunModeError::Sys)?;
-        gates.swap_remove(index);
+        self.pending_gates.swap_remove(index);
         Ok(())
     }
 
@@ -6201,8 +6198,7 @@ mod position_tests {
         fn carry(&mut self, step: Step, placing: &Placing<'_>) -> Result<(), RunModeError> {
             if step == Step::Store {
                 let word = placing.relro.try_into().expect("one source line in relro");
-                let stored = self.stored;
-                {  stored.push((placing.slot, u32::from_le_bytes(word))); }
+                self.stored.push((placing.slot, u32::from_le_bytes(word)));
             }
             Ok(())
         }
@@ -6305,12 +6301,12 @@ mod position_tests {
         // identical record id it is refused before either word is published or input consumed.
         assert_eq!(mode.place(b, record, &source, &mut memory, Plant::None, &mut acts),
             Err(RunModeError::PositionOrder { placement: second, queued: Some(first) }));
-        assert!(memory.stored.get().0.is_empty());
+        assert!(memory.stored.is_empty());
         for index in 0..2 {
             let Act::Place { slot, record } = acts.as_slice()[index] else { unreachable!() };
             mode.place(slot, record, &source, &mut memory, Plant::None, &mut acts).unwrap();
         }
-        assert_eq!(memory.stored.get().0.as_slice(), &[(a, 13), (b, 29)]);
+        assert_eq!(memory.stored.as_slice(), &[(a, 13), (b, 29)]);
         assert_eq!(&acts.as_slice()[2..], &[
             Act::Wake { thread: Thread(1), slot: a },
             Act::Wake { thread: Thread(3), slot: a },
@@ -8414,7 +8410,7 @@ mod boot_image_native_tests {
         }
     }
 
-    fn send_down_native(mode: &mut RunMode<'_>, lib_id: RecordId, with_words: bool, acts: &mut Guarded<'_, cap::Vec<Act>>) {
+    fn send_down_native(mode: &mut RunMode<'_>, lib_id: RecordId, with_words: bool, acts: &mut cap::Vec<Act>) {
         let pairs = [
             Declared { symbol: WireSymbol(ENTRY_SYM.0), slot: Slot(0) },
             Declared { symbol: EXTRA_WORD_SYM, slot: Slot(1) },
@@ -8834,8 +8830,7 @@ mod tier_up_tests {
         }
         fn carry(&mut self, step: Step, placing: &Placing<'_>) -> Result<(), RunModeError> {
             if step == Step::Store {
-                let words = self.slot_words;
-                {  words.push((placing.slot, placing.code_at)); }
+                self.slot_words.push((placing.slot, placing.code_at));
             }
             Ok(())
         }
@@ -8850,13 +8845,11 @@ mod tier_up_tests {
             Ok(at)
         }
         fn store_body_word(&mut self, slot: SlotId, body: u64) -> Result<(), RunModeError> {
-            let words = self.body_words;
-            {  words.push((slot, body)); }
+            self.body_words.push((slot, body));
             Ok(())
         }
         fn store_slot_word(&mut self, slot: SlotId, target: u64) -> Result<(), RunModeError> {
-            let words = self.slot_words;
-            {  words.push((slot, target)); }
+            self.slot_words.push((slot, target));
             Ok(())
         }
         fn set_count_threshold(&mut self, threshold: u32) {

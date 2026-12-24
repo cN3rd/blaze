@@ -1309,7 +1309,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
 
     use blaze_core::lock::Lock;
     use blaze_own::cap::{BTreeSet, String, Vec};
-    use blaze_own::{Alloc, AllocFailure, DropWith, Erased, Inline, LinearGuard};
+    use blaze_own::{AllocFailure, Erased, Inline};
     use blaze_run::oscall::{
         Access, Allowed, CheckoutClass, Clock, MAX_READS_PER_TEST, Op, ReadKind, Where,
         classify_checkout_op, first_reason, resolve_path,
@@ -1321,20 +1321,10 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
 
     use crate::{PROCESS_ALLOC, libc_interpose};
 
-    type KeptGuard<T> = LinearGuard<T, fn(T)>;
-
-    fn keep<T: for<'a> DropWith<Alloc<'a>>>(#[blaze::consumes] value: T) -> KeptGuard<T> {
-        fn release<T: for<'a> DropWith<Alloc<'a>>>(#[blaze::consumes] value: T) {
-            value.drop_with(PROCESS_ALLOC.handle());
-        }
-        let cleanup: fn(T) = release::<T>;
-        LinearGuard::new(value, cleanup)
-    }
-
     /// One checkout-relative or logical outside read recorded during a test run.
     pub struct RecordedRead {
         pub kind: ReadKind,
-        name: KeptGuard<String>,
+        name: String,
     }
 
     impl RecordedRead {
@@ -1345,9 +1335,9 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
 
     /// Summary drained at the end of a sandboxed test run.
     pub struct TestReadReport {
-        reads: KeptGuard<Vec<RecordedRead>>,
+        reads: Vec<RecordedRead>,
         pub keep: Result<(), NotKept>,
-        refused: Option<(Refusal, KeptGuard<String>)>,
+        refused: Option<(Refusal, String)>,
         pub allocation_failure: Option<AllocFailure>,
     }
 
@@ -1362,14 +1352,14 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
     }
 
     struct TestRecorder {
-        checkout_root: KeptGuard<String>,
-        temp_dir: KeptGuard<String>,
-        bins: KeptGuard<Vec<(KeptGuard<String>, KeptGuard<String>)>>,
-        reads: KeptGuard<Vec<RecordedRead>>,
+        checkout_root: String,
+        temp_dir: String,
+        bins: Vec<(String, String)>,
+        reads: Vec<RecordedRead>,
         keep: Result<(), NotKept>,
-        refused: Option<(Refusal, KeptGuard<String>)>,
+        refused: Option<(Refusal, String)>,
         allocation_failure: Option<AllocFailure>,
-        open_dirs: KeptGuard<BTreeSet<usize>>,
+        open_dirs: BTreeSet<usize>,
     }
 
     impl TestRecorder {
@@ -1410,7 +1400,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
         fn try_record_op(&mut self, op: Op<'_>) -> Result<Allowed, AllocFailure> {
             // Release the temporary table of borrows before mutating recorder state.
             let class = {
-                let mut refs = keep(Vec::new());
+                let mut refs = Vec::new();
                 refs.extend(self.bins.iter().map(|(stub, name)| (stub.as_str(), name.as_str())));
                 classify_checkout_op(&op, refs.as_slice())
             };
@@ -1426,7 +1416,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
                         } else {
                             self.reads.push(RecordedRead {
                                 kind: spec.kind,
-                                name: keep(blaze_own::cap::try_to_owned(spec.name)?),
+                                name: blaze_own::cap::try_to_owned(spec.name)?,
                             });
                         }
                     }
@@ -1439,7 +1429,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
                 }
                 CheckoutClass::Refused { refusal, what } => {
                     if self.refused.is_none() {
-                        self.refused = Some((refusal, keep(blaze_own::cap::try_to_owned(what)?)));
+                        self.refused = Some((refusal, blaze_own::cap::try_to_owned(what)?));
                     }
                     Allowed::Stop
                 }
@@ -1498,20 +1488,20 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
     /// Installs the per-process sandboxed test read recorder for the current test run.
     pub fn install_test_recorder(checkout_root: &str, temp_dir: &str, bins: &[(&str, &str)]) -> Result<(), AllocFailure> {
         let rec = { 
-            let mut owned_bins = keep(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(bins.len())?);
+            let mut owned_bins = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(bins.len())?;
             for &(stub, name) in bins {
-                let pair = (keep(blaze_own::cap::try_to_owned(stub)?), keep(blaze_own::cap::try_to_owned(name)?));
+                let pair = (blaze_own::cap::try_to_owned(stub)?, blaze_own::cap::try_to_owned(name)?);
                 owned_bins.push(pair);
             }
             TestRecorder {
-                checkout_root: keep(blaze_own::cap::try_to_owned(checkout_root)?),
-                temp_dir: keep(blaze_own::cap::try_to_owned(temp_dir)?),
+                checkout_root: blaze_own::cap::try_to_owned(checkout_root)?,
+                temp_dir: blaze_own::cap::try_to_owned(temp_dir)?,
                 bins: owned_bins,
-                reads: keep(Vec::new()),
+                reads: Vec::new(),
                 allocation_failure: None,
                 keep: Ok(()),
                 refused: None,
-                open_dirs: keep(BTreeSet::new()),
+                open_dirs: BTreeSet::new(),
             }
         };
         *RECORDER.lock() = Some(rec);

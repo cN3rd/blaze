@@ -192,9 +192,9 @@ impl<'a> Units<'a> {
     fn try_with_capacity(items: usize, alloc: Alloc<'a>) -> Result<Self, LintError> {
         let units = items.checked_add(1).ok_or(LintError::TooMany)?;
         Ok(Self {
-            list: LintOutput::keep(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(units).map_err(blaze_own::AllocFailure::from)?, alloc),
-            holes: LintOutput::keep(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(items).map_err(blaze_own::AllocFailure::from)?, alloc),
-            children: LintOutput::keep(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(items).map_err(blaze_own::AllocFailure::from)?, alloc),
+            list: LintOutput::keep_std(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(units).map_err(blaze_own::AllocFailure::from)?, alloc),
+            holes: LintOutput::keep_std(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(items).map_err(blaze_own::AllocFailure::from)?, alloc),
+            children: LintOutput::keep_std(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(items).map_err(blaze_own::AllocFailure::from)?, alloc),
         })
     }
 

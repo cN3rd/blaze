@@ -179,7 +179,7 @@ fn table<'a, T>(
     }
     let rows = { <blaze_own::cap::Vec::<T> as blaze_own::cap::TryAlloc>::try_reserved(n) }
         .map_err(|error| TreeRecordError::Allocation { what, error: error.into() })?;
-    Ok((n, GuardedVec::from_guard(rows)))
+    Ok((n, GuardedVec::from_guard(rows, alloc)))
 }
 
 fn text<'r>(r: &mut Reader<'r>) -> Result<&'r str, TreeRecordError> {

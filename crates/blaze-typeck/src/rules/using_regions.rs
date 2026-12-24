@@ -1368,9 +1368,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         // every outer binding (and outer local `region`) it captures, so returning
                         // or storing the closure past a captured region's scope is rejected as
                         // `RegionEscape`.
-                        let caps = crate::zir::Guarded::new(
-                            closure_captures.pop().ok_or(CheckError::Limit(Limit::Frames))?, alloc,
-                        );
+                        let caps = closure_captures.pop().ok_or(CheckError::Limit(Limit::Frames))?;
                         if !caps.is_empty() {
                             let mut kids = crate::scratch_vec::<RegionTyId>(alloc);
                             ({ kids.try_reserve_exact(caps.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
@@ -2558,7 +2556,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         // Form B: Trait-object scoped trait parameter (`using ord: &dyn OrdStrategy<T>`).
         if let TyView::Dynamic(ex_preds) = self.ty.view(req_inner) {
-            let mut bounds = crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc);
+            let mut bounds = blaze_own::cap::Vec::new();
             let n = self.ty.list_len(ex_preds);
             for i in 0..n {
                 let pred = self.ty.view(self.ty.list_get(ex_preds, i));
@@ -2576,7 +2574,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     Some(args) => args,
                     None => self.ty.mk_list(&[])?,
                 };
-                bounds.value_mut().push((tr, tail));
+                bounds.push((tr, tail));
             }
             if !bounds.is_empty() {
                 return Ok(ScopedParamKind::Dynamic { req_ref_mutbl, bounds });
@@ -2599,7 +2597,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         };
         let preds = self.reads.predicates(callee)?;
         let sized_lang = self.lang(LangItem::Sized)?;
-        let mut bounds = crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc);
+        let mut bounds = blaze_own::cap::Vec::new();
         let mut saw_sized = false;
         for &clause in preds.clauses {
             let PClause::Trait { trait_, args } = clause else { continue };
@@ -2624,7 +2622,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 tail.push(self.ty.shallow_resolve(self.ty.list_get(full, i)));
             }
             let tail_list = self.mk_list(tail.as_slice())?;
-            bounds.value_mut().push((trait_, tail_list));
+            bounds.push((trait_, tail_list));
         }
         if bounds.is_empty() && saw_sized && param_name == Name::of("sized") {
             return Ok(ScopedParamKind::ForbiddenIntrinsic);

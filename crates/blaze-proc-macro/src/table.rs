@@ -35,7 +35,7 @@ use blaze_ids::ContentId;
 use blaze_own::{Alloc, SharedAlloc};
 use blaze_own::cap::Vec as CapVec;
 use bstd::sync::Lock;
-use crate::guarded::{Scratch, SharedGuarded, shared_guard};
+use crate::guarded::Scratch;
 #[cfg(test)]
 use super::answer_into;
 
@@ -46,7 +46,7 @@ use super::{
 
 /// A pending row's canonical bytes: one block of exactly their length in the allocator the
 /// command handed the results ([`open`]).
-type Bytes = SharedGuarded<'static, CapVec<u8>>;
+type Bytes = CapVec<u8>;
 use crate::sandbox::{CALL_FILE, Package, answer_now, call_file_digest};
 
 /// The layout word a body starts with. 03: a kept answer's tokens are rows over the table's
@@ -650,7 +650,7 @@ struct New {
 /// Append in execution order, indexing by key and read-list digest. Sorting once in
 /// `file_of` avoids shifting the entire pending table on every insert.
 struct Pending {
-    rows: SharedGuarded<'static, CapVec<New>>,
+    rows: CapVec<New>,
     index: std::collections::BTreeMap<([u8; 32], [u8; 32]), usize>,
     /// How many of them the last [`CrateResults::keep`] wrote.
     written: usize,
@@ -684,7 +684,7 @@ pub struct CrateResults {
 /// in that package now as the list says. A list is valued at most once a package a command,
 /// whatever the number of calls that share it.
 pub struct Verdicts {
-    lists: SharedGuarded<'static, CapVec<AtomicU8>>,
+    lists: CapVec<AtomicU8>,
 }
 
 impl Verdicts {
@@ -941,7 +941,7 @@ impl CrateResults {
     /// call's alone and is not kept: the list is valued again for the next call (two calls of
     /// one key in two files are two rows).
     fn current(&self, verdicts: &Verdicts, list: usize, package: &Package, file: Option<&str>) -> Result<bool, Corrupt> {
-        let verdict = verdicts.lists.0.get(list).ok_or(Corrupt::Shape("missing read list verdict"))?;
+        let verdict = verdicts.lists.get(list).ok_or(Corrupt::Shape("missing read list verdict"))?;
         match verdict.load(Ordering::Relaxed) {
             CURRENT => Ok(true),
             STALE => Ok(false),
@@ -992,9 +992,9 @@ impl CrateResults {
         // Another package of this name may have run the row: its reads are valued here, as a
         // table row's are (a call's own package's hold; a repeat inside one command is rare).
         for (_, &at) in pending.index.range((base.0, [0; 32])..=(base.0, [u8::MAX; 32])) {
-            let row = pending.rows.0.get(at).ok_or(RecordError::Corrupt { base: *base, what: Corrupt::Shape("missing pending row") })?;
-            if list_holds(row.list.0.as_slice(), package, file, &self.valued).map_err(corrupt)?.holds {
-                return produced_of(row.list.0.as_slice(), row.answer.0.as_slice(), edition, alloc).map(Some).map_err(corrupt);
+            let row = pending.rows.get(at).ok_or(RecordError::Corrupt { base: *base, what: Corrupt::Shape("missing pending row") })?;
+            if list_holds(row.list.as_slice(), package, file, &self.valued).map_err(corrupt)?.holds {
+                return produced_of(row.list.as_slice(), row.answer.as_slice(), edition, alloc).map(Some).map_err(corrupt);
             }
         }
         Ok(None)
@@ -1018,11 +1018,11 @@ impl CrateResults {
         })?;
         let mut list = self.sized(base, list_len)?;
         list_pieces(&produced.reads, |piece| {
-            list.0.extend_from_slice(piece)
+            list.extend_from_slice(piece)
         }).map_err(|read| RecordError::Unkeepable { base, read })?;
         let mut answer = self.sized(base, answer_len)?;
         answer_pieces(produced, |piece| {
-            answer.0.extend_from_slice(piece)
+            answer.extend_from_slice(piece)
         });
         self.insert_bytes(store, base, list, answer)
     }
@@ -1044,27 +1044,27 @@ impl CrateResults {
             if held_list.is_empty() {
                 return Err(RecordError::Corrupt { base, what: Corrupt::Shape("missing read list") });
             }
-            if held_list == list.0.as_slice() {
+            if held_list == list.as_slice() {
                 // The found row is dense: compared in the loose form the run's answer is in.
                 let held = self.table.loose_answer(at, self.alloc.local()).map_err(|what| what.for_row(base))?;
-                return if held.as_slice() == answer.0.as_slice() { Ok(()) } else { Err(RecordError::TwoAnswers { base }) };
+                return if held.as_slice() == answer.as_slice() { Ok(()) } else { Err(RecordError::TwoAnswers { base }) };
             }
         }
-        let key = (base.0, ContentId::of("blaze proc-macro pending read list", list.0.as_slice()).0);
+        let key = (base.0, ContentId::of("blaze proc-macro pending read list", list.as_slice()).0);
         let mut pending = self.pending(store)?;
         if let Some(&at) = pending.index.get(&key) {
-            let row = pending.rows.0.get(at).ok_or(RecordError::Corrupt { base, what: Corrupt::Shape("missing pending row") })?;
-            if row.list.0.as_slice() != list.0.as_slice() {
+            let row = pending.rows.get(at).ok_or(RecordError::Corrupt { base, what: Corrupt::Shape("missing pending row") })?;
+            if row.list.as_slice() != list.as_slice() {
                 return Err(RecordError::Corrupt { base, what: Corrupt::Shape("read-list digest collision") });
             }
-            return if row.answer.0.as_slice() == answer.0.as_slice() { Ok(()) } else { Err(RecordError::TwoAnswers { base }) };
+            return if row.answer.as_slice() == answer.as_slice() { Ok(()) } else { Err(RecordError::TwoAnswers { base }) };
         }
-        let at = pending.rows.0.len();
+        let at = pending.rows.len();
         { 
-            pending.rows.0.push(New { key: base, list, answer });
+            pending.rows.push(New { key: base, list, answer });
         }
         pending.index.insert(key, at);
-        self.pending_rows.store(crate::wire_len(pending.rows.0.len()), Ordering::Release);
+        self.pending_rows.store(crate::wire_len(pending.rows.len()), Ordering::Release);
         Ok(())
     }
 
@@ -1072,16 +1072,16 @@ impl CrateResults {
     /// package of `verdicts` found stale and none found current) and the rows it ran, as a
     /// file. None when it ran nothing since the last keep.
     fn body(&self, pending: &Pending, verdicts: &[&Verdicts]) -> Result<Option<Scratch<u8>>, RecordError> {
-        if pending.rows.0.len() == pending.written {
+        if pending.rows.len() == pending.written {
             return Ok(None);
         }
-        if verdicts.iter().any(|it| it.lists.0.len() != self.table.lists) {
+        if verdicts.iter().any(|it| it.lists.len() != self.table.lists) {
             return Err(RecordError::Table { krate: self.krate, what: Corrupt::Shape("read list verdict count") });
         }
-        let verdict = |list: usize, wanted: u8| verdicts.iter().any(|it| matches!(it.lists.0.get(list), Some(value) if value.load(Ordering::Relaxed) == wanted));
+        let verdict = |list: usize, wanted: u8| verdicts.iter().any(|it| matches!(it.lists.get(list), Some(value) if value.load(Ordering::Relaxed) == wanted));
         let alloc = self.alloc.local();
         let mut rows: Scratch<(&[u8], &[u8], Answer<'_>)> = { Scratch::new(alloc) };
-        let count = self.table.rows.checked_add(pending.rows.0.len()).ok_or(RecordError::Table { krate: self.krate, what: Corrupt::Shape("row count") })?;
+        let count = self.table.rows.checked_add(pending.rows.len()).ok_or(RecordError::Table { krate: self.krate, what: Corrupt::Shape("row count") })?;
         rows.try_reserve_exact(count).map_err(|cause| RecordError::NoRoom { base: self.krate, cause: cause.into() })?;
         for at in 0..self.table.rows {
             let row = self.table.row(at).checked().map_err(|what| RecordError::Table { krate: self.krate, what })?;
@@ -1089,8 +1089,8 @@ impl CrateResults {
                 rows.push((row.key, self.table.list(row.list), Answer::Kept(row.answer)));
             }
         }
-        for row in pending.rows.0.iter() {
-            rows.push((&row.key.0, row.list.0.as_slice(), Answer::Loose(row.answer.0.as_slice())));
+        for row in pending.rows.iter() {
+            rows.push((&row.key.0, row.list.as_slice(), Answer::Loose(row.answer.as_slice())));
         }
         file_of(&self.krate, Some(&self.table.atoms()), &mut rows, self.alloc.local()).map(Some)
     }
@@ -1102,7 +1102,7 @@ impl CrateResults {
         let mut pending = self.pending(store)?;
         let Some(file) = self.body(&pending, verdicts)? else { return Ok(Kept::Nothing) };
         write_whole(store, &self.krate, &file).map_err(RecordError::Files)?;
-        pending.written = pending.rows.0.len();
+        pending.written = pending.rows.len();
         Ok(Kept::Written { rows: u32_at(&file, 8), bytes: file.len() })
     }
 }

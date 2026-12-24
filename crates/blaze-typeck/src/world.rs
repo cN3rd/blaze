@@ -1954,7 +1954,7 @@ fn param_column<T: Copy>(
 
 #[cfg(test)]
 #[test]
-fn zir_names_preserve_unnamed_slots_in_signatures_and_bodies() -> Result<(), blaze_zir::body::Need<'static>> {
+fn zir_names_preserve_unnamed_slots_in_signatures_and_bodies() -> Result<(), blaze_zir::body::Need> {
     use blaze_own::DropWith;
     use blaze_zir::body::{Cfg, CfgAnswer, NoModule, lower_body, lower_signature};
 
@@ -1981,12 +1981,12 @@ fn zir_names_preserve_unnamed_slots_in_signatures_and_bodies() -> Result<(), bla
         let names = { extract_param_names_from_zir(&view, alloc) };
         assert_eq!(names.as_ref().map(|v| v.as_slice()), Ok(expected.as_slice()));
         if let Ok(names) = names {
-            names.drop_with(alloc);
+            drop(names);
         }
         let flags = { extract_param_positional_opt_out_from_zir(&view, alloc) };
         assert_eq!(flags.as_ref().map(|v| v.as_slice()), Ok([false, true, false, true, true].as_slice()));
         if let Ok(flags) = flags {
-            flags.drop_with(alloc);
+            drop(flags);
         }
     }
     Ok(())
@@ -2104,8 +2104,8 @@ impl<'a> Hashes<'a> {
             seen: HashMap::new_in(alloc),
             memo: HashMap::new_in(alloc),
             roots: Vec::new_in(alloc),
-            work: crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc),
-            kids: crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc),
+            work: Vec::new(),
+            kids: Vec::new(),
         }
     }
 
@@ -2116,8 +2116,8 @@ impl<'a> Hashes<'a> {
         if let Some(&d) = self.memo.get(&(tab, root)) {
             return Ok(d);
         }
-        let work = self.work;
-        let kids = self.kids;
+        let work = &mut self.work;
+        let kids = &mut self.kids;
         work.clear();
         work.push((root, false));
         while let Some((n, expanded)) = work.pop() {

@@ -34,7 +34,6 @@ use core::fmt;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::run::BYTES_HELD_MOST;
 use blaze_own::{Alloc, cap};
-use crate::guarded::{Guarded, guard};
 
 use super::{HashIndexMap, RecordSource, RunModeError, Short};
 
@@ -100,7 +99,7 @@ struct Open {
 /// The records sent inline (module doc).
 pub(super) struct Received<'a> {
     /// Each whole record, indexed in O(1) by its BLAKE3 id: checked against it when it became whole.
-    held: HashIndexMap<'a, Guarded<'a, cap::Vec<u8>>>,
+    held: HashIndexMap<'a, cap::Vec<u8>>,
     open: Option<Open>,
     /// Bytes held and being assembled: each record counted whole at its first part.
     counted: u64,
@@ -181,7 +180,7 @@ impl<'a> Received<'a> {
 
     /// The bytes of a held record, checked when they became whole.
     fn held(&self, record: RecordId) -> Option<&[u8]> {
-        self.held.get(&record.0).map(|bytes| bytes.get().0.as_slice())
+        self.held.get(&record.0).map(|bytes| bytes.as_slice())
     }
 
     /// Record `record`'s bytes, read the one way this run reads: held, in a run whose records

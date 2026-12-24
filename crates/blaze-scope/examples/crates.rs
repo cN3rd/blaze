@@ -362,7 +362,7 @@ impl blaze_scope::task::Par for Threads {
         edition: Edition,
         defaults: blaze_zir::Extensions,
         alloc: Alloc<'a>,
-        out: &mut GuardedVec<'a, blaze_zir::file_items::Outline<'a>>,
+        out: &mut GuardedVec<'a, blaze_zir::file_items::Outline>,
     ) -> Result<(), blaze_scope::resolve::NamesError<'a>> {
         use blaze_scope::resolve::{NamesError, SharedOutline};
         if self.0 <= 1 || files.len() <= 1 {

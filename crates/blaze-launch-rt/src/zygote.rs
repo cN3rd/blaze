@@ -41,7 +41,7 @@ use blaze_run::{Nanos, TestId};
 use blaze_sys::posix::{io, proc, signal, thread, types::pid_t};
 use blaze_sys::{Errno, Fd, Path, Timespec};
 
-use crate::guarded::{Covariant, Guarded, guard};
+use crate::guarded::guard;
 use crate::{sample, sys};
 
 /// The suite the zygote serves: the launcher with the suite's code placed.
@@ -1194,12 +1194,12 @@ fn environment<'a>(
     let Some(slots) = vars.len().checked_add(2) else {
         return Some(i32::from(Errno::Overflow.raw()));
     };
-    if core::alloc::Layout::array::<Guarded<'a, cap::Vec<u8>>>(slots - 1).is_err()
+    if core::alloc::Layout::array::<cap::Vec<u8>>(slots - 1).is_err()
         || core::alloc::Layout::array::<*mut c_char>(slots).is_err()
     {
         return Some(i32::from(Errno::Overflow.raw()));
     }
-    let mut lines = Covariant::new(cap::Vec::with_capacity(slots - 1), alloc);
+    let mut lines = cap::Vec::with_capacity(slots - 1);
     let mut texts = cap::Vec::with_capacity(slots);
     for (name, value) in vars.iter().copied().chain([("TMPDIR", temp)]) {
         let size = name.len().checked_add(value.len()).and_then(|n| n.checked_add(2));
@@ -1212,7 +1212,7 @@ fn environment<'a>(
         line.extend_from_slice(value.as_bytes());
         line.push(0);
         texts.push(line.as_mut_ptr().cast::<c_char>());
-        lines.0.push(line);
+        lines.push(line);
     }
     texts.push(core::ptr::null_mut());
     let kept = keep.insert(Environment { _lines: lines, texts });

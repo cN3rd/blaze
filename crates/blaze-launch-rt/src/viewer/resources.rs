@@ -24,7 +24,7 @@
 
 use blaze_own::{Alloc, cap::{String, Vec}};
 
-use crate::guarded::{Guarded, guard, write_fmt};
+use crate::guarded::write_fmt;
 
 /// The most sockets an answer lists (the page draws at most 48).
 pub(super) const MOST_SOCKETS: usize = 48;
@@ -184,7 +184,7 @@ pub(super) struct Resources<'a> {
     pub sockets: Vec<Socket>,
     /// The paths of the regular files open, as the kernel gave them (bytes; written lossily
     /// as UTF-8).
-    pub files: Vec<Guarded<'a, Vec<u8>>>,
+    pub files: Vec<Vec<u8>>,
     alloc: Alloc<'a>,
 }
 

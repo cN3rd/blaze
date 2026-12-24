@@ -6,7 +6,7 @@ use core::fmt;
 use core::ops::{Deref, DerefMut};
 
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::{Alloc, LinearGuard};
 
 // Accept any allocator borrow in the teardown callback so the guard stays covariant in `'a`,
 // and hide the higher-ranked function pointer behind a nominal struct so generic callers never
@@ -104,12 +104,12 @@ impl core::borrow::Borrow<str> for Guarded<'_, String> {
     }
 }
 
-pub fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(
+pub fn guard<'a, T>(
     #[blaze::consumes] value: T,
     alloc: Alloc<'a>,
 ) -> Guarded<'a, T> {
-    fn release<T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] (value, alloc): (T, Alloc<'_>)) {
-        value.drop_with(alloc);
+    fn release<T>(#[blaze::consumes] (value, _alloc): (T, Alloc<'_>)) {
+        drop(value);
     }
     let cleanup: for<'b> fn((T, Alloc<'b>)) = release::<T>;
     Guarded { inner: LinearGuard::new((value, alloc), cleanup) }

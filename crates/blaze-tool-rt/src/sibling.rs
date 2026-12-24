@@ -302,7 +302,7 @@ pub fn candidate_paths<'a>(
             let mut path = String::new();
             join_path(&mut path, dir, parts, sep, exe_suffix);
             if !paths.as_slice().iter().any(|seen| seen.as_str() == path.as_str()) {
-                paths.push(path);
+                paths.push(guard(path, alloc));
             }
         }
         let preferred = paths.len();
@@ -315,7 +315,7 @@ pub fn candidate_paths<'a>(
                 let mut path = String::new();
                 join_path(&mut path, dir, parts, sep, exe_suffix);
                 if !paths.as_slice().iter().take(preferred).any(|p| p.as_str() == path.as_str()) {
-                    paths.push(path);
+                    paths.push(guard(path, alloc));
                 }
             }
         }

@@ -145,7 +145,7 @@ pub fn write_bytes<'a>(
         out.extend_from_slice(macro_name.as_bytes());
         out.resize(column_at, 0);
         column.write(&mut out, alloc).map_err(|error| OriginsError::Column { call: Some(call), error })?;
-        Ok(GuardedVec::from_guard(out))
+        Ok(GuardedVec::from_guard(out, alloc))
     }
 }
 

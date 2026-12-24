@@ -1104,7 +1104,7 @@ impl ScriptSandbox {
             }
         }
         let limit = self.script.limits.out_dir_bytes;
-        let mut entries = GuardedVec::with_capacity_in(self.out.len(), self.c_states.1);
+        let mut entries = GuardedVec::with_capacity_in(self.out.len(), Alloc::global());
         let mut over = None;
         for (name, bytes) in self.out.iter() {
             if name.is_empty() {
@@ -1191,7 +1191,7 @@ impl ScriptSandbox {
         let Some(normalized) = normalized_path(text) else {
             return Err(self.refuse(Refusal::Path(format!("path {text:?} climbs above the root or contains a forbidden character"))));
         };
-        let mut parts = GuardedVec::new_in(self.c_states.1);
+        let mut parts = GuardedVec::new_in(Alloc::global());
         parts.extend_from_iter(normalized.split('/').filter(|part| !part.is_empty()));
         let mount = self.script.root.seen().mount();
         if let Some((first, rest)) = parts.split_first() {
@@ -1200,7 +1200,7 @@ impl ScriptSandbox {
             }
         }
         let out_dir = self.script.out_dir().to_owned();
-        let mut out = GuardedVec::new_in(self.c_states.1);
+        let mut out = GuardedVec::new_in(Alloc::global());
         out.extend_from_iter(out_dir.split('/').filter(|it| !it.is_empty()));
         if let Some(rest) = parts.strip_prefix(out.as_slice()) {
             return Ok(Place::Out(rest.join("/")));
@@ -1669,7 +1669,7 @@ impl ScriptSandbox {
         // A process tree runs later with the folder and environment it was spawned with
         // (outputs.rs `CTree`): `configure` reads CC, CFLAGS and the rest.
         if blaze_build_script::c_tasks::is_tree(program) {
-            let mut env = GuardedVec::new_in(self.c_states.1);
+            let mut env = GuardedVec::new_in(Alloc::global());
             env.extend_from_iter(crate::spawn_route::child_env(&self.script.env, spawned, alloc)
                 .into_iter().map(|(key, value)| (key.to_owned(), value.to_owned())));
             let index = u32::try_from(self.c_requests.len())
@@ -1756,11 +1756,11 @@ pub fn status_scope<'f>(tree: &Tree, mut folder: &'f str, alloc: Alloc<'_>) -> &
         marker.clear();
         marker.push_str(folder);
         marker.push_str("/.git");
-        if !matches!(tree.file_bytes(&marker.0), Ok(None)) {
+        if !matches!(tree.file_bytes(&marker), Ok(None)) {
             break;
         }
         marker.push_str("/HEAD");
-        if !matches!(tree.file_bytes(&marker.0), Ok(None)) {
+        if !matches!(tree.file_bytes(&marker), Ok(None)) {
             break;
         }
         folder = folder.rsplit_once('/').map_or("", |(parent, _)| parent);
@@ -1804,7 +1804,7 @@ pub(crate) struct GitView<'s> {
     tree: &'s Tree,
     reads: Option<&'s mut Vec<Read>>,
     /// Folders (relative to the root) proven real by `lstat`; sorted by bytes.
-    real_folders: blaze_own::cap::Vec<crate::guarded::Guarded<'s, blaze_own::cap::String>>,
+    real_folders: blaze_own::cap::Vec<blaze_own::cap::String>,
     fault: Option<git::Refused>,
     counts: GitCounts,
 }
@@ -1868,7 +1868,7 @@ impl<'s> GitView<'s> {
                 self.fault.get_or_insert(git::Refused::CannotAnswerYet);
                 return Reach::Absent;
             };
-            let Err(at) = self.real_folders.binary_search_by(|known| known.0.as_bytes().cmp(folder.as_bytes())) else { continue };
+            let Err(at) = self.real_folders.binary_search_by(|known| known.as_bytes().cmp(folder.as_bytes())) else { continue };
             match std::fs::symlink_metadata(root.join(folder)) {
                 Ok(meta) if meta.is_dir() => {}
                 Ok(meta) if meta.file_type().is_symlink() => return Reach::ThroughLink,
@@ -1879,7 +1879,6 @@ impl<'s> GitView<'s> {
                     return Reach::Absent;
                 }
             }
-            let alloc = self.real_folders.1;
             {
                 let known = blaze_own::cap::String::from(folder);
                 self.real_folders.insert(at, known);

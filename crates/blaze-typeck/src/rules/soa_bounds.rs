@@ -1557,7 +1557,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let Some(plan) = soa_plan(descs.as_slice(), self.alloc)? else {
             return Ok(None);
         };
-        Ok(Some((plan, crate::zir::Guarded::new(blaze_own::LinearGuard::dismiss(info), self.alloc))))
+        Ok(Some((plan, blaze_own::LinearGuard::dismiss(info))))
     }
 
     /// Reads structural record fields `(schema, field_tys)` and computes a single-slab
@@ -1604,7 +1604,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let Some(plan) = soa_plan(descs.as_slice(), self.alloc)? else {
             return Ok(None);
         };
-        Ok(Some((plan, crate::zir::Guarded::new(blaze_own::LinearGuard::dismiss(info), self.alloc))))
+        Ok(Some((plan, blaze_own::LinearGuard::dismiss(info))))
     }
 
     /// Computes a [`SoaLayoutPlan`] for either a named struct (`#[blaze::soa]` or `Soa<Struct>`)
@@ -3036,7 +3036,7 @@ mod tests {
             let Ok(many) = result else {
                 panic!("4-way disjoint split borrow with Idx<nodes> must succeed");
             };
-            let many = crate::zir::Guarded::new(many, a);
+            let many = many;
             assert_eq!(many.len(), 4);
 
             // 6. Same-field mutable conflict is detected.

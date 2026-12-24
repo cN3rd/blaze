@@ -81,7 +81,7 @@ fn pending_statics_preserve_order_and_detect_duplicates_across_frames_after_grow
     });
     mode.down(Down::Data { data: List::of(&data) }, &mut acts).unwrap();
     for (i, row) in data.iter().enumerate() {
-        assert_eq!(mode.told.entries.get().0[i], (row.symbol.0, row.record));
+        assert_eq!(mode.told.entries[i], (row.symbol.0, row.record));
     }
     assert_eq!(
         mode.down(Down::Data { data: List::of(&data[39..]) }, &mut acts),
@@ -166,13 +166,13 @@ fn record(alloc: Alloc<'static>) -> cap::Vec<u8> {
 /// The store: one record.
 struct One {
     id: RecordId,
-    bytes: Guarded<'static, cap::Vec<u8>>,
+    bytes: cap::Vec<u8>,
 }
 
 impl RecordSource for One {
     fn bytes(&self, id: RecordId) -> Result<&[u8], RunModeError> {
         match id == self.id {
-            true => Ok(self.bytes.get().0.as_slice()),
+            true => Ok(self.bytes.as_slice()),
             false => Err(RunModeError::Missing { record: id, errno: 2 }),
         }
     }
@@ -182,9 +182,9 @@ impl RecordSource for One {
 /// and its unwind entry is registered; and each step in order.
 struct Sim {
     next: u64,
-    stubbed: Guarded<'static, cap::Vec<bool>>,
+    stubbed: cap::Vec<bool>,
     stored: cap::Vec<bool>,
-    registered: Guarded<'static, cap::Vec<bool>>,
+    registered: cap::Vec<bool>,
     log: cap::Vec<(SlotId, Step)>,
     /// The points at which a thread loading the word would reach a body the unwinder cannot
     /// walk (the oracle's count; 0 is right).
@@ -204,10 +204,10 @@ impl Sim {
     }
 
     fn grow(&mut self, slot: SlotId) {
-        if self.stubbed.get().0.len() <= slot.index() {
-            self.stubbed.get_mut().0.resize(slot.index() + 1, false);
+        if self.stubbed.len() <= slot.index() {
+            self.stubbed.resize(slot.index() + 1, false);
             self.stored.resize(slot.index() + 1, false);
-            self.registered.get_mut().0.resize(slot.index() + 1, false);
+            self.registered.resize(slot.index() + 1, false);
         }
     }
 }
@@ -215,7 +215,7 @@ impl Sim {
 impl Memory for Sim {
     fn stub(&mut self, slot: SlotId) -> Result<(), RunModeError> {
         self.grow(slot);
-        self.stubbed.get_mut().0[slot.index()] = true;
+        self.stubbed[slot.index()] = true;
         Ok(())
     }
 
@@ -249,14 +249,13 @@ impl Memory for Sim {
     fn carry(&mut self, step: Step, placing: &Placing<'_>) -> Result<(), RunModeError> {
         let slot = placing.slot;
         self.grow(slot);
-        let log = self.log;
-        {  log.push((slot, step)); }
+        self.log.push((slot, step));
         match step {
             Step::Copy | Step::Flush => {}
-            Step::Register => self.registered.get_mut().0[slot.index()] = true,
+            Step::Register => self.registered[slot.index()] = true,
             Step::Store => {
                 // From here a thread loads the body; a panic in it walks its frame.
-                if placing.entry.is_some() && !self.registered.get().0[slot.index()] {
+                if placing.entry.is_some() && !self.registered[slot.index()] {
                     self.unwalkable += 1;
                 }
                 self.stored[slot.index()] = true;
@@ -299,11 +298,11 @@ struct Seen {
 /// The driver's part, as the native one does it: a work list of acts.
 fn carry(
     mode: &mut RunMode<'static>,
-    acts: &mut Guarded<'static, cap::Vec<Act>>,
+    acts: &mut cap::Vec<Act>,
     source: &One,
     memory: &mut Sim,
     plant: Plant,
-    woken: &mut Guarded<'static, cap::Vec<(Thread, SlotId, bool)>>,
+    woken: &mut cap::Vec<(Thread, SlotId, bool)>,
 ) {
     let mut next = 0;
     while next < acts.as_slice().len() {
@@ -317,8 +316,7 @@ fn carry(
                 mode.install_osr(slot, header, record, source, memory).expect("the OSR record installs")
             }
             Act::Wake { thread, slot } => {
-                let (woken, alloc) = woken.get_mut();
-                {  woken.push((thread, slot, memory.stored.get(slot.index()).copied().unwrap_or(false))); }
+                woken.push((thread, slot, memory.stored.get(slot.index()).copied().unwrap_or(false)));
             }
             Act::Stop(stop) => panic!("the run stopped: {stop:?}"),
             Act::Native { record } => panic!("this simulation's parent sends no native library: {record:?}"),
@@ -329,7 +327,7 @@ fn carry(
             Act::UpdateBlob => mode.apply_update_blob(memory).expect("update blob"),
         }
     }
-    acts.get_mut().0.clear();
+    acts.clear();
 }
 
 /// Two threads fire `f`'s stub; the fake parent declares `f` as its slot 7 and publishes the
@@ -375,7 +373,7 @@ fn scenario(plant: Plant) -> Seen {
     carry(&mut mode, &mut acts, &source, &mut memory, plant, &mut woken);
 
     let copies = memory.log.iter().filter(|&&(slot, step)| slot == entry && step == Step::Copy).count();
-    let g_stubbed = memory.stubbed.get().0.get(1).copied().unwrap_or(false);
+    let g_stubbed = memory.stubbed.get(1).copied().unwrap_or(false);
     Seen { needs, copies, woken, g_stubbed, unwalkable: memory.unwalkable }
 }
 
@@ -387,10 +385,10 @@ fn scenario(plant: Plant) -> Seen {
 #[test]
 fn one_need_one_placement_and_the_order_holds() {
     let seen = scenario(Plant::None);
-    assert_eq!(seen.needs.get().0.len(), 1, "one need for two threads: {:?}", seen.needs.get().0.as_slice());
-    assert_eq!(seen.needs.get().0[0], (Needed::Symbol(WireSymbol(F.0)), Thread(1)), "the need names the symbol before the parent declared it");
+    assert_eq!(seen.needs.len(), 1, "one need for two threads: {:?}", seen.needs.as_slice());
+    assert_eq!(seen.needs[0], (Needed::Symbol(WireSymbol(F.0)), Thread(1)), "the need names the symbol before the parent declared it");
     assert_eq!(seen.copies, 1, "one placement");
-    assert_eq!(seen.woken.get().0.as_slice(), &[(Thread(1), SlotId(0), true), (Thread(2), SlotId(0), true)], "both woken once, after the store");
+    assert_eq!(seen.woken.as_slice(), &[(Thread(1), SlotId(0), true), (Thread(2), SlotId(0), true)], "both woken once, after the store");
     assert!(seen.g_stubbed, "the callee's stub is written before the caller's word is stored");
     assert_eq!(seen.unwalkable, 0, "the entry is registered before the word at every point");
 
@@ -447,7 +445,6 @@ impl Memory for CaptureMem {
     fn reserve_hot(&mut self, len: usize, align: usize) -> Result<u64, RunModeError> { self.reserve(len, align) }
     fn carry(&mut self, step: Step, placing: &Placing<'_>) -> Result<(), RunModeError> {
         if step == Step::Copy {
-            let alloc = self.code.1;
             self.code = { <[_]>::to_vec(placing.code) };
             self.code_at = placing.code_at;
             self.relro = { <[_]>::to_vec(placing.relro) };
@@ -544,7 +541,7 @@ fn x86_64_bzcode10_run_mode_relocates_gotpc32_pc32_abs64_and_eh_and_refuses_over
     assert_eq!(relro_target, mem.relro_at, "Pc32 OWN_RELRO lea must target relro base");
     let relro_word = u64::from_le_bytes(mem.relro[0..8].try_into().unwrap());
     assert_eq!(relro_word, mem.thunk(g_slot), "relro word must hold G's entry thunk");
-    assert!(!mem.eh.get().0.is_empty(), "System V AMD64 eh_frame entry must be emitted");
+    assert!(!mem.eh.is_empty(), "System V AMD64 eh_frame entry must be emitted");
     // CIE layout: 0..4 id (0), 4 version (1), 5..8 "zR\0", 8 code_align (1), 9 data_align (-8), 10 ret_reg (RIP=16).
     let cie_len = blaze_own::blaze_int::idx(u32::from_le_bytes(mem.eh.as_slice()[0..4].try_into().unwrap()));
     let cie = &mem.eh[4..4 + cie_len];

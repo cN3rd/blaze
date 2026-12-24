@@ -178,7 +178,7 @@ impl Expand for Expander<'_> {
     }
 
     fn expand_body<'out>(
-        &mut self, mut call: BodyCall<'_>, cfg: &mut dyn Cfg, out: &mut BodyOut<'out>,
+        &mut self, mut call: BodyCall<'_>, cfg: &mut dyn Cfg, out: &mut BodyOut,
         alloc: Alloc<'out>,
     ) -> Expansion {
         if self.wrong_arm && call.path == "value" {
@@ -199,7 +199,7 @@ impl Cfg for TestCfg {
 struct WrittenTypes;
 
 impl Types for WrittenTypes {
-    fn ty(&mut self, view: &ZirBodyView<'_>, ty: TypeId, tys: &mut PortableTys<'_>) -> Result<PTy, Refused> {
+    fn ty(&mut self, view: &ZirBodyView<'_>, ty: TypeId, tys: &mut PortableTys) -> Result<PTy, Refused> {
         let range = view.type_range(ty)?;
         let node = match view.text_at(range)? {
             "u32" => PNode::Uint(UintTy::U32),
@@ -415,7 +415,7 @@ fn exercise(source: &str, domain: Domain, plant: Plant) -> Result<(), Failure> {
         observed.exprs = observed.exprs.split_last().ok_or(Failure::Structure("plant expression"))?.1;
     }
     if plant.has(Plant::SwapBinding) && domain == Domain::Pattern {
-        pats = guarded({ <[_]>::to_vec(observed.pats) }, alloc);
+        pats = { <[_]>::to_vec(observed.pats) };
         let mut binds = pats.iter_mut().filter_map(|pat| match pat {
             Pat::Bind { name, .. } => Some(name),
             Pat::Missing | Pat::Wild | Pat::Tuple { .. } | Pat::Ref { .. } | Pat::Lit(_)
@@ -432,7 +432,7 @@ fn exercise(source: &str, domain: Domain, plant: Plant) -> Result<(), Failure> {
         observed.params = observed.params.split_last().ok_or(Failure::Structure("plant using parameter"))?.1;
     }
     if plant.has(Plant::MoveSpan) {
-        ranges = guarded({ <[_]>::to_vec(observed.expr_ranges) }, alloc);
+        ranges = { <[_]>::to_vec(observed.expr_ranges) };
         ranges[observed.root.ix()].start += 1;
         observed.expr_ranges = &ranges;
     }
@@ -580,7 +580,7 @@ fn macro_written_match_inside_an_item_keeps_its_mark() {
         hygiene: 1,
     };
     let marked = [(len32(text.find("match").unwrap()).expect("match offset fits u32"), mark)];
-    let bytes = guarded({ column_of_copy(text, &marked, alloc).unwrap() }, alloc);
+    let bytes = column_of_copy(text, &marked, alloc).unwrap();
     let (column, _) = OriginsRef::open(&bytes).unwrap();
     let item = ItemMarks::of(text, TextMarks { text, column }).unwrap();
     let zir = lower_body_expanding_marked(

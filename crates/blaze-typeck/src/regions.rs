@@ -54,7 +54,7 @@ pub(crate) struct BinderPath {
 
 impl<'a> BinderPath {
     pub(crate) fn new(next: u32, alloc: blaze_own::Alloc<'a>) -> Self {
-        Self { next, open: crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc) }
+        Self { next, open: Vec::new() }
     }
 
     /// Called once per fn pointer or trait object, including those without slots.

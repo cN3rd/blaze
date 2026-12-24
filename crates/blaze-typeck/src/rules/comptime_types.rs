@@ -2047,15 +2047,12 @@ impl ComptimeTypeResolver {
         if !comptime_types_enabled_for(view.edition, view.extensions) {
             return Err(ComptimeTypeError::RequiresExtension);
         }
-        let blocks = crate::zir::Guarded::new(extract_comptime_for_blocks(view, impl_item, alloc), alloc);
+        let blocks = extract_comptime_for_blocks(view, impl_item, alloc);
         if blocks.as_slice().is_empty() {
             return Err(ComptimeTypeError::NoComptimeForBlock { impl_item });
         }
 
-        let explicit_items = crate::zir::Guarded::new(
-            extract_explicit_impl_items(view, impl_item, blocks.as_slice(), alloc),
-            alloc,
-        );
+        let explicit_items = extract_explicit_impl_items(view, impl_item, blocks.as_slice(), alloc);
 
         let mut expanded = LinearGuard::new(
             ExpandedAssocList::new(),
@@ -2084,7 +2081,7 @@ impl ComptimeTypeResolver {
                     target_name: TextHead::of(target_name),
                 })?;
 
-            let tmpl_items = crate::zir::Guarded::new(extract_comptime_for_template_items(view, block, alloc), alloc);
+            let tmpl_items = extract_comptime_for_template_items(view, block, alloc);
 
             BrandedAlloc::scope(alloc, |cx| {
                 let mut templates = LinearGuard::new(

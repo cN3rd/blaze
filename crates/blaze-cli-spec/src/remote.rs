@@ -1853,7 +1853,7 @@ mod tests {
                 br#"{"crates":[{"name":"serde"}],"cr\u0061tes":[]}"#.as_slice(),
             ] {
                 let result = parse_response(RemoteProvider::CratesIo, body, alloc);
-                assert!(result.map(|rows| rows.drop_with(alloc)).is_err());
+                assert!(result.is_err());
             }
         });
     }

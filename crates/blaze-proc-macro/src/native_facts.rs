@@ -237,10 +237,10 @@ pub fn prepare_with_probes(
     std::fs::create_dir_all(parent.as_str()).map_err(files(parent.as_str()))?;
     // The child sees this folder on PATH. Keep it stable for a given run key, and hold the
     // lease until reads() has consumed the log. The lock file lies outside the child's grants.
-    let lock = format_scratch(alloc, format_args!("{}/{key_hex}.lock", parent.0.as_str()));
+    let lock = format_scratch(alloc, format_args!("{}/{key_hex}.lock", parent.as_str()));
     let lease = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(lock.as_str()).map_err(files(lock.as_str()))?;
     lease.try_lock().map_err(|error| NativeFactsError::Files { path: lock.as_str().to_owned(), why: error.to_string() })?;
-    let name = format_scratch(alloc, format_args!("{}/{key_hex}", parent.0.as_str()));
+    let name = format_scratch(alloc, format_args!("{}/{key_hex}", parent.as_str()));
     match std::fs::remove_dir_all(name.as_str()) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

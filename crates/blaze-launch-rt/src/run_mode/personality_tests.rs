@@ -75,13 +75,13 @@ fn record(alloc: Alloc<'static>) -> cap::Vec<u8> {
 /// The store: one record.
 struct One {
     id: RecordId,
-    bytes: Guarded<'static, cap::Vec<u8>>,
+    bytes: cap::Vec<u8>,
 }
 
 impl RecordSource for One {
     fn bytes(&self, id: RecordId) -> Result<&[u8], RunModeError> {
         match id == self.id {
-            true => Ok(self.bytes.get().0.as_slice()),
+            true => Ok(self.bytes.as_slice()),
             false => Err(RunModeError::Missing { record: id, errno: 2 }),
         }
     }
@@ -91,7 +91,7 @@ impl RecordSource for One {
 struct Sim {
     next: u64,
     stubbed: cap::Vec<SlotId>,
-    entries: cap::Vec<(SlotId, Guarded<'static, cap::Vec<u8>>)>,
+    entries: cap::Vec<(SlotId, cap::Vec<u8>)>,
     registered: cap::Vec<SlotId>,
     alloc: Alloc<'static>,
 }
@@ -271,17 +271,17 @@ fn a_landing_record_is_refused_before_the_personality_and_names_its_thunk_after(
         Err(RunModeError::Eh { record, why: EhError::NoPersonality }) => record,
         other => panic!("before `Personality` a landing record must be refused as NoPersonality, got {other:?}"),
     };
-    assert!(before.memory.entries.get().0.is_empty(), "nothing copied for the refused record");
-    assert!(before.memory.registered.get().0.is_empty(), "nothing registered for the refused record");
+    assert!(before.memory.entries.is_empty(), "nothing copied for the refused record");
+    assert!(before.memory.registered.is_empty(), "nothing registered for the refused record");
 
     let after = run(true);
     assert_eq!(after.placed, Ok(()), "after `Personality` record {record:?} places");
-    assert_eq!(after.memory.registered.get().0.as_slice(), &[SlotId(0)], "f's entry registered once");
-    assert_eq!(after.memory.entries.get().0.len(), 1, "one entry copied");
+    assert_eq!(after.memory.registered.as_slice(), &[SlotId(0)], "f's entry registered once");
+    assert_eq!(after.memory.entries.len(), 1, "one entry copied");
     let (slot, entry) = &after.memory.entries[0];
     assert_eq!(*slot, SlotId(0), "the entry is f's");
-    assert!(after.memory.stubbed.get().0.contains(&after.p_local), "the personality's slot has its stub and thunk");
-    let named = cie_personality(entry.get().0.as_slice());
+    assert!(after.memory.stubbed.contains(&after.p_local), "the personality's slot has its stub and thunk");
+    let named = cie_personality(entry.as_slice());
     assert_eq!(named, after.memory.thunk(after.p_local), "the CIE names the personality slot's entry thunk");
     assert_ne!(named, after.memory.thunk(SlotId(0)), "not f's own thunk");
 

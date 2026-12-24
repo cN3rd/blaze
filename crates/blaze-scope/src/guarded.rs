@@ -1,7 +1,7 @@
 use blaze_own::cap::VecCompat;
 pub use blaze_lib_features::GuardedString;
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, replace_linear};
+use blaze_own::{Alloc, DropWith};
 use core::fmt;
 use core::mem::ManuallyDrop;
 use core::ops::{Deref, DerefMut};
@@ -145,9 +145,8 @@ impl<T> Drop for GuardedVec<'_, T> {
 
 impl<'a, T> GuardedVec<'a, T> {
     #[inline]
-    pub(crate) fn from_guard(mut value: Vec<T>) -> Self {
-        let vec = replace_linear(&mut value, Vec::new());
-        Self(vec, value.1)
+    pub(crate) fn from_guard(value: Vec<T>, alloc: Alloc<'a>) -> Self {
+        Self(value, alloc)
     }
 
     #[inline]
@@ -407,16 +406,16 @@ mod tests {
     fn guard_teardown_and_transfer_drop_each_element_once() {
         let drops = Cell::new(0);
         let alloc = Alloc::global();
-        let mut original = guard(Vec::new(), alloc);
-        original.0.push(Counted(0, &drops));
-        let values = GuardedVec::from_guard(original);
+        let mut original = Vec::new();
+        original.push(Counted(0, &drops));
+        let values = GuardedVec::from_guard(original, alloc);
         assert_eq!(drops.get(), 0);
         assert_eq!(values.first().map(|item| item.0), Some(0));
         drop(values);
         assert_eq!(drops.get(), 1);
 
-        let mut direct = guard(Vec::new(), alloc);
-        direct.0.push(Counted(1, &drops));
+        let mut direct = Vec::new();
+        direct.push(Counted(1, &drops));
         drop(direct);
         assert_eq!(drops.get(), 2);
     }

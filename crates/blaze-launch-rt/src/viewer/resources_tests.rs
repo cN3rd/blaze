@@ -288,12 +288,12 @@ fn a_malformed_table_line_is_refused_by_line_and_column() {
     let mut sockets = Vec::new();
     let table = b"header\n   0: 0100007F:A3D1 00000000:0000 0A 0:0 0:0 0 1000 0 111\n   1: 0100007G:A3D1 00000000:0000 0A 0:0 0:0 0 1000 0 222\n";
     assert_eq!(
-        { proc_net_sockets(table, Proto::Tcp, false, &[111, 222], &mut sockets.get_mut().0) },
+        { proc_net_sockets(table, Proto::Tcp, false, &[111, 222], &mut sockets) },
         Err(ProcNetError { line: 3, column: "local_address" })
     );
     let table = b"header\n   0: 0100007F:A3D1 00000000:0000 0A 0:0 0:0 0 1000 0\n";
     assert_eq!(
-        { proc_net_sockets(table, Proto::Tcp, false, &[111], &mut sockets.get_mut().0) },
+        { proc_net_sockets(table, Proto::Tcp, false, &[111], &mut sockets) },
         Err(ProcNetError { line: 2, column: "inode" })
     );
 }

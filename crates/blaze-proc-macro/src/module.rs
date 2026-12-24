@@ -259,7 +259,7 @@ impl<'l, 'a, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone> Loc
                     (Checksum::Absent, LockSource::Registry { .. } | LockSource::Git { .. }) => package.source_text.as_str(),
                 };
                 let pin = self.corrections.pin(package.name.as_str(), version.as_str(), pin);
-                lines.push(format_scratch(scratch_alloc, format_args!("{} {} {pin}", package.name, version.0.as_str())));
+                lines.push(format_scratch(scratch_alloc, format_args!("{} {} {pin}", package.name, version.as_str())));
             }
             lines.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
             let mut joined = CapString::new();

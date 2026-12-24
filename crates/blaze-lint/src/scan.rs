@@ -362,7 +362,7 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
     /// Scans `text` for all `core::fmt` sites (test code included; callers filter test lines).
     pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> LintOutput<'a, Vec<CoreFmtHit>> {
         {
-            let mut out = LintOutput::keep(Vec::new(), alloc);
+            let mut out = LintOutput::keep_std(Vec::new(), alloc);
             scan_into(text, out.columns_mut(), alloc);
             out.columns_mut().sort_unstable();
             out

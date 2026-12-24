@@ -444,7 +444,7 @@ impl core::fmt::Display for TreeWalkError {
 pub(crate) fn walk_tree<'a>(
     root: &bstd::fs::Dir<bstd::fs::ReadWrite>,
     alloc: Alloc<'a>,
-) -> Result<(Scratch<Guarded<'a, CapString>>, Scratch<Guarded<'a, CapString>>), TreeWalkError> {
+) -> Result<(Scratch<CapString>, Scratch<CapString>), TreeWalkError> {
     let io = root.world();
     let cx = io.cx(Duration::from_secs(60), TASK_FRAME).map_err(TreeWalkError::Start)?;
     let (mut dirs, mut files) = { (Scratch::new(alloc), Scratch::new(alloc)) };
@@ -1590,7 +1590,7 @@ fn build_script_roots_and_mounts<'a, 's>(
     out_dir: &'s str,
     key: ContentId,
     alloc: Alloc<'a>,
-) -> Result<ScriptRootsMounts<'a>, ScriptRootsError> {
+) -> Result<ScriptRootsMounts<'s>, ScriptRootsError> {
     let tree = RootKind::Tree { tree: Digest(key.0) };
     let mut roots = Scratch::new(alloc);
     let mut spellings = Scratch::new(alloc);

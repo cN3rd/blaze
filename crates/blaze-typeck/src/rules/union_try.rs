@@ -297,7 +297,7 @@ pub struct UnionMatchDecision<'a> {
 #[cfg(test)]
 impl DropWith<Alloc<'_>> for UnionMatchDecision<'_> {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.arms.drop_with(alloc);
+        drop(self.arms);
     }
 }
 

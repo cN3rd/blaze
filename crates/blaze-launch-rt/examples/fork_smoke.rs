@@ -114,7 +114,7 @@ fn main() -> ExitCode {
         budget: Nanos(1_000_000_000),
     });
     let mut expected = 0;
-    let mut sink = |finished: &blaze_run::zygote::Finished<'_>| {
+    let mut sink = |finished: &blaze_run::zygote::Finished| {
         let (line, fits) = match (finished.row, finished.how) {
             (0, How::Reported(Said::Returned)) => ("passed".to_owned(), true),
             (1, How::Signal { number }) => (format!("signal {number}"), number == blaze_sys::posix::signal::SIGABRT),

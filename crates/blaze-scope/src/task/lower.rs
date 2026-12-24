@@ -4542,13 +4542,13 @@ mod tests {
     #[test]
     fn path_cycle_stops_before_enqueuing_the_root_again() {
         const TEXT: &str = r#"#[path = "lib.rs"] mod cycle;"#;
-        struct Source(super::Outline<'static>);
+        struct Source(super::Outline);
         impl super::Files<'static> for Source {
             fn find(&self, path: &str) -> Option<u32> {
                 (path == "/src/lib.rs").then_some(0)
             }
             fn text(&self, _file: u32) -> &'static str { TEXT }
-            fn outline(&self, _file: u32) -> &super::Outline<'_> { &self.0 }
+            fn outline(&self, _file: u32) -> &super::Outline { &self.0 }
         }
         let bump = blaze_own::testing::bump();
         let edition = super::Edition::E2021;

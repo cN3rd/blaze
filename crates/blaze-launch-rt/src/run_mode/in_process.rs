@@ -1104,11 +1104,11 @@ mod tests {
 
         let alloc = blaze_own::testing::heap().alloc();
         let mut inbox = cap::Vec::new();
-        assert_eq!(bridge.recv_into_sink(&mut (&mut inbox.get_mut().0, alloc), Duration::ZERO), InProcessRecv::TimedOut);
+        assert_eq!(bridge.recv_into_sink(&mut (&mut inbox, alloc), Duration::ZERO), InProcessRecv::TimedOut);
 
         bridge.close_guest();
         assert!(!bridge.send_to_guest(b"after-close"));
-        assert_eq!(bridge.recv_into_sink(&mut (&mut inbox.get_mut().0, alloc), Duration::from_millis(50)), InProcessRecv::Closed);
+        assert_eq!(bridge.recv_into_sink(&mut (&mut inbox, alloc), Duration::from_millis(50)), InProcessRecv::Closed);
     }
 
     #[test]
@@ -1130,7 +1130,7 @@ mod tests {
 
         let alloc = blaze_own::testing::heap().alloc();
         let mut inbox = cap::Vec::new();
-        assert_eq!(bridge.recv_into_sink(&mut (&mut inbox.get_mut().0, alloc), Duration::from_millis(10)), InProcessRecv::Bytes(4));
+        assert_eq!(bridge.recv_into_sink(&mut (&mut inbox, alloc), Duration::from_millis(10)), InProcessRecv::Bytes(4));
         assert_eq!(inbox.as_slice(), b"ping");
         assert!(!bridge.has_parent_readable());
 

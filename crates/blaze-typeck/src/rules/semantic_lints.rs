@@ -413,7 +413,7 @@ mod tests {
         let rows = check_body_semantic_lints_with_reads(&body, &checked, &mut reads, &[], alloc)
             .map_err(|_| "incomplete semantic evidence")?;
         let findings = rows.iter().copied().collect();
-        rows.drop_with(alloc);
+        drop(rows);
         assert!(reads.finish(alloc).0.holds(&Question::FnSig(owner)));
         Ok(findings)
     }
@@ -436,7 +436,7 @@ mod tests {
             Err(Stop::Need(q)) if q == question => Ok(()),
             Err(_) => Err("unexpected stop"),
             Ok(rows) => {
-                rows.drop_with(alloc);
+                drop(rows);
                 Err("accepted an incomplete world")
             }
         }

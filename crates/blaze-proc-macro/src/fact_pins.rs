@@ -137,7 +137,7 @@ fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<CapString, CommandPinsError<'a
 
 /// The kernel's release: `uname` is Unix-only (used only for Apple userland pins).
 #[cfg(not(unix))]
-fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, CommandPinsError<'a>> {
+fn kernel_release<'a>(alloc: Alloc<'a>) -> Result<CapString, CommandPinsError<'a>> {
     Err(CommandPinsError::KernelRelease {
         error: std::io::ErrorKind::Unsupported.into(),
     })

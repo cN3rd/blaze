@@ -37,7 +37,7 @@ use blaze_own::{Alloc, SharedAlloc};
 use bstd::sync::PublishOnce;
 
 use crate::{
-    guarded::{Scratch, SharedGuarded, shared_guard},
+    guarded::Scratch,
     host::{CallError, CompiledFinding, ExpandError, Limits, Loaded, Runtime, RuntimeError},
     module::{Exported, ModuleError, ModuleRecord, Source},
     parts::Part,
@@ -137,7 +137,7 @@ impl core::fmt::Display for Finding {
 /// A crate label alone never authorizes a patch. Only the elision gate can
 /// grant synthetic exports, including the archive-audited identity macro.
 enum PatchProvenance {
-    Elided(SharedGuarded<'static, blaze_own::cap::Vec<Exported>>),
+    Elided(blaze_own::cap::Vec<Exported>),
     VerifiedRegistry,
     Unverified,
 }
@@ -434,7 +434,7 @@ pub struct ProcMacros<'r> {
     runtime: &'r Runtime,
     store: &'r DirStore,
     limits: Limits,
-    crates: SharedGuarded<'static, blaze_own::cap::Vec<MacroCrate>>,
+    crates: blaze_own::cap::Vec<MacroCrate>,
     findings: AtomicStack<Finding>,
     /// Whether the built-in comptime patch library (`crate::comptime_patch`: `serde_derive`,
     /// `bytemuck_derive`, `thiserror-impl`, `derive_more`, `strum_macros`, `paste`) is consulted:
@@ -653,7 +653,7 @@ impl<'r> ProcMacros<'r> {
             loaded: PublishOnce::new(),
         };
         { 
-            self.crates.0.push(krate);
+            self.crates.push(krate);
         }
     }
 
@@ -690,13 +690,13 @@ impl<'r> ProcMacros<'r> {
     /// - `Err(error)` when `key` is registered but its module is missing or unreadable (never
     ///   silently collapsed to `Ok(None)`, rule 3).
     pub fn exports(&self, key: CrateItemKey) -> Result<Option<&[Exported]>, &ModuleError> {
-        let Some(krate) = self.crates.0.iter().find(|it| it.key == key) else {
+        let Some(krate) = self.crates.iter().find(|it| it.key == key) else {
             return Ok(None);
         };
         match krate.resolve_module() {
             Ok(module) => Ok(Some(module.macros.as_slice())),
             Err(error @ ModuleError::Missing { .. }) => match &krate.provenance {
-                PatchProvenance::Elided(exports) => Ok(Some(exports.0.as_slice())),
+                PatchProvenance::Elided(exports) => Ok(Some(exports.as_slice())),
                 PatchProvenance::VerifiedRegistry | PatchProvenance::Unverified => Err(error),
             },
             Err(error) => Err(error),
@@ -705,7 +705,7 @@ impl<'r> ProcMacros<'r> {
 
     /// Each registered crate: its key, `name version`, and whether it has a module.
     pub fn crates(&self) -> impl Iterator<Item = (CrateItemKey, &str, bool)> {
-        self.crates.0.iter().map(|it| (it.key, it.label.as_str(), it.resolve_module().is_ok()))
+        self.crates.iter().map(|it| (it.key, it.label.as_str(), it.resolve_module().is_ok()))
     }
 
     /// The findings so far, taken, with the compiled records the runtime refused.
@@ -733,7 +733,7 @@ impl<'r> ProcMacros<'r> {
     /// (the rest came from their compiled records).
     pub fn load_all(&self, workers: usize) -> Result<u64, RuntimeError> {
         let mut modules = { let alloc = self.runtime.heap().alloc(); blaze_expand::GuardedVec::empty(alloc) };
-        for krate in self.crates.0.iter() {
+        for krate in self.crates.iter() {
             if let Ok(module) = &krate.module {
                 modules.push(module);
             }
@@ -742,7 +742,7 @@ impl<'r> ProcMacros<'r> {
             return Ok(0);
         }
         let before = self.runtime.compiles();
-        let with = self.crates.0.iter().filter(|it| it.module.is_ok());
+        let with = self.crates.iter().filter(|it| it.module.is_ok());
         for (macro_crate, loaded) in with.zip(self.runtime.load_all(&modules, workers)?) {
             if let Err(error) = loaded {
                 if !macro_crate.reported.swap(true, Ordering::Relaxed) {
@@ -800,7 +800,7 @@ impl<'r> ProcMacros<'r> {
     /// the runtime's kept answer.
     pub fn refusal_of(&self, def: &MacroDefinition<'_>) -> Option<Finding> {
         let MacroKind::ProcMacro { krate, kind } = def.kind() else { return None };
-        let Some(macro_crate) = self.crates.0.iter().find(|it| it.key == krate) else { return Some(Finding::UnknownCrate { krate }) };
+        let Some(macro_crate) = self.crates.iter().find(|it| it.key == krate) else { return Some(Finding::UnknownCrate { krate }) };
         let name = def.proc_name().unwrap_or("");
         let module = match macro_crate.resolve_module() {
             Ok(module) => module,
@@ -838,7 +838,7 @@ impl<'r> ProcMacros<'r> {
             host: error.host_error(),
             call: Some(error),
         })?;
-        let Some(macro_crate) = self.crates.0.iter().find(|it| it.key == krate) else {
+        let Some(macro_crate) = self.crates.iter().find(|it| it.key == krate) else {
             self.report(Finding::UnknownCrate { krate });
             return Err(refused);
         };

@@ -2213,7 +2213,7 @@ impl<'a> PortableTys<'a> {
             b.each_list_row(&mut append)?;
         }
         self.each_list_row(&mut append)?;
-        Ok(crate::zir::Guarded::new(LinearGuard::dismiss(rows), alloc))
+        Ok(LinearGuard::dismiss(rows))
     }
 
     /// Each own interned list, in the order interned.

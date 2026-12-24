@@ -83,7 +83,7 @@ fn encoded_datum<'a>(sealed: &SealedDatum<'_>, alloc: Alloc<'a>) -> cap::Vec<u8>
 
 /// The store: records by id.
 struct Store {
-    records: cap::Vec<(RecordId, Guarded<'static, cap::Vec<u8>>)>,
+    records: cap::Vec<(RecordId, cap::Vec<u8>)>,
 }
 
 impl Store {
@@ -97,7 +97,7 @@ impl Store {
 impl RecordSource for Store {
     fn bytes(&self, id: RecordId) -> Result<&[u8], RunModeError> {
         match self.records.iter().find(|(it, _)| *it == id) {
-            Some((_, bytes)) => Ok(bytes.get().0.as_slice()),
+            Some((_, bytes)) => Ok(bytes.as_slice()),
             None => Err(RunModeError::Missing { record: id, errno: 2 }),
         }
     }
@@ -107,14 +107,14 @@ impl RecordSource for Store {
 /// wrote, and the order of publications and stores.
 struct Sim {
     next: u64,
-    stubbed: Guarded<'static, cap::Vec<SlotId>>,
-    published: cap::Vec<(u32, u64, Guarded<'static, cap::Vec<u8>>)>,
-    copied: cap::Vec<(u64, Guarded<'static, cap::Vec<u8>>)>,
+    stubbed: cap::Vec<SlotId>,
+    published: cap::Vec<(u32, u64, cap::Vec<u8>)>,
+    copied: cap::Vec<(u64, cap::Vec<u8>)>,
     /// "static", "store", "key" or "write", in order: no record's word is stored before the
     /// statics and rows it names.
     order: cap::Vec<&'static str>,
     /// Each [`Memory::write`]: its address and bytes.
-    written: cap::Vec<(u64, Guarded<'static, cap::Vec<u8>>)>,
+    written: cap::Vec<(u64, cap::Vec<u8>)>,
     /// The destructor the key was made with.
     ender: Option<u64>,
     /// The next free byte of the simulated data area ([`DATA`] up).
@@ -146,7 +146,7 @@ impl Sim {
 
 impl Memory for Sim {
     fn stub(&mut self, slot: SlotId) -> Result<(), RunModeError> {
-        self.stubbed.get_mut().0.push(slot);
+        self.stubbed.push(slot);
         Ok(())
     }
 
@@ -332,14 +332,14 @@ fn a_static_is_placed_before_the_record_that_names_it() {
     let seen = run([(T, t), (S, s)], false);
     assert_eq!(seen.result, Ok(()), "the run placed its statics and f");
     let m = &seen.memory;
-    assert_eq!(m.published.get().0.len(), 2, "both statics published");
-    assert_eq!(m.order.get().0.first().copied(), Some("static"), "a static before any record's word: {:?}", m.order.get().0.as_slice());
-    assert_eq!(m.order.get().0.iter().filter(|it| **it == "static").count(), 2);
-    assert_eq!(m.order.get().0.last().copied(), Some("store"), "f's word last: {:?}", m.order.get().0.as_slice());
+    assert_eq!(m.published.len(), 2, "both statics published");
+    assert_eq!(m.order.first().copied(), Some("static"), "a static before any record's word: {:?}", m.order.as_slice());
+    assert_eq!(m.order.iter().filter(|it| **it == "static").count(), 2);
+    assert_eq!(m.order.last().copied(), Some("store"), "f's word last: {:?}", m.order.as_slice());
     let (t_index, t_at, t_bytes) = &m.published[0];
-    let t_bytes = t_bytes.get().0.as_slice();
+    let t_bytes = t_bytes.as_slice();
     let (s_index, s_at, s_bytes) = &m.published[1];
-    let s_bytes = s_bytes.get().0.as_slice();
+    let s_bytes = s_bytes.as_slice();
     assert_eq!(&s_bytes[..], &HELLO[..], "S's bytes are its initializer's");
     assert_eq!(*s_at % 8, 0, "S is aligned as its datum says");
     let word = |at: usize| u64::from_le_bytes(t_bytes[at..at + 8].try_into().expect("8 bytes"));
@@ -349,7 +349,7 @@ fn a_static_is_placed_before_the_record_that_names_it() {
     assert_ne!(t_index, s_index);
 
     let (code_at, code) = &m.copied[0];
-    let code = code.get().0.as_slice();
+    let code = code.as_slice();
     let first = u32::from_le_bytes(code[0..4].try_into().expect("4 bytes"));
     let second = u32::from_le_bytes(code[4..8].try_into().expect("4 bytes"));
     assert_eq!(adrp_ldr_target(first, second, *code_at), Some(m.static_word(*s_index)), "f's load reads S's word");
@@ -361,11 +361,11 @@ fn a_static_is_placed_before_the_record_that_names_it() {
         "a record naming an untold static: {:?}",
         bare.result
     );
-    assert!(bare.memory.copied.get().0.is_empty() && bare.memory.order.get().0.is_empty(), "nothing of f was written");
+    assert!(bare.memory.copied.is_empty() && bare.memory.order.is_empty(), "nothing of f was written");
     // Control: a static told twice.
     let again = run([(S, datum(Place::ReadOnly, HELLO, &[], alloc))], true);
     assert!(matches!(again.result, Err(RunModeError::StaticTwice { .. })), "a static sent twice: {:?}", again.result);
-    assert_eq!(m.rooms.get().0.as_slice(), &[Room::Code, Room::Code], "read-only statics lie in the code area");
+    assert_eq!(m.rooms.as_slice(), &[Room::Code, Room::Code], "read-only statics lie in the code area");
     println!("run mode: 2 statics placed before the record naming them; its load reads S's word; T holds S, itself and f; 2 controls refused");
 }
 
@@ -392,9 +392,9 @@ fn the_oracle_catches_a_wrong_instance_and_a_zero_function_word() {
         let seen = run_declaring(code(alloc), [(S, array)], false, 0, declared);
         assert_eq!(seen.result, Ok(()));
         if first == Some(g) {
-            assert!(seen.memory.stubbed.get().0.contains(&SlotId(1)), "g must have a stub before its first call");
+            assert!(seen.memory.stubbed.contains(&SlotId(1)), "g must have a stub before its first call");
         }
-        let bytes = seen.memory.published[0].2.get().0.as_slice();
+        let bytes = seen.memory.published[0].2.as_slice();
         let first = u64::from_le_bytes(bytes[..8].try_into().unwrap());
         let second = u64::from_le_bytes(bytes[8..].try_into().unwrap());
         [first, second]
@@ -432,19 +432,19 @@ fn a_written_static_is_placed_in_the_data_area() {
     let seen = run([(S, datum(Place::Writable, HELLO, &[], alloc)), (T, zeroed)], false);
     assert_eq!(seen.result, Ok(()), "the run placed both statics and f");
     let m = &seen.memory;
-    assert_eq!(m.rooms.get().0.as_slice(), &[Room::Data, Room::Data], "both in the data area");
+    assert_eq!(m.rooms.as_slice(), &[Room::Data, Room::Data], "both in the data area");
     let (s_index, s_at, s_bytes) = &m.published[0];
-    let s_bytes = s_bytes.get().0.as_slice();
+    let s_bytes = s_bytes.as_slice();
     let (_, t_at, t_bytes) = &m.published[1];
-    let t_bytes = t_bytes.get().0.as_slice();
+    let t_bytes = t_bytes.as_slice();
     assert!(*s_at >= DATA && *t_at >= DATA, "apart from the code area: {s_at:#x} {t_at:#x}");
     assert_eq!(&s_bytes[..], &HELLO[..], "S's bytes are its initializer's");
     assert!(t_bytes.is_empty(), "a zeroed static copies nothing");
     assert_eq!(*t_at % 16, 0, "T is aligned as its datum says");
     assert!(*t_at >= s_at + crate::wide(HELLO.len()), "the two do not overlap");
-    assert_eq!(m.order.get().0.last().copied(), Some("store"), "f's word last: {:?}", m.order.get().0.as_slice());
+    assert_eq!(m.order.last().copied(), Some("store"), "f's word last: {:?}", m.order.as_slice());
     let (code_at, code) = &m.copied[0];
-    let code = code.get().0.as_slice();
+    let code = code.as_slice();
     let first = u32::from_le_bytes(code[0..4].try_into().expect("4 bytes"));
     let second = u32::from_le_bytes(code[4..8].try_into().expect("4 bytes"));
     assert_eq!(adrp_ldr_target(first, second, *code_at), Some(m.static_word(*s_index)), "f's load reads S's word");
@@ -492,15 +492,15 @@ fn a_vtable_is_placed_as_a_datum_before_the_record_that_names_it() {
     let seen = run_with(vtable_code(alloc), [(V, v), (U, u)], false, 0);
     assert_eq!(seen.result, Ok(()), "the run placed the vtables and h");
     let m = &seen.memory;
-    assert_eq!(m.published.get().0.len(), 2, "both vtables placed");
-    assert_eq!(m.order.get().0.last().copied(), Some("store"), "h's word last: {:?}", m.order.get().0.as_slice());
+    assert_eq!(m.published.len(), 2, "both vtables placed");
+    assert_eq!(m.order.last().copied(), Some("store"), "h's word last: {:?}", m.order.as_slice());
     let (v_index, _, v_bytes) = &m.published[0];
-    let v_bytes = v_bytes.get().0.as_slice();
+    let v_bytes = v_bytes.as_slice();
     let (_, u_at, _) = &m.published[1];
     let word = |at: usize| u64::from_le_bytes(v_bytes[at..at + 8].try_into().expect("8 bytes"));
     assert_eq!((word(0), word(8), word(16), word(24), word(32)), (m.thunk(SlotId(0)), 4, 4, m.thunk(SlotId(0)), *u_at), "V's words");
     let (code_at, code) = &m.copied[0];
-    let code = code.get().0.as_slice();
+    let code = code.as_slice();
     let first = u32::from_le_bytes(code[0..4].try_into().expect("4 bytes"));
     let second = u32::from_le_bytes(code[4..8].try_into().expect("4 bytes"));
     assert_eq!(adrp_ldr_target(first, second, *code_at), Some(m.static_word(*v_index)), "h's load reads V's word");
@@ -561,21 +561,21 @@ fn tls_words_keep_first_use_indexes_through_table_growth() {
         let writes = &memory.written;
         let (at, bytes) = &writes[writes.len() - 2];
         assert_eq!(*at, *word);
-        assert_eq!(bytes.get().0.as_slice(), &crate::wide(index).to_le_bytes());
+        assert_eq!(bytes.as_slice(), &crate::wide(index).to_le_bytes());
         let (count_at, count) = writes.last().unwrap();
         assert_eq!(*count_at, AREA + u64::try_from(blaze_code::tls::DESC_COUNT).expect("descriptor offset"));
-        assert_eq!(count.get().0.as_slice(), &(crate::wide(index) + 1).to_le_bytes());
+        assert_eq!(count.as_slice(), &(crate::wide(index) + 1).to_le_bytes());
     }
     let writes = memory.written.len();
     for (index, word) in words.iter().enumerate().rev() {
         let symbol = Symbol([63 - u8::try_from(index).expect("small index"); 32]);
         assert_eq!(made.index_word(symbol, Err(RunModeError::ThreadLocalsFull), &mut memory), Ok(*word));
     }
-    assert_eq!(memory.written.get().0.len(), writes);
+    assert_eq!(memory.written.len(), writes);
     memory.next = u64::MAX - 7;
     let template = super::StaticAt { index: 64, at: DATA, len: 8, align: 8 };
     assert!(matches!(made.index_word(N, Ok(template), &mut memory), Err(RunModeError::AreaFull { .. })));
-    assert_eq!(memory.written.get().0.len(), writes, "failed index reservation must not advance the row count");
+    assert_eq!(memory.written.len(), writes, "failed index reservation must not advance the row count");
 }
 
 /// `g`: the access sequence's two loads, `adrp x0, DESC; ldr x0, [x0, DESC]` (the descriptor's
@@ -615,24 +615,24 @@ fn a_thread_local_is_numbered_from_its_template_before_the_record_naming_it() {
     assert_eq!(seen.result, Ok(()), "the run made the descriptor and placed g");
     let m = &seen.memory;
     assert_eq!(m.ender, Some(m.thunk(SlotId(1))), "the key's destructor is the ender's entry thunk (slot 1, after g)");
-    assert_eq!(m.published.get().0.len(), 2, "the template and the descriptor: {:?}", m.order.get().0.as_slice());
+    assert_eq!(m.published.len(), 2, "the template and the descriptor: {:?}", m.order.as_slice());
     let (n_index, n_at, n_bytes) = &m.published[0];
-    let n_bytes = n_bytes.get().0.as_slice();
+    let n_bytes = n_bytes.as_slice();
     assert_eq!(&n_bytes[..], &7u32.to_le_bytes()[..], "N's template holds its initial value");
     let (desc_index, desc_at, header) = &m.published[1];
-    let header = header.get().0.as_slice();
+    let header = header.as_slice();
     assert_eq!(&header[..], &descriptor(KEY, KEY * 8, 0, CAP, desc_at + crate::wide(DESC_BYTES))[..], "the header");
     let row_at = desc_at + crate::wide(DESC_BYTES);
     let row = m.written.iter().find(|(at, _)| *at == row_at).expect("row 0 written");
-    assert_eq!(&row.1.get().0[..], &var_row(4, 8, *n_at, 4)[..], "row 0 is N's template");
+    assert_eq!(&row.1[..], &var_row(4, 8, *n_at, 4)[..], "row 0 is N's template");
     let count = m.written.iter().find(|(at, _)| *at == desc_at + u64::try_from(DESC_COUNT).expect("descriptor offset")).expect("count written");
-    assert_eq!(&count.1.get().0[..], &1u64.to_le_bytes()[..], "one row");
+    assert_eq!(&count.1[..], &1u64.to_le_bytes()[..], "one row");
     let index_word = &m.written[1];
-    assert_eq!(m.written.get().0.last().unwrap().0, desc_at + u64::try_from(DESC_COUNT).expect("descriptor offset"));
-    assert_eq!(&index_word.1.get().0[..], &0u64.to_le_bytes()[..], "N's index is 0");
-    assert_eq!(m.order.get().0.last().copied(), Some("store"), "g's word after every row and word: {:?}", m.order.get().0.as_slice());
+    assert_eq!(m.written.last().unwrap().0, desc_at + u64::try_from(DESC_COUNT).expect("descriptor offset"));
+    assert_eq!(&index_word.1[..], &0u64.to_le_bytes()[..], "N's index is 0");
+    assert_eq!(m.order.last().copied(), Some("store"), "g's word after every row and word: {:?}", m.order.as_slice());
     let (code_at, code) = &m.copied[0];
-    let code = code.get().0.as_slice();
+    let code = code.as_slice();
     let inst = |i: usize| u32::from_le_bytes(code[4 * i..4 * i + 4].try_into().expect("4 bytes"));
     assert_eq!(adrp_ldr_target(inst(0), inst(1), *code_at), Some(m.static_word(*desc_index)), "g's first load reads the descriptor's word");
     assert_eq!(adrp_ldr_target(inst(2), inst(3), code_at + 8), Some(index_word.0), "g's second load reads N's index word");

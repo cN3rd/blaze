@@ -25,7 +25,7 @@ use crate::resolve::{CrateInput, Names, SourceTexts, resolve_crates};
 use crate::task::{ProcExport, Serial};
 
 /// Each token written by a fixture has call-site hygiene.
-pub(super) fn transparent_output<'a>(text: &str, reads: Reads<'a>, alloc: Alloc<'a>) -> Produced<'a> {
+pub(super) fn transparent_output<'a>(text: &str, reads: Reads, alloc: Alloc<'a>) -> Produced<'a> {
     let tokens = lex(text, Edition::E2021, alloc).expect("proc macro fixture output must lex");
     { let alloc = tokens.allocator();
         let mut origins = blaze_expand::GuardedVec::empty(alloc);

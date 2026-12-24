@@ -70,7 +70,7 @@ fn toolchain_with_machine_deps(machine_deps: &'static [(&'static str, u32)]) -> 
     let cfg = [("target_os", Some("macos")), ("unix", None)];
     let targets = [TargetIn { triple: TRIPLE, units: &units, cfg: &cfg }];
     let Ok(bytes) = blaze_toolchain::record::write(&crates, &targets, a()) else { panic!("invalid toolchain fixture") };
-    crate::guarded::guard(bytes, a()).0.as_slice().to_vec()
+    bytes.as_slice().to_vec()
 }
 
 const LOCK: &str = r#"version = 4

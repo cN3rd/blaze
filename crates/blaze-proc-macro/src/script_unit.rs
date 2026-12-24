@@ -375,7 +375,7 @@ fn enqueue_package<E>(id: LockId, seen: &mut [bool], stack: &mut CapVec<LockId>)
 }
 
 fn write_path_pin_cached<'a, S: AsRef<str>, E>(
-    path_cache: &mut CapVec<Option<Guarded<'a, CapString>>>,
+    path_cache: &mut CapVec<Option<CapString>>,
     path_files: &mut impl FnMut(LockId) -> Result<S, E>,
     row: &mut CapString,
     pkg_id: LockId,
@@ -389,7 +389,7 @@ fn write_path_pin_cached<'a, S: AsRef<str>, E>(
             slot.insert(CapString::from(pin.as_ref()))
         }
     };
-    format_into(row, format_args!("files:{}", hex.0.as_str()), alloc);
+    format_into(row, format_args!("files:{}", hex.as_str()), alloc);
     Ok(())
 }
 
@@ -498,7 +498,7 @@ fn script_deps_digest_inner<'a, S: AsRef<str>, E>(
 
         // Memoize `path_files(pkg_id)` inside this call so each `LockId` is hashed at most once even
         // when multiple units in `active_graph` share a package.
-        let mut path_cache: Scratch<Option<Guarded<'a, CapString>>> =
+        let mut path_cache: Scratch<Option<CapString>> =
             Scratch::with_capacity(lock.packages.len(), alloc);
         for _ in 0..lock.packages.len() {
             path_cache.push(None);

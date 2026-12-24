@@ -1471,8 +1471,8 @@ mod bzcs_v12_export_bloom_tests {
         let scope = &mut builder.0;
         let check = |scope: Builder<'_>, expected: u128| {
             let record = encoded(root, scope, scope.write(alloc).expect("encode scope"));
-            let mut scratch = guard(Vec::new(), alloc);
-            let actual = { scope_export_bloom(root, &record.bytes, &mut scratch.0) };
+            let mut scratch = Vec::new();
+            let actual = { scope_export_bloom(root, &record.bytes, &mut scratch) };
             assert_eq!(record.bloom, actual);
             assert_eq!(record.bloom, expected);
         };

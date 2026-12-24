@@ -318,7 +318,7 @@ fn mix64(mut x: u64) -> u64 {
 /// longest UTF-8 prefix fitting that byte limit are fingerprinted.
 pub fn fingerprint_file<'a>(file_id: u32, text: &str, min_tokens: u32, alloc: Alloc<'a>) -> LintOutput<'a, Vec<FnFingerprint>> {
     {
-        let mut out = LintOutput::keep(Vec::new(), alloc);
+        let mut out = LintOutput::keep_std(Vec::new(), alloc);
         fingerprint_file_into(file_id, text, min_tokens, out.columns_mut(), alloc);
         out
     }
@@ -475,7 +475,7 @@ fn fingerprint_file_into(
 pub fn find_duplicates<'a>(fingerprints: &[FnFingerprint], alloc: Alloc<'a>) -> LintOutput<'a, Vec<DuplicateFinding>> {
     {
         // scripts/dups returns this buffer directly to its caller.
-        let mut out = LintOutput::keep(Vec::new(), alloc);
+        let mut out = LintOutput::keep_std(Vec::new(), alloc);
         find_duplicates_into(fingerprints, |finding| out.columns_mut().push(finding));
         out.columns_mut().sort_unstable_by(|a, b| {
             b.wasted_tokens

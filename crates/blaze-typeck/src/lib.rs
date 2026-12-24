@@ -125,7 +125,7 @@ fn guard_nested_vec<'a, T: blaze_own::DropWith<Alloc<'a>>>(
 }
 
 /// An unsuccessful push leaves ownership of the row with the caller.
-fn push_linear<'a, T: blaze_own::DropWith<Alloc<'a>>>(
+fn push_linear<T>(
     rows: &mut blaze_own::cap::Vec<T>,
     #[blaze::consumes] row: T
 ) -> Result<(), CheckError> {
@@ -603,7 +603,7 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
                 }
                 report.bindings.sort_unstable_by_key(|binding| binding.call);
                 if extras.collect_named {
-                    core::mem::swap(&mut report.named_fixes, m.named_fixes);
+                    core::mem::swap(&mut report.named_fixes, &mut m.named_fixes);
                 }
             }
             let done = writeback_boxed(m, &mut log)?;

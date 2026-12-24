@@ -41,7 +41,7 @@ fn thunk_of(slot: SlotId) -> u64 {
 type TestVec<T> = LinearGuard<Vec<T>, fn(Vec<T>)>;
 
 fn test_vec<T>() -> TestVec<T> {
-    TestVec::<T>::new(Vec::new(), |v| v.drop_with(alloc()))
+    TestVec::<T>::new(Vec::new(), drop)
 }
 
 /// The run's slot table as a reader sees it: which slots are stubbed.

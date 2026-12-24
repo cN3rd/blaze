@@ -180,12 +180,12 @@ fn the_object_names_symbols_and_lines() {
 
         let unknown = [Code { at: 0x1000, len: 4, instance: UNKNOWN, name: b"gamma", positions: &second, frames: &[] }];
         assert_eq!(
-            object(&unknown, Arch::Arm64, &Texts, alloc).map(|bytes| guard(bytes, alloc)).err(),
+            object(&unknown, Arch::Arm64, &Texts, alloc).err(),
             Some(JitError::NoLine { instance: UNKNOWN, offset: 0 }),
         );
         let overlapping = [batch[0], Code { at: 0x101c, ..batch[1] }];
         assert_eq!(
-            object(&overlapping, Arch::Arm64, &Texts, alloc).map(|bytes| guard(bytes, alloc)).err(),
+            object(&overlapping, Arch::Arm64, &Texts, alloc).err(),
             Some(JitError::Unsorted { at: 0x101c }),
         );
         println!("jit_debug: the object names symbols and lines");
@@ -221,9 +221,9 @@ fn an_inline_chain_names_spliced_bodies() {
         let cycle = [InlineFrame { parent: 0, instance: B, call_lo: 1, call_hi: 2 }];
         let looped = Code { frames: &cycle, positions: &[Position { at: 0, frame: 0, span_lo: 0, span_hi: 1 }], ..code };
         out.clear();
-        assert_eq!(chain(&looped, 0, &mut out.get_mut().0), Err(JitError::ParentAfterChild { at: 0x4000, frame: 0, parent: 0 }));
+        assert_eq!(chain(&looped, 0, &mut out), Err(JitError::ParentAfterChild { at: 0x4000, frame: 0, parent: 0 }));
         let late = Code { positions: &[Position { at: 4, frame: OUTERMOST, span_lo: 0, span_hi: 1 }], ..code };
-        assert_eq!(chain(&late, 2, &mut out.get_mut().0), Err(JitError::NoPosition { at: 0x4000, offset: 2 }));
+        assert_eq!(chain(&late, 2, &mut out), Err(JitError::NoPosition { at: 0x4000, offset: 2 }));
     }
     println!("jit_debug: an inline chain names spliced bodies");
 }

@@ -823,7 +823,7 @@ pub fn write<'a>(names: &CrateNames<'_>, alloc: Alloc<'a>) -> Result<Split<'a>, 
             compress_one(text, column, &mut encoder, &mut raw_buf, &mut comp_buf, &mut bytes)
         }?;
         stored_keys.push(key);
-        raw_records.push(GuardedVec::from_guard(bytes));
+        raw_records.push(GuardedVec::from_guard(bytes, alloc));
     }
     let (directory, order) = prepared.finish_directory(&stored_keys, alloc)?;
     let mut records = GuardedVec::with_capacity_in(n_rec, alloc);
@@ -1166,15 +1166,15 @@ mod tests {
         for flag in [FLAG_RAW, FLAG_ZSTD, FLAG_ZSTD_COL] {
             let column: &[u8] = if flag == FLAG_ZSTD { b"opaque" } else { &rows };
             let expected = ExpansionRecord { text, column };
-            let mut encoded = guard(Vec::new(), alloc);
+            let mut encoded = Vec::new();
             ({
                 if flag == FLAG_RAW {
-                    ExpansionRecord::write_raw(text, column, &mut encoded.0)
+                    ExpansionRecord::write_raw(text, column, &mut encoded)
                 } else {
-                    ExpansionRecord::write(text, column, &mut encoded.0, alloc)
+                    ExpansionRecord::write(text, column, &mut encoded, alloc)
                 }
             }).expect("encode");
-            let bytes = encoded.0.as_slice();
+            let bytes = encoded.as_slice();
             assert_eq!(u32_at(bytes, 12), flag);
             let opened = ExpansionRecord::open_raw(bytes).expect("header");
             let retained = if flag == FLAG_RAW {
@@ -1271,13 +1271,13 @@ mod tests {
             fill_keys(&mut calls, alloc).expect("drawn records fit a u32");
             for (at, call) in calls.iter().enumerate() {
                 let alone = key_of(call.text, call.column).expect("drawn records fit a u32");
-                let mut raw = guard(Vec::new(), alloc);
-                ({ ExpansionRecord::write_raw(call.text, call.column, &mut raw.0) }).expect("drawn records fit a u32");
+                let mut raw = Vec::new();
+                ({ ExpansionRecord::write_raw(call.text, call.column, &mut raw) }).expect("drawn records fit a u32");
                 assert_eq!(call.key, alone, "call {at}: {} B of text, {} B of column", call.text.len(), call.column.len());
-                assert_eq!(call.key, ContentId::of_domain(&DEDUP, &raw.0), "call {at}: the raw record's dedup digest");
-                let mut encoded = guard(Vec::new(), alloc);
-                ({ ExpansionRecord::write(call.text, call.column, &mut encoded.0, alloc) }).expect("drawn records fit a u32");
-                let reopened = ExpansionRecord::open_in(&encoded.0, blaze_own::testing::bump()).expect("encoded record round-trips");
+                assert_eq!(call.key, ContentId::of_domain(&DEDUP, &raw), "call {at}: the raw record's dedup digest");
+                let mut encoded = Vec::new();
+                ({ ExpansionRecord::write(call.text, call.column, &mut encoded, alloc) }).expect("drawn records fit a u32");
+                let reopened = ExpansionRecord::open_in(&encoded, blaze_own::testing::bump()).expect("encoded record round-trips");
                 assert_eq!(reopened.text, call.text, "call {at}: round-trip text");
                 assert_eq!(reopened.column, call.column, "call {at}: round-trip column");
             }
@@ -1321,11 +1321,11 @@ mod tests {
             fill_keys(&mut calls, alloc).expect("records fit a u32");
             for call in &calls {
                 let alone = key_of(call.text, call.column).expect("records fit a u32");
-                let mut bytes = guard(Vec::new(), alloc);
-                ({ ExpansionRecord::write_raw(call.text, call.column, &mut bytes.0) }).expect("records fit a u32");
-                let sizes = (bytes.0.len(), call.text.len(), call.column.len());
+                let mut bytes = Vec::new();
+                ({ ExpansionRecord::write_raw(call.text, call.column, &mut bytes) }).expect("records fit a u32");
+                let sizes = (bytes.len(), call.text.len(), call.column.len());
                 assert_eq!(call.key, alone, "record, text, column {sizes:?}: batched against key_of");
-                assert_eq!(alone, ContentId::of_domain(&DEDUP, &bytes.0), "record, text, column {sizes:?}: key_of against the raw record's one-shot digest");
+                assert_eq!(alone, ContentId::of_domain(&DEDUP, &bytes), "record, text, column {sizes:?}: key_of against the raw record's one-shot digest");
             }
         });
     }

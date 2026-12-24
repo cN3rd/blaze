@@ -558,11 +558,11 @@ mod tests {
             callees: &[],
         };
         let result = { check_blaze_pure(&leaf_input, alloc) };
-        let Ok(Ok(leaf_proof_a)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
+        let Ok(Ok(leaf_proof_a)) = result.map(|verdict| verdict.map_err(|v| drop(v))) else {
             panic!("pure leaf function must mint a PureProof");
         };
         let result = { check_blaze_pure(&leaf_input, alloc) };
-        let Ok(Ok(leaf_proof_b)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
+        let Ok(Ok(leaf_proof_b)) = result.map(|verdict| verdict.map_err(|v| drop(v))) else {
             panic!("pure leaf function must mint a PureProof on repeat check");
         };
         assert_eq!(leaf_proof_a, leaf_proof_b, "PureProof witness must be deterministic");
@@ -589,7 +589,7 @@ mod tests {
             callees: &callees,
         };
         let result = { check_blaze_pure(&caller_input, alloc) };
-        let Ok(Ok(caller_proof)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
+        let Ok(Ok(caller_proof)) = result.map(|verdict| verdict.map_err(|v| drop(v))) else {
             panic!("pure caller invoking PureProof-verified callee must pass");
         };
         assert_eq!(caller_proof.item(), caller_item);
@@ -624,7 +624,7 @@ mod tests {
         let Ok(Err(v1)) = result else {
             panic!("stateful body must fail check_blaze_pure");
         };
-        let v1 = crate::zir::Guarded::new(v1, alloc);
+        let v1 = v1;
         assert_eq!(v1.as_slice(), &[PureViolation::ImpureEffect { effects: EffectSet::STATE }]);
 
         // 2. ReadsMutableStatic
@@ -641,7 +641,7 @@ mod tests {
         let Ok(Err(v2)) = result else {
             panic!("mutable static access must fail check_blaze_pure");
         };
-        let v2 = crate::zir::Guarded::new(v2, alloc);
+        let v2 = v2;
         assert_eq!(v2.as_slice(), &[PureViolation::ReadsMutableStatic { static_item }]);
 
         // 3. CallsNonPure (both missing proof and mismatched-item proof)
@@ -656,7 +656,7 @@ mod tests {
                 callees: &[],
             },
             alloc) };
-        let Ok(Ok(other_proof)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
+        let Ok(Ok(other_proof)) = result.map(|verdict| verdict.map_err(|v| drop(v))) else {
             panic!("helper pure item must succeed");
         };
         let bad_callees = [
@@ -680,7 +680,7 @@ mod tests {
         let Ok(Err(v3)) = result else {
             panic!("calling non-pure callee must fail check_blaze_pure");
         };
-        let v3 = crate::zir::Guarded::new(v3, alloc);
+        let v3 = v3;
         assert_eq!(
             v3.as_slice(),
             &[
@@ -707,7 +707,7 @@ mod tests {
         let Ok(Err(v4)) = result else {
             panic!("capability parameter must fail check_blaze_pure");
         };
-        let v4 = crate::zir::Guarded::new(v4, alloc);
+        let v4 = v4;
         assert_eq!(
             v4.as_slice(),
             &[PureViolation::TakesCapability { param_index: 0, capability: cap_item }]
@@ -727,7 +727,7 @@ mod tests {
         let Ok(Err(v5)) = result else {
             panic!("inline asm must fail check_blaze_pure");
         };
-        let v5 = crate::zir::Guarded::new(v5, alloc);
+        let v5 = v5;
         assert_eq!(v5.as_slice(), &[PureViolation::InlineAsm { expr: asm_expr }]);
 
         // Verify `blaze_own::enum_from!` conversion for PureInlineError.
@@ -959,11 +959,11 @@ mod tests {
 
         // 1. `pure fn` (`sig_is_pure = true`) with a pure body mints a deterministic `PureProof`.
         let result = { super::check_pure_fn_with_effect_row(true, None, &pure_input, alloc) };
-        let Ok(Ok(Some(proof_a))) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
+        let Ok(Ok(Some(proof_a))) = result.map(|verdict| verdict.map_err(|v| drop(v))) else {
             panic!("unexpected purity verdict");
         };
         let result = { super::check_pure_fn_with_effect_row(false, Some(EffectSet::PURE), &pure_input, alloc) };
-        let Ok(Ok(Some(proof_b))) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
+        let Ok(Ok(Some(proof_b))) = result.map(|verdict| verdict.map_err(|v| drop(v))) else {
             panic!("unexpected purity verdict");
         };
         assert_eq!(proof_a, proof_b);
@@ -974,7 +974,7 @@ mod tests {
             let impure_input = PureCheckInput { effects: bad_effect, ..pure_input };
             let result = { super::check_pure_fn_with_effect_row(true, None, &impure_input, alloc) };
             let Ok(Err(errs)) = result else { panic!("effectful pure fn must be rejected") };
-            let errs = crate::zir::Guarded::new(errs, alloc);
+            let errs = errs;
             assert_eq!(errs.as_slice(), &[PureViolation::ImpureEffect { effects: bad_effect }]);
         }
 
@@ -989,7 +989,7 @@ mod tests {
         };
         let result = { super::check_pure_fn_with_effect_row(true, None, &calls_blocking, alloc) };
         let Ok(Err(errs)) = result else { panic!("pure fn calling a blocking callee must fail") };
-        let errs = crate::zir::Guarded::new(errs, alloc);
+        let errs = errs;
         assert_eq!(
             errs.as_slice(),
             &[
@@ -1008,7 +1008,7 @@ mod tests {
             Some(effectful_input.effects),
             &effectful_input,
             alloc) };
-        let Ok(Ok(skipped)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
+        let Ok(Ok(skipped)) = result.map(|verdict| verdict.map_err(|v| drop(v))) else {
             panic!("unexpected purity verdict");
         };
         assert_eq!(skipped, None);
@@ -1016,7 +1016,7 @@ mod tests {
         // 5. Contradictory `pure fn ... / {block}` is rejected cleanly.
         let result = { super::check_pure_fn_with_effect_row(true, Some(EffectSet::BLOCK), &pure_input, alloc) };
         let Ok(Err(conflict)) = result else { panic!("pure fn with block must be rejected") };
-        let conflict = crate::zir::Guarded::new(conflict, alloc);
+        let conflict = conflict;
         assert_eq!(conflict.as_slice(), &[PureViolation::ImpureEffect { effects: EffectSet::BLOCK }]);
     }
 }

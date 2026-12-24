@@ -1056,8 +1056,8 @@ impl<'a> FactCache<'a> {
             seen: HashMap::new_in(alloc),
             memo: HashMap::new_in(alloc),
             erased: None,
-            work: crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc),
-            kids: crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc),
+            work: blaze_own::cap::Vec::new(),
+            kids: blaze_own::cap::Vec::new(),
             #[cfg(test)]
             first_impl_only: false,
             #[cfg(test)]
@@ -1679,7 +1679,7 @@ impl<'a> FactCache<'a> {
             if !expanded {
                 {  self.work.push((n, true)); }
                 self.kids.clear();
-                {  crate::portable::node_children(c.t, node, self.kids)?; }
+                {  crate::portable::node_children(c.t, node, &mut self.kids)?; }
                 for &ch in self.kids.iter() {
                     if ch >= n {
                         return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: ch }).into());

@@ -328,7 +328,7 @@ impl<'a> FactCache<'a> {
             if !expanded {
                 {  self.work.push((n, true)); }
                 self.kids.clear();
-                {  crate::portable::node_children(c.t, node, self.kids)?; }
+                {  crate::portable::node_children(c.t, node, &mut self.kids)?; }
                 for &ch in self.kids.iter() {
                     if ch >= n {
                         return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: ch }).into());

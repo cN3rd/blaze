@@ -184,7 +184,7 @@ const LIB_ICONV_TBD: &[u8] =
     b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libiconv.2.dylib'\n...\n";
 
 #[cfg(feature = "native")]
-fn parse_dylibs_and_ordinals<'a>(out: &'a [u8]) -> TestResult<(common::TestGuard<CapVec<&'a str>>, common::TestGuard<CapVec<u16>>)> {
+fn parse_dylibs_and_ordinals<'a>(out: &'a [u8]) -> TestResult<(CapVec<&'a str>, CapVec<u16>)> {
     let ncmds = usize::try_from(r32(out, 16))?;
     let mut off = 32usize;
     let mut dylibs = CapVec::new();
@@ -1943,15 +1943,7 @@ fn collect_vec<T>(items: impl IntoIterator<Item = T>) -> CapVec<T> {
     out
 }
 
-type SyntheticRows<T> = common::TestGuard<CapVec<(Symbol, T)>>;
-
-fn guard_synthetic<T: DropWith<Alloc<'static>>>(#[blaze::consumes] rows: CapVec<(Symbol, T)>) -> SyntheticRows<T> {
-    fn release<T: DropWith<Alloc<'static>>>(#[blaze::consumes] rows: CapVec<(Symbol, T)>) {
-        let alloc = blaze_own::testing::heap().alloc();
-        rows.into_iter().rev().for_each(|(_, value)| value.drop_with(alloc));
-    }
-    LinearGuard::new(rows, release::<T>)
-}
+type SyntheticRows<T> = CapVec<(Symbol, T)>;
 
 fn make_synthetic_export_records(
     num_fns: usize,
@@ -2613,7 +2605,7 @@ fn elf_file_offset(file: &[u8], va: u64) -> TestResult<usize> {
 }
 
 /// Read DT_INIT_ARRAY, DT_INIT_ARRAYSZ and each (slot offset, target) from AArch64 RELA.
-fn read_elf_init_targets(file: &[u8]) -> TestResult<(u64, u64, common::TestGuard<CapVec<(u64, u64)>>)> {
+fn read_elf_init_targets(file: &[u8]) -> TestResult<(u64, u64, CapVec<(u64, u64)>)> {
     let init_va = elf_dynamic_tag(file, 25)?;
     let init_sz = elf_dynamic_tag(file, 27)?;
     let rela_off = elf_file_offset(file, elf_dynamic_tag(file, elf::DT_RELA)?)?;

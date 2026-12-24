@@ -693,7 +693,7 @@ mod tests {
         let Ok(Err(errs)) = result else {
             panic!("unsafe(bounds) must refuse FFI, TRANSMUTE, and ASM privilege escalation");
         };
-        let errs = crate::zir::Guarded::new(errs, alloc);
+        let errs = errs;
         assert_eq!(
             errs.as_slice(),
             &[
@@ -729,7 +729,7 @@ mod tests {
             ops: &valid_ops,
         };
         let result = { check_scoped_unsafe_block(&ok_block, alloc) };
-        let Ok(Ok(outcome)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
+        let Ok(Ok(outcome)) = result.map(|verdict| verdict.map_err(|v| drop(v))) else {
             panic!("scoped block covering all exercised capabilities must pass");
         };
         assert_eq!(
@@ -778,7 +778,7 @@ mod tests {
                 callees: &[],
             },
             alloc) };
-        let Ok(Ok(pure_proof)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
+        let Ok(Ok(pure_proof)) = result.map(|verdict| verdict.map_err(|v| drop(v))) else {
             panic!("pure item must mint PureProof");
         };
 

@@ -1083,9 +1083,9 @@ pub(crate) fn header_args<'a>(
     mut params: Option<&mut FreshRegions<'a>>,
 ) -> Result<Column<Ty>, CheckError> {
     let rest = h.types.list(h.trait_args.list())?;
-    let mut args = Guarded::new(Column::<Ty>::new(), cx.alloc());
+    let mut args = Column::<Ty>::new();
     { 
-        args.value_mut().try_reserve_exact(rest.len().min(INITIAL_CAPACITY_LIMIT) + 1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        args.try_reserve_exact(rest.len().min(INITIAL_CAPACITY_LIMIT) + 1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
     }
     let mut path = BinderPath::new(0, cx.alloc());
     let columns = crate::regions::HeaderRegions::read(h)?;
@@ -1100,7 +1100,7 @@ pub(crate) fn header_args<'a>(
             )?,
             None => import(cx, &mut NoClosures, h.types, p, subst, 0)?,
         };
-        {  args.value_mut().push(ty); }
+        {  args.push(ty); }
     }
     Ok(args)
 }
@@ -1121,10 +1121,10 @@ pub(crate) fn unify_header<'a>(
     // A const parameter's argument is a const (the Reference, "Generic parameters"): each
     // generic gets a variable of the kind its header uses it as (walk AJ P1).
     let kinds = crate::impl_kinds::impl_var_kinds(h, alloc)?;
-    let mut fresh = Guarded::new(Column::<Ty>::new(), alloc);
-    fresh.value_mut().try_reserve_exact(kinds.len().min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+    let mut fresh = Column::<Ty>::new();
+    fresh.try_reserve_exact(kinds.len().min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
     for &k in kinds.iter() {
-        fresh.value_mut().push(cx.fresh(k)?);
+        fresh.push(cx.fresh(k)?);
     }
     let mut params = FreshRegions::new(cx);
     let header = header_args(cx, h, &fresh, Some(&mut params))?;
@@ -1418,8 +1418,8 @@ fn holding_owning<'x, W: World>(
     // Every holding impl, in selection order, with its arguments in `cx` (walk AJ P9: the
     // pinned alloc's `min_specialization` pairs, `impl<T: Display + ?Sized> ToString for T`
     // beside `impl ToString for str`, both hold at `str`).
-    let mut holding = Guarded::new(Column::<ItemKey>::new(), cx.alloc());
-    let mut holding_args = Guarded::new(Column::<crate::ty::TyList>::new(), cx.alloc());
+    let mut holding = Column::<ItemKey>::new();
+    let mut holding_args = Column::<crate::ty::TyList>::new();
     let mut candidates = crate::scratch_vec::<ItemKey>(cx.alloc());
     let mut empty = true;
     for b in impl_buckets(shape) {
@@ -1435,8 +1435,8 @@ fn holding_owning<'x, W: World>(
     for imp in unique_impls(&candidates, &[], cx.alloc()) {
         if let Some(impl_args) = try_impl(cx, reads, imp, trait_, goal_args, &mut proof)? {
             { 
-                holding.value_mut().push(imp);
-                holding_args.value_mut().push(impl_args);
+                holding.push(imp);
+                holding_args.push(impl_args);
             }
         }
     }

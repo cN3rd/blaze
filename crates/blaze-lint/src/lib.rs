@@ -1443,6 +1443,12 @@ pub type Findings<'a> = LintOutput<'a, FindingColumns>;
 pub struct LintOutput<'a, T>(LinearGuard<(T, Alloc<'a>), for<'b> fn((T, Alloc<'b>))>);
 
 impl<'a, T> LintOutput<'a, T> {
+    fn keep_std(value: T, alloc: Alloc<'a>) -> Self {
+        fn release<T>((value, _alloc): (T, Alloc<'_>)) {
+            drop(value);
+        }
+        Self(LinearGuard::new((value, alloc), release::<T>))
+    }
     fn keep(#[blaze::consumes] value: T, alloc: Alloc<'a>) -> Self
     where
         T: for<'b> DropWith<Alloc<'b>>,
@@ -2656,7 +2662,7 @@ fn finish_scratch(
 
 fn copy_children<'a>(scratch: &Scratch<'a>) -> Result<LintOutput<'a, Vec<Scope>>, LintError> {
     { 
-        Ok(LintOutput::keep(blaze_own::cap::try_to_vec(scratch.children())?, scratch.alloc))
+        Ok(LintOutput::keep_std(blaze_own::cap::try_to_vec(scratch.children())?, scratch.alloc))
     }
 }
 

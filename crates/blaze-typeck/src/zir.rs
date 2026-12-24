@@ -3781,11 +3781,11 @@ pub fn extract_lacks_bounds<'a, 'v>(
     view: &ZirBodyView<'v>,
     alloc: Alloc<'a>,
 ) -> Result<Vec<LoweredLacks<'v>>, Refused> {
-    let mut out = Guarded::new(Vec::<LoweredLacks<'v>>::new(), alloc);
+    let mut out = Vec::<LoweredLacks<'v>>::new();
     let mut append = |row_name: &'v str, bounds: List| -> Result<(), Refused> {
         for &brow in view.rows(bounds)? {
             visit_lacks_fields(view, Bound::decode(brow)?, |field| {
-                out.value_mut().push(LoweredLacks { row_name, field });
+                out.push(LoweredLacks { row_name, field });
             })?;
         }
         Ok(())
@@ -4149,7 +4149,7 @@ mod record_ops_tests {
             }
             src.push_str(");");
             let result = alias_regions(src.as_str(), &mut [Name(0); 1]);
-            src.drop_with(alloc);
+            drop(src);
             assert_eq!(result.is_ok(), complete, "{nested} tuples and {leaves} leaves");
         }
     }
@@ -4159,14 +4159,6 @@ mod record_ops_tests {
         field_names: cap::Vec<(Name, usize, usize)>,
         text: cap::String,
         alloc: Alloc<'a>,
-    }
-
-    impl Drop for RecordTestTypes<'_> {
-        fn drop(&mut self) {
-            blaze_own::replace_linear(&mut self.aliases, cap::Vec::new()).drop_with(self.alloc);
-            blaze_own::replace_linear(&mut self.field_names, cap::Vec::new()).drop_with(self.alloc);
-            blaze_own::replace_linear(&mut self.text, cap::String::new()).drop_with(self.alloc);
-        }
     }
 
     impl<'a> RecordTestTypes<'a> {
