@@ -154,7 +154,7 @@ use blaze_cad_field::{
 };
 use blaze_math::{Aabb3, Interval, Vec3};
 use blaze_own::planted::{NoPlant, Planted};
-use blaze_own::{Alloc, AllocFailure, DropWith, cap::{BTreeMap, Vec}, replace_linear};
+use blaze_own::{Alloc, AllocFailure, cap::{BTreeMap, Vec}};
 use blaze_units::Length;
 
 use crate::{MeshLimits, item, slot};
@@ -358,19 +358,10 @@ impl TreeCell {
 
 /// Append-only piece data with logarithmic key lookup and insertion. The row limit
 /// also bounds the number of keys, including pieces with no surface triangles.
-#[blaze::linear]
 struct PieceTable<T, M> {
     spans: BTreeMap<RegionKey, (core::ops::Range<usize>, M)>,
     rows: Vec<T>,
     limit: usize,
-}
-
-impl<T, M> DropWith<Alloc<'_>> for PieceTable<T, M> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.spans.drop_with(alloc);
-        self.rows.drop_with(alloc);
-    }
 }
 
 impl<T: Copy, M: Copy> PieceTable<T, M> {
@@ -422,13 +413,6 @@ pub struct PieceCacheOpts<'c> {
     pub most_triangles: u32 = 1 << 24,
     /// The most tree cells kept (32 bytes each), and the most tree keys.
     pub most_cells: u32 = 1 << 24,
-}
-
-impl Drop for PieceCache<'_> {
-    fn drop(&mut self) {
-        replace_linear(&mut self.triangles, PieceTable::new(0)).drop_with(self.alloc);
-        replace_linear(&mut self.trees, PieceTable::new(0)).drop_with(self.alloc);
-    }
 }
 
 impl<'c> PieceCache<'c> {

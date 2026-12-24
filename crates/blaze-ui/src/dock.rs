@@ -212,7 +212,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
     }
 
     /// Return deterministically ordered tabs currently docked in `leaf`.
-    pub fn tabs_of<'a>(&self, world: &World<'a>, leaf: Entity, alloc: Alloc<'a>) -> Result<blaze_ecs::guarded::Guarded<'a, Vec<Entity>>, UiError>
+    pub fn tabs_of<'a>(&self, world: &World<'a>, leaf: Entity, alloc: Alloc<'a>) -> Result<Vec<Entity>, UiError>
 {
         let children = world.children_of(leaf, alloc)?;
         let children = &children;
@@ -237,7 +237,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
     pub fn active_tab_of<'a>(&self, world: &World<'a>, leaf: Entity, alloc: Alloc<'a>) -> Result<Option<Entity>, UiError>
 {
         let tabs = self.tabs_of(world, leaf, alloc)?;
-        let tabs = &tabs.0;
+        let tabs = &tabs;
         if tabs.is_empty() {
             return Ok(None);
         }
@@ -258,7 +258,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
     ) -> Result<(), UiError>
 {
         let tabs = self.tabs_of(world, leaf, alloc)?;
-        let tabs = &tabs.0;
+        let tabs = &tabs;
         if tabs.is_empty() {
             return Ok(());
         }
@@ -297,7 +297,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
                         (bounds.h - header.h).max(0.0),
                     );
                     let tabs = self.tabs_of(world, leaf, alloc)?;
-                    let tabs = &tabs.0;
+                    let tabs = &tabs;
                     let active = tabs.iter().position(|&t| t == max_tab)
                         .ok_or(UiError::InvalidEntity(max_tab))?;
                     if !header.is_valid() || !body.is_valid() {
@@ -489,7 +489,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
             return Ok(false);
         }
         let src_tabs = self.tabs_of(world, source_leaf, alloc)?;
-        let src_tabs = &src_tabs.0;
+        let src_tabs = &src_tabs;
         if source_leaf == target_leaf && (zone == DropZone::Center || src_tabs.len() <= 1) {
             return Ok(false);
         }
@@ -504,7 +504,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
                 world.relate::<DockedIn>(tab, target_leaf, alloc)?;
                 world.relate::<ChildOf>(tab, target_leaf, alloc)?;
                 let new_tabs = self.tabs_of(world, target_leaf, alloc)?;
-                let new_tabs = &new_tabs.0;
+                let new_tabs = &new_tabs;
                 let active = new_tabs.len().saturating_sub(1);
                 world.set_copy(target_leaf, DockLeaf { active_tab: active }, alloc)?;
             }
@@ -550,7 +550,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
             return Ok(());
         }
         let remaining = self.tabs_of(world, leaf, alloc)?;
-        let remaining = &remaining.0;
+        let remaining = &remaining;
         if !remaining.is_empty() {
             let cur = world.get::<DockLeaf>(leaf)?.map_or(0, |l| l.active_tab);
             if cur >= remaining.len() {

@@ -135,7 +135,7 @@ pub fn cubic_quads<'a>(
     c: [[f64; 2]; 4],
     tol: f64,
     alloc: Alloc<'a>,
-) -> Result<blaze_ecs::guarded::Guarded<'a, Vec<[[f64; 2]; 3]>>, UiError> {
+) -> Result<Vec<[[f64; 2]; 3]>, UiError> {
     if !tol.is_finite() || tol <= 0.0 || !c.iter().flatten().all(|v| v.abs() <= f64::from(MAX_GPU_VALUE)) {
         return Err(UiError::InvalidGlyphTable);
     }
@@ -258,10 +258,10 @@ impl<A: Allocator + Copy> PathBuilder<A> {
     pub fn cubic_to(&mut self, c1: [f64; 2], c2: [f64; 2], p: [f64; 2]) -> Result<(), UiError> {
         let storage = Erased::new(self.alloc);
         let quads = cubic_quads([self.at, c1, c2, p], TOLERANCE, storage.handle())?;
-        ({  self.cur.try_reserve(quads.0.len()) }).map_err(blaze_own::AllocFailure::from)?;
+        ({  self.cur.try_reserve(quads.len()) }).map_err(blaze_own::AllocFailure::from)?;
         let before = self.cur.len();
         let mut pending = LinearGuard::new(&mut self.cur, |cur| cur.truncate(before));
-        for &[a, b, c] in quads.0.as_slice() {
+        for &[a, b, c] in quads.as_slice() {
             let quad = Quad([narrow_pt(a)?, narrow_pt(b)?, narrow_pt(c)?]);
             pending.push(quad);
         }

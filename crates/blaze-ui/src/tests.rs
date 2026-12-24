@@ -371,7 +371,7 @@ fn ecs_dock_workspace_splits_drags_maximizes_and_prunes_empty_leaves() -> Result
         assert!(ui.dock.drop_tab(&mut ui.world, t1, l1, l2, DropZone::Center, alloc)?);
         ui.dock.compute_layout(&ui.world, bounds, alloc)?;
         assert_eq!(ui.dock.leaves.len(), 1);
-        assert_eq!(ui.dock.tabs_of(&ui.world, l2, alloc)?.0.len(), 3);
+        assert_eq!(ui.dock.tabs_of(&ui.world, l2, alloc)?.len(), 3);
 
         // Drag Tab2 onto Leaf2's Bottom -> creates a vertical split with 2 leaves again.
         assert!(ui.dock.drop_tab(&mut ui.world, t2, l2, l2, DropZone::Bottom, alloc)?);
@@ -409,7 +409,7 @@ fn self_hosting_workbench_renders_full_gpu_buffers_and_inspects_own_ecs() -> Res
             panic!("missing entity Pane::Inspector");
         };
         let targets = app.ui.world.targets_of(pane, inspects_rel, alloc)?;
-        assert_eq!(targets.0.as_slice(), &[app.inspected]);
+        assert_eq!(targets.as_slice(), &[app.inspected]);
 
         // Switch theme live via `IsA` prefab cascade and re-render cleanly.
         app.ui.set_theme(ThemeKind::Paper, alloc)?;

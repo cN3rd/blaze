@@ -142,7 +142,7 @@ impl<'a> DropWith<Alloc<'a>> for PreviewDoc {
     }
 }
 
-fn append_owned<T: for<'a> DropWith<Alloc<'a>>>(
+fn append_owned<T>(
     out: &mut Vec<T>,
     #[blaze::consumes] value: T
 ) -> Result<(), AllocFailure> {

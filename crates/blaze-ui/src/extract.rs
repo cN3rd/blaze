@@ -56,7 +56,7 @@ pub fn extract_dock_chrome<'a, A: Allocator + Copy + 'static>(
 
         // Tabs
         let tabs = dock.tabs_of(world, leaf_r.leaf, alloc)?;
-        let tabs = &tabs.0;
+        let tabs = &tabs;
         let active_idx = if tabs.is_empty() { 0 } else { leaf_r.active_tab.min(tabs.len() - 1) };
         let mut tx = leaf_r.header.x + 6.0;
         let tab_h = (DOCK_HEADER_H - 6.0).max(14.0);

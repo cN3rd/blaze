@@ -28,7 +28,7 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_int::idx;
-use blaze_own::{Alloc, DropWith, LinearGuard, cap};
+use blaze_own::{Alloc, DropWith, cap};
 use crate::vecs::guard;
 use blaze_sim::{Broken, Config, NoPlant, Planted, Tape, check, controls};
 
@@ -75,18 +75,12 @@ fn harness(e: impl fmt::Debug) -> Broken<MeshBroken> {
     Broken::Harness(text)
 }
 
-// Persistent fixtures need a nameable teardown function. All use the same test heap.
-type Fixture<T> = LinearGuard<T, fn(T)>;
-type Buffer<T> = Fixture<cap::Vec<T>>;
-
-fn fixture<T: DropWith<Alloc<'static>>>(#[blaze::consumes] value: T) -> Fixture<T> {
-    LinearGuard::new(value, |v: T| v.drop_with(heap()))
-}
+type Buffer<T> = cap::Vec<T>;
 
 fn buffer<T>(values: impl IntoIterator<Item = T>) -> Buffer<T> {
     let items = values.into_iter();
     { 
-        let mut out = fixture(cap::Vec::with_capacity(items.size_hint().0));
+        let mut out = cap::Vec::with_capacity(items.size_hint().0);
         for item in items {
             out.push(item);
         }
@@ -95,11 +89,11 @@ fn buffer<T>(values: impl IntoIterator<Item = T>) -> Buffer<T> {
 }
 
 fn copies<T: Copy>(value: T, len: usize) -> Buffer<T> {
-    {  fixture(cap::Vec::from_iter(core::iter::repeat_n(value, len))) }
+    {  cap::Vec::from_iter(core::iter::repeat_n(value, len)) }
 }
 
-fn set<T: Ord>(items: impl IntoIterator<Item = T>) -> Fixture<cap::BTreeSet<T>> {
-    let mut out = fixture(cap::BTreeSet::new());
+fn set<T: Ord>(items: impl IntoIterator<Item = T>) -> cap::BTreeSet<T> {
+    let mut out = cap::BTreeSet::new();
     { let alloc = heap();
         for item in items {
             out.insert(item);
@@ -116,7 +110,7 @@ fn entry<K: Ord + Copy, V>(map: &mut cap::BTreeMap<K, V>, key: K, init: impl FnO
     some(map.get_mut(&key), "inserted test entry")
 }
 
-struct Message(Fixture<cap::String>);
+struct Message(cap::String);
 
 impl fmt::Write for Message {
     fn write_str(&mut self, text: &str) -> fmt::Result {
@@ -132,7 +126,7 @@ impl fmt::Debug for Message {
 }
 
 fn message(args: fmt::Arguments<'_>) -> Message {
-    let mut out = Message(fixture(cap::String::new()));
+    let mut out = Message(cap::String::new());
     ok(fmt::write(&mut out, args), "format oracle failure");
     out
 }
@@ -289,12 +283,12 @@ struct Built {
 impl Default for Built {
     fn default() -> Self {
         Self {
-            positions: fixture(cap::Vec::new()),
-            normals: fixture(cap::Vec::new()),
-            triangles: fixture(cap::Vec::new()),
-            parts: fixture(cap::Vec::new()),
-            roles: fixture(cap::Vec::new()),
-            creases: fixture(cap::Vec::new()),
+            positions: cap::Vec::new(),
+            normals: cap::Vec::new(),
+            triangles: cap::Vec::new(),
+            parts: cap::Vec::new(),
+            roles: cap::Vec::new(),
+            creases: cap::Vec::new(),
         }
     }
 }
@@ -336,9 +330,9 @@ struct SoupBuf {
 impl Default for SoupBuf {
     fn default() -> Self {
         Self {
-            corners: fixture(cap::Vec::new()),
-            parts: fixture(cap::Vec::new()),
-            roles: fixture(cap::Vec::new()),
+            corners: cap::Vec::new(),
+            parts: cap::Vec::new(),
+            roles: cap::Vec::new(),
         }
     }
 }
@@ -427,7 +421,7 @@ fn mark_box_edges(mesh: &mut Built, lo: D3, hi: D3) {
         let x = f64::from(p[axis]);
         if x == lo[axis] || x == hi[axis] { Some(p[axis]) } else { None }
     };
-    let mut marks = fixture(cap::Vec::new());
+    let mut marks = cap::Vec::new();
     for tri in mesh.triangles.iter() {
         for k in 0..3 {
             let (a, b) = (tri[k], tri[(k + 1) % 3]);
@@ -501,7 +495,7 @@ fn icosphere(tape: &Tape) -> Result<(Built, f64), Broken<MeshBroken>> {
     let norm = |p: D3| scale(p, 1.0 / length(p));
     let mut tris: Buffer<[D3; 3]> = buffer(faces.iter().map(|f| [norm(v[f[0]]), norm(v[f[1]]), norm(v[f[2]])]));
     for _ in 0..level {
-        let mut next = fixture(cap::Vec::new());
+        let mut next = cap::Vec::new();
         for &[a, b, c] in tris.iter() {
             let (ab, bc, ca) = (norm(add(a, b)), norm(add(b, c)), norm(add(c, a)));
             {  next.extend_from_slice(&[[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]) };
@@ -518,7 +512,7 @@ fn icosphere(tape: &Tape) -> Result<(Built, f64), Broken<MeshBroken>> {
 
 /// `count` points on the sphere of `radius`, from directions drawn in the cube and normalised.
 fn sphere_points(tape: &Tape, count: usize, radius: f64) -> Buffer<P3> {
-    let mut out = fixture(cap::Vec::new());
+    let mut out = cap::Vec::new();
     while out.len() < count {
         let d = [tape.f64_in(-1.0..=1.0, "x"), tape.f64_in(-1.0..=1.0, "y"), tape.f64_in(-1.0..=1.0, "z")];
         let l = length(d);
@@ -537,9 +531,9 @@ fn hull_mesh(points: &[P3]) -> Result<Built, Broken<MeshBroken>> {
         triangles: buffer(hull.triangles.iter().copied()),
         parts: copies(PartId(0), hull.triangles.len()),
         roles: copies(MaterialRole(0), hull.triangles.len()),
-        creases: fixture(cap::Vec::new()),
+        creases: cap::Vec::new(),
     };
-    mesh.normals = fixture(vertex_normals(&mesh.view()?, heap()).map_err(harness)?);
+    mesh.normals = vertex_normals(&mesh.view()?, heap()).map_err(harness)?;
     Ok(mesh)
 }
 
@@ -626,20 +620,20 @@ fn key(p: P3) -> Key {
 /// The positions where the features meet other than as a chain: crease marks, part and role
 /// borders and open edges counted per position, every count but 0 and 2.
 fn corners(mesh: &Built) -> Buffer<P3> {
-    let mut edges: Fixture<cap::BTreeMap<(Key, Key), Buffer<usize>>> = fixture(cap::BTreeMap::new());
+    let mut edges: cap::BTreeMap<(Key, Key), Buffer<usize>> = cap::BTreeMap::new();
     for (t, tri) in mesh.triangles.iter().enumerate() {
         for k in 0..3 {
             let (a, b) = (key(mesh.positions[idx(tri[k])]), key(mesh.positions[idx(tri[(k + 1) % 3])]));
-            let adjacent = entry(&mut edges, if a < b { (a, b) } else { (b, a) }, || fixture(cap::Vec::new()));
+            let adjacent = entry(&mut edges, if a < b { (a, b) } else { (b, a) }, || cap::Vec::new());
             {  adjacent.push(t) };
         }
     }
-    let mut marked = fixture(cap::BTreeSet::new());
+    let mut marked = cap::BTreeSet::new();
     for e in mesh.creases.iter() {
         let (a, b) = (key(mesh.positions[e.lo().index()]), key(mesh.positions[e.hi().index()]));
         { let alloc = heap(); marked.insert(if a < b { (a, b) } else { (b, a) }) };
     }
-    let mut degree: Fixture<cap::BTreeMap<Key, u32>> = fixture(cap::BTreeMap::new());
+    let mut degree: cap::BTreeMap<Key, u32> = cap::BTreeMap::new();
     for (edge, tris) in edges.iter() {
         let feature = tris.len() != 2
             || marked.contains(edge)
@@ -1040,7 +1034,7 @@ fn axis_planes(mesh: &Built) -> Option<usize> {
     if mesh.parts.iter().any(|&p| p != mesh.parts[0]) || mesh.roles.iter().any(|&r| r != mesh.roles[0]) {
         return None;
     }
-    let mut planes = fixture(cap::BTreeSet::new());
+    let mut planes = cap::BTreeSet::new();
     for t in 0..mesh.triangles.len() {
         let [a, b, c] = corners_of(mesh, t);
         let n = tri_normal(a, b, c);
@@ -1173,7 +1167,7 @@ fn rounded_box_mesh(half: D3, round: f64, band: u32, middle: u32) -> Result<Buil
     let core = [half[0] - round, half[1] - round, half[2] - round];
     let coords = |a: usize| -> Buffer<f64> {
         let (c, e) = (core[a], half[a]);
-        let mut v = fixture(cap::Vec::new());
+        let mut v = cap::Vec::new();
         for i in 0..band {
             {  v.push(-e + round * f64::from(i) / f64::from(band)) };
         }
@@ -2360,7 +2354,7 @@ fn check_uv_and_tangents(mapped: &UvMapped<'_>, gutter_px: u32, atlas_size: u32)
             }
         }
     }
-    let mut chart_boxes: Fixture<cap::BTreeMap<usize, [f64; 4]>> = fixture(cap::BTreeMap::new());
+    let mut chart_boxes: cap::BTreeMap<usize, [f64; 4]> = cap::BTreeMap::new();
     for (t, tri) in tris.iter().enumerate() {
         let root = find_root(&mut parent, t);
         let entry = entry(&mut chart_boxes, root, || [f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY]);
