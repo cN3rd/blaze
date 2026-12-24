@@ -9,7 +9,7 @@ use blaze_own::Alloc;
 use blaze_report::frame::{Caps, FixBox, FixOption, fix_box};
 use bstd::vfs::MAX_NAME_LEN;
 
-use crate::guarded::{Guarded, Scratch, format_scratch, guard};
+use crate::guarded::{Scratch, format_scratch};
 
 /// Optional commands dispatched to known workspace binaries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,8 +213,8 @@ pub fn valid_subcommand(name: &str) -> bool {
 /// 2. `<BLAZE_HOME>/bin/<binary><exe_suffix>` (or `<user_home>/.blaze/bin/<binary><exe_suffix>`)
 /// 3. Nonempty PATH entries in order, excluding previously tested paths.
 #[derive(Debug, PartialEq, Eq)]
-pub struct CandidatePaths<'a> {
-    pub paths: Scratch<Guarded<'a, String>>,
+pub struct CandidatePaths {
+    pub paths: Scratch<String>,
 }
 
 /// Backslashes in Unix directory names are literal bytes.
@@ -246,15 +246,15 @@ fn join_path(out: &mut String, dir: &str, parts: &[&str], sep: char, suffix: &st
 
 /// Computes the deterministic candidate paths for `binary_name` (plus `exe_suffix`, e.g. `""` on
 /// Unix or `".exe"` on Windows), deduplicated in priority order.
-pub fn candidate_paths<'a>(
+pub fn candidate_paths(
     exe_path: Option<&str>,
     blaze_home_dir: Option<&str>,
     user_home_dir: Option<&str>,
     path_env: Option<&str>,
     binary_name: &str,
     exe_suffix: &str,
-    alloc: Alloc<'a>,
-) -> CandidatePaths<'a> {
+    alloc: Alloc<'_>,
+) -> CandidatePaths {
     // Both pieces must stay inside a single filename on either host.
     if ["", ".", ".."].contains(&binary_name)
         || binary_name.len().saturating_add(exe_suffix.len()) > MAX_NAME_LEN
@@ -297,12 +297,12 @@ pub fn candidate_paths<'a>(
         .filter(|dir| !dir.is_empty())
         .map(|dir| (dir, beside.as_slice()));
     {
-        let mut paths: Scratch<Guarded<'a, String>> = Scratch::with_capacity(2, alloc);
+        let mut paths: Scratch<String> = Scratch::with_capacity(2, alloc);
         for (dir, parts) in [local, home].into_iter().flatten() {
             let mut path = String::new();
             join_path(&mut path, dir, parts, sep, exe_suffix);
             if !paths.as_slice().iter().any(|seen| seen.as_str() == path.as_str()) {
-                paths.push(guard(path, alloc));
+                paths.push(path);
             }
         }
         let preferred = paths.len();
@@ -315,7 +315,7 @@ pub fn candidate_paths<'a>(
                 let mut path = String::new();
                 join_path(&mut path, dir, parts, sep, exe_suffix);
                 if !paths.as_slice().iter().take(preferred).any(|p| p.as_str() == path.as_str()) {
-                    paths.push(guard(path, alloc));
+                    paths.push(path);
                 }
             }
         }
@@ -326,12 +326,12 @@ pub fn candidate_paths<'a>(
 /// Typed refusal returned when a required sibling tool binary is not installed (Rule 3: never
 /// silently fall back).
 #[derive(Debug, PartialEq, Eq)]
-pub struct MissingTool<'a> {
+pub struct MissingTool {
     pub tool: SiblingTool,
-    pub searched: Scratch<Guarded<'a, String>>,
+    pub searched: Scratch<String>,
 }
 
-impl MissingTool<'_> {
+impl MissingTool {
     /// Copy-paste-ready build command that builds this sibling tool binary.
     pub const fn build_command(&self) -> &'static str {
         self.tool.build_command()
@@ -348,7 +348,7 @@ impl MissingTool<'_> {
     }
 }
 
-impl fmt::Display for MissingTool<'_> {
+impl fmt::Display for MissingTool {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_fmt(format_args!(
             "sibling tool `{}` is not installed (required for `blaze {}`)",
@@ -359,13 +359,13 @@ impl fmt::Display for MissingTool<'_> {
     }
 }
 
-impl fmt::Display for CandidatePaths<'_> {
+impl fmt::Display for CandidatePaths {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write_searched(f, self.paths.as_slice())
     }
 }
 
-fn write_searched(f: &mut fmt::Formatter<'_>, paths: &[Guarded<'_, String>]) -> fmt::Result {
+fn write_searched(f: &mut fmt::Formatter<'_>, paths: &[String]) -> fmt::Result {
     for (idx, path) in paths.iter().enumerate() {
         f.write_str(if idx == 0 { "; searched: " } else { ", " })?;
         f.write_str(path.as_str())?;
@@ -373,11 +373,11 @@ fn write_searched(f: &mut fmt::Formatter<'_>, paths: &[Guarded<'_, String>]) -> 
     Ok(())
 }
 
-impl core::error::Error for MissingTool<'_> {}
+impl core::error::Error for MissingTool {}
 
 /// Renders the actionable `FixBox` telling the user how to build the missing sibling binary.
 pub fn render_missing_tool_fix_box<'a>(
-    missing: &MissingTool<'_>,
+    missing: &MissingTool,
     caps: Caps,
     alloc: Alloc<'a>,
 ) -> String {
@@ -403,7 +403,7 @@ pub fn resolve_tool_with<'a>(
     exe_suffix: &str,
     exists: impl FnMut(&str) -> bool,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, String>, MissingTool<'a>> {
+) -> Result<String, MissingTool> {
     let mut candidates = candidate_paths(
         exe_path,
         blaze_home_dir,
@@ -416,8 +416,8 @@ pub fn resolve_tool_with<'a>(
     candidates.take_first(exists).ok_or_else(|| MissingTool { tool, searched: candidates.paths })
 }
 
-impl<'a> CandidatePaths<'a> {
-    pub fn take_first(&mut self, mut exists: impl FnMut(&str) -> bool) -> Option<Guarded<'a, String>> {
+impl CandidatePaths {
+    pub fn take_first(&mut self, mut exists: impl FnMut(&str) -> bool) -> Option<String> {
         let index = self.paths.as_slice().iter().position(|cand| exists(cand.as_str()))?;
         Some(self.paths.swap_remove(index))
     }
@@ -433,7 +433,7 @@ pub fn resolve_external_with<'a>(
     exe_suffix: &str,
     exists: impl FnMut(&str) -> bool,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, String>, CandidatePaths<'a>> {
+) -> Result<String, CandidatePaths> {
     if !valid_subcommand(subcommand) {
         return Err(CandidatePaths { paths: { Scratch::new(alloc) } });
     }

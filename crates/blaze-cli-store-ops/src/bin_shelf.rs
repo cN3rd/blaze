@@ -13,8 +13,6 @@ use blaze_data::{Int, Map, Value};
 use blaze_own::Alloc;
 #[cfg(all(test, unix))]
 use blaze_own::cap::String as CapString;
-#[cfg(all(test, unix))]
-use blaze_tool_rt::guarded::{Guarded, guard};
 use blaze_paths::home::names::{BINS, BIN, BINS_CURRENT, BINS_PREVIOUS, BINS_GENERATIONS, BINS_META};
 use blaze_paths::{BLAZE_BIN, LAUNCHER_BIN, FACT_SHIM_BIN};
 
@@ -869,12 +867,12 @@ pub fn gc_generations(root: &ShelfRoot, keep_verified: usize, dry_run: bool, all
 /// 3. Falls back cleanly to the canonical absolute path (or `blaze_exe` unchanged if not on disk,
 ///    such as in simulated unit tests).
 #[cfg(all(test, unix))]
-fn resolve_canonical_blaze<'a>(
+fn resolve_canonical_blaze(
     blaze_exe: &str,
     home_root: blaze_tool_rt::home::HomeRoot<'_>,
-    alloc: Alloc<'a>,
-) -> Guarded<'a, CapString> {
-    let copy = |text: &str| { guard(str::to_owned(text), alloc) };
+    _alloc: Alloc<'_>,
+) -> CapString {
+    let copy = str::to_owned;
     let exe_path = std::path::Path::new(blaze_exe);
     let canonical = std::fs::canonicalize(exe_path).ok();
     let active_path = canonical.as_deref().unwrap_or(exe_path);
@@ -1528,15 +1526,15 @@ mod tests {
 
         let current_bin = home.join(blaze_paths::home::BINS_CURRENT).join(BLAZE_BIN);
         let from_current = resolve_canonical_blaze(current_bin.to_str().ok_or("utf8")?, home_root, alloc);
-        assert!(from_current.0.as_str() == expected.to_str().ok_or("utf8")?);
+        assert!(from_current.as_str() == expected.to_str().ok_or("utf8")?);
 
         let from_mutable = resolve_canonical_blaze(mutable_blaze.to_str().ok_or("utf8")?, home_root, alloc);
-        assert!(from_mutable.0.as_str() == expected.to_str().ok_or("utf8")?);
+        assert!(from_mutable.as_str() == expected.to_str().ok_or("utf8")?);
 
         let blaze_dir_str = root.blaze_dir.to_str().ok_or("utf8 blaze_dir")?;
         let from_blaze_home =
             resolve_canonical_blaze(mutable_blaze.to_str().ok_or("utf8")?, blaze_tool_rt::home::HomeRoot::BlazeHome(blaze_dir_str), alloc);
-        assert!(from_blaze_home.0.as_str() == expected.to_str().ok_or("utf8")?);
+        assert!(from_blaze_home.as_str() == expected.to_str().ok_or("utf8")?);
         Ok(())
     }
 

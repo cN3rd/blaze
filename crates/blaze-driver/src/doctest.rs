@@ -3,7 +3,6 @@
 use crate::source_scan::{MainScan, significant_tokens};
 use blaze_own::Alloc;
 use blaze_own::cap::String;
-use blaze_tool_rt::guarded::{Guarded, guard};
 use bstd::safety::Depth;
 use core::iter::Peekable;
 
@@ -168,24 +167,24 @@ pub fn is_closing_fence(line: &str, fence_char: u8, min_len: usize) -> bool {
 }
 
 /// Unhides `# ` (and bare `#`) lines and unescapes `##` -> `#`, while preserving `#![...]` and `#[...]`.
-pub fn preprocess_hidden_lines<'a>(raw: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
-    let mut out = guard(String::new(), alloc);
+pub fn preprocess_hidden_lines(raw: &str, _alloc: Alloc<'_>) -> String {
+    let mut out = String::new();
     for (idx, line) in raw.split('\n').enumerate() {
         if idx > 0 {
-            out.0.push('\n');
+            out.push('\n');
         }
         let trimmed = line.trim_start_matches([' ', '\t']);
         if let Some(rest) = trimmed.strip_prefix("##") {
             let indent = &line[..line.len() - trimmed.len()];
-            out.0.push_str(indent);
-            out.0.push('#');
-            out.0.push_str(rest);
+            out.push_str(indent);
+            out.push('#');
+            out.push_str(rest);
         } else if let Some(rest) = trimmed.strip_prefix("# ") {
-            out.0.push_str(rest);
+            out.push_str(rest);
         } else if trimmed == "#" {
             // Bare `#` becomes an empty line.
         } else {
-            out.0.push_str(line);
+            out.push_str(line);
         }
     }
     out
@@ -343,9 +342,9 @@ pub fn contains_no_std_attr(code: &str) -> bool {
 }
 
 /// Splits leading crate-level inner attributes (`#![...]`) from the remainder of `code`.
-pub fn split_crate_attrs<'a>(code: &str, alloc: Alloc<'a>) -> (Guarded<'a, String>, Guarded<'a, String>) {
-    let mut attrs = guard(String::new(), alloc);
-    let mut body = guard(String::new(), alloc);
+pub fn split_crate_attrs(code: &str, _alloc: Alloc<'_>) -> (String, String) {
+    let mut attrs = String::new();
+    let mut body = String::new();
     let mut tokens = significant_tokens(code);
     let mut split = 0;
     while let Some((end, _)) = next_crate_attr(&mut tokens) {
@@ -353,14 +352,14 @@ pub fn split_crate_attrs<'a>(code: &str, alloc: Alloc<'a>) -> (Guarded<'a, Strin
     }
     let (header, rest) = code.split_at(split);
     if !header.is_empty() {
-        attrs.0.push_str(header);
-        attrs.0.push('\n');
+        attrs.push_str(header);
+        attrs.push('\n');
     }
-    body.0.push_str(rest.trim_start_matches(['\r', '\n']));
+    body.push_str(rest.trim_start_matches(['\r', '\n']));
     // Wrappers append the body verbatim. Even indentation after a newline
     // can be part of a literal. Separate the following wrapper syntax once.
-    if !body.0.as_str().ends_with('\n') {
-        body.0.push('\n');
+    if !body.as_str().ends_with('\n') {
+        body.push('\n');
     }
     (attrs, body)
 }
