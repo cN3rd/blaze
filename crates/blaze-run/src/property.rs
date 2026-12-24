@@ -266,7 +266,7 @@ enum Phase {
 }
 
 /// One tape-search test's run, from its first child's board to its verdict.
-pub struct Property<'a> {
+pub struct Property {
     dispatch: UnifiedDispatch,
     phase: Phase,
     first: Option<First>,
@@ -274,29 +274,29 @@ pub struct Property<'a> {
     /// The last board's case as the shrinker takes it (values and spans).
     record: Record,
     /// The tape of the run in flight.
-    tape: GuardedVec<'a, u64>,
+    tape: GuardedVec<u64>,
     /// The least tape, once the shrinker is done.
-    least: GuardedVec<'a, u64>,
+    least: GuardedVec<u64>,
     /// The first failure's text, or an unreached run's missing points.
-    text: GuardedString<'a>,
+    text: GuardedString,
     #[cfg(test)]
     plant: PropPlant,
 }
 
-impl<'a> Property<'a> {
-    pub fn new(test: TestId, config: PropertyConfig, alloc: Alloc<'a>) -> Property<'a> {
+impl<'a> Property {
+    pub fn new(test: TestId, config: PropertyConfig, alloc: Alloc<'a>) -> Property {
         let dispatch = UnifiedDispatch::from_facts(test, TestSignatureFacts::UNIT.with_typed_inputs())
             .with_shrink_runs(config.most_shrink_runs);
         Self::from_dispatch(dispatch, alloc)
     }
 
     /// Build the parent for a property or simulation, retaining its signature for the driver.
-    pub fn for_unified(dispatch: UnifiedDispatch, alloc: Alloc<'a>) -> Option<Property<'a>> {
+    pub fn for_unified(dispatch: UnifiedDispatch, alloc: Alloc<'a>) -> Option<Property> {
         PropertyConfig::for_unified(dispatch)?;
         Some(Self::from_dispatch(dispatch, alloc))
     }
 
-    fn from_dispatch(dispatch: UnifiedDispatch, alloc: Alloc<'a>) -> Property<'a> {
+    fn from_dispatch(dispatch: UnifiedDispatch, alloc: Alloc<'a>) -> Property {
         Property {
             dispatch,
             phase: Phase::First,
@@ -322,7 +322,7 @@ impl<'a> Property<'a> {
 
     /// `new` with a bug planted, for a control.
     #[cfg(test)]
-    pub(crate) fn planted(test: TestId, config: PropertyConfig, plant: PropPlant, alloc: Alloc<'a>) -> Property<'a> {
+    pub(crate) fn planted(test: TestId, config: PropertyConfig, plant: PropPlant, alloc: Alloc<'a>) -> Property {
         let mut property = Property::new(test, config, alloc);
         property.plant = plant;
         property

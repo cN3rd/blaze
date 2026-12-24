@@ -777,7 +777,7 @@ mod tests {
     fn encode<'a>(
         ids: &[u64], universe: u64, alloc: Alloc<'a>,
     ) -> Result<LinearGuard<Vec<u8>, impl FnOnce(Vec<u8>)>, Broke> {
-        let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(Vec::new(), move |v| drop(v));
         ({ encode_sorted_ids(ids, universe, &mut out, alloc) })
             .map_err(|e| oracle(format!("encode of {} ids refused: {e}", ids.len())))?;
         Ok(out)
@@ -927,7 +927,7 @@ mod tests {
     #[test]
     fn the_builder_refuses_an_id_by_name() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(Vec::new(), move |v| drop(v));
         assert_eq!(
             { encode_sorted_ids(&[3, 3], 10, &mut out, alloc) },
             Err(BuildError::NotIncreasing { index: 1, previous: 3, id: 3 })

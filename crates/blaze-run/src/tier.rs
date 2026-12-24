@@ -57,9 +57,9 @@ pub struct Inlined {
 }
 
 /// What the optimizer made of one function: its code record, and every callee body in it.
-pub struct Optimized<'a> {
+pub struct Optimized {
     pub code: CodeRef,
-    pub inlined: GuardedVec<'a, Inlined>,
+    pub inlined: GuardedVec<Inlined>,
 }
 
 /// A callee the optimizer may inline: its instance, whose body it reads by key, and that body's
@@ -81,7 +81,7 @@ pub trait Optimizer {
         instance: InstanceKey,
         callees: &[Callee],
         alloc: Alloc<'a>,
-    ) -> Result<Made<'a, Optimized<'a>>, Why>;
+    ) -> Result<Made<Optimized>, Why>;
 }
 
 /// The code identity each instance has now: the program's manifest, as the parent holds it.
@@ -129,8 +129,8 @@ pub struct Job {
 }
 
 /// How one entry of a job ended, as its driver hands it back.
-pub enum Ended<'r, 'a> {
-    Record(Optimized<'a>),
+pub enum Ended<'r> {
+    Record(Optimized),
     Need(&'r [RecordKey]),
     Failed(Why),
 }
@@ -220,12 +220,12 @@ pub struct Tier<'id, 'a> {
     running: u32,
     snapshot: Snapshot,
     /// Sorted by slot: one insert a hot function, the few the tier ever optimizes.
-    records: BTreeMap<SlotId, Optimized<'a>>,
+    records: BTreeMap<SlotId, Optimized>,
     /// Hashed, not sorted: every record adds a key for each body it absorbed, in no order, so a
     /// sorted vector would shift its tail on almost every insert.
-    inlined_into: Map<CodeId, GuardedVec<'a, SlotId>, FixedState, Alloc<'a>>,
+    inlined_into: Map<CodeId, GuardedVec<SlotId>, FixedState, Alloc<'a>>,
     /// Each record being made, and the jobs that lack it: the few in flight.
-    making: BTreeMap<RecordKey, GuardedVec<'a, SlotId>>,
+    making: BTreeMap<RecordKey, GuardedVec<SlotId>>,
 }
 
 impl<'id, 'a> Tier<'id, 'a> {
@@ -280,7 +280,7 @@ impl<'id, 'a> Tier<'id, 'a> {
         &mut self,
         slot: SlotId,
         instance: InstanceKey,
-        out: &mut GuardedVec<'_, Effect>,
+        out: &mut GuardedVec<Effect>,
     ) -> Result<(), Error> {
         let slots = u32::try_from(self.slots.len()).unwrap_or(u32::MAX);
         let snapshot = self.snapshot;
@@ -297,7 +297,7 @@ impl<'id, 'a> Tier<'id, 'a> {
         self.pump(out)
     }
 
-    fn pump(&mut self, out: &mut GuardedVec<'_, Effect>) -> Result<(), Error> {
+    fn pump(&mut self, out: &mut GuardedVec<Effect>) -> Result<(), Error> {
         while self.running < self.workers {
             let Some(slot) = self.queue.pop_front() else { break };
             let State::Queued { snapshot } = *self.state(slot)? else { continue };
@@ -315,7 +315,7 @@ impl<'id, 'a> Tier<'id, 'a> {
     }
 
     /// The end of one entry of `job`.
-    pub fn done(&mut self, job: Job, ended: Ended<'_, 'a>, out: &mut GuardedVec<'_, Effect>) -> Result<(), Error> {
+    pub fn done(&mut self, job: Job, ended: Ended<'_>, out: &mut GuardedVec<Effect>) -> Result<(), Error> {
         let Job { slot, snapshot, instance } = job;
         if self.slots.states().get(slot.index()) != Some(&State::Optimizing { snapshot })
             || self.instance(slot)? != instance
@@ -382,7 +382,7 @@ impl<'id, 'a> Tier<'id, 'a> {
 
     /// The record `key` was made (or could not be): each job that lacked it is entered again
     /// once it lacks nothing, or fails.
-    pub fn made(&mut self, key: RecordKey, result: Result<(), Why>, out: &mut GuardedVec<'_, Effect>) -> Result<(), Error> {
+    pub fn made(&mut self, key: RecordKey, result: Result<(), Why>, out: &mut GuardedVec<Effect>) -> Result<(), Error> {
         let jobs = { self.making.remove(&key) };
         let Some(jobs) = jobs else {
             return Err(Error::NotNeeded { key });
@@ -426,7 +426,7 @@ impl<'id, 'a> Tier<'id, 'a> {
     }
 
     /// The optimized record of `slot`, once made: what [`Effect::File`] writes.
-    pub fn record(&self, slot: SlotId) -> Option<&Optimized<'a>> {
+    pub fn record(&self, slot: SlotId) -> Option<&Optimized> {
         self.records.get(&slot)
     }
 
@@ -443,8 +443,8 @@ impl<'id, 'a> Tier<'id, 'a> {
     #[blaze::consumes]
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         self.queue.drop_with(self.alloc);
-        self.records.drop_with(self.alloc);
-        self.making.drop_with(self.alloc);
+        drop(self.records);
+        drop(self.making);
         self.slots.free(alloc);
     }
 }

@@ -208,7 +208,7 @@ fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec
             logical: None,
         })
     };
-    let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(storage.handle()));
+    let mut out = LinearGuard::new(cap::Vec::new(), |v| drop(v));
     let mut root = element("schema")?;
     root.num_children = Some(checked_size(fields.len(), "too many schema fields")?);
     {  out.push(root); }
@@ -298,18 +298,18 @@ impl Stats {
                 let high = match blaze_own::cap::try_to_vec(value) {
                     Ok(high) => high,
                     Err(error) => {
-                        low.drop_with(alloc);
+                        drop(low);
                         return Err(refused_alloc(error));
                     }
                 };
-                replace_linear(&mut self.text, Some((low, high))).drop_with(alloc);
+                drop(replace_linear(&mut self.text, Some((low, high))));
             }
         }
         Ok(())
     }
 
     fn clear_text(&mut self, storage: Alloc<'_>) {
-        replace_linear(&mut self.text, None).drop_with(storage);
+        drop(replace_linear(&mut self.text, None));
     }
 
     /// The chunk's statistics in the leaf's plain encoding.
@@ -347,11 +347,11 @@ impl Stats {
             Scalar::Text | Scalar::Dict => {
                 if let Some((low, high)) = replace_linear(&mut self.text, None) {
                     if low.len() <= STAT_BYTES && high.len() <= STAT_BYTES {
-                        replace_linear(&mut out.min_value, Some(low)).drop_with(storage.handle());
-                        replace_linear(&mut out.max_value, Some(high)).drop_with(storage.handle());
+                        drop(replace_linear(&mut out.min_value, Some(low)));
+                        drop(replace_linear(&mut out.max_value, Some(high)));
                     } else {
-                        low.drop_with(storage.handle());
-                        high.drop_with(storage.handle());
+                        drop(low);
+                        drop(high);
                     }
                 }
             }
@@ -1226,7 +1226,7 @@ impl<A: Allocator + Copy> WriteState<A> {
                 Ok(creator) => creator,
                 Err(error) => return Err(refused_alloc(error)),
             };
-            replace_linear(&mut footer.created_by, Some(creator)).drop_with(storage.handle());
+            drop(replace_linear(&mut footer.created_by, Some(creator)));
         }
         let start = out.byte_len();
         meta::write_file_meta(out, &footer)?;

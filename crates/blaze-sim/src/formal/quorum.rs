@@ -357,7 +357,7 @@ impl QuorumSystem {
         let write_quorums = match blaze_own::cap::try_to_vec(write) {
             Ok(quorums) => quorums,
             Err(_) => {
-                read_quorums.drop_with(alloc);
+                drop(read_quorums);
                 return Err(QuorumError::AllocFailure);
             }
         };
@@ -657,8 +657,8 @@ impl<'a> DropWith<Alloc<'a>> for QuorumSystem {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let QuorumSystem { nodes: _, read_quorums, write_quorums } = self;
-        read_quorums.drop_with(alloc);
-        write_quorums.drop_with(alloc);
+        drop(read_quorums);
+        drop(write_quorums);
     }
 }
 

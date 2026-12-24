@@ -2482,7 +2482,7 @@ impl DropWith<Alloc<'_>> for ComptimeTypeArena {
         let types = ((index, ty_kinds), (ty_keys, generic_args));
         let structs = ((fields, synth_arg_keys), (source_structs, synthesized));
         let enums = (enum_variants, synthesized_enums);
-        (types, (structs, (enums, text))).drop_with(alloc);
+        drop((types, (structs, (enums, text))));
     }
 }
 

@@ -646,8 +646,8 @@ pub struct RawStructLayout<A: Allocator> {
 impl<A: Allocator> Drop for RawStructLayout<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        replace_linear(&mut self.fields, cap::Vec::new()).drop_with(erased.handle());
-        replace_linear(&mut self.name, cap::String::new()).drop_with(erased.handle());
+        drop(replace_linear(&mut self.fields, cap::Vec::new()));
+        drop(replace_linear(&mut self.name, cap::String::new()));
     }
 }
 
@@ -704,7 +704,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> RawStructLayout<A> {
     pub(crate) fn try_clone_in(&self, alloc: A) -> Result<Self, HotReloadRefused> {
         let erased = Erased::new(alloc);
         let storage = erased.handle();
-        let fields = LinearGuard::new(self.fields.clone(), move |fields| fields.drop_with(storage));
+        let fields = LinearGuard::new(self.fields.clone(), move |fields| drop(fields));
         let name = {  blaze_own::cap::try_to_owned(self.name()) }?;
         Ok(Self {
             alloc,
@@ -1195,8 +1195,8 @@ impl<A: Allocator> RawMigrationPlan<A> {
 impl<A: Allocator> Drop for RawMigrationPlan<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        replace_linear(&mut self.ops, cap::Vec::new()).drop_with(erased.handle());
-        replace_linear(&mut self.type_name, cap::String::new()).drop_with(erased.handle());
+        drop(replace_linear(&mut self.ops, cap::Vec::new()));
+        drop(replace_linear(&mut self.type_name, cap::String::new()));
     }
 }
 

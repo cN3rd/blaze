@@ -99,11 +99,11 @@ impl<'a> DropWith<Alloc<'a>> for NestTables {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { var_rep, direct, rep_parent, rep_depth, arms } = self;
-        let _arms = guard(arms, alloc);
-        let _rep_depth = guard(rep_depth, alloc);
-        let _rep_parent = guard(rep_parent, alloc);
-        let _direct = guard(direct, alloc);
-        let _var_rep = guard(var_rep, alloc);
+        let _arms = arms;
+        let _rep_depth = rep_depth;
+        let _rep_parent = rep_parent;
+        let _direct = direct;
+        let _var_rep = var_rep;
     }
 }
 
@@ -385,7 +385,7 @@ impl Values for Flat<'_> {
 /// Whether two bindings are the same values: every binder's node, and under it every
 /// iteration's. The oracle's comparison of the two matchers.
 pub(crate) fn same<A: Values>(
-    a: &A, b: &Flat<'_>, binders: u32, frame: &Frame, view: &View<'_, '_>,
+    a: &A, b: &Flat<'_>, binders: u32, frame: &Frame, view: &View<'_>,
 ) -> bool {
     { let alloc = Alloc::of(frame);
         same_in(a, b, binders, view, alloc)
@@ -393,11 +393,11 @@ pub(crate) fn same<A: Values>(
 }
 
 fn same_in<A: Values>(
-    a: &A, b: &Flat<'_>, binders: u32, view: &View<'_, '_>,
+    a: &A, b: &Flat<'_>, binders: u32, view: &View<'_>,
     alloc: Alloc<'_>,
 ) -> bool {
-    let mut storage = guard(CapVec::<(A::Node, FlatNode)>::new(), alloc);
-    let work = &mut storage.0;
+    let mut storage = CapVec::<(A::Node, FlatNode)>::new();
+    let work = &mut storage;
     for binder in 0..binders {
         match (a.root(binder), b.root(binder)) {
             (Some(x), Some(y)) => {
@@ -439,7 +439,7 @@ fn same_in<A: Values>(
     true
 }
 
-fn tt_fragment(view: &View<'_, '_>, at: u32, end: u32) -> Fragment {
+fn tt_fragment(view: &View<'_>, at: u32, end: u32) -> Fragment {
     let whole = view.kind(at) == TokenKind::Open(Delim::Invisible) && view.close_of(at) + 1 == end;
     let origin = if whole { Origin::Ast } else { Origin::Raw };
     Fragment::Tokens { toks: Toks { at, end }, origin }
@@ -449,7 +449,7 @@ fn tt_fragment(view: &View<'_, '_>, at: u32, end: u32) -> Fragment {
 /// punct written Joint needs the correction. Inside trailing closes even a
 /// JointHidden punct might have been rejoined to the first close. These suffixes
 /// are disjoint across trees, including empty and invisible groups.
-fn needs_boundary(view: &View<'_, '_>, end: u32) -> bool {
+fn needs_boundary(view: &View<'_>, end: u32) -> bool {
     let mut last = end - 1;
     while matches!(view.kind(last), TokenKind::Close(_)) {
         last -= 1;
@@ -499,7 +499,7 @@ struct Under {
 }
 
 /// How `loc` takes the token under it, by the token alone.
-fn fit(view: &View<'_, '_>, def: Def<'_>, loc: Loc, under: Under, glued: &mut Option<u8>) -> Fit {
+fn fit(view: &View<'_>, def: Def<'_>, loc: Loc, under: Under, glued: &mut Option<u8>) -> Fit {
     let src = under.src;
     let token = (!src.is_empty()).then_some(src.at);
     let taken = |yes: bool| if yes { Fit::Token(NONE) } else { Fit::No };
@@ -572,14 +572,14 @@ pub(crate) struct Linear<'p> {
 impl<'a> DropWith<Alloc<'a>> for ValuesOfBinder {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.fragments.drop_with(alloc);
+        drop(self.fragments);
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for Flat<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        let _total = guard(self.total, alloc);
+        let _total = self.total;
         let _offs = super::Elements(self.offs, alloc);
         let _vals = super::Elements(self.vals, alloc);
     }
@@ -589,13 +589,13 @@ impl<'a> DropWith<Alloc<'a>> for Linear<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let _flat = guard(self.flat, alloc);
-        let _stack = guard(self.stack, alloc);
-        let _order = guard(self.order, alloc);
-        let _events = guard(self.events, alloc);
-        let _bb = guard(self.bb, alloc);
-        let _eof = guard(self.eof, alloc);
-        let _next = guard(self.next, alloc);
-        let _work = guard(self.work, alloc);
+        let _stack = self.stack;
+        let _order = self.order;
+        let _events = self.events;
+        let _bb = self.bb;
+        let _eof = self.eof;
+        let _next = self.next;
+        let _work = self.work;
     }
 }
 
@@ -653,7 +653,7 @@ impl<'p> Linear<'p> {
 pub(crate) fn match_<'f>(
     engine: &mut Engine<'_, '_, 'f>,
     arm_idx: usize,
-    view: &mut View<'_, 'f>,
+    view: &mut View<'_>,
     m: &mut Guarded<'f, Linear<'_>>,
 ) -> Result<Outcome, Refused> {
     { 
@@ -664,7 +664,7 @@ pub(crate) fn match_<'f>(
 fn match_in<'f>(
     engine: &mut Engine<'_, '_, 'f>,
     arm_idx: usize,
-    view: &mut View<'_, 'f>,
+    view: &mut View<'_>,
     m: &mut Linear<'_>
 ) -> Result<Outcome, Refused> {
     let program = engine.program;

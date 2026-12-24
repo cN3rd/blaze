@@ -125,10 +125,10 @@ impl Spec {
         if w.fns[self.branch] % 2 == 1 {
             mask |= self.alt;
         }
-        let mut asks: GuardedVec<'static, Ask> = (0..FNS).filter(|f| mask & (1 << f) != 0).map(|f| Ask::Fn(fn_name(f))).collect();
+        let mut asks: GuardedVec<Ask> = (0..FNS).filter(|f| mask & (1 << f) != 0).map(|f| Ask::Fn(fn_name(f))).collect();
         asks.extend((0..READS).filter(|r| self.reads & (1 << r) != 0).map(|r| Ask::Read(read_name(r))));
         asks.sort();
-        let answers: GuardedVec<'static, u8> = asks.iter().map(|ask| w.answer(ask)).collect();
+        let answers: GuardedVec<u8> = asks.iter().map(|ask| w.answer(ask)).collect();
         let sum: u32 = answers.iter().map(|a| u32::from(*a)).sum();
         let end = match (self.hangs && w.fns[self.branch] == 3, sum % 4 == 3) {
             (true, _) => None,
@@ -149,8 +149,8 @@ impl Spec {
 }
 
 struct Fresh {
-    asks: GuardedVec<'static, Ask>,
-    answers: GuardedVec<'static, u8>,
+    asks: GuardedVec<Ask>,
+    answers: GuardedVec<u8>,
     /// `None`: it hangs.
     end: Option<Exit<'static>>,
     keep: Result<(), NotKept>,
@@ -160,14 +160,14 @@ struct Fresh {
 struct HeadRow {
     last: Last,
     micros: u64,
-    asks: GuardedVec<'static, Ask>,
+    asks: GuardedVec<Ask>,
 }
 
 /// Addresses (each (test, asks, answers) interned to one) and the passes filed at them.
 #[derive(Default)]
 struct Book {
-    addresses: GuardedVec<'static, (usize, GuardedVec<'static, Ask>, GuardedVec<'static, u8>)>,
-    passes: GuardedVec<'static, Address>,
+    addresses: GuardedVec<(usize, GuardedVec<Ask>, GuardedVec<u8>)>,
+    passes: GuardedVec<Address>,
 }
 
 impl Book {
@@ -226,10 +226,10 @@ fn let_through(config: &Config<'_>, s: &Spec, path: &str) -> bool {
 }
 
 fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
-    let specs: GuardedVec<'static, Spec> = (0..TESTS).map(|_| spec(tape)).collect();
+    let specs: GuardedVec<Spec> = (0..TESTS).map(|_| spec(tape)).collect();
     let mut world = World { fns: [0; FNS], reads: [0; READS] };
     let mut book = Book::default();
-    let mut head: GuardedVec<'static, Option<HeadRow>> = { let alloc = blaze_own::testing::heap().alloc(); GuardedVec::from_elem(None, TESTS, alloc) };
+    let mut head: GuardedVec<Option<HeadRow>> = { let alloc = blaze_own::testing::heap().alloc(); GuardedVec::from_elem(None, TESTS, alloc) };
     for _ in 0..tape.range(1..8, "requests") {
         let before = world;
         for f in 0..FNS {
@@ -243,14 +243,14 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             }
         }
         let config = request_config(tape);
-        let mut moved: GuardedVec<'static, Ask> = (0..FNS).filter(|f| world.fns[*f] != before.fns[*f]).map(|f| Ask::Fn(fn_name(f))).collect();
+        let mut moved: GuardedVec<Ask> = (0..FNS).filter(|f| world.fns[*f] != before.fns[*f]).map(|f| Ask::Fn(fn_name(f))).collect();
         moved.extend((0..READS).filter(|r| world.reads[*r] != before.reads[*r]).map(|r| Ask::Read(read_name(r))));
         if tape.coin("moved given in reverse") {
             moved.reverse();
         }
 
         // The suite's postings, from the head's rows, and their bytes given in either order.
-        let mut pairs: GuardedVec<'static, (Ask, TestId)> = GuardedVec::default();
+        let mut pairs: GuardedVec<(Ask, TestId)> = GuardedVec::default();
         for (t, row) in head.iter().enumerate() {
             if let Some(row) = row {
                 pairs.extend(row.asks.iter().map(|ask| (*ask, test_id(t))));
@@ -262,10 +262,10 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         oracle(bytes.as_slice() == again.as_slice(), || "postings bytes depend on the order of their rows".to_owned())?;
         let postings = Postings::open(bytes.as_slice()).map_err(harness)?;
 
-        let kept: GuardedVec<'static, Kept> = (0..TESTS)
+        let kept: GuardedVec<Kept> = (0..TESTS)
             .filter_map(|t| head[t].as_ref().map(|row| Kept { test: test_id(t), last: row.last, micros: row.micros }))
             .collect();
-        let asked: GuardedVec<'static, Asked<'static>> = (0..TESTS)
+        let asked: GuardedVec<Asked<'static>> = (0..TESTS)
             .map(|t| Asked {
                 test: test_id(t),
                 path: PATHS[t],
@@ -282,12 +282,12 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         let mut now = Nanos(0);
         plan.decide(&asked, &kept, &moved, &postings, now, &mut out).map_err(harness)?;
 
-        let mut running: GuardedVec<'static, Running> = GuardedVec::default();
-        let mut reports: GuardedVec<'static, (usize, Outcome)> = GuardedVec::default();
+        let mut running: GuardedVec<Running> = GuardedVec::default();
+        let mut reports: GuardedVec<(usize, Outcome)> = GuardedVec::default();
         let mut micros = [0u64; TESTS];
         for _step in 0..10_000 {
             while !out.is_empty() {
-                let effects: GuardedVec<'static, Effect> = out.drain(..).collect();
+                let effects: GuardedVec<Effect> = out.drain(..).collect();
                 for effect in effects {
                     match effect {
                         Effect::Report { test, outcome } => {
@@ -297,7 +297,7 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
                             match outcome {
                                 Outcome::Cached(Basis::Answers) => {
                                     let row = head[t].as_mut().ok_or_else(|| harness("a kept pass with no head row"))?;
-                                    let answers: GuardedVec<'static, u8> = row.asks.iter().map(|ask| world.answer(ask)).collect();
+                                    let answers: GuardedVec<u8> = row.asks.iter().map(|ask| world.answer(ask)).collect();
                                     row.last = Last::Passed { address: book.address(t, &row.asks, &answers) };
                                 }
                                 Outcome::Passed { kept: Err(why), .. } => {
@@ -314,7 +314,7 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
                         Effect::Look { test } => {
                             let t = index_of(test)?;
                             let row = head[t].as_ref().ok_or_else(|| harness("a look for a test with no head row"))?;
-                            let answers: GuardedVec<'static, u8> = row.asks.iter().map(|ask| world.answer(ask)).collect();
+                            let answers: GuardedVec<u8> = row.asks.iter().map(|ask| world.answer(ask)).collect();
                             let address = book.address(t, &row.asks, &answers);
                             let found = book.passes.contains(&address);
                             plan.looked(test, found, now, &mut out).map_err(harness)?;
@@ -393,8 +393,8 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         }
 
         // Each test let through is reported once; the rest are counted as filtered out.
-        let through: GuardedVec<'static, usize> = (0..TESTS).filter(|t| let_through(&config, &specs[*t], PATHS[*t])).collect();
-        let mut reported: GuardedVec<'static, usize> = reports.iter().map(|(t, _)| *t).collect();
+        let through: GuardedVec<usize> = (0..TESTS).filter(|t| let_through(&config, &specs[*t], PATHS[*t])).collect();
+        let mut reported: GuardedVec<usize> = reports.iter().map(|(t, _)| *t).collect();
         reported.sort_unstable();
         oracle(reported == through, || format!("reported tests {reported:?}, but the filter lets through {through:?}"))?;
         oracle(idx(plan.filtered_out()) == TESTS - through.len(), || {
@@ -534,9 +534,9 @@ fn cold_tests_start_in_asked_order_preserving_suite_grouping() {
     let mut plan = must_ok(Plan::new(config, alloc), "plan");
     let mut out = GuardedVec::new_in(alloc);
     must_ok(plan.decide(&asked, &[], &[], &Postings::EMPTY, Nanos(0), &mut out), "cold decide");
-    let mut started: GuardedVec<'_, TestId> = GuardedVec::new_in(alloc);
+    let mut started: GuardedVec<TestId> = GuardedVec::new_in(alloc);
     for step in 0..3u64 {
-        let mut batch: GuardedVec<'_, TestId> = GuardedVec::new_in(alloc);
+        let mut batch: GuardedVec<TestId> = GuardedVec::new_in(alloc);
         for effect in out.as_slice() {
             if let Effect::Start { test, .. } = *effect {
                 started.push(test);
@@ -597,7 +597,7 @@ fn completion_polls_follow_live_work_across_a_long_finished_prefix() {
         width: 2, deadline: DEADLINE, run_all: false, ignored: Ignored::Skip, benches: false,
         filter: Filter::All, skip: &NO_SKIP, fail_fast: crate::plan::FailFast::On,
     };
-    let asked: GuardedVec<'static, _> = (0..4096).map(|i| Asked {
+    let asked: GuardedVec<_> = (0..4096).map(|i| Asked {
         test: test_id(i), path: "t", ignore: None, should_panic: ShouldPanic::No, bench: false,
     }).collect();
     let mut out = GuardedVec::new_in(alloc);
@@ -644,8 +644,8 @@ fn check_fail_fast(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let fail_fast = if tape.coin("fail_fast") { FailFast::On } else { FailFast::Off };
     let fail_by_signal = tape.coin("fail by SIGABRT");
 
-    let mut ids: GuardedVec<'_, TestId> = GuardedVec::new_in(alloc);
-    let mut asked: GuardedVec<'_, Asked<'static>> = GuardedVec::new_in(alloc);
+    let mut ids: GuardedVec<TestId> = GuardedVec::new_in(alloc);
+    let mut asked: GuardedVec<Asked<'static>> = GuardedVec::new_in(alloc);
     for i in 0..count {
         let id = test_id(300 + i);
         ids.push(id);
@@ -666,7 +666,7 @@ fn check_fail_fast(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let mut out = GuardedVec::new_in(alloc);
     plan.decide(asked.as_slice(), &[], &[], &Postings::EMPTY, Nanos(0), &mut out).map_err(harness)?;
 
-    let mut running: GuardedVec<'_, TestId> = GuardedVec::new_in(alloc);
+    let mut running: GuardedVec<TestId> = GuardedVec::new_in(alloc);
     let mut started_count = 0usize;
     let mut saw_failure = false;
     let mut started_after_failure = 0usize;

@@ -299,7 +299,7 @@ impl Drop for Section<'_, '_> {
     fn drop(&mut self) {
         let lines = replace_linear(&mut self.lines, cap::SmallVec::new());
         let decoded = replace_linear(&mut self.decoded, cap::SmallString::new());
-        (lines, decoded).drop_with(self.grant.local());
+        drop((lines, decoded));
     }
 }
 

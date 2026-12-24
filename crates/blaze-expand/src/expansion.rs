@@ -235,30 +235,30 @@ pub struct Read {
 }
 
 /// An expansion's reads, in the order they were made, with the text of their subjects.
-pub struct Reads<'a> {
-    list: Guarded<'a, CapVec<Read>>,
-    text: Guarded<'a, CapVec<u8>>,
+pub struct Reads {
+    list: CapVec<Read>,
+    text: CapVec<u8>,
 }
 
-impl Clone for Reads<'_> {
+impl Clone for Reads {
     fn clone(&self) -> Self {
         let alloc = self.list.1;
         Reads {
-            list: guard(<[_]>::to_vec(self.list()), alloc),
-            text: guard(<[_]>::to_vec(&self.text.0), alloc),
+            list: <[_]>::to_vec(self.list()),
+            text: <[_]>::to_vec(&self.text),
         }
     }
 }
 
-impl fmt::Debug for Reads<'_> {
+impl fmt::Debug for Reads {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Reads").field("list", &self.list()).field("text", &self.text.0.as_slice()).finish()
+        f.debug_struct("Reads").field("list", &self.list()).field("text", &self.text.as_slice()).finish()
     }
 }
 
-impl<'a> Reads<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Reads<'a> {
-        Reads { list: guard(CapVec::new(), alloc), text: guard(CapVec::new(), alloc) }
+impl<'a> Reads {
+    pub fn new_in(alloc: Alloc<'a>) -> Reads {
+        Reads { list: CapVec::new(), text: CapVec::new() }
     }
 
     pub fn push(
@@ -267,27 +267,27 @@ impl<'a> Reads<'a> {
         subject: &str,
         answer: ReadAnswer,
     ) -> Result<(), StreamError> {
-        check_table::<Read>(self.list.0.len(), 1, Table::Reads)?;
-        check_table::<u8>(self.text.0.len(), subject.len(), Table::Reads)?;
-        let range = text_range(self.text.0.len(), subject.len(), Table::Reads)?;
+        check_table::<Read>(self.list.len(), 1, Table::Reads)?;
+        check_table::<u8>(self.text.len(), subject.len(), Table::Reads)?;
+        let range = text_range(self.text.len(), subject.len(), Table::Reads)?;
         { 
             let too_large = |_| StreamError::TooLarge { table: Table::Reads };
-            self.list.0.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(too_large)?;
-            self.text.0.try_extend_from_slice(subject.as_bytes()).map_err(too_large)?;
-            self.list.0.push(Read { kind, subject: range, answer });
+            self.list.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(too_large)?;
+            self.text.try_extend_from_slice(subject.as_bytes()).map_err(too_large)?;
+            self.list.push(Read { kind, subject: range, answer });
         }
         Ok(())
     }
 
     /// Appends `other`'s reads.
-    pub fn extend(&mut self, other: &Reads<'_>) -> Result<(), StreamError> {
+    pub fn extend(&mut self, other: &Reads) -> Result<(), StreamError> {
         // Validate and reserve both columns before publishing any rows.
-        check_table::<Read>(self.list.0.len(), other.list.0.len(), Table::Reads)?;
-        check_table::<u8>(self.text.0.len(), other.text.0.len(), Table::Reads)?;
+        check_table::<Read>(self.list.len(), other.list.len(), Table::Reads)?;
+        check_table::<u8>(self.text.len(), other.text.len(), Table::Reads)?;
         { 
             let too_large = |_| StreamError::TooLarge { table: Table::Reads };
-            self.list.0.try_reserve(other.list.0.len()).map_err(too_large)?;
-            self.text.0.try_reserve(other.text.0.len()).map_err(too_large)?;
+            self.list.try_reserve(other.list.len()).map_err(too_large)?;
+            self.text.try_reserve(other.text.len()).map_err(too_large)?;
         }
         for read in other.list() {
             self.push(read.kind, other.subject(read), read.answer)?;
@@ -296,11 +296,11 @@ impl<'a> Reads<'a> {
     }
 
     pub fn list(&self) -> &[Read] {
-        &self.list.0
+        &self.list
     }
 
     pub fn subject(&self, read: &Read) -> &str {
-        read.subject.of(&self.text.0)
+        read.subject.of(&self.text)
     }
 
     /// The reads' canonical bytes.
@@ -374,7 +374,7 @@ pub enum Held {
     Unreadable { read: usize },
 }
 
-impl Reads<'_> {
+impl Reads {
     /// Whether every read can be asked again by [`Reads::hold`]: else the first that cannot.
     pub fn askable(&self) -> Result<(), (usize, ReadKind)> {
         for (read, it) in self.list().iter().enumerate() {
@@ -419,9 +419,9 @@ impl Reads<'_> {
     }
 }
 
-impl<'b> PartialEq<Reads<'b>> for Reads<'_> {
-    fn eq(&self, other: &Reads<'b>) -> bool {
-        self.list() == other.list() && self.text.0.as_slice() == other.text.0.as_slice()
+impl<'b> PartialEq<Reads> for Reads {
+    fn eq(&self, other: &Reads) -> bool {
+        self.list() == other.list() && self.text.as_slice() == other.text.as_slice()
     }
 }
 
@@ -530,15 +530,15 @@ pub struct Expansion<'a> {
     /// The tokens, position-independent.
     pub tokens: TokenStream<'a>,
     /// Each token's origin, a column parallel to `tokens`.
-    pub origins: GuardedVec<'a, TokenOrigin>,
+    pub origins: GuardedVec<TokenOrigin>,
     /// The macro calls in `tokens`, not expanded.
-    pub nested: GuardedVec<'a, NestedCall>,
+    pub nested: GuardedVec<NestedCall>,
     /// The placeholders the reader fills.
-    pub holes: GuardedVec<'a, Hole>,
-    pub reads: Reads<'a>,
-    pub diagnostics: GuardedVec<'a, Diagnostic>,
+    pub holes: GuardedVec<Hole>,
+    pub reads: Reads,
+    pub diagnostics: GuardedVec<Diagnostic>,
     /// The text the diagnostics' [`Text`]s are ranges of.
-    pub notes: GuardedVec<'a, u8>,
+    pub notes: GuardedVec<u8>,
     /// The rule that matched, for a declarative macro.
     pub arm: Option<u32>,
 }
@@ -566,8 +566,8 @@ impl<'a> Expansion<'a> {
 
     /// A note of what `value` displays, written in place.
     pub(crate) fn note_display(&mut self, value: &impl fmt::Display) -> Result<Text, StreamError> {
-        struct To<'v, 'a>(&'v mut GuardedVec<'a, u8>);
-        impl fmt::Write for To<'_, '_> {
+        struct To<'v>(&'v mut GuardedVec<u8>);
+        impl fmt::Write for To<'_> {
             fn write_str(&mut self, text: &str) -> fmt::Result {
                 self.0.try_reserve(text.len(), Table::Notes).map_err(|_| fmt::Error)?;
                 self.0.extend_from_slice(text.as_bytes());
@@ -750,7 +750,7 @@ pub enum Expanded<'a> {
     /// An eager macro whose input has macro calls: expand each (as [`crate::Inside::EagerInput`]),
     /// seal each answer, and call again with them in [`crate::Eager::answers`], in this order.
     /// The ranges are of the call's input.
-    NeedsExpanded(GuardedVec<'a, NestedCall>),
+    NeedsExpanded(GuardedVec<NestedCall>),
 }
 
 // SAFETY: indices in the call and definition streams or a closed transparency value.
@@ -773,7 +773,7 @@ unsafe impl Portable for ReadAnswer {}
 unsafe impl Portable for Read {}
 // SAFETY: the ordered reads and their subject bytes travel together. The guards'
 // allocator handles and storage addresses are excluded from the encoding.
-unsafe impl Portable for Reads<'_> {}
+unsafe impl Portable for Reads {}
 // SAFETY: a closed enum.
 unsafe impl Portable for IncludeFailure {}
 // SAFETY: counts, ranges of the expansion's notes and `TokenOrigin`s.

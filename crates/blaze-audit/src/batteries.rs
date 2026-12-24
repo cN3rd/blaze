@@ -88,7 +88,7 @@ pub struct BatteryFinding {
 
 impl DropWith<Alloc<'_>> for BatteryFinding {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.required_by.drop_with(alloc);
+        drop(self.required_by);
     }
 }
 
@@ -213,7 +213,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
     let mut is_direct_mask = crate::scratch(alloc);
     is_direct_mask.resize(pkg_count, false);
     let mut reverse_deps = LinearGuard::new(CapVec::with_capacity(pkg_count), |rows: CapVec<CapVec<usize>>| {
-        rows.drop_with_alloc_elems(alloc);
+        drop(rows);
     });
     for _ in 0..pkg_count {
         reverse_deps.push(CapVec::new());

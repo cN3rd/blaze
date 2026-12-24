@@ -3038,7 +3038,7 @@ mod magazine_tests {
                 scope.spawn(move || {
                     let local = shared.local();
                     let items = {  cap::Vec::with_capacity(96) };
-                    let mut held = LinearGuard::new(items, |items| items.drop_with(local));
+                    let mut held = LinearGuard::new(items, |items| drop(items));
                     for round in 0..5usize {
                         let sz = [16usize, 64, 256, 512, 1024, 2048, 4096][(tid + round) % 7];
                         let layout = ok(Layout::from_size_align(sz, 16));

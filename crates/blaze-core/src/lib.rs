@@ -380,8 +380,8 @@ impl Confined {
 impl Drop for Confined {
     fn drop(&mut self) {
         let alloc = Alloc::global();
-        replace_linear(&mut self.args, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.env, cap::Vec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.args, cap::Vec::new()));
+        drop(replace_linear(&mut self.env, cap::Vec::new()));
     }
 }
 
@@ -1833,10 +1833,10 @@ impl Default for TraceData {
 impl Drop for TraceData {
     fn drop(&mut self) {
         let alloc = Alloc::global();
-        replace_linear(&mut self.files, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.dirs, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.env, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.untraceable, cap::Vec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.files, cap::Vec::new()));
+        drop(replace_linear(&mut self.dirs, cap::Vec::new()));
+        drop(replace_linear(&mut self.env, cap::Vec::new()));
+        drop(replace_linear(&mut self.untraceable, cap::Vec::new()));
     }
 }
 

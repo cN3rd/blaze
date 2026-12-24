@@ -235,9 +235,9 @@ pub struct LinksBuilder<'n> {
 impl DropWith<Alloc<'_>> for LinksBuilder<'_> {
     fn drop_with(self, alloc: Alloc<'_>) {
         let Self { module: _module, table: _table, names, globs, segs } = self;
-        names.drop_with(alloc);
-        globs.drop_with(alloc);
-        segs.drop_with(alloc);
+        drop(names);
+        drop(globs);
+        drop(segs);
     }
 }
 

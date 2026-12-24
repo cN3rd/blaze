@@ -41,88 +41,88 @@ impl<'a, T: DropWith<Alloc<'a>>> core::ops::DerefMut for Guarded<'a, T> {
 
 /// An owned column released through its original capability on every exit.
 /// Slice access keeps callers from reallocating it through a different capability.
-pub struct GuardedVec<'a, T>(Guarded<'a, Vec<T>>);
+pub struct GuardedVec<T>(Vec<T>);
 
-impl<'a, T> GuardedVec<'a, T> {
+impl<'a, T> GuardedVec<T> {
     /// Start a column whose storage lasts until this guard is dropped.
     pub fn empty(alloc: Alloc<'a>) -> Self {
-        Self::new(guard(Vec::new(), alloc))
+        Self::new(Vec::new())
     }
 
     pub fn as_slice(&self) -> &[T] {
-        self.0.0.as_slice()
+        self.0.as_slice()
     }
 
     pub fn push(&mut self, #[blaze::consumes] value: T) {
         { 
-            self.0.0.push(value);
+            self.0.push(value);
         }
     }
 
     pub fn truncate(&mut self, len: usize) {
-        self.0.0.truncate(len);
+        self.0.truncate(len);
     }
 
     pub(crate) fn try_reserve(&mut self, additional: usize, table: Table) -> Result<(), StreamError> {
         { 
-            crate::limit::reserve_table(&mut self.0.0, additional, table)
+            crate::limit::reserve_table(&mut self.0, additional, table)
         }
     }
 
-    pub(crate) fn new(inner: Guarded<'a, Vec<T>>) -> Self {
+    pub(crate) fn new(inner: Vec<T>) -> Self {
         Self(inner)
     }
 }
 
-impl<T> core::ops::Deref for GuardedVec<'_, T> {
+impl<T> core::ops::Deref for GuardedVec<T> {
     type Target = [T];
 
     fn deref(&self) -> &Self::Target {
-        &self.0.0
+        &self.0
     }
 }
 
-impl<T> core::ops::DerefMut for GuardedVec<'_, T> {
+impl<T> core::ops::DerefMut for GuardedVec<T> {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0.0
+        &mut self.0
     }
 }
 
-impl GuardedVec<'_, u8> {
+impl GuardedVec<u8> {
     pub fn extend_from_slice(&mut self, bytes: &[u8]) {
         { 
-            self.0.0.extend_from_slice(bytes);
+            self.0.extend_from_slice(bytes);
         }
     }
 }
 
-impl<'a, T: Clone> Clone for GuardedVec<'a, T> {
+impl<'a, T: Clone> Clone for GuardedVec<T> {
     fn clone(&self) -> Self {
         { 
-            Self::new(guard(<[_]>::to_vec(self.as_slice()), self.0.1))
+            Self::new(<[_]>::to_vec(self.as_slice()))
         }
     }
 }
 
-impl<T> AsRef<[T]> for GuardedVec<'_, T> {
+impl<T> AsRef<[T]> for GuardedVec<T> {
     fn as_ref(&self) -> &[T] {
         self
     }
 }
 
-impl<T: core::fmt::Debug> core::fmt::Debug for GuardedVec<'_, T> {
+impl<T: core::fmt::Debug> core::fmt::Debug for GuardedVec<T> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         core::fmt::Debug::fmt(self.as_slice(), f)
     }
 }
 
-impl<T: PartialEq> PartialEq for GuardedVec<'_, T> {
+impl<T: PartialEq> PartialEq for GuardedVec<T> {
     fn eq(&self, other: &Self) -> bool {
         self.as_slice() == other.as_slice()
     }
 }
 
-impl<T: Eq> Eq for GuardedVec<'_, T> {}
+impl<T: Eq> Eq for GuardedVec<T> {}
 
 #[cfg(test)]
 #[test]
@@ -139,7 +139,7 @@ fn guard_can_shorten_both_lifetimes_and_release_storage() {
     impl DropWith<Alloc<'_>> for Column<'_> {
         #[blaze::consumes]
         fn drop_with(self, alloc: Alloc<'_>) {
-            self.bytes.drop_with(alloc);
+            drop(self.bytes);
         }
     }
 

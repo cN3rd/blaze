@@ -185,7 +185,7 @@ pub struct Lines<A: Allocator> {
 impl<A: Allocator> Drop for Lines<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        replace_linear(&mut self.lines, Vec::new()).drop_with(erased.handle());
+        drop(replace_linear(&mut self.lines, Vec::new()));
     }
 }
 
@@ -564,7 +564,7 @@ pub struct Emitter<A: Allocator, const W: usize> {
 impl<A: Allocator, const W: usize> Drop for Emitter<A, W> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.cells.alloc);
-        replace_linear(&mut self.states, Vec::new()).drop_with(erased.handle());
+        drop(replace_linear(&mut self.states, Vec::new()));
     }
 }
 

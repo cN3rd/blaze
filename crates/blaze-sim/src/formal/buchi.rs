@@ -361,9 +361,9 @@ impl<'a> DropWith<Alloc<'a>> for BuchiAutomaton {
             state_accept_masks,
             transitions,
         } = self;
-        initial_states.drop_with(alloc);
-        state_accept_masks.drop_with(alloc);
-        transitions.drop_with(alloc);
+        drop(initial_states);
+        drop(state_accept_masks);
+        drop(transitions);
     }
 }
 
@@ -432,8 +432,8 @@ impl<'a, S> DropWith<Alloc<'a>> for LassoCounterexample<S> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let LassoCounterexample { prefix, cycle, states_explored: _ } = self;
-        let _g = LinearGuard::new(cycle, move |v| v.drop_with(alloc));
-        prefix.drop_with(alloc);
+        let _g = LinearGuard::new(cycle, move |v| drop(v));
+        drop(prefix);
     }
 }
 
@@ -521,16 +521,16 @@ impl<'a, S> DropWith<Alloc<'a>> for ProductGraph<S> {
             red_stack,
             sys_succ_scratch,
         } = self;
-        edge_ranges.drop_with(alloc);
-        edges.drop_with(alloc);
-        blue_visited.drop_with(alloc);
-        on_blue_stack.drop_with(alloc);
-        red_visited.drop_with(alloc);
-        blue_stack.drop_with(alloc);
-        red_stack.drop_with(alloc);
+        drop(edge_ranges);
+        drop(edges);
+        drop(blue_visited);
+        drop(on_blue_stack);
+        drop(red_visited);
+        drop(blue_stack);
+        drop(red_stack);
         // User-defined state destructors may unwind while dropping states.
-        let _scratch = LinearGuard::new(sys_succ_scratch, move |v| v.drop_with(alloc));
-        states.drop_with(alloc);
+        let _scratch = LinearGuard::new(sys_succ_scratch, move |v| drop(v));
+        drop(states);
     }
 }
 

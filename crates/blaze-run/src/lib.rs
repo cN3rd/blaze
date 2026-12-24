@@ -251,9 +251,9 @@ pub struct RecordKey(pub [u8; 32]);
 /// What a compile task returns (bottom.md, "How a task waits: it does not"): its record, or the
 /// records it lacks. On `Need` its driver makes those (as records or by running their tasks)
 /// and enters the task again from the top; no compile waits on another.
-pub enum Made<'a, R> {
+pub enum Made<R> {
     Done(R),
-    Need(GuardedVec<'a, RecordKey>),
+    Need(GuardedVec<RecordKey>),
 }
 
 /// Why a function has no code, as every caller of it is told (rule 20: the callers fail, the

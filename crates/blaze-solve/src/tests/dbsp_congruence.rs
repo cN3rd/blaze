@@ -640,10 +640,10 @@ fn bucket_digest_identifies_candidate_rows() -> Result<(), Broke> {
     })
 }
 
-fn term_words(tys: &TestTys, ty: Ty) -> Result<Guarded<'static, cap::Vec<u32>>, Broke> {
+fn term_words(tys: &TestTys, ty: Ty) -> Result<cap::Vec<u32>, Broke> {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut words = guard(cap::Vec::new(), alloc);
-    ({ Canon::new_in(alloc).term_into(tys, &mut words.0, ty) }).map_err(harness)?;
+    let mut words = cap::Vec::new();
+    ({ Canon::new_in(alloc).term_into(tys, &mut words, ty) }).map_err(harness)?;
     Ok(words)
 }
 
@@ -666,11 +666,11 @@ fn congruence_rollback_restores_existing_parent_classes() -> Result<(), Broke> {
     let mut broken = term_words(&tys, new_parent)?;
     let mut table = guard(CongruenceTable::new(), alloc);
     {
-        broken.0.push(u32::MAX);
-        let (left, _) = table.0.intern_canon_term(&left_words.0, alloc).map_err(harness)?;
-        let (right, _) = table.0.intern_canon_term(&right_words.0, alloc).map_err(harness)?;
-        let (alias, _) = table.0.intern_canon_term(&term_words(&tys, alias)?.0, alloc).map_err(harness)?;
-        let (value, _) = table.0.intern_canon_term(&term_words(&tys, value)?.0, alloc).map_err(harness)?;
+        broken.push(u32::MAX);
+        let (left, _) = table.0.intern_canon_term(&left_words, alloc).map_err(harness)?;
+        let (right, _) = table.0.intern_canon_term(&right_words, alloc).map_err(harness)?;
+        let (alias, _) = table.0.intern_canon_term(&term_words(&tys, alias)?, alloc).map_err(harness)?;
+        let (value, _) = table.0.intern_canon_term(&term_words(&tys, value)?, alloc).map_err(harness)?;
         oracle(left != right, || "test requires two distinct outer classes".into())?;
         let mark = table.0.checkpoint();
         table.0.merge(alias, value, alloc).map_err(harness)?;
@@ -679,8 +679,8 @@ fn congruence_rollback_restores_existing_parent_classes() -> Result<(), Broke> {
             "merge did not propagate through both enclosing types".into()
         })?;
         table.0.rollback(mark, alloc);
-        let left_hit = table.0.intern_canon_term(&left_words.0, alloc).map_err(harness)?;
-        let right_hit = table.0.intern_canon_term(&right_words.0, alloc).map_err(harness)?;
+        let left_hit = table.0.intern_canon_term(&left_words, alloc).map_err(harness)?;
+        let right_hit = table.0.intern_canon_term(&right_words, alloc).map_err(harness)?;
         oracle(
             !table.0.equiv(alias, value) && left_hit == (left, true) && right_hit == (right, true),
             || format!("rollback changed prior classes or hash-cons entries: {left_hit:?}, {right_hit:?}"),
@@ -691,13 +691,13 @@ fn congruence_rollback_restores_existing_parent_classes() -> Result<(), Broke> {
             || "rollback changed the representative or removed parent links needed by remerge".into(),
         )?;
         let before_parse = table.0.checkpoint();
-        let result = table.0.intern_canon_term(&broken.0, alloc);
+        let result = table.0.intern_canon_term(&broken, alloc);
         oracle(
             matches!(result, Err(CongruenceError::Malformed { .. })) && table.0.checkpoint() == before_parse,
             || format!("malformed term left a partial update: {result:?}"),
         )?;
-        let (_, leaf_hit) = table.0.intern_canon_term(&new_leaf_words.0, alloc).map_err(harness)?;
-        let (_, parent_hit) = table.0.intern_canon_term(&new_parent_words.0, alloc).map_err(harness)?;
+        let (_, leaf_hit) = table.0.intern_canon_term(&new_leaf_words, alloc).map_err(harness)?;
+        let (_, parent_hit) = table.0.intern_canon_term(&new_parent_words, alloc).map_err(harness)?;
         oracle(
             !leaf_hit && !parent_hit && table.0.class_id(left) == merged && table.0.class_id(right) == merged,
             || "malformed term leaked hash-cons entries or changed previously merged classes".into(),
@@ -739,8 +739,8 @@ fn projection(tape: &Tape, plant: CongruencePlant) -> Result<(), Broke> {
     let prove = goal(Pred::Projection { alias, term: value });
     let warmed = body.incremental(&mut state, &world, value_goal)?;
     oracle(warmed == Answer::Yes, || format!("warming the Consumer goal answered {warmed:?}"))?;
-    let a = body.solver.canonical_term_id(&term_words(&body.tys, via_alias)?.0).map_err(harness)?;
-    let b = body.solver.canonical_term_id(&term_words(&body.tys, via_value)?.0).map_err(harness)?;
+    let a = body.solver.canonical_term_id(&term_words(&body.tys, via_alias)?).map_err(harness)?;
+    let b = body.solver.canonical_term_id(&term_words(&body.tys, via_value)?).map_err(harness)?;
     oracle(a != b, || "outer terms were equal before their projection was proven".into())?;
     let proof = body.incremental(&mut state, &world, prove)?;
     oracle(proof == Answer::Yes, || format!("the old Project impl answered {proof:?}"))?;
@@ -774,7 +774,7 @@ fn projection(tape: &Tape, plant: CongruencePlant) -> Result<(), Broke> {
     oracle(count >= 2, || format!("only {count} goals lost the old projection proof"))?;
     let frames = body.solver.stats().frames;
     let got = body.incremental(&mut state, &changed, alias_goal)?;
-    let next = body.solver.canonical_term_id(&term_words(&body.tys, via_alias)?.0).map_err(harness)?;
+    let next = body.solver.canonical_term_id(&term_words(&body.tys, via_alias)?).map_err(harness)?;
     oracle(next != a, || "the edited revision reused an old canonical handle".into())?;
     let have = body.incremental(&mut state, &changed, prove)?;
     let updated = body.tys.mk(TyKind::Uint(UintTy::U16)).map_err(harness)?;

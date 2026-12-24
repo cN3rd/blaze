@@ -33,7 +33,7 @@ fn refused(error: crate::parent::Error) -> Broke {
 
 fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     BrandedAlloc::scope(blaze_own::testing::heap().alloc(), |alloc| {
-        let functions: GuardedVec<'static, _> = functions().into_iter().take(idx(FUNCTIONS)).collect();
+        let functions: GuardedVec<_> = functions().into_iter().take(idx(FUNCTIONS)).collect();
         let config = ParentConfig { workers: 2, compile_bound: Nanos(u64::MAX / 4), most_waiters: 64 };
         let mut parent = LinearGuard::new(
             Parent::new(&functions, config, alloc).map_err(refused)?,
@@ -45,8 +45,8 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         let mut wanted = [Hooks::NONE; idx(FUNCTIONS)];
         let mut told = [Hooks::NONE; idx(FUNCTIONS)];
         let mut words: [Option<CodeRef>; idx(FUNCTIONS)] = [None; idx(FUNCTIONS)];
-        let mut lookups: GuardedVec<'static, SlotId> = GuardedVec::default();
-        let mut compiles: GuardedVec<'static, SlotId> = GuardedVec::default();
+        let mut lookups: GuardedVec<SlotId> = GuardedVec::default();
+        let mut compiles: GuardedVec<SlotId> = GuardedVec::default();
         let mut waiting: BTreeMap<ThreadId, SlotId> = BTreeMap::new();
         let steps = tape.range(1..100, "steps");
         let mut step = 0;
@@ -110,7 +110,7 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
                 1 => {
                     let hooks = HOOKS[tape.index(HOOKS.len(), "hook")];
                     let on = tape.coin("on");
-                    let set: GuardedVec<'static, SlotId> = (0..FUNCTIONS).filter(|_| tape.coin("in the set")).map(SlotId).collect();
+                    let set: GuardedVec<SlotId> = (0..FUNCTIONS).filter(|_| tape.coin("in the set")).map(SlotId).collect();
                     for slot in &set {
                         wanted[slot.index()] = wanted[slot.index()].with(hooks, on);
                     }
@@ -151,7 +151,7 @@ fn a_toggle_request_reads_back_and_only_its_shortest_form_does() {
     check(Config::cases(300), |tape| {
         let hooks = Hooks(u16::try_from(tape.next_u32("hooks") & u32::from(Hooks::ALL.0)).map_err(harness)?);
         let on = tape.coin("on");
-        let slots: GuardedVec<'static, SlotId> = (0..tape.below(6, "slots")).map(|_| SlotId(tape.next_u32("slot"))).collect();
+        let slots: GuardedVec<SlotId> = (0..tape.below(6, "slots")).map(|_| SlotId(tape.next_u32("slot"))).collect();
         let mut bytes = GuardedVec::new_in(blaze_own::testing::heap().alloc());
         viewer::toggle(&slots, hooks, on, &mut bytes);
         let mut back = GuardedVec::new_in(blaze_own::testing::heap().alloc());

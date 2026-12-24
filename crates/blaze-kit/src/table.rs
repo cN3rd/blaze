@@ -356,7 +356,7 @@ pub(crate) struct TableWords<A: Allocator> {
 impl<A: Allocator> Drop for TableWords<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        replace_linear(&mut self.words, cap::Vec::new()).drop_with(erased.handle());
+        drop(replace_linear(&mut self.words, cap::Vec::new()));
     }
 }
 

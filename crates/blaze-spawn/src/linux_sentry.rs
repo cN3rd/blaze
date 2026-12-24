@@ -124,7 +124,7 @@ pub enum TrapInput {
 
 /// Sans-IO effect returned by [`LinuxSentry::step`] instructing the driver what to do next.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SentryEffect<'a> {
+pub enum SentryEffect {
     /// Resume executing the active thread (`tid`) with updated AArch64 EL0 registers.
     Resume { tid: u32, regs: Aarch64Regs },
     /// Active thread resolved a lazy/COW page fault; driver should map/update `page_va` and resume.
@@ -140,14 +140,14 @@ pub enum SentryEffect<'a> {
     /// Zero-trust virtual socket request for the host egress/secret-injection proxy or `ix` actor bridge.
     ///
     /// Driver completes it by calling [`LinuxSentry::complete_net_op`].
-    Net { tid: u32, op: NetOp<'a> },
+    Net { tid: u32, op: NetOp },
     /// Root guest process exited cleanly with `exit_code` (or signal).
     Exited { pid: u32, exit_code: i32, signal: Option<u32> },
     /// Unrecoverable guest fault (`SIGSEGV`, unsupported trap, out of memory).
     Fault { tid: u32, signal: u32, addr: u64, reason: &'static str },
 }
 
-impl<'a> SentryEffect<'a> {
+impl<'a> SentryEffect {
     /// Returns the updated EL0 register file carried by a resumable effect, if any.
     pub fn regs(&self) -> Option<&Aarch64Regs> {
         match self {
@@ -235,7 +235,7 @@ struct SavedSignalFrame {
 }
 
 #[derive(Clone, Debug)]
-struct ThreadStateRec<'a> {
+struct ThreadStateRec {
     tid: u32,
     pid: u32,
     // An exited leader retains its wait status but no descriptor table.
@@ -252,16 +252,16 @@ struct ThreadStateRec<'a> {
     alt_stack_flags: i32,
     pdeathsig: u32,
     name: [u8; 16],
-    signal_frames: GuardedVec<'a, SavedSignalFrame>,
-    socket_change: Option<SocketChange<'a>>,
+    signal_frames: GuardedVec<SavedSignalFrame>,
+    socket_change: Option<SocketChange>,
 }
 
 // Keep the operation's original bytes until the proxy acknowledges it.
 #[derive(Clone, Debug)]
-enum SocketChange<'a> {
-    Bind(GuardedVec<'a, u8>),
+enum SocketChange {
+    Bind(GuardedVec<u8>),
     Listen(i32),
-    Connect(GuardedVec<'a, u8>),
+    Connect(GuardedVec<u8>),
     Shutdown(u32),
 }
 
@@ -279,9 +279,9 @@ struct ProcessRec<'a> {
     pgid: u32,
     sid: u32,
     umask: u32,
-    cwd: GuardedString<'a>,
-    exec_path: GuardedString<'a>,
-    argv: GuardedVec<'a, GuardedString<'a>>,
+    cwd: GuardedString,
+    exec_path: GuardedString,
+    argv: GuardedVec<GuardedString>,
     addr_space: ARc<'a, GuestAddressSpace<'a>>,
     sig_actions: [LinuxSigAction; MAX_SIGNALS],
     exit_status: Option<i32>,
@@ -296,12 +296,12 @@ struct ProxySockets<'a> {
     confirmed: ABTreeMap<'a, FileDescId, SocketId>,
     // Each of at most MAX_SOCKETS confirmed descriptions queues once.
     // A failed accept queues its peer instead of installing it.
-    closing: GuardedVec<'a, SocketId>,
-    after_close: Option<(u32, SentryEffect<'a>)>,
+    closing: GuardedVec<SocketId>,
+    after_close: Option<(u32, SentryEffect)>,
 }
 
 impl<'a> ProxySockets<'a> {
-    fn drain(&mut self, tid: u32, effect: SentryEffect<'a>) -> SentryEffect<'a> {
+    fn drain(&mut self, tid: u32, effect: SentryEffect) -> SentryEffect {
         if let Some(sock_id) = self.closing.pop() {
             self.after_close = Some((tid, effect));
             SentryEffect::Net { tid, op: NetOp::Close { sock_id } }
@@ -330,7 +330,7 @@ pub struct SentrySnapshot<'a> {
     fd_tables: ABTreeMap<'a, u64, FdTable<'a>>,
     next_fd_table: u64,
     processes: ABTreeMap<'a, u32, ProcessRec<'a>>,
-    threads: ABTreeMap<'a, u32, ThreadStateRec<'a>>,
+    threads: ABTreeMap<'a, u32, ThreadStateRec>,
     active_tid: u32,
     root_pid: u32,
     next_pid: u32,
@@ -341,8 +341,8 @@ pub struct SentrySnapshot<'a> {
     virtual_ns: u64,
     prng_counter: u64,
     stdin_buf: ByteQueue<'a>,
-    stdout_buf: GuardedVec<'a, u8>,
-    stderr_buf: GuardedVec<'a, u8>,
+    stdout_buf: GuardedVec<u8>,
+    stderr_buf: GuardedVec<u8>,
     read_log: ReadLog<'a>,
     syscall_count: u64,
     refusal_count: u64,
@@ -371,7 +371,7 @@ pub struct LinuxSentry<'a> {
     fd_tables: ABTreeMap<'a, u64, FdTable<'a>>,
     next_fd_table: u64,
     processes: ABTreeMap<'a, u32, ProcessRec<'a>>,
-    threads: ABTreeMap<'a, u32, ThreadStateRec<'a>>,
+    threads: ABTreeMap<'a, u32, ThreadStateRec>,
     active_tid: u32,
     root_pid: u32,
     next_pid: u32,
@@ -382,8 +382,8 @@ pub struct LinuxSentry<'a> {
     virtual_ns: u64,
     prng_counter: u64,
     stdin_buf: ByteQueue<'a>,
-    stdout_buf: GuardedVec<'a, u8>,
-    stderr_buf: GuardedVec<'a, u8>,
+    stdout_buf: GuardedVec<u8>,
+    stderr_buf: GuardedVec<u8>,
     read_log: ReadLog<'a>,
     syscall_count: u64,
     refusal_count: u64,
@@ -782,7 +782,7 @@ impl<'a> LinuxSentry<'a> {
     // -----------------------------------------------------------------------
 
     /// Advances the state machine by one EL0 trap (syscall, page fault, or counter trap).
-    pub fn step(&mut self, input: &TrapInput) -> SentryEffect<'a> {
+    pub fn step(&mut self, input: &TrapInput) -> SentryEffect {
         let tid = self.active_tid;
         if self.proxy.after_close.is_some() {
             return SentryEffect::Fault {
@@ -793,7 +793,7 @@ impl<'a> LinuxSentry<'a> {
         self.proxy.drain(tid, effect)
     }
 
-    fn handle_trap(&mut self, input: &TrapInput) -> SentryEffect<'a> {
+    fn handle_trap(&mut self, input: &TrapInput) -> SentryEffect {
         if !self.threads.get(&self.active_tid).is_some_and(|t| t.state == ThreadState::Runnable) {
             return SentryEffect::Fault {
                 tid: self.active_tid,
@@ -892,7 +892,7 @@ impl<'a> LinuxSentry<'a> {
     }
 
     /// Completes a previously emitted [`SentryEffect::Net`] action with the host's [`NetReply`].
-    pub fn complete_net_op(&mut self, tid: u32, reply: NetReply<'_>) -> SentryEffect<'a> {
+    pub fn complete_net_op(&mut self, tid: u32, reply: NetReply) -> SentryEffect {
         if let Some((owner, effect)) = self.proxy.after_close.take() {
             if owner != tid {
                 self.proxy.after_close = Some((owner, effect));
@@ -913,7 +913,7 @@ impl<'a> LinuxSentry<'a> {
         self.proxy.drain(tid, effect)
     }
 
-    fn finish_net_op(&mut self, tid: u32, reply: NetReply<'_>) -> SentryEffect<'a> {
+    fn finish_net_op(&mut self, tid: u32, reply: NetReply) -> SentryEffect {
         let Some(thread) = self.threads.get_mut(&tid) else {
             return SentryEffect::Fault {
                 tid,
@@ -985,8 +985,8 @@ impl<'a> LinuxSentry<'a> {
         &mut self,
         pid: u32,
         pending: ThreadState,
-        change: Option<SocketChange<'a>>,
-        reply: NetReply<'_>,
+        change: Option<SocketChange>,
+        reply: NetReply,
         accepted: Option<SocketId>,
     ) -> Result<u64, u16> {
         use crate::linux_abi::EIO;
@@ -1114,7 +1114,7 @@ impl<'a> LinuxSentry<'a> {
         far: u64,
         is_write: bool,
         is_exec: bool,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         let tid = self.active_tid;
         let Some(pid) = self.threads.get(&tid).map(|t| t.pid) else {
             return SentryEffect::Fault { tid, signal: SIGSEGV, addr: far, reason: "no active thread" };
@@ -1148,7 +1148,7 @@ impl<'a> LinuxSentry<'a> {
         }
     }
 
-    fn handle_syscall(&mut self, regs: &Aarch64Regs, alloc: Alloc<'a>) -> SentryEffect<'a> {
+    fn handle_syscall(&mut self, regs: &Aarch64Regs, alloc: Alloc<'a>) -> SentryEffect {
         let tid = self.active_tid;
         let Some(thread) = self.threads.get_mut(&tid) else {
             return SentryEffect::Fault { tid, signal: SIGSEGV, addr: regs.pc, reason: "no active thread" };
@@ -1160,7 +1160,7 @@ impl<'a> LinuxSentry<'a> {
         self.dispatch_syscall(tid, pid, regs, alloc)
     }
 
-    fn dispatch_syscall(&mut self, tid: u32, pid: u32, regs: &Aarch64Regs, alloc: Alloc<'a>) -> SentryEffect<'a> {
+    fn dispatch_syscall(&mut self, tid: u32, pid: u32, regs: &Aarch64Regs, alloc: Alloc<'a>) -> SentryEffect {
         let [a0, a1, a2, a3, a4, a5, _, _, nr, ..] = regs.x;
 
         let Some(syscall) = Aarch64Syscall::from_nr(nr) else {
@@ -2837,7 +2837,7 @@ impl<'a> LinuxSentry<'a> {
         })
     }
 
-    fn stat_from_vfs_entry(&self, entry: &crate::linux_vm::VfsEntry<'a>) -> LinuxStat {
+    fn stat_from_vfs_entry(&self, entry: &crate::linux_vm::VfsEntry) -> LinuxStat {
         let size = match entry.kind {
             VfsEntryKind::File => u64::try_from(entry.bytes.len()).unwrap_or(0),
             VfsEntryKind::Symlink => u64::try_from(entry.symlink_target.len()).unwrap_or(0),
@@ -2887,7 +2887,7 @@ impl<'a> LinuxSentry<'a> {
         if desc.flags & crate::linux_abi::O_PATH != 0 {
             return neg_errno(EBADF);
         }
-        let (entries, cur_idx): (GuardedVec<'a, (GuardedString<'a>, u64, u8)>, usize) = match desc.kind {
+        let (entries, cur_idx): (GuardedVec<(GuardedString, u64, u8)>, usize) = match desc.kind {
             OpenFileKind::Directory { ref path, dir_index } => {
                 let mut list = GuardedVec::new(alloc);
                 list.push((GuardedString::from_str(".", alloc), 1, DT_DIR));
@@ -3102,7 +3102,7 @@ impl<'a> LinuxSentry<'a> {
             Ok(p) => p,
             Err(e) => return neg_errno(e),
         };
-        let target: GuardedString<'a> = if resolved.as_str() == "/proc/self/exe" {
+        let target: GuardedString = if resolved.as_str() == "/proc/self/exe" {
             match self.processes.get(&pid) {
                 Some(p) => p.exec_path.clone(),
                 None => return neg_errno(ESRCH),
@@ -3969,11 +3969,11 @@ impl<'a> LinuxSentry<'a> {
         parent_tid_va: u64,
         tls: u64,
         child_tid_va: u64,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         self.spawn_cloned_task(tid, pid, flags, stack, parent_tid_va, tls, child_tid_va)
     }
 
-    fn sys_clone3(&mut self, tid: u32, pid: u32, args_va: u64, size: u64, alloc: Alloc<'_>) -> SentryEffect<'a> {
+    fn sys_clone3(&mut self, tid: u32, pid: u32, args_va: u64, size: u64, alloc: Alloc<'_>) -> SentryEffect {
         let Ok(sz) = usize::try_from(size) else {
             return self.resume_with_x0(tid, neg_errno(EINVAL));
         };
@@ -4010,7 +4010,7 @@ impl<'a> LinuxSentry<'a> {
         parent_tid_va: u64,
         tls: u64,
         child_tid_va: u64,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         use crate::linux_abi::{CLONE_FS, CLONE_SIGHAND, SIGCHLD};
         let is_thread = flags & CLONE_THREAD != 0;
         let exit_signal = flags & 0xff;
@@ -4163,7 +4163,7 @@ impl<'a> LinuxSentry<'a> {
         argv_va: u64,
         envp_va: u64,
         alloc: Alloc<'a>,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         let raw_path = match self.read_guest_cstr(pid, path_va) {
             Ok(p) => p,
             Err(e) => return self.resume_with_x0(tid, neg_errno(e)),
@@ -4425,7 +4425,7 @@ impl<'a> LinuxSentry<'a> {
         target_pid: i32,
         status_ptr: u64,
         options: u32,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         if options & !WNOHANG != 0 {
             return self.resume_with_x0(tid, neg_errno(EINVAL));
         }
@@ -4489,7 +4489,7 @@ impl<'a> LinuxSentry<'a> {
         exit_code: i32,
         whole_group: bool,
         signal: Option<u32>,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         let from_tid = self.active_tid;
         let exit_code = exit_code & 0xff;
         let clear_addr = self.threads.get(&tid).map_or(0, |t| t.clear_child_tid);
@@ -4606,7 +4606,7 @@ impl<'a> LinuxSentry<'a> {
         val2_or_timeout: u64,
         uaddr2: u64,
         val3: u32,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         let cmd = op & FUTEX_CMD_MASK;
         if uaddr % 4 != 0 || (matches!(cmd, FUTEX_REQUEUE | FUTEX_CMP_REQUEUE) && uaddr2 % 4 != 0) {
             return self.resume_with_x0(tid, neg_errno(EINVAL));
@@ -5450,7 +5450,7 @@ impl<'a> LinuxSentry<'a> {
         0
     }
 
-    fn sys_rt_sigreturn(&mut self, tid: u32) -> SentryEffect<'a> {
+    fn sys_rt_sigreturn(&mut self, tid: u32) -> SentryEffect {
         let Some(t) = self.threads.get_mut(&tid) else {
             return SentryEffect::Fault { tid, signal: SIGSEGV, addr: 0, reason: "rt_sigreturn unknown tid" };
         };
@@ -5506,7 +5506,7 @@ impl<'a> LinuxSentry<'a> {
         0
     }
 
-    fn sys_signal_send(&mut self, caller_tid: u32, target_id: i32, sig: u32) -> SentryEffect<'a> {
+    fn sys_signal_send(&mut self, caller_tid: u32, target_id: i32, sig: u32) -> SentryEffect {
         if sig > u64::BITS {
             return self.resume_with_x0(caller_tid, neg_errno(EINVAL));
         }
@@ -5533,7 +5533,7 @@ impl<'a> LinuxSentry<'a> {
                 && matches!(sig, crate::linux_abi::SIGCHLD | crate::linux_abi::SIGCONT))))
     }
 
-    fn resume_with_pending(&mut self, tid: u32, result: u64) -> SentryEffect<'a> {
+    fn resume_with_pending(&mut self, tid: u32, result: u64) -> SentryEffect {
         if let Some(sig) = self.take_pending_signal(tid) {
             return self.deliver_signal(tid, tid, sig, result);
         }
@@ -5566,7 +5566,7 @@ impl<'a> LinuxSentry<'a> {
         None
     }
 
-    fn deliver_signal(&mut self, caller_tid: u32, target_u32: u32, sig: u32, result: u64) -> SentryEffect<'a> {
+    fn deliver_signal(&mut self, caller_tid: u32, target_u32: u32, sig: u32, result: u64) -> SentryEffect {
         let Some(target_pid) = self.threads.get(&target_u32).map(|t| t.pid) else {
             return self.resume_with_x0(caller_tid, neg_errno(ESRCH));
         };
@@ -5694,7 +5694,7 @@ impl<'a> LinuxSentry<'a> {
         sock_type: u32,
         protocol: u32,
         alloc: Alloc<'a>,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         if self.net_policy == NetPolicy::RefuseAll {
             self.refusal_count = self.refusal_count.saturating_add(1);
             return self.resume_with_x0(tid, neg_errno(EPERM));
@@ -5784,8 +5784,8 @@ impl<'a> LinuxSentry<'a> {
         tid: u32,
         sock_id: SocketId,
         fd: i32,
-        change: SocketChange<'a>,
-    ) -> SentryEffect<'a> {
+        change: SocketChange,
+    ) -> SentryEffect {
         let Some(thread) = self.threads.get_mut(&tid) else {
             return self.resume_with_x0(tid, neg_errno(ESRCH));
         };
@@ -5808,7 +5808,7 @@ impl<'a> LinuxSentry<'a> {
         addr_va: u64,
         addrlen: u32,
         alloc: Alloc<'a>,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         let Some(sock_id) = self.lookup_socket_id(pid, fd) else {
             return self.resume_with_x0(tid, neg_errno(ENOTSOCK));
         };
@@ -5819,7 +5819,7 @@ impl<'a> LinuxSentry<'a> {
         self.park_socket_change(tid, sock_id, fd, SocketChange::Bind(addr))
     }
 
-    fn sys_listen(&mut self, tid: u32, pid: u32, fd: i32, backlog: i32) -> SentryEffect<'a> {
+    fn sys_listen(&mut self, tid: u32, pid: u32, fd: i32, backlog: i32) -> SentryEffect {
         let Some(sock_id) = self.lookup_socket_id(pid, fd) else {
             return self.resume_with_x0(tid, neg_errno(ENOTSOCK));
         };
@@ -5834,7 +5834,7 @@ impl<'a> LinuxSentry<'a> {
         addr_va: u64,
         addrlen_va: u64,
         flags: u32,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         let Some(sock_id) = self.lookup_socket_id(pid, fd) else {
             return self.resume_with_x0(tid, neg_errno(ENOTSOCK));
         };
@@ -5873,7 +5873,7 @@ impl<'a> LinuxSentry<'a> {
         addr_va: u64,
         addrlen: u32,
         alloc: Alloc<'a>,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         let Some(sock_id) = self.lookup_socket_id(pid, fd) else {
             return self.resume_with_x0(tid, neg_errno(ENOTSOCK));
         };
@@ -5894,7 +5894,7 @@ impl<'a> LinuxSentry<'a> {
         flags: u32,
         writing: bool,
         result: u64,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         if result != neg_errno(EAGAIN) && result != neg_errno(EPIPE) {
             return self.resume_with_x0(tid, result);
         }
@@ -5927,7 +5927,7 @@ impl<'a> LinuxSentry<'a> {
         dest_va: u64,
         addrlen: u32,
         alloc: Alloc<'a>,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         if self.local_peer(pid, fd).is_some() {
             if dest_va != 0 || flags & !(MSG_DONTWAIT | MSG_NOSIGNAL) != 0 {
                 return self.resume_with_x0(tid, neg_errno(crate::linux_abi::EOPNOTSUPP));
@@ -5975,7 +5975,7 @@ impl<'a> LinuxSentry<'a> {
         addr_va: u64,
         addrlen_va: u64,
         alloc: Alloc<'a>,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         if self.local_peer(pid, fd).is_some() {
             if flags & !(MSG_DONTWAIT | MSG_PEEK) != 0 {
                 return self.resume_with_x0(tid, neg_errno(crate::linux_abi::EOPNOTSUPP));
@@ -6009,7 +6009,7 @@ impl<'a> LinuxSentry<'a> {
         flags: u32,
         writing: bool,
         alloc: Alloc<'a>,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         let mut raw = [0u8; 56];
         if let Err(e) = self.read_guest_bytes(pid, msg_va, &mut raw) {
             return self.resume_with_x0(tid, neg_errno(e));
@@ -6041,7 +6041,7 @@ impl<'a> LinuxSentry<'a> {
         self.finish_socket_io(tid, pid, fd, flags, writing, transferred)
     }
 
-    fn sys_sendmsg(&mut self, tid: u32, pid: u32, fd: i32, msg_va: u64, flags: u32, alloc: Alloc<'a>) -> SentryEffect<'a> {
+    fn sys_sendmsg(&mut self, tid: u32, pid: u32, fd: i32, msg_va: u64, flags: u32, alloc: Alloc<'a>) -> SentryEffect {
         if self.local_peer(pid, fd).is_some() {
             return self.local_message(tid, pid, fd, msg_va, flags, true, alloc);
         }
@@ -6103,7 +6103,7 @@ impl<'a> LinuxSentry<'a> {
         SentryEffect::Net { tid, op: NetOp::SendTo { sock_id, data, flags, dest_addr } }
     }
 
-    fn sys_recvmsg(&mut self, tid: u32, pid: u32, fd: i32, msg_va: u64, flags: u32, alloc: Alloc<'a>) -> SentryEffect<'a> {
+    fn sys_recvmsg(&mut self, tid: u32, pid: u32, fd: i32, msg_va: u64, flags: u32, alloc: Alloc<'a>) -> SentryEffect {
         if self.local_peer(pid, fd).is_some() {
             return self.local_message(tid, pid, fd, msg_va, flags, false, alloc);
         }
@@ -6176,7 +6176,7 @@ impl<'a> LinuxSentry<'a> {
         optval_va: u64,
         optlen: u32,
         alloc: Alloc<'a>,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         let Some(sock_id) = self.lookup_socket_id(pid, fd) else {
             return self.resume_with_x0(tid, neg_errno(ENOTSOCK));
         };
@@ -6207,7 +6207,7 @@ impl<'a> LinuxSentry<'a> {
         optname: i32,
         optval_va: u64,
         optlen_va: u64,
-    ) -> SentryEffect<'a> {
+    ) -> SentryEffect {
         if self.local_peer(pid, fd).is_some() {
             // Linux SOL_SOCKET / SO_TYPE, used when claiming the launcher control stream.
             if level != 1 || optname != 3 {
@@ -6234,7 +6234,7 @@ impl<'a> LinuxSentry<'a> {
         SentryEffect::Net { tid, op: NetOp::GetSockOpt { sock_id, level, optname } }
     }
 
-    fn sys_shutdown(&mut self, tid: u32, pid: u32, fd: i32, how: u32) -> SentryEffect<'a> {
+    fn sys_shutdown(&mut self, tid: u32, pid: u32, fd: i32, how: u32) -> SentryEffect {
         if let Some((id, peer)) = self.local_peer(pid, fd) {
             if how > SHUT_RDWR {
                 return self.resume_with_x0(tid, neg_errno(EINVAL));
@@ -6264,10 +6264,10 @@ impl<'a> LinuxSentry<'a> {
 
     fn install_process_image(
         space: &mut GuestAddressSpace<'a>,
-        image: &ProcessImage<'a>,
+        image: &ProcessImage,
         exec_path: &str,
     ) -> Result<(), u16> {
-        let mut install = |elf: &crate::elf64::LoadedElfImage<'a>, label: &str| -> Result<(), u16> {
+        let mut install = |elf: &crate::elf64::LoadedElfImage, label: &str| -> Result<(), u16> {
             for seg in elf.segments.iter() {
                 space.map_region(
                     seg.vaddr_start,
@@ -6304,7 +6304,7 @@ impl<'a> LinuxSentry<'a> {
         Ok(())
     }
 
-    fn resume_with_x0(&mut self, tid: u32, ret: u64) -> SentryEffect<'a> {
+    fn resume_with_x0(&mut self, tid: u32, ret: u64) -> SentryEffect {
         if let Some(t) = self.threads.get_mut(&tid) {
             t.regs.set_x0(ret);
             let regs = t.regs;
@@ -6314,7 +6314,7 @@ impl<'a> LinuxSentry<'a> {
         }
     }
 
-    fn schedule_next_after(&mut self, from_tid: u32, ret_x0: u64) -> SentryEffect<'a> {
+    fn schedule_next_after(&mut self, from_tid: u32, ret_x0: u64) -> SentryEffect {
         if let Some(t) = self.threads.get_mut(&from_tid) {
             t.regs.set_x0(ret_x0);
         }
@@ -6324,7 +6324,7 @@ impl<'a> LinuxSentry<'a> {
     // The scheduler already scans the bounded thread table. Recheck readiness
     // there so a competing reader/writer cannot steal a wakeup, and shutdown
     // or final close needs no separate queue of waiting thread IDs.
-    fn runnable(&self, t: &ThreadStateRec<'a>) -> bool {
+    fn runnable(&self, t: &ThreadStateRec) -> bool {
         if let ThreadState::SocketWait { desc_id, writing } = t.state {
             if self.lookup_task_desc_id(t.tid, low_i32(t.regs.x0())) != Some(desc_id) {
                 return true; // Complete with EBADF, never retry against a reused fd.
@@ -6335,7 +6335,7 @@ impl<'a> LinuxSentry<'a> {
         t.state == ThreadState::Runnable
     }
 
-    fn schedule_next_thread(&mut self, from_tid: u32) -> SentryEffect<'a> {
+    fn schedule_next_thread(&mut self, from_tid: u32) -> SentryEffect {
         // Keep TID order stable while rescans write to the waiting task's
         // address space. Clone enforces MAX_THREADS before inserting a task.
         let mut tids = [0u32; MAX_THREADS];
@@ -6666,7 +6666,7 @@ impl<'a> LinuxSentry<'a> {
         }
     }
 
-    fn dir_for_path(&self, pid: u32, dirfd: i32, raw_path: &str) -> Result<GuardedString<'a>, u16> {
+    fn dir_for_path(&self, pid: u32, dirfd: i32, raw_path: &str) -> Result<GuardedString, u16> {
         if raw_path.starts_with('/') {
             Ok(GuardedString::from_str_in("/", self.alloc))
         } else {
@@ -6674,7 +6674,7 @@ impl<'a> LinuxSentry<'a> {
         }
     }
 
-    fn dir_for_at(&self, pid: u32, dirfd: i32) -> Result<GuardedString<'a>, u16> {
+    fn dir_for_at(&self, pid: u32, dirfd: i32) -> Result<GuardedString, u16> {
         if dirfd == crate::linux_abi::AT_FDCWD {
             return self.processes.get(&pid).map(|p| p.cwd.clone()).ok_or(EBADF);
         }
@@ -6719,11 +6719,11 @@ impl<'a> LinuxSentry<'a> {
         Ok((a, b))
     }
 
-    fn read_guest_cstr(&self, pid: u32, va: u64) -> Result<GuardedString<'a>, u16> {
+    fn read_guest_cstr(&self, pid: u32, va: u64) -> Result<GuardedString, u16> {
         self.processes.get(&pid).ok_or(EFAULT)?.addr_space.read_cstr(va, MAX_PATH_LEN)
     }
 
-    fn read_cstr_array(&self, pid: u32, arr_va: u64, alloc: Alloc<'a>) -> Result<GuardedVec<'a, GuardedString<'a>>, u16> {
+    fn read_cstr_array(&self, pid: u32, arr_va: u64, alloc: Alloc<'a>) -> Result<GuardedVec<GuardedString>, u16> {
         let mut out = GuardedVec::new(alloc);
         if arr_va == 0 {
             return Ok(out);
@@ -6742,7 +6742,7 @@ impl<'a> LinuxSentry<'a> {
         }
     }
 
-    fn read_sockaddr(&self, pid: u32, addr_va: u64, addrlen: u32, alloc: Alloc<'a>) -> Result<GuardedVec<'a, u8>, u16> {
+    fn read_sockaddr(&self, pid: u32, addr_va: u64, addrlen: u32, alloc: Alloc<'a>) -> Result<GuardedVec<u8>, u16> {
         let Ok(len) = usize::try_from(addrlen) else { return Err(EINVAL) };
         if len > 128 {
             return Err(EINVAL);
@@ -6807,7 +6807,7 @@ impl<'a> SimGuest<'a> {
     }
 
     /// Issues one Linux AArch64 `SVC #0` syscall (`x8 = nr`, `x0..=x5 = args`) and updates `self.regs`.
-    pub fn syscall(&mut self, nr: u64, args: [u64; 6]) -> SentryEffect<'a> {
+    pub fn syscall(&mut self, nr: u64, args: [u64; 6]) -> SentryEffect {
         for (slot, arg) in self.regs.x.iter_mut().take(args.len()).zip(args) {
             *slot = arg;
         }
@@ -6821,7 +6821,7 @@ impl<'a> SimGuest<'a> {
     }
 
     /// Injects a simulated EL0 Data Abort at `far` (`is_write`) to verify lazy allocation / COW splits.
-    pub fn data_abort(&mut self, far: u64, is_write: bool) -> SentryEffect<'a> {
+    pub fn data_abort(&mut self, far: u64, is_write: bool) -> SentryEffect {
         let eff = self.sentry.step(&TrapInput::DataAbort { regs: self.regs, far, is_write });
         if let Some(regs) = eff.regs() {
             self.regs = *regs;
@@ -6830,7 +6830,7 @@ impl<'a> SimGuest<'a> {
     }
 
     /// Completes a pending [`SentryEffect::Net`] action and updates `self.regs`.
-    pub fn complete_net(&mut self, tid: u32, reply: NetReply<'_>) -> SentryEffect<'a> {
+    pub fn complete_net(&mut self, tid: u32, reply: NetReply) -> SentryEffect {
         let eff = self.sentry.complete_net_op(tid, reply);
         if let Some(regs) = eff.regs() {
             self.regs = *regs;

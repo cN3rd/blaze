@@ -150,12 +150,12 @@ impl<'t> Row<'t, '_> {
         let capacity = self.groups.iter().fold(0usize, |count, group| {
             count.saturating_add(group.programs.len()).min(MOST_PROGRAMS)
         });
-        let mut out = guard(<Vec::<&str> as blaze_own::cap::TryAlloc>::try_reserved(capacity)?, alloc);
+        let mut out = <Vec::<&str> as blaze_own::cap::TryAlloc>::try_reserved(capacity)?;
         for group in self.groups.iter() {
             out.try_extend_from_slice(group.programs.as_slice())?;
         }
         out.sort_unstable();
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 }
 
@@ -555,8 +555,8 @@ impl<'t, 'a> Parse<'t, 'a> {
     fn groups(&mut self, groups: &mut blaze_own::Vec<Group<'t, 'a>, Alloc<'a>>, alloc: Alloc<'a>) -> Result<(), PinsError<'t>> {
         self.want_map()?;
         // Keep the public arrays in file order without rescanning earlier groups.
-        let mut group_names = guard(BTreeSet::<&str>::new(), alloc);
-        let mut program_names = guard(BTreeSet::<&str>::new(), alloc);
+        let mut group_names = BTreeSet::<&str>::new();
+        let mut program_names = BTreeSet::<&str>::new();
         while let Some(name) = self.key()? {
             if !group_ok(name) {
                 return Err(self.error(name, PinsWhy::BadName));

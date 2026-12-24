@@ -129,11 +129,11 @@ impl<'a> DropWith<Alloc<'a>> for Plan<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         self.objects.drop_with_alloc_elems(alloc);
-        self.names.drop_with(alloc);
-        self.words.drop_with(alloc);
-        self.imports.drop_with(alloc);
-        self.dropped.drop_with(alloc);
-        self.libraries.drop_with(alloc);
+        drop(self.names);
+        drop(self.words);
+        drop(self.imports);
+        drop(self.dropped);
+        drop(self.libraries);
     }
 }
 
@@ -182,7 +182,7 @@ pub fn mangle<'a>(platform: Platform, name: &str, alloc: Alloc<'a>) -> Result<Ve
     {
         let len = prefix.len().checked_add(rest.len()).ok_or(ResolveError::Overflow { what: "mangled symbol length" })?;
         let out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len).map_err(blaze_own::AllocFailure::from).map_err(ResolveError::Alloc)?;
-        let mut out = LinearGuard::new(out, |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(out, |v| drop(v));
         out.try_extend_from_slice(prefix).map_err(ResolveError::Alloc)?;
         out.try_extend_from_slice(rest).map_err(ResolveError::Alloc)?;
         Ok(LinearGuard::dismiss(out))
@@ -217,8 +217,8 @@ pub fn plan<'a>(
         imports: Vec::new(),
     }, |plan| plan.drop_with(alloc));
     let mut slots = LinearGuard::new(Vec::<Slot<'a>>::new(), |v| v.drop_with_alloc_elems(alloc));
-    let mut queue = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
-    let mut name_order = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    let mut queue = LinearGuard::new(Vec::new(), |v| drop(v));
+    let mut name_order = LinearGuard::new(Vec::new(), |v| drop(v));
     let resolver = Resolver {
         platform,
         inputs,
@@ -354,7 +354,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
         for &name in wanted.rust {
             self.rust.try_get_or_insert_with(&name, |n| (*n, ())).map_err(ResolveError::Alloc)?;
         }
-        let mut eager = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+        let mut eager = LinearGuard::new(Vec::new(), |v| drop(v));
         self.read_inputs(&mut eager, alloc)?;
         for &root in wanted.roots {
             let state = name_state(&mut self.names, self.name_order, root)?;
@@ -550,7 +550,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
         if !self.platform.is_linux() {
             return Ok(());
         }
-        let mut backings = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+        let mut backings = LinearGuard::new(Vec::new(), |v| drop(v));
         loop {
             backings.clear();
             for &name in self.name_order.iter() {
@@ -601,7 +601,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
             });
         }
 
-        let mut active_stubs = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+        let mut active_stubs = LinearGuard::new(Vec::new(), |v| drop(v));
         for &name in self.name_order.iter() {
             let state = self.names.get(&name).ok_or(ResolveError::Inconsistent { table: "names" })?;
             if state.def.is_none()

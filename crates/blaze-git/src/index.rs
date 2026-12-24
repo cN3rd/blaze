@@ -90,11 +90,11 @@ pub struct CacheTreeNode {
 }
 
 /// Parsed recursive `TREE` cache-tree extension.
-pub struct CacheTree<'a> {
-    pub nodes: Scratch<'a, CacheTreeNode>,
+pub struct CacheTree {
+    pub nodes: Scratch<CacheTreeNode>,
 }
 
-impl<'a> CacheTree<'a> {
+impl<'a> CacheTree {
     /// Root tree OID when the root cache-tree entry is valid.
     pub fn root_oid(&self) -> Option<Oid> {
         self.nodes.first().and_then(|root| root.oid)
@@ -142,24 +142,24 @@ pub struct ConflictEntry {
 }
 
 /// Parsed `.git/index` borrowing v2/v3 paths from the input buffer.
-pub struct ParsedIndex<'i, 'a> {
+pub struct ParsedIndex<'i> {
     /// Original index bytes (used to slice v2/v3 paths and cache-tree names).
     raw: &'i [u8],
     /// Flat path buffer populated only for v4 prefix-compressed indexes.
-    v4_paths: Scratch<'a, u8>,
+    v4_paths: Scratch<u8>,
     is_v4: bool,
     /// Normal (stage 0) entries in sorted byte order.
-    pub entries: Scratch<'a, IndexEntry>,
+    pub entries: Scratch<IndexEntry>,
     /// Distinct conflicted paths (stages 1..=3) in sorted byte order.
-    pub conflicts: Scratch<'a, ConflictEntry>,
+    pub conflicts: Scratch<ConflictEntry>,
     /// Number of distinct paths that have at least one unmerged (stage 1..=3) entry.
     pub conflicted_count: u32,
     /// Optional recursive `TREE` cache-tree extension.
-    pub cache_tree: Option<CacheTree<'a>>,
+    pub cache_tree: Option<CacheTree>,
     pub version: u32,
 }
 
-impl<'i, 'a> ParsedIndex<'i, 'a> {
+impl<'i, 'a> ParsedIndex<'i> {
     /// Path bytes of `entry`.
     #[inline]
     pub fn path_bytes<'s>(&'s self, entry: &IndexEntry) -> &'s [u8] {
@@ -294,22 +294,22 @@ impl<'a> IndexView<'a> {
 
 /// Owned parsed index parts (keeps raw bytes + parsed tables together so `.git/index` is parsed
 /// once per status run).
-pub(crate) struct OwnedIndex<'a> {
-    raw: Scratch<'a, u8>,
-    v4_paths: Scratch<'a, u8>,
+pub(crate) struct OwnedIndex {
+    raw: Scratch<u8>,
+    v4_paths: Scratch<u8>,
     is_v4: bool,
-    entries: Scratch<'a, IndexEntry>,
-    conflicts: Scratch<'a, ConflictEntry>,
-    cache_tree: Option<CacheTree<'a>>,
+    entries: Scratch<IndexEntry>,
+    conflicts: Scratch<ConflictEntry>,
+    cache_tree: Option<CacheTree>,
 }
 
-impl<'a> OwnedIndex<'a> {
+impl<'a> OwnedIndex {
     pub(crate) fn parse(
-        raw: Scratch<'a, u8>,
+        raw: Scratch<u8>,
         limits: Limits,
         plant: impl Planted<GitStatusPlant>,
         alloc: Alloc<'a>,
-    ) -> Result<OwnedIndex<'a>, GitError> {
+    ) -> Result<OwnedIndex, GitError> {
         let ParsedIndex { v4_paths, is_v4, entries, conflicts, cache_tree, .. } =
             parse_index_body(&raw, limits, plant, alloc)?;
         Ok(OwnedIndex { raw, v4_paths, is_v4, entries, conflicts, cache_tree })
@@ -356,7 +356,7 @@ pub fn parse_index<'i, 'a>(
     limits: Limits,
     alloc: Alloc<'a>,
     plant: impl Planted<GitStatusPlant>,
-) -> Result<ParsedIndex<'i, 'a>, GitError> {
+) -> Result<ParsedIndex<'i>, GitError> {
     parse_index_body(bytes, limits, plant, alloc)
 }
 
@@ -403,7 +403,7 @@ fn parse_index_body<'i, 'a>(
     limits: Limits,
     plant: impl Planted<GitStatusPlant>,
     alloc: Alloc<'a>,
-) -> Result<ParsedIndex<'i, 'a>, GitError> {
+) -> Result<ParsedIndex<'i>, GitError> {
     let (version, count) = index_header(bytes, limits)?;
     let mut entries = Scratch::with_capacity(crate::index32(count), alloc);
     let mut conflicts = Scratch::new(alloc);
@@ -622,11 +622,11 @@ fn parse_cache_tree<'a>(
     limits: Limits,
     count: u32,
     alloc: Alloc<'a>,
-) -> Result<CacheTree<'a>, GitError> {
+) -> Result<CacheTree, GitError> {
     let mut nodes = Scratch::<CacheTreeNode>::new(alloc);
     let count = crate::narrow::<_, i32>(count, err(start, ErrorKind::BudgetExceeded))?;
     // Stack frames: (node_idx, remaining_children, last_child_idx).
-    let mut stack: Scratch<'a, (u32, u32, u32)> = Scratch::new(alloc);
+    let mut stack: Scratch<(u32, u32, u32)> = Scratch::new(alloc);
     let mut pos = start;
     let most = limits.most_cache_tree_nodes.min(Limits::SHIPPED.most_cache_tree_nodes);
     let depth = limits.most_dir_depth.min(Limits::SHIPPED.most_dir_depth);

@@ -106,10 +106,10 @@ impl Args<'_> {
     /// The `,`-separated arguments, each an expression (rustc's `get_exprs_from_tts`) without
     /// the invisible groups around it, a trailing `,` taken: the parser's list
     /// ([`Words::list`]), so `f::<A, B>()` is one argument.
-    fn split<'b>(&self, alloc: Alloc<'b>) -> Result<Guarded<'b, Vec<core::ops::Range<usize>>>, ExtentError> {
+    fn split<'b>(&self, alloc: Alloc<'b>) -> Result<Vec<core::ops::Range<usize>>, ExtentError> {
         let words = Words::new(self.stream, alloc);
         let mut pieces = words.list(Prefix::Expr, 0..self.stream.len(), alloc)?;
-        for piece in pieces.0.iter_mut() {
+        for piece in pieces.iter_mut() {
             *piece = self.stream.peel_invisible(piece.clone());
         }
         Ok(pieces)
@@ -206,15 +206,15 @@ fn eager<'a>(
         input.len()
     };
     let answers = call.eager.answers;
-    let mut calls = guard(Vec::new(), alloc);
+    let mut calls = Vec::new();
     nested::visit_calls(input, |nested| {
         if nested.kind == NestedKind::FnLike && wide(nested.args.end) <= end {
             if answers.is_empty() {
                 out.exp.nested.try_reserve(1, Table::Tokens)?;
                 out.exp.nested.push(nested);
             } else {
-                reserve_table(&mut calls.0, 1, Table::Tokens)?;
-                calls.0.push(nested);
+                reserve_table(&mut calls, 1, Table::Tokens)?;
+                calls.push(nested);
             }
         }
         Ok(())
@@ -227,37 +227,37 @@ fn eager<'a>(
         return Ok(Step::Done);
     }
     let given = index(answers.len());
-    let wanted = index(calls.0.len());
+    let wanted = index(calls.len());
     if wanted != given {
         return Err(ExpandError::EagerAnswers { wanted, given });
     }
     let mut stream = TokenStream::new_in(alloc);
-    let mut from = guard(Vec::new(), alloc);
+    let mut from = Vec::new();
     let mut at = 0;
-    for (n, (nested, answer)) in calls.0.iter().zip(answers.iter()).enumerate() {
+    for (n, (nested, answer)) in calls.iter().zip(answers.iter()).enumerate() {
         while at < wide(nested.path.start) {
-            reserve_table(&mut from.0, 1, Table::Tokens)?;
+            reserve_table(&mut from, 1, Table::Tokens)?;
             stream.push_from(input, at)?;
-            from.0.push(TokenOrigin::Input(index(at)));
+            from.push(TokenOrigin::Input(index(at)));
             at += 1;
         }
         let in_answer =
             |error| ExpandError::Stream { stream: Some(Stream::Answer(index(n))), error };
         stream.try_reserve(answer.len(), answer.text_table().len()).map_err(in_answer)?;
-        reserve_table(&mut from.0, answer.len(), Table::Tokens).map_err(in_answer)?;
+        reserve_table(&mut from, answer.len(), Table::Tokens).map_err(in_answer)?;
         for token in 0..answer.len() {
             stream.push_from(*answer, token).map_err(in_answer)?;
-            from.0.push(TokenOrigin::Input(nested.path.start));
+            from.push(TokenOrigin::Input(nested.path.start));
         }
         at = wide(nested.args.end);
     }
     while at < input.len() {
-        reserve_table(&mut from.0, 1, Table::Tokens)?;
+        reserve_table(&mut from, 1, Table::Tokens)?;
         stream.push_from(input, at)?;
-        from.0.push(TokenOrigin::Input(index(at)));
+        from.push(TokenOrigin::Input(index(at)));
         at += 1;
     }
-    run_eager(which, &Args { stream: &stream, from: Some(from.0.as_slice()) }, out, rec)?;
+    run_eager(which, &Args { stream: &stream, from: Some(from.as_slice()) }, out, rec)?;
     Ok(Step::Done)
 }
 
@@ -312,7 +312,7 @@ fn args_refused(args: &Args<'_>, error: ExtentError) -> (&'static str, Option<To
 fn arguments<'b>(
     args: &Args<'_>,
     out: &mut Out<'_, 'b>,
-) -> Result<Option<Guarded<'b, Vec<core::ops::Range<usize>>>>, ExpandError> {
+) -> Result<Option<Vec<core::ops::Range<usize>>>, ExpandError> {
     let split = { let alloc = out.alloc; args.split(alloc) };
     match split {
         Ok(pieces) => Ok(Some(pieces)),
@@ -337,7 +337,7 @@ fn at_token(args: &Args<'_>, at: usize) -> Option<TokenOrigin> {
 fn string_arg(
     args: &Args<'_>,
     range: core::ops::Range<usize>,
-    value: &mut Buf<'_>,
+    value: &mut Buf,
 ) -> Result<(), (LitError, Option<TokenOrigin>)> {
     match args.atom(range) {
         Atom::Lit { kind, text, suffix_len, negative: false, at } => {
@@ -394,7 +394,7 @@ fn concat(
 ) -> Result<(), ExpandError> {
     let mut value = Buf::new_in(out.alloc);
     let Some(pieces) = arguments(args, out)? else { return Ok(()) };
-    for range in pieces.0.iter().cloned() {
+    for range in pieces.iter().cloned() {
         match args.atom(range) {
             Atom::Lit { kind, text, suffix_len, negative, at } => {
                 if let Err(error) =
@@ -464,9 +464,9 @@ fn concat_bytes_in(args: &Args<'_>, out: &mut Out<'_, '_>, alloc: Alloc<'_>) -> 
 /// repeat `[b; n]` the one with a `;`.
 fn bytes_array(
     args: &Args<'_>,
-    tree: &Tree<'_>,
+    tree: &Tree,
     array: core::ops::Range<usize>,
-    value: &mut Buf<'_>,
+    value: &mut Buf,
 ) -> Result<(), (&'static str, Option<TokenOrigin>)> {
     let element = |range: core::ops::Range<usize>| -> Result<u8, (&'static str, Option<TokenOrigin>)> {
         if args.bracketed(&range).is_some() {
@@ -533,7 +533,7 @@ fn env(
     optional: Optional,
 ) -> Result<(), ExpandError> {
     let Some(pieces) = arguments(args, out)? else { return Ok(()) };
-    let (name_range, message_range) = match pieces.0.as_slice() {
+    let (name_range, message_range) = match pieces.as_slice() {
         [name] => (name, None),
         [name, message] if optional == Optional::No => (name, Some(message)),
         [] | [_, _] | [_, _, _, ..] => {
@@ -606,7 +606,7 @@ fn include(
     inclusion: Inclusion,
 ) -> Result<(), ExpandError> {
     let Some(pieces) = arguments(args, out)? else { return Ok(()) };
-    let [range] = pieces.0.as_slice() else {
+    let [range] = pieces.as_slice() else {
         return refuse(out, "expected one string literal: the path", None);
     };
     let mut path = Buf::new_in(out.alloc);
@@ -902,7 +902,7 @@ fn compile_error(
 ) -> Result<(), ExpandError> {
     let Some(pieces) = arguments(args, out)? else { return Ok(()) };
     let mut message = Buf::new_in(out.alloc);
-    let [range] = pieces.0.as_slice() else {
+    let [range] = pieces.as_slice() else {
         return refuse(out, "`compile_error!` takes 1 string literal", None);
     };
     if let Err((error, at)) = string_arg(args, range.clone(), &mut message) {
@@ -928,7 +928,7 @@ fn format_args(
 ) -> Result<(), ExpandError> {
     let template = if newline == Newline::Yes {
         let Some(pieces) = arguments(args, out)? else { return Ok(()) };
-        let Some(first) = pieces.0.first().cloned() else {
+        let Some(first) = pieces.first().cloned() else {
             return refuse(out, "`format_args_nl!` takes a format string", None);
         };
         match args.atom(first.clone()) {
@@ -1044,7 +1044,7 @@ fn stringify(out: &mut Out<'_, '_>) -> Result<(), ExpandError> {
 pub(crate) fn stringified(
     stream: &TokenStream<'_>,
     alloc: Alloc<'_>,
-    into: &mut Buf<'_>,
+    into: &mut Buf,
 ) -> Result<(), ExpandError> {
     if let Some(token) = stream.unbalanced() {
         return Err(ExpandError::Unbalanced { stream: Stream::Input, token });
@@ -1052,14 +1052,14 @@ pub(crate) fn stringified(
     let tokens = stream.tokens();
     // Per open group: whether its brace was written spaced. The tree before a group is not
     // needed once the group starts, so it is not kept.
-    let mut levels = guard(Vec::<bool>::new(), alloc);
+    let mut levels = Vec::<bool>::new();
     let mut scratch = Buf::new_in(alloc);
     let mut prev: Option<Printed> = None;
     let mut prev_joint_dot = false;
     for (at, token) in tokens.iter().enumerate() {
         let next = match token.kind {
             TokenKind::Close(delim) => {
-                let spaced = levels.0.pop().ok_or(ExpandError::Unbalanced {
+                let spaced = levels.pop().ok_or(ExpandError::Unbalanced {
                     stream: Stream::Input, token: index(at),
                 })?;
                 into.push_output(match (delim, spaced) {
@@ -1115,8 +1115,8 @@ pub(crate) fn stringified(
                     (Delim::Paren, _) => "(",
                     (Delim::Invisible, _) => "",
                 })?;
-                levels.0.try_reserve(1).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
-                levels.0.push(spaced);
+                levels.try_reserve(1).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
+                levels.push(spaced);
                 prev = None;
                 prev_joint_dot = false;
                 continue;

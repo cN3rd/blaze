@@ -103,7 +103,7 @@ fn scratch<'a, T>(
     alloc: Alloc<'a>,
 ) -> Result<LinearGuard<Vec<T>, impl FnOnce(Vec<T>)>, EncError>
 {
-    Ok(LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from)?, move |v| v.drop_with(alloc)))
+    Ok(LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from)?, move |v| drop(v)))
 }
 
 /// Fallible writes shared by the column encoders.

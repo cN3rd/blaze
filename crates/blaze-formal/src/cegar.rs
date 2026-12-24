@@ -115,7 +115,7 @@ pub struct RealCounterexample {
 impl<'a> DropWith<Alloc<'a>> for RealCounterexample {
     #[inline]
     fn drop_with(self, alloc: Alloc<'a>) {
-        (self.transition_trace, self.final_state).drop_with(alloc);
+        drop((self.transition_trace, self.final_state));
     }
 }
 
@@ -252,7 +252,7 @@ fn verify_branded<'id>(
 
     let mut preds = LinearGuard::new(
         CompactVec::new(),
-        move |v: CompactVec<OctConstraint>| v.drop_with(alloc),
+        move |v: CompactVec<OctConstraint>| drop(v),
     );
 
     let mut iteration = 0u32;
@@ -260,11 +260,11 @@ fn verify_branded<'id>(
         // 1. Abstract BFS over reachable predicate cubes.
         let mut nodes = LinearGuard::new(
             CompactVec::new(),
-            move |v: CompactVec<BfsNode>| v.drop_with(alloc),
+            move |v: CompactVec<BfsNode>| drop(v),
         );
         let mut seen = LinearGuard::new(
             BTreeSet::new(),
-            move |set: BTreeSet<AbstractCube>| set.drop_with(alloc),
+            move |set: BTreeSet<AbstractCube>| drop(set),
         );
         let init_cube = abstract_cube(&init_oct, preds.as_slice()).map_err(CegarError::Domain)?;
         seen.insert(init_cube);
@@ -373,7 +373,7 @@ fn verify_branded<'id>(
         // 3. Reconstruct the abstract counterexample trace `t_0, ..., t_{m-1}`.
         let mut trace = LinearGuard::new(
             CompactVec::new(),
-            move |v: CompactVec<u16>| v.drop_with(alloc),
+            move |v: CompactVec<u16>| drop(v),
         );
         let mut walk = hit_idx;
         loop {

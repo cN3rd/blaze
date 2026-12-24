@@ -128,17 +128,17 @@ impl<'a> DropWith<Alloc<'a>> for Planes {
         // Arm in reverse snapshot order so teardown follows snapshot order.
         let [params, infer, primitive, copy, noncopy, sized, unsized_ty,
             empty, inhabited, needs_drop, no_drop] = self.bits;
-        let _no_drop = guard(no_drop, alloc);
-        let _needs_drop = guard(needs_drop, alloc);
-        let _inhabited = guard(inhabited, alloc);
-        let _empty = guard(empty, alloc);
-        let _unsized_ty = guard(unsized_ty, alloc);
-        let _sized = guard(sized, alloc);
-        let _noncopy = guard(noncopy, alloc);
-        let _copy = guard(copy, alloc);
-        let _primitive = guard(primitive, alloc);
-        let _infer = guard(infer, alloc);
-        let _params = guard(params, alloc);
+        let _no_drop = no_drop;
+        let _needs_drop = needs_drop;
+        let _inhabited = inhabited;
+        let _empty = empty;
+        let _unsized_ty = unsized_ty;
+        let _sized = sized;
+        let _noncopy = noncopy;
+        let _copy = copy;
+        let _primitive = primitive;
+        let _infer = infer;
+        let _params = params;
     }
 }
 
@@ -155,9 +155,9 @@ struct Propagation {
 impl DropWith<Alloc<'_>> for Propagation {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        let _changes = guard(self.changes, alloc);
-        let _summaries = guard(self.summaries, alloc);
-        let _queue = guard(self.queue, alloc);
+        let _changes = self.changes;
+        let _summaries = self.summaries;
+        let _queue = self.queue;
     }
 }
 

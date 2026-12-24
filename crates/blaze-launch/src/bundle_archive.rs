@@ -835,7 +835,7 @@ mod tests {
     use super::*;
 
     fn buffer<'a>(alloc: Alloc<'a>) -> LinearGuard<Vec<u8>, impl FnOnce(Vec<u8>) + 'a> {
-        LinearGuard::new(Vec::new(), move |bytes| bytes.drop_with(alloc))
+        LinearGuard::new(Vec::new(), move |bytes| drop(bytes))
     }
 
     #[test]

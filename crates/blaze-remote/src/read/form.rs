@@ -484,7 +484,7 @@ pub struct Summary<'a> {
 
 impl Drop for Summary<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.fences, cap::Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.fences, cap::Vec::new()));
     }
 }
 
@@ -528,7 +528,7 @@ pub fn encode_summary<'a>(
     let filter = if keys.is_empty() {
         None
     } else {
-        let mut words = LinearGuard::new(cap::Vec::<u64>::new(), |v| v.drop_with(alloc));
+        let mut words = LinearGuard::new(cap::Vec::<u64>::new(), |v| drop(v));
         words.extend(keys.iter().map(filter_word));
         Some(Fuse8::of_in(words.as_slice(), alloc))
     };
@@ -729,7 +729,7 @@ pub struct Prefixed<'a> {
 
 impl Drop for Prefixed<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.summaries, cap::Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.summaries, cap::Vec::new()));
     }
 }
 
@@ -763,7 +763,7 @@ pub fn decode_prefix<'a>(bytes: &[u8], most: u64, namespace: Namespace, check: &
     }
     let mut summaries = LinearGuard::new(
         { <cap::Vec::<Summary<'a>> as blaze_own::cap::TryAlloc>::try_reserved(rows.len()).map_err(blaze_own::AllocFailure::from).map_err(Refused::Allocation)? },
-        |v| v.drop_with(alloc),
+        |v| drop(v),
     );
     for row in rows.iter() {
         let cut = Refused::Malformed { object, what: "cut inside a summary", at: crate::wide(at) };

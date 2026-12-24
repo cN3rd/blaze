@@ -1181,15 +1181,15 @@ impl<'a> World<'a> {
         if self.names.get(name).is_some() {
             return Err(EcsError::DuplicateEntityName);
         }
-        let key = guard(blaze_own::cap::try_to_owned(name)?, alloc);
-        let stored = guard(blaze_own::cap::try_to_owned(name)?, alloc);
+        let key = blaze_own::cap::try_to_owned(name)?;
+        let stored = blaze_own::cap::try_to_owned(name)?;
         let entity = self.spawn()?;
         if let Some(slot) = self.slots.get_mut(u32_to_usize(entity.slot())) {
-            if let Some(prev) = replace_linear(&mut slot.name, Some(dismiss(stored))) {
+            if let Some(prev) = replace_linear(&mut slot.name, Some(stored)) {
                 drop(prev);
             }
         }
-        let _ = insert_linear_key(&mut self.names, dismiss(key), entity, alloc)?;
+        let _ = insert_linear_key(&mut self.names, key, entity, alloc)?;
         Ok(entity)
     }
 
@@ -1213,17 +1213,17 @@ impl<'a> World<'a> {
             }
             return Err(EcsError::DuplicateEntityName);
         }
-        let key = guard(blaze_own::cap::try_to_owned(name)?, alloc);
-        let stored = guard(blaze_own::cap::try_to_owned(name)?, alloc);
+        let key = blaze_own::cap::try_to_owned(name)?;
+        let stored = blaze_own::cap::try_to_owned(name)?;
         if let Some(slot) = self.slots.get_mut(u32_to_usize(entity.slot())) {
-            if let Some(old_name) = replace_linear(&mut slot.name, Some(dismiss(stored))) {
+            if let Some(old_name) = replace_linear(&mut slot.name, Some(stored)) {
                 if let Some((old_key, _)) = flatmap_remove_entry(&mut self.names, old_name.as_str()) {
                     drop(old_key);
                 }
                 drop(old_name);
             }
         }
-        let _ = insert_linear_key(&mut self.names, dismiss(key), entity, alloc)?;
+        let _ = insert_linear_key(&mut self.names, key, entity, alloc)?;
         Ok(())
     }
 
@@ -1330,63 +1330,63 @@ impl<'a> World<'a> {
         if self.defer.depth > 0 {
             return Ok(());
         }
-        let mut batch = guard(cap::Vec::<DeferredOp<'a>>::new(), alloc);
-        swap_linear(&mut batch.0, &mut self.defer.ops);
-        for op in batch.0.as_mut_slice() {
+        let mut batch = cap::Vec::<DeferredOp<'a>>::new();
+        swap_linear(&mut batch, &mut self.defer.ops);
+        for op in batch.as_mut_slice() {
             match op {
                 DeferredOp::SetComponent { entity, payload } => {
-                    if self.is_alive(*entity) {
-                        payload.apply(self, *entity, alloc)?;
+                    if self.is_alive(entity) {
+                        payload.apply(self, entity, alloc)?;
                     }
                 }
                 DeferredOp::SetPairData { entity, target, payload } => {
-                    if self.is_alive(*entity) && self.is_alive(*target) {
-                        payload.apply(self, *entity, *target, alloc)?;
+                    if self.is_alive(entity) && self.is_alive(target) {
+                        payload.apply(self, entity, target, alloc)?;
                     }
                 }
                 DeferredOp::RemoveComponent { entity, cid } => {
-                    if self.is_alive(*entity) {
-                        let _ = self.remove_by_id_immediate(*entity, *cid, alloc)?;
+                    if self.is_alive(entity) {
+                        let _ = self.remove_by_id_immediate(entity, cid, alloc)?;
                     }
                 }
                 DeferredOp::AddTag { entity, tag } => {
-                    if self.is_alive(*entity) && self.is_alive(*tag) {
-                        self.add_tag_immediate(*entity, *tag, alloc)?;
+                    if self.is_alive(entity) && self.is_alive(tag) {
+                        self.add_tag_immediate(entity, tag, alloc)?;
                     }
                 }
                 DeferredOp::RemoveTag { entity, tag } => {
-                    if self.is_alive(*entity) {
-                        let _ = self.remove_tag_immediate(*entity, *tag, alloc)?;
+                    if self.is_alive(entity) {
+                        let _ = self.remove_tag_immediate(entity, tag, alloc)?;
                     }
                 }
                 DeferredOp::AddPair { entity, rel, target } => {
-                    if self.is_alive(*entity) && self.is_alive(*rel) && self.is_alive(*target) {
-                        self.add_pair_immediate(*entity, *rel, *target, alloc)?;
+                    if self.is_alive(entity) && self.is_alive(rel) && self.is_alive(target) {
+                        self.add_pair_immediate(entity, rel, target, alloc)?;
                     }
                 }
                 DeferredOp::RemovePair { entity, rel, target } => {
-                    if self.is_alive(*entity) {
-                        let _ = self.remove_pair_immediate(*entity, *rel, *target, alloc)?;
+                    if self.is_alive(entity) {
+                        let _ = self.remove_pair_immediate(entity, rel, target, alloc)?;
                     }
                 }
                 DeferredOp::SetParent { child, parent } => {
-                    if self.is_alive(*child) && self.is_alive(*parent) {
-                        self.set_parent_immediate(*child, *parent, alloc)?;
+                    if self.is_alive(child) && self.is_alive(parent) {
+                        self.set_parent_immediate(child, parent, alloc)?;
                     }
                 }
                 DeferredOp::RemoveParent { child } => {
-                    if self.is_alive(*child) {
-                        let _ = self.remove_parent_immediate(*child, alloc)?;
+                    if self.is_alive(child) {
+                        let _ = self.remove_parent_immediate(child, alloc)?;
                     }
                 }
                 DeferredOp::SetEnabled { entity, cid, enabled } => {
-                    if self.is_alive(*entity) {
-                        self.set_enabled_by_id_immediate(*entity, *cid, *enabled, alloc)?;
+                    if self.is_alive(entity) {
+                        self.set_enabled_by_id_immediate(entity, cid, enabled, alloc)?;
                     }
                 }
                 DeferredOp::Despawn { entity } => {
-                    if self.is_alive(*entity) {
-                        self.despawn_immediate(*entity, alloc)?;
+                    if self.is_alive(entity) {
+                        self.despawn_immediate(entity, alloc)?;
                     }
                 }
             }
@@ -1524,21 +1524,21 @@ impl<'a> World<'a> {
         if self.parent_children_slice(root).is_empty() {
             return Ok(());
         }
-        let mut queue = guard(cap::Vec::<(Entity, u32)>::new(), alloc);
-        queue.0.push((root, root_depth));
+        let mut queue = cap::Vec::<(Entity, u32)>::new();
+        queue.push((root, root_depth));
         let mut head = 0usize;
         let step_cap = self.slots.len().saturating_add(1);
-        while let Some(&(node, d)) = queue.0.as_slice().get(head) {
+        while let Some(&(node, d)) = queue.as_slice().get(head) {
             head += 1;
             if head > step_cap {
                 return Err(EcsError::TraversalBoundExceeded { limit: step_cap });
             }
-            let start = queue.0.len();
+            let start = queue.len();
             for &ch in self.parent_children_slice(node) {
                 let depth = d.checked_add(1).ok_or(EcsError::EntityCapacityExceeded)?;
-                queue.0.push((ch, depth));
+                queue.push((ch, depth));
             }
-            for &(ch, depth) in queue.0.as_slice().iter().skip(start) {
+            for &(ch, depth) in queue.as_slice().iter().skip(start) {
                 self.set_copy_immediate(ch, ParentDepth(depth), alloc)?;
             }
         }
@@ -1561,18 +1561,18 @@ impl<'a> World<'a> {
         let _ = self.live_slot(prefab_child)?;
         let _ = self.live_slot(owner_prefab)?;
         self.add_pair_immediate(prefab_child, self.builtins.slot_of, owner_prefab, alloc)?;
-        let name_copy = guard(blaze_own::cap::try_to_owned(slot_name)?, alloc);
-        let key_name = guard(blaze_own::cap::try_to_owned(slot_name)?, alloc);
+        let name_copy = blaze_own::cap::try_to_owned(slot_name)?;
+        let key_name = blaze_own::cap::try_to_owned(slot_name)?;
         if let Some((_, old_meta)) = flatmap_remove_entry(&mut self.slot_meta, &prefab_child) {
             old_meta.drop_with(alloc);
         }
         insert_linear_val(
             &mut self.slot_meta,
             prefab_child,
-            SlotKey { owner: owner_prefab, name: dismiss(name_copy) },
+            SlotKey { owner: owner_prefab, name: name_copy },
             alloc,
         )?;
-        let slot_key = SlotKey { owner: owner_prefab, name: dismiss(key_name) };
+        let slot_key = SlotKey { owner: owner_prefab, name: key_name };
         let _ = insert_linear_key(&mut self.resolved_slots, slot_key, prefab_child, alloc)?;
         self.structure_epoch = self.structure_epoch.saturating_add(1);
         Ok(())
@@ -1645,36 +1645,36 @@ impl<'a> World<'a> {
         // 1. Collect flattened BFS tree of `(prefab_node, parent_idx, use_parent_component)`
         //    including children inherited from `IsA` base prefabs (for Prefab Variants!).
         let step_cap = self.slots.len().saturating_add(1);
-        let mut queue = guard(cap::Vec::<(Entity, Option<usize>, bool)>::new(), alloc);
-        let mut node_by_ent = guard(blaze_own::cap::BTreeMap::<Entity, usize>::new(), alloc);
-        let mut visited_nodes = guard(blaze_own::cap::BTreeSet::<Entity>::new(), alloc);
+        let mut queue = cap::Vec::<(Entity, Option<usize>, bool)>::new();
+        let mut node_by_ent = blaze_own::cap::BTreeMap::<Entity, usize>::new();
+        let mut visited_nodes = blaze_own::cap::BTreeSet::<Entity>::new();
 
-        queue.0.push((root_prefab, None, true));
-        let _ = visited_nodes.0.insert(root_prefab);
+        queue.push((root_prefab, None, true));
+        let _ = visited_nodes.insert(root_prefab);
 
         let mut head = 0usize;
-        while let Some(&(cur_ent, _p_idx, _use_p)) = queue.0.as_slice().get(head) {
+        while let Some(&(cur_ent, _p_idx, _use_p)) = queue.as_slice().get(head) {
             let cur_idx = head;
             head += 1;
             if head > step_cap {
                 return Err(EcsError::TraversalBoundExceeded { limit: step_cap });
             }
-            let _ = node_by_ent.0.insert(cur_ent, cur_idx);
+            let _ = node_by_ent.insert(cur_ent, cur_idx);
 
             // Collect children from `cur_ent` AND from any `IsA` ancestors (Prefab Variants!).
-            let mut ancestors = guard(cap::Vec::<Entity>::new(), alloc);
-            self.collect_isa_chain(cur_ent, &mut ancestors.0, alloc)?;
-            for &anc in ancestors.0.as_slice() {
+            let mut ancestors = cap::Vec::<Entity>::new();
+            self.collect_isa_chain(cur_ent, &mut ancestors, alloc)?;
+            for &anc in ancestors.as_slice() {
                 for &ch in self.parent_children_slice(anc) {
-                    if self.is_alive(ch) && !visited_nodes.0.contains(&ch) {
-                        let _ = visited_nodes.0.insert(ch);
-                        queue.0.push((ch, Some(cur_idx), true));
+                    if self.is_alive(ch) && !visited_nodes.contains(&ch) {
+                        let _ = visited_nodes.insert(ch);
+                        queue.push((ch, Some(cur_idx), true));
                     }
                 }
                 for &ch in self.children_slice(anc) {
-                    if self.is_alive(ch) && !visited_nodes.0.contains(&ch) {
-                        let _ = visited_nodes.0.insert(ch);
-                        queue.0.push((ch, Some(cur_idx), false));
+                    if self.is_alive(ch) && !visited_nodes.contains(&ch) {
+                        let _ = visited_nodes.insert(ch);
+                        queue.push((ch, Some(cur_idx), false));
                     }
                 }
             }
@@ -1685,16 +1685,16 @@ impl<'a> World<'a> {
 
         // 2. Compile each node's copyable components, tags, pairs, and slot info.
         let mut nodes = guard_vec_linear(cap::Vec::<TreeNodeSpec>::new(), alloc);
-        for &(prefab_node, parent_idx, use_parent_component) in queue.0.as_slice() {
-            let mut copy_components = guard(cap::Vec::<(ComponentId, Entity)>::new(), alloc);
-            let mut seen_comps = guard(CapFlatSet::<ComponentId>::new(), alloc);
-            let mut attached = guard(blaze_own::cap::BTreeSet::<Id>::new(), alloc);
-            let mut tags = guard(cap::Vec::<Entity>::new(), alloc);
-            let mut pairs = guard(cap::Vec::<(Entity, Entity, Option<usize>)>::new(), alloc);
+        for &(prefab_node, parent_idx, use_parent_component) in queue.as_slice() {
+            let mut copy_components = cap::Vec::<(ComponentId, Entity)>::new();
+            let mut seen_comps = CapFlatSet::<ComponentId>::new();
+            let mut attached = blaze_own::cap::BTreeSet::<Id>::new();
+            let mut tags = cap::Vec::<Entity>::new();
+            let mut pairs = cap::Vec::<(Entity, Entity, Option<usize>)>::new();
 
-            let mut chain = guard(cap::Vec::<Entity>::new(), alloc);
-            self.collect_isa_chain(prefab_node, &mut chain.0, alloc)?;
-            for &anc in chain.0.as_slice() {
+            let mut chain = cap::Vec::<Entity>::new();
+            self.collect_isa_chain(prefab_node, &mut chain, alloc)?;
+            for &anc in chain.as_slice() {
                 let Ok(slot) = self.live_slot(anc) else { continue };
                 let table = self.table(slot.table_id)?;
                 for &id in table.archetype() {
@@ -1703,20 +1703,19 @@ impl<'a> World<'a> {
                             if Some(cid) == parent_cid || Some(cid) == depth_cid {
                                 continue;
                             }
-                            if seen_comps.0.contains(&cid) {
+                            if seen_comps.contains(&cid) {
                                 continue;
                             }
-                            let _ = seen_comps.0.try_insert(cid).map_err(|r| EcsError::Alloc(r.why))?;
+                            let _ = seen_comps.try_insert(cid).map_err(|r| EcsError::Alloc(r.why))?;
                             if let Some(meta) = self.component_meta(cid) {
                                 if meta.on_instantiate == OnInstantiate::Copy && meta.can_copy {
-                                    copy_components
-                                        .0.push((cid, anc));
+                                    copy_components.push((cid, anc));
                                 }
                             }
                         }
                         Id::Tag(tag) => {
-                            if tag != self.builtins.prefab && attached.0.insert(id) {
-                                tags.0.push(tag);
+                            if tag != self.builtins.prefab && attached.insert(id) {
+                                tags.push(tag);
                             }
                         }
                         Id::Pair(rel, tgt) => {
@@ -1726,10 +1725,9 @@ impl<'a> World<'a> {
                             {
                                 continue;
                             }
-                            let internal_idx = node_by_ent.0.get(&tgt).copied();
-                            if attached.0.insert(id) {
-                                pairs
-                                    .0.push((rel, tgt, internal_idx));
+                            let internal_idx = node_by_ent.get(&tgt).copied();
+                            if attached.insert(id) {
+                                pairs.push((rel, tgt, internal_idx));
                             }
                         }
                     }
@@ -1738,7 +1736,7 @@ impl<'a> World<'a> {
 
             let (slot_name, slot_owner_idx) = match self.slot_meta.get(&prefab_node) {
                 Some(meta) => {
-                    let owner_idx = node_by_ent.0.get(&meta.owner).copied().or(Some(0));
+                    let owner_idx = node_by_ent.get(&meta.owner).copied().or(Some(0));
                     (Some(blaze_own::cap::try_to_owned(meta.name.as_str())?), owner_idx)
                 }
                 None => (None, None),
@@ -1750,9 +1748,9 @@ impl<'a> World<'a> {
                 use_parent_component,
                 slot_name,
                 slot_owner_idx,
-                copy_components: dismiss(copy_components),
-                tags: dismiss(tags),
-                pairs: dismiss(pairs),
+                copy_components: copy_components,
+                tags: tags,
+                pairs: pairs,
             };
             push_linear(&mut nodes.0, spec)?;
         }
@@ -1763,9 +1761,9 @@ impl<'a> World<'a> {
     fn collect_isa_chain(&self, start: Entity, out: &mut cap::Vec<Entity>, alloc: Alloc<'_>) -> Result<(), EcsError>
 {
         let step_cap = self.slots.len().saturating_add(1);
-        let mut visited = guard(CapFlatSet::<Entity>::new(), alloc);
+        let mut visited = CapFlatSet::<Entity>::new();
         out.push(start);
-        let _ = visited.0.try_insert(start).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = visited.try_insert(start).map_err(|r| EcsError::Alloc(r.why))?;
         let mut head = 0usize;
         while let Some(&cur) = out.as_slice().get(head) {
             head += 1;
@@ -1776,8 +1774,8 @@ impl<'a> World<'a> {
             let table = self.table(slot.table_id)?;
             for &id in table.archetype() {
                 if let Id::Pair(rel, tgt) = id {
-                    if rel == self.builtins.is_a && !visited.0.contains(&tgt) {
-                        let _ = visited.0.try_insert(tgt).map_err(|r| EcsError::Alloc(r.why))?;
+                    if rel == self.builtins.is_a && !visited.contains(&tgt) {
+                        let _ = visited.try_insert(tgt).map_err(|r| EcsError::Alloc(r.why))?;
                         out.push(tgt);
                     }
                 }
@@ -1794,9 +1792,9 @@ impl<'a> World<'a> {
 {
         let _ = self.compile_tree_spawner(root_prefab, alloc)?;
         let node_count = self.tree_spawners.get(&root_prefab).map_or(0, |s| s.nodes.len());
-        let mut spawned = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(node_count).map_err(blaze_own::AllocFailure::from)?, alloc);
+        let mut spawned = <cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(node_count).map_err(blaze_own::AllocFailure::from)?;
         let mut slots_map =
-            guard_flatmap_linear_key(CapFlatMap::<CapString, Entity>::new(), alloc);
+            CapFlatMap::<CapString, Entity>::new();
 
         // 1. Spawn every node and instantiate its `OnInstantiate::Copy` components & `(IsA, prefab_node)`.
         for node_idx in 0..node_count {
@@ -1805,14 +1803,14 @@ impl<'a> World<'a> {
                 None => return Err(EcsError::DeadEntity(root_prefab)),
             };
             let inst = self.instantiate(prefab_node, alloc)?;
-            spawned.0.push(inst);
+            spawned.push(inst);
         }
 
-        let root_inst = spawned.0.as_slice().first().copied().ok_or(EcsError::DeadEntity(root_prefab))?;
+        let root_inst = spawned.as_slice().first().copied().ok_or(EcsError::DeadEntity(root_prefab))?;
 
         // 2. Wire hierarchy links (`Parent` or `ChildOf`), tags, pairs, and `SlotOf` bindings.
         for node_idx in 0..node_count {
-            let inst = match spawned.0.as_slice().get(node_idx).copied() {
+            let inst = match spawned.as_slice().get(node_idx).copied() {
                 Some(e) => e,
                 None => continue,
             };
@@ -1822,17 +1820,17 @@ impl<'a> World<'a> {
                     .get(&root_prefab)
                     .ok_or(EcsError::DeadEntity(root_prefab))?;
                 let n = sp.nodes.get(node_idx).ok_or(EcsError::DeadEntity(root_prefab))?;
-                let tags = guard(blaze_own::cap::try_to_vec(n.tags.as_slice())?, alloc);
-                let pairs = guard(blaze_own::cap::try_to_vec(n.pairs.as_slice())?, alloc);
+                let tags = blaze_own::cap::try_to_vec(n.tags.as_slice())?;
+                let pairs = blaze_own::cap::try_to_vec(n.pairs.as_slice())?;
                 let slot_name = match n.slot_name.as_ref() {
-                    Some(sn) => Some(guard(blaze_own::cap::try_to_owned(sn.as_str())?, alloc)),
+                    Some(sn) => Some(blaze_own::cap::try_to_owned(sn.as_str())?),
                     None => None,
                 };
                 (n.parent_idx, n.use_parent_component, slot_name, n.slot_owner_idx.unwrap_or(0), tags, pairs)
             };
 
             if let Some(p_idx) = parent_idx {
-                if let Some(&parent_ent) = spawned.0.as_slice().get(p_idx) {
+                if let Some(&parent_ent) = spawned.as_slice().get(p_idx) {
                     if use_parent_comp {
                         self.set_parent_immediate(inst, parent_ent, alloc)?;
                     } else {
@@ -1840,14 +1838,14 @@ impl<'a> World<'a> {
                     }
                 }
             }
-            for &tag in tags.0.as_slice() {
+            for &tag in tags.as_slice() {
                 if self.is_alive(tag) {
                     self.add_tag_immediate(inst, tag, alloc)?;
                 }
             }
-            for &(rel, tgt, internal_idx) in pairs.0.as_slice() {
+            for &(rel, tgt, internal_idx) in pairs.as_slice() {
                 let resolved_tgt = match internal_idx {
-                    Some(idx) => spawned.0.as_slice().get(idx).copied().unwrap_or(tgt),
+                    Some(idx) => spawned.as_slice().get(idx).copied().unwrap_or(tgt),
                     None => tgt,
                 };
                 if self.is_alive(rel) && self.is_alive(resolved_tgt) {
@@ -1855,9 +1853,9 @@ impl<'a> World<'a> {
                 }
             }
             if let Some(slot_name) = slot_name_opt {
-                let owner_ent = spawned.0.as_slice().get(slot_owner_idx).copied().unwrap_or(root_inst);
+                let owner_ent = spawned.as_slice().get(slot_owner_idx).copied().unwrap_or(root_inst);
                 self.add_pair_immediate(inst, self.builtins.slot_of, owner_ent, alloc)?;
-                let key_name = blaze_own::cap::try_to_owned(slot_name.0.as_str())?;
+                let key_name = blaze_own::cap::try_to_owned(slot_name.as_str())?;
                 let _ = insert_linear_key(
                     &mut self.resolved_slots,
                     SlotKey { owner: owner_ent, name: key_name },
@@ -1865,48 +1863,47 @@ impl<'a> World<'a> {
                     alloc,
                 )?;
                 if owner_ent == root_inst {
-                    let _ = insert_linear_key(&mut slots_map.0, dismiss(slot_name), inst, alloc)?;
+                    let _ = insert_linear_key(&mut slots_map, slot_name, inst, alloc)?;
                 }
             }
         }
 
         // 3. Bind and evaluate Flecs 4.2 Reactive Template rules across `root_prefab`'s `IsA` chain.
-        let mut isa_chain = guard(cap::Vec::<Entity>::new(), alloc);
-        self.collect_isa_chain(root_prefab, &mut isa_chain.0, alloc)?;
-        isa_chain.0.as_mut_slice().sort_unstable();
-        let mut bindings = guard(cap::Vec::<ActiveTemplateBinding>::new(), alloc);
+        let mut isa_chain = cap::Vec::<Entity>::new();
+        self.collect_isa_chain(root_prefab, &mut isa_chain, alloc)?;
+        isa_chain.as_mut_slice().sort_unstable();
+        let mut bindings = cap::Vec::<ActiveTemplateBinding>::new();
         for (rule_idx, rule) in self.template_rules.as_slice().iter().enumerate() {
-            if isa_chain.0.as_slice().binary_search(&rule.template_prefab).is_err() {
+            if isa_chain.as_slice().binary_search(&rule.template_prefab).is_err() {
                 continue;
             }
             let target_ent = if rule.slot_name.is_empty() {
                 root_inst
             } else {
-                match slots_map.0.get(rule.slot_name.as_str()).copied() {
+                match slots_map.get(rule.slot_name.as_str()).copied() {
                     Some(e) => e,
                     None => continue,
                 }
             };
-            bindings
-                .0.push(ActiveTemplateBinding {
+            bindings.push(ActiveTemplateBinding {
                     rule_idx,
                     prop_cid: rule.prop_cid,
                     target_entity: target_ent,
                 });
         }
-        if !bindings.0.is_empty() {
-            let mut to_run = guard(cap::Vec::<ActiveTemplateBinding>::new(), alloc);
-            to_run.0.try_extend_from_slice(bindings.0.as_slice())?;
-            insert_linear_val(&mut self.active_template_bindings, root_inst, dismiss(bindings), alloc)?;
-            for binding in to_run.0.as_slice() {
+        if !bindings.is_empty() {
+            let mut to_run = cap::Vec::<ActiveTemplateBinding>::new();
+            to_run.try_extend_from_slice(bindings.as_slice())?;
+            insert_linear_val(&mut self.active_template_bindings, root_inst, bindings, alloc)?;
+            for binding in to_run.as_slice() {
                 self.run_template_binding(root_inst, *binding, alloc)?;
             }
         }
 
         Ok(TreeInstance {
             root: root_inst,
-            entities: dismiss(spawned),
-            slots: dismiss_in(slots_map),
+            entities: spawned,
+            slots: slots_map,
         })
     }
 
@@ -1942,13 +1939,13 @@ impl<'a> World<'a> {
         let Some(list) = self.active_template_bindings.get(&entity) else {
             return Ok(());
         };
-        let mut to_run = guard(cap::Vec::<ActiveTemplateBinding>::new(), alloc);
+        let mut to_run = cap::Vec::<ActiveTemplateBinding>::new();
         for &b in list.as_slice() {
             if b.prop_cid == prop_cid {
-                to_run.0.push(b);
+                to_run.push(b);
             }
         }
-        for &b in to_run.0.as_slice() {
+        for &b in to_run.as_slice() {
             if self.is_alive(b.target_entity) {
                 self.run_template_binding(entity, b, alloc)?;
             }
@@ -1970,17 +1967,17 @@ impl<'a> World<'a> {
         let depth_cid = self.component_id::<ParentDepth>();
 
         let step_cap = self.slots.len().saturating_add(1);
-        let mut queue = guard(cap::Vec::<Entity>::new(), alloc);
-        let mut visited = guard(CapFlatSet::<Entity>::new(), alloc);
-        let mut seen_comps = guard(CapFlatSet::<ComponentId>::new(), alloc);
-        let mut sources = guard(cap::Vec::<(ComponentId, TableId, usize)>::new(), alloc);
-        let mut sparse_sources = guard(cap::Vec::<(ComponentId, Entity)>::new(), alloc);
+        let mut queue = cap::Vec::<Entity>::new();
+        let mut visited = CapFlatSet::<Entity>::new();
+        let mut seen_comps = CapFlatSet::<ComponentId>::new();
+        let mut sources = cap::Vec::<(ComponentId, TableId, usize)>::new();
+        let mut sparse_sources = cap::Vec::<(ComponentId, Entity)>::new();
 
-        queue.0.push(prefab);
-        let _ = visited.0.try_insert(prefab).map_err(|r| EcsError::Alloc(r.why))?;
+        queue.push(prefab);
+        let _ = visited.try_insert(prefab).map_err(|r| EcsError::Alloc(r.why))?;
         let mut head = 0usize;
         let mut steps = 0usize;
-        while let Some(&cur) = queue.0.as_slice().get(head) {
+        while let Some(&cur) = queue.as_slice().get(head) {
             head += 1;
             steps += 1;
             if steps > step_cap {
@@ -1995,22 +1992,21 @@ impl<'a> World<'a> {
                     if Some(cid) == parent_cid || Some(cid) == depth_cid {
                         continue;
                     }
-                    if !seen_comps.0.contains(&cid) {
-                        let _ = seen_comps.0.try_insert(cid).map_err(|r| EcsError::Alloc(r.why))?;
+                    if !seen_comps.contains(&cid) {
+                        let _ = seen_comps.try_insert(cid).map_err(|r| EcsError::Alloc(r.why))?;
                         let should_copy = self
                             .components
                             .as_slice()
                             .get(u32_to_usize(cid.0))
                             .is_some_and(|m| m.can_copy && m.on_instantiate == OnInstantiate::Copy);
                         if should_copy {
-                            sources
-                                .0.push((cid, tid, row));
+                            sources.push((cid, tid, row));
                         }
                     }
                 } else if let Id::Pair(rel, target) = id {
-                    if rel == self.builtins.is_a && !visited.0.contains(&target) {
-                        let _ = visited.0.try_insert(target).map_err(|r| EcsError::Alloc(r.why))?;
-                        queue.0.push(target);
+                    if rel == self.builtins.is_a && !visited.contains(&target) {
+                        let _ = visited.try_insert(target).map_err(|r| EcsError::Alloc(r.why))?;
+                        queue.push(target);
                     }
                 }
             }
@@ -2019,32 +2015,32 @@ impl<'a> World<'a> {
                 if Some(cid) == parent_cid || Some(cid) == depth_cid {
                     continue;
                 }
-                if !seen_comps.0.contains(&cid) && col.contains(cur) {
-                    let _ = seen_comps.0.try_insert(cid).map_err(|r| EcsError::Alloc(r.why))?;
+                if !seen_comps.contains(&cid) && col.contains(cur) {
+                    let _ = seen_comps.try_insert(cid).map_err(|r| EcsError::Alloc(r.why))?;
                     let should_copy = self
                         .components
                         .as_slice()
                         .get(u32_to_usize(cid.0))
                         .is_some_and(|m| m.can_copy && m.on_instantiate == OnInstantiate::Copy);
                     if should_copy {
-                        sparse_sources.0.push((cid, cur));
+                        sparse_sources.push((cid, cur));
                     }
                 }
             }
         }
 
-        sources.0.as_mut_slice().sort_unstable_by_key(|entry| entry.0);
+        sources.as_mut_slice().sort_unstable_by_key(|entry| entry.0);
 
         let is_a_pair = Id::Pair(self.builtins.is_a, prefab);
         let mut target_arch =
-            guard(<cap::Vec::<Id> as blaze_own::cap::TryAlloc>::try_reserved(sources.0.len().saturating_add(1)).map_err(blaze_own::AllocFailure::from)?, alloc);
-        for &(cid, _, _) in sources.0.as_slice() {
-            target_arch.0.push(Id::Component(cid));
+            <cap::Vec::<Id> as blaze_own::cap::TryAlloc>::try_reserved(sources.len().saturating_add(1)).map_err(blaze_own::AllocFailure::from)?;
+        for &(cid, _, _) in sources.as_slice() {
+            target_arch.push(Id::Component(cid));
         }
-        target_arch.0.push(is_a_pair);
-        target_arch.0.as_mut_slice().sort_unstable();
+        target_arch.push(is_a_pair);
+        target_arch.as_mut_slice().sort_unstable();
 
-        let dst_tid = self.find_or_create_table(dismiss(target_arch), alloc)?;
+        let dst_tid = self.find_or_create_table(target_arch, alloc)?;
 
         self.table_mut(dst_tid)?.reserve_row()?;
         self.free_slots.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
@@ -2053,7 +2049,7 @@ impl<'a> World<'a> {
         let dst_row = self.table(dst_tid)?.len();
         // Until publication, the anonymous slot can be returned without notifications.
         let copied = (|| -> Result<(), EcsError> {
-            for &(cid, src_tid, src_row) in sources.0.as_slice() {
+            for &(cid, src_tid, src_row) in sources.as_slice() {
                 if src_tid == dst_tid {
                     return Err(EcsError::HierarchyCycle {
                         entity: inst,
@@ -2085,7 +2081,7 @@ impl<'a> World<'a> {
                     return Err(EcsError::ComponentTypeMismatch { component: cid });
                 }
             }
-            for &(cid, src_ent) in sparse_sources.0.as_slice() {
+            for &(cid, src_ent) in sparse_sources.as_slice() {
                 let col = self.sparse_components.get_mut(&cid).ok_or(EcsError::MissingComponent(cid))?;
                 if !col.copy_entity_to(src_ent, inst)? {
                     return Err(EcsError::ComponentTypeMismatch { component: cid });
@@ -2099,7 +2095,7 @@ impl<'a> World<'a> {
                     entry.col.swap_remove_drop(dst_tid, dst_row)?;
                 }
             }
-            for &(cid, _) in sparse_sources.0.as_slice() {
+            for &(cid, _) in sparse_sources.as_slice() {
                 let col = self.sparse_components.get_mut(&cid).ok_or(EcsError::MissingComponent(cid))?;
                 let _: bool = col.remove_entity(inst);
             }
@@ -2115,11 +2111,11 @@ impl<'a> World<'a> {
         self.record_move(inst, inst_src_row, dst_tid, dst_row, moved);
 
         self.emit_event(EventKind::OnAdd, inst, is_a_pair)?;
-        for &(cid, _, _) in sources.0.as_slice() {
+        for &(cid, _, _) in sources.as_slice() {
             self.emit_event(EventKind::OnAdd, inst, Id::Component(cid))?;
             self.emit_event(EventKind::OnSet, inst, Id::Component(cid))?;
         }
-        for &(cid, _) in sparse_sources.0.as_slice() {
+        for &(cid, _) in sparse_sources.as_slice() {
             self.emit_event(EventKind::OnAdd, inst, Id::Component(cid))?;
             self.emit_event(EventKind::OnSet, inst, Id::Component(cid))?;
         }
@@ -2149,25 +2145,25 @@ impl<'a> World<'a> {
         if roots.is_empty() {
             return Ok(());
         }
-        let mut to_despawn = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(roots.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
-        let mut scheduled = guard(blaze_own::cap::BTreeSet::<Entity>::new(), alloc);
+        let mut to_despawn = <cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(roots.len()).map_err(blaze_own::AllocFailure::from)?;
+        let mut scheduled = blaze_own::cap::BTreeSet::<Entity>::new();
         for &entity in roots {
             self.live_slot(entity)?;
-            if scheduled.0.insert(entity) {
-                to_despawn.0.push(entity);
+            if scheduled.insert(entity) {
+                to_despawn.push(entity);
             }
         }
 
         // Index incoming deletion edges once. Keep dense edges compressed by table
         // and preserve the previous table / sparse-holder order within a target.
-        let mut dense = guard(cap::Vec::<(Entity, TableId)>::new(), alloc);
-        let mut sparse = guard(cap::Vec::<(Entity, Entity)>::new(), alloc);
+        let mut dense = cap::Vec::<(Entity, TableId)>::new();
+        let mut sparse = cap::Vec::<(Entity, Entity)>::new();
         for table in self.tables.as_slice() {
             if !table.is_empty() {
                 for &id in table.archetype() {
                     if let Id::Pair(rel, target) = id {
                         if self.relation_deletes_holders(rel) {
-                            dense.0.push((target, table.id()));
+                            dense.push((target, table.id()));
                         }
                     }
                 }
@@ -2176,45 +2172,45 @@ impl<'a> World<'a> {
         for (&(holder, rel), targets) in self.sparse_pairs.iter() {
             if self.relation_deletes_holders(rel) && self.is_alive(holder) {
                 for &target in targets.as_slice() {
-                    sparse.0.push((target, holder));
+                    sparse.push((target, holder));
                 }
             }
         }
-        dense.0.as_mut_slice().sort_unstable();
-        sparse.0.as_mut_slice().sort_unstable();
-        let mut expanded = guard(blaze_own::cap::BTreeSet::<TableId>::new(), alloc);
+        dense.as_mut_slice().sort_unstable();
+        sparse.as_mut_slice().sort_unstable();
+        let mut expanded = blaze_own::cap::BTreeSet::<TableId>::new();
         let mut head = 0usize;
-        while let Some(&target) = to_despawn.0.as_slice().get(head) {
+        while let Some(&target) = to_despawn.as_slice().get(head) {
             head += 1;
             // Cascade Flecs 4.2 `Parent` children.
             for &ch in self.parent_children_slice(target) {
-                if self.is_alive(ch) && !scheduled.0.contains(&ch) {
-                    let _ = scheduled.0.insert(ch);
-                    to_despawn.0.push(ch);
+                if self.is_alive(ch) && !scheduled.contains(&ch) {
+                    let _ = scheduled.insert(ch);
+                    to_despawn.push(ch);
                 }
             }
-            let edges = dense.0.as_slice();
+            let edges = dense.as_slice();
             let start = edges.partition_point(|edge| edge.0 < target);
             for &(key, tid) in edges.iter().skip(start) {
                 if key != target {
                     break;
                 }
-                if expanded.0.insert(tid) {
+                if expanded.insert(tid) {
                     for &child in self.table(tid)?.entities() {
-                        if scheduled.0.insert(child) {
-                            to_despawn.0.push(child);
+                        if scheduled.insert(child) {
+                            to_despawn.push(child);
                         }
                     }
                 }
             }
-            let edges = sparse.0.as_slice();
+            let edges = sparse.as_slice();
             let start = edges.partition_point(|edge| edge.0 < target);
             for &(key, holder) in edges.iter().skip(start) {
                 if key != target {
                     break;
                 }
-                if scheduled.0.insert(holder) {
-                    to_despawn.0.push(holder);
+                if scheduled.insert(holder) {
+                    to_despawn.push(holder);
                 }
             }
         }
@@ -2222,7 +2218,7 @@ impl<'a> World<'a> {
         // Direct deletion and every cascade must preserve the handles owned
         // by the world itself, including the backing relations of pair data.
         // World::new fills the first slots with builtins before spawning users.
-        for &reserved in to_despawn.0.as_slice() {
+        for &reserved in to_despawn.as_slice() {
             if self.is_reserved(reserved) {
                 return Err(EcsError::ReservedEntity(reserved));
             }
@@ -2235,11 +2231,11 @@ impl<'a> World<'a> {
             }
             for &id in table.archetype() {
                 if let Id::Pair(rel, pair_target) = id {
-                    if scheduled.0.contains(&pair_target)
+                    if scheduled.contains(&pair_target)
                         && self.on_delete_target_of(rel) == OnDeletePolicy::Panic
                     {
                         for &holder in table.entities() {
-                            if !scheduled.0.contains(&holder) {
+                            if !scheduled.contains(&holder) {
                                 return Err(EcsError::OnDeleteTargetPanic {
                                     target: pair_target,
                                     relation: rel,
@@ -2252,12 +2248,12 @@ impl<'a> World<'a> {
             }
         }
         for (&(holder, rel), targets) in self.sparse_pairs.iter() {
-            if scheduled.0.contains(&holder) {
+            if scheduled.contains(&holder) {
                 continue;
             }
             if self.on_delete_target_of(rel) == OnDeletePolicy::Panic {
                 for &pair_target in targets.as_slice() {
-                    if scheduled.0.contains(&pair_target) {
+                    if scheduled.contains(&pair_target) {
                         return Err(EcsError::OnDeleteTargetPanic {
                             target: pair_target,
                             relation: rel,
@@ -2271,10 +2267,10 @@ impl<'a> World<'a> {
         // 3. Collect dangling archetype pairs/tags referencing any entity in `scheduled` on survivors.
         let references_dead = |id: Id| match id {
             Id::Component(_) => false,
-            Id::Tag(t) => scheduled.0.contains(&t),
-            Id::Pair(r, t) => scheduled.0.contains(&r) || scheduled.0.contains(&t),
+            Id::Tag(t) => scheduled.contains(&t),
+            Id::Pair(r, t) => scheduled.contains(&r) || scheduled.contains(&t),
         };
-        let mut cleanup_ids = guard(cap::Vec::<(Entity, Id)>::new(), alloc);
+        let mut cleanup_ids = cap::Vec::<(Entity, Id)>::new();
         for table in self.tables.as_slice() {
             if table.is_empty() {
                 continue;
@@ -2282,28 +2278,27 @@ impl<'a> World<'a> {
             for &id in table.archetype() {
                 if references_dead(id) {
                     for &holder in table.entities() {
-                        if !scheduled.0.contains(&holder) {
-                            cleanup_ids
-                                .0.push((holder, id));
+                        if !scheduled.contains(&holder) {
+                            cleanup_ids.push((holder, id));
                         }
                     }
                 }
             }
         }
-        self.free_slots.try_reserve(to_despawn.0.len()).map_err(blaze_own::AllocFailure::from)?;
-        for &(holder, id) in cleanup_ids.0.as_slice() {
+        self.free_slots.try_reserve(to_despawn.len()).map_err(blaze_own::AllocFailure::from)?;
+        for &(holder, id) in cleanup_ids.as_slice() {
             let _ = self.remove_id_internal(holder, id, alloc)?;
         }
 
         // Finish fallible delivery before pruning shared indexes. Callbacks are
         // non-reentrant, so all rows remain addressable throughout this pass.
-        let mut removed_ids = guard(cap::Vec::<Id>::new(), alloc);
-        for &dead in to_despawn.0.as_slice() {
-            removed_ids.0.clear();
+        let mut removed_ids = cap::Vec::<Id>::new();
+        for &dead in to_despawn.as_slice() {
+            removed_ids.clear();
             for &id in self.entity_archetype(dead)? {
-                removed_ids.0.push(id);
+                removed_ids.push(id);
             }
-            for &id in removed_ids.0.as_slice() {
+            for &id in removed_ids.as_slice() {
                 self.emit_event(EventKind::OnRemove, dead, id)?;
             }
             for mon in self.monitors.as_mut_slice() {
@@ -2314,20 +2309,20 @@ impl<'a> World<'a> {
         // Pop in descending order and reinsert in ascending order. This reuses
         // the map's capacity without shifting every surviving entry on insertion.
         if self.resolved_slots.iter().any(|(k, v)| {
-            scheduled.0.contains(&k.owner) || scheduled.0.contains(v)
+            scheduled.contains(&k.owner) || scheduled.contains(v)
         }) {
             let count = self.resolved_slots.len();
             let mut keys = guard_vec_linear(<cap::Vec::<SlotKey> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)?, alloc);
-            let mut values = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)?, alloc);
+            let mut values = <cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)?;
             while let Some((k, v)) = flatmap_pop_last(&mut self.resolved_slots) {
-                if scheduled.0.contains(&k.owner) || scheduled.0.contains(&v) {
+                if scheduled.contains(&k.owner) || scheduled.contains(&v) {
                     k.drop_with(alloc);
                 } else {
                     push_linear(&mut keys.0, k)?;
-                    values.0.push(v);
+                    values.push(v);
                 }
             }
-            for &value in values.0.as_slice().iter().rev() {
+            for &value in values.as_slice().iter().rev() {
                 let key = keys.0.pop().ok_or(EcsError::SlotNotFound { prefab: value })?;
                 let _ = insert_linear_key(&mut self.resolved_slots, key, value, alloc)?;
             }
@@ -2340,9 +2335,9 @@ impl<'a> World<'a> {
             &mut self.isa_dependents,
         ] {
             index.retain(|target, children| {
-                let deleted = scheduled.0.contains(target);
+                let deleted = scheduled.contains(target);
                 if !deleted {
-                    children.retain_mut(|child| !scheduled.0.contains(&*child));
+                    children.retain_mut(|child| !scheduled.contains(&*child));
                 }
                 if deleted || children.is_empty() {
                     drop(replace_linear(children, cap::Vec::new()));
@@ -2352,18 +2347,18 @@ impl<'a> World<'a> {
             });
         }
         for (_, set) in flatmap_iter_mut(&mut self.sparse_tags) {
-            set.retain(|e| !scheduled.0.contains(e));
+            set.retain(|e| !scheduled.contains(e));
         }
         self.sparse_pairs.retain(|&(holder, rel), targets| {
-            targets.retain_mut(|target| !scheduled.0.contains(&*target));
-            if scheduled.0.contains(&holder) || scheduled.0.contains(&rel) || targets.is_empty() {
+            targets.retain_mut(|target| !scheduled.contains(&*target));
+            if scheduled.contains(&holder) || scheduled.contains(&rel) || targets.is_empty() {
                 drop(replace_linear(targets, cap::Vec::new()));
                 return false;
             }
             true
         });
         self.one_of_scope.retain(|rel, scope| {
-            !scheduled.0.contains(rel) && !scheduled.0.contains(&*scope)
+            !scheduled.contains(rel) && !scheduled.contains(&*scope)
         });
         // A dead intermediate pair must not forward a With rule to a live tag.
         self.with_rules.retain(|trigger, required| {
@@ -2374,29 +2369,29 @@ impl<'a> World<'a> {
             }
             true
         });
-        self.pair_data.retain(|&(_, target), _| !scheduled.0.contains(&target));
+        self.pair_data.retain(|&(_, target), _| !scheduled.contains(&target));
         // Probe the smaller side of each intersection. Walk backwards so
         // swap-removing a row never skips an unvisited entity.
         for col in self.sparse_components.iter_mut().map(|(_, col)| col)
             .chain(self.pair_data.iter_mut().map(|(_, col)| col))
         {
-            if col.len() < to_despawn.0.len() {
+            if col.len() < to_despawn.len() {
                 for i in (0..col.len()).rev() {
                     let holder = *col.entities().get(i)
                         .ok_or(EcsError::TraversalBoundExceeded { limit: col.entities().len() })?;
-                    if scheduled.0.contains(&holder) {
+                    if scheduled.contains(&holder) {
                         let _: bool = col.remove_entity(holder);
                     }
                 }
             } else {
-                for &dead in to_despawn.0.as_slice() {
+                for &dead in to_despawn.as_slice() {
                     let _: bool = col.remove_entity(dead);
                 }
             }
         }
 
         // Read the location again after each swap-remove.
-        for &dead in to_despawn.0.as_slice() {
+        for &dead in to_despawn.as_slice() {
             let (tid, row) = self.entity_table(dead)?;
             if let Some((_, old_spawner)) = flatmap_remove_entry(&mut self.tree_spawners, &dead) {
                 old_spawner.free(alloc);
@@ -3059,14 +3054,14 @@ impl<'a> World<'a> {
         }
 
         let step_cap = self.slots.len().saturating_add(1);
-        let mut queue = guard(cap::Vec::<Entity>::new(), alloc);
-        let mut visited = guard(CapFlatSet::<Entity>::new(), alloc);
-        queue.0.push(entity);
-        let _ = visited.0.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?;
+        let mut queue = cap::Vec::<Entity>::new();
+        let mut visited = CapFlatSet::<Entity>::new();
+        queue.push(entity);
+        let _ = visited.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?;
 
         let mut head = 0usize;
         let mut steps = 0usize;
-        while let Some(&cur) = queue.0.as_slice().get(head) {
+        while let Some(&cur) = queue.as_slice().get(head) {
             head += 1;
             steps += 1;
             if steps > step_cap {
@@ -3081,9 +3076,9 @@ impl<'a> World<'a> {
             let table = self.table(slot.table_id)?;
             for &id in table.archetype() {
                 if let Id::Pair(rel, target) = id {
-                    if rel == self.builtins.is_a && !visited.0.contains(&target) {
-                        let _ = visited.0.try_insert(target).map_err(|r| EcsError::Alloc(r.why))?;
-                        queue.0.push(target);
+                    if rel == self.builtins.is_a && !visited.contains(&target) {
+                        let _ = visited.try_insert(target).map_err(|r| EcsError::Alloc(r.why))?;
+                        queue.push(target);
                     }
                 }
             }
@@ -3268,17 +3263,17 @@ impl<'a> World<'a> {
         let Some(initial) = self.with_rules.get(&trigger) else {
             return Ok(());
         };
-        let mut queue = guard(cap::Vec::<Id>::new(), alloc);
-        let mut visited = guard(blaze_own::cap::BTreeSet::<Id>::new(), alloc);
-        let _ = visited.0.insert(trigger);
+        let mut queue = cap::Vec::<Id>::new();
+        let mut visited = blaze_own::cap::BTreeSet::<Id>::new();
+        let _ = visited.insert(trigger);
         for &req in initial.as_slice() {
-            if !visited.0.contains(&req) {
-                let _ = visited.0.insert(req);
-                queue.0.push(req);
+            if !visited.contains(&req) {
+                let _ = visited.insert(req);
+                queue.push(req);
             }
         }
         let mut head = 0usize;
-        while let Some(&req) = queue.0.as_slice().get(head) {
+        while let Some(&req) = queue.as_slice().get(head) {
             head += 1;
 
             match req {
@@ -3296,9 +3291,9 @@ impl<'a> World<'a> {
             }
             if let Some(more) = self.with_rules.get(&req) {
                 for &next in more.as_slice() {
-                    if !visited.0.contains(&next) {
-                        let _ = visited.0.insert(next);
-                        queue.0.push(next);
+                    if !visited.contains(&next) {
+                        let _ = visited.insert(next);
+                        queue.push(next);
                     }
                 }
             }
@@ -3343,9 +3338,9 @@ impl<'a> World<'a> {
             let inserted = if let Some(set) = flatmap_get_mut(&mut self.sparse_tags, &tag) {
                 set.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?
             } else {
-                let mut set = guard(CapFlatSet::<Entity>::new(), alloc);
-                let ok = set.0.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?;
-                insert_linear_val(&mut self.sparse_tags, tag, dismiss(set), alloc)?;
+                let mut set = CapFlatSet::<Entity>::new();
+                let ok = set.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?;
+                insert_linear_val(&mut self.sparse_tags, tag, set, alloc)?;
                 ok
             };
             if inserted {
@@ -3487,13 +3482,13 @@ impl<'a> World<'a> {
         // Apply exclusivity at both ends before inserting a symmetric edge.
         // Earlier targets may have been attached before a storage trait changed.
         if is_exclusive {
-            let old = guard(self.targets_of(entity, rel, alloc)?, alloc);
-            for &previous in old.0.as_slice() {
+            let old = self.targets_of(entity, rel, alloc)?;
+            for &previous in old.as_slice() {
                 self.remove_pair_immediate(entity, rel, previous, alloc)?;
             }
             if is_symmetric && entity != target {
-                let reverse = guard(self.targets_of(target, rel, alloc)?, alloc);
-                for &previous in reverse.0.as_slice() {
+                let reverse = self.targets_of(target, rel, alloc)?;
+                for &previous in reverse.as_slice() {
                     self.remove_pair_immediate(target, rel, previous, alloc)?;
                 }
             }
@@ -3691,14 +3686,14 @@ impl<'a> World<'a> {
             return Ok(false);
         }
         let step_cap = self.slots.len().saturating_add(1);
-        let mut queue = guard(cap::Vec::<Entity>::new(), alloc);
-        let mut visited = guard(blaze_own::cap::BTreeSet::<Entity>::new(), alloc);
-        queue.0.push(start);
-        let _ = visited.0.insert(start);
+        let mut queue = cap::Vec::<Entity>::new();
+        let mut visited = blaze_own::cap::BTreeSet::<Entity>::new();
+        queue.push(start);
+        let _ = visited.insert(start);
 
         let mut head = 0usize;
         let mut steps = 0usize;
-        while let Some(&cur) = queue.0.as_slice().get(head) {
+        while let Some(&cur) = queue.as_slice().get(head) {
             head += 1;
             steps += 1;
             if steps > step_cap {
@@ -3713,8 +3708,8 @@ impl<'a> World<'a> {
                 if next == goal {
                     return Ok(true);
                 }
-                if visited.0.insert(next) {
-                    queue.0.push(next);
+                if visited.insert(next) {
+                    queue.push(next);
                 }
             }
         }
@@ -3740,35 +3735,35 @@ impl<'a> World<'a> {
 
     pub fn targets_of(&self, entity: Entity, rel: Entity, alloc: Alloc<'_>) -> Result<cap::Vec<Entity>, EcsError>
 {
-        let mut out = guard(cap::Vec::<Entity>::new(), alloc);
+        let mut out = cap::Vec::<Entity>::new();
         for target in self.relation_targets(entity, rel)? {
-            out.0.push(target);
+            out.push(target);
         }
-        Ok(dismiss(out))
+        Ok(out)
     }
 
     pub fn set_child_order(&mut self, parent: Entity, ordered: &[Entity], alloc: Alloc<'a>) -> Result<(), EcsError>
 {
         let _ = self.live_slot(parent)?;
         self.add_tag(parent, self.builtins.ordered_children, alloc)?;
-        let mut next = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(ordered.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
-        let mut seen = guard(blaze_own::cap::BTreeSet::<Entity>::new(), alloc);
+        let mut next = <cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(ordered.len()).map_err(blaze_own::AllocFailure::from)?;
+        let mut seen = blaze_own::cap::BTreeSet::<Entity>::new();
         for &ch in ordered {
             if self.is_alive(ch)
                 && self.has_pair(ch, self.builtins.child_of, parent)?
-                && seen.0.insert(ch)
+                && seen.insert(ch)
             {
-                next.0.push(ch);
+                next.push(ch);
             }
         }
         if let Some(existing) = self.children_index.get(&parent) {
             for &ch in existing.as_slice() {
-                if seen.0.insert(ch) {
-                    next.0.push(ch);
+                if seen.insert(ch) {
+                    next.push(ch);
                 }
             }
         }
-        insert_linear_val(&mut self.children_index, parent, dismiss(next), alloc)?;
+        insert_linear_val(&mut self.children_index, parent, next, alloc)?;
         Ok(())
     }
 
@@ -3784,28 +3779,28 @@ impl<'a> World<'a> {
         let _ = self.live_slot(entity)?;
         let rel = self.relation_entity::<R>(alloc)?;
         let step_cap = self.slots.len().saturating_add(1);
-        let mut out = guard(cap::Vec::<Entity>::new(), alloc);
-        let mut visited = guard(CapFlatSet::<Entity>::new(), alloc);
-        let mut queue = guard(cap::Vec::<Entity>::new(), alloc);
-        let _ = visited.0.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?;
-        queue.0.push(entity);
+        let mut out = cap::Vec::<Entity>::new();
+        let mut visited = CapFlatSet::<Entity>::new();
+        let mut queue = cap::Vec::<Entity>::new();
+        let _ = visited.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?;
+        queue.push(entity);
         let mut head = 0usize;
         let mut steps = 0usize;
-        while let Some(&cur) = queue.0.as_slice().get(head) {
+        while let Some(&cur) = queue.as_slice().get(head) {
             head += 1;
             steps += 1;
             if steps > step_cap {
                 return Err(EcsError::TraversalBoundExceeded { limit: step_cap });
             }
             for t in self.relation_targets(cur, rel)? {
-                if !visited.0.contains(&t) {
-                    let _ = visited.0.try_insert(t).map_err(|r| EcsError::Alloc(r.why))?;
-                    out.0.push(t);
-                    queue.0.push(t);
+                if !visited.contains(&t) {
+                    let _ = visited.try_insert(t).map_err(|r| EcsError::Alloc(r.why))?;
+                    out.push(t);
+                    queue.push(t);
                 }
             }
         }
-        Ok(dismiss(out))
+        Ok(out)
     }
 
     /// Return the parent of `child` (checks `(ChildOf, parent)` first, then Flecs 4.2 `Parent`).
@@ -3832,12 +3827,12 @@ impl<'a> World<'a> {
         let slice = self.children_slice(parent);
         let p_slice = self.parent_children_slice(parent);
         let mut out =
-            guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(slice.len().saturating_add(p_slice.len())).map_err(blaze_own::AllocFailure::from)?, alloc);
-        out.0.try_extend_from_slice(slice)?;
-        out.0.try_extend_from_slice(p_slice)?;
-        out.0.as_mut_slice().sort_unstable();
-        out.0.dedup();
-        Ok(dismiss(out))
+            <cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(slice.len().saturating_add(p_slice.len())).map_err(blaze_own::AllocFailure::from)?;
+        out.try_extend_from_slice(slice)?;
+        out.try_extend_from_slice(p_slice)?;
+        out.as_mut_slice().sort_unstable();
+        out.dedup();
+        Ok(out)
     }
 
     // -------------------------------------------------------------------------
@@ -4039,16 +4034,16 @@ impl<'a> World<'a> {
             }
         }
 
-        let mut chain = guard(cap::Vec::<PrefabInit>::new(), alloc);
+        let mut chain = cap::Vec::<PrefabInit>::new();
         let mut cur = prefab_init_for::<P>();
         let mut prev_parent: Option<Entity> = None;
 
         loop {
-            if chain.0.len() >= MAX_PREFAB_DEPTH {
+            if chain.len() >= MAX_PREFAB_DEPTH {
                 return Err(EcsError::TraversalBoundExceeded { limit: MAX_PREFAB_DEPTH });
             }
             let next_parent_fn = cur.parent;
-            chain.0.push(cur);
+            chain.push(cur);
             let Some(parent_fn) = next_parent_fn else { break };
             let next = parent_fn();
             if let Some(&cached_parent) = self.prefab_by_type.get(&next.type_id) {
@@ -4061,7 +4056,7 @@ impl<'a> World<'a> {
         }
 
         let mut result = Entity::NULL;
-        while let Some(step) = chain.0.pop() {
+        while let Some(step) = chain.pop() {
             let ent = self.spawn_typed_entity(step.short_name, step.full_name, alloc)?;
             self.add_tag_immediate(ent, self.builtins.prefab, alloc)?;
             if let Some(parent_ent) = prev_parent {
@@ -4351,8 +4346,8 @@ impl<'a> World<'a> {
         let rel = extra.cascade_relation();
         let cascade = extra.is_cascade_parent() || rel.is_some();
         let mixed = extra.is_cascade_parent() || rel.is_some_and(|r| self.is_sparse_rel(r));
-        let mut depths = guard(blaze_own::cap::BTreeMap::new(), alloc);
-        let mut runs = guard(cap::Vec::<(usize, TableId, usize, usize)>::new(), alloc);
+        let mut depths = blaze_own::cap::BTreeMap::new();
+        let mut runs = cap::Vec::<(usize, TableId, usize, usize)>::new();
         for ti in 0..self.tables.len() {
             let tid = TableId(usize_to_u32(ti).ok_or(EcsError::EntityCapacityExceeded)?);
             let table = self.table(tid)?;
@@ -4376,7 +4371,7 @@ impl<'a> World<'a> {
                 let depth = if extra.is_cascade_parent() {
                     u32_to_usize(self.parent_depth_of(entity)?)
                 } else if let Some(r) = rel {
-                    self.hierarchy_depth(entity, r, &mut depths.0, self.slots.len(), alloc)?
+                    self.hierarchy_depth(entity, r, &mut depths, self.slots.len(), alloc)?
                 } else {
                     0
                 };
@@ -4395,13 +4390,13 @@ impl<'a> World<'a> {
                     }
                 }
                 if cascade {
-                    let previous = runs.0.as_mut_slice().last_mut();
+                    let previous = runs.as_mut_slice().last_mut();
                     match previous {
                         Some(last) if last.0 == depth && last.1 == tid && last.3 == start => {
                             last.3 = end;
                         }
                         Some(_) | None => {
-                            runs.0.push((depth, tid, start, end));
+                            runs.push((depth, tid, start, end));
                         }
                     }
                 } else {
@@ -4410,8 +4405,8 @@ impl<'a> World<'a> {
                 start = end;
             }
         }
-        runs.0.as_mut_slice().sort_unstable();
-        for &(_, tid, start, end) in runs.0.as_slice() {
+        runs.as_mut_slice().sort_unstable();
+        for &(_, tid, start, end) in runs.as_slice() {
             visit(self.table_mut(tid)?, start..end)?;
         }
         Ok(())
@@ -4472,7 +4467,7 @@ impl<'a> World<'a> {
     /// `CanToggle`, and `changed_since`).
     pub fn query_entities(&self, spec: &QuerySpec, alloc: Alloc<'_>) -> Result<cap::Vec<Entity>, EcsError>
 {
-        let mut out = guard(cap::Vec::<Entity>::new(), alloc);
+        let mut out = cap::Vec::<Entity>::new();
         let has_row = self.spec_has_row_level_terms(spec);
         for table in self.tables.as_slice() {
             if table.is_empty() || !self.table_matches_non_sparse(table, spec) {
@@ -4482,10 +4477,10 @@ impl<'a> World<'a> {
                 if has_row && !self.entity_matches_row_filters(entity, table, row, spec) {
                     continue;
                 }
-                out.0.push(entity);
+                out.push(entity);
             }
         }
-        Ok(dismiss(out))
+        Ok(out)
     }
 
     /// Evaluate `spec` and return matched entities sorted topologically parent-before-child
@@ -4496,45 +4491,45 @@ impl<'a> World<'a> {
             return self.query_parent_cascade(spec, alloc);
         }
         let rel = spec.cascade_relation().unwrap_or(self.builtins.child_of);
-        let matched = guard(self.query_entities(spec, alloc)?, alloc);
-        let mut keyed = guard(<cap::Vec::<(usize, Entity)> as blaze_own::cap::TryAlloc>::try_reserved(matched.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
-        let mut depths = guard(blaze_own::cap::BTreeMap::new(), alloc);
-        for &entity in matched.0.as_slice() {
-            let depth = self.hierarchy_depth(entity, rel, &mut depths.0, self.slots.len(), alloc)?;
-            keyed.0.push((depth, entity));
+        let matched = self.query_entities(spec, alloc)?;
+        let mut keyed = <cap::Vec::<(usize, Entity)> as blaze_own::cap::TryAlloc>::try_reserved(matched.len()).map_err(blaze_own::AllocFailure::from)?;
+        let mut depths = blaze_own::cap::BTreeMap::new();
+        for &entity in matched.as_slice() {
+            let depth = self.hierarchy_depth(entity, rel, &mut depths, self.slots.len(), alloc)?;
+            keyed.push((depth, entity));
         }
-        keyed.0.as_mut_slice().sort_unstable_by_key(|&(depth, e)| (depth, e.raw()));
-        let mut out = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(keyed.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
-        for &(_, e) in keyed.0.as_slice() {
-            out.0.push(e);
+        keyed.as_mut_slice().sort_unstable_by_key(|&(depth, e)| (depth, e.raw()));
+        let mut out = <cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(keyed.len()).map_err(blaze_own::AllocFailure::from)?;
+        for &(_, e) in keyed.as_slice() {
+            out.push(e);
         }
-        Ok(dismiss(out))
+        Ok(out)
     }
 
     /// Evaluate `spec` and return matched entities sorted topologically by Flecs 4.2 `ParentDepth`.
     pub fn query_parent_cascade(&self, spec: &QuerySpec, alloc: Alloc<'_>) -> Result<cap::Vec<Entity>, EcsError>
 {
-        let matched = guard(self.query_entities(spec, alloc)?, alloc);
-        let mut keyed = guard(<cap::Vec::<(u32, Entity)> as blaze_own::cap::TryAlloc>::try_reserved(matched.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
-        for &entity in matched.0.as_slice() {
+        let matched = self.query_entities(spec, alloc)?;
+        let mut keyed = <cap::Vec::<(u32, Entity)> as blaze_own::cap::TryAlloc>::try_reserved(matched.len()).map_err(blaze_own::AllocFailure::from)?;
+        for &entity in matched.as_slice() {
             let depth = self.parent_depth_of(entity)?;
-            keyed.0.push((depth, entity));
+            keyed.push((depth, entity));
         }
-        keyed.0.as_mut_slice().sort_unstable_by_key(|&(depth, e)| (depth, e.raw()));
-        let mut out = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(keyed.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
-        for &(_, e) in keyed.0.as_slice() {
-            out.0.push(e);
+        keyed.as_mut_slice().sort_unstable_by_key(|&(depth, e)| (depth, e.raw()));
+        let mut out = <cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(keyed.len()).map_err(blaze_own::AllocFailure::from)?;
+        for &(_, e) in keyed.as_slice() {
+            out.push(e);
         }
-        Ok(dismiss(out))
+        Ok(out)
     }
 
     /// Flecs 4.2 `group_by`: partition matching entities into contiguous CSR groups keyed by
     /// relation target (`spec.group_by_relation()`) or Flecs 4.2 `Parent` entity.
     pub fn query_grouped(&self, spec: &QuerySpec, alloc: Alloc<'_>) -> Result<GroupedEntities, EcsError>
 {
-        let matched = guard(self.query_entities(spec, alloc)?, alloc);
-        let mut pairs = guard(<cap::Vec::<(Entity, Entity)> as blaze_own::cap::TryAlloc>::try_reserved(matched.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
-        for &ent in matched.0.as_slice() {
+        let matched = self.query_entities(spec, alloc)?;
+        let mut pairs = <cap::Vec::<(Entity, Entity)> as blaze_own::cap::TryAlloc>::try_reserved(matched.len()).map_err(blaze_own::AllocFailure::from)?;
+        for &ent in matched.as_slice() {
             let group_key = if spec.is_group_by_parent() {
                 self.parent_component_of(ent)?.unwrap_or(Entity::NULL)
             } else if let Some(rel) = spec.group_by_relation() {
@@ -4542,28 +4537,27 @@ impl<'a> World<'a> {
             } else {
                 Entity::NULL
             };
-            pairs.0.push((group_key, ent));
+            pairs.push((group_key, ent));
         }
-        pairs.0.as_mut_slice().sort_unstable_by_key(|&(g, e)| (g.raw(), e.raw()));
+        pairs.as_mut_slice().sort_unstable_by_key(|&(g, e)| (g.raw(), e.raw()));
 
-        let mut groups = guard(cap::Vec::<QueryGroup>::new(), alloc);
-        let mut entities = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(pairs.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
-        let slice = pairs.0.as_slice();
+        let mut groups = cap::Vec::<QueryGroup>::new();
+        let mut entities = <cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(pairs.len()).map_err(blaze_own::AllocFailure::from)?;
+        let slice = pairs.as_slice();
         let mut i = 0usize;
         while let Some(&(g_key, _)) = slice.get(i) {
-            let start = entities.0.len();
+            let start = entities.len();
             while let Some(&(cur_g, ent)) = slice.get(i) {
                 if cur_g != g_key {
                     break;
                 }
-                entities.0.push(ent);
+                entities.push(ent);
                 i += 1;
             }
-            let end = entities.0.len();
-            groups
-                .0.push(QueryGroup { group_key: g_key, start, end });
+            let end = entities.len();
+            groups.push(QueryGroup { group_key: g_key, start, end });
         }
-        Ok(GroupedEntities { groups: dismiss(groups), entities: dismiss(entities) })
+        Ok(GroupedEntities { groups: groups, entities: entities })
     }
 
     /// Flecs 4.2 `order_by`: sort all entities matching `spec` deterministically by `key_fn`
@@ -4575,18 +4569,18 @@ impl<'a> World<'a> {
         alloc: Alloc<'_>,
     ) -> Result<cap::Vec<Entity>, EcsError>
 {
-        let matched = guard(self.query_entities(spec, alloc)?, alloc);
-        let mut keyed = guard(<cap::Vec::<(K, Entity)> as blaze_own::cap::TryAlloc>::try_reserved(matched.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
-        for &ent in matched.0.as_slice() {
+        let matched = self.query_entities(spec, alloc)?;
+        let mut keyed = <cap::Vec::<(K, Entity)> as blaze_own::cap::TryAlloc>::try_reserved(matched.len()).map_err(blaze_own::AllocFailure::from)?;
+        for &ent in matched.as_slice() {
             let k = key_fn(self, ent);
-            keyed.0.push((k, ent));
+            keyed.push((k, ent));
         }
-        keyed.0.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.raw().cmp(&b.1.raw())));
-        let mut out = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(keyed.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
-        for &(_, ent) in keyed.0.as_slice() {
-            out.0.push(ent);
+        keyed.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.raw().cmp(&b.1.raw())));
+        let mut out = <cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(keyed.len()).map_err(blaze_own::AllocFailure::from)?;
+        for &(_, ent) in keyed.as_slice() {
+            out.push(ent);
         }
-        Ok(dismiss(out))
+        Ok(out)
     }
 
     /// Same first target as `targets_of`, without materializing every target.
@@ -4615,10 +4609,10 @@ impl<'a> World<'a> {
         }
         // Resolve every parent before its dependent. Following only the first
         // target can schedule a child before a deeper parent in a diamond.
-        let mut work = guard(cap::Vec::<(Entity, bool)>::new(), alloc);
-        work.0.push((entity, false));
+        let mut work = cap::Vec::<(Entity, bool)>::new();
+        work.push((entity, false));
         let mut pending = 0usize;
-        while let Some((cur, finish)) = work.0.pop() {
+        while let Some((cur, finish)) = work.pop() {
             if finish {
                 let mut depth = 0usize;
                 for parent in self.relation_targets(cur, rel)? {
@@ -4643,9 +4637,9 @@ impl<'a> World<'a> {
                 }
                 pending += 1;
                 let _ = depths.insert(cur, None);
-                work.0.push((cur, true));
+                work.push((cur, true));
                 for parent in self.relation_targets(cur, rel)? {
-                    work.0.push((parent, false));
+                    work.push((parent, false));
                 }
             }
         }
@@ -4952,19 +4946,19 @@ impl<'a> World<'a> {
         }
         let new_arch = {
             let src_arch = self.table(src_tid)?.archetype();
-            let mut next = guard(<cap::Vec::<Id> as blaze_own::cap::TryAlloc>::try_reserved(src_arch.len().saturating_add(1)).map_err(blaze_own::AllocFailure::from)?, alloc);
+            let mut next = <cap::Vec::<Id> as blaze_own::cap::TryAlloc>::try_reserved(src_arch.len().saturating_add(1)).map_err(blaze_own::AllocFailure::from)?;
             let mut inserted = false;
             for &existing in src_arch {
                 if !inserted && id < existing {
-                    next.0.push(id);
+                    next.push(id);
                     inserted = true;
                 }
-                next.0.push(existing);
+                next.push(existing);
             }
             if !inserted {
-                next.0.push(id);
+                next.push(id);
             }
-            dismiss(next)
+            next
         };
         let dst_tid = self.find_or_create_table(new_arch, alloc)?;
         let _ = self.table_mut(src_tid)?.add_edges.insert(id, dst_tid);
@@ -4979,13 +4973,13 @@ impl<'a> World<'a> {
         }
         let new_arch = {
             let src_arch = self.table(src_tid)?.archetype();
-            let mut next = guard(<cap::Vec::<Id> as blaze_own::cap::TryAlloc>::try_reserved(src_arch.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
+            let mut next = <cap::Vec::<Id> as blaze_own::cap::TryAlloc>::try_reserved(src_arch.len()).map_err(blaze_own::AllocFailure::from)?;
             for &existing in src_arch {
                 if existing != id {
-                    next.0.push(existing);
+                    next.push(existing);
                 }
             }
-            dismiss(next)
+            next
         };
         let dst_tid = self.find_or_create_table(new_arch, alloc)?;
         let _ = self.table_mut(src_tid)?.remove_edges.insert(id, dst_tid);
@@ -4999,14 +4993,14 @@ impl<'a> World<'a> {
         alloc: Alloc<'a>,
     ) -> Result<TableId, EcsError>
 {
-        let arch = guard(sorted_arch, alloc);
-        if let Some(&existing) = self.table_by_archetype.get(arch.0.as_slice()) {
+        let arch = sorted_arch;
+        if let Some(&existing) = self.table_by_archetype.get(arch.as_slice()) {
             return Ok(existing);
         }
         let raw_tid = usize_to_u32(self.tables.len()).ok_or(EcsError::EntityCapacityExceeded)?;
         let tid = TableId(raw_tid);
-        let key = guard(ArchetypeKey::from_slice(arch.0.as_slice())?, alloc);
-        let table = Table::new(tid, dismiss(arch), self.components.as_slice(), alloc)?;
+        let key = guard(ArchetypeKey::from_slice(arch.as_slice())?, alloc);
+        let table = Table::new(tid, arch, self.components.as_slice(), alloc)?;
         push_linear_in(&mut self.tables, table)?;
         if let Err(err) = insert_linear_key(&mut self.table_by_archetype, dismiss(key), tid, alloc) {
             if let Some(table) = self.tables.pop() {
@@ -5461,7 +5455,7 @@ impl<'a> World<'a> {
 {
         // Sparse columns and tags are indexed by type. For large snapshots,
         // group their memberships once instead of probing every type for every row.
-        let mut memberships = guard(cap::Vec::<(Entity, Id)>::new(), alloc);
+        let mut memberships = cap::Vec::<(Entity, Id)>::new();
         let columns = self.sparse_components.len().saturating_add(self.sparse_tags.len());
         let rows = self.sparse_component_entries().map(|(_, col)| col.len())
             .chain(self.sparse_tag_entries().map(|(_, set)| set.len()))
@@ -5472,19 +5466,19 @@ impl<'a> World<'a> {
             }
             return Ok(());
         }
-        memberships.0.try_reserve(rows).map_err(blaze_own::AllocFailure::from)?;
+        memberships.try_reserve(rows).map_err(blaze_own::AllocFailure::from)?;
         for (&cid, col) in self.sparse_component_entries() {
             for &entity in col.entities() {
-                memberships.0.push((entity, Id::Component(cid)));
+                memberships.push((entity, Id::Component(cid)));
             }
         }
         for (&tag, set) in self.sparse_tag_entries() {
             for &entity in set.as_slice() {
-                memberships.0.push((entity, Id::Tag(tag)));
+                memberships.push((entity, Id::Tag(tag)));
             }
         }
-        memberships.0.as_mut_slice().sort_unstable();
-        let entries = memberships.0.as_slice();
+        memberships.as_mut_slice().sort_unstable();
+        let entries = memberships.as_slice();
         for &entity in entities {
             let start = entries.partition_point(|&(owner, _)| owner < entity);
             let ids = entries.iter().skip(start).take_while(|entry| entry.0 == entity)
@@ -5617,9 +5611,9 @@ impl<'a> World<'a> {
             parents.push(Value::Int(Int::from_u64(u64::from(p_ent.slot()))));
         }
 
-        let child_entities = guard(self.children_of(entity, alloc)?, alloc);
-        let mut children = OwnVec::try_with_capacity_in(child_entities.0.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
-        for &c in child_entities.0.as_slice() {
+        let child_entities = self.children_of(entity, alloc)?;
+        let mut children = OwnVec::try_with_capacity_in(child_entities.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
+        for &c in child_entities.as_slice() {
             children.push(Value::Int(Int::from_u64(u64::from(c.slot()))));
         }
 
@@ -5637,7 +5631,7 @@ impl<'a> World<'a> {
 
     pub fn world_to_value<'b>(&self, alloc: Alloc<'b>) -> Result<Value<Alloc<'b>>, ReflectError>
 {
-        let mut live = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(self.live_count).map_err(blaze_own::AllocFailure::from)?, alloc);
+        let mut live = <cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(self.live_count).map_err(blaze_own::AllocFailure::from)?;
         let mut prefabs = OwnVec::new_in(alloc);
 
         for (slot_idx, slot) in self.slots.as_slice().iter().enumerate() {
@@ -5646,10 +5640,10 @@ impl<'a> World<'a> {
             }
             let raw_slot = usize_to_u32(slot_idx).ok_or(EcsError::EntityCapacityExceeded)?;
             let ent = Entity::from_parts(raw_slot, slot.generation);
-            live.0.push(ent);
+            live.push(ent);
         }
-        let mut entities = OwnVec::try_with_capacity_in(live.0.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
-        self.for_each_entity_value(live.0.as_slice(), |ent_val| {
+        let mut entities = OwnVec::try_with_capacity_in(live.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
+        self.for_each_entity_value(live.as_slice(), |ent_val| {
             if ent_val.get("is_prefab").and_then(|v| v.as_bool()) == Some(true) {
                 prefabs.push(ent_val.copy_in(alloc));
             }
@@ -5719,7 +5713,7 @@ impl<'a> World<'a> {
         }
 
         let mut archetypes = OwnVec::try_with_capacity_in(self.tables.len(), alloc).map_err(blaze_own::AllocFailure::from)?;
-        let mut label = guard(CapString::new(), alloc);
+        let mut label = CapString::new();
         for table in self.tables.as_slice() {
             let mut aobj = Map::new_in(alloc);
             let _: Option<_> = aobj.insert(
@@ -5728,14 +5722,14 @@ impl<'a> World<'a> {
             );
             let mut id_labels = OwnVec::try_with_capacity_in(table.archetype().len(), alloc).map_err(blaze_own::AllocFailure::from)?;
             for &id in table.archetype() {
-                label.0.clear();
-                let mut writer = CapStringWriter::new(&mut label.0, alloc);
+                label.clear();
+                let mut writer = CapStringWriter::new(&mut label, alloc);
                 let formatted = self.write_id_label_fmt(&mut writer, id);
                 writer.finish()?;
                 if let Err(core::fmt::Error) = formatted {
                     return Err(EcsError::InvalidSnapshot { reason: "component label formatting failed" }.into());
                 }
-                id_labels.push(Value::Text(OwnString::try_from_str_in(label.0.as_str(), alloc)?));
+                id_labels.push(Value::Text(OwnString::try_from_str_in(label.as_str(), alloc)?));
             }
             let _: Option<_> = aobj.insert(
                 OwnString::try_from_str_in("components", alloc)?,
@@ -5782,14 +5776,14 @@ impl<'a> World<'a> {
         if let Some(name) = self.entity_name(entity) {
             OwnString::try_from_str_in(name, alloc).map_err(EcsError::Alloc)
         } else {
-            let mut out = guard(CapString::new(), alloc);
-            let mut writer = CapStringWriter::new(&mut out.0, alloc);
+            let mut out = CapString::new();
+            let mut writer = CapStringWriter::new(&mut out, alloc);
             let formatted = write!(writer, "{entity}");
             writer.finish()?;
             if let Err(core::fmt::Error) = formatted {
                 return Err(EcsError::InvalidSnapshot { reason: "entity label formatting failed" });
             }
-            OwnString::try_from_str_in(out.0.as_str(), alloc).map_err(EcsError::Alloc)
+            OwnString::try_from_str_in(out.as_str(), alloc).map_err(EcsError::Alloc)
         }
     }
 
@@ -5798,7 +5792,7 @@ impl<'a> World<'a> {
     // -------------------------------------------------------------------------
 
     pub fn snapshot_tab(&self, alloc: Alloc<'_>) -> Result<CapString, EcsError> {
-        let mut out = guard(CapString::new(), alloc);
+        let mut out = CapString::new();
         let mut total_pairs = 0usize;
         let mut total_tags = 0usize;
         for table in self.tables.as_slice() {
@@ -5816,7 +5810,7 @@ impl<'a> World<'a> {
 
         {
             // The writer retains the first allocation failure for finish() below.
-            let mut w = CapStringWriter::new(&mut out.0, alloc);
+            let mut w = CapStringWriter::new(&mut out, alloc);
             let formatted = (|| -> core::fmt::Result {
                 writeln!(
                     w,
@@ -5875,7 +5869,7 @@ impl<'a> World<'a> {
                 return Err(EcsError::InvalidSnapshot { reason: "tabular snapshot formatting failed" });
             }
         }
-        Ok(dismiss(out))
+        Ok(out)
     }
 
     // Both callers check the writer's retained allocation failure before publishing.

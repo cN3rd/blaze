@@ -148,11 +148,11 @@ pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadErr
         groups: Vec::new(),
     }, |object| object.drop_with(alloc));
     let Object { sections, symbols, relocs, unwind, .. } = &mut *object;
-    let mut addresses = LinearGuard::new(Vec::<u64>::new(), move |v| v.drop_with(alloc));
-    let mut tables = LinearGuard::new(Vec::<Table>::new(), move |v| v.drop_with(alloc));
-    let mut ranges = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    let mut addresses = LinearGuard::new(Vec::<u64>::new(), move |v| drop(v));
+    let mut tables = LinearGuard::new(Vec::<Table>::new(), move |v| drop(v));
+    let mut ranges = LinearGuard::new(Vec::new(), |v| drop(v));
     push(&mut ranges, (0, cmds_end))?;
-    let mut vm_ranges = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    let mut vm_ranges = LinearGuard::new(Vec::new(), |v| drop(v));
     let mut symtab = None;
     let mut dysymtab = None;
 

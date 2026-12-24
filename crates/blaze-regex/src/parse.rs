@@ -137,7 +137,7 @@ pub struct Ast<A: Allocator> {
 impl<A: Allocator> Drop for Ast<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.storage);
-        replace_linear(&mut self.capture_names, cap::String::new()).drop_with(erased.handle());
+        drop(replace_linear(&mut self.capture_names, cap::String::new()));
     }
 }
 
@@ -272,12 +272,12 @@ fn parse_with_stacks<A: Allocator + Copy>(
     let mut children: Vec<NodeId, A> = Vec::new_in(storage);
     let mut ranges: Vec<CharRange, A> = Vec::new_in(storage);
     let mut named_captures: Vec<NamedCapture, A> = Vec::new_in(storage);
-    let mut declarations = LinearGuard::new(cap::BTreeSet::<&str>::new(), move |v| v.drop_with(alloc));
-    let mut capture_names = LinearGuard::new(cap::String::new(), move |v| v.drop_with(alloc));
+    let mut declarations = LinearGuard::new(cap::BTreeSet::<&str>::new(), move |v| drop(v));
+    let mut capture_names = LinearGuard::new(cap::String::new(), move |v| drop(v));
 
-    let mut frames = LinearGuard::new(cap::Vec::<GroupFrame>::new(), move |v| v.drop_with(alloc));
-    let mut seq_stack = LinearGuard::new(cap::Vec::<NodeId>::new(), move |v| v.drop_with(alloc));
-    let mut alt_stack = LinearGuard::new(cap::Vec::<NodeId>::new(), move |v| v.drop_with(alloc));
+    let mut frames = LinearGuard::new(cap::Vec::<GroupFrame>::new(), move |v| drop(v));
+    let mut seq_stack = LinearGuard::new(cap::Vec::<NodeId>::new(), move |v| drop(v));
+    let mut alt_stack = LinearGuard::new(cap::Vec::<NodeId>::new(), move |v| drop(v));
 
     frames.push(GroupFrame {
             open_offset: 0,

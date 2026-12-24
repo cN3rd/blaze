@@ -207,21 +207,21 @@ pub(crate) struct Row {
 
 /// The rows of one `why_no` evaluation.
 pub(crate) struct NoLog<'a> {
-    rows: Guarded<'a, CapVec<Row>>,
+    rows: CapVec<Row>,
     index: Map<u32, u32, FixedState, Alloc<'a>>,
 }
 
 impl<'a> NoLog<'a> {
     pub(crate) fn new_in(alloc: Alloc<'a>) -> NoLog<'a> {
         NoLog {
-            rows: guard(CapVec::new(), alloc),
+            rows: CapVec::new(),
             index: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
         }
     }
 
     /// Empty, for the next `why_no`.
     pub(crate) fn clear(&mut self) {
-        self.rows.0.clear();
+        self.rows.clear();
         self.index.clear();
     }
 
@@ -232,7 +232,7 @@ impl<'a> NoLog<'a> {
 
     /// Whether `rows` has reached [`MAX_WHY_ROWS`] and can record no further inputs.
     pub(crate) fn is_full(&self) -> bool {
-        self.rows.0.len() >= MAX_WHY_ROWS
+        self.rows.len() >= MAX_WHY_ROWS
     }
 
     /// Drops `input`'s row when its frame succeeded (`ans.is_some()`), so passing subgoals never
@@ -240,11 +240,11 @@ impl<'a> NoLog<'a> {
     pub(crate) fn discard(&mut self, input: u32) {
         let Some(idx) = self.index.remove(&input) else { return };
         let Ok(i) = usize::try_from(idx) else { return };
-        if i >= self.rows.0.len() {
+        if i >= self.rows.len() {
             return;
         }
-        self.rows.0.swap_remove(i);
-        if let Some(moved) = self.rows.0.get(i) {
+        self.rows.swap_remove(i);
+        if let Some(moved) = self.rows.get(i) {
             self.index.insert(moved.input, idx);
         }
     }
@@ -252,15 +252,15 @@ impl<'a> NoLog<'a> {
     fn row_mut(&mut self, input: u32) -> Option<&mut Row> {
         if let Some(&idx) = self.index.get(&input) {
             let Ok(i) = usize::try_from(idx) else { return None };
-            return self.rows.0.get_mut(i);
+            return self.rows.get_mut(i);
         }
-        if self.rows.0.len() >= MAX_WHY_ROWS {
+        if self.rows.len() >= MAX_WHY_ROWS {
             return None;
         }
-        let Ok(idx) = u32::try_from(self.rows.0.len()) else { return None };
-        {  self.rows.0.push(Row { input, failed: None, refused: 0, first_refused: None, negative: None }) };
+        let Ok(idx) = u32::try_from(self.rows.len()) else { return None };
+        {  self.rows.push(Row { input, failed: None, refused: 0, first_refused: None, negative: None }) };
         self.index.insert(input, idx);
-        self.rows.0.last_mut()
+        self.rows.last_mut()
     }
 
     /// A frame for `input` began: its row exists even if no candidate comes (a leaf of
@@ -306,7 +306,7 @@ impl<'a> NoLog<'a> {
         let leaf = loop {
             let Some(&idx) = self.index.get(&input) else { break Leaf::NotKept };
             let Ok(i) = usize::try_from(idx) else { break Leaf::NotKept };
-            let Some(row) = self.rows.0.get(i) else { break Leaf::NotKept };
+            let Some(row) = self.rows.get(i) else { break Leaf::NotKept };
             if path.revisit(i) {
                 let _ = steps.pop();
                 break Leaf::Cycle;

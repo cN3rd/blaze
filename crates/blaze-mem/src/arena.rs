@@ -57,7 +57,7 @@ pub(crate) fn collect_in<'a, T>(
         let values = cap::Vec::<T>::with_capacity(items.size_hint().0);
         // Returning the top block rewinds the frame even when iteration unwinds.
         // DropWith<Arena> only drops elements and would retain every temporary buffer.
-        let mut out = LinearGuard::new(values, move |values| values.drop_with(arena.alloc()));
+        let mut out = LinearGuard::new(values, move |values| drop(values));
         out.extend(items);
         out
     }

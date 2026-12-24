@@ -176,7 +176,7 @@ pub struct TraitImplIndexBuilder<'a> {
 
 impl Drop for TraitImplIndexBuilder<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.entries, Vec::new()).drop_with(self.alloc);
+        drop(blaze_own::replace_linear(&mut self.entries, Vec::new()));
     }
 }
 
@@ -222,14 +222,14 @@ impl<'a> TraitImplIndexBuilder<'a> {
         let rows = { Soa::<Bucket>::with_capacity(count, alloc) };
         let mut rows = guard(rows, alloc);
         let members = { CompactVec::<ImplId>::with_capacity(self.entries.len()) };
-        let mut members = guard(members, alloc);
+        let mut members = members;
         // Sorted runs give the prefix offsets directly, including blanket runs.
         let mut i = 0;
         while i < self.entries.len() {
             let (t, s, _) = self.entries[i];
             let Ok(start) = len32(i) else { panic!("impl member offset") };
             while i < self.entries.len() && (self.entries[i].0, self.entries[i].1) == (t, s) {
-                members.0.push(self.entries[i].2);
+                members.push(self.entries[i].2);
                 i += 1;
             }
             let Ok(end) = len32(i) else { panic!("impl member offset") };
@@ -250,13 +250,13 @@ pub struct TraitImplIndex<'a> {
     index: Index<'a>,
     rows: Guard<'a, Soa<Bucket>>,
     has_blankets: bool,
-    members: Guard<'a, CompactVec<ImplId>>,
+    members: CompactVec<ImplId>,
 }
 
 impl TraitImplIndex<'_> {
     pub fn lookup(&self, trait_id: TraitId, shape: SelfShapeKey) -> ImplSlice<'_> {
         let (ts, ss, starts, ends) = self.rows.0.columns();
-        let members = self.members.0.as_slice();
+        let members = self.members.as_slice();
         let find = |key: SelfShapeKey| -> &[ImplId] {
             match self.index.probe(hash::row(0, trait_id.0, key.0), |r| {
                 ts[ix(r)] == trait_id && ss[ix(r)] == key
@@ -362,7 +362,7 @@ impl TraitImplIndex<'_> {
         let (ids, keys, _, member_ends) = self.rows.0.columns();
         let runs = ids.len();
         let traits = ids.windows(2).filter(|p| p[0] != p[1]).count() + usize::from(runs != 0);
-        let members = self.members.0.as_slice();
+        let members = self.members.as_slice();
         let splits = traits.checked_add(runs).ok_or(ImplIndexError::Overflow)?;
         let counts = [traits, traits, runs, runs, members.len(), splits];
         let mut offsets = [0; 6];

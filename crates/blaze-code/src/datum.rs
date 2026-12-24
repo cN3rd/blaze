@@ -187,9 +187,9 @@ impl<'a> Names<'a> {
 
 fn release_names(#[blaze::consumes] names: Names<'_>) {
     let Names { index, rows, text, alloc } = names;
-    let _text = LinearGuard::new(text, |v| v.drop_with(alloc));
-    let _rows = LinearGuard::new(rows, |v| v.drop_with(alloc));
-    index.drop_with(alloc);
+    let _text = LinearGuard::new(text, |v| drop(v));
+    let _rows = LinearGuard::new(rows, |v| drop(v));
+    drop(index);
 }
 
 impl Drop for Datum<'_> {
@@ -281,13 +281,13 @@ impl<'a> Datum<'a> {
         for t in targets.iter() {
             allowed(*t)?;
         }
-        let mut order = LinearGuard::new(Vec::<u32>::with_capacity(targets.len()), |v| v.drop_with(alloc));
+        let mut order = LinearGuard::new(Vec::<u32>::with_capacity(targets.len()), |v| drop(v));
         for i in 0..targets.len() {
             order.push(target_index(i));
         }
         order.sort_unstable_by(|&a, &b| targets[datum_index(a)].cmp(&targets[datum_index(b)]));
-        let mut renumber = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(0u32, targets.len())), |v| v.drop_with(alloc));
-        let mut sorted = LinearGuard::new(Vec::with_capacity(targets.len()), |v| v.drop_with(alloc));
+        let mut renumber = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(0u32, targets.len())), |v| drop(v));
+        let mut sorted = LinearGuard::new(Vec::with_capacity(targets.len()), |v| drop(v));
         for &old in order.iter() {
             let old = datum_index(old);
             let t = targets[old];

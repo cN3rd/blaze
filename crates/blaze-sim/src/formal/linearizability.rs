@@ -147,7 +147,7 @@ impl DropWith<Alloc<'_>> for LinearizableProof {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.order.drop_with(alloc);
+        drop(self.order);
     }
 }
 
@@ -164,7 +164,7 @@ impl DropWith<Alloc<'_>> for NonLinearizableWitness {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.minimal_ops.drop_with(alloc);
+        drop(self.minimal_ops);
     }
 }
 
@@ -265,7 +265,7 @@ fn parse_history<Arg: Copy, Ret: Copy>(
 ) -> Result<(CompactVec<OpRecord<Arg, Ret>>, OpMask), HistoryError> {
     let mut ops = LinearGuard::new(
         CompactVec::new(),
-        move |v: CompactVec<OpRecord<Arg, Ret>>| v.drop_with(alloc),
+        move |v: CompactVec<OpRecord<Arg, Ret>>| drop(v),
     );
     let mut completed = OpMask::EMPTY;
 
@@ -351,11 +351,11 @@ fn solve_wing_gong<S: SequentialSpec>(
 
     let mut stack = LinearGuard::new(
         CompactVec::new(),
-        move |v: CompactVec<SearchFrame<S::State>>| v.drop_with(alloc),
+        move |v: CompactVec<SearchFrame<S::State>>| drop(v),
     );
     let mut visited = LinearGuard::new(
         CompactVec::new(),
-        move |v: CompactVec<(OpMask, S::State)>| v.drop_with(alloc),
+        move |v: CompactVec<(OpMask, S::State)>| drop(v),
     );
 
     let init_state = spec.initial_state();
@@ -408,7 +408,7 @@ fn solve_wing_gong<S: SequentialSpec>(
                 let mut order = LinearGuard::new(
                     <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(stack.len())
                         .map_err(|_| HistoryError::AllocFailure)?,
-                    move |v: CompactVec<OpId>| v.drop_with(alloc),
+                    move |v: CompactVec<OpId>| drop(v),
                 );
                 for ancestor in stack.as_slice() {
                     if let Some(id) = ancestor.chosen_op {
@@ -466,7 +466,7 @@ pub fn check_linearizability<S: SequentialSpec>(
     let (ops_raw, completed) = parse_history(history, alloc)?;
     let ops = LinearGuard::new(
         ops_raw,
-        move |v: CompactVec<OpRecord<S::Arg, S::Ret>>| v.drop_with(alloc),
+        move |v: CompactVec<OpRecord<S::Arg, S::Ret>>| drop(v),
     );
 
     let mut all_active = OpMask::EMPTY;
@@ -513,7 +513,7 @@ pub fn check_linearizability<S: SequentialSpec>(
                             )? {
                                 SolveResult::Unsat { steps } => (steps, true),
                                 SolveResult::Found { order, steps } => {
-                                    order.drop_with(alloc);
+                                    drop(order);
                                     (steps, false)
                                 }
                                 SolveResult::BudgetExceeded { steps: probe_steps } => {
@@ -540,7 +540,7 @@ pub fn check_linearizability<S: SequentialSpec>(
             let mut minimal_ops = CompactVec::new();
             for (k, op) in ops.as_slice().iter().enumerate() {
                 if minimal.contains(k) && ({ minimal_ops.push(op.op_id); false }) {
-                    minimal_ops.drop_with(alloc);
+                    drop(minimal_ops);
                     return Err(HistoryError::AllocFailure);
                 }
             }
@@ -566,7 +566,7 @@ pub fn verify_linearization_proof<S: SequentialSpec>(
         parse_history(history, alloc).map_err(ProofCheckError::InvalidHistory)?;
     let ops = LinearGuard::new(
         ops_raw,
-        move |v: CompactVec<OpRecord<S::Arg, S::Ret>>| v.drop_with(alloc),
+        move |v: CompactVec<OpRecord<S::Arg, S::Ret>>| drop(v),
     );
 
     let mut seen = OpMask::EMPTY;

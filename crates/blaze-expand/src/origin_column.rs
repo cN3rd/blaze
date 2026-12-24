@@ -277,10 +277,10 @@ pub fn text_origin(origin: TokenOrigin, input: InputIndex<'_>) -> TextOrigin {
 /// item's tokens from its last one back are the written text's until the first that differs
 /// (kind and text). Entry `i` is `Some(j)`: the macro's input token `i` is the written token
 /// `j`; `None`: rewritten. A loop, no recursion.
-pub fn align_suffix<'a>(item: &TokenStream<'_>, written: &TokenStream<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, Option<u32>> {
+pub fn align_suffix<'a>(item: &TokenStream<'_>, written: &TokenStream<'_>, alloc: Alloc<'a>) -> GuardedVec<Option<u32>> {
     let (a, b) = (item.tokens(), written.tokens());
     let mut out = {
-        GuardedVec::new(guard(Vec::<Option<u32>>::from_iter(core::iter::repeat_n(None, a.len())), alloc))
+        GuardedVec::new(Vec::<Option<u32>>::from_iter(core::iter::repeat_n(None, a.len())))
     };
     for ((slot, x), (j, y)) in out.iter_mut().zip(a).rev().zip(b.iter().enumerate().rev()) {
         if x.kind != y.kind || item.text_of(x) != written.text_of(y) {
@@ -351,26 +351,26 @@ fn place32(at: usize) -> Result<u32, ColumnError> {
 }
 
 /// The column, as its writer builds it.
-pub struct OriginColumn<'a> {
-    rows: Guarded<'a, Vec<OriginRow>>,
+pub struct OriginColumn {
+    rows: Vec<OriginRow>,
 }
 
-impl Clone for OriginColumn<'_> {
+impl Clone for OriginColumn {
     fn clone(&self) -> Self {
         let alloc = self.rows.1;
-        Self { rows: guard(<[_]>::to_vec(self.rows()), alloc) }
+        Self { rows: <[_]>::to_vec(self.rows()) }
     }
 }
 
-impl core::fmt::Debug for OriginColumn<'_> {
+impl core::fmt::Debug for OriginColumn {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("OriginColumn").field("rows", &self.rows()).finish()
     }
 }
 
-impl<'a> OriginColumn<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> OriginColumn<'a> {
-        OriginColumn { rows: guard(Vec::new(), alloc) }
+impl<'a> OriginColumn {
+    pub fn new_in(alloc: Alloc<'a>) -> OriginColumn {
+        OriginColumn { rows: Vec::new() }
     }
 
     /// Adds the next token's row: `start..end` in the text, at or after the last row's end (so
@@ -383,7 +383,7 @@ impl<'a> OriginColumn<'a> {
             return Err(ColumnError::Unsorted { row: place32(self.rows().len())?, start, end, previous_start, previous_end });
         }
         { 
-            self.rows.0.push(OriginRow { start, end, origin, mark });
+            self.rows.push(OriginRow { start, end, origin, mark });
         }
         Ok(())
     }
@@ -404,7 +404,7 @@ impl<'a> OriginColumn<'a> {
         places: &[(u32, u32)],
         mut mark_at: impl FnMut(u32) -> Option<TextMark>,
         alloc: Alloc<'a>,
-    ) -> Result<OriginColumn<'a>, ColumnError> {
+    ) -> Result<OriginColumn, ColumnError> {
         let mut column = OriginColumn::new_in(alloc);
         let mut previous: Option<(u32, u32)> = None;
         for (i, &(start, end)) in places.iter().enumerate() {
@@ -418,7 +418,7 @@ impl<'a> OriginColumn<'a> {
     }
 
     pub fn rows(&self) -> &[OriginRow] {
-        &self.rows.0
+        &self.rows
     }
 
     /// The column's bytes ([`OriginsRef::open`] reads them), appended to `out`. The mark table is
@@ -435,8 +435,8 @@ impl<'a> OriginColumn<'a> {
     }
 
     pub(crate) fn write_in(&self, mut put: impl FnMut(&[u8]), alloc: Alloc<'_>) -> Result<(), ColumnError> {
-        let mut storage = guard(Vec::<[u8; MARK]>::new(), alloc);
-        let marks = &mut storage.0;
+        let mut storage = Vec::<[u8; MARK]>::new();
+        let marks = &mut storage;
         // Collapse runs before materializing the 84-byte keys. Unmarked rows need no key.
         let mut previous = None;
         for mark in self.rows().iter().filter_map(|row| row.mark.as_ref()) {
@@ -664,10 +664,10 @@ impl InputShape {
 /// Each token's bytes in `input` (the call's input as it is today), in the index space the
 /// column's [`TextOrigin::Input`] counts in: lexed exactly as the expander lexed it, so the n-th
 /// place is the n-th token's.
-pub fn input_places<'a>(input: &str, shape: InputShape, edition: Edition, alloc: Alloc<'a>) -> Result<GuardedVec<'a, (u32, u32)>, LexError> {
+pub fn input_places<'a>(input: &str, shape: InputShape, edition: Edition, alloc: Alloc<'a>) -> Result<GuardedVec<(u32, u32)>, LexError> {
     {
-        let mut places = guard(Vec::<(u32, u32)>::new(), alloc);
-        crate::tokens::lex_placed(input, shape, edition, alloc, Some(|n, place| places.0.resize(n, place)))?;
+        let mut places = Vec::<(u32, u32)>::new();
+        crate::tokens::lex_placed(input, shape, edition, alloc, Some(|n, place| places.resize(n, place)))?;
         Ok(GuardedVec::new(places))
     }
 }

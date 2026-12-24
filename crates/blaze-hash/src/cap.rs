@@ -1893,7 +1893,7 @@ impl<'a, K, V, S> DropWith<Alloc<'a>> for OrderMap<K, V, S> {
             // SAFETY: `c` was allocated via `raw::allocate::<u32, _>` in `cx`.
             unsafe { raw::deallocate::<u32, _>(c, u32_usize(g), &cx) };
         });
-        entries.drop_with(cx);
+        drop(entries);
     }
 }
 
@@ -1902,7 +1902,7 @@ impl<'a, K, V, S> DropWith<Bump<'a>> for OrderMap<K, V, S> {
     #[blaze::consumes]
     fn drop_with(self, cx: Bump<'a>) {
         let Self { entries, .. } = self;
-        entries.drop_with(cx);
+        drop(entries);
     }
 }
 
@@ -1911,7 +1911,7 @@ impl<'a, K, V, S> DropWith<Arena<'a>> for OrderMap<K, V, S> {
     #[blaze::consumes]
     fn drop_with(self, cx: Arena<'a>) {
         let Self { entries, .. } = self;
-        entries.drop_with(cx);
+        drop(entries);
     }
 }
 

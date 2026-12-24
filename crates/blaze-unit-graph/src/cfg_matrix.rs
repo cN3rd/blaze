@@ -154,7 +154,7 @@ impl OwnedCfgAtom {
         let mut atom = Scoped::new(Self { name, value: None }, alloc);
         if let Some(value) = spec.value {
             let value = blaze_own::cap::try_to_owned(value)?;
-            blaze_own::replace_linear(&mut atom.value, Some(value)).drop_with(alloc);
+            drop(blaze_own::replace_linear(&mut atom.value, Some(value)));
         }
         Ok(atom.into_inner())
     }
@@ -200,8 +200,8 @@ impl fmt::Debug for OwnedCfgAtom {
 impl DropWith<Alloc<'_>> for OwnedCfgAtom {
     fn drop_with(self, alloc: Alloc<'_>) {
         let Self { name, value } = self;
-        let _value = Scoped::new(value, alloc);
-        name.drop_with(alloc);
+        let _value = value;
+        drop(name);
     }
 }
 
@@ -322,7 +322,7 @@ impl fmt::Debug for UnreachableCfg {
 
 impl DropWith<Alloc<'_>> for UnreachableCfg {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.expr.drop_with(alloc);
+        drop(self.expr);
     }
 }
 
@@ -613,7 +613,7 @@ impl DropWith<Alloc<'_>> for Cnf {
     fn drop_with(self, alloc: Alloc<'_>) {
         let Self { num_vars: _, lits, offs, trivially_unsat: _ } = self;
         let _offs = Scratch { values: offs, alloc };
-        lits.drop_with(alloc);
+        drop(lits);
     }
 }
 
@@ -676,7 +676,7 @@ impl DropWith<Alloc<'_>> for SolverScratch {
         let _seen = Scratch { values: seen, alloc };
         let _trail = Scratch { values: trail, alloc };
         let _trail_lim = Scratch { values: trail_lim, alloc };
-        learnt.drop_with(alloc);
+        drop(learnt);
     }
 }
 
@@ -1444,7 +1444,7 @@ fn fill_plan(
     // Keep the base model as the default slice only when there are no obligations.
     if ob_count != 0 {
         let Some(base) = raw_models.pop() else { return Err(CfgMatrixError::SolverInvariant) };
-        base.drop_with(alloc);
+        drop(base);
         for (seed_idx, &seed_lit) in obligations.as_slice().iter().enumerate() {
             if *covered.as_slice().get(seed_idx).ok_or(CfgMatrixError::SolverInvariant)? != 0 {
                 continue;
@@ -1489,7 +1489,7 @@ fn fill_plan(
                 cube.push(cand_lit);
                 match solve_cnf(cnf, cube.as_slice(), &mut fuel, alloc)? {
                     SatOutcome::Sat(new_model) => {
-                        blaze_own::replace_linear(best_model, new_model.into_inner()).drop_with(alloc);
+                        drop(blaze_own::replace_linear(best_model, new_model.into_inner()));
                     }
                     SatOutcome::Unsat => {
                         if cube.pop() != Some(cand_lit) {

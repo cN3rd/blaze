@@ -169,7 +169,7 @@ impl<A: Allocator + Copy> Drop for EGraph<A> {
             let _parents = replace_linear(&mut self.parent, Vec::new());
             // Unvisited classes still need per-list cleanup if deallocation unwinds.
             let mut classes = LinearGuard::new(replace_linear(&mut self.classes, Vec::new()), |v| {
-                v.drop_with_alloc_elems(storage.handle());
+                drop(v);
             });
             while let Some(nodes) = classes.pop() {
                 drop(nodes);

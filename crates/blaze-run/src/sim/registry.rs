@@ -25,7 +25,7 @@ impl Processes for Table {
     }
 }
 
-fn apply(effects: &mut GuardedVec<'_, Effect>, directory: &mut BTreeMap<Name, GuardedVec<'static, u8>>) {
+fn apply(effects: &mut GuardedVec<Effect>, directory: &mut BTreeMap<Name, GuardedVec<u8>>) {
     for effect in effects.drain(..) {
         match effect {
             Effect::Put { name, bytes } => {
@@ -42,7 +42,7 @@ fn apply(effects: &mut GuardedVec<'_, Effect>, directory: &mut BTreeMap<Name, Gu
 fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let mut table = Table(BTreeMap::new());
     let mut runs: BTreeMap<Pid, Registry> = BTreeMap::new();
-    let mut directory: BTreeMap<Name, GuardedVec<'static, u8>> = BTreeMap::new();
+    let mut directory: BTreeMap<Name, GuardedVec<u8>> = BTreeMap::new();
     let mut effects = GuardedVec::new_in(blaze_own::testing::heap().alloc());
     let mut starts = 0u64;
     let steps = tape.range(1..80, "steps");
@@ -80,7 +80,7 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             _ => {
                 let mut registry = Registry::new();
                 registry.plant = plant;
-                let listing: GuardedVec<'static, (Name, &[u8])> =
+                let listing: GuardedVec<(Name, &[u8])> =
                     directory.iter().map(|(name, bytes)| (*name, bytes.as_slice())).collect();
                 let listed = BrandedAlloc::scope(blaze_own::testing::heap().alloc(), |alloc| -> Result<usize, Broke> {
                     let mut live = LinearGuard::new(Entries::new(), |entries| entries.free(alloc));
@@ -121,7 +121,7 @@ fn the_oracle_catches_a_pid_taken_for_its_run() {
 fn a_batch_of_events_reads_back_as_written() {
     check(Config::cases(200), |tape| {
         let rows = tape.index(12, "rows");
-        let events: GuardedVec<'static, RunEvent> = (0..rows)
+        let events: GuardedVec<RunEvent> = (0..rows)
             .map(|_| {
                 let at = Nanos(tape.next_u64("at"));
                 let one = InstanceKey(key(tape.next_u64("key")));

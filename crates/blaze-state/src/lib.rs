@@ -43,7 +43,7 @@ use blaze_ids::ContentId;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, TextHead, cap};
 
 fn scratch<'a, T>(alloc: Alloc<'a>) -> LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a> {
-    LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc))
+    LinearGuard::new(cap::Vec::new(), move |v| drop(v))
 }
 
 fn push_scratch<T>(items: &mut cap::Vec<T>, item: T) -> Result<(), StateError> {

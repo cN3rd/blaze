@@ -507,7 +507,7 @@ struct PackTable<'i> {
 impl<'a> DropWith<Alloc<'a>> for PackTable<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.sorted_offsets.drop_with(alloc);
+        drop(self.sorted_offsets);
     }
 }
 
@@ -528,7 +528,7 @@ impl PackTable<'_> {
                     return Err((pair[1].0, StoreWhy::IdxOffset { entry: pair[1].1 }));
                 }
             }
-            replace_linear(&mut self.sorted_offsets, Some(LinearGuard::dismiss(offsets))).drop_with(storage);
+            drop(replace_linear(&mut self.sorted_offsets, Some(LinearGuard::dismiss(offsets))));
         }
         let offsets = self.sorted_offsets.as_ref().ok_or((offset, StoreWhy::IdxShort))?.as_slice();
         let Ok(pos) = offsets.binary_search_by_key(&offset, |row| row.0) else {
@@ -565,7 +565,7 @@ impl<A: Allocator + core::alloc::AllocatorClone> Drop for ObjectDb<'_, A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
         let handle = storage.handle();
-        replace_linear(&mut self.locations, cap::Vec::new()).drop_with(handle);
+        drop(replace_linear(&mut self.locations, cap::Vec::new()));
         replace_linear(&mut self.packs, cap::Vec::new()).drop_with_each(handle);
     }
 }

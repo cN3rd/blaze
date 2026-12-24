@@ -294,7 +294,7 @@ pub fn parse_in<'a>(
     let mut table = Table::new_in(alloc);
     let mut parsed = LinearGuard::new(
         CapVec::<(blaze_semver::Version<Alloc<'a>>, u32, &[u8])>::new(),
-        |rows| rows.drop_with(alloc),
+        |rows| drop(rows),
     );
     let mut scratch = String::new_in(alloc);
     let mut no = 0u32;
@@ -316,7 +316,7 @@ pub fn parse_in<'a>(
     let mut order = LinearGuard::new(
         { <CapVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(parsed.len()) }
             .map_err(|why| refused(0, Field::File, Bad::Alloc(why.into())))?,
-        |indices| indices.drop_with(alloc),
+        |indices| drop(indices),
     );
     {
         let table = &table;

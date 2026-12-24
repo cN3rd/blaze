@@ -765,7 +765,7 @@ fn run_pack_and_wire_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
         raw.extend_from_slice(
             b"POST /repo.git/git-upload-pack HTTP/1.1\r\nHost: localhost\r\nGit-Protocol: version=2\r\nTransfer-Encoding: chunked\r\n\r\n",
         );
-        raw.extend_from_slice(hex_len.0.as_bytes());
+        raw.extend_from_slice(hex_len.as_bytes());
         raw.extend_from_slice(&ls_req);
         raw.extend_from_slice(b"\r\n0\r\n\r\n");
         raw

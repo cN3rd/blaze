@@ -266,7 +266,7 @@ impl Release for Alloc<'_> {
     #[inline]
     #[blaze::consumes]
     fn buffer<T>(self, items: cap::Vec<T>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
@@ -278,19 +278,19 @@ impl Release for Alloc<'_> {
     #[inline]
     #[blaze::consumes]
     fn tree<K, V>(self, items: BTreeMap<K, V>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
     #[blaze::consumes]
     fn set<T>(self, items: BTreeSet<T>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
     #[blaze::consumes]
     fn toggles(self, bits: Option<CapBitCol>) {
-        bits.drop_with(self);
+        drop(bits);
     }
 }
 
@@ -300,25 +300,25 @@ impl Release for Bump<'_> {
     #[inline]
     #[blaze::consumes]
     fn buffer<T>(self, items: cap::Vec<T>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
     #[blaze::consumes]
     fn tree<K, V>(self, items: BTreeMap<K, V>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
     #[blaze::consumes]
     fn set<T>(self, items: BTreeSet<T>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
     #[blaze::consumes]
     fn toggles(self, bits: Option<CapBitCol>) {
-        bits.drop_with(self);
+        drop(bits);
     }
 }
 
@@ -328,25 +328,25 @@ impl Release for Arena<'_> {
     #[inline]
     #[blaze::consumes]
     fn buffer<T>(self, items: cap::Vec<T>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
     #[blaze::consumes]
     fn tree<K, V>(self, items: BTreeMap<K, V>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
     #[blaze::consumes]
     fn set<T>(self, items: BTreeSet<T>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
     #[blaze::consumes]
     fn toggles(self, bits: Option<CapBitCol>) {
-        bits.drop_with(self);
+        drop(bits);
     }
 }
 

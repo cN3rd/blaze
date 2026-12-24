@@ -17,7 +17,7 @@ type Release<'a> = (Text<'a>, Version<Alloc<'a>>);
 
 /// Keep partially parsed rows owned across every validation exit.
 fn pending_rows<'a, T>(alloc: Alloc<'a>) -> LinearGuard<CapVec<T>, impl FnOnce(CapVec<T>) + 'a> {
-    LinearGuard::new(CapVec::new(), move |rows: CapVec<T>| rows.drop_with(alloc))
+    LinearGuard::new(CapVec::new(), move |rows: CapVec<T>| drop(rows))
 }
 
 /// A single Cargo feature name, without dependency activation or forwarding syntax.
@@ -60,11 +60,11 @@ pub(super) struct RawWorkspace<'a> {
 impl Drop for RawWorkspace<'_> {
     fn drop(&mut self) {
         let alloc = *self.globs.allocator();
-        take_option(&mut self.members).drop_with(alloc);
+        drop(take_option(&mut self.members));
         for patterns in self.globs.values_mut() {
-            replace_linear(patterns, CapVec::new()).drop_with(alloc);
+            drop(replace_linear(patterns, CapVec::new()));
         }
-        replace_linear(&mut self.dependencies, CapVec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.dependencies, CapVec::new()));
     }
 }
 
@@ -221,10 +221,10 @@ pub(super) struct RawPackage<'a> {
 
 impl Drop for RawPackage<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.bins, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.extras, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.dependencies, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.features, CapVec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.bins, CapVec::new()));
+        drop(replace_linear(&mut self.extras, CapVec::new()));
+        drop(replace_linear(&mut self.dependencies, CapVec::new()));
+        drop(replace_linear(&mut self.features, CapVec::new()));
     }
 }
 

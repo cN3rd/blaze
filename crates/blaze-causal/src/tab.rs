@@ -99,7 +99,7 @@ fn overbroad_cells_value<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     limit: usize,
     alloc: Alloc<'a>,
 ) -> Result<Value<Alloc<'a>>, AllocFailure> {
-    let cells = LinearGuard::new(graph.overbroad_cells(limit, alloc)?, |v| v.drop_with(alloc));
+    let cells = LinearGuard::new(graph.overbroad_cells(limit, alloc)?, |v| drop(v));
     let mut list = Vec::with_capacity_in(cells.len().min(crate::graph::INITIAL_ROWS), alloc);
     for cell in cells.iter() {
         let mut row = Map::with_capacity_in(7, alloc);
@@ -138,7 +138,7 @@ fn ranked_roots_value<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     limit: usize,
     alloc: Alloc<'a>,
 ) -> Result<Value<Alloc<'a>>, AllocFailure> {
-    let roots = LinearGuard::new(graph.top_roots(limit, alloc)?, |v| v.drop_with(alloc));
+    let roots = LinearGuard::new(graph.top_roots(limit, alloc)?, |v| drop(v));
     let mut list = Vec::with_capacity_in(roots.len().min(crate::graph::INITIAL_ROWS), alloc);
     for root in roots.iter() {
         let mut row = Map::with_capacity_in(11, alloc);

@@ -682,8 +682,8 @@ fn merge_maps<A: Allocator + Copy + core::alloc::AllocatorClone>(
     storage: A,
     alloc: Alloc<'_>,
 ) -> Result<Value<A>, PointerError> {
-    let mut stack = LinearGuard::new(CapVec::<MergeFrame<A>>::new(), move |v| v.drop_with(alloc));
-    let mut pending = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+    let mut stack = LinearGuard::new(CapVec::<MergeFrame<A>>::new(), move |v| drop(v));
+    let mut pending = LinearGuard::new(CapVec::new(), move |v| drop(v));
     stack.push(merge_frame(None, root_target_map, root_patch_map, &mut pending, storage)?);
 
     loop {
@@ -787,7 +787,7 @@ pub fn query<'a, A: Allocator + Copy>(
     let erased = Erased::new(&out_alloc);
     let scratch = erased.handle();
     { let alloc = scratch;
-        let mut steps = LinearGuard::new(CapVec::new(), move |v| v.drop_with(scratch));
+        let mut steps = LinearGuard::new(CapVec::new(), move |v| drop(v));
         parse_jsonpath_into(expr, limits.most_segments, &mut steps)?;
         eval_parsed_path(root, steps.as_slice(), expr, limits, out_alloc, alloc)
     }
@@ -810,8 +810,8 @@ fn eval_parsed_path<'a, A: Allocator + Copy>(
         return Err(PointerError::TooManyMatches { limit: 0 });
     }
     let mut result = Vec::new_in(storage);
-    let mut scratch = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
-    let mut worklist = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+    let mut scratch = LinearGuard::new(CapVec::new(), move |v| drop(v));
+    let mut worklist = LinearGuard::new(CapVec::new(), move |v| drop(v));
     // Alternate frontiers so the last step always writes directly into the public result.
     let mut in_result = steps.len() % 2 == 0;
     if in_result {

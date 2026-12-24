@@ -261,7 +261,7 @@ impl StagedCell {
     pub fn free(self, alloc: Alloc<'_>) {
         self.snippet.free(alloc);
         self.var_uses.drop_with_alloc_elems(alloc);
-        self.stale_var_names.drop_with_alloc_elems(alloc);
+        drop(self.stale_var_names);
         self.new_binding.drop_with(alloc);
         self.rendered.drop_with(alloc);
     }
@@ -314,8 +314,8 @@ impl CommitOutcome {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         self.evicted_slots.drop_with_alloc_elems(alloc);
-        self.bound_var.drop_with(alloc);
-        self.moved_vars.drop_with_alloc_elems(alloc);
+        drop(self.bound_var);
+        drop(self.moved_vars);
     }
 }
 
@@ -684,7 +684,7 @@ impl ReplSession {
     ) -> CommitOutcome {
         let StagedCell { next_turn, snippet, var_uses, stale_var_names, new_binding, rendered } =
             staged;
-        stale_var_names.drop_with_alloc_elems(alloc);
+        drop(stale_var_names);
         rendered.drop_with(alloc);
 
         let mut evicted_slots = CompactVec::new();
@@ -752,7 +752,7 @@ impl ReplSession {
             }
             Snippet::Binding { name, ty_text, rhs, src, .. } => {
                 drop(name);
-                ty_text.drop_with(alloc);
+                drop(ty_text);
                 drop(rhs);
                 drop(src);
 

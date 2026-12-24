@@ -14,11 +14,11 @@ use crate::guarded::{Guarded, guard};
 use crate::tokens::LitKind;
 
 /// UTF-8 text built in an allocator the caller names.
-pub struct Buf<'a>(Guarded<'a, String>);
+pub struct Buf(String);
 
-impl<'a> Buf<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Buf<'a> {
-        Buf(guard(String::new(), alloc))
+impl<'a> Buf {
+    pub(crate) fn new_in(alloc: Alloc<'a>) -> Buf {
+        Buf(String::new())
     }
 
     pub(crate) fn allocator(&self) -> Alloc<'a> {
@@ -27,29 +27,29 @@ impl<'a> Buf<'a> {
 
     pub(crate) fn push_str(&mut self, text: &str) {
         { 
-            self.0.0.push_str(text);
+            self.0.push_str(text);
         }
     }
 
     pub(crate) fn push_char(&mut self, char: char) {
         { 
-            self.0.0.push(char);
+            self.0.push(char);
         }
     }
 
     pub fn as_str(&self) -> &str {
-        self.0.0.as_str()
+        self.0.as_str()
     }
 
     pub(crate) fn clear(&mut self) {
-        self.0.0.clear();
+        self.0.clear();
     }
 
     /// Reserve the full write before appending characters or repeated fragments.
     pub(crate) fn check_output(&mut self, additional: usize) -> Result<(), StreamError> {
         crate::limit::check_table::<u8>(self.len(), additional, Table::Text)?;
         { 
-            self.0.0.try_reserve(additional).map_err(|_| StreamError::TooLarge { table: Table::Text })
+            self.0.try_reserve(additional).map_err(|_| StreamError::TooLarge { table: Table::Text })
         }
     }
 
@@ -68,7 +68,7 @@ impl<'a> Buf<'a> {
     }
 }
 
-impl core::ops::Deref for Buf<'_> {
+impl core::ops::Deref for Buf {
     type Target = str;
 
     fn deref(&self) -> &str {
@@ -76,13 +76,13 @@ impl core::ops::Deref for Buf<'_> {
     }
 }
 
-impl fmt::Debug for Buf<'_> {
+impl fmt::Debug for Buf {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_str(), f)
     }
 }
 
-impl fmt::Write for Buf<'_> {
+impl fmt::Write for Buf {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         self.push_output(text).map_err(|_| fmt::Error)
     }
@@ -146,7 +146,7 @@ pub(crate) fn bytes_piece(
     kind: LitKind,
     text: &str,
     suffix_len: u32,
-    out: &mut Buf<'_>,
+    out: &mut Buf,
 ) -> Result<(), LitError> {
     if suffix_len != 0 && !matches!(kind, LitKind::Integer | LitKind::Float) {
         return Err(LitError::Invalid);
@@ -331,7 +331,7 @@ pub(crate) fn string_value(
     kind: LitKind,
     text: &str,
     suffix_len: u32,
-    out: &mut Buf<'_>,
+    out: &mut Buf,
 ) -> Result<(), LitError> {
     let (body, _) = split_suffix(text, suffix_len)?;
     let mut result = Ok(());
@@ -369,7 +369,7 @@ pub(crate) fn concat_piece(
     text: &str,
     suffix_len: u32,
     negative: bool,
-    out: &mut Buf<'_>,
+    out: &mut Buf,
 ) -> Result<(), LitError> {
     let (body, _) = split_suffix(text, suffix_len)?;
     match kind {
@@ -491,7 +491,7 @@ fn integer_value(body: &str) -> Result<u128, LitError> {
 
 /// The inside of a `"…"` literal whose value is `value`, appended: `"`, `\` and the
 /// characters a string literal cannot hold as they are written as escapes.
-pub(crate) fn escape_str(value: &str, out: &mut Buf<'_>) -> Result<(), StreamError> {
+pub(crate) fn escape_str(value: &str, out: &mut Buf) -> Result<(), StreamError> {
     out.check_output(value.len())?;
     for ch in value.chars() {
         let mut utf8 = [0; 4];
@@ -516,7 +516,7 @@ pub(crate) fn escape_str(value: &str, out: &mut Buf<'_>) -> Result<(), StreamErr
 }
 
 /// The inside of a `b"…"` literal whose value is `bytes`, appended.
-pub(crate) fn escape_bytes(bytes: &[u8], out: &mut Buf<'_>) -> Result<(), StreamError> {
+pub(crate) fn escape_bytes(bytes: &[u8], out: &mut Buf) -> Result<(), StreamError> {
     out.check_output(bytes.len())?;
     for &byte in bytes {
         let text = match byte {

@@ -525,7 +525,7 @@ pub struct Octagon<'id> {
 impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for Octagon<'id> {
     #[inline]
     fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.matrix.drop_with(Erased::new(alloc.alloc()).handle());
+        drop(self.matrix);
     }
 }
 
@@ -1541,7 +1541,7 @@ impl<'id> Octagon<'id> {
         let handle = erased.handle();
         let mut out = LinearGuard::new(
             {  alloc_vec(n) }?,
-            move |v: CompactVec<i64>| v.drop_with(handle),
+            move |v: CompactVec<i64>| drop(v),
         );
         // Principal submatrices of a tightly closed integer DBM are exact
         // projections. Extend the prefix by satisfying all its incident

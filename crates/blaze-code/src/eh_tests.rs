@@ -55,7 +55,7 @@ fn rows_round_trip_and_every_break_is_refused() {
     let frame = Frame { x_pairs: 0b10001, d_pairs: 0b0010 };
     let rows = [row(24, 60, Action::Cleanup), row(40, 0, Action::Continue), row(48, 64, Action::Catch)];
     let pads = rows.map(Row::pad);
-    let mut raw_bytes = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+    let mut raw_bytes = LinearGuard::new(CapVec::new(), |v| drop(v));
     encode_raw_pads(&pads, &mut raw_bytes);
     let read = must_ok(unwind::from_raw_rows(Some(frame), &raw_bytes, 24 * 4, false), "decode raw unwind rows");
     assert_eq!(read.frame(), Some(frame));
@@ -297,7 +297,7 @@ fn expected(row: Row) -> Found {
 fn check(insts: u32, frame: Frame, rows: &[Row], planted: &[Row], unlisted: &[u32]) -> Result<Unwound, (u32, Found, Found)> {
     let alloc = blaze_own::testing::heap().alloc();
     let read = must_ok(unwind::of_rows(Some(frame), planted, insts * 4), "validate planted unwind rows");
-    let mut out = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(CapVec::new(), |v| drop(v));
     let placed = Placed { entry_at: ENTRY_AT, code_at: CODE_AT, personality: Some(PERSONALITY) };
     let made = must_ok(eh::entry(&read, placed, &mut (&mut *out, alloc)), "encode unwind entry");
     let b = out;
@@ -329,7 +329,7 @@ fn three_functions_read_back() {
     let alloc = blaze_own::testing::heap().alloc();
     // One: a frame and no pads: `zR`, no personality, no LSDA.
     let read = must_ok(unwind::of_rows(Some(Frame::PLAIN), &[], 8 * 4), "validate plain frame");
-    let mut out = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(CapVec::new(), |v| drop(v));
     let placed = Placed { entry_at: ENTRY_AT, code_at: CODE_AT, personality: None };
     let made = must_ok(eh::entry(&read, placed, &mut (&mut *out, alloc)), "encode plain frame entry");
     assert_eq!(made.lsda, None);
@@ -368,7 +368,7 @@ fn x86_64_eh_entry_encodes_sysv_amd64_cfa_and_lsda() {
     assert_eq!(frame.x64_prologue(), 7);
     let rows = [Row { start: 7, len: 5, landing: 19, action: Action::Cleanup }];
     let u = must_ok(unwind::of_rows_x86_64(Some(frame), &rows, 32), "validate x86-64 unwind rows");
-    let mut out = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(CapVec::new(), |v| drop(v));
     let placed = Placed { entry_at: ENTRY_AT, code_at: CODE_AT, personality: Some(PERSONALITY) };
     let made = must_ok(eh::entry(&u, placed, &mut (&mut *out, alloc)), "encode x86-64 entry");
     let entry_state = unwind_at(&out, CODE_AT);
@@ -398,7 +398,7 @@ fn a_pad_one_instruction_late_is_caught() {
 #[test]
 fn placed_ranges_must_fit_through_the_end_of_the_entry() {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut out = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(CapVec::new(), |v| drop(v));
     let plain = must_ok(unwind::of_rows(Some(Frame::PLAIN), &[], 32), "validate plain frame");
     let placed = Placed { entry_at: ENTRY_AT, code_at: u64::MAX - 31, personality: None };
     assert_eq!(eh::entry(&plain, placed, &mut (&mut *out, alloc)), Err(EhError::TooLarge { what: "code end" }));
@@ -426,7 +426,7 @@ fn placed_ranges_must_fit_through_the_end_of_the_entry() {
 #[should_panic(expected = "invalid AArch64 frame bits")]
 fn a64_program_rejects_unknown_saves() {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut out = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(CapVec::new(), |v| drop(v));
     eh::frame_program(Frame { x_pairs: 32, d_pairs: 0 }, &mut (&mut *out, alloc));
 }
 
@@ -434,6 +434,6 @@ fn a64_program_rejects_unknown_saves() {
 #[should_panic(expected = "System V AMD64 has no saved D pairs")]
 fn x64_program_rejects_arm_saves() {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut out = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(CapVec::new(), |v| drop(v));
     eh::x64_frame_program(Frame { x_pairs: 0, d_pairs: 1 }, &mut (&mut *out, alloc));
 }

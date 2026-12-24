@@ -671,8 +671,8 @@ impl<'a, 's> TypeDescArena<'a, 's> {
         )?;
         let mut out = GuardedVec::with_capacity_in(fields.len(), alloc);
         // The layout callback can unwind while spans are live.
-        let mut storage = crate::guarded::guard({ Vec::with_capacity(fields.len()) }, alloc);
-        let spans = &mut storage.0;
+        let mut storage = { Vec::with_capacity(fields.len()) };
+        let spans = &mut storage;
         for f in fields.as_slice() {
             let layout = lookup_field_layout(f);
             if !layout.align.is_power_of_two() || layout.offset % layout.align != 0
@@ -850,7 +850,7 @@ mod tests {
             panic!("expected Record");
         };
         assert_eq!(row.field_index("score"), Some(2));
-        let names = guard({ row.canonical_fields_str(a) }, a);
+        let names = { row.canonical_fields_str(a) };
         assert_eq!(names.0.as_str(), "age,name,score");
         assert_eq!(row.field("age").map(|f| f.ty), Some(i64_ty));
         assert_eq!(row.field("name").map(|f| f.ty), Some(string_ty));

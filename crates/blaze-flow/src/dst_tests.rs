@@ -169,7 +169,7 @@ fn path_verdicts(flow: &Air, st: &Inits<Alloc<'static>>, found: &[MoveFinding]) 
         }
     }
 
-    let mut states = { crate::guarded(<[_]>::to_vec(&[(flow.entry(), initial)]), alloc) };
+    let mut states = { <[_]>::to_vec(&[(flow.entry(), initial)]) };
     let mut cursor = 0;
     while let Some(&(s, mask)) = states.get(cursor) {
         cursor += 1;
@@ -199,7 +199,7 @@ fn path_verdicts(flow: &Air, st: &Inits<Alloc<'static>>, found: &[MoveFinding]) 
         });
     }
 
-    let mut expected = { crate::guarded(Vec::new(), alloc) };
+    let mut expected = { Vec::new() };
     for (index, row) in flow.stmts.iter().enumerate() {
         let s = Stmt(must_ok(u32::try_from(index), "tiny statement table"));
         let masks = states.iter().filter_map(|&(at, mask)| (at == s).then_some(mask));

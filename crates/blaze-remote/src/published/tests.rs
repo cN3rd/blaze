@@ -214,7 +214,7 @@ fn batch(tape: &Tape, reader: &mut Reader<'_>, origin: &Origin<'_>, keys: &[Cont
     let limits = *reader.limits();
     reader.begin(keys, *now).map_err(|error| Broke::Harness(std::format!("a batch was not begun: {error}")))?;
     let before = reader.report().waves;
-    let mut asks = LinearGuard::new(cap::Vec::<Ask>::new(), |v| v.drop_with(alloc));
+    let mut asks = LinearGuard::new(cap::Vec::<Ask>::new(), |v| drop(v));
     let mut replies: Vec<(u32, Result<usize, OriginError>), Alloc<'_>> = Vec::new_in(alloc);
     for _ in 0..10_000 {
         asks.clear();

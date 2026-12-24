@@ -67,7 +67,7 @@ fn record(n: u64) -> CodeRef {
 }
 
 /// The function targets of `n`'s record, in its order.
-fn targets(n: u64) -> GuardedVec<'static, Symbol> {
+fn targets(n: u64) -> GuardedVec<Symbol> {
     match n {
         A | B => GuardedVec::from_iter([symbol(X)]),
         C => GuardedVec::from_iter([symbol(X), symbol(A)]),
@@ -107,7 +107,7 @@ struct Program {
 
 /// What a delivered down message said, owned before its frame leaves the stream.
 enum Got {
-    Declare(GuardedVec<'static, Declared>),
+    Declare(GuardedVec<Declared>),
     Publish(SlotId, CodeRef),
     Failed(Needed, bool),
 }
@@ -115,20 +115,20 @@ enum Got {
 #[blaze::linear]
 struct Sim<'id> {
     parent: Parent<'id, 'static>,
-    out: GuardedVec<'static, Effect>,
+    out: GuardedVec<Effect>,
     /// The program's frames to the parent, and the parent's to the program, in order.
-    up: crate::guarded::Guard<'static, blaze_own::cap::Vec<u8>>,
-    down: crate::guarded::Guard<'static, blaze_own::cap::Vec<u8>>,
+    up: blaze_own::cap::Vec<u8>,
+    down: blaze_own::cap::Vec<u8>,
     ids: u64,
-    lookups: GuardedVec<'static, (SlotId, u64)>,
-    compiles: GuardedVec<'static, (SlotId, u64)>,
+    lookups: GuardedVec<(SlotId, u64)>,
+    compiles: GuardedVec<(SlotId, u64)>,
     /// The program's side: each symbol's slot as told, each slot's symbol, the bound words.
     slots: BTreeMap<u64, SlotId>,
     symbols: BTreeMap<SlotId, u64>,
     words: BTreeMap<SlotId, CodeRef>,
-    threads: GuardedVec<'static, Program>,
+    threads: GuardedVec<Program>,
     /// Each call of X that ran: the thread, the slot it went through, the code it reached.
-    x_calls: GuardedVec<'static, (usize, SlotId, CodeRef)>,
+    x_calls: GuardedVec<(usize, SlotId, CodeRef)>,
 }
 
 impl<'id> Sim<'id> {
@@ -147,7 +147,7 @@ impl<'id> Sim<'id> {
                 });
             }
         }
-        let effects: GuardedVec<'static, Effect> = self.out.drain(..).collect();
+        let effects: GuardedVec<Effect> = self.out.drain(..).collect();
         for effect in effects {
             match effect {
                 Effect::Lookup { slot, key } => self.lookups.push((slot, number(&key.function.0))),
@@ -182,13 +182,13 @@ impl<'id> Sim<'id> {
 
     fn send(&mut self, down: Down<'_>) -> Result<(), Broke> {
         self.ids += 1;
-        let (bytes, alloc) = &mut *self.down;
+        let bytes = &mut *self.down;
         down.encode(self.ids, &mut (bytes, *alloc)).map_err(harness)
     }
 
     fn ask(&mut self, up: Up) -> Result<(), Broke> {
         self.ids += 1;
-        let (bytes, alloc) = &mut *self.up;
+        let bytes = &mut *self.up;
         up.encode(self.ids, &mut (bytes, *alloc)).map_err(harness)
     }
 
@@ -236,13 +236,13 @@ impl<'id> Sim<'id> {
         tape: &Tape,
         alloc: &BrandedAlloc<'id, A>,
     ) -> Result<bool, Broke> {
-        let Some((item, took)) = split(self.up.0.as_slice()).map_err(harness)? else { return Ok(false) };
+        let Some((item, took)) = split(self.up.as_slice()).map_err(harness)? else { return Ok(false) };
         let (_, up) = Up::decode(item).map_err(harness)?;
         let cut = tape.index(item.len(), "cut");
         oracle(Up::decode(&item[..cut]).is_err(), || format!("an up frame cut to {cut} bytes was read"))?;
-        self.up.0.as_mut_slice().copy_within(took.., 0);
-        let remaining = self.up.0.len() - took;
-        self.up.0.truncate(remaining);
+        self.up.as_mut_slice().copy_within(took.., 0);
+        let remaining = self.up.len() - took;
+        self.up.truncate(remaining);
         // The modelled program never crashes: a fault frame here is the harness's own error.
         let Up::Need { need, thread } = up else { return Err(harness("the modelled program sent a fault report (Up::Fault)")) };
         let thread = ThreadId(thread.0);
@@ -260,7 +260,7 @@ impl<'id> Sim<'id> {
 
     /// The program reads the parent's next frame, if one is whole.
     fn deliver_down(&mut self, tape: &Tape) -> Result<bool, Broke> {
-        let Some((item, took)) = split(self.down.0.as_slice()).map_err(harness)? else { return Ok(false) };
+        let Some((item, took)) = split(self.down.as_slice()).map_err(harness)? else { return Ok(false) };
         let (_, down) = Down::decode(item).map_err(harness)?;
         let cut = tape.index(item.len(), "cut");
         oracle(Down::decode(&item[..cut]).is_err(), || format!("a down frame cut to {cut} bytes was read"))?;
@@ -311,9 +311,9 @@ impl<'id> Sim<'id> {
                 return Err(Broke::Oracle(String::from("the parent sent a live hot-patch frame: this simulation does not hot-patch")));
             }
         };
-        self.down.0.as_mut_slice().copy_within(took.., 0);
-        let remaining = self.down.0.len() - took;
-        self.down.0.truncate(remaining);
+        self.down.as_mut_slice().copy_within(took.., 0);
+        let remaining = self.down.len() - took;
+        self.down.truncate(remaining);
         match got {
             Got::Declare(pairs) => {
                 for pair in pairs {
@@ -431,8 +431,8 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             Sim {
                 parent,
                 out: GuardedVec::new_in(blaze_own::testing::heap().alloc()),
-                up: crate::guarded::guard(blaze_own::cap::Vec::new(), blaze_own::testing::heap().alloc()),
-                down: crate::guarded::guard(blaze_own::cap::Vec::new(), blaze_own::testing::heap().alloc()),
+                up: blaze_own::cap::Vec::new(),
+                down: blaze_own::cap::Vec::new(),
                 ids: 0,
                 lookups: GuardedVec::default(),
                 compiles: GuardedVec::default(),
@@ -494,8 +494,8 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         oracle(reached.iter().all(|(_, code)| *code == record(X)), || format!("the callee's calls reached {reached:?}"))?;
         let callers: BTreeSet<usize> = sim.x_calls.iter().map(|(at, ..)| *at).collect();
         oracle(callers.len() == THREADS, || format!("only threads {callers:?} called the callee"))?;
-        let told: GuardedVec<'static, u32> = sim.symbols.keys().map(|slot| slot.0).collect();
-        let declared: GuardedVec<'static, u32> = (0..sim.parent.declared()).collect();
+        let told: GuardedVec<u32> = sim.symbols.keys().map(|slot| slot.0).collect();
+        let declared: GuardedVec<u32> = (0..sim.parent.declared()).collect();
         oracle(told == declared, || format!("the slots told, {told:?}, are not the slots declared, {declared:?}"))
     })
 }

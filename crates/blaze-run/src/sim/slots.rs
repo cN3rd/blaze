@@ -28,21 +28,21 @@ const WATCHES: [Watch; 3] = [Watch::HEAT, Watch::MARK, Watch::hooks(Hooks::TRACE
 
 /// The program's memory as the driver has written it.
 struct Memory {
-    slot_words: GuardedVec<'static, Word>,
-    body_words: GuardedVec<'static, Word>,
-    placed: GuardedVec<'static, bool>,
-    freed: GuardedVec<'static, bool>,
+    slot_words: GuardedVec<Word>,
+    body_words: GuardedVec<Word>,
+    placed: GuardedVec<bool>,
+    freed: GuardedVec<bool>,
     epoch: u64,
 }
 
 struct Thread {
     id: ThreadId,
     /// The bodies its frames are in, the innermost last.
-    stack: GuardedVec<'static, Body>,
+    stack: GuardedVec<Body>,
 }
 
 fn carry(write: Write, memory: &mut Memory, threads: &[Thread]) -> Result<(), Broke> {
-    let grow = |flags: &mut GuardedVec<'static, bool>, body: Body| {
+    let grow = |flags: &mut GuardedVec<bool>, body: Body| {
         if flags.len() <= idx(body.0) {
             flags.resize(idx(body.0) + 1, false);
         }
@@ -123,7 +123,7 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         let mut newest = [Word::NEED; idx(SLOTS)];
         let mut pending: VecDeque<Write> = VecDeque::new();
         let mut out = GuardedVec::new_in(blaze_own::testing::heap().alloc());
-        let mut threads: GuardedVec<'static, Thread> = GuardedVec::default();
+        let mut threads: GuardedVec<Thread> = GuardedVec::default();
         let mut next_thread = 0u64;
         let mut next_code = 0u64;
         for _ in 0..2 {

@@ -43,7 +43,7 @@ impl<'a> Signed<'a> {
 impl Drop for Signed<'_> {
     fn drop(&mut self) {
         // The URL and header table are always built together in the signing allocator.
-        replace_linear(&mut self.headers, cap::Vec::new()).drop_with(*self.url.allocator());
+        drop(replace_linear(&mut self.headers, cap::Vec::new()));
     }
 }
 
@@ -202,7 +202,7 @@ pub fn sign<'a>(
     encode_into(&mut uri, bucket, false)?;
     uri.try_push('/')?;
     encode_into(&mut uri, name, true)?;
-    let mut pairs = LinearGuard::new({ <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(query.len()).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
+    let mut pairs = LinearGuard::new({ <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(query.len()).map_err(blaze_own::AllocFailure::from)? }, |v| drop(v));
     for (k, v) in query {
         pairs.push((encode(k, false, alloc)?, encode(v, false, alloc)?));
     }
@@ -217,7 +217,7 @@ pub fn sign<'a>(
         canonical_query.try_push('=')?;
         canonical_query.try_push_str(v)?;
     }
-    let mut headers = LinearGuard::new({ <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(4 + extra.len()).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
+    let mut headers = LinearGuard::new({ <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(4 + extra.len()).map_err(blaze_own::AllocFailure::from)? }, |v| drop(v));
     let required = [("host", host), ("x-amz-content-sha256", payload), ("x-amz-date", date_time.as_str())];
     for (k, v) in required.into_iter().chain(extra.iter().copied()) {
         let mut key = String::try_from_str_in(k, alloc)?;

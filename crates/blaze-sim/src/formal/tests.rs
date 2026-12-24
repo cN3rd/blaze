@@ -753,7 +753,7 @@ fn linearizability_dst_concurrent_fifo_and_planted_lifo_bug() {
         let outcome_ok = {
             let mut history = LinearGuard::new(
                 CompactVec::new(),
-                move |v: CompactVec<HistoryEvent<QueueArg, QueueRet>>| v.drop_with(alloc),
+                move |v: CompactVec<HistoryEvent<QueueArg, QueueRet>>| drop(v),
             );
 
             // Step through Invoke -> AtomicEffect -> Return in random concurrent interleavings.

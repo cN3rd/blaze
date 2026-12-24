@@ -225,9 +225,9 @@ impl<'id> WarmLaunchAction<'id> {
             WarmLaunchAction::PatchImage { carry_forward, recompile, promote, .. } => {
                 let provider = Erased::new(alloc.alloc());
                 let grant = provider.handle();
-                carry_forward.drop_with(grant);
-                recompile.drop_with(grant);
-                promote.drop_with(grant);
+                drop(carry_forward);
+                drop(recompile);
+                drop(promote);
             }
         }
     }
@@ -405,7 +405,7 @@ pub(crate) fn plan_warm_launch_planted<'id, A: Allocator>(
     // Case 2: Incremental slot diff by `(symbol_digest, code_key)`.
     let provider = Erased::new(alloc.alloc());
     let scratch = provider.handle();
-    let mut prev_sorted = LinearGuard::new(CapVec::new(), |v: CapVec<PlacedSlotRecord>| v.drop_with(scratch));
+    let mut prev_sorted = LinearGuard::new(CapVec::new(), |v: CapVec<PlacedSlotRecord>| drop(v));
     let prev_slice = if prev.slots.is_sorted_by_key(|row| row.symbol_digest) {
         prev.slots
     } else {
@@ -414,12 +414,12 @@ pub(crate) fn plan_warm_launch_planted<'id, A: Allocator>(
     };
     ensure_unique_prev(prev_slice)?;
 
-    let mut cur_sorted = LinearGuard::new(CapVec::new(), |v: CapVec<CurrentSlotSpec>| v.drop_with(scratch));
+    let mut cur_sorted = LinearGuard::new(CapVec::new(), |v: CapVec<CurrentSlotSpec>| drop(v));
     sort_slots(&mut cur_sorted, current_slots, |row| row.symbol_digest)?;
     ensure_unique_current(cur_sorted.as_slice())?;
 
     // Only these three buffers escape to the caller's branded PatchImage.
-    let output = || LinearGuard::new(CapVec::new(), move |v: CapVec<PlannedSlot>| v.drop_with(scratch));
+    let output = || LinearGuard::new(CapVec::new(), move |v: CapVec<PlannedSlot>| drop(v));
     let mut carry_forward = output();
     let mut recompile = output();
     let mut promote = output();
@@ -597,9 +597,9 @@ mod tests {
         current_slots: &[CurrentSlotSpec],
         current_identity: WarmImageIdentity,
     ) -> (
-        GuardedVec<'static, PlannedSlot>,
-        GuardedVec<'static, PlannedSlot>,
-        GuardedVec<'static, PlannedSlot>,
+        GuardedVec<PlannedSlot>,
+        GuardedVec<PlannedSlot>,
+        GuardedVec<PlannedSlot>,
     ) {
         let epoch_matches = prev.identity.sota_tier_epoch == current_identity.sota_tier_epoch;
         let prev_map: BTreeMap<[u8; 32], PlacedSlotRecord> =
@@ -918,7 +918,7 @@ mod tests {
     #[test]
     fn sparse_index_only_proves_baseline_keys() {
         use super::WarmSlotIndex;
-        let mut rows: GuardedVec<'static, _> = (0..4096u32)
+        let mut rows: GuardedVec<_> = (0..4096u32)
             .map(|i| WarmSlotIndex::row(digest_u32(1, i), i, digest_u32(2, i)))
             .collect();
         rows.sort_unstable();

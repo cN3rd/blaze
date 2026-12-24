@@ -712,7 +712,7 @@ mod tests {
     use crate::guarded::GuardedString;
     use crate::plan::NotKept;
 
-    fn binary_path(root: &str, name: &str) -> GuardedString<'static> {
+    fn binary_path(root: &str, name: &str) -> GuardedString {
         let mut path = GuardedString::from_str_in(root, blaze_own::testing::heap().alloc());
         path.push_str(blaze_paths::home::BINS);
         path.push_str("/");
@@ -781,7 +781,7 @@ mod tests {
         let temp = "/tmp/blaze-test/row-0";
         let grant = blaze_own::testing::heap().alloc();
         { 
-            let mut buf = LinearGuard::new(String::new(), |v| v.drop_with(grant));
+            let mut buf = LinearGuard::new(String::new(), |v| drop(v));
 
             assert_eq!(resolve_path("../bar/./fixtures//a.json", cwd, root, temp, &mut buf), Where::Root("crates/bar/fixtures/a.json"));
             assert!(is_valid_checkout_rel_path("crates/bar/fixtures/a.json"));

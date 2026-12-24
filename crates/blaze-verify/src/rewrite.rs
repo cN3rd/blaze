@@ -139,7 +139,7 @@ struct Completed<'a> {
 
 impl Drop for Completed<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.definitions, Vec::new()).drop_with(*self.exprs.allocator());
+        drop(replace_linear(&mut self.definitions, Vec::new()));
     }
 }
 

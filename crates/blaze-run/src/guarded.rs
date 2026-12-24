@@ -20,11 +20,11 @@ pub(crate) fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] value
 }
 
 /// An owned sequence. Only the slice is exposed, keeping storage paired with its grant.
-pub struct GuardedVec<'a, T>(Guard<'a, Vec<T>>);
+pub struct GuardedVec<T>(Vec<T>);
 
-impl<'a, T> GuardedVec<'a, T> {
+impl<'a, T> GuardedVec<T> {
     pub fn new(alloc: Alloc<'a>) -> Self {
-        Self(guard(Vec::new(), alloc))
+        Self(Vec::new())
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
@@ -32,7 +32,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
-        Self(guard(Vec::with_capacity(capacity), alloc))
+        Self(Vec::with_capacity(capacity))
     }
 
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
@@ -40,11 +40,11 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn as_slice(&self) -> &[T] {
-        self.0.0.as_slice()
+        self.0.as_slice()
     }
 
     pub fn as_mut_slice(&mut self) -> &mut [T] {
-        self.0.0.as_mut_slice()
+        self.0.as_mut_slice()
     }
 
     pub fn alloc(&self) -> Alloc<'a> {
@@ -54,20 +54,20 @@ impl<'a, T> GuardedVec<'a, T> {
     // Leave element parameters unmarked so Blaze rejects raw linear values.
     // Teardown runs ordinary element drops and only frees the outer buffer.
     pub fn push(&mut self, value: T) {
-        {  self.0.0.push(value) }
+        {  self.0.push(value) }
     }
 
     pub fn pop(&mut self) -> Option<T> {
-        self.0.0.pop()
+        self.0.pop()
     }
 
     pub fn remove_shift(&mut self, index: usize) -> Option<T> {
         self.as_slice().get(index)?;
-        Some(self.0.0.remove(index))
+        Some(self.0.remove(index))
     }
 
     pub fn clear(&mut self) {
-        self.0.0.clear();
+        self.0.clear();
     }
 
     // Move retained items into the prefix without cloning. The displaced
@@ -99,9 +99,9 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 }
 
-impl<'a, T: Clone> GuardedVec<'a, T> {
+impl<'a, T: Clone> GuardedVec<T> {
     pub fn from_slice(values: &[T], alloc: Alloc<'a>) -> Self {
-        Self(guard(<[_]>::to_vec(values), alloc))
+        Self(<[_]>::to_vec(values))
     }
 
     pub fn from_slice_in(values: &[T], alloc: Alloc<'a>) -> Self {
@@ -109,25 +109,25 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
     }
 
     pub fn from_elem(value: T, len: usize, alloc: Alloc<'a>) -> Self {
-        Self(guard(Vec::from_iter(core::iter::repeat_n(value, len)), alloc))
+        Self(Vec::from_iter(core::iter::repeat_n(value, len)))
     }
 
     pub fn extend_from_slice(&mut self, values: &[T]) {
-        {  self.0.0.extend_from_slice(values) }
+        {  self.0.extend_from_slice(values) }
     }
 
     pub fn resize(&mut self, len: usize, value: T) {
-        {  self.0.0.resize(len, value) }
+        {  self.0.resize(len, value) }
     }
 }
 
-impl<T> Extend<T> for GuardedVec<'_, T> {
+impl<T> Extend<T> for GuardedVec<T> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
-        {  self.0.0.extend(iter) }
+        {  self.0.extend(iter) }
     }
 }
 
-impl<T> Deref for GuardedVec<'_, T> {
+impl<T> Deref for GuardedVec<T> {
     type Target = [T];
 
     fn deref(&self) -> &[T] {
@@ -135,13 +135,13 @@ impl<T> Deref for GuardedVec<'_, T> {
     }
 }
 
-impl<T> DerefMut for GuardedVec<'_, T> {
+impl<T> DerefMut for GuardedVec<T> {
     fn deref_mut(&mut self) -> &mut [T] {
         self.as_mut_slice()
     }
 }
 
-impl<'s, T> IntoIterator for &'s GuardedVec<'_, T> {
+impl<'s, T> IntoIterator for &'s GuardedVec<T> {
     type Item = &'s T;
     type IntoIter = core::slice::Iter<'s, T>;
 
@@ -151,9 +151,9 @@ impl<'s, T> IntoIterator for &'s GuardedVec<'_, T> {
 }
 
 /// Pops in original order. Dropping the iterator releases all unread elements.
-pub struct IntoIter<'a, T>(GuardedVec<'a, T>);
+pub struct IntoIter<T>(GuardedVec<T>);
 
-impl<T> Iterator for IntoIter<'_, T> {
+impl<T> Iterator for IntoIter<T> {
     type Item = T;
 
     fn next(&mut self) -> Option<T> {
@@ -166,9 +166,9 @@ impl<T> Iterator for IntoIter<'_, T> {
     }
 }
 
-impl<'a, T> IntoIterator for GuardedVec<'a, T> {
+impl<'a, T> IntoIterator for GuardedVec<T> {
     type Item = T;
-    type IntoIter = IntoIter<'a, T>;
+    type IntoIter = IntoIter<T>;
 
     fn into_iter(mut self) -> Self::IntoIter {
         self.reverse();
@@ -176,32 +176,32 @@ impl<'a, T> IntoIterator for GuardedVec<'a, T> {
     }
 }
 
-impl<T: Clone> Clone for GuardedVec<'_, T> {
+impl<T: Clone> Clone for GuardedVec<T> {
     fn clone(&self) -> Self {
         Self::from_slice_in(self, self.alloc())
     }
 }
 
-impl<T: fmt::Debug> fmt::Debug for GuardedVec<'_, T> {
+impl<T: fmt::Debug> fmt::Debug for GuardedVec<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_slice(), f)
     }
 }
 
-impl<T: PartialEq> PartialEq for GuardedVec<'_, T> {
+impl<T: PartialEq> PartialEq for GuardedVec<T> {
     fn eq(&self, other: &Self) -> bool {
         self.as_slice() == other.as_slice()
     }
 }
 
-impl<T: Eq> Eq for GuardedVec<'_, T> {}
+impl<T: Eq> Eq for GuardedVec<T> {}
 
 /// Owned UTF-8 with teardown bound to the same grant used for growth.
-pub struct GuardedString<'a>(Guard<'a, String>);
+pub struct GuardedString(String);
 
-impl<'a> GuardedString<'a> {
+impl<'a> GuardedString {
     pub fn new(alloc: Alloc<'a>) -> Self {
-        Self(guard(String::new(), alloc))
+        Self(String::new())
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
@@ -209,7 +209,7 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
-        Self(guard(String::from(text), alloc))
+        Self(String::from(text))
     }
 
     pub fn from_str_in(text: &str, alloc: Alloc<'a>) -> Self {
@@ -217,38 +217,38 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn as_str(&self) -> &str {
-        self.0.0.as_str()
+        self.0.as_str()
     }
 
     pub fn push_str(&mut self, text: &str) {
-        {  self.0.0.push_str(text) }
+        {  self.0.push_str(text) }
     }
 
     pub fn clear(&mut self) {
-        self.0.0.clear();
+        self.0.clear();
     }
 }
 
-impl<'a, T> GuardedVec<'a, T> {
+impl<'a, T> GuardedVec<T> {
     pub fn reserve(&mut self, additional: usize) {
-        {  self.0.0.reserve(additional) }
+        {  self.0.reserve(additional) }
     }
 
     pub fn try_reserve(&mut self, additional: usize) -> Result<(), blaze_own::AllocFailure> {
-        {  self.0.0.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
+        {  self.0.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
     }
 
     pub fn try_push(&mut self, value: T) -> Result<(), blaze_own::Refused<T>> {
-        {  Ok(self.0.0.push(value)) }
+        {  Ok(self.0.push(value)) }
     }
 
     pub fn remove_swap(&mut self, index: usize) -> Option<T> {
         self.as_slice().get(index)?;
-        Some(self.0.0.swap_remove(index))
+        Some(self.0.swap_remove(index))
     }
 
     pub fn truncate(&mut self, len: usize) {
-        self.0.0.truncate(len);
+        self.0.truncate(len);
     }
 
     pub fn retain(&mut self, mut keep: impl FnMut(&T) -> bool) {
@@ -256,15 +256,15 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     /// Drain the whole sequence in insertion order, retaining the allocation.
-    pub fn drain(&mut self, _: core::ops::RangeFull) -> Drain<'_, 'a, T> {
+    pub fn drain(&mut self, _: core::ops::RangeFull) -> Drain<'_, T> {
         self.reverse();
         Drain(self)
     }
 }
 
-pub struct Drain<'s, 'a, T>(&'s mut GuardedVec<'a, T>);
+pub struct Drain<'s, T>(&'s mut GuardedVec<T>);
 
-impl<T> Iterator for Drain<'_, '_, T> {
+impl<T> Iterator for Drain<'_, T> {
     type Item = T;
 
     fn next(&mut self) -> Option<T> {
@@ -272,7 +272,7 @@ impl<T> Iterator for Drain<'_, '_, T> {
     }
 }
 
-impl<T> Drop for Drain<'_, '_, T> {
+impl<T> Drop for Drain<'_, T> {
     fn drop(&mut self) {
         self.0.clear();
     }
@@ -280,14 +280,14 @@ impl<T> Drop for Drain<'_, '_, T> {
 
 // Only simulation fixtures may select the test heap implicitly.
 #[cfg(test)]
-impl<T> Default for GuardedVec<'static, T> {
+impl<T> Default for GuardedVec<T> {
     fn default() -> Self {
         Self::new_in(blaze_own::testing::heap().alloc())
     }
 }
 
 #[cfg(test)]
-impl<T> FromIterator<T> for GuardedVec<'static, T> {
+impl<T> FromIterator<T> for GuardedVec<T> {
     fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
         let mut values = Self::default();
         values.extend(iter);

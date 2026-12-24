@@ -202,7 +202,7 @@ fn check_edits<'a, I>(
 
 impl<'a> PlainReport<'a> {
     fn check_patches(&self, patches: &mut Vec<(usize, CheckedFix<'a>)>, alloc: Alloc<'_>) -> Result<CheckedPlain<'a>, PlainError> {
-        let mut order = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+        let mut order = LinearGuard::new(Vec::new(), move |v| drop(v));
         if let Some((edit, reason)) = self.plain.fix {
             order.push((None, edit, reason));
         }
@@ -338,7 +338,7 @@ fn agent_edit(out: &mut impl Put, fix: CheckedFix<'_>) {
 
 /// Append the agent finding, its witness steps and its additional patches.
 pub fn agent_report(out: &mut String, report: &PlainReport<'_>, alloc: Alloc<'_>) -> Result<(), PlainError> {
-    let mut patches = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut patches = LinearGuard::new(Vec::new(), move |v| drop(v));
     let checked = report.check_patches(&mut patches, alloc)?;
     let out = &mut Sink(out, alloc);
     agent_fields(out, &report.plain, checked);
@@ -417,7 +417,7 @@ fn json_edit(out: &mut impl Put, fix: CheckedFix<'_>) {
 
 /// Append one JSON object with ordered evidence and source-checked patches.
 pub fn json_report(out: &mut String, report: &PlainReport<'_>, alloc: Alloc<'_>) -> Result<(), PlainError> {
-    let mut patches = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut patches = LinearGuard::new(Vec::new(), move |v| drop(v));
     let checked = report.check_patches(&mut patches, alloc)?;
     let out = &mut Sink(out, alloc);
     json_fields(out, &report.plain, checked);

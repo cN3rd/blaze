@@ -49,7 +49,7 @@ fn require_err<E>(result: Result<(), E>, context: &str) -> E {
 }
 
 fn unexpected(#[blaze::consumes] message: CompactString, context: &str, alloc: Alloc<'_>) -> ! {
-    let message = LinearGuard::new(message, |s| s.drop_with(alloc));
+    let message = LinearGuard::new(message, |s| drop(s));
     panic!("{context}: {}", message.as_str());
 }
 
@@ -98,7 +98,7 @@ fn multi_turn_variable_survival_and_zero_reexecution() {
         );
         let defs_after_t1 = LinearGuard::new(
             CompactString::from(some(st1.rendered.as_ref(), "rendered cell").defs_rs.as_str()),
-            |s| s.drop_with(alloc),
+            |s| drop(s),
         );
         let out1 = session.commit(st1, alloc);
         assert_eq!(out1.turn, 1);
@@ -511,7 +511,7 @@ fn eval_response_json_round_trip_and_strict_refusal() {
             |r| r.drop_with(alloc),
         );
         let json = LinearGuard::new(encode_eval_response_json(&err_resp, alloc), |s| {
-            s.drop_with(alloc)
+            drop(s)
         });
         let back = LinearGuard::new(
             match decode_eval_response_json(json.as_str(), alloc) {
@@ -533,7 +533,7 @@ fn eval_response_json_round_trip_and_strict_refusal() {
             |r| r.drop_with(alloc),
         );
         let ok_json = LinearGuard::new(encode_eval_response_json(&ok_resp, alloc), |s| {
-            s.drop_with(alloc)
+            drop(s)
         });
         assert_eq!(
             ok_json.as_str(),
@@ -741,7 +741,7 @@ fn comptime_functions_wait_for_bodies_and_invalidate_dependent_slots_on_commit()
         assert!(matches!(&item.snippet, Snippet::Item { key, .. }
             if key.kind == ItemKind::Fn && key.name.as_str() == "Id"));
         session.commit(item, alloc).free(alloc);
-        units.drop_with_alloc_elems(alloc);
+        drop(units);
         let binding = stage_ok(&session, "let x: Id(u8) = 1;", alloc);
         session.commit(binding, alloc).free(alloc);
         let revised = "comptime fn Id(T: type) -> type { u32 }";
@@ -791,7 +791,7 @@ fn split_snippet_units_and_session_main_helpers() {
         assert_eq!(u1.len(), 2);
         assert_eq!(u1[0].as_str(), "let x: i64 = 40 + 2;");
         assert_eq!(u1[1].as_str(), "x");
-        u1.drop_with_alloc_elems(alloc);
+        drop(u1);
 
         let u2 = split_snippet_units(
             "pub struct Pair { pub a: i64 }\nlet p = Pair { a: 7 };\nif p.a > 0 { p.a } else { 0 }",
@@ -800,12 +800,12 @@ fn split_snippet_units_and_session_main_helpers() {
         assert_eq!(u2[0].as_str(), "pub struct Pair { pub a: i64 }");
         assert_eq!(u2[1].as_str(), "let p = Pair { a: 7 };");
         assert_eq!(u2[2].as_str(), "if p.a > 0 { p.a } else { 0 }");
-        u2.drop_with_alloc_elems(alloc);
+        drop(u2);
 
         let u_meta = split_snippet_units("  :reset  ");
         assert_eq!(u_meta.len(), 1);
         assert_eq!(u_meta[0].as_str(), ":reset");
-        u_meta.drop_with_alloc_elems(alloc);
+        drop(u_meta);
 
         let session = ReplSession::default();
         for raw in ["x |>", "x.match", "let y = x.match {"] {
@@ -821,7 +821,7 @@ fn split_snippet_units_and_session_main_helpers() {
         ] {
             let units = split_snippet_units(raw);
             assert_eq!(units.len(), 1, "{raw}");
-            units.drop_with_alloc_elems(alloc);
+            drop(units);
             let staged = stage_ok(&session, raw, alloc);
             assert!(matches!(&staged.snippet, Snippet::Expr { src } if src.as_str() == raw));
             let cell = some(staged.rendered.as_ref(), "expression cell");
@@ -878,7 +878,7 @@ fn split_snippet_units_and_session_main_helpers() {
         assert_eq!(units.len(), 3);
         assert_eq!(units[1].as_str(), "let x=π;");
         assert_eq!(units[2].as_str(), "x==東京");
-        units.drop_with_alloc_elems(alloc);
+        drop(units);
 
         let main_rs = render_session_main_rs(&[1], &[2, 3], "<<TURN>>", "<<VAL>>", alloc);
         assert!(main_rs.as_str().contains("mod cell_1;"));
@@ -1052,13 +1052,13 @@ impl RecordingHost {
 
     #[blaze::consumes]
     fn free(self, alloc: Alloc<'_>) {
-        self.changed.drop_with_alloc_elems(alloc);
-        self.last_build_packages.drop_with_alloc_elems(alloc);
-        self.last_test_packages.drop_with_alloc_elems(alloc);
-        self.last_test_filter.drop_with(alloc);
-        self.profile_txt.drop_with(alloc);
-        self.start_txt.drop_with(alloc);
-        self.kpis_tab.drop_with(alloc);
+        drop(self.changed);
+        drop(self.last_build_packages);
+        drop(self.last_test_packages);
+        drop(self.last_test_filter);
+        drop(self.profile_txt);
+        drop(self.start_txt);
+        drop(self.kpis_tab);
         drop(self.ab_obs);
     }
 }
@@ -1124,7 +1124,7 @@ impl crate::PipelineHost for RecordingHost {
             .filter
             .as_ref()
             .map(|f| CompactString::from(f.as_str()));
-        replace_linear(&mut self.last_test_filter, filter).drop_with(alloc);
+        drop(replace_linear(&mut self.last_test_filter, filter));
         crate::ActionExecution::ok_in("all dst tests passed", 9)
     }
 
@@ -2066,7 +2066,7 @@ fn pipeline_runs_last_bottlenecks_filter_sort_and_explain() {
              build phases mode=aot front=120ms walk=90ms (verify=35ms) lto=600ms assemble=45ms link=80ms io=25ms (compiled=120 cached=40 edge_hits=30 unkeyed=0 stubs=0)\n\
              lto phases   bfs=15ms pgo=5ms inline=180ms prep=20ms emit=380ms (lir_hit=90/100 emit_hit=80/100 lto_thin_cache_hits=80 lto_thin_recompiled=20 hot_opt=0 mid_opt=10 cold_fast=240 direct_isel=50/100 lir_dedup=12)\n\
              link phases  assemble=45ms eh_room=2ms order=5ms fold=8ms reloc=15ms fixups=3ms eh=2ms write=25ms uuid=1ms sign=14ms io=5ms\n");
-        replace_linear(&mut host.profile_txt, Some(profile)).drop_with(alloc);
+        drop(replace_linear(&mut host.profile_txt, Some(profile)));
 
         assert!(crate::is_pipeline_snippet("runs.last().bottlenecks()", &env, alloc));
         assert!(crate::is_pipeline_snippet(
@@ -2189,7 +2189,7 @@ fn pipeline_runs_kpis_bocpd_changepoints_and_ab_bayes_factor() {
               [r08 blaze_cli 3320.0 182.0 43.0 1855.0 48200000 96 595100 10.4 0.08 16 145 cold nominal 1796790008]\n\
               [r09 blaze_cli 3290.0 180.0 41.0 1848.0 48200000 96 595200 10.6 0.08 16 141 cold nominal 1796790009]\n\
               [r01 hello_world 21000.0 140.0 135.0 110.0 3479552 17 1432 5.6 0.03 16 120 warm nominal 1796790001]]\n");
-        replace_linear(&mut host.kpis_tab, Some(kpis)).drop_with(alloc);
+        drop(replace_linear(&mut host.kpis_tab, Some(kpis)));
 
         // 1. `runs.kpis("blaze-cli").changepoints()` normalizes `-` to `_`, filters out hello_world,
         //    and detects the BOCPD changepoint at r07 with non-confounded Pearl stratification!

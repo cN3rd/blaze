@@ -234,10 +234,10 @@ pub fn pool<A: Allocator + Clone>(record: &Record<'_>, alloc: A) -> Result<Pool<
         // Read each place once. The temporary tables expire before the pool moves.
         let mut functions = LinearGuard::new(
             <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.places.len()).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?,
-            |table| table.drop_with(handle),
+            |table| drop(table),
         );
         functions.extend(record.places.iter().map(|it| it == Place::Function));
-        let mut slots = LinearGuard::new(CapVec::new(), |table| table.drop_with(handle));
+        let mut slots = LinearGuard::new(CapVec::new(), |table| drop(table));
         for (ordinal, fixup) in record.fixups.iter().enumerate() {
             let through = fixup.kind.through();
             let function = match fixup.to {
@@ -648,8 +648,8 @@ mod tests {
     #[test]
     fn promotion_preserves_both_parts_of_the_key() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut entries = LinearGuard::new(CapVec::new(), |table| table.drop_with(alloc));
-        let mut slots = LinearGuard::new(CapVec::new(), |table| table.drop_with(alloc));
+        let mut entries = LinearGuard::new(CapVec::new(), |table| drop(table));
+        let mut slots = LinearGuard::new(CapVec::new(), |table| drop(table));
         let keys = [
             (Through::Got, To::Own),
             (Through::Got, To::Place(0)),
@@ -707,7 +707,7 @@ mod tests {
         assert_eq!(layout.entries.len(), N);
         assert_eq!(layout.len, crate::wide(N * 16));
         let bounds: [Bound; N] = core::array::from_fn(|i| Bound::At(0x1000 + crate::wide(i)));
-        let mut out = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(CapVec::new(), |v| drop(v));
         layout.len += 8;
         assert!(place(&record, &layout, 0x8000, &bounds, &[], &mut (&mut *out, alloc)).is_err());
         assert!(out.is_empty());

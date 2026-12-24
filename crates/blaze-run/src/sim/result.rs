@@ -38,7 +38,7 @@ fn failed<'r>(run: u64, ended: Ended<'r>, output: Captured<'r>) -> Verdict<'r> {
 
 /// Every pass (kept, and not kept for each reason), and every ending with and without a place,
 /// with no output, a short output and an output over the cap.
-fn table<'r>(short: &'r [u8], long: &'r [u8], refused: &'r str) -> GuardedVec<'static, Verdict<'r>> {
+fn table<'r>(short: &'r [u8], long: &'r [u8], refused: &'r str) -> GuardedVec<Verdict<'r>> {
     let mut out = GuardedVec::from_iter([Verdict::Pass(pass(1, Ok(())))]);
     out.push(Verdict::Pass(Passed { output: Some(key(5)), ..pass(1, Ok(())) }));
     for why in [
@@ -165,8 +165,8 @@ fn every_cut_of_a_record_is_refused() {
 /// An address's two slots, as the store holds them: each written once.
 #[derive(Default)]
 struct Store {
-    pass: Option<GuardedVec<'static, u8>>,
-    failure: Option<GuardedVec<'static, u8>>,
+    pass: Option<GuardedVec<u8>>,
+    failure: Option<GuardedVec<u8>>,
 }
 
 impl Store {

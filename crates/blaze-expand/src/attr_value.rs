@@ -96,12 +96,12 @@ pub fn attr_literal<'a>(expr: &str, edition: Edition, bump: Bump<'a>) -> Result<
     let mut value = Buf::new_in(alloc);
     // All nested calls share one parser word table for the original stream.
     let mut words = None;
-    let mut work = guard(Vec::<Piece>::new(), alloc);
+    let mut work = Vec::<Piece>::new();
     {
         let root = Piece { start: 0, end: stream.len(), depth: 0, top: true };
-        read_piece(&stream, root, &mut value, &mut work.0, &mut words, bump, alloc)?;
-        while let Some(piece) = work.0.pop() {
-            read_piece(&stream, piece, &mut value, &mut work.0, &mut words, bump, alloc)?;
+        read_piece(&stream, root, &mut value, &mut work, &mut words, bump, alloc)?;
+        while let Some(piece) = work.pop() {
+            read_piece(&stream, piece, &mut value, &mut work, &mut words, bump, alloc)?;
         }
     }
     Ok(bump.alloc_str(value.as_str()))
@@ -113,9 +113,9 @@ pub fn attr_literal<'a>(expr: &str, edition: Edition, bump: Bump<'a>) -> Result<
 fn read_piece<'s, 'a>(
     stream: &'s TokenStream<'_>,
     piece: Piece,
-    value: &mut Buf<'_>,
+    value: &mut Buf,
     work: &mut Vec<Piece>,
-    words: &mut Option<Words<'s, 'a>>,
+    words: &mut Option<Words<'s>>,
     bump: Bump<'a>,
     alloc: Alloc<'a>,
 ) -> Result<(), AttrLiteralError<'a>> {
@@ -186,9 +186,9 @@ fn read_piece<'s, 'a>(
                 .map_err(|error| AttrLiteralError::Malformed { index: error.token })?;
 
             let failed = |error: StreamError| AttrLiteralError::Expansion { index: at(open), error: error.into() };
-            crate::limit::check_table::<Piece>(work.len(), args.0.len(), Table::Tokens).map_err(failed)?;
-            work.try_reserve(args.0.len()).map_err(|_| failed(StreamError::TooLarge { table: Table::Tokens }))?;
-            for arg in args.0.iter().rev() {
+            crate::limit::check_table::<Piece>(work.len(), args.len(), Table::Tokens).map_err(failed)?;
+            work.try_reserve(args.len()).map_err(|_| failed(StreamError::TooLarge { table: Table::Tokens }))?;
+            for arg in args.iter().rev() {
                 work.push(Piece { start: arg.start, end: arg.end, depth: depth + 1, top: false });
             }
 

@@ -452,9 +452,9 @@ impl<'a> ReactiveGraph<'a> {
     pub fn dispose(&mut self, id: NodeId, alloc: Alloc<'_>) {
         self.mark_subscribers(id);
         let idx = u32_to_usize(id.0);
-        let mut old_deps = guard(cap::Vec::<(NodeId, u64)>::new(), alloc);
+        let mut old_deps = cap::Vec::<(NodeId, u64)>::new();
         if let Some(node) = self.nodes.get_mut(idx) {
-            swap_linear(&mut old_deps.0, &mut node.deps);
+            swap_linear(&mut old_deps, &mut node.deps);
             node.subs.clear();
             node.cell = None;
             node.memo_fn = None;
@@ -462,7 +462,7 @@ impl<'a> ReactiveGraph<'a> {
             node.kind = NodeKind::Disposed;
             node.state.set(DirtyState::Clean);
         }
-        for &(dep, _) in old_deps.0.as_slice() {
+        for &(dep, _) in old_deps.as_slice() {
             if let Some(dn) = self.nodes.get_mut(u32_to_usize(dep.0)) {
                 dn.subs.remove(&id);
             }
@@ -694,30 +694,30 @@ impl<'a> ReactiveGraph<'a> {
         self.deps_scratch.dedup();
         // Install new edges before removing any old ones. On refusal,
         // undo only additions made by this attempt.
-        let mut kept = guard(cap::Vec::<(NodeId, u64)>::new(), alloc);
+        let mut kept = cap::Vec::<(NodeId, u64)>::new();
         if let Some(node) = self.nodes.get_mut(idx) {
-            swap_linear(&mut kept.0, &mut node.deps);
+            swap_linear(&mut kept, &mut node.deps);
         }
         let mut failure = None;
         for &(dep, _) in self.deps_scratch.as_slice() {
-            if kept.0.as_slice().binary_search_by_key(&dep, |p| p.0).is_err() {
+            if kept.as_slice().binary_search_by_key(&dep, |p| p.0).is_err() {
                 if let Some(dn) = self.nodes.get_mut(u32_to_usize(dep.0)) {
                     dn.subs.insert(nid);
                 }
             }
         }
         if failure.is_none() {
-            swap_linear(&mut kept.0, &mut self.deps_scratch);
+            swap_linear(&mut kept, &mut self.deps_scratch);
         }
         for &(dep, _) in self.deps_scratch.as_slice() {
-            if kept.0.as_slice().binary_search_by_key(&dep, |p| p.0).is_err() {
+            if kept.as_slice().binary_search_by_key(&dep, |p| p.0).is_err() {
                 if let Some(dn) = self.nodes.get_mut(u32_to_usize(dep.0)) {
                     dn.subs.remove(&nid);
                 }
             }
         }
         if let Some(node) = self.nodes.get_mut(idx) {
-            swap_linear(&mut kept.0, &mut node.deps);
+            swap_linear(&mut kept, &mut node.deps);
         }
         match failure {
             Some(err) => Err(err),

@@ -59,7 +59,7 @@ fn sym_name<'s>(sym: Sym<'s>) -> &'s str {
 type Bytes = LinearGuard<Vec<u8>, fn(Vec<u8>)>;
 
 fn bytes() -> Bytes {
-    Bytes::new(Vec::new(), |v| v.drop_with(Alloc::global()))
+    Bytes::new(Vec::new(), |v| drop(v))
 }
 
 /// A Mach-O arm64 `MH_OBJECT` whose symbols are `symbols` (names given mangled, `_f`); each
@@ -78,9 +78,9 @@ fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>], alloc: Alloc<'_>) {
     let nsyms = symbols.len() as u32;
     let str_off = sym_off + 16 * nsyms;
 
-    let mut strings = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    let mut strings = LinearGuard::new(Vec::new(), |v| drop(v));
     strings.push(0u8);
-    let mut strx = LinearGuard::new(Vec::with_capacity(symbols.len()), |v| v.drop_with(alloc));
+    let mut strx = LinearGuard::new(Vec::with_capacity(symbols.len()), |v| drop(v));
     for &sym in symbols {
         strx.push(strings.len() as u32);
         strings.extend_from_slice(sym_name(sym).as_bytes());

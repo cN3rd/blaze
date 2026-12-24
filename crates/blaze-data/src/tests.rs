@@ -179,7 +179,7 @@ impl FromValue<Heap> for Run {
         c.fields(|f| {
             let suite = f.take("suite")?;
             let timeout_minutes = f.take_opt("timeout_minutes")?.unwrap_or(300);
-            let mut ids = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap()));
+            let mut ids = LinearGuard::new(cap::Vec::new(), |v| drop(v));
             if let Some(field) = f.cursor_opt("ids")? {
                 if !field.is_null() {
                     field.each(|item| {
@@ -523,7 +523,7 @@ fn map_agrees(tape: &Tape, plant: impl Planted<DataPlant>) -> Result<(), Broken<
     let mut model = keys.map(|key| (key, None::<u64>));
     model.sort_unstable();
     { 
-        let mut first_seen = LinearGuard::new(cap::Vec::<&str>::new(), |v| v.drop_with(heap()));
+        let mut first_seen = LinearGuard::new(cap::Vec::<&str>::new(), |v| drop(v));
         let ops = tape.vec(0..=24, "ops", |t| (t.coin("remove"), *t.one_of(&keys, "key"), t.range(0..100, "n")));
         for (remove, key, n) in ops {
             let (_, slot) = some(model.iter_mut().find(|(k, _)| *k == key));
@@ -541,9 +541,9 @@ fn map_agrees(tape: &Tape, plant: impl Planted<DataPlant>) -> Result<(), Broken<
                 }
             }
         }
-        let mut sorted = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap()));
+        let mut sorted = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         sorted.extend(map.sorted().map(|(k, v)| (k, v.as_u64().unwrap_or(u64::MAX))));
-        let mut want = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap()));
+        let mut want = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         want.extend(model.iter().filter_map(|(k, v)| v.map(|n| (*k, n))));
         if sorted.as_slice() != want.as_slice() {
             return Err(Broken::Oracle(MapBroken::SortedDiffers {
@@ -551,7 +551,7 @@ fn map_agrees(tape: &Tape, plant: impl Planted<DataPlant>) -> Result<(), Broken<
                 want: format(heap(), format_args!("{:?}", want.as_slice())),
             }));
         }
-        let mut order = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap()));
+        let mut order = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         order.extend(map.iter().map(|(k, _)| k));
         if order.as_slice() != first_seen.as_slice() {
             return Err(Broken::Oracle(MapBroken::OrderDiffers {

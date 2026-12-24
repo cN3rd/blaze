@@ -124,8 +124,8 @@ pub struct ClaimWatch<A: Allocator> {
 
 impl<A: Allocator> Drop for ClaimWatch<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.live, cap::Vec::new()).drop_with(self.alloc.handle());
-        replace_linear(&mut self.index, cap::Vec::new()).drop_with(self.alloc.handle());
+        drop(replace_linear(&mut self.live, cap::Vec::new()));
+        drop(replace_linear(&mut self.index, cap::Vec::new()));
     }
 }
 
@@ -354,7 +354,7 @@ mod tests {
         crate::ok(watch.published(a));
         [49 * MS, 50 * MS, 60 * MS].map(|now| {
             let alloc = heap().alloc();
-            let mut out = LinearGuard::new(cap::Vec::<Hung>::new(), |v| v.drop_with(alloc));
+            let mut out = LinearGuard::new(cap::Vec::<Hung>::new(), |v| drop(v));
             crate::ok(watch.tick(Nanos(now), deadline, &mut out));
             out.as_slice().to_vec()
         })
@@ -371,7 +371,7 @@ mod tests {
             watch.tick(Nanos(0), |_| Nanos(calls.replace(calls.get() + 1)), &mut out)
         };
         let count = out.len();
-        out.drop_with(alloc);
+        drop(out);
         crate::ok(tick);
         assert_eq!(calls.get(), 1);
         assert_eq!(count, 1);
@@ -449,7 +449,7 @@ mod tests {
                 }
                 want.sort_by_key(|h| (h.kind, h.at.0));
                 let alloc = heap().alloc();
-                let mut out = LinearGuard::new(cap::Vec::<Hung>::new(), |v| v.drop_with(alloc));
+                let mut out = LinearGuard::new(cap::Vec::<Hung>::new(), |v| drop(v));
                 watch.tick(Nanos(ms * MS), deadline, &mut out).map_err(|e| Broke::Oracle(format!("tick: {e}")))?;
                 if !want.is_empty() {
                     tape.reached("a claim was named hung");

@@ -405,8 +405,6 @@ impl core::fmt::Debug for BitCol {
     }
 }
 
-impl_field_drop!([] BitCol, tags);
-
 /// Zero-stored-allocator column of packed 1-, 2-, or 4-bit tags.
 #[blaze::linear]
 pub struct SmallTagCol<const BITS: u32> {
@@ -3698,7 +3696,7 @@ impl<T, const K: usize> Buckets<T, K> {
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
+        drop(self);
     }
 }
 
@@ -5094,7 +5092,7 @@ use crate::cap::VecCompat;
             assert!(set.remove(&1));
             assert_eq!(set.pop_last(), Some(3));
             assert_eq!(set.as_slice(), &[2]);
-            set.drop_with(handle);
+            drop(set);
 
             let entries = <[_]>::to_vec(&[(2, 20), (1, 10)]);
             match FlatMap::from_sorted(entries, handle) {
@@ -5135,8 +5133,8 @@ use crate::cap::VecCompat;
                     Err(error) => panic!("{error}"),
                 }
             };
-            map.drop_with(bump);
-            set.drop_with(bump);
+            drop(map);
+            drop(set);
         }
         inline.reset();
     }
@@ -5161,7 +5159,7 @@ use crate::cap::VecCompat;
             assert_eq!(bits.count_ones(), 65);
             assert_eq!(bits.pop(), Some(true));
             assert_eq!(bits.get(66), None);
-            bits.drop_with(handle);
+            drop(bits);
 
             let mut tags = SmallTagCol::<2>::with_capacity(33, handle);
             for i in 0u8..33 {
@@ -5195,8 +5193,8 @@ use crate::cap::VecCompat;
                 tags.push(15, alloc);
                 (bits, tags)
             };
-            bits.drop_with(erased.bump());
-            tags.drop_with(erased.bump());
+            drop(bits);
+            drop(tags);
         }
         inline.reset();
     }
@@ -5267,7 +5265,7 @@ use crate::cap::VecCompat;
                 writer.push(1, CountDrop(&drops));
                 (buckets, writer)
             };
-            buckets.drop_with(bump);
+            drop(buckets);
             writer.drop_with(bump);
         }
         assert_eq!(drops.get(), 1);
@@ -5368,7 +5366,7 @@ use crate::cap::VecCompat;
             for name in ["a", "a", "b", "b", "b", "a", "c", "c"] {
                 values.push(String::from(name));
             }
-            values.dedup_with(|value| value.drop_with(cx));
+            values.dedup_with(|value| drop(value));
             assert_eq!(values.len(), 4);
             for (value, expected) in values.iter().zip(["a", "b", "a", "c"]) {
                 assert_eq!(value.as_str(), expected);
@@ -5954,7 +5952,7 @@ use crate::cap::VecCompat;
         let map = {
             build_btree_drops(&drops, 40, handle)
         };
-        map.drop_with(handle);
+        drop(map);
         assert_eq!(drops.get(), 40);
         counting.assert_empty();
     }
@@ -5968,13 +5966,13 @@ use crate::cap::VecCompat;
             let m_copy = { let alloc = erased_bump.handle();
                 build_btree_u64(32, alloc)
             };
-            m_copy.drop_with(bump);
+            drop(m_copy);
 
             let bump_drops = core::cell::Cell::new(0u32);
             let m_drop = { let alloc = erased_bump.handle();
                 build_btree_drops(&bump_drops, 20, alloc)
             };
-            m_drop.drop_with(bump);
+            drop(m_drop);
             assert_eq!(bump_drops.get(), 20);
         }
         inline.reset();
@@ -6032,9 +6030,9 @@ use crate::cap::VecCompat;
             let erased_bump = Erased::new(&inline);
             let bump = erased_bump.bump();
             let a = { let alloc = erased_bump.handle(); crate::cap::Arc::new(5u64) };
-            a.drop_with(bump);
+            drop(a);
             let r = { let alloc = erased_bump.handle(); crate::cap::Rc::new(6u64) };
-            r.drop_with(bump);
+            drop(r);
             let t = { let alloc = erased_bump.handle();
                 crate::cap::ThinArc::from_header_and_slice(1u8, &[2u8, 3, 4], alloc)
             };
@@ -6142,7 +6140,7 @@ use crate::cap::VecCompat;
         let h = { build_heap_sample(handle) };
         let p = { build_packed_sample(handle) };
         let s = { build_segs_sample(handle) };
-        h.drop_with(handle);
+        drop(h);
         p.drop_with(handle);
         s.drop_with(handle);
         counting.assert_empty();
@@ -6155,7 +6153,7 @@ use crate::cap::VecCompat;
             let erased_bump = Erased::new(&inline);
             let bump = erased_bump.bump();
             let h = { let alloc = erased_bump.handle(); build_heap_sample(alloc) };
-            h.drop_with(bump);
+            drop(h);
             let p = { let alloc = erased_bump.handle(); build_packed_sample(alloc) };
             p.drop_with(bump);
             let s = { let alloc = erased_bump.handle(); build_segs_sample(alloc) };
@@ -6264,7 +6262,7 @@ use crate::cap::VecCompat;
         }));
         assert!(unwound.is_err());
         armed.set(false);
-        h.drop_with(handle);
+        drop(h);
         assert_eq!(drops.get(), 6);
         counting.assert_empty();
     }

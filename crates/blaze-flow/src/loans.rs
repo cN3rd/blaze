@@ -1156,7 +1156,7 @@ pub(crate) fn facts_with_inits<A: Allocator + Copy>(
                     let (solved, stats) = { let alloc = cap;
                         solve_gen_kill_squaring(nb, &cfg_edges, &generated, &trans, words, alloc)
                     }?;
-                    let solved = { let alloc = cap; guarded(solved, alloc) };
+                    let solved = { let alloc = cap; solved };
                     liveness_squaring_steps = stats.squaring_steps;
                     for &(b, s) in &cfg_edges {
                         block_live_out.union_row_from(
@@ -1741,7 +1741,7 @@ pub(crate) fn facts_with_inits<A: Allocator + Copy>(
                 let (solved, stats) = { let alloc = cap;
                     solve_gen_kill_squaring(nb, &dependencies, &generated, &trans, words, alloc)
                 }?;
-                let solved = { let alloc = cap; guarded(solved, alloc) };
+                let solved = { let alloc = cap; solved };
                 activation_squaring_steps = stats.squaring_steps;
                 for &(s, b) in &dependencies {
                     block_active.union_row_from(
@@ -2613,7 +2613,7 @@ pub(crate) fn tier_one_with_squaring_steps<A: Allocator + Copy>(
                     && subset_is_cyclic(&out, o)
                 {
                     let data = {  scratch_words(bit_matrix_words(o, o)) }?;
-                    let mut adjacency_data = { let alloc = cap; guarded(data, alloc) };
+                    let mut adjacency_data = { let alloc = cap; data };
                     let mut adjacency = BitMatrixMut::new(o, o, &mut adjacency_data)?;
                     for from in 0..o {
                         for &to in out.row(from) {
@@ -2622,7 +2622,7 @@ pub(crate) fn tier_one_with_squaring_steps<A: Allocator + Copy>(
                     }
                     let (closed, stats) = { let alloc = cap; reflexive_transitive_closure(adjacency.as_view(), alloc) }?;
                     *squaring_steps = stats.squaring_steps;
-                    Some({ let alloc = cap; guarded(closed, alloc) })
+                    Some({ let alloc = cap; closed })
                 } else {
                     None
                 };

@@ -58,14 +58,14 @@ pub(crate) fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(
 
 /// Owned UTF-8 in a Git result. The guard keeps the originating grant for teardown.
 #[derive(PartialEq, Eq)]
-pub struct Text<'a>(Guarded<'a, String>);
+pub struct Text(String);
 
-impl<'a> Text<'a> {
+impl<'a> Text {
     pub(crate) fn new(text: &str, alloc: Alloc<'a>) -> Self {
-        Self::from_guard(guard(String::from(text), alloc))
+        Self::from_guard(String::from(text))
     }
 
-    pub(crate) fn from_guard(#[blaze::consumes] value: Guarded<'a, String>) -> Self {
+    pub(crate) fn from_guard(#[blaze::consumes] value: String) -> Self {
         Self(value)
     }
 
@@ -76,35 +76,35 @@ impl<'a> Text<'a> {
 
     /// Borrow the UTF-8 contents.
     pub fn as_str(&self) -> &str {
-        self.0.0.as_str()
+        self.0.as_str()
     }
 }
 
-impl Clone for Text<'_> {
+impl Clone for Text {
     fn clone(&self) -> Self {
         Self::from_str_in(self.as_str(), self.0.1)
     }
 }
 
-impl Borrow<str> for Text<'_> {
+impl Borrow<str> for Text {
     fn borrow(&self) -> &str {
         self.as_str()
     }
 }
 
-impl Hash for Text<'_> {
+impl Hash for Text {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.as_str().hash(state);
     }
 }
 
-impl fmt::Debug for Text<'_> {
+impl fmt::Debug for Text {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_str(), f)
     }
 }
 
-impl Deref for Text<'_> {
+impl Deref for Text {
     type Target = str;
 
     fn deref(&self) -> &str {
@@ -112,16 +112,16 @@ impl Deref for Text<'_> {
     }
 }
 
-impl fmt::Display for Text<'_> {
+impl fmt::Display for Text {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
 }
 
 /// A scratch vector whose guard releases the allocation on every exit path.
-pub struct Scratch<'a, T>(Guarded<'a, Vec<T>>);
+pub struct Scratch<T>(Vec<T>);
 
-impl<'a, T> Scratch<'a, T> {
+impl<'a, T> Scratch<T> {
     /// Bind the allocator at a driver boundary.
     pub fn new_in(alloc: Alloc<'a>) -> Self {
         Self::new(alloc)
@@ -137,7 +137,7 @@ impl<'a, T> Scratch<'a, T> {
     where
         T: Clone,
     {
-        Self(guard(<[_]>::to_vec(values), alloc))
+        Self(<[_]>::to_vec(values))
     }
 
     pub(crate) fn alloc(&self) -> Alloc<'a> {
@@ -146,20 +146,20 @@ impl<'a, T> Scratch<'a, T> {
 
     /// Grow with the grant already held for cleanup.
     pub fn push_in(&mut self, #[blaze::consumes] value: T) {
-        {  self.0.0.push(value) }
+        {  self.0.push(value) }
     }
 
     pub(crate) fn new(alloc: Alloc<'a>) -> Self {
-        Self(guard(Vec::new(), alloc))
+        Self(Vec::new())
     }
 
     pub(crate) fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
         let max_hint = (64 << 20) / core::mem::size_of::<T>().max(1);
-        Self(guard(Vec::with_capacity(capacity.min(max_hint)), alloc))
+        Self(Vec::with_capacity(capacity.min(max_hint)))
     }
 }
 
-impl<'s, T> IntoIterator for &'s Scratch<'_, T> {
+impl<'s, T> IntoIterator for &'s Scratch<T> {
     type Item = &'s T;
     type IntoIter = core::slice::Iter<'s, T>;
 
@@ -168,33 +168,33 @@ impl<'s, T> IntoIterator for &'s Scratch<'_, T> {
     }
 }
 
-impl<T> Deref for Scratch<'_, T> {
+impl<T> Deref for Scratch<T> {
     type Target = Vec<T>;
 
     fn deref(&self) -> &Self::Target {
-        &self.0.0
+        &self.0
     }
 }
 
-impl<T> DerefMut for Scratch<'_, T> {
+impl<T> DerefMut for Scratch<T> {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0.0
+        &mut self.0
     }
 }
 
-impl<T: fmt::Debug> fmt::Debug for Scratch<'_, T> {
+impl<T: fmt::Debug> fmt::Debug for Scratch<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_slice(), formatter)
     }
 }
 
-impl<T: PartialEq> PartialEq for Scratch<'_, T> {
+impl<T: PartialEq> PartialEq for Scratch<T> {
     fn eq(&self, other: &Self) -> bool {
         self.as_slice() == other.as_slice()
     }
 }
 
-impl<T: Eq> Eq for Scratch<'_, T> {}
+impl<T: Eq> Eq for Scratch<T> {}
 
 #[cfg(test)]
 pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: Alloc<'_>) {
@@ -216,8 +216,8 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
 pub(crate) fn format_scratch<'a>(
     alloc: Alloc<'a>,
     args: fmt::Arguments<'_>,
-) -> Guarded<'a, String> {
-    let mut buffer = guard(String::new(), alloc);
-    format_into(&mut buffer.0, args, alloc);
+) -> String {
+    let mut buffer = String::new();
+    format_into(&mut buffer, args, alloc);
     buffer
 }

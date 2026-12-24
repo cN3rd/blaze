@@ -215,9 +215,9 @@ impl EvalDiagnostic {
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.code.drop_with(alloc);
+        drop(self.code);
         drop(self.message);
-        self.file.drop_with(alloc);
+        drop(self.file);
     }
 }
 
@@ -301,9 +301,9 @@ impl<'a> DropWith<Alloc<'a>> for EvalResponse {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.value.drop_with(alloc);
-        self.stdout.drop_with(alloc);
-        self.stderr.drop_with(alloc);
+        drop(self.value);
+        drop(self.stdout);
+        drop(self.stderr);
         self.diagnostics.drop_with_alloc_elems(alloc);
     }
 }

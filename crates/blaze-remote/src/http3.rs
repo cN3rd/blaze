@@ -177,8 +177,8 @@ struct Receive<'s> {
 impl Drop for Receive<'_> {
     fn drop(&mut self) {
         let alloc = Alloc::from(self.shared);
-        replace_linear(&mut self.bytes, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.ends, cap::Vec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.bytes, cap::Vec::new()));
+        drop(replace_linear(&mut self.ends, cap::Vec::new()));
     }
 }
 

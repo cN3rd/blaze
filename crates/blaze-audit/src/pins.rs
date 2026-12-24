@@ -67,7 +67,7 @@ impl Default for SourcePins {
 
 impl DropWith<Alloc<'_>> for SourcePins {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.git.drop_with(alloc);
+        drop(self.git);
     }
 }
 

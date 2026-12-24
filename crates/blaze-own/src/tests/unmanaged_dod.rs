@@ -308,7 +308,7 @@ fn branded_indexing_works_with_unmanaged_soa_and_bit_col() {
         assert_eq!(total, 428);
 
         raw_soa.drop_with(erased.handle());
-        active.drop_with(erased.handle());
+        drop(active);
         nodes.drop_with(alloc);
     });
     counting.assert_empty();
@@ -515,9 +515,9 @@ fn cap_bit_col_and_small_tag_col_zero_leaks_and_blaze_sim() {
         assert_eq!(t4.len(), 17);
         assert_eq!(t4.get(16), Some(0));
         assert_eq!(t4.get(17), None);
-        t1.drop_with(arena);
-        t2.drop_with(arena);
-        t4.drop_with(arena);
+        drop(t1);
+        drop(t2);
+        drop(t4);
         Ok(())
     })
     .unwrap();

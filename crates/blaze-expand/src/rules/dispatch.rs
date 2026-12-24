@@ -75,26 +75,26 @@ struct Links {
     invisible: u32,
 }
 
-pub(super) struct Index<'a> {
-    heads: Guarded<'a, Vec<u32>>,
-    links: Guarded<'a, Vec<Links>>,
+pub(super) struct Index {
+    heads: Vec<u32>,
+    links: Vec<Links>,
     /// All fixed tokens admitted by an invisible input, in source order.
     invisible: [u32; 3],
     styles: u8,
 }
 
-impl<'a> Index<'a> {
+impl<'a> Index {
     pub(super) fn new_in(alloc: Alloc<'a>) -> Self {
         Self {
-            heads: guard(Vec::new(), alloc),
-            links: guard(Vec::new(), alloc),
+            heads: Vec::new(),
+            links: Vec::new(),
             invisible: [0; 3],
             styles: 0,
         }
     }
 
     fn slot(&self, def: Def<'_>, arms: &[Arm], style: Style, key: Key<'_>) -> usize {
-        row_slot(&self.heads.0, key.hash(style), |idx| {
+        row_slot(&self.heads, key.hash(style), |idx| {
             matches!(arms.get(idx), Some(arm) if arm.style == style && Key::of(def, arm.first) == key)
         })
     }
@@ -105,18 +105,18 @@ impl<'a> Index<'a> {
             let Some(next) = size.checked_mul(2) else { return false };
             size = next;
         }
-        let more_heads = size.saturating_sub(self.heads.0.len());
-        let more_links = arms.len().saturating_sub(self.links.0.len());
+        let more_heads = size.saturating_sub(self.heads.len());
+        let more_links = arms.len().saturating_sub(self.links.len());
         { 
-            if self.heads.0.try_reserve(more_heads).is_err()
-                || self.links.0.try_reserve(more_links).is_err()
+            if self.heads.try_reserve(more_heads).is_err()
+                || self.links.try_reserve(more_links).is_err()
             {
                 return false;
             }
-            self.heads.0.clear();
-            self.links.0.clear();
-            self.heads.0.resize(size, 0);
-            self.links.0.resize(arms.len(), Links { next: 0, invisible: 0 });
+            self.heads.clear();
+            self.links.clear();
+            self.heads.resize(size, 0);
+            self.links.resize(arms.len(), Links { next: 0, invisible: 0 });
         }
         self.invisible = [0; 3];
         self.styles = 0;
@@ -126,8 +126,8 @@ impl<'a> Index<'a> {
             self.styles |= 1 << style;
             let slot = self.slot(def, arms, arm.style, Key::of(def, arm.first));
             let id = index(idx + 1);
-            let Some(link) = self.links.0.get_mut(idx) else { return false };
-            let Some(head) = self.heads.0.get_mut(slot) else { return false };
+            let Some(link) = self.links.get_mut(idx) else { return false };
+            let Some(head) = self.heads.get_mut(slot) else { return false };
             link.next = core::mem::replace(head, id);
             // First::Crate shares the ident bucket but never admits an invisible group.
             if matches!(arm.first, First::Token(_) | First::Group(Delim::Invisible)) {
@@ -147,7 +147,7 @@ impl<'a> Index<'a> {
         def: Def<'_>,
         arms: &[Arm],
         style: Style,
-        view: &View<'_, '_>,
+        view: &View<'_>,
     ) -> Candidates<'_> {
         let key = if view.top().is_empty() {
             Key::Empty
@@ -158,11 +158,11 @@ impl<'a> Index<'a> {
         let fixed = if invisible {
             self.invisible.get(usize::from(style.byte())).copied().unwrap_or(0)
         } else {
-            self.heads.0.get(self.slot(def, arms, style, key)).copied().unwrap_or(0)
+            self.heads.get(self.slot(def, arms, style, key)).copied().unwrap_or(0)
         };
         Candidates {
-            links: &self.links.0,
-            any: self.heads.0.get(self.slot(def, arms, style, Key::Any)).copied().unwrap_or(0),
+            links: &self.links,
+            any: self.heads.get(self.slot(def, arms, style, Key::Any)).copied().unwrap_or(0),
             fixed,
             invisible,
         }

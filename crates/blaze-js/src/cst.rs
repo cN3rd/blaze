@@ -62,7 +62,7 @@ impl<'a> DropWith<Alloc<'a>> for Cst<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { nodes, .. } = self;
-        nodes.drop_with(alloc);
+        drop(nodes);
     }
 }
 
@@ -97,8 +97,8 @@ impl<'src> Cst<'src> {
             .with(Extensions::RECORDS);
         let tokens = input.tokens().with_extensions(exts);
 
-        let mut nodes = scoped(Vec::new(), alloc);
-        let mut stack = scoped(Vec::new(), alloc);
+        let mut nodes = Vec::new();
+        let mut stack = Vec::new();
         let mut sink = FlatCstSink {
             alloc,
             nodes: &mut nodes,
@@ -119,7 +119,7 @@ impl<'src> Cst<'src> {
 
         Ok(Cst {
             source,
-            nodes: LinearGuard::dismiss(nodes),
+            nodes: nodes,
             root: NodeId(0),
             read_error: Cell::new(None),
         })

@@ -191,12 +191,12 @@ const SMALL_TYS: usize = 8;
 
 /// A small buffer of `Ty`s kept inline on the stack up to [`SMALL_TYS`] elements, spilling to
 /// the explicit solver allocator only when larger.
-pub(crate) enum SmallTys<'a> {
+pub(crate) enum SmallTys {
     Inline { buf: [Ty; SMALL_TYS], len: usize },
-    Heap(Guarded<'a, CapVec<Ty>>),
+    Heap(CapVec<Ty>),
 }
 
-impl<'a> SmallTys<'a> {
+impl<'a> SmallTys {
     #[inline]
     pub(crate) fn new_with_len(len: usize, alloc: Alloc<'a>) -> Result<Self, SolveError> {
         if len <= SMALL_TYS {
@@ -206,7 +206,7 @@ impl<'a> SmallTys<'a> {
         } else {
             {
                 let items = blaze_own::cap::try_from_elem(Ty::NONE, len).map_err(SolveError::Allocation)?;
-                Ok(SmallTys::Heap(guard(items, alloc)))
+                Ok(SmallTys::Heap(items))
             }
         }
     }
@@ -232,7 +232,7 @@ impl<'a> SmallTys<'a> {
     pub(crate) fn as_slice(&self) -> &[Ty] {
         match self {
             SmallTys::Inline { buf, len } => buf.get(..*len).unwrap_or_default(),
-            SmallTys::Heap(v) => v.0.as_slice(),
+            SmallTys::Heap(v) => v.as_slice(),
         }
     }
 
@@ -240,7 +240,7 @@ impl<'a> SmallTys<'a> {
     pub(crate) fn as_mut_slice(&mut self) -> &mut [Ty] {
         match self {
             SmallTys::Inline { buf, len } => buf.get_mut(..*len).unwrap_or_default(),
-            SmallTys::Heap(v) => v.0.as_mut_slice(),
+            SmallTys::Heap(v) => v.as_mut_slice(),
         }
     }
 }
@@ -296,13 +296,13 @@ impl<'c, 'a, T: Tys, F: Facts> Cx<'c, 'a, T, F> {
 
     /// The terms of `l`, inline on the stack up to 8 elements.
     #[inline]
-    pub(crate) fn list_small(&self, l: List) -> Result<SmallTys<'a>, SolveError> {
+    pub(crate) fn list_small(&self, l: List) -> Result<SmallTys, SolveError> {
         SmallTys::from_list(self.tys, l, self.alloc)
     }
 
     /// Elements `from..to` of `l` (clamped to its length), inline on the stack up to 8 elements.
     #[inline]
-    pub(crate) fn list_range_small(&self, l: List, from: u32, to: u32) -> Result<SmallTys<'a>, SolveError> {
+    pub(crate) fn list_range_small(&self, l: List, from: u32, to: u32) -> Result<SmallTys, SolveError> {
         SmallTys::from_list_range(self.tys, l, from, to, self.alloc)
     }
 
@@ -761,20 +761,20 @@ pub fn filter_specialized_impls(
         return Ok(());
     }
     let storage = m.resps.scratch.alloc;
-    let mut maximal = guard(CapVec::<(usize, Def)>::new(), storage);
-    let mut keep = guard(CapVec::<bool>::new(), storage);
+    let mut maximal = CapVec::<(usize, Def)>::new();
+    let mut keep = CapVec::<bool>::new();
     { 
-        keep.0.try_reserve(cands.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
-        maximal.0.try_reserve(cands.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+        keep.try_reserve(cands.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+        maximal.try_reserve(cands.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
     }
     for (i, row) in cands.iter().enumerate() {
         let Source::Impl(a) = row.cand.source else {
-            {  keep.0.push(true); }
+            {  keep.push(true); }
             continue;
         };
         let mut retain = true;
         let mut j = 0;
-        while let Some(&(k, b)) = maximal.0.get(j) {
+        while let Some(&(k, b)) = maximal.get(j) {
             let other = cands.get(k).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
             let can_ab = may_drop(row, other);
             let can_ba = may_drop(other, row);
@@ -787,8 +787,8 @@ pub fn filter_specialized_impls(
                     (ba && specializes(a, b)?, ba)
                 };
                 if ab && !ba && can_ab {
-                    *keep.0.get_mut(k).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))? = false;
-                    maximal.0.swap_remove(j);
+                    *keep.get_mut(k).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))? = false;
+                    maximal.swap_remove(j);
                     continue;
                 }
                 if ba && !ab && can_ba {
@@ -798,12 +798,12 @@ pub fn filter_specialized_impls(
             }
             j += 1;
         }
-        {  keep.0.push(retain); }
+        {  keep.push(retain); }
         if retain {
-            {  maximal.0.push((i, a)); }
+            {  maximal.push((i, a)); }
         }
     }
-    let mut flags = keep.0.iter();
+    let mut flags = keep.iter();
     cands.retain_mut(|_| flags.next().copied().unwrap_or(true));
     Ok(())
 }
@@ -920,12 +920,12 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let world = crate::testing::world::World::build(&[])?;
         let mut universe = u32::MAX;
-        let mut added = guard(CapVec::new(), alloc);
+        let mut added = CapVec::new();
         let mut cx = Cx {
             tys: &mut crate::testing::tys::TestTys::new(),
             ask: Ask::new(&world),
             reads: &mut crate::readlog::ReadLog::new_in(alloc),
-            added: &mut added.0,
+            added: &mut added,
             deferred: &mut Vec::new_in(alloc),
             scratch: &mut Scratch::new_in(alloc),
             langs: &mut Langs::new(),
@@ -953,13 +953,13 @@ mod tests {
         let mut resps = crate::canon::Responses::new_in(alloc);
         let resp = resps.no_constraints(0, Certainty::Yes, Via::None)?;
         let m = Merger { resps: &mut resps, vars: 0, bail: None };
-        let mut rows = guard(CapVec::new(), alloc);
+        let mut rows = CapVec::new();
         let row = |id| Done { cand: Cand::new(Source::Impl(Def(id)), Rule::Certain(Certainty::Yes)), resp };
         for id in 0..64 {
-            rows.0.push(row(id));
+            rows.push(row(id));
         }
         let mut queries = 0;
-        filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::NotAllowed, &mut rows.0, &mut |a, b| {
+        filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::NotAllowed, &mut rows, &mut |a, b| {
             queries += 1;
             Ok(a.0 > b.0)
         })?;
@@ -967,8 +967,8 @@ mod tests {
         assert_eq!(rows.0.len(), 1);
         assert_eq!(rows.0[0].cand.source, Source::Impl(Def(63)));
 
-        rows.0.push(row(64));
-        filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::Allowed, &mut rows.0, &mut |_, _| {
+        rows.push(row(64));
+        filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::Allowed, &mut rows, &mut |_, _| {
             Ok(true)
         })?;
         assert_eq!(rows.0.len(), 2);

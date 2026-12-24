@@ -205,10 +205,10 @@ impl<A: core::alloc::AllocatorClone> Drop for SignalLedger<A> {
         let owner = Erased::new(&self.alloc);
         let alloc = owner.handle();
         for positions in self.by_doc.values_mut() {
-            replace_linear(positions, cap::Vec::new()).drop_with(alloc);
+            drop(replace_linear(positions, cap::Vec::new()));
         }
         replace_linear(&mut self.by_doc, Map::new()).drop_with(alloc);
-        replace_linear(&mut self.events, cap::Vec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.events, cap::Vec::new()));
     }
 }
 

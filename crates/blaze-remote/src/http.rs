@@ -645,7 +645,7 @@ pub fn save_tickets<'d>(dir: &'d std::path::Path, tickets: &[blaze_http::h3::Tic
     crate::settings::reject_symlinks(as_path(&path)).map_err(|why| TicketsError::Write { at, aside: false, why })?;
     use core::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let mut bytes = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(scratch));
+    let mut bytes = LinearGuard::new(cap::Vec::new(), |v| drop(v));
     http3::encode_tickets(tickets, &mut bytes)
         .map_err(|why| TicketsError::Refused(http3::TicketsRefused::Allocation(why)))?;
     // Exclusive creation keeps concurrent writers on distinct inodes and never follows

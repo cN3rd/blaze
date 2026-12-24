@@ -212,7 +212,7 @@ pub fn listing(entries: &mut [Entry]) -> Result<Vec<u8>, TreeRefused> {
     let alloc = erased.handle();
     let mut borrowed = LinearGuard::new(
         { <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()) }.map_err(blaze_own::AllocFailure::from).map_err(TreeRefused::Alloc)?,
-        move |v: CapVec<TreeEntry<'_>>| v.drop_with(alloc),
+        move |v: CapVec<TreeEntry<'_>>| drop(v),
     );
     for entry in entries.iter() {
         borrowed.push(TreeEntry {
@@ -247,5 +247,5 @@ pub fn parse<'p, 'a>(
     let parsed = tree::parse_in(bytes, alloc)?;
     let entries = { blaze_own::cap::try_to_vec(parsed.as_slice()) }
         .map_err(TreeRefused::Alloc)?;
-    Ok(LinearGuard::new(entries, move |values| values.drop_with(alloc)))
+    Ok(LinearGuard::new(entries, move |values| drop(values)))
 }

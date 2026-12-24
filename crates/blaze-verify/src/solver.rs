@@ -283,7 +283,7 @@ impl<'id> SpecVerdict<'id> {
 
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
         self.verdict.free(alloc);
-        self.unfolded_spec_digests.drop_with(*alloc.alloc());
+        drop(self.unfolded_spec_digests);
     }
 }
 
@@ -416,7 +416,7 @@ pub fn verify_contract_with_specs<'id>(
     let limit = ir.limits().with_budget(budget).max_steps;
     let vcs = generate_vcs_budgeted(ir, contract, limit, alloc, NoPlant, Some(env))?;
     let mut digests = LinearGuard::new(CompactVec::new(), |v: CompactVec<SpecDigest>| {
-        v.drop_with(*alloc.alloc());
+        drop(v);
     });
     let mut fuel = UnfoldFuel::Zero;
     let verdict = discharge_vcs(ir, vcs, Some(contract), limit, alloc, |ir, pred, remaining| {
@@ -430,7 +430,7 @@ pub fn verify_contract_with_specs<'id>(
             }
         }
         let result = LinearGuard::dismiss(result);
-        result.unfolded_spec_digests.drop_with(*alloc.alloc());
+        drop(result.unfolded_spec_digests);
         Ok(result.verdict)
     })?;
     let verdict = LinearGuard::new(verdict, |v: Verdict<'id>| v.free(alloc));
@@ -926,9 +926,9 @@ struct TermTable<'alloc> {
 
 impl Drop for TermTable<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.terms, Vec::new()).drop_with(self.scratch);
-        replace_linear(&mut self.app_args, Vec::new()).drop_with(self.scratch);
-        replace_linear(&mut self.applications, Vec::new()).drop_with(self.scratch);
+        drop(replace_linear(&mut self.terms, Vec::new()));
+        drop(replace_linear(&mut self.app_args, Vec::new()));
+        drop(replace_linear(&mut self.applications, Vec::new()));
     }
 }
 
@@ -1385,10 +1385,10 @@ struct BranchState<'alloc> {
 
 impl Drop for BranchState<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.edges, Vec::new()).drop_with(self.scratch);
-        replace_linear(&mut self.diseqs, Vec::new()).drop_with(self.scratch);
-        replace_linear(&mut self.generals, Vec::new()).drop_with(self.scratch);
-        replace_linear(&mut self.goals, Vec::new()).drop_with(self.scratch);
+        drop(replace_linear(&mut self.edges, Vec::new()));
+        drop(replace_linear(&mut self.diseqs, Vec::new()));
+        drop(replace_linear(&mut self.generals, Vec::new()));
+        drop(replace_linear(&mut self.goals, Vec::new()));
     }
 }
 
@@ -2769,10 +2769,10 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
     ) -> Result<Option<Model<'id>>, UnknownReason> {
         let mut bindings =
             LinearGuard::new(CompactVec::new(), |v: CompactVec<ModelBinding>| {
-                v.drop_with(*alloc.alloc());
+                drop(v);
             });
         let mut app_args = LinearGuard::new(CompactVec::new(), |v: CompactVec<i128>| {
-            v.drop_with(*alloc.alloc());
+            drop(v);
         });
 
         if vals.len() != self.terms.len() {

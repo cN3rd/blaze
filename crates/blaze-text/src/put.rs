@@ -212,7 +212,7 @@ fn write_cap(
     write: impl for<'o, 's, 'a> FnOnce(&'o mut TextSink<'s, 'a>) -> &'o mut TextSink<'s, 'a>,
     alloc: Alloc<'_>,
 ) -> cap::String {
-    let mut text = LinearGuard::new(cap::String::with_capacity(capacity), |s: cap::String| s.drop_with(alloc));
+    let mut text = LinearGuard::new(cap::String::with_capacity(capacity), |s: cap::String| drop(s));
     write(&mut TextSink(&mut *text, alloc));
     LinearGuard::dismiss(text)
 }

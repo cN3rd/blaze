@@ -92,14 +92,14 @@ impl Emit for NoDerivation {
 }
 
 /// The choices of every framed goal answered `Yes`, by the solver's input id.
-pub struct Derivations<'a> {
-    rows: Guarded<'a, Vec<Option<Choice>>>,
+pub struct Derivations {
+    rows: Vec<Option<Choice>>,
     recorded: u64,
 }
 
-impl<'a> Derivations<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Derivations<'a> {
-        Derivations { rows: guard(Vec::new(), alloc), recorded: 0 }
+impl<'a> Derivations {
+    pub fn new_in(alloc: Alloc<'a>) -> Derivations {
+        Derivations { rows: Vec::new(), recorded: 0 }
     }
 
     /// Choices recorded so far (each merge that chose, replacements counted).
@@ -108,7 +108,7 @@ impl<'a> Derivations<'a> {
     }
 }
 
-impl Emit for Derivations<'_> {
+impl Emit for Derivations {
     const ON: bool = true;
 
     fn record(&mut self, input: u32, c: Choice) -> Result<(), SolveError> {
@@ -116,16 +116,16 @@ impl Emit for Derivations<'_> {
         if i >= MAX_CHOICES {
             return Err(SolveError::Limit(Limit::Table));
         }
-        if self.rows.0.len() <= i {
-            {  self.rows.0.resize(i + 1, None) };
+        if self.rows.len() <= i {
+            {  self.rows.resize(i + 1, None) };
         }
-        *self.rows.0.get_mut(i).ok_or(SolveError::Limit(Limit::Table))? = Some(c);
+        *self.rows.get_mut(i).ok_or(SolveError::Limit(Limit::Table))? = Some(c);
         self.recorded = self.recorded.saturating_add(1);
         Ok(())
     }
 
     fn choice(&self, input: u32) -> Option<Choice> {
-        self.rows.0.get(crate::index(input)).copied().flatten()
+        self.rows.get(crate::index(input)).copied().flatten()
     }
 }
 
@@ -296,10 +296,10 @@ const _: () = assert!(core::mem::size_of::<TraceColumns>() == 96);
 impl<'a> DropWith<Alloc<'a>> for TraceColumns {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.goals.drop_with(alloc);
-        self.cands.drop_with(alloc);
-        self.merges.drop_with(alloc);
-        self.roots.drop_with(alloc);
+        drop(self.goals);
+        drop(self.cands);
+        drop(self.merges);
+        drop(self.roots);
     }
 }
 

@@ -201,7 +201,7 @@ use core::fmt;
             return Err(LayOutError::TooMany { records: crate::wide(candidates.len()) });
         }
         // 1. Kept by the proof alone.
-        let mut kept = LinearGuard::new(cap::Vec::<(&Candidate<'_>, Publishable)>::new(), |v| v.drop_with(alloc));
+        let mut kept = LinearGuard::new(cap::Vec::<(&Candidate<'_>, Publishable)>::new(), |v| drop(v));
         let mut left_out = 0u32;
         kept.reserve_exact(candidates.len());
         for candidate in candidates {
@@ -228,10 +228,10 @@ use core::fmt;
         // 3. Cut by size, in key order: the cut depends on the sorted run alone.
         // Each sealed by `crate::segment::make`, the one home of making a segment (a std vector
         // in `alloc` until blaze-cas's `seal_segment` writes blaze-own's).
-        let mut segments = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        let mut refs = LinearGuard::new(cap::Vec::<&[u8]>::new(), |v| v.drop_with(alloc));
+        let mut segments = LinearGuard::new(cap::Vec::new(), |v| drop(v));
+        let mut refs = LinearGuard::new(cap::Vec::<&[u8]>::new(), |v| drop(v));
         {
-            let mut records = LinearGuard::new(cap::Vec::<(RecordRef, &[u8])>::new(), |v| v.drop_with(alloc));
+            let mut records = LinearGuard::new(cap::Vec::<(RecordRef, &[u8])>::new(), |v| drop(v));
             let mut held = 0u64;
             for &(candidate, _proof) in kept.iter() {
                 let len = crate::wide(candidate.bytes.len());

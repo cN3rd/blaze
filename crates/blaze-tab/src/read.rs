@@ -64,9 +64,9 @@ const _: () = assert!(core::mem::size_of::<Parser<'static, 'static>>() == 232);
 impl Drop for Parser<'_, '_> {
     fn drop(&mut self) {
         let alloc = *self.build.alloc();
-        replace_linear(&mut self.names, cap::String::new()).drop_with(alloc);
-        replace_linear(&mut self.headers, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.frames, cap::Vec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.names, cap::String::new()));
+        drop(replace_linear(&mut self.headers, cap::Vec::new()));
+        drop(replace_linear(&mut self.frames, cap::Vec::new()));
     }
 }
 
@@ -618,7 +618,7 @@ impl<'t, 'a> Parser<'t, 'a> {
 
     fn open_table(&mut self, inner_lbracket: usize, alloc: Alloc<'a>) -> Result<(), ReadError<Alloc<'a>>> {
         self.at = inner_lbracket + 1;
-        let mut keys = LinearGuard::new(cap::BTreeSet::new(), move |set| set.drop_with(alloc));
+        let mut keys = LinearGuard::new(cap::BTreeSet::new(), move |set| drop(set));
         let seen = &mut *keys;
         let start = self.headers.len();
 

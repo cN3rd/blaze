@@ -275,7 +275,7 @@ impl Drop for World {
     fn drop(&mut self) {
         // Each message owns its view. Free both levels of the cell table, letting
         // each message and each thread entry drop its own view.
-        replace_linear(&mut self.cells, Vec::new()).drop_with_alloc_elems(WORLD_ALLOC.handle());
+        drop(replace_linear(&mut self.cells, Vec::new()));
         { 
             self.views.clear(); self.views.shrink_to_fit();
             self.loaded.clear(); self.loaded.shrink_to_fit();

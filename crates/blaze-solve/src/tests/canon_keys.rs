@@ -225,15 +225,15 @@ fn keys_case(tape: &Tape, plant: KeyPlant) -> Result<(), Broken<KeyBroken>> {
     let tb = build(&mut tys, &mb, &b_vars)?;
 
     let mut canon = Canon::new_in(alloc);
-    let mut ka = guard(cap::Vec::new(), alloc);
-    let mut kb = guard(cap::Vec::new(), alloc);
-    ({ canon.term_into(&tys, &mut ka.0, ta) }).map_err(|e| harness("canonicalising a", e))?;
+    let mut ka = cap::Vec::new();
+    let mut kb = cap::Vec::new();
+    ({ canon.term_into(&tys, &mut ka, ta) }).map_err(|e| harness("canonicalising a", e))?;
     if plant != KeyPlant::SharedCanon {
         canon.clear();
     }
-    ({ canon.term_into(&tys, &mut kb.0, tb) }).map_err(|e| harness("canonicalising b", e))?;
+    ({ canon.term_into(&tys, &mut kb, tb) }).map_err(|e| harness("canonicalising b", e))?;
 
-    let keys_equal = ka.0.as_slice() == kb.0.as_slice();
+    let keys_equal = ka.as_slice() == kb.as_slice();
     let (a, b) = (shown(&ma), shown(&mb));
     if keys_equal != (a == b) {
         return Err(Broken::Oracle(KeyBroken::Disagree { keys_equal, a, b }));
@@ -337,7 +337,7 @@ fn canonical_keys_reject_invalid_integer_and_const_widths() -> Result<(), SolveE
     let alloc = blaze_own::testing::heap().alloc();
     let mut tys = TestTys::new();
     let mut canon = Canon::new_in(alloc);
-    let mut words = guard(cap::Vec::new(), alloc);
+    let mut words = cap::Vec::new();
     let Some(width) = NonZeroU8::new(129) else { panic!("129 is nonzero") };
     let Some(u1) = UintTy::bits(1) else { panic!("u1 is valid") };
     let signed = ValTy::Int(IntTy::Bits(width));
@@ -352,7 +352,7 @@ fn canonical_keys_reject_invalid_integer_and_const_widths() -> Result<(), SolveE
             TyKind::ConstValue(ValTy::Uint(UintTy::Bits(w)), 1),
         ] {
             let bad = tys.mk(kind)?;
-            let result = { canon.term_into(&tys, &mut words.0, bad) };
+            let result = { canon.term_into(&tys, &mut words, bad) };
             assert!(matches!(result, Err(SolveError::Malformed(_))));
             assert!(words.0.is_empty());
         }
@@ -365,9 +365,9 @@ fn canonical_keys_reject_invalid_integer_and_const_widths() -> Result<(), SolveE
         TyKind::ConstValue(unsigned, 1),
     ] {
         let valid = tys.mk(kind)?;
-        ({ canon.term_into(&tys, &mut words.0, valid) })?;
+        ({ canon.term_into(&tys, &mut words, valid) })?;
         canon.clear();
-        words.0.clear();
+        words.clear();
     }
     Ok(())
 }

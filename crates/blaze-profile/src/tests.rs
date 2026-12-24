@@ -562,11 +562,11 @@ fn gc_reclaims_dead_gen_preserves_shared_and_planted_bug_controls() {
         // --- Planted-Bug Control #1 (Soundness guard): trying to delete a shared live record
         //     used by surviving apps MUST be refused by `apply_gc` by construction! ---
         {
-            let mut bad_dead_gens = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+            let mut bad_dead_gens = LinearGuard::new(Vec::new(), |v| drop(v));
             {  bad_dead_gens.push(g1); }
-            let mut bad_dead_apps = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+            let mut bad_dead_apps = LinearGuard::new(Vec::new(), |v| drop(v));
             {  bad_dead_apps.push(blaze_v1); }
-            let mut bad_dead_records = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+            let mut bad_dead_records = LinearGuard::new(Vec::new(), |v| drop(v));
             // Planted bug: naively marks `bstd` (shared with blaze_v2, rg_v1, arbor_v1!) as dead.
             {  bad_dead_records.push(bstd_hash); }
             let bad_plan = LinearGuard::new(
@@ -605,9 +605,9 @@ fn gc_reclaims_dead_gen_preserves_shared_and_planted_bug_controls() {
         assert_eq!(plan.reclaimable_bytes, 1500);
 
         {
-            let mut buggy_gens = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+            let mut buggy_gens = LinearGuard::new(Vec::new(), |v| drop(v));
             {  buggy_gens.push(g1); }
-            let mut buggy_apps = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+            let mut buggy_apps = LinearGuard::new(Vec::new(), |v| drop(v));
             {  buggy_apps.push(blaze_v1); }
             let buggy_plan = LinearGuard::new(
                 ReclaimPlan {
@@ -917,7 +917,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
             for &offset in &probe_offsets {
                 let mut corrupted = LinearGuard::new(
                     ok(<CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len), "cap"),
-                    |v| v.drop_with(handle),
+                    |v| drop(v),
                 );
                 ok(corrupted.try_extend_from_slice(orig), "copy");
                 corrupted.as_mut_slice()[offset] ^= 0x01; // exact 1-bit flip
@@ -928,7 +928,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
             }
 
             // A valid outer root cannot authorize a contradictory startup bit.
-            let mut forged = LinearGuard::new(CompactVec::new(), |v| v.drop_with(handle));
+            let mut forged = LinearGuard::new(CompactVec::new(), |v| drop(v));
             ok(forged.try_extend_from_slice(orig), "copy");
             forged.as_mut_slice()[table] ^= 1;
             let header = ok(UnifiedExtentManifest::encode(
@@ -956,7 +956,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
             }
             let mut with_trailer = LinearGuard::new(
                 ok(<CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len + 1), "cap"),
-                |v| v.drop_with(handle),
+                |v| drop(v),
             );
             ok(with_trailer.try_extend_from_slice(orig), "copy");
             with_trailer.push(0u8);
@@ -1042,7 +1042,7 @@ fn wrap_wire_body(body: &[u8], payload: Option<&[u8]>, alloc: Alloc<'_>) -> Comp
     let header = ok(UnifiedExtentManifest::encode(
         ExtentManifestMode::ProfileGraph, ManifestRole::Profile, body, table,
     ), "authenticated test manifest");
-    let mut wire = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
+    let mut wire = LinearGuard::new(CompactVec::new(), |v| drop(v));
     ok(wire.try_extend_from_slice(&header), "header");
     ok(wire.try_extend_from_slice(body), "contract");
     ok(wire.try_extend_from_slice(table), "table");
@@ -1076,7 +1076,7 @@ fn impossible_wire_sizes_fail_before_allocating() {
             extent.len = ok(u64::try_from(crate::MAX_WIRE_PAYLOAD_BYTES), "payload cap");
             let entry = ExtentEntry { extent, startup: true }.encode();
             let body = [0u8; 64 * 180];
-            let mut wire = LinearGuard::new(CompactVec::new(), |v| v.drop_with(handle));
+            let mut wire = LinearGuard::new(CompactVec::new(), |v| drop(v));
             ok(wire.try_extend_from_slice(&[0; MANIFEST_HEADER_LEN]), "header space");
             ok(wire.try_extend_from_slice(&body), "page space");
             let table_start = wire.len();
@@ -1098,7 +1098,7 @@ fn impossible_wire_sizes_fail_before_allocating() {
             app[41] = 1;
             app[45] = b't';
             app[46] = 2;
-            let refs = LinearGuard::new(wrap_wire_body(&app, None, alloc), |v| v.drop_with(handle));
+            let refs = LinearGuard::new(wrap_wire_body(&app, None, alloc), |v| drop(v));
             reject(refs.as_slice(), ProfileError::WireLimitExceeded);
 
             // With no parent the sole change needs a hash, even though a removal fits.
@@ -1110,7 +1110,7 @@ fn impossible_wire_sizes_fail_before_allocating() {
             generation[73] = 1;
             generation[77] = 1;
             generation[81] = b'x';
-            let changes = LinearGuard::new(wrap_wire_body(&generation, None, alloc), |v| v.drop_with(handle));
+            let changes = LinearGuard::new(wrap_wire_body(&generation, None, alloc), |v| drop(v));
             reject(changes.as_slice(), ProfileError::WireTruncated);
 
             // Enough bytes for the change alone, or for it and a second generation,
@@ -1121,7 +1121,7 @@ fn impossible_wire_sizes_fail_before_allocating() {
             for count in [1u8, 2] {
                 truncated[20] = count;
                 let len = 24 + usize::from(count) * 53 + 38 + 3;
-                let wire = LinearGuard::new(wrap_wire_body(&truncated[..len], None, alloc), |v| v.drop_with(handle));
+                let wire = LinearGuard::new(wrap_wire_body(&truncated[..len], None, alloc), |v| drop(v));
                 reject(wire.as_slice(), ProfileError::WireTruncated);
             }
         }
@@ -1140,7 +1140,7 @@ fn wire_utf8_error_points_to_first_invalid_byte_in_image() {
             body[0] = 1;
             body[36] = 3;
             body[40..43].copy_from_slice(b"\xc3\xa9\xff");
-            let wire = LinearGuard::new(wrap_wire_body(&body, None, alloc), |v| v.drop_with(handle));
+            let wire = LinearGuard::new(wrap_wire_body(&body, None, alloc), |v| drop(v));
             match ProfileStore::decode_wire(brand, wire.as_slice()) {
                 Err(ProfileError::WireInvalidUtf8 { at, cause }) => {
                     assert_eq!(cause.valid_up_to(), 2);
@@ -1192,7 +1192,7 @@ fn crafted_wire_inner_validation_adversarial() {
                 let payload = [0x99u8; 32];
                 let def = compute_def_hash(b"legit::fn");
                 let forged_key = CodeRecordHash::from_bytes([0xDE; 32]);
-                let mut body = LinearGuard::new(CompactVec::new(), |v| v.drop_with(handle));
+                let mut body = LinearGuard::new(CompactVec::new(), |v| drop(v));
                 ok(body.try_extend_from_slice(forged_key.as_bytes()), "rk");
                 ok(body.try_extend_from_slice(def.as_bytes()), "def");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "mono len");
@@ -1205,7 +1205,7 @@ fn crafted_wire_inner_validation_adversarial() {
                 ok(body.try_extend_from_slice(&0u64.to_le_bytes()), "active");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "gens");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "pins");
-                let wire = LinearGuard::new(wrap_wire_body(body.as_slice(), Some(&payload), alloc), |v| v.drop_with(handle));
+                let wire = LinearGuard::new(wrap_wire_body(body.as_slice(), Some(&payload), alloc), |v| drop(v));
                 match ProfileStore::decode_wire(store_alloc, wire.as_slice()) {
                     Err(ProfileError::WireRecordHashMismatch { expected, .. }) => {
                         assert_eq!(expected, forged_key);
@@ -1228,7 +1228,7 @@ fn crafted_wire_inner_validation_adversarial() {
                     target_chip: TARGET_CHIP,
                     context: CONTEXT,
                 });
-                let mut body = LinearGuard::new(CompactVec::new(), |v| v.drop_with(handle));
+                let mut body = LinearGuard::new(CompactVec::new(), |v| drop(v));
                 ok(body.try_extend_from_slice(rk.as_bytes()), "rk");
                 ok(body.try_extend_from_slice(def.as_bytes()), "def");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "mono");
@@ -1241,7 +1241,7 @@ fn crafted_wire_inner_validation_adversarial() {
                 ok(body.try_extend_from_slice(&0u64.to_le_bytes()), "active");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "0 gens");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "0 pins");
-                let wire = LinearGuard::new(wrap_wire_body(body.as_slice(), Some(&payload), alloc), |v| v.drop_with(handle));
+                let wire = LinearGuard::new(wrap_wire_body(body.as_slice(), Some(&payload), alloc), |v| drop(v));
                 match ProfileStore::decode_wire(store_alloc, wire.as_slice()) {
                     Err(ProfileError::WireOrphanPage { record_hash }) => assert_eq!(record_hash, rk),
                     Ok(d) => {
@@ -1263,7 +1263,7 @@ fn crafted_wire_inner_validation_adversarial() {
                 apps[45] = b't';
                 apps[46] = 1;
                 ok(body.try_extend_from_slice(&apps), "truncated apps");
-                let wire = LinearGuard::new(wrap_wire_body(body.as_slice(), Some(&payload), alloc), |v| v.drop_with(handle));
+                let wire = LinearGuard::new(wrap_wire_body(body.as_slice(), Some(&payload), alloc), |v| drop(v));
                 match ProfileStore::decode_wire(store_alloc, wire.as_slice()) {
                     Err(ProfileError::WireTruncated) => {}
                     Err(other) => panic!("expected truncated references, got {other:?}"),
@@ -1277,9 +1277,9 @@ fn crafted_wire_inner_validation_adversarial() {
             // 3. Inflated count (claims 200,000 apps in a 4-byte body) rejected with WireTruncated
             //    BEFORE any allocation!
             {
-                let mut body = LinearGuard::new(CompactVec::new(), |v| v.drop_with(handle));
+                let mut body = LinearGuard::new(CompactVec::new(), |v| drop(v));
                 ok(body.try_extend_from_slice(&200_000u32.to_le_bytes()), "apps");
-                let wire = LinearGuard::new(wrap_wire_body(body.as_slice(), None, alloc), |v| v.drop_with(handle));
+                let wire = LinearGuard::new(wrap_wire_body(body.as_slice(), None, alloc), |v| drop(v));
                 match ProfileStore::decode_wire(store_alloc, wire.as_slice()) {
                     Err(ProfileError::WireTruncated) => {}
                     Ok(d) => {
@@ -1299,7 +1299,7 @@ fn crafted_wire_inner_validation_adversarial() {
                 (0, 0, empty, ProfileError::WireMissingActiveGeneration),
                 (1, 0, forged, ProfileError::WireGenerationHashMismatch { expected: forged, actual: empty }),
             ] {
-                let mut body = LinearGuard::new(CompactVec::new(), |v| v.drop_with(handle));
+                let mut body = LinearGuard::new(CompactVec::new(), |v| drop(v));
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "0 apps");
                 ok(body.try_extend_from_slice(&2u64.to_le_bytes()), "next");
                 ok(body.try_extend_from_slice(&active.to_le_bytes()), "active");
@@ -1310,7 +1310,7 @@ fn crafted_wire_inner_validation_adversarial() {
                 ok(body.try_extend_from_slice(root.as_bytes()), "root");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "0 changes");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "0 pins");
-                let wire = LinearGuard::new(wrap_wire_body(body.as_slice(), None, alloc), |v| v.drop_with(handle));
+                let wire = LinearGuard::new(wrap_wire_body(body.as_slice(), None, alloc), |v| drop(v));
                 match ProfileStore::decode_wire(store_alloc, wire.as_slice()) {
                     Err(error) => assert_eq!(error, expected),
                     Ok(d) => {

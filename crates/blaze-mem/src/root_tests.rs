@@ -22,7 +22,7 @@ use crate::{
 /// Pair each test vector with its owning root for teardown, including on unwind.
 fn guarded_vec<'a, T>(alloc: Alloc<'a>, capacity: usize) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + 'a> {
     let values = { Vec::<T>::with_capacity(capacity) };
-    LinearGuard::new(values, move |values| values.drop_with(alloc))
+    LinearGuard::new(values, move |values| drop(values))
 }
 
 /// The test's root, made at its top.
@@ -293,7 +293,7 @@ fn a_leaked_root_gives_static_handles() {
     let leaked: &'static Root = Root::leak(root).unwrap_or_else(|e| panic!("{e}"));
     let alloc: blaze_own::Alloc<'static> = leaked.alloc();
     let values = { <[_]>::to_vec(&[1, 2, 3]) };
-    values.drop_with(alloc);
+    drop(values);
     assert!(leaked.used().carved >= size_of::<Root>(), "the root's own block is carved");
 }
 

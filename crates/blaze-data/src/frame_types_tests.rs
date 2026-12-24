@@ -53,7 +53,7 @@ fn a_box_writes_what_its_value_writes() {
             let mut list = LinearGuard::new(
                 cap::Box::new(cap::Vec::new(), alloc),
                 |b: cap::Box<cap::Vec<i64>>| {
-                    b.into_inner(alloc).drop_with(alloc)
+                    drop(b.into_inner(alloc))
                 },
             );
             let empty = ToValue::to_value(&*list, alloc);

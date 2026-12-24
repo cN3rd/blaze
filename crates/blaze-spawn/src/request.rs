@@ -211,9 +211,9 @@ impl DropWith<Alloc<'_>> for RequestError {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         match self {
-            Self::EnvTwice { name } | Self::ToolTwice { name } => name.drop_with(alloc),
+            Self::EnvTwice { name } | Self::ToolTwice { name } => drop(name),
             Self::ReadTwice { path } | Self::WriteTwice { path } | Self::PresentTwice { path }
-            | Self::Path { path, .. } => path.drop_with(alloc),
+            | Self::Path { path, .. } => drop(path),
             Self::FixedEnv { .. } => {}
         }
     }
@@ -342,7 +342,7 @@ impl SpawnRequest {
 
     /// Append the layout word and fields in declared order. On allocation
     /// refusal the caller's original bytes are unchanged.
-    pub fn encode(&self, out: &mut GuardedVec<'_, u8>) -> Result<(), blaze_own::AllocFailure> {
+    pub fn encode(&self, out: &mut GuardedVec<u8>) -> Result<(), blaze_own::AllocFailure> {
         crate::append_record(out, |sink| self.write_record(sink))
     }
 
@@ -498,7 +498,7 @@ fn put_tool(put: &mut Put<'_, impl RecordBytes>, tool: &Tool) {
 fn decode_pair(first: &str, second: &str, alloc: Alloc<'_>) -> Result<(String, String), Malformed> {
     let first = LinearGuard::new(
         blaze_own::cap::try_to_owned(first).map_err(Malformed::Allocation)?,
-        |text| text.drop_with(alloc),
+        |text| drop(text),
     );
     let second = blaze_own::cap::try_to_owned(second).map_err(Malformed::Allocation)?;
     Ok((LinearGuard::dismiss(first), second))
@@ -518,8 +518,8 @@ fn take_tool(take: &mut Take<'_>, field: &'static str, alloc: Alloc<'_>) -> Resu
 impl DropWith<Alloc<'_>> for Tool {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.name.drop_with(alloc);
-        self.guest_path.drop_with(alloc);
+        drop(self.name);
+        drop(self.guest_path);
     }
 }
 
@@ -527,7 +527,7 @@ impl DropWith<Alloc<'_>> for Input {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         match self {
-            Self::File { path, .. } | Self::Tree { path, .. } => path.drop_with(alloc),
+            Self::File { path, .. } | Self::Tree { path, .. } => drop(path),
         }
     }
 }
@@ -537,16 +537,16 @@ impl DropWith<Alloc<'_>> for SpawnRequest {
     fn drop_with(self, alloc: Alloc<'_>) {
         self.program.drop_with(alloc);
         self.tools.drop_with_alloc_elems(alloc);
-        self.args.drop_with_alloc_elems(alloc);
+        drop(self.args);
         self.env.into_iter().rev().for_each(|(name, value)| {
-            name.drop_with(alloc);
-            value.drop_with(alloc);
+            drop(name);
+            drop(value);
         });
-        self.cwd.drop_with(alloc);
-        self.stdin.drop_with(alloc);
+        drop(self.cwd);
+        drop(self.stdin);
         self.reads.drop_with_alloc_elems(alloc);
-        self.writes.drop_with_alloc_elems(alloc);
-        self.present.into_iter().rev().for_each(|(path, _)| path.drop_with(alloc));
+        drop(self.writes);
+        self.present.into_iter().rev().for_each(|(path, _)| drop(path));
     }
 }
 

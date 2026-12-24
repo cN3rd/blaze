@@ -112,7 +112,7 @@ pub struct Rendered<'a> {
 
 impl Drop for Rendered<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.rust, String::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.rust, String::new()));
         self.findings.clear(); self.findings.shrink_to_fit();
     }
 }
@@ -288,17 +288,17 @@ struct R<'v, 'r> {
 impl<'a> DropWith<Alloc<'a>> for R<'_, '_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.rec.drop_with(alloc);
-        self.form.drop_with(alloc);
-        self.rec_name.drop_with(alloc);
-        self.enums.drop_with(alloc);
-        self.enum_name.drop_with(alloc);
-        self.typedefs.drop_with(alloc);
-        self.alias.drop_with(alloc);
-        self.fns.drop_with(alloc);
-        self.vars.drop_with(alloc);
-        self.macros.drop_with(alloc);
-        self.findings.drop_with(alloc);
+        drop(self.rec);
+        drop(self.form);
+        drop(self.rec_name);
+        drop(self.enums);
+        drop(self.enum_name);
+        drop(self.typedefs);
+        drop(self.alias);
+        drop(self.fns);
+        drop(self.vars);
+        drop(self.macros);
+        drop(self.findings);
     }
 }
 
@@ -502,7 +502,7 @@ impl<'v, 'r> R<'v, 'r> {
                 if alias {
                     return self.type_text(out, target.ty, by_value, call, depth + 1, alloc);
                 }
-                let mut scratch = crate::scoped(String::new(), alloc);
+                let mut scratch = String::new();
                 self.type_text(&mut scratch, target.ty, by_value, call, depth + 1, alloc)?;
                 ident(out, self.v.name(target.name))
             }
@@ -588,7 +588,7 @@ impl<'v, 'r> R<'v, 'r> {
         let mut contains_aligned = false;
         let mut cur = 0u64;
         let mut max_align = 1u64;
-        let mut name = crate::scoped(String::new(), alloc);
+        let mut name = String::new();
         self.rec_ident(&mut name, k, alloc)?;
         let fields = self.v.fields_of(&r);
         let units = self.v.units_of(&r);
@@ -598,11 +598,11 @@ impl<'v, 'r> R<'v, 'r> {
         };
         // Slots in offset order: each plain field, and each unit (once, at its first bitfield).
         let mut pad = 0usize;
-        let mut unit_done = crate::scoped(Vec::<bool>::new(), alloc);
+        let mut unit_done = Vec::<bool>::new();
         unit_done.resize(units.len(), false);
         let mut ok = true;
-        let mut field_name = crate::scoped(String::new(), alloc);
-        let mut text = crate::scoped(String::new(), alloc);
+        let mut field_name = String::new();
+        let mut text = String::new();
         for (j, field) in fields.iter().enumerate() {
             field_name.clear();
             text.clear();
@@ -783,7 +783,7 @@ impl<'v, 'r> R<'v, 'r> {
             let available = u64::from(bits).checked_sub(width).ok_or(window)?;
             let reverse = available.checked_sub(within).ok_or(window)?;
             let shift = if little { within } else { reverse };
-            let mut ty = crate::scoped(String::new(), alloc);
+            let mut ty = String::new();
             if self.type_text(&mut ty, field.ty, true, false, 0, alloc).is_err() {
                 parts.push(Fail { cause: Unexpressed::Bitfield, part });
                 continue;
@@ -830,7 +830,7 @@ impl<'v, 'r> R<'v, 'r> {
                 ident(accessors, self.v.name(name))?;
                 accessors.push_str("(");
             }
-            let mut raw = crate::scoped(String::new(), alloc);
+            let mut raw = String::new();
             if signed {
                 append(&mut raw, core::format_args!(
                     "(::core::primitive::{signed_prim}::from_ne_bytes(((self.__bitfield_{u} >> {shift}) << {available}).to_ne_bytes()) >> {available})"
@@ -859,7 +859,7 @@ impl<'v, 'r> R<'v, 'r> {
             if matches!(conv, Conv2::Bool) {
                 append(accessors, core::format_args!("::core::primitive::{prim}::from(value)"), alloc);
             } else {
-                let mut storage = crate::scoped(String::new(), alloc);
+                let mut storage = String::new();
                 let dest = if signed { signed_prim } else { prim };
                 append(&mut storage, core::format_args!("::core::primitive::{dest}"), alloc);
                 if signed {
@@ -881,12 +881,12 @@ impl<'v, 'r> R<'v, 'r> {
 
     fn render_record(&mut self, k: u32, out: &mut String, final_pass: bool, alloc: Alloc<'_>) -> Result<Form, Fail> {
         let r = dependency(self.v.records, at(k))?;
-        let mut body = crate::scoped(String::new(), alloc);
-        let mut asserts = crate::scoped(String::new(), alloc);
-        let mut accessors = crate::scoped(String::new(), alloc);
-        let mut parts = crate::scoped(Vec::<Fail>::new(), alloc);
+        let mut body = String::new();
+        let mut asserts = String::new();
+        let mut accessors = String::new();
+        let mut parts = Vec::<Fail>::new();
         let form = self.record_body(k, &mut body, &mut asserts, &mut accessors, &mut parts, alloc)?;
-        let mut name = crate::scoped(String::new(), alloc);
+        let mut name = String::new();
         self.rec_ident(&mut name, k, alloc)?;
         let union = r.kind == RecordKind::Union.byte();
         match form {
@@ -956,7 +956,7 @@ impl<'v, 'r> R<'v, 'r> {
                     }
                 }
                 _ => {
-                    let mut scratch = crate::scoped(String::new(), alloc);
+                    let mut scratch = String::new();
                     match self.type_text(&mut scratch, field.ty, true, false, 0, alloc) {
                         Ok(()) => self.layout(field.ty, 0).map_or(1, |l| l.1),
                         Err(_) => 1,
@@ -992,7 +992,7 @@ impl<'v, 'r> R<'v, 'r> {
         if under.kind != tag::INT {
             return Err(fail(Unexpressed::LayoutNotReproduced));
         }
-        let mut under_text = crate::scoped(String::new(), alloc);
+        let mut under_text = String::new();
         self.type_text(&mut under_text, e.underlying, true, false, 0, alloc)?;
         let consts = self.v.consts_of(&e);
         if name == NONE {
@@ -1008,7 +1008,7 @@ impl<'v, 'r> R<'v, 'r> {
             }
             return Ok(());
         }
-        let mut n = crate::scoped(String::new(), alloc);
+        let mut n = String::new();
         ident(&mut n, self.v.name(name))?;
         append(out, core::format_args!(
             "#[repr(transparent)]\n#[derive(Clone, Copy, PartialEq, Eq, Hash)]\npub struct {}(pub {});\n",
@@ -1034,7 +1034,7 @@ impl<'v, 'r> R<'v, 'r> {
     fn render_typedef(&self, k: u32, out: &mut String, alloc: Alloc<'_>) -> Result<(), Fail> {
         let t = dependency(self.v.typedefs, at(k))?;
         let target = self.resolve(t.ty)?;
-        let mut text = crate::scoped(String::new(), alloc);
+        let mut text = String::new();
         match self.ty(target)?.kind {
             tag::FUNCTION => return Err(fail(Unexpressed::FunctionTypedef)),
             tag::VOID => text.push_str("::core::ffi::c_void"),
@@ -1183,7 +1183,7 @@ impl<'v, 'r> R<'v, 'r> {
         {
             return Err(fail(Unexpressed::MacroNotConstant));
         }
-        let mut load = crate::scoped(String::new(), alloc);
+        let mut load = String::new();
         load.push_str("unsafe { (");
         self.address_of(&mut load, m.var)?;
         match table.kind {
@@ -1194,7 +1194,7 @@ impl<'v, 'r> R<'v, 'r> {
                 load.push_str(">() }");
             }
         }
-        let mut cast = crate::scoped(String::new(), alloc);
+        let mut cast = String::new();
         self.type_text(&mut cast, m.ty, true, false, 0, alloc)?;
         let pointee = self.resolve(cast_ty.a)?;
         let function = self.ty(pointee)?.kind == tag::FUNCTION;
@@ -1309,7 +1309,7 @@ impl<'v, 'r> R<'v, 'r> {
 
     fn render_macro(&self, m: &MacroRow, out: &mut String, alloc: Alloc<'_>) -> Result<(), Fail> {
         let ty = self.ty(self.resolve(m.ty)?)?;
-        let mut name = crate::scoped(String::new(), alloc);
+        let mut name = String::new();
         ident(&mut name, self.v.name(m.name))?;
         match m.kind {
             value::INT => {
@@ -1321,9 +1321,9 @@ impl<'v, 'r> R<'v, 'r> {
             }
             value::SLOT => self.render_slot(m, name.as_str(), out, alloc)?,
             value::ADDRESS_OF => {
-                let mut text = crate::scoped(String::new(), alloc);
+                let mut text = String::new();
                 self.type_text(&mut text, m.ty, true, false, 0, alloc)?;
-                let mut address = crate::scoped(String::new(), alloc);
+                let mut address = String::new();
                 self.address_of(&mut address, m.var)?;
                 let mutable = if self.is_const(m.ty)? { "const" } else { "mut" };
                 append(out, core::format_args!(
@@ -1387,7 +1387,7 @@ fn bitfield_integer(out: &mut String, expr: &str, from: u32, to: u32, dest: &str
         core::cmp::Ordering::Equal => out.push_str(expr),
         core::cmp::Ordering::Less => append(out, core::format_args!("{dest}::from({expr})"), alloc),
         core::cmp::Ordering::Greater => {
-            let mut names = crate::scoped(String::new(), alloc);
+            let mut names = String::new();
             for i in 0..to {
                 append(&mut names, core::format_args!("b{i}, "), alloc);
             }
@@ -1477,10 +1477,10 @@ struct Reach<'v> {
 impl<'a> DropWith<Alloc<'a>> for Reach<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.records.drop_with(alloc);
-        self.enums.drop_with(alloc);
-        self.typedefs.drop_with(alloc);
-        self.work.drop_with(alloc);
+        drop(self.records);
+        drop(self.enums);
+        drop(self.typedefs);
+        drop(self.work);
     }
 }
 
@@ -1926,7 +1926,7 @@ pub fn render<'a>(
             if get_row(&r.rec, k, "rec")? != Status::Keep {
                 continue;
             }
-            let mut scratch = crate::scoped(String::new(), alloc);
+            let mut scratch = String::new();
             let id = narrow(k).ok_or(RenderError::TooLarge)?;
             match r.render_record(id, &mut scratch, false, alloc) {
                 Ok(form) => {
@@ -1945,7 +1945,7 @@ pub fn render<'a>(
             if get_row(&r.enums, k, "enums")? != Status::Keep {
                 continue;
             }
-            let mut scratch = crate::scoped(String::new(), alloc);
+            let mut scratch = String::new();
             if let Err(f) = r.render_enum(narrow(k).ok_or(RenderError::TooLarge)?, &mut scratch, alloc) {
                 *get_slot(&mut r.enums, k, "enums")? = Status::Drop(f.cause);
                 changed = true;
@@ -1955,7 +1955,7 @@ pub fn render<'a>(
             if get_row(&r.typedefs, k, "typedefs")? != Status::Keep || get_row(&r.alias, k, "alias")? {
                 continue;
             }
-            let mut scratch = crate::scoped(String::new(), alloc);
+            let mut scratch = String::new();
             if let Err(f) = r.render_typedef(narrow(k).ok_or(RenderError::TooLarge)?, &mut scratch, alloc) {
                 *get_slot(&mut r.typedefs, k, "typedefs")? = Status::Drop(f.cause);
                 changed = true;
@@ -1965,7 +1965,7 @@ pub fn render<'a>(
             if get_row(&r.fns, k, "fns")? != Status::Keep {
                 continue;
             }
-            let mut scratch = crate::scoped(String::new(), alloc);
+            let mut scratch = String::new();
             if let Err(f) = r.render_fn(k, &mut scratch, alloc) {
                 *get_slot(&mut r.fns, k, "fns")? = Status::Drop(f.cause);
                 changed = true;
@@ -1975,7 +1975,7 @@ pub fn render<'a>(
             if get_row(&r.vars, k, "vars")? != Status::Keep {
                 continue;
             }
-            let mut scratch = crate::scoped(String::new(), alloc);
+            let mut scratch = String::new();
             if let Err(f) = r.render_var(k, &mut scratch, alloc) {
                 *get_slot(&mut r.vars, k, "vars")? = Status::Drop(f.cause);
                 changed = true;
@@ -1985,7 +1985,7 @@ pub fn render<'a>(
             if get_row(&r.macros, k, "macros")? != Status::Keep {
                 continue;
             }
-            let mut scratch = crate::scoped(String::new(), alloc);
+            let mut scratch = String::new();
             if let Err(f) = r.render_macro(row, &mut scratch, alloc) {
                 *get_slot(&mut r.macros, k, "macros")? = Status::Drop(f.cause);
                 changed = true;
@@ -2000,7 +2000,7 @@ pub fn render<'a>(
     }
 
     // Each `macro_fn`'s signature, now that what renders is settled.
-    let mut wrappers = crate::scoped(String::new(), alloc);
+    let mut wrappers = String::new();
     for (j, f) in request.macro_fns.iter().enumerate() {
         let index = narrow(j).ok_or(RenderError::TooLarge)?;
         let unknown = |part: u32| RenderError::MacroFn { index, fault: MacroFnFault::UnknownType { part } };
@@ -2115,7 +2115,7 @@ pub fn render<'a>(
     }
 
     // The module.
-    let mut out = crate::scoped(String::new(), alloc);
+    let mut out = String::new();
     out.push_str("pub mod ");
     out.push_str(request.module);
     out.push_str(" {\n");
@@ -2144,8 +2144,8 @@ pub fn render<'a>(
     // Per convention, the library's block (with `link`) and the unit's (without: its symbols are
     // the import's own).
     for conv in Conv::ALL {
-        let mut block = crate::scoped(String::new(), alloc);
-        let mut local = crate::scoped(String::new(), alloc);
+        let mut block = String::new();
+        let mut local = String::new();
         for (k, f) in v.fns.iter().enumerate() {
             if get_row(&r.fns, k, "fns")? == Status::Keep
                 && Conv::from_byte(get_row(v.types, at(f.ty), "types")?.extra) == Some(*conv) {
@@ -2188,7 +2188,7 @@ pub fn render<'a>(
     out.push_str("}\n");
     Ok(Rendered {
         alloc,
-        rust: LinearGuard::dismiss(out),
+        rust: out,
         findings: replace_linear(&mut r.findings, Vec::new()),
     })
 }

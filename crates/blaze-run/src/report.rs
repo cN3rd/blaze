@@ -501,14 +501,14 @@ fn write_summary(
     alloc: Alloc<'_>,
 ) -> Result<(), ReportError> {
     let not_run_count = u32::try_from(not_run.len()).map_err(|_| ReportError::TooMany { count: not_run.len() })?;
-    let mut not_run_order = LinearGuard::new(<[_]>::to_vec(not_run), |rows: Vec<NotRun<'_>>| rows.drop_with(alloc));
+    let mut not_run_order = LinearGuard::new(<[_]>::to_vec(not_run), |rows: Vec<NotRun<'_>>| drop(rows));
     not_run_order.sort_unstable_by_key(|row| row.test);
     for count in [entries.len(), flaky.len()] {
         u32::try_from(count).map_err(|_| ReportError::TooMany { count })?;
     }
 
     // Reuse the same borrowed rows for id lookup and final path order.
-    let mut ordered = LinearGuard::new(Vec::with_capacity(entries.len()), |rows: Vec<&Entry<'_>>| rows.drop_with(alloc));
+    let mut ordered = LinearGuard::new(Vec::with_capacity(entries.len()), |rows: Vec<&Entry<'_>>| drop(rows));
     for entry in entries {
         ordered.push(entry);
     }
@@ -519,7 +519,7 @@ fn write_summary(
         }
     }
 
-    let mut findings = LinearGuard::new(Vec::with_capacity(flaky.len()), |rows: Vec<&Finding>| rows.drop_with(alloc));
+    let mut findings = LinearGuard::new(Vec::with_capacity(flaky.len()), |rows: Vec<&Finding>| drop(rows));
     for finding in flaky {
         findings.push(finding);
     }
@@ -534,7 +534,7 @@ fn write_summary(
         ))
     });
     // Each finding's entry, by one binary search over the id order.
-    let mut paths = LinearGuard::new(Vec::with_capacity(flaky.len()), |rows: Vec<&str>| rows.drop_with(alloc));
+    let mut paths = LinearGuard::new(Vec::with_capacity(flaky.len()), |rows: Vec<&str>| drop(rows));
     for finding in findings.iter() {
         let test = finding.flaky.test;
         let row = ordered.binary_search_by_key(&test, |entry| entry.test).map_err(|_| ReportError::NoEntry { test })?;

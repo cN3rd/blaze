@@ -729,7 +729,7 @@ mod tests {
     fn writers_enforce_field_caps_before_appending() {
         let limits = WireLimits { most_name: 1, most_words: 1, most_random: 1, ..WireLimits::SHIPPED };
         let heap = blaze_own::testing::heap().alloc();
-        let mut out = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(heap));
+        let mut out = LinearGuard::new(Vec::new(), |bytes| drop(bytes));
         { 
             write_call(&Call::Args, &mut out, limits).unwrap();
             for call in [

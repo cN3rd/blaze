@@ -235,20 +235,20 @@ pub fn verify_termination_planted(
     let mut work = 1usize << 26;
     let mut order = LinearGuard::new(
         CompactVec::new(),
-        move |v: CompactVec<u32>| v.drop_with(alloc),
+        move |v: CompactVec<u32>| drop(v),
     );
 
     let mut headers = LinearGuard::new(
         CompactVec::new(),
-        move |v: CompactVec<GraphHeader>| v.drop_with(alloc),
+        move |v: CompactVec<GraphHeader>| drop(v),
     );
     let mut cells = LinearGuard::new(
         CompactVec::new(),
-        move |v: CompactVec<EdgeCell>| v.drop_with(alloc),
+        move |v: CompactVec<EdgeCell>| drop(v),
     );
     let mut scratch = LinearGuard::new(
         CompactVec::new(),
-        move |v: CompactVec<EdgeCell>| v.drop_with(alloc),
+        move |v: CompactVec<EdgeCell>| drop(v),
     );
 
     // 1. Insert deduplicated direct call graphs at the prefix `0..direct_count`.

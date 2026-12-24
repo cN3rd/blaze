@@ -89,17 +89,17 @@ fn row(event: &RunEvent) -> (u8, u64, u64, [u8; 32]) {
 
 // Let the format writer build the final guarded output directly.
 struct BatchAlloc<'a>(Alloc<'a>);
-struct BatchBytes<'a>(GuardedVec<'a, u8>);
+struct BatchBytes(GuardedVec<u8>);
 
 impl<'a> WriterIn for BatchAlloc<'a> {
-    type Buffer = BatchBytes<'a>;
+    type Buffer = BatchBytes;
 
     fn buffer(self, capacity: usize) -> Self::Buffer {
         BatchBytes(GuardedVec::with_capacity_in(capacity, self.0))
     }
 }
 
-impl<'a> WriteBuffer for BatchBytes<'a> {
+impl<'a> WriteBuffer for BatchBytes {
 
     fn len(&self) -> usize {
         self.0.len()
@@ -143,7 +143,7 @@ fn column<T: Record>(
 
 /// Keep a single batch whenever its longest relative offset fits i32. Larger
 /// flushes use consecutive aligned batches in the same stream.
-pub fn write<'a>(events: &[RunEvent], alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
+pub fn write<'a>(events: &[RunEvent], alloc: Alloc<'a>) -> GuardedVec<u8> {
     // Per row: one kind, two u64s, a key and at most one checkout. Only
     // the kinds column needs padding (to the next u64).
     const MAX_ROWS: usize = (idx(i32::MAX.unsigned_abs()) - 7) / 81;
@@ -163,7 +163,7 @@ pub fn write<'a>(events: &[RunEvent], alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
     write_batch(events, alloc)
 }
 
-fn write_batch<'a>(events: &[RunEvent], alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
+fn write_batch<'a>(events: &[RunEvent], alloc: Alloc<'a>) -> GuardedVec<u8> {
     let mut writer = Writer::new(WriterOpts { schema: Batch::SCHEMA, alloc: BatchAlloc(alloc), capacity: None });
     let kinds = column(&mut writer, events, |event| Some(row(event).0));
     let at = column(&mut writer, events, |event| Some(row(event).1));
@@ -189,7 +189,7 @@ fn write_batch<'a>(events: &[RunEvent], alloc: Alloc<'a>) -> GuardedVec<'a, u8> 
 }
 
 /// Read one flush, including consecutive batches for oversized flushes.
-pub fn read(buffer: &[u8], out: &mut GuardedVec<'_, RunEvent>) -> Result<(), Bad> {
+pub fn read(buffer: &[u8], out: &mut GuardedVec<RunEvent>) -> Result<(), Bad> {
     if buffer.len() <= idx(i32::MAX.unsigned_abs()) {
         return read_batch(buffer, out);
     }
@@ -211,7 +211,7 @@ pub fn read(buffer: &[u8], out: &mut GuardedVec<'_, RunEvent>) -> Result<(), Bad
     Ok(())
 }
 
-fn read_batch(buffer: &[u8], out: &mut GuardedVec<'_, RunEvent>) -> Result<(), Bad> {
+fn read_batch(buffer: &[u8], out: &mut GuardedVec<RunEvent>) -> Result<(), Bad> {
     let batch = open::<Batch>(buffer).map_err(Bad::Format)?;
     let kinds = batch.kinds.follow(buffer).map_err(Bad::Format)?;
     let at = batch.at.follow(buffer).map_err(Bad::Format)?;

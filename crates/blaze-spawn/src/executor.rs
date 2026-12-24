@@ -106,14 +106,14 @@ impl DropWith<Alloc<'_>> for SpawnRefused {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         match self {
-            Self::NoSandbox { program, .. } | Self::Deadline { program, .. } => program.drop_with(alloc),
+            Self::NoSandbox { program, .. } | Self::Deadline { program, .. } => drop(program),
             Self::Refused { program, what } => {
-                program.drop_with(alloc);
-                what.drop_with(alloc);
+                drop(program);
+                drop(what);
             }
             Self::Helper { program, last_line, .. } => {
-                program.drop_with(alloc);
-                last_line.drop_with(alloc);
+                drop(program);
+                drop(last_line);
             }
         }
     }

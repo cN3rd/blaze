@@ -170,10 +170,10 @@ impl LayerBuffers {
         let Self { frame, argv, environ, words, envp, gather, dirents, copies, free_copies } = buffers;
         // The nested vectors need element teardown. Keep them guarded while
         // tuple DropWith releases the flat buffers, including on unwind.
-        let _dirents = LinearGuard::new(dirents, |slots| slots.drop_with_alloc_elems(alloc));
+        let _dirents = LinearGuard::new(dirents, |slots| drop(slots));
         let inputs = ((frame, argv), (environ, words));
         let scratch = ((envp, gather), (copies, free_copies));
-        (inputs, scratch).drop_with(alloc);
+        drop((inputs, scratch));
     }
 }
 
@@ -1831,7 +1831,7 @@ use super::*;
                 assert_eq!(first.read(), 7);
             }
         }
-        slots.drop_with_alloc_elems(alloc);
+        drop(slots);
     }
 
     #[test]

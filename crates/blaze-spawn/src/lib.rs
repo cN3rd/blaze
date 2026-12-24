@@ -128,12 +128,12 @@ impl RecordBytes for Hasher {
 }
 
 /// Each transaction owns only the suffix appended to its caller's buffer.
-pub(crate) struct RecordAppend<'o, 'a> {
-    out: &'o mut GuardedVec<'a, u8>,
+pub(crate) struct RecordAppend<'o> {
+    out: &'o mut GuardedVec<u8>,
     failure: Option<AllocFailure>,
 }
 
-impl RecordBytes for RecordAppend<'_, '_> {
+impl RecordBytes for RecordAppend<'_> {
     fn append_bytes(&mut self, bytes: &[u8]) {
         if self.failure.is_some() {
             return;
@@ -145,8 +145,8 @@ impl RecordBytes for RecordAppend<'_, '_> {
 }
 
 pub(crate) fn append_record(
-    out: &mut GuardedVec<'_, u8>,
-    write: impl FnOnce(&mut RecordAppend<'_, '_>),
+    out: &mut GuardedVec<u8>,
+    write: impl FnOnce(&mut RecordAppend<'_>),
 ) -> Result<(), AllocFailure> {
     let start = out.len();
     let mut sink = RecordAppend { out, failure: None };

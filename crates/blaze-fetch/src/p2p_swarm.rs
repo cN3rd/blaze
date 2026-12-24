@@ -584,7 +584,7 @@ impl<'id> SwarmStartOutcome<'id> {
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let SwarmStartOutcome { scheduler, actions, .. } = self;
         let erased = Erased::new(alloc.alloc());
-        let _g = LinearGuard::new(actions, |v| v.drop_with(erased.handle()));
+        let _g = LinearGuard::new(actions, |v| drop(v));
         scheduler.free(alloc);
     }
 }
@@ -662,7 +662,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         let grant = erased.handle();
         let mut actions_guard = LinearGuard::new(
             CapVec::new(),
-            move |v: CapVec<StreamAction>| v.drop_with(grant),
+            move |v: CapVec<StreamAction>| drop(v),
         );
         let (machine, launch_mode) = StreamExecMachine::start_into(
             verified_header,
@@ -677,7 +677,7 @@ impl<'id> SwarmPeerScheduler<'id> {
             LinearGuard::new(
                 blaze_own::cap::try_from_elem(InFlightChunk::EMPTY, chunk_count)
                     .map_err(StreamExecError::allocation)?,
-                move |v: CapVec<InFlightChunk>| v.drop_with(grant),
+                move |v: CapVec<InFlightChunk>| drop(v),
             )
         };
 
@@ -1607,10 +1607,10 @@ impl<'id> SwarmPeerScheduler<'id> {
         } = self;
         let erased = Erased::new(alloc.alloc());
         let grant = erased.handle();
-        let _g1 = LinearGuard::new(in_flight, move |v| v.drop_with(grant));
-        let _g2 = LinearGuard::new(bloom_blocks, move |v| v.drop_with(grant));
-        let _g3 = LinearGuard::new(bitset_words, move |v| v.drop_with(grant));
-        let _g4 = LinearGuard::new(peers, move |v| v.drop_with(grant));
+        let _g1 = LinearGuard::new(in_flight, move |v| drop(v));
+        let _g2 = LinearGuard::new(bloom_blocks, move |v| drop(v));
+        let _g3 = LinearGuard::new(bitset_words, move |v| drop(v));
+        let _g4 = LinearGuard::new(peers, move |v| drop(v));
         machine.free(alloc);
     }
 }
@@ -2587,10 +2587,10 @@ impl<'a> DropWith<Alloc<'a>> for SpeculativeRaceCoordinator {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { sources, targets, in_flight, actions, .. } = self;
-        sources.drop_with(alloc);
-        targets.drop_with(alloc);
-        in_flight.drop_with(alloc);
-        actions.drop_with(alloc);
+        drop(sources);
+        drop(targets);
+        drop(in_flight);
+        drop(actions);
     }
 }
 
@@ -2720,7 +2720,7 @@ use blaze_own::testing::{Counting, TestHeap};
             );
             let mut actions = LinearGuard::new(
                 CapVec::new(),
-                move |v: CapVec<StreamAction>| v.drop_with(grant),
+                move |v: CapVec<StreamAction>| drop(v),
             );
             assert_eq!(must_ok(scheduler.plan_next_fetches(0, &mut *actions, alloc), "plan"), 2);
             assert!(matches!(
@@ -2807,7 +2807,7 @@ use blaze_own::testing::{Counting, TestHeap};
 
             let mut actions = LinearGuard::new(
                 CapVec::new(),
-                move |v: CapVec<StreamAction>| v.drop_with(grant),
+                move |v: CapVec<StreamAction>| drop(v),
             );
             // A rejected first dispatch must leave the entire race available to retry.
             assert!(matches!(
@@ -2843,7 +2843,7 @@ use blaze_own::testing::{Counting, TestHeap};
             // LanPeer(1) delivers StartupSpine chunks 0 and 1 in 220 us -> immediately emits CancelTransfer for OriginCdn!
             let mut deliver_actions = LinearGuard::new(
                 CapVec::new(),
-                move |v: CapVec<StreamAction>| v.drop_with(grant),
+                move |v: CapVec<StreamAction>| drop(v),
             );
             for cid in [0u32, 1u32] {
                 must_ok(
@@ -2932,7 +2932,7 @@ use blaze_own::testing::{Counting, TestHeap};
 
             let mut actions = LinearGuard::new(
                 CapVec::new(),
-                move |v: CapVec<StreamAction>| v.drop_with(grant),
+                move |v: CapVec<StreamAction>| drop(v),
             );
             let _ = must_ok(started.scheduler.plan_next_fetches(0, &mut *actions, alloc), "plan t=0");
 
@@ -3072,7 +3072,7 @@ use blaze_own::testing::{Counting, TestHeap};
 
             let mut actions = LinearGuard::new(
                 CapVec::new(),
-                move |v: CapVec<StreamAction>| v.drop_with(grant),
+                move |v: CapVec<StreamAction>| drop(v),
             );
             let _ = must_ok(started.scheduler.plan_next_fetches(0, &mut *actions, alloc), "plan");
 
@@ -3236,7 +3236,7 @@ use blaze_own::testing::{Counting, TestHeap};
 
             let mut actions = LinearGuard::new(
                 CapVec::new(),
-                move |v: CapVec<StreamAction>| v.drop_with(grant),
+                move |v: CapVec<StreamAction>| drop(v),
             );
             let _ = must_ok(started.scheduler.plan_next_fetches(0, &mut *actions, alloc), "plan");
             for act in actions.as_slice() {
@@ -3328,11 +3328,11 @@ use blaze_own::testing::{Counting, TestHeap};
 
             let mut actions = LinearGuard::new(
                 CapVec::new(),
-                move |v: CapVec<StreamAction>| v.drop_with(grant),
+                move |v: CapVec<StreamAction>| drop(v),
             );
             let mut pending = LinearGuard::new(
                 CapVec::new(),
-                move |v: CapVec<(ChunkSource, u32, u64)>| v.drop_with(grant),
+                move |v: CapVec<(ChunkSource, u32, u64)>| drop(v),
             );
             let mut now_us = 0u64;
             let mut first_startup_src: Option<ChunkSource> = None;
@@ -3782,7 +3782,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 let mut flights = FixedVec::<NetFlight, 8>::new();
                 let mut initial_acts = LinearGuard::new(
                     coord.drain_actions(),
-                    move |v: CapVec<RaceAction>| v.drop_with(alloc),
+                    move |v: CapVec<RaceAction>| drop(v),
                 );
                 for act in initial_acts.as_slice() {
                     if let RaceAction::DispatchFetch { source_id, req_id, transport, .. } = *act {
@@ -3823,7 +3823,7 @@ use blaze_own::testing::{Counting, TestHeap};
                                 .map_err(|cause| Broke::Oracle(format!("on_tick failed because {}", blaze_text::Shown(cause))))?;
                             let retry_acts = LinearGuard::new(
                                 coord.drain_actions(),
-                                move |v: CapVec<RaceAction>| v.drop_with(alloc),
+                                move |v: CapVec<RaceAction>| drop(v),
                             );
                             for act in retry_acts.as_slice() {
                                 if let RaceAction::DispatchFetch {
@@ -3898,7 +3898,7 @@ use blaze_own::testing::{Counting, TestHeap};
 
                     let acts = LinearGuard::new(
                         coord.drain_actions(),
-                        move |v: CapVec<RaceAction>| v.drop_with(alloc),
+                        move |v: CapVec<RaceAction>| drop(v),
                     );
                     for act in acts.as_slice() {
                         match *act {

@@ -185,7 +185,7 @@ impl<'a> DropWith<Alloc<'a>> for HaveBlobsOffer {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.digests.drop_with(cx);
+        drop(self.digests);
     }
 }
 
@@ -201,7 +201,7 @@ impl<'a> DropWith<Alloc<'a>> for WantBlobsReply {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.missing_digests.drop_with(cx);
+        drop(self.missing_digests);
     }
 }
 
@@ -244,7 +244,7 @@ impl<'a> DropWith<Alloc<'a>> for BlobChunk {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.bytes.drop_with(cx);
+        drop(self.bytes);
     }
 }
 
@@ -260,7 +260,7 @@ impl<'a> DropWith<Alloc<'a>> for TaskSliceRequest {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.tasks.drop_with(cx);
+        drop(self.tasks);
     }
 }
 
@@ -295,7 +295,7 @@ impl<'a> DropWith<Alloc<'a>> for TaskResultRecord {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.output_bytes.drop_with(cx);
+        drop(self.output_bytes);
     }
 }
 
@@ -461,7 +461,7 @@ impl<'a> DropWith<Alloc<'a>> for KeyedBlake3Verifier {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.keys.drop_with(cx);
+        drop(self.keys);
     }
 }
 
@@ -594,7 +594,7 @@ fn distinct_count<T>(
         return Ok(entries.len());
     }
     let ids = <Vec::<Digest> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()).map_err(blaze_own::AllocFailure::from)?;
-    let mut ids = LinearGuard::new(ids, |v| v.drop_with(alloc));
+    let mut ids = LinearGuard::new(ids, |v| drop(v));
     for entry in entries {
         ids.push(id(entry));
     }
@@ -680,7 +680,7 @@ impl WireFrame {
 
     /// Encodes this frame into a newly allocated canonical byte vector in `alloc`.
     pub fn encode(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, ProtocolError> {
-        let mut out = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
         self.encode_into(&mut out, alloc)?;
         Ok(LinearGuard::dismiss(out))
     }
@@ -782,7 +782,7 @@ impl WireFrame {
                     .ok_or(ProtocolError::LengthOverflow)?;
                 reader.require_remaining(needed_bytes)?;
                 let tasks = <Vec::<TaskSpec> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)?;
-                let mut tasks = LinearGuard::new(tasks, |v| v.drop_with(alloc));
+                let mut tasks = LinearGuard::new(tasks, |v| drop(v));
                 for _ in 0..count {
                     tasks.push(read_task_spec(&mut reader)?);
                 }
@@ -1002,7 +1002,7 @@ fn read_digest_list(
         .ok_or(ProtocolError::LengthOverflow)?;
     reader.require_remaining(needed)?;
     let digests = <Vec::<Digest> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)?;
-    let mut digests = LinearGuard::new(digests, |v| v.drop_with(alloc));
+    let mut digests = LinearGuard::new(digests, |v| drop(v));
     for _ in 0..count {
         digests.push(reader.read_array::<DIGEST_LEN>()?);
     }

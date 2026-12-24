@@ -167,12 +167,12 @@ impl<K: Copy + Ord> ZSet<K> {
 
     /// Exact Z-set negation `-self` in `O(|self|)` time.
     pub fn negate(&self, alloc: Alloc<'_>) -> Result<Self, TraitDbspError> {
-        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(self.len().min(4096)), alloc);
+        let mut out = Vec::<(K, ZWeight)>::with_capacity(self.len().min(4096));
         for &(key, weight) in self.as_slice() {
             let neg = weight.checked_neg().ok_or(TraitDbspError::WeightOverflow)?;
-            out.0.push((key, neg));
+            out.push((key, neg));
         }
-        Ok(Self { entries: LinearGuard::dismiss(out).0 })
+        Ok(Self { entries: out })
     }
 
     /// DBSP integration operator `I`: `self <- self + delta`.
@@ -212,19 +212,19 @@ impl<K: Copy + Ord> ZSet<K> {
         rhs_sign: i64,
         alloc: Alloc<'_>,
     ) -> Result<Self, TraitDbspError> {
-        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(lhs.len().saturating_add(rhs.len()).min(4096)), alloc);
+        let mut out = Vec::<(K, ZWeight)>::with_capacity(lhs.len().saturating_add(rhs.len()).min(4096));
         let (mut left, mut right) = (lhs, rhs);
         while let (Some((&(lk, lw), ls)), Some((&(rk, rw), rs))) = (left.split_first(), right.split_first()) {
             match lk.cmp(&rk) {
                 Ordering::Less => {
-                    out.0.push((lk, lw));
+                    out.push((lk, lw));
                     left = ls;
                 }
                 Ordering::Greater => {
                     let sum = rhs_sign * i64::from(rw);
                     let w = narrow_weight(i128::from(sum))?;
                     if w != 0 {
-                        out.0.push((rk, w));
+                        out.push((rk, w));
                     }
                     right = rs;
                 }
@@ -232,7 +232,7 @@ impl<K: Copy + Ord> ZSet<K> {
                     let sum = i64::from(lw) + rhs_sign * i64::from(rw);
                     let w = narrow_weight(i128::from(sum))?;
                     if w != 0 {
-                        out.0.push((lk, w));
+                        out.push((lk, w));
                     }
                     left = ls;
                     right = rs;
@@ -240,36 +240,36 @@ impl<K: Copy + Ord> ZSet<K> {
             }
         }
         for &entry in left {
-            out.0.push(entry);
+            out.push(entry);
         }
         for &(rk, rw) in right {
             let sum = rhs_sign * i64::from(rw);
             let w = narrow_weight(i128::from(sum))?;
             if w != 0 {
-                out.0.push((rk, w));
+                out.push((rk, w));
             }
         }
-        Ok(Self { entries: LinearGuard::dismiss(out).0 })
+        Ok(Self { entries: out })
     }
 
     fn from_wide_unsorted(
         build: impl FnOnce(&mut Vec<(K, i128)>),
         alloc: Alloc<'_>,
     ) -> Result<Self, TraitDbspError> {
-        let mut wide = guard(Vec::<(K, i128)>::new(), alloc);
-        build(&mut wide.0);
-        wide.0.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        let Some((&(mut cur_key, mut acc), rest)) = wide.0.as_slice().split_first() else {
+        let mut wide = Vec::<(K, i128)>::new();
+        build(&mut wide);
+        wide.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let Some((&(mut cur_key, mut acc), rest)) = wide.as_slice().split_first() else {
             return Ok(Self::new());
         };
-        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(wide.0.len().min(4096)), alloc);
+        let mut out = Vec::<(K, ZWeight)>::with_capacity(wide.len().min(4096));
         for &(key, weight) in rest {
             if key == cur_key {
                 acc = acc.checked_add(weight).ok_or(TraitDbspError::WeightOverflow)?;
             } else {
                 if acc != 0 {
                     let w = narrow_weight(acc)?;
-                    out.0.push((cur_key, w));
+                    out.push((cur_key, w));
                 }
                 cur_key = key;
                 acc = weight;
@@ -277,9 +277,9 @@ impl<K: Copy + Ord> ZSet<K> {
         }
         if acc != 0 {
             let w = narrow_weight(acc)?;
-            out.0.push((cur_key, w));
+            out.push((cur_key, w));
         }
-        Ok(Self { entries: LinearGuard::dismiss(out).0 })
+        Ok(Self { entries: out })
     }
 }
 
@@ -301,7 +301,7 @@ impl<'a, K> DropWith<Alloc<'a>> for ZSet<K> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { entries } = self;
-        entries.drop_with(alloc);
+        drop(entries);
     }
 }
 
@@ -710,8 +710,8 @@ impl<'a> DropWith<Alloc<'a>> for DeltaReport {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { coherence_conflicts, dirty_answers, .. } = self;
-        coherence_conflicts.drop_with(alloc);
-        dirty_answers.drop_with(alloc);
+        drop(coherence_conflicts);
+        drop(dirty_answers);
     }
 }
 
@@ -1465,13 +1465,13 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         // Both endpoints must be live before indexing a conflict by its head.
         let _previous: Option<_> = self.active_impls.insert(entry.impl_id, entry, alloc);
         let flags = self.trait_meta_of(entry.trait_id).flags;
-        let mut discovered = guard(Vec::<CoherenceConflict>::new(), alloc);
+        let mut discovered = Vec::<CoherenceConflict>::new();
         update_bucket(&mut self.impl_table, entry.trait_id, OrderMap::new, |classes| {
             update_bucket(classes, impl_class(entry), TraitImplBucket::new, |rows| rows.insert(entry, alloc), alloc);
-            Self::collect_conflicts(classes, entry, flags, coherent, false, &mut discovered.0);
+            Self::collect_conflicts(classes, entry, flags, coherent, false, &mut discovered);
         },
         alloc);
-        for &conflict in discovered.0.as_slice() {
+        for &conflict in discovered.as_slice() {
             self.record_conflict(conflict, alloc);
         }
     }
@@ -1533,15 +1533,15 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         };
         let flags = self.trait_meta_of(trait_id).flags;
         let coherent = self.is_trait_coherent(trait_id, alloc);
-        let mut discovered = guard(Vec::<CoherenceConflict>::new(), alloc);
+        let mut discovered = Vec::<CoherenceConflict>::new();
         for rows in classes.0.values() {
             for by_id in rows.0.by_head.values() {
                 for &entry in by_id.0.values() {
-                    Self::collect_conflicts(&classes.0, entry, flags, coherent, true, &mut discovered.0);
+                    Self::collect_conflicts(&classes.0, entry, flags, coherent, true, &mut discovered);
                 }
             }
         }
-        for &conflict in discovered.0.as_slice() {
+        for &conflict in discovered.as_slice() {
             self.record_conflict(conflict, alloc);
         }
     }

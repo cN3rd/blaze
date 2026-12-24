@@ -127,8 +127,8 @@ impl DriverBuffers<'_> {
 
 impl Drop for DriverBuffers<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.scratch, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.inbox, Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.scratch, Vec::new()));
+        drop(replace_linear(&mut self.inbox, Vec::new()));
     }
 }
 
@@ -201,10 +201,10 @@ impl<'io, 'd, D: Driver> DriverHandler<'io, 'd, D> {
     /// - A driver failure takes precedence, after every resource has been attempted.
     pub fn finish_task(&mut self, exit: ExitKind) -> Result<u32, DriverHandlerError> {
         let alloc = self.buffers.alloc;
-        let mut leaked_conns = LinearGuard::new(Vec::<RawConn>::new(), |v| v.drop_with(alloc));
-        let mut leaked_listeners = LinearGuard::new(Vec::<OpenListenerEntry>::new(), |v| v.drop_with(alloc));
-        let mut leaked_sockets = LinearGuard::new(Vec::<Dgram>::new(), |v| v.drop_with(alloc));
-        let mut leaked_locks = LinearGuard::new(Vec::<OpenLockEntry>::new(), |v| v.drop_with(alloc));
+        let mut leaked_conns = LinearGuard::new(Vec::<RawConn>::new(), |v| drop(v));
+        let mut leaked_listeners = LinearGuard::new(Vec::<OpenListenerEntry>::new(), |v| drop(v));
+        let mut leaked_sockets = LinearGuard::new(Vec::<Dgram>::new(), |v| drop(v));
+        let mut leaked_locks = LinearGuard::new(Vec::<OpenLockEntry>::new(), |v| drop(v));
 
         let file_count = self.files.reclaim_cancelled(self.task, |_| {});
         let conn_count = self.conns.reclaim_cancelled(self.task, |c| { leaked_conns.push(c) });

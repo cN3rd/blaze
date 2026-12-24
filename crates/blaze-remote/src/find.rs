@@ -91,7 +91,7 @@ impl<'a> Cache<'a> {
             self.block_lru.remove(&(tick, shard, i));
             self.block_last_use.remove(&(shard, i));
             if let Some(entries) = self.blocks.remove(&(shard, i)) {
-                entries.drop_with(self.block_alloc());
+                drop(entries);
             }
         }
     }
@@ -104,7 +104,7 @@ impl<'a> Cache<'a> {
         shard::keep_entries(&mut self.blocks, (shard, i), entries)?;
         if let Err(error) = self.touch_block((shard, i)) {
             if let Some(block) = self.blocks.remove(&(shard, i)) {
-                block.drop_with(self.block_alloc());
+                drop(block);
             }
             if let Some(tick) = self.block_last_use.remove(&(shard, i)) {
                 self.block_lru.remove(&(tick, shard, i));
@@ -121,7 +121,7 @@ impl<'a> Cache<'a> {
         if self.blocks.len() < BLOCKS_CACHED {
             self.keep_block(shard, i, entries)?;
         } else {
-            entries.drop_with(self.block_alloc());
+            drop(entries);
         }
         Ok(())
     }
@@ -140,7 +140,7 @@ impl<'a> Cache<'a> {
         if count > shard::SHARD_MOST {
             return Ok(None);
         }
-        let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         out.try_reserve_exact(count)?;
         for i in 0..head.blocks().len() {
             let Some(block) = self.block(&shard.digest, i) else { return Ok(None) };
@@ -189,7 +189,7 @@ pub struct Answer<'a> {
 
 impl Drop for Answer<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.found, cap::Vec::new()).drop_with(self.alloc);
+        drop(blaze_own::replace_linear(&mut self.found, cap::Vec::new()));
     }
 }
 
@@ -238,7 +238,7 @@ pub struct Find<'a> {
 
 impl Drop for Find<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.keys, cap::Vec::new()).drop_with(self.alloc);
+        drop(blaze_own::replace_linear(&mut self.keys, cap::Vec::new()));
     }
 }
 
@@ -446,7 +446,7 @@ impl<'a> Find<'a> {
                             }
                         }
                     }
-                    let mut asks = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+                    let mut asks = LinearGuard::new(cap::Vec::new(), |v| drop(v));
                     for (digest, (shard, blocks)) in wanted {
                         let head = &cache.heads.get(&digest)
                             .ok_or_else(|| Refusal::new(&self.root_object, None, Why::Malformed("missing cached shard head")))?.2;
@@ -483,10 +483,10 @@ impl<'a> Find<'a> {
     fn answer(&self, seen: &RootSeen<'a>, cache: &mut Cache<'a>) -> Result<Answer<'a>, Failure<'a>> {
         let alloc = self.alloc;
         // Detach from the negative cache before updating block recency.
-        let mut open = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut open = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         open.extend(self.open_keys(seen, cache));
-        let mut found = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        let mut absent = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut found = LinearGuard::new(cap::Vec::new(), |v| drop(v));
+        let mut absent = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         for &key in open.as_slice() {
             let mut hit = None;
             for run in &seen.root.runs {

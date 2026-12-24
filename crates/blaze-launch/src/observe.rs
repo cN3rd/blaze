@@ -510,7 +510,7 @@ mod invalidate_tests {
     fn undeclared_reads_are_lazy_and_unrepresentable_writes_do_nothing() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut obs = Observe::new(1, alloc);
-        let mut writes = LinearGuard::new(Vec::<ObserveWrite>::new(), |v| v.drop_with(alloc));
+        let mut writes = LinearGuard::new(Vec::<ObserveWrite>::new(), |v| drop(v));
         let invalid = Slot(u32::MAX);
         assert_eq!(obs.word(Slot(1)), Slotword::Lazy);
         assert_eq!(obs.body(invalid), None);
@@ -534,7 +534,7 @@ mod invalidate_tests {
     fn invalidate_inliners_retreats_only_callers_that_inlined_edited_callee() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut obs = Observe::new(4, alloc);
-        let mut writes = LinearGuard::new(Vec::<ObserveWrite>::new(), |v| v.drop_with(alloc));
+        let mut writes = LinearGuard::new(Vec::<ObserveWrite>::new(), |v| drop(v));
 
         // Publish fast bodies for callee (slot 1), caller_a (slot 2), caller_b (slot 3).
         obs.publish(Slot(1), 0x1000, &mut (&mut *writes, alloc));

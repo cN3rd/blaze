@@ -84,10 +84,10 @@ fn patterns_match_as_glob_s_do() {
 fn long_star_runs_and_recursive_components_miss_without_backtracking() {
     let storage = Erased::new(Root::default());
     let a = storage.handle();
-    let mut stars = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    let mut recursive = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    let mut text = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    let mut path = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
+    let mut stars = LinearGuard::new(cap::String::new(), move |s| drop(s));
+    let mut recursive = LinearGuard::new(cap::String::new(), move |s| drop(s));
+    let mut text = LinearGuard::new(cap::String::new(), move |s| drop(s));
+    let mut path = LinearGuard::new(cap::String::new(), move |s| drop(s));
     { 
         for _ in 0..8_192 {
             stars.push_str("a*");
@@ -353,7 +353,7 @@ fn deep_literal_walk_uses_the_worklist() {
     let tree = Mem::of(&["./"]);
     let storage = Erased::new(Root::default());
     let a = storage.handle();
-    let mut pattern = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
+    let mut pattern = LinearGuard::new(cap::String::new(), move |s| drop(s));
     { 
         for _ in 0..16_384 {
             pattern.push_str("./");
@@ -403,8 +403,8 @@ fn separated_globstars_expand_each_directory_once_per_position() {
 fn fixed_ends_and_single_stars_scale_with_characters() {
     let storage = Erased::new(Root::default());
     let a = storage.handle();
-    let mut suffix = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    let mut text = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
+    let mut suffix = LinearGuard::new(cap::String::new(), move |s| drop(s));
+    let mut text = LinearGuard::new(cap::String::new(), move |s| drop(s));
     { 
         suffix.push('*');
         for _ in 0..16_384 {

@@ -161,7 +161,7 @@ pub struct PlannedWithRegistries<'l, 'a, 'id> {
 
 impl<'id, 'mem> DropWith<&BrandedAlloc<'id, Alloc<'mem>>> for PlannedWithRegistries<'_, '_, 'id> {
     fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'mem>>) {
-        self.unit_registries.drop_with(*alloc.alloc());
+        drop(self.unit_registries);
     }
 }
 
@@ -169,7 +169,7 @@ impl<'id, 'mem> DropWith<&BrandedAlloc<'id, Alloc<'mem>>> for PlannedWithRegistr
 pub fn plan<'l, 'a>(lock: &'l Lock<'_>, alloc: Alloc<'a>) -> Result<Plan<'l, 'a>, PlanRefused<'l>> {
     BrandedAlloc::scope(alloc, |reg_alloc| {
         let PlannedWithRegistries { plan, unit_registries, .. } = plan_with_registries(lock, &[], alloc, reg_alloc)?;
-        unit_registries.drop_with(alloc);
+        drop(unit_registries);
         Ok(plan)
     })
 }
@@ -204,7 +204,7 @@ pub fn plan_with_registries<'l, 'a, 'id>(
     // Version strings belong to the plan even when the registry storage is separate.
     let plan_alloc = alloc;
     { 
-        let mut unit_registries = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(*reg_alloc.alloc()));
+        let mut unit_registries = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         for (at, package) in lock.packages.iter().enumerate() {
             let entry = VerifiedLockEntry::read(at, package, &registries, plan_alloc)?;
             let (unit, registry) = match entry {

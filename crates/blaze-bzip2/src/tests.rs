@@ -37,7 +37,7 @@ fn heap() -> Alloc<'static> {
 type Bytes = LinearGuard<cap::Vec<u8>, fn(cap::Vec<u8>)>;
 
 fn bytes(iter: impl IntoIterator<Item = u8>) -> Bytes {
-    let mut out = Bytes::new(cap::Vec::new(), |v| v.drop_with(heap()));
+    let mut out = Bytes::new(cap::Vec::new(), |v| drop(v));
     { 
         out.extend(iter);
     }

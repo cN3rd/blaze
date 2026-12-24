@@ -479,7 +479,7 @@ impl<'id> KernelGraph<'id> {
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
         self.by_hash.drop_with(erased.handle());
-        self.payloads.drop_with(erased.handle());
+        drop(self.payloads);
         self.children.drop_with(erased.handle());
         self.nodes.drop_with(erased.handle());
     }

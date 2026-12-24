@@ -420,7 +420,7 @@ mod tests {
     fn wire_positions_are_lsb_first_and_include_the_final_zero() {
         // n = 4, U = 17, l = 2. Lows [1,1,2,1], ones at [0,1,3,7].
         let alloc = blaze_own::testing::heap().alloc();
-        let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(Vec::new(), move |v| drop(v));
         ({ crate::enc::encode_elias_fano(&[1u32, 1, 6, 17], &mut out, alloc) }).unwrap();
         assert_eq!(out.as_slice(), &[
             b'B', b'Z', b'E', b'F', b'0', b'1', 2, 0,
@@ -446,7 +446,7 @@ mod tests {
     #[test]
     fn rejects_truncation_padding_invalid_order_and_inexact_directories() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(Vec::new(), move |v| drop(v));
         let mut values = [0u64; 513];
         // Width 3. Two equal initial values let a single low bit break order.
         for (i, slot) in values.iter_mut().enumerate().skip(2) {

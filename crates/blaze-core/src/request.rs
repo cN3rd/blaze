@@ -102,7 +102,7 @@ pub struct DmaBuf<'a> {
 
 impl Drop for DmaBuf<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.bytes, Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.bytes, Vec::new()));
     }
 }
 

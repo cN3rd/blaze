@@ -232,7 +232,7 @@ impl<V> DropWith<Alloc<'_>> for DporOutcome<V> {
     fn drop_with(self, alloc: Alloc<'_>) {
         match self {
             DporOutcome::Safe { .. } | DporOutcome::BoundExceeded { .. } => {}
-            DporOutcome::Violation { trace, .. } => trace.drop_with(alloc),
+            DporOutcome::Violation { trace, .. } => drop(trace),
         }
     }
 }
@@ -312,14 +312,14 @@ impl<S> DropWith<Alloc<'_>> for Workspace<S> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         let Workspace { frames, trace, wut_nodes, hb_bits, race_v, used, cover_stack } = self;
-        trace.drop_with(alloc);
-        wut_nodes.drop_with(alloc);
-        hb_bits.drop_with(alloc);
-        race_v.drop_with(alloc);
-        used.drop_with(alloc);
-        cover_stack.drop_with(alloc);
+        drop(trace);
+        drop(wut_nodes);
+        drop(hb_bits);
+        drop(race_v);
+        drop(used);
+        drop(cover_stack);
         // Model states can run user destructors. Release scratch storage first.
-        frames.drop_with(alloc);
+        drop(frames);
     }
 }
 

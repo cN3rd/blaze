@@ -153,7 +153,7 @@ impl SidecarRecord {
 
 impl Drop for SidecarRecord {
     fn drop(&mut self) {
-        replace_linear(&mut self.0, CapVec::new()).drop_with(SIDECAR_OWNER.handle());
+        drop(replace_linear(&mut self.0, CapVec::new()));
     }
 }
 
@@ -164,7 +164,7 @@ pub(crate) struct SidecarBuilder {
 
 impl Drop for SidecarBuilder {
     fn drop(&mut self) {
-        replace_linear(&mut self.keys, CapVec::new()).drop_with(SIDECAR_OWNER.handle());
+        drop(replace_linear(&mut self.keys, CapVec::new()));
     }
 }
 
@@ -500,7 +500,7 @@ struct MappedRecords {
 
 impl Drop for MappedRecords {
     fn drop(&mut self) {
-        replace_linear(&mut self.states, CapVec::new()).drop_with(SIDECAR_OWNER.handle());
+        drop(replace_linear(&mut self.states, CapVec::new()));
     }
 }
 

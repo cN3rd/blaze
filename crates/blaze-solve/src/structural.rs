@@ -276,12 +276,12 @@ impl<'a> DropWith<Alloc<'a>> for Buffers {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { tys, reach, params, opaque, preds, kids } = self;
-        tys.drop_with(alloc);
-        reach.drop_with(alloc);
-        params.drop_with(alloc);
-        opaque.drop_with(alloc);
-        preds.drop_with(alloc);
-        kids.drop_with(alloc);
+        drop(tys);
+        drop(reach);
+        drop(params);
+        drop(opaque);
+        drop(preds);
+        drop(kids);
     }
 }
 

@@ -150,7 +150,7 @@ impl<'a> DropWith<Alloc<'a>> for TaskSubmission {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.required_blobs.drop_with(cx);
+        drop(self.required_blobs);
     }
 }
 
@@ -419,7 +419,7 @@ impl<'a> DropWith<Alloc<'a>> for PeerSlot {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.known_blobs.drop_with(cx);
+        drop(self.known_blobs);
     }
 }
 
@@ -438,8 +438,8 @@ impl<'a> DropWith<Alloc<'a>> for TaskSlot {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
         let TaskSlot { required_blobs, completed, active_slices, .. } = self;
-        let _g_slices = LinearGuard::new(active_slices, |v| v.drop_with(cx));
-        let _g_blobs = LinearGuard::new(required_blobs, |v| v.drop_with(cx));
+        let _g_slices = LinearGuard::new(active_slices, |v| drop(v));
+        let _g_blobs = LinearGuard::new(required_blobs, |v| drop(v));
         completed.drop_with(cx);
     }
 }
@@ -466,7 +466,7 @@ impl<'a> DropWith<Alloc<'a>> for SlicePhase {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
         match self {
-            SlicePhase::AwaitingWantBlobs { offered_digests } => offered_digests.drop_with(cx),
+            SlicePhase::AwaitingWantBlobs { offered_digests } => drop(offered_digests),
             SlicePhase::Running => {}
         }
     }
@@ -486,7 +486,7 @@ impl<'a> DropWith<Alloc<'a>> for ActiveSlice {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
         let ActiveSlice { task_indices, phase, .. } = self;
-        let _g_tasks = LinearGuard::new(task_indices, |v| v.drop_with(cx));
+        let _g_tasks = LinearGuard::new(task_indices, |v| drop(v));
         phase.drop_with(cx);
     }
 }
@@ -519,12 +519,12 @@ impl<'a> DropWith<Alloc<'a>> for ComputeCluster {
             peers, peer_index, tasks, task_index, slices, slice_positions, pending, undelivered, ..
         } = self;
         let _g_actions = LinearGuard::new(undelivered, |v| v.drop_with_alloc_elems(cx));
-        let _g_positions = LinearGuard::new(slice_positions, |v| v.drop_with(cx));
-        let _g_pending = LinearGuard::new(pending, |v| v.drop_with(cx));
+        let _g_positions = LinearGuard::new(slice_positions, |v| drop(v));
+        let _g_pending = LinearGuard::new(pending, |v| drop(v));
         let _g_slices = LinearGuard::new(slices, |v| v.drop_with_alloc_elems(cx));
-        let _g_task_index = LinearGuard::new(task_index, |v| v.drop_with(cx));
+        let _g_task_index = LinearGuard::new(task_index, |v| drop(v));
         let _g_tasks = LinearGuard::new(tasks, |v| v.drop_with_alloc_elems(cx));
-        let _g_peer_index = LinearGuard::new(peer_index, |v| v.drop_with(cx));
+        let _g_peer_index = LinearGuard::new(peer_index, |v| drop(v));
         peers.drop_with_alloc_elems(cx);
     }
 }
@@ -852,7 +852,7 @@ impl ComputeCluster {
         submissions.reverse();
         let mut sub_guard = LinearGuard::new(submissions, |v| v.drop_with_alloc_elems(alloc));
 
-        let mut ids = LinearGuard::new(Vec::<(Digest, usize)>::new(), |v| v.drop_with(alloc));
+        let mut ids = LinearGuard::new(Vec::<(Digest, usize)>::new(), |v| drop(v));
         ids.try_reserve(sub_guard.len())?;
         for (pos, sub) in sub_guard.iter().rev().enumerate() {
             let task_id = sub.spec.task_id;
@@ -887,12 +887,12 @@ impl ComputeCluster {
         staged.try_reserve(sub_guard.len())?;
         while let Some(sub) = sub_guard.pop() {
             let TaskSubmission { spec, required_blobs } = sub;
-            let mut blobs = LinearGuard::new(required_blobs, |v| v.drop_with(alloc));
+            let mut blobs = LinearGuard::new(required_blobs, |v| drop(v));
             // Mark first occurrences by sorting (digest, position), then restore wire order.
             // Reuse the submission buffer and avoid shifting a sorted set on every insert.
             if blobs.len() > 1 {
                 let indexed = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(blobs.len())?;
-                let mut indexed = LinearGuard::new(indexed, |v| v.drop_with(alloc));
+                let mut indexed = LinearGuard::new(indexed, |v| drop(v));
                 for (pos, &digest) in blobs.iter().enumerate() {
                     indexed.push((digest, pos));
                 }
@@ -962,7 +962,7 @@ impl ComputeCluster {
         let max_attempts = 1usize.saturating_add(usize::from(self.config.max_hedges_per_task));
         let mut stragglers =
             LinearGuard::new(Vec::<usize>::new(), |v: Vec<usize>| {
-                v.drop_with(alloc);
+                drop(v);
             });
 
         for (task_idx, task) in self.tasks.as_slice().iter().enumerate().skip(self.first_unfinished) {
@@ -1125,7 +1125,7 @@ impl ComputeCluster {
 
         // Finish all fallible allocations before starting the task or recording
         // any shipped blob. At most one command per offered digest plus the request.
-        let mut req_tasks = LinearGuard::new(Vec::<TaskSpec>::new(), |v| v.drop_with(alloc));
+        let mut req_tasks = LinearGuard::new(Vec::<TaskSpec>::new(), |v| drop(v));
         for &task_idx in slice.task_indices.as_slice() {
             if let Some(task) = self.tasks.get(task_idx) {
                 req_tasks.push(task.spec);
@@ -1149,7 +1149,7 @@ impl ComputeCluster {
         let Some(offered) = replace_linear(&mut slice.phase, SlicePhase::Running).into_offered() else {
             return Ok(());
         };
-        let offered_guard = LinearGuard::new(offered, |v| v.drop_with(alloc));
+        let offered_guard = LinearGuard::new(offered, |v| drop(v));
         // The offer was deduplicated at submission. Search just the sorted prefix
         // and sort once after appending instead of shifting on every insertion.
         for &digest in offered_guard.as_slice() {
@@ -1247,7 +1247,7 @@ impl ComputeCluster {
         // omitted, and no output conflicts with an already-verified completion.
         let mut expected_set =
             LinearGuard::new(Vec::<Digest>::new(), |v: Vec<Digest>| {
-                v.drop_with(alloc);
+                drop(v);
             });
         if let Some(slice) = self.slices.get(slice_pos) {
             for &task_idx in slice.task_indices.as_slice() {
@@ -1259,7 +1259,7 @@ impl ComputeCluster {
 
         let mut returned_set =
             LinearGuard::new(Vec::<Digest>::new(), |v: Vec<Digest>| {
-                v.drop_with(alloc);
+                drop(v);
             });
         let mut quarantine_reason: Option<QuarantineReason> = None;
         for record in verified.records() {
@@ -1356,7 +1356,7 @@ impl ComputeCluster {
             replace_linear(&mut task.completed, Some(record)).drop_with(alloc);
             let redundant_slices = replace_linear(&mut task.active_slices, Vec::<u64>::new());
 
-            let redundant_guard = LinearGuard::new(redundant_slices, |v| v.drop_with(alloc));
+            let redundant_guard = LinearGuard::new(redundant_slices, |v| drop(v));
 
             self.completed_count = self.completed_count.saturating_add(1);
             self.stats.tasks_completed = self.stats.tasks_completed.saturating_add(1);
@@ -1623,7 +1623,7 @@ impl ComputeCluster {
         actions.try_reserve(1)?;
         task.active_slices.try_reserve(1)?;
 
-        let mut missing = LinearGuard::new(Vec::<Digest>::new(), |v| v.drop_with(alloc));
+        let mut missing = LinearGuard::new(Vec::<Digest>::new(), |v| drop(v));
         let mut saved_count = 0u64;
         let mut offered_count = 0u64;
         for &digest in task.required_blobs.as_slice() {
@@ -1636,7 +1636,7 @@ impl ComputeCluster {
         }
 
         let peer_id = peer.desc.peer_id;
-        let task_indices = LinearGuard::new(blaze_own::cap::try_to_vec(&[task_idx])?, |v| v.drop_with(alloc));
+        let task_indices = LinearGuard::new(blaze_own::cap::try_to_vec(&[task_idx])?, |v| drop(v));
         let (phase, frame) = if missing.is_empty() {
             let tasks = blaze_own::cap::try_to_vec(&[task.spec])?;
             (SlicePhase::Running, WireFrame::TaskSliceRequest(TaskSliceRequest { slice_id, tasks }))

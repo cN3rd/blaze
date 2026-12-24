@@ -88,12 +88,12 @@ impl ByteCas {
     ) -> Result<(), AllocFailure> {
         match sorted_map_try_insert(&mut self.entries, digest, bytes) {
             Ok(Some(old)) => {
-                old.drop_with(alloc);
+                drop(old);
                 Ok(())
             }
             Ok(None) => Ok(()),
             Err(refused) => {
-                refused.value.1.drop_with(alloc);
+                drop(refused.value.1);
                 Err(refused.why)
             }
         }
@@ -104,7 +104,7 @@ impl<'a> DropWith<Alloc<'a>> for ByteCas {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.entries.into_iter().rev().for_each(|(_, bytes)| bytes.drop_with(cx));
+        self.entries.into_iter().rev().for_each(|(_, bytes)| drop(bytes));
     }
 }
 
@@ -164,18 +164,18 @@ fn wire_protocol_canonical_round_trip() {
         let decoded_offer = match decode_frame(encoded_offer.as_slice(), alloc) {
             Ok(frame) => frame,
             Err(err) => {
-                encoded_offer.drop_with(alloc);
+                drop(encoded_offer);
                 offer.drop_with(alloc);
                 assert_eq!(Ok(()), Err(err));
                 return;
             }
         };
         let offer = LinearGuard::new(offer, |v| v.drop_with(alloc));
-        let encoded_offer = LinearGuard::new(encoded_offer, |v| v.drop_with(alloc));
+        let encoded_offer = LinearGuard::new(encoded_offer, |v| drop(v));
         let decoded_offer = LinearGuard::new(decoded_offer, |v| v.drop_with(alloc));
         assert_eq!(*decoded_offer, *offer);
         let reencoded_offer = match decoded_offer.encode(alloc) {
-            Ok(bytes) => LinearGuard::new(bytes, |v| v.drop_with(alloc)),
+            Ok(bytes) => LinearGuard::new(bytes, |v| drop(v)),
             Err(err) => {
                 assert_eq!(Ok(()), Err(err));
                 return;
@@ -199,14 +199,14 @@ fn wire_protocol_canonical_round_trip() {
         let decoded_reply = match decode_frame(encoded_reply.as_slice(), alloc) {
             Ok(frame) => frame,
             Err(err) => {
-                encoded_reply.drop_with(alloc);
+                drop(encoded_reply);
                 reply.drop_with(alloc);
                 assert_eq!(Ok(()), Err(err));
                 return;
             }
         };
         let reply = LinearGuard::new(reply, |v| v.drop_with(alloc));
-        encoded_reply.drop_with(alloc);
+        drop(encoded_reply);
         let decoded_reply = LinearGuard::new(decoded_reply, |v| v.drop_with(alloc));
         assert_eq!(*decoded_reply, *reply);
 
@@ -227,14 +227,14 @@ fn wire_protocol_canonical_round_trip() {
         let decoded_chunk = match WireFrame::decode(encoded_chunk.as_slice(), alloc) {
             Ok(frame) => frame,
             Err(err) => {
-                encoded_chunk.drop_with(alloc);
+                drop(encoded_chunk);
                 chunk_frame.drop_with(alloc);
                 assert_eq!(Ok(()), Err(err));
                 return;
             }
         };
         let chunk_frame = LinearGuard::new(chunk_frame, |v| v.drop_with(alloc));
-        encoded_chunk.drop_with(alloc);
+        drop(encoded_chunk);
         let decoded_chunk = LinearGuard::new(decoded_chunk, |v| v.drop_with(alloc));
         assert_eq!(*decoded_chunk, *chunk_frame);
 
@@ -263,14 +263,14 @@ fn wire_protocol_canonical_round_trip() {
         let decoded_req = match WireFrame::decode(encoded_req.as_slice(), alloc) {
             Ok(frame) => frame,
             Err(err) => {
-                encoded_req.drop_with(alloc);
+                drop(encoded_req);
                 req.drop_with(alloc);
                 assert_eq!(Ok(()), Err(err));
                 return;
             }
         };
         let req = LinearGuard::new(req, |v| v.drop_with(alloc));
-        encoded_req.drop_with(alloc);
+        drop(encoded_req);
         let decoded_req = LinearGuard::new(decoded_req, |v| v.drop_with(alloc));
         assert_eq!(*decoded_req, *req);
 
@@ -321,16 +321,16 @@ fn wire_protocol_canonical_round_trip() {
             | WireFrame::BlobChunk(_)
             | WireFrame::TaskSliceRequest(_))) => {
                 other.drop_with(alloc);
-                encoded_resp.drop_with(alloc);
+                drop(encoded_resp);
                 panic!("expected SignedSliceResponse");
             }
             Err(err) => {
-                encoded_resp.drop_with(alloc);
+                drop(encoded_resp);
                 assert_eq!(Ok(()), Err(err));
                 return;
             }
         };
-        encoded_resp.drop_with(alloc);
+        drop(encoded_resp);
 
         let mut verifier = LinearGuard::new(KeyedBlake3Verifier::new(), |v| v.drop_with(alloc));
         let decoded_resp = LinearGuard::new(decoded_resp, |v| v.drop_with(alloc));
@@ -360,7 +360,7 @@ fn wire_protocol_rejects_truncation_trailing_oversized_and_corrupt_frames() -> R
         let chunk = BlobChunk::from_bytes(<[_]>::to_vec(b"integrity-checked-blob"));
         let frame = WireFrame::BlobChunk(chunk);
         let encoded = match frame.encode(alloc) {
-            Ok(bytes) => LinearGuard::new(bytes, |v| v.drop_with(alloc)),
+            Ok(bytes) => LinearGuard::new(bytes, |v| drop(v)),
             Err(err) => {
                 frame.drop_with(alloc);
                 return Err(err);
@@ -390,7 +390,7 @@ fn wire_protocol_rejects_truncation_trailing_oversized_and_corrupt_frames() -> R
         if let Ok(unexpected) = trailing_res {
             unexpected.drop_with(alloc);
         }
-        with_trailing.drop_with(alloc);
+        drop(with_trailing);
         assert!(trailing_ok, "expected TrailingBytes(1)");
 
         // Bad magic.
@@ -403,7 +403,7 @@ fn wire_protocol_rejects_truncation_trailing_oversized_and_corrupt_frames() -> R
         if let Ok(unexpected) = magic_res {
             unexpected.drop_with(alloc);
         }
-        bad_magic.drop_with(alloc);
+        drop(bad_magic);
         assert!(magic_ok, "expected BadMagic");
 
         // Unknown frame tag.
@@ -416,7 +416,7 @@ fn wire_protocol_rejects_truncation_trailing_oversized_and_corrupt_frames() -> R
         if let Ok(unexpected) = tag_res {
             unexpected.drop_with(alloc);
         }
-        bad_tag.drop_with(alloc);
+        drop(bad_tag);
         assert!(tag_ok, "expected UnknownFrameTag(99)");
 
         // Corrupted BlobChunk byte must fail BLAKE3 digest verification on decode.
@@ -429,7 +429,7 @@ fn wire_protocol_rejects_truncation_trailing_oversized_and_corrupt_frames() -> R
         if let Ok(unexpected) = corrupt_res {
             unexpected.drop_with(alloc);
         }
-        corrupt_blob.drop_with(alloc);
+        drop(corrupt_blob);
         assert!(corrupt_ok, "expected BlobDigestMismatch");
 
         // Hostile header claiming payload past MAX_FRAME_BYTES must reject without allocating.
@@ -443,7 +443,7 @@ fn wire_protocol_rejects_truncation_trailing_oversized_and_corrupt_frames() -> R
         if let Ok(unexpected) = over_res {
             unexpected.drop_with(alloc);
         }
-        oversized_hdr.drop_with(alloc);
+        drop(oversized_hdr);
         assert!(over_ok, "expected FrameTooLarge");
 
         // Hostile HaveBlobsOffer claiming MAX_SUBTREE_BLOBS + 1 digests.
@@ -463,7 +463,7 @@ fn wire_protocol_rejects_truncation_trailing_oversized_and_corrupt_frames() -> R
         if let Ok(unexpected) = blobs_res {
             unexpected.drop_with(alloc);
         }
-        too_many_blobs.drop_with(alloc);
+        drop(too_many_blobs);
         assert!(blobs_ok, "expected TooManyBlobs");
 
         // Hostile TaskSliceRequest claiming MAX_SLICE_TASKS + 1 tasks.
@@ -483,7 +483,7 @@ fn wire_protocol_rejects_truncation_trailing_oversized_and_corrupt_frames() -> R
         if let Ok(unexpected) = tasks_res {
             unexpected.drop_with(alloc);
         }
-        too_many_tasks.drop_with(alloc);
+        drop(too_many_tasks);
         assert!(tasks_ok, "expected TooManyTasks");
 
         // Hostile BlobChunk claiming MAX_BLOB_BYTES + 1 bytes.
@@ -505,7 +505,7 @@ fn wire_protocol_rejects_truncation_trailing_oversized_and_corrupt_frames() -> R
         if let Ok(unexpected) = big_res {
             unexpected.drop_with(alloc);
         }
-        blob_too_big.drop_with(alloc);
+        drop(blob_too_big);
         assert!(big_ok, "expected BlobTooLarge");
 
         // Unknown TaskKind tag inside TaskSliceRequest.
@@ -529,7 +529,7 @@ fn wire_protocol_rejects_truncation_trailing_oversized_and_corrupt_frames() -> R
         if let Ok(unexpected) = kind_res {
             unexpected.drop_with(alloc);
         }
-        bad_kind_bytes.drop_with(alloc);
+        drop(bad_kind_bytes);
         assert!(kind_ok, "expected UnknownTaskKind(7)");
 
         // Verifier rejects unknown key (and tears down the rejected response with zero leak!).
@@ -630,7 +630,7 @@ fn scheduler_lpt_ordering_and_tie_break_determinism() -> Result<(), ProtocolErro
         let mut current_actions =
             cluster.step(10, ClusterEvent::SubmitTasks(batch), &*verifier, alloc)?;
 
-        let mut dispatched_ids = LinearGuard::new(Vec::with_capacity(4), |v| v.drop_with(alloc));
+        let mut dispatched_ids = LinearGuard::new(Vec::with_capacity(4), |v| drop(v));
         let mut now = 10u64;
         let mut iterations = 0usize;
         loop {
@@ -989,7 +989,7 @@ fn scheduler_blob_deduplication_across_waves() -> Result<(), ProtocolError> {
         let mut w3 = Vec::with_capacity(1);
         w3.push(TaskSubmission { spec: t3, required_blobs: <[_]>::to_vec(&[b2, b3]) });
         let a3 = cluster.step(50, ClusterEvent::SubmitTasks(w3), &*verifier, alloc)?;
-        let mut offered_w3 = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+        let mut offered_w3 = LinearGuard::new(Vec::new(), |v| drop(v));
         for act in a3.as_slice() {
             if let ClusterAction::SendFrame { frame: WireFrame::HaveBlobsOffer(offer), .. } = act {
                 offered_w3.extend_from_slice(offer.digests.as_slice());
@@ -1095,7 +1095,7 @@ impl<'a> DropWith<Alloc<'a>> for SimWorker {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
         let SimWorker { cas, cancelled_slices, .. } = self;
-        let _g = LinearGuard::new(cancelled_slices, |v| v.drop_with(cx));
+        let _g = LinearGuard::new(cancelled_slices, |v| drop(v));
         cas.drop_with(cx);
     }
 }
@@ -1113,7 +1113,7 @@ impl<'a> DropWith<Alloc<'a>> for NetMessage {
     fn drop_with(self, cx: Alloc<'a>) {
         match self {
             NetMessage::ToWorker { wire_bytes, .. }
-            | NetMessage::ToCoordinator { wire_bytes, .. } => wire_bytes.drop_with(cx),
+            | NetMessage::ToCoordinator { wire_bytes, .. } => drop(wire_bytes),
             NetMessage::DisconnectPeer { .. } => {}
         }
     }
@@ -1147,8 +1147,8 @@ impl<'a> DropWith<Alloc<'a>> for TaskRecordRef {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
         let TaskRecordRef { required_blobs, expected_bytes, .. } = self;
-        let _g = LinearGuard::new(expected_bytes, |v| v.drop_with(cx));
-        required_blobs.drop_with(cx);
+        let _g = LinearGuard::new(expected_bytes, |v| drop(v));
+        drop(required_blobs);
     }
 }
 
@@ -1324,7 +1324,7 @@ fn process_cluster_actions(
                     && peer_id != PeerId(3)
                     && tape.one_in(10, "drop_to_worker");
                 if drop_packet {
-                    wire.drop_with(alloc);
+                    drop(wire);
                 } else {
                     let base_lat = tape.range(2..26, "net_lat_to_worker");
                     // Inject occasional straggler stalls past hedge_after_ms on non-anchor peers.
@@ -1435,7 +1435,7 @@ fn run_cluster_dst(
         let mut coordinator_cas = LinearGuard::new(ByteCas::new(), |c: ByteCas| c.drop_with(alloc));
         let mut blob_digests =
             LinearGuard::new(Vec::<Digest>::new(), |v: Vec<Digest>| {
-                v.drop_with(alloc);
+                drop(v);
             });
         let mut verifier =
             LinearGuard::new(KeyedBlake3Verifier::new(), |v: KeyedBlake3Verifier| {
@@ -1461,7 +1461,7 @@ fn run_cluster_dst(
         );
         let mut shipped_log = LinearGuard::new(
             Vec::<(PeerId, Digest)>::new(),
-            |v: Vec<(PeerId, Digest)>| v.drop_with(alloc),
+            |v: Vec<(PeerId, Digest)>| drop(v),
         );
         let mut all_refs = LinearGuard::new(
             Vec::<TaskRecordRef>::new(),
@@ -1477,7 +1477,7 @@ fn run_cluster_dst(
         let mut b_idx = 0usize;
         while b_idx < blob_count {
             let len = tape.int_in(16usize..=96usize, "blob_len");
-            let mut raw = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(0u8, len)), |v| v.drop_with(alloc));
+            let mut raw = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(0u8, len)), |v| drop(v));
             tape.fill(raw.as_mut_slice(), "blob_bytes");
             let digest = blaze_blake3::hash(raw.as_slice());
             if !coordinator_cas.contains_key(&digest) {
@@ -1616,7 +1616,7 @@ fn run_cluster_dst(
             let cost = tape.range(100..10_001, "task_cost");
             let req_len = tape.int_in(1usize..=blob_digests.len().min(3), "req_blob_count");
             let mut req_blobs =
-                LinearGuard::new(Vec::<Digest>::with_capacity(req_len), |v| v.drop_with(alloc));
+                LinearGuard::new(Vec::<Digest>::with_capacity(req_len), |v| drop(v));
             let mut r_i = 0usize;
             while r_i < req_len {
                 let pick = tape.index(blob_digests.len(), "req_blob_pick");
@@ -1636,7 +1636,7 @@ fn run_cluster_dst(
             let spec = make_task_spec(kind, cost, input_root, policy);
             let (expected_bytes, expected_digest) =
                 reference_compute(&spec, req_blobs.as_slice(), &coordinator_cas);
-            let expected_bytes = LinearGuard::new(expected_bytes, |v| v.drop_with(alloc));
+            let expected_bytes = LinearGuard::new(expected_bytes, |v| drop(v));
 
             let sub = TaskSubmission {
                 spec,
@@ -1720,7 +1720,7 @@ fn run_cluster_dst(
                     }
                     NetMessage::ToWorker { peer_id, wire_bytes } => {
                         let frame_res = decode_frame(wire_bytes.as_slice(), alloc);
-                        wire_bytes.drop_with(alloc);
+                        drop(wire_bytes);
                         let frame = match frame_res {
                             Ok(frame) => frame,
                             Err(error) => return Err(OracleBroken::WireDecode(error)),
@@ -1750,7 +1750,7 @@ fn run_cluster_dst(
                                     continue;
                                 }
                                 let offer = LinearGuard::new(offer, |v| v.drop_with(alloc));
-                                let mut missing = LinearGuard::new(Vec::<Digest>::new(), |v| v.drop_with(alloc));
+                                let mut missing = LinearGuard::new(Vec::<Digest>::new(), |v| drop(v));
                                 for &d in offer.digests.as_slice() {
                                     if !worker.cas.contains_key(&d) {
                                         missing.push(d);
@@ -1823,7 +1823,7 @@ fn run_cluster_dst(
                     }
                     NetMessage::ToCoordinator { peer_id, wire_bytes } => {
                         let frame_res = decode_frame(wire_bytes.as_slice(), alloc);
-                        wire_bytes.drop_with(alloc);
+                        drop(wire_bytes);
                         let frame = match frame_res {
                             Ok(frame) => frame,
                             Err(error) => return Err(OracleBroken::WireDecode(error)),
@@ -2003,7 +2003,7 @@ fn wire_rejects_duplicate_blob_lists_and_transports_empty_replies() -> Result<()
     let alloc = erased.handle();
     {
         for tag in [1u8, 2] {
-            let mut bytes = LinearGuard::new(<[_]>::to_vec(&WIRE_MAGIC), |v| v.drop_with(alloc));
+            let mut bytes = LinearGuard::new(<[_]>::to_vec(&WIRE_MAGIC), |v| drop(v));
             bytes.push(tag);
             bytes.extend_from_slice(&u32::try_from(12 + 3 * DIGEST_LEN)?.to_le_bytes());
             bytes.extend_from_slice(&1u64.to_le_bytes());
@@ -2023,7 +2023,7 @@ fn wire_rejects_duplicate_blob_lists_and_transports_empty_replies() -> Result<()
         let reply = LinearGuard::new(WireFrame::WantBlobsReply(WantBlobsReply {
             slice_id: 1, missing_digests: Vec::new(),
         }), |v| v.drop_with(alloc));
-        let encoded = LinearGuard::new(reply.encode(alloc)?, |v| v.drop_with(alloc));
+        let encoded = LinearGuard::new(reply.encode(alloc)?, |v| drop(v));
         let decoded = LinearGuard::new(decode_frame(encoded.as_slice(), alloc)?, |v| v.drop_with(alloc));
         assert_eq!(*decoded, *reply);
 
@@ -2041,7 +2041,7 @@ fn wire_rejects_duplicate_blob_lists_and_transports_empty_replies() -> Result<()
             WireFrame::SignedSliceResponse(LinearGuard::dismiss(response)),
             |v| v.drop_with(alloc),
         );
-        let wire = LinearGuard::new(frame.encode(alloc)?, |v| v.drop_with(alloc));
+        let wire = LinearGuard::new(frame.encode(alloc)?, |v| drop(v));
         let rejection = match decode_frame(wire.as_slice(), alloc)? {
             WireFrame::SignedSliceResponse(signed) => match verify_slice_response(signed, &*verifier, alloc) {
                 Ok(verified) => {
@@ -2071,7 +2071,7 @@ fn wire_rejects_empty_and_duplicate_task_requests_atomically() {
     let alloc = erased.handle();
     {
         let spec = make_task_spec(TaskKind::Heads, 1, make_digest(1), make_digest(2));
-        let mut out = LinearGuard::new(<[_]>::to_vec(&[42u8]), |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(<[_]>::to_vec(&[42u8]), |v| drop(v));
         for duplicate in [false, true] {
             let tasks = if duplicate { <[_]>::to_vec(&[spec, spec]) } else { Vec::new() };
             let req = LinearGuard::new(WireFrame::TaskSliceRequest(TaskSliceRequest {

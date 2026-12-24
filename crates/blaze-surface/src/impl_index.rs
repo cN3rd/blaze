@@ -384,8 +384,8 @@ pub struct CrateImpls<'a> {
 impl DropWith<Alloc<'_>> for CrateImpls<'_> {
     fn drop_with(self, alloc: Alloc<'_>) {
         let Self { directory: _directory, no_impls_of: _no_impls_of, buckets, refused } = self;
-        buckets.drop_with(alloc);
-        refused.drop_with(alloc);
+        drop(buckets);
+        drop(refused);
     }
 }
 
@@ -657,7 +657,7 @@ fn build_impl_records<'a, 'b, C: BucketClaim<'b>>(
     sorted.extend(dirty_rows.iter().copied());
     sorted.sort_unstable();
     let mut kept: ScratchVec<'a, ImplRow> = ScratchVec::with_capacity_in(dirty_rows.len(), alloc);
-    let mut refused = LinearGuard::new(Vec::new(), |v: Vec<ImplIndexError>| v.drop_with(alloc));
+    let mut refused = LinearGuard::new(Vec::new(), |v: Vec<ImplIndexError>| drop(v));
     let mut reused_keys = LinearGuard::new(Set::<ItemKey>::new(), |keys: Set<ItemKey>| keys.drop_with(alloc));
     let mut pending = sorted.iter().peekable();
     while let Some(row) = pending.next() {
@@ -761,7 +761,7 @@ fn build_impl_records<'a, 'b, C: BucketClaim<'b>>(
 
     let est_buckets = groups.len().checked_add(kept_reused.len())
         .ok_or(ImplIndexError::TooManyRows { krate, count: usize::MAX })?;
-    let mut buckets = LinearGuard::new(Vec::with_capacity(est_buckets), |v: Vec<Bucket<'a>>| v.drop_with(alloc));
+    let mut buckets = LinearGuard::new(Vec::with_capacity(est_buckets), |v: Vec<Bucket<'a>>| drop(v));
     let mut entries: ScratchVec<'a, DirEntry> = ScratchVec::with_capacity_in(est_buckets, alloc);
     let mut stored: ScratchVec<'a, StoredRow> = ScratchVec::new_in(alloc);
     let mut traits: ScratchVec<'a, u64> = ScratchVec::with_capacity_in(est_buckets, alloc);

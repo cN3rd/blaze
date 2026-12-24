@@ -46,7 +46,7 @@ fn vec_keeps_the_initialized_prefix_and_unvisited_suffix() {
     tokens::panic_on_drop(2);
     require_success(panics(|| values.clear()));
     assert!(values.is_empty());
-    values.drop_with(cx);
+    drop(values);
     require_success(tokens::check(0));
     counting.assert_empty();
 }
@@ -77,7 +77,7 @@ fn clone_unwind_commits_only_successful_clones() {
     }));
     assert_eq!(values.len(), 5);
     require_success(tokens::check(8));
-    values.drop_with(cx);
+    drop(values);
     tokens::panic_on_clone(5);
     require_success(panics(|| {
         drop(cap::Vec::from_iter(core::iter::repeat_n(Token::new(5), 4)));

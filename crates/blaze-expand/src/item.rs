@@ -68,11 +68,11 @@ impl<E: fmt::Debug> fmt::Display for ItemAttrsError<E> {
 
 /// The next outer attribute of an item that may be an attribute macro.
 #[derive(Debug)]
-pub enum NextAttr<'a> {
+pub enum NextAttr {
     /// `#[path]` or `#[path(args)]` (any delimiter), the attribute the tokens `attr` of
     /// [`ItemAttrs::item`]: an attribute macro when `path` (NFC names, `::` kept, no spaces)
     /// resolves to one; then [`ItemAttrs::attr_call`] is its call.
-    Call { path: crate::GuardedString<'a>, attr: Range<u32> },
+    Call { path: crate::GuardedString, attr: Range<u32> },
     /// A `#[cfg(..)]` of the item is false: the item is gone, nothing of it expands.
     Removed,
     /// No outer attribute is left.
@@ -109,7 +109,7 @@ impl AttrCall<'_> {
 #[derive(Debug)]
 pub struct DeriveUse<'a> {
     /// As written, `::` kept, no spaces.
-    pub path: crate::GuardedString<'a>,
+    pub path: crate::GuardedString,
     /// The path's tokens: what a call of this derive is found by ([`crate::same_path`]).
     pub tokens: TokenStream<'a>,
     pub constness: Constness,
@@ -117,7 +117,7 @@ pub struct DeriveUse<'a> {
 
 /// An item's derives and the item as each sees it, for [`crate::Call::derive`].
 pub struct Derives<'a> {
-    pub uses: GuardedVec<'a, DeriveUse<'a>>,
+    pub uses: GuardedVec<DeriveUse<'a>>,
     /// The item as rustc hands it to a derive: every `#[derive]` gone, each `#[cfg_attr]`
     /// replaced by what it leaves, each `#[cfg]` gone, and a field or variant whose `#[cfg]` is
     /// false gone with its comma.
@@ -173,7 +173,7 @@ impl<'a> ItemAttrs<'a> {
     /// The next outer attribute that may be an attribute macro, each `#[cfg_attr]` and
     /// `#[cfg]` before it applied. Derive attributes and `#[name = value]` ones (doc comments)
     /// are passed over.
-    pub fn next<E>(&mut self, atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>) -> Result<NextAttr<'a>, ItemAttrsError<E>> {
+    pub fn next<E>(&mut self, atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>) -> Result<NextAttr, ItemAttrsError<E>> {
         let alloc = self.item.allocator();
         loop {
             let at = self.at;
@@ -186,7 +186,7 @@ impl<'a> ItemAttrs<'a> {
                         cfg_attr_ranges(&attr, self.cfg_version, atom, alloc)
                             .map_err(|error| ItemAttrsError::CfgAttr { token: index(at), error })?
                     };
-                    self.item = splice(&self.item, at..close + 1, &attr, &metas.0)?;
+                    self.item = splice(&self.item, at..close + 1, &attr, &metas)?;
                 }
                 "cfg" => {
                     // Remove a run of true predicates with one copy. Commit the
@@ -303,7 +303,7 @@ impl<'a> ItemAttrs<'a> {
                     break;
                 }
             };
-            for range in metas.0.iter() {
+            for range in metas.iter() {
                 // A nested cfg_attr survives cfg_attr_ranges only if malformed.
                 // Materialize the full replacement before reporting its error.
                 let inner = attr.peel_invisible(wide(range.start)..wide(range.end));
@@ -557,7 +557,7 @@ fn attr_copy<'a>(item: &TokenStream<'a>, at: usize, close: usize, meta: Range<us
 }
 
 /// A path for resolution, with NFC names, `::` kept and no spaces (a `$` then `crate` as `$crate`).
-fn path_text<'a>(attr: &TokenStream<'_>, path: Range<u32>, alloc: Alloc<'a>) -> Result<crate::GuardedString<'a>, StreamError> {
+fn path_text<'a>(attr: &TokenStream<'_>, path: Range<u32>, alloc: Alloc<'a>) -> Result<crate::GuardedString, StreamError> {
     let mut out = crate::GuardedString::new_in(alloc);
     let mut scratch = crate::GuardedString::new_in(alloc);
     for at in path {
@@ -606,7 +606,7 @@ fn splice<'a>(item: &TokenStream<'a>, cut: Range<usize>, attr: &TokenStream<'_>,
 /// as a range of them), each meta written as `#[meta]`.
 struct Edit<'a> {
     cut: Range<usize>,
-    with: Option<(TokenStream<'a>, Guarded<'a, CapVec<Range<u32>>>)>,
+    with: Option<(TokenStream<'a>, CapVec<Range<u32>>)>,
 }
 
 /// The item a derive sees ([`Derives::input`]), from `item` with its own outer attributes
@@ -631,8 +631,8 @@ fn derive_input<'a, E>(
 ) -> Result<Option<TokenStream<'a>>, ItemAttrsError<E>> {
     let tree = crate::extent::item(item, alloc).map_err(ItemAttrsError::Syntax)?;
     let list = item.tokens();
-    let mut edit_storage = guard(CapVec::<Edit<'a>>::new(), alloc);
-    let edits = &mut edit_storage.0;
+    let mut edit_storage = CapVec::<Edit<'a>>::new();
+    let edits = &mut edit_storage;
     let mut node = 0;
     while node < tree.len() {
         if tree.kind(node) != SyntaxKind::ATTR {
@@ -681,8 +681,8 @@ fn derive_input<'a, E>(
                 // What it leaves, with any derive it leaves gone and a `cfg` it leaves applied.
                 let mut kept = 0;
                 let mut removed = false;
-                for i in 0..metas.0.len() {
-                    let meta = metas.0.get(i).ok_or_else(malformed)?;
+                for i in 0..metas.len() {
+                    let meta = metas.get(i).ok_or_else(malformed)?;
                     // Read a forwarded `$m:meta` inside its wrappers. Keep the
                     // original range, including wrappers, for inert attributes.
                     let inner = copy.peel_invisible(wide(meta.start)..wide(meta.end));
@@ -696,11 +696,11 @@ fn derive_input<'a, E>(
                         }
                         continue;
                     }
-                    metas.0.swap(i, kept);
+                    metas.swap(i, kept);
                     kept += 1;
                 }
                 if !removed {
-                    metas.0.truncate(kept);
+                    metas.truncate(kept);
                     edits.push(Edit { cut: attr, with: Some((copy, metas)) });
                 }
                 removed
@@ -730,7 +730,7 @@ fn derive_input<'a, E>(
             out.push_from(item, t)?;
         }
         if let Some((attr, metas)) = &edit.with {
-            for meta in metas.0.iter() {
+            for meta in metas.iter() {
                 push_attr(&mut out, attr, meta.clone())?;
             }
         }

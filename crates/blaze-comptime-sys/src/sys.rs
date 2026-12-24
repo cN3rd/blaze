@@ -315,7 +315,7 @@ struct File {
 impl<'a> DropWith<Alloc<'a>> for File {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        (self.path, self.bytes).drop_with(alloc);
+        drop((self.path, self.bytes));
     }
 }
 
@@ -396,7 +396,7 @@ fn relocate(path: &mut Vec<u8>, from: &[u8], to: Option<&[u8]>, alloc: Alloc<'_>
     if let Some(to) = to {
         let mut target = <[_]>::to_vec(to);
         target.extend_from_slice(rest);
-        replace_linear(path, target).drop_with(alloc);
+        drop(replace_linear(path, target));
     } else {
         path.clear();
     }
@@ -441,8 +441,8 @@ impl<'a> DropWith<Alloc<'a>> for Desc {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         match self {
-            Desc::Dir { path, names, .. } => (path, names).drop_with(alloc),
-            Desc::DirStub { path } => path.drop_with(alloc),
+            Desc::Dir { path, names, .. } => drop((path, names)),
+            Desc::DirStub { path } => drop(path),
             Desc::Std(_) | Desc::Null { .. } | Desc::File { .. } | Desc::PipeRead { .. } | Desc::PipeWrite { .. } => {}
         }
     }
@@ -458,21 +458,21 @@ impl<'a> DropWith<Alloc<'a>> for Open {
 impl<'a> DropWith<Alloc<'a>> for Pipe {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.bytes.drop_with(alloc);
+        drop(self.bytes);
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for Var {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.text.drop_with(alloc);
+        drop(self.text);
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for Actions {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        (self.dup2, self.chdir).drop_with(alloc);
+        drop((self.dup2, self.chdir));
     }
 }
 
@@ -591,24 +591,24 @@ impl Buffers {
         let Self {
             files, first_free: _, free_opens, fds, opens, pipes, vars, var_heads, env_all, args, cwd, actions, children, path, path2, scratch, spawned,
         } = buffers;
-        free_opens.drop_with(alloc);
-        fds.drop_with(alloc);
+        drop(free_opens);
+        drop(fds);
         files.slots.drop_with_alloc_elems(alloc);
-        files.free.drop_with(alloc);
-        files.buckets.drop_with_alloc_elems(alloc);
+        drop(files.free);
+        drop(files.buckets);
         opens.drop_with_alloc_elems(alloc);
         pipes.drop_with_alloc_elems(alloc);
         vars.drop_with_alloc_elems(alloc);
-        var_heads.drop_with(alloc);
-        env_all.drop_with(alloc);
-        args.drop_with(alloc);
-        cwd.drop_with(alloc);
+        drop(var_heads);
+        drop(env_all);
+        drop(args);
+        drop(cwd);
         actions.drop_with_alloc_elems(alloc);
-        children.drop_with(alloc);
-        path.drop_with(alloc);
-        path2.drop_with(alloc);
-        scratch.drop_with(alloc);
-        spawned.drop_with(alloc);
+        drop(children);
+        drop(path);
+        drop(path2);
+        drop(scratch);
+        drop(spawned);
     }
 }
 
@@ -1162,7 +1162,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 }
                 let value = self.scratch_owned();
                 let at = self.remember(&value, set, alloc);
-                value.drop_with(alloc);
+                drop(value);
                 let at = at?;
                 self.finish(Ok(Ret::Env(set.then_some(at))))
             }
@@ -1188,12 +1188,12 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     }
                     merged
                 };
-                replace_linear(&mut self.buffers.0.env_all, Some(words)).drop_with(alloc);
+                drop(replace_linear(&mut self.buffers.0.env_all, Some(words)));
                 self.finish(Ok(Ret::State))
             }
             (Pending::Args, Got::Words) => {
                 let words = self.scratch_owned();
-                replace_linear(&mut self.buffers.0.args, Some(words)).drop_with(alloc);
+                drop(replace_linear(&mut self.buffers.0.args, Some(words)));
                 self.finish(Ok(Ret::State))
             }
             (Pending::Clock, Got::Clock(ns)) => self.finish(Ok(Ret::Nanos(ns))),
@@ -2084,7 +2084,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             {
                 self.buffers.0.vars[at].assign(name, value.unwrap_or(&[]), value.is_some());
             }
-            take_option(&mut self.buffers.0.env_all).drop_with(alloc);
+            drop(take_option(&mut self.buffers.0.env_all));
             return Ok(());
         }
         if !overwrite && self.buffers.0.env_all.as_ref().is_some_and(|words| words_has_var(words, name)) {
@@ -2098,7 +2098,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             var.assign(name, value.unwrap_or(&[]), value.is_some());
             self.buffers.0.insert_var(var, alloc);
         }
-        take_option(&mut self.buffers.0.env_all).drop_with(alloc);
+        drop(take_option(&mut self.buffers.0.env_all));
         Ok(())
     }
 
@@ -2307,7 +2307,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 }
                 dir.extend_from_slice(path);
             } else {
-                replace_linear(&mut action.chdir, Some(<[_]>::to_vec(path))).drop_with(alloc);
+                drop(replace_linear(&mut action.chdir, Some(<[_]>::to_vec(path))));
             }
         }
         Ok(())
@@ -2353,7 +2353,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             buffers.scratch.extend_from_slice(path);
             let raw = self.scratch_owned();
             let res = { self.resolve_into_path(consts(self.os).at_fdcwd, &raw) };
-            replace_linear(&mut self.buffers.0.scratch, raw).drop_with(alloc);
+            drop(replace_linear(&mut self.buffers.0.scratch, raw));
             if let Err(errno) = res {
                 return self.finish(Err(errno));
             }
@@ -2376,7 +2376,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     /// Replay dup2 in order. A later action can name an earlier destination.
     fn spawn_sinks(&self, act: Option<&Actions>, alloc: Alloc<'_>) -> Result<[Sink; 2], Errno> {
-        let mut fds = LinearGuard::new(<[_]>::to_vec(&self.buffers.0.fds), |fds| fds.drop_with(alloc));
+        let mut fds = LinearGuard::new(<[_]>::to_vec(&self.buffers.0.fds), |fds| drop(fds));
         if let Some(act) = act {
             for &(from, to) in act.dup2.iter() {
                 let open = fds.get(Fd(from).index()?).copied().flatten().ok_or(Errno::BadF)?;

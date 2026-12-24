@@ -180,7 +180,7 @@ impl<'a> RepoConfig<'a> {
 
     /// Resolve the local tracking ref path (e.g. `refs/remotes/origin/main`) and display
     /// `(remote, short_branch)` from `[branch "<current>"]` settings.
-    pub fn upstream_ref(&self, alloc: Alloc<'a>) -> Option<UpstreamRef<'a>> {
+    pub fn upstream_ref(&self, alloc: Alloc<'a>) -> Option<UpstreamRef> {
         let remote = self.branch_remote.as_ref()?.0.as_str();
         let merge = self.branch_merge.as_ref()?.0.as_str();
         if !valid_ref_name(merge.as_bytes()) || (remote != "." && !ref_name_safe(remote)) {
@@ -189,15 +189,15 @@ impl<'a> RepoConfig<'a> {
         let short_branch = merge.strip_prefix("refs/heads/").unwrap_or(merge);
         {
             let ref_path = if remote != "." && merge.starts_with("refs/heads/") {
-                let mut s = guard(String::from("refs/remotes/"), alloc);
-                s.0.push_str(remote);
-                s.0.push('/');
-                s.0.push_str(short_branch);
+                let mut s = String::from("refs/remotes/");
+                s.push_str(remote);
+                s.push('/');
+                s.push_str(short_branch);
                 s
             } else {
                 config_string(merge, alloc)
             };
-            if !valid_ref_name(ref_path.0.as_str().as_bytes()) {
+            if !valid_ref_name(ref_path.as_str().as_bytes()) {
                 return None;
             }
             Some(UpstreamRef {
@@ -210,14 +210,14 @@ impl<'a> RepoConfig<'a> {
 }
 
 /// Resolved upstream tracking reference.
-pub struct UpstreamRef<'a> {
-    pub remote: Guarded<'a, String>,
-    pub branch: Guarded<'a, String>,
-    pub ref_path: Guarded<'a, String>,
+pub struct UpstreamRef {
+    pub remote: String,
+    pub branch: String,
+    pub ref_path: String,
 }
 
-fn config_string<'a>(value: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
-    guard(String::from(value), alloc)
+fn config_string<'a>(value: &str, alloc: Alloc<'a>) -> String {
+    String::from(value)
 }
 
 /// Parse `.git/config` in a single pass, extracting `[core]` settings and `[branch "<branch>"]`.
@@ -301,7 +301,7 @@ fn parse_config_inner<'a>(bytes: &[u8], branch: Option<&str>, alloc: Alloc<'a>) 
     cfg
 }
 
-fn config_path<'a>(val: &[u8], alloc: Alloc<'a>) -> Option<Guarded<'a, String>> {
+fn config_path<'a>(val: &[u8], alloc: Alloc<'a>) -> Option<String> {
     if val.is_empty() || val.len() > crate::MAX_PATH_BYTES || val.contains(&0) {
         return None;
     }

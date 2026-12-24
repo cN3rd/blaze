@@ -26,7 +26,7 @@ fn instance(slot: SlotId) -> InstanceKey {
 }
 
 /// Gives each slot made hot to the tier; a second start of one is the oracle's finding.
-fn give(hot: &mut GuardedVec<'_, SlotId>, tier: &mut tier::Tier<'_, '_>, effects: &mut GuardedVec<'_, tier::Effect>) -> Result<(), Broke> {
+fn give(hot: &mut GuardedVec<SlotId>, tier: &mut tier::Tier<'_, '_>, effects: &mut GuardedVec<tier::Effect>) -> Result<(), Broke> {
     for slot in hot.drain(..) {
         match tier.hot(slot, instance(slot), effects) {
             Ok(()) => {}
@@ -53,13 +53,13 @@ fn heated(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         let mut crossed = BTreeSet::new();
         let mut hot = GuardedVec::new_in(heap);
         let mut effects = GuardedVec::new_in(heap);
-        let mut running: GuardedVec<'static, Job> = GuardedVec::default();
+        let mut running: GuardedVec<Job> = GuardedVec::default();
         let mut optimized: BTreeMap<SlotId, u32> = BTreeMap::new();
         let mut snapshot = Snapshot(0);
         // Jobs whose optimizer lacked a record, and the records being made.
         let mut lacked = BTreeSet::new();
         let mut blocked = BTreeSet::new();
-        let mut makes: GuardedVec<'static, RecordKey> = GuardedVec::default();
+        let mut makes: GuardedVec<RecordKey> = GuardedVec::default();
         let steps = tape.range(1..200, "steps");
         let mut step = 0;
         while step < steps || !running.is_empty() || !makes.is_empty() {
@@ -110,7 +110,7 @@ fn heated(tape: &Tape, plant: Plant) -> Result<(), Broke> {
                 }
                 // An event queued before the stub was off, handed over late.
                 3 if !crossed.is_empty() => {
-                    let late: GuardedVec<'static, SlotId> = crossed.iter().copied().collect();
+                    let late: GuardedVec<SlotId> = crossed.iter().copied().collect();
                     heat.reached(late[tape.index(late.len(), "late")], &mut hot).map_err(harness)?;
                     give(&mut hot, &mut tier, &mut effects)?;
                 }
@@ -179,7 +179,7 @@ impl Optimizer for InlinesAll {
         instance: InstanceKey,
         callees: &[Callee],
         alloc: Alloc<'a>,
-    ) -> Result<Made<'a, Optimized<'a>>, Why> {
+    ) -> Result<Made<Optimized>, Why> {
         let mut inlined = GuardedVec::with_capacity(callees.len(), alloc);
         inlined.extend(callees.iter().map(|callee| Inlined { instance: callee.instance, code: callee.code }));
         let mut code = instance.0;
@@ -249,7 +249,7 @@ fn reloaded(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         parent.looked(f, Some(found), &mut out).map_err(harness)?;
         let published = out.iter().find_map(|effect| {
             let ParentEffect::Publish { slot, tier, code } = effect else { return None };
-            (*slot == f).then_some((*tier, *code))
+            (slot == f).then_some((tier, code))
         });
         let stale = g_edited || h_edited;
         let want = if stale { (Tier::Fast, fast) } else { (Tier::Optimized, record.code) };

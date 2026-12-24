@@ -450,13 +450,13 @@ fn openssh_private_key_roundtrip_and_refuses_encrypted_or_hardware_keys() {
 // ---------------------------------------------------------------------------
 
 /// The reference model: flattens a `B3Tree` completely into sorted `(path, mode, b3)` rows.
-struct FlatRow<'a>(Guarded<'a, CapString>, u32, B3Id);
+struct FlatRow(CapString, u32, B3Id);
 
 fn naive_flatten_b3_tree<'a>(
     store: &SimDualStore<'a>,
     root: B3Id,
     prefix: &str,
-    out: &mut CapVec<FlatRow<'a>>,
+    out: &mut CapVec<FlatRow>,
     alloc: Alloc<'a>,
 ) {
     if root == empty_tree_b3() {
@@ -469,14 +469,14 @@ fn naive_flatten_b3_tree<'a>(
     for i in 0..view.len() {
         let e = view.entry(i).expect("entry");
         let name = core::str::from_utf8(e.name).expect("utf8");
-        let mut full = guard(CapString::with_capacity(prefix.len() + 1 + name.len()), alloc);
+        let mut full = CapString::with_capacity(prefix.len() + 1 + name.len());
         if !prefix.is_empty() {
-            full.0.push_str(prefix);
-            full.0.push('/');
+            full.push_str(prefix);
+            full.push('/');
         }
-        full.0.push_str(name);
+        full.push_str(name);
         if e.is_dir() {
-            naive_flatten_b3_tree(store, e.child_b3, full.0.as_str(), out, alloc);
+            naive_flatten_b3_tree(store, e.child_b3, full.as_str(), out, alloc);
         } else {
             out.push(FlatRow(full, e.mode, e.child_b3));
         }
@@ -580,14 +580,14 @@ fn run_merkle_diff_oracle<P: Planted<GitEnginePlant>>(plant: P) {
         let mut flat_b = Scratch::new(alloc);
         naive_flatten_b3_tree(&store, root_a.b3, "", &mut flat_a, alloc);
         naive_flatten_b3_tree(&store, root_b.b3, "", &mut flat_b, alloc);
-        flat_a.sort_unstable_by(|x, y| x.0.0.as_str().cmp(y.0.0.as_str()));
-        flat_b.sort_unstable_by(|x, y| x.0.0.as_str().cmp(y.0.0.as_str()));
+        flat_a.sort_unstable_by(|x, y| x.0.as_str().cmp(y.0.as_str()));
+        flat_b.sort_unstable_by(|x, y| x.0.as_str().cmp(y.0.as_str()));
 
         let mut expected = Scratch::new(alloc);
         let (mut i, mut j) = (0usize, 0usize);
         while i < flat_a.len() || j < flat_b.len() {
             let ord = match (i < flat_a.len(), j < flat_b.len()) {
-                (true, true) => flat_a[i].0.0.as_str().cmp(flat_b[j].0.0.as_str()),
+                (true, true) => flat_a[i].0.as_str().cmp(flat_b[j].0.as_str()),
                 (true, false) => core::cmp::Ordering::Less,
                 (false, true) => core::cmp::Ordering::Greater,
                 (false, false) => break,
@@ -595,7 +595,7 @@ fn run_merkle_diff_oracle<P: Planted<GitEnginePlant>>(plant: P) {
             match ord {
                 core::cmp::Ordering::Less => {
                     expected.push((
-                        flat_a[i].0.0.as_str(),
+                        flat_a[i].0.as_str(),
                         MerkleDiffKind::Removed,
                         flat_a[i].1,
                         0,
@@ -606,7 +606,7 @@ fn run_merkle_diff_oracle<P: Planted<GitEnginePlant>>(plant: P) {
                 }
                 core::cmp::Ordering::Greater => {
                     expected.push((
-                        flat_b[j].0.0.as_str(),
+                        flat_b[j].0.as_str(),
                         MerkleDiffKind::Added,
                         0,
                         flat_b[j].1,
@@ -625,7 +625,7 @@ fn run_merkle_diff_oracle<P: Planted<GitEnginePlant>>(plant: P) {
                             MerkleDiffKind::Modified
                         };
                         expected.push((
-                            flat_a[i].0.0.as_str(),
+                            flat_a[i].0.as_str(),
                             kind,
                             flat_a[i].1,
                             flat_b[j].1,
@@ -827,13 +827,13 @@ fn merkle_merge_and_ustar_tar_export_work() {
 /// for `wal.bgwl`, `slab-NNNN.bgob`, `index.bgix`, and `vfs.bgws` (`BGWS` v1).
 struct SimCrashDisk<'a> {
     alloc: Alloc<'a>,
-    live_wal: Scratch<'a, u8>,
-    durable_wal: Scratch<'a, u8>,
-    live_bgws: Scratch<'a, u8>,
-    durable_bgws: Scratch<'a, u8>,
-    live_index: Option<Scratch<'a, u8>>,
-    durable_index: Option<Scratch<'a, u8>>,
-    durable_slabs: Scratch<'a, (u16, Scratch<'a, u8>)>,
+    live_wal: Scratch<u8>,
+    durable_wal: Scratch<u8>,
+    live_bgws: Scratch<u8>,
+    durable_bgws: Scratch<u8>,
+    live_index: Option<Scratch<u8>>,
+    durable_index: Option<Scratch<u8>>,
+    durable_slabs: Scratch<(u16, Scratch<u8>)>,
 }
 
 impl<'a> SimCrashDisk<'a> {
@@ -901,7 +901,7 @@ struct RecoveredCrashStore<'d, 'a, P: Planted<GitEnginePlant>> {
 }
 
 impl<'d, 'a, P: Planted<GitEnginePlant>> RecoveredCrashStore<'d, 'a, P> {
-    fn open(disk: &'d SimCrashDisk<'a>, alloc: Alloc<'a>, plant: P) -> Result<(WorkspaceSuperblock<'a>, RecoveredCrashStore<'d, 'a, P>), crate::GitError> {
+    fn open(disk: &'d SimCrashDisk<'a>, alloc: Alloc<'a>, plant: P) -> Result<(WorkspaceSuperblock, RecoveredCrashStore<'d, 'a, P>), crate::GitError> {
         let ws = WorkspaceSuperblock::decode(&disk.live_bgws, alloc)?;
         let wal = WalReader::parse(&disk.live_wal, ws.wal_valid_len)?;
         let (wal_by_b3, wal_by_sha1) = {

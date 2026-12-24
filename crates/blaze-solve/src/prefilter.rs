@@ -641,9 +641,9 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
         let args = List { start: 64, len: 1 };
         let owner = blaze_own::Erased::new(blaze_own::testing::FailAt::at(blaze_own::testing::heap().alloc(), 0));
         let alloc = owner.handle();
-        let mut work = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
+        let mut work = blaze_own::cap::Vec::new();
         let mut check = |goal, args| {
-            super::header_may_match(&arena, goal, p, args, &mut work.0, alloc)
+            super::header_may_match(&arena, goal, p, args, &mut work, alloc)
         };
         assert!(matches!(check(goal, args), Err(SolveError::Allocation(_))));
         assert_eq!(check(goal, args), Ok(true));
@@ -756,9 +756,9 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
         let portable = Portable { nodes: &nodes, lists: &lists };
         let fps: alloc::vec::Vec<Fingerprint> = impl_args.iter().map(|&l| fingerprint_impl(portable, l)).collect();
         let alloc = blaze_own::testing::heap().alloc();
-        let mut cols = guard(cap::Vec::new(), alloc);
-        let stride = { columns_into(&fps, &mut cols.0) };
-        let columns = Columns { bytes: &cols.0, stride, len: row(fps.len())? };
+        let mut cols = cap::Vec::new();
+        let stride = { columns_into(&fps, &mut cols) };
+        let columns = Columns { bytes: &cols, stride, len: row(fps.len())? };
 
         // Construct goal `U512` in a solver TestTys arena.
         let mut arena = TestTys::new();
@@ -773,8 +773,8 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
         let goal_list = arena.mk_list(&[cur])?;
         let gfp = fingerprint_goal(&arena, goal_list);
 
-        let mut keep = guard(cap::Vec::new(), alloc);
-        filter_n::<LANES, _>(&gfp, columns, |i| Ok(keep.0.push(i)))?;
+        let mut keep = cap::Vec::new();
+        filter_n::<LANES, _>(&gfp, columns, |i| Ok(keep.push(i)))?;
         assert_eq!(keep.0.as_slice(), &[512, 650], "deep ground hash must keep only U512 and wildcard UInt<U, B>");
 
         // Causal control (Rule 23): without the deep ground bytes `16..20`, all 324 even UInts >= 2 collide.

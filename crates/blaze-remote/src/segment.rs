@@ -68,7 +68,7 @@ impl core::fmt::Debug for Read<'_> {
 
 impl Drop for Read<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.records, cap::Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.records, cap::Vec::new()));
     }
 }
 
@@ -108,7 +108,7 @@ pub fn read<'a>(bytes: &[u8], alloc: Alloc<'a>, ledger: &Ledger<'_>) -> Result<R
     } };
     let records = { <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(run.chunks(ENTRY).len()) }.map_err(blaze_own::AllocFailure::from)
         .map_err(allocation)?;
-    let mut records = LinearGuard::new(records, |v| v.drop_with(alloc));
+    let mut records = LinearGuard::new(records, |v| drop(v));
     // The store checks each range independently. Bound total work as well, so
     // repeated references to one large payload cannot amplify value hashing.
     let mut remaining = described.index_at - crate::wide(HEADER);
@@ -152,7 +152,7 @@ pub fn make<'a, P: AsRef<[u8]>>(namespace: Namespace, records: &[(RecordRef, P)]
     if crate::wide(records.len()) > u64::from(crate::read::form::COUNT_MOST) {
         return Err(StoreError::Other { what: "too many records for a remote segment" });
     }
-    let mut refs = LinearGuard::new(cap::Vec::<(RecordRef, &[u8])>::new(), |v| v.drop_with(alloc));
+    let mut refs = LinearGuard::new(cap::Vec::<(RecordRef, &[u8])>::new(), |v| drop(v));
     refs.extend(records.iter().map(|(record, payload)| (*record, payload.as_ref())));
     let mut out = std::vec::Vec::new_in(alloc);
     plain::seal_segment(namespace, refs.as_slice(), &mut out)?;

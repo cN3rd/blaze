@@ -106,7 +106,7 @@ fn a_timed_out_test_prints_the_step_it_was_in() {
     }
     let chatty = StepTrace { own: Process { output: long.as_bytes(), ..empty.own }, ..empty };
     let text = render(&chatty);
-    let shown: GuardedVec<'static, &str> = text.lines().filter(|line| line.contains("m-tests: \"line ")).collect();
+    let shown: GuardedVec<&str> = text.lines().filter(|line| line.contains("m-tests: \"line ")).collect();
     assert_eq!(shown.len(), 20, "{text}");
     assert_eq!(shown[0], "  output m-tests: \"line 6\"");
     assert_eq!(shown[19], "         m-tests: \"line 25\"");

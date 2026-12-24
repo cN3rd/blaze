@@ -284,10 +284,10 @@ impl<'a> DropWith<Alloc<'a>> for RawEnumLayout {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
         let Self { name, variants, variant_names, variant_fields, .. } = self;
-        name.drop_with(cx);
-        variants.drop_with(cx);
-        variant_names.drop_with(cx);
-        variant_fields.drop_with(cx);
+        drop(name);
+        drop(variants);
+        drop(variant_names);
+        drop(variant_fields);
     }
 }
 
@@ -296,10 +296,10 @@ impl<'a> DropWith<Bump<'a>> for RawEnumLayout {
     #[blaze::consumes]
     fn drop_with(self, cx: Bump<'a>) {
         let Self { name, variants, variant_names, variant_fields, .. } = self;
-        name.drop_with(cx);
-        variants.drop_with(cx);
-        variant_names.drop_with(cx);
-        variant_fields.drop_with(cx);
+        drop(name);
+        drop(variants);
+        drop(variant_names);
+        drop(variant_fields);
     }
 }
 
@@ -308,9 +308,9 @@ impl<'a> DropWith<Arena<'a>> for RawEnumLayout {
     #[blaze::consumes]
     fn drop_with(self, cx: Arena<'a>) {
         let Self { name, variants, variant_names, variant_fields, .. } = self;
-        name.drop_with(cx);
-        variants.drop_with(cx);
-        variant_names.drop_with(cx);
-        variant_fields.drop_with(cx);
+        drop(name);
+        drop(variants);
+        drop(variant_names);
+        drop(variant_fields);
     }
 }

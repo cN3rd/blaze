@@ -179,8 +179,8 @@ impl<'a> DropWith<Alloc<'a>> for MemBlobStore {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
         let MemBlobStore { data, index } = self;
-        let _g_index = LinearGuard::new(index, |v| v.drop_with(cx));
-        data.drop_with(cx);
+        let _g_index = LinearGuard::new(index, |v| drop(v));
+        drop(data);
     }
 }
 
@@ -451,8 +451,8 @@ impl ComputeSessionDriver {
         T: ComputeTransport,
         B: BlobSource,
     {
-        let mut wire_out = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
-        let mut blob_scratch = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
+        let mut wire_out = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
+        let mut blob_scratch = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
         self.dispatch_actions_with_scratch_in(
             actions,
             transport,
@@ -481,9 +481,9 @@ impl ComputeSessionDriver {
         B: BlobSource,
         V: ResponseVerifier,
     {
-        let mut wire_in = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
-        let mut wire_out = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
-        let mut blob_scratch = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
+        let mut wire_in = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
+        let mut wire_out = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
+        let mut blob_scratch = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
         self.step_once_with_scratch_in(
             cluster,
             now_ms,
@@ -515,9 +515,9 @@ impl ComputeSessionDriver {
         B: BlobSource,
         V: ResponseVerifier,
     {
-        let mut wire_in = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
-        let mut wire_out = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
-        let mut blob_scratch = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
+        let mut wire_in = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
+        let mut wire_out = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
+        let mut blob_scratch = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
 
         let initial_actions =
             match cluster.step(start_ms, ClusterEvent::SubmitTasks(tasks), verifier, alloc) {
@@ -734,7 +734,7 @@ impl ComputeSessionDriver {
                     match LinearGuard::dismiss(frame) {
                         WireFrame::BlobChunk(BlobChunk { bytes, .. }) => {
                             let placeholder = replace_linear(blob_scratch, bytes);
-                            placeholder.drop_with(alloc);
+                            drop(placeholder);
                         }
                         WireFrame::HaveBlobsOffer(msg) => msg.drop_with(alloc),
                         WireFrame::WantBlobsReply(msg) => msg.drop_with(alloc),
@@ -995,7 +995,7 @@ impl<'a> DropWith<Alloc<'a>> for InFlightReply {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        self.bytes.drop_with(cx);
+        drop(self.bytes);
     }
 }
 
@@ -1032,11 +1032,11 @@ impl<'a, F> DropWith<Alloc<'a>> for SimComputeTransport<F> {
             ..
         } = self;
         let _g_in_flight = LinearGuard::new(in_flight, |v| v.drop_with_alloc_elems(cx));
-        let _g_peer_index = LinearGuard::new(peer_index, |v| v.drop_with(cx));
+        let _g_peer_index = LinearGuard::new(peer_index, |v| drop(v));
         let _g_peers = LinearGuard::new(peers, |v| v.drop_with_alloc_elems(cx));
-        let _g_scratch = LinearGuard::new(worker_scratch, |v| v.drop_with(cx));
-        let _g_slots = LinearGuard::new(send_slots, |v| v.drop_with(cx));
-        send_arena.drop_with(cx);
+        let _g_scratch = LinearGuard::new(worker_scratch, |v| drop(v));
+        let _g_slots = LinearGuard::new(send_slots, |v| drop(v));
+        drop(send_arena);
     }
 }
 
@@ -1060,7 +1060,7 @@ where
         };
 
         let mut send_arena = LinearGuard::new(Vec::new(), |v: Vec<u8>| {
-            v.drop_with(alloc);
+            drop(v);
         });
         if let Err(err) = send_arena.try_resize(arena_cap, 0u8) {
             return Err(TransportError::Alloc(err));
@@ -1068,14 +1068,14 @@ where
 
         let mut send_slots =
             LinearGuard::new(Vec::new(), |v: Vec<SendSlot>| {
-                v.drop_with(alloc);
+                drop(v);
             });
         if let Err(err) = send_slots.try_resize(slots_cap, SendSlot::EMPTY) {
             return Err(TransportError::Alloc(err));
         }
 
         let mut worker_scratch = LinearGuard::new(Vec::new(), |v: Vec<u8>| {
-            v.drop_with(alloc);
+            drop(v);
         });
         if let Err(err) = worker_scratch.try_resize(scratch_cap, 0u8) {
             return Err(TransportError::Alloc(err));
@@ -1300,7 +1300,7 @@ where
 
                 let mut missing =
                     LinearGuard::new(Vec::new(), |v: Vec<Digest>| {
-                        v.drop_with(alloc);
+                        drop(v);
                     });
                 if let Some(peer) = self.peers.get(peer_idx) {
                     for &digest in offer_guard.digests.as_slice() {
@@ -1318,7 +1318,7 @@ where
                 let reply_frame = LinearGuard::new(reply_frame, |v| v.drop_with(alloc));
                 let bytes = LinearGuard::new(
                     encode_frame(&reply_frame, alloc).map_err(TransportError::Protocol)?,
-                    |v| v.drop_with(alloc),
+                    |v| drop(v),
                 );
                 drop(reply_frame);
                 self.enqueue_reply(
@@ -1418,7 +1418,7 @@ where
                     }
                     let output_digest = b3::hash(out_buf.as_slice());
                     let mut output_bytes = match blaze_own::cap::try_to_vec(out_buf.as_slice()) {
-                        Ok(bytes) => LinearGuard::new(bytes, |v| v.drop_with(alloc)),
+                        Ok(bytes) => LinearGuard::new(bytes, |v| drop(v)),
                         Err(err) => return Err(TransportError::Alloc(err)),
                     };
 
@@ -1481,7 +1481,7 @@ where
                 );
                 let mut bytes = LinearGuard::new(
                     encode_frame(&resp_frame, alloc).map_err(TransportError::Protocol)?,
-                    |v| v.drop_with(alloc),
+                    |v| drop(v),
                 );
                 drop(resp_frame);
                 match peer_cfg.behavior {
@@ -1852,14 +1852,14 @@ use blaze_compute_quic::protocol::TaskSpec;
                 |v| v.drop_with(alloc),
             );
             let bytes = match encode_frame(&offer, alloc) {
-                Ok(bytes) => LinearGuard::new(bytes, |v| v.drop_with(alloc)),
+                Ok(bytes) => LinearGuard::new(bytes, |v| drop(v)),
                 Err(err) => panic!("offer encoding failed: {err:?}"),
             };
             assert_eq!(transport.send_frame(peer, bytes.as_slice()), Ok(()));
             for id in 1..=40 {
                 transport.cancel_slice(peer, id);
             }
-            let mut reply = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
+            let mut reply = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
             assert_eq!(transport.poll_event(0, &mut reply, alloc), Ok(None));
             assert_eq!(transport.peer_frames_received(peer), 0);
         }

@@ -40,8 +40,8 @@ pub const MAX_VFS_DEPTH: u16 = {
 
 /// One file, symlink, submodule, or directory entry returned by [`MerkleVfs::lookup`] / `list_dir`.
 #[derive(PartialEq, Eq, Debug)]
-pub struct MerkleVfsEntry<'a> {
-    pub name: Text<'a>,
+pub struct MerkleVfsEntry {
+    pub name: Text,
     pub mode: u32,
     pub b3: B3Id,
     pub sha1: Oid,
@@ -63,8 +63,8 @@ pub enum MerkleDiffKind {
 
 /// One changed leaf entry emitted by [`MerkleVfs::diff_trees`].
 #[derive(PartialEq, Eq, Debug)]
-pub struct MerkleDiffEntry<'a> {
-    pub path: Text<'a>,
+pub struct MerkleDiffEntry {
+    pub path: Text,
     pub kind: MerkleDiffKind,
     pub old_mode: u32,
     pub new_mode: u32,
@@ -75,21 +75,21 @@ pub struct MerkleDiffEntry<'a> {
 }
 
 /// One structured conflict emitted by [`MerkleVfs::merge_trees`].
-pub struct MerkleMergeConflict<'a> {
-    path: Guarded<'a, CapString>,
+pub struct MerkleMergeConflict {
+    path: CapString,
     pub kind: ConflictKind,
     pub base: Option<(u32, DualId)>,
     pub ours: Option<(u32, DualId)>,
     pub theirs: Option<(u32, DualId)>,
 }
 
-impl MerkleMergeConflict<'_> {
+impl MerkleMergeConflict {
     pub fn path(&self) -> &str {
-        self.path.0.as_str()
+        self.path.as_str()
     }
 }
 
-impl PartialEq for MerkleMergeConflict<'_> {
+impl PartialEq for MerkleMergeConflict {
     fn eq(&self, other: &Self) -> bool {
         self.path() == other.path()
             && self.kind == other.kind
@@ -99,9 +99,9 @@ impl PartialEq for MerkleMergeConflict<'_> {
     }
 }
 
-impl Eq for MerkleMergeConflict<'_> {}
+impl Eq for MerkleMergeConflict {}
 
-impl fmt::Debug for MerkleMergeConflict<'_> {
+impl fmt::Debug for MerkleMergeConflict {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_struct("MerkleMergeConflict")
             .field("path", &self.path())
@@ -115,14 +115,14 @@ impl fmt::Debug for MerkleMergeConflict<'_> {
 
 /// Outcome of an O(dirty) 3-way Merkle tree merge ([`MerkleVfs::merge_trees`]).
 #[derive(PartialEq, Eq, Debug)]
-pub struct MerkleMergeOutcome<'a> {
+pub struct MerkleMergeOutcome {
     pub tree: DualId,
-    pub conflicts: Scratch<'a, MerkleMergeConflict<'a>>,
+    pub conflicts: Scratch<MerkleMergeConflict>,
     pub subtrees_skipped: u32,
     pub blobs_merged: u32,
 }
 
-impl MerkleMergeOutcome<'_> {
+impl MerkleMergeOutcome {
     #[inline]
     pub fn is_clean(&self) -> bool {
         self.conflicts.is_empty()
@@ -132,7 +132,7 @@ impl MerkleMergeOutcome<'_> {
 /// Splits a VFS relative path (`"a/b/c"`) into validated component slices.
 ///
 /// Rejects empty interior segments (`"a//b"`), `"."`, `".."`, NUL bytes, and excessive depth.
-fn split_path<'a, 'p>(path: &'p str, alloc: Alloc<'a>) -> Result<Scratch<'a, &'p str>, VfsError> {
+fn split_path<'a, 'p>(path: &'p str, alloc: Alloc<'a>) -> Result<Scratch<&'p str>, VfsError> {
     let mut parts = Scratch::new(alloc);
     if path.is_empty() {
         return Ok(parts);
@@ -229,16 +229,16 @@ fn check_destination<'a>(
 }
 
 /// Owned mutable tree entry used during O(depth) CoW path-copying edits.
-struct OwnedB3Entry<'a> {
+struct OwnedB3Entry {
     mode: u32,
-    name: Scratch<'a, u8>,
+    name: Scratch<u8>,
     child_b3: B3Id,
     child_sha1: Oid,
     subtree_files: u32,
     subtree_bytes: u64,
 }
 
-impl OwnedB3Entry<'_> {
+impl OwnedB3Entry {
     #[inline]
     fn is_dir(&self) -> bool {
         self.mode == 0o040000
@@ -250,7 +250,7 @@ fn load_tree_entries<'a>(
     store: &impl DualObjectStore<'a>,
     tree_b3: B3Id,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, OwnedB3Entry<'a>>, VfsError> {
+) -> Result<Scratch<OwnedB3Entry>, VfsError> {
     let mut out = Scratch::new(alloc);
     if tree_b3 == empty_tree_b3() {
         return Ok(out);
@@ -309,7 +309,7 @@ fn load_tree_entries<'a>(
 
 fn write_owned_tree_planted<'a, P: Planted<GitEnginePlant>>(
     store: &mut impl DualObjectStore<'a>,
-    entries: &[OwnedB3Entry<'a>],
+    entries: &[OwnedB3Entry],
     old_root_sha1: Option<Oid>,
     plant: P,
     alloc: Alloc<'a>,
@@ -351,7 +351,7 @@ impl MerkleVfs {
         root: B3Id,
         path: &str,
         alloc: Alloc<'a>,
-    ) -> Result<Option<MerkleVfsEntry<'a>>, VfsError> {
+    ) -> Result<Option<MerkleVfsEntry>, VfsError> {
         let parts = ({ split_path(path, alloc) })?;
         let mut buf = { Scratch::new(alloc) };
         if parts.is_empty() {
@@ -454,7 +454,7 @@ impl MerkleVfs {
         path: &str,
         out: &mut CapVec<u8>,
         alloc: Alloc<'a>,
-    ) -> Result<Option<MerkleVfsEntry<'a>>, VfsError> {
+    ) -> Result<Option<MerkleVfsEntry>, VfsError> {
         out.clear();
         let Some(entry) = MerkleVfs::lookup(store, root, path, alloc)? else {
             return Ok(None);
@@ -471,7 +471,7 @@ impl MerkleVfs {
         store: &impl DualObjectStore<'a>,
         root: B3Id,
         dir: &str,
-        out: &mut CapVec<MerkleVfsEntry<'a>>,
+        out: &mut CapVec<MerkleVfsEntry>,
         alloc: Alloc<'a>,
     ) -> Result<(), VfsError> {
         out.clear();
@@ -757,7 +757,7 @@ impl MerkleVfs {
         store: &impl DualObjectStore<'a>,
         old_root: B3Id,
         new_root: B3Id,
-        out: &mut CapVec<MerkleDiffEntry<'a>>,
+        out: &mut CapVec<MerkleDiffEntry>,
         alloc: Alloc<'a>,
     ) -> Result<(), VfsError> {
         Self::diff_trees_planted(store, old_root, new_root, out, NoPlant, alloc)
@@ -768,7 +768,7 @@ impl MerkleVfs {
         store: &impl DualObjectStore<'a>,
         old_root: B3Id,
         new_root: B3Id,
-        out: &mut CapVec<MerkleDiffEntry<'a>>,
+        out: &mut CapVec<MerkleDiffEntry>,
         plant: P,
         alloc: Alloc<'a>,
     ) -> Result<(), VfsError> {
@@ -789,7 +789,7 @@ impl MerkleVfs {
         theirs: B3Id,
         opts: MergeOpts<'_>,
         alloc: Alloc<'a>,
-    ) -> Result<MerkleMergeOutcome<'a>, VfsError> {
+    ) -> Result<MerkleMergeOutcome, VfsError> {
         let mut conflicts = { Scratch::new(alloc) };
         let mut subtrees_skipped = 0u32;
         let mut blobs_merged = 0u32;
@@ -876,11 +876,11 @@ impl MerkleVfs {
 
 /// Result returned when a linear [`VfsTx`] is committed (always creates a real Git `B3Commit`!).
 #[derive(PartialEq, Eq, Debug)]
-pub struct CommittedTx<'a> {
+pub struct CommittedTx {
     pub commit: DualId,
     pub tree: DualId,
     pub parent: DualId,
-    pub head_ref: Text<'a>,
+    pub head_ref: Text,
     pub signed: bool,
     pub edits: u32,
 }
@@ -898,22 +898,22 @@ pub struct AbortedTx {
 /// Silently dropping an open `VfsTx` is refused at compile time by Blaze's linearity checker!
 #[blaze::linear]
 #[must_use = "an open VfsTx must be consumed by commit() or abort()"]
-pub struct VfsTx<'a> {
+pub struct VfsTx {
     base_commit: DualId,
     base_tree: DualId,
     staged_tree: DualId,
-    head_ref: Text<'a>,
+    head_ref: Text,
     edits: u32,
 }
 
-impl<'a> VfsTx<'a> {
+impl<'a> VfsTx {
     /// Begins a new linear VFS transaction rooted at `(base_commit, base_tree)` on `head_ref`.
     pub fn begin(
         base_commit: DualId,
         base_tree: DualId,
         head_ref: &str,
         alloc: Alloc<'a>,
-    ) -> VfsTx<'a> {
+    ) -> VfsTx {
         VfsTx {
             base_commit,
             base_tree,
@@ -931,7 +931,7 @@ impl<'a> VfsTx<'a> {
         head_ref: &str,
         edits: u32,
         alloc: Alloc<'a>,
-    ) -> VfsTx<'a> {
+    ) -> VfsTx {
         VfsTx {
             base_commit,
             base_tree,
@@ -1021,7 +1021,7 @@ impl<'a> VfsTx<'a> {
     pub fn diff_against_base(
         &self,
         store: &impl DualObjectStore<'a>,
-        out: &mut CapVec<MerkleDiffEntry<'a>>,
+        out: &mut CapVec<MerkleDiffEntry>,
         alloc: Alloc<'a>,
     ) -> Result<(), VfsError> {
         MerkleVfs::diff_trees(store, self.base_tree.b3, self.staged_tree.b3, out, alloc)
@@ -1030,7 +1030,7 @@ impl<'a> VfsTx<'a> {
     /// Suspends this open transaction so a CLI driver can persist its staged root in a
     /// transaction superblock (`tx.bgws`) between separate CLI invocations.
     #[blaze::consumes]
-    pub fn suspend(self) -> (DualId, DualId, DualId, Text<'a>, u32) {
+    pub fn suspend(self) -> (DualId, DualId, DualId, Text, u32) {
         (self.base_commit, self.base_tree, self.staged_tree, self.head_ref, self.edits)
     }
 
@@ -1046,7 +1046,7 @@ impl<'a> VfsTx<'a> {
         message: &str,
         signing_key: Option<&Ed25519SigningKey>,
         alloc: Alloc<'a>,
-    ) -> Result<CommittedTx<'a>, VfsError> {
+    ) -> Result<CommittedTx, VfsError> {
         if !self.head_ref.is_empty() && !crate::refs::valid_ref_name(self.head_ref.as_bytes()) {
             return Err(VfsError::Inval);
         }
@@ -1379,19 +1379,19 @@ fn prune_empty_rec<'a>(
     Ok(Some(dual))
 }
 
-fn join_rel_path<'a>(prefix: &str, name: &[u8], alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, VfsError>
+fn join_rel_path<'a>(prefix: &str, name: &[u8], alloc: Alloc<'a>) -> Result<CapString, VfsError>
 {
     let name_str = crate::vfs::component_str(name)?;
     let len = prefix.len() + usize::from(!prefix.is_empty()) + name_str.len();
     if len > crate::MAX_PATH_BYTES {
         return Err(VfsError::NameTooLong);
     }
-    let mut s = guard(CapString::with_capacity(len), alloc);
+    let mut s = CapString::with_capacity(len);
     if !prefix.is_empty() {
-        s.0.push_str(prefix);
-        s.0.push('/');
+        s.push_str(prefix);
+        s.push('/');
     }
-    s.0.push_str(name_str);
+    s.push_str(name_str);
     Ok(s)
 }
 
@@ -1401,7 +1401,7 @@ fn diff_trees_rec<'a, P: Planted<GitEnginePlant>>(
     new_opt: Option<B3Id>,
     prefix: &str,
     depth: u16,
-    out: &mut CapVec<MerkleDiffEntry<'a>>,
+    out: &mut CapVec<MerkleDiffEntry>,
     remaining: &mut usize,
     plant: P,
     alloc: Alloc<'a>,
@@ -1483,7 +1483,7 @@ fn diff_trees_rec<'a, P: Planted<GitEnginePlant>>(
         let old_b3 = old.map(|e| e.child_b3);
         let new_b3 = new.map(|e| e.child_b3);
         if recurse {
-            diff_trees_rec(store, old_b3, new_b3, path.0.as_str(), depth + 1, out, remaining, plant, alloc)?;
+            diff_trees_rec(store, old_b3, new_b3, path.as_str(), depth + 1, out, remaining, plant, alloc)?;
         } else {
             out.push(MerkleDiffEntry {
                 path: Text::from_guard(path),
@@ -1525,7 +1525,7 @@ fn merge_trees_rec<'a>(
     prefix: &str,
     depth: u16,
     opts: MergeOpts<'_>,
-    conflicts: &mut CapVec<MerkleMergeConflict<'a>>,
+    conflicts: &mut CapVec<MerkleMergeConflict>,
     subtrees_skipped: &mut u32,
     blobs_merged: &mut u32,
     remaining: &mut usize,
@@ -1597,7 +1597,7 @@ fn merge_trees_rec<'a>(
         }
         let [be, oe, te] = sides;
 
-        let key = |entry: &OwnedB3Entry<'_>| (entry.mode, entry.child_b3);
+        let key = |entry: &OwnedB3Entry| (entry.mode, entry.child_b3);
         let (base, ours, theirs) = (be.map(key), oe.map(key), te.map(key));
         if ours == theirs || base == ours || base == theirs {
             // Prefer ours on ties, including when the SHA-1 metadata differs.
@@ -1609,7 +1609,7 @@ fn merge_trees_rec<'a>(
         }
 
         let path = join_rel_path(prefix, name_sl, alloc)?;
-        let stage = |e: Option<&OwnedB3Entry<'a>>| {
+        let stage = |e: Option<&OwnedB3Entry>| {
             e.map(|x| (x.mode, DualId { b3: x.child_b3, sha1: x.child_sha1 }))
         };
 
@@ -1622,7 +1622,7 @@ fn merge_trees_rec<'a>(
                 be.map(|e| e.child_b3),
                 oe.map(|e| e.child_b3),
                 te.map(|e| e.child_b3),
-                path.0.as_str(),
+                path.as_str(),
                 depth.checked_add(1).ok_or(VfsError::Io(GitError {
                     file: GitFile::MerkleTree,
                     at: 0,
@@ -1735,7 +1735,7 @@ fn merge_trees_rec<'a>(
     Ok(Some(dual))
 }
 
-fn clone_owned_entry<'a>(e: &OwnedB3Entry<'a>, alloc: Alloc<'a>) -> OwnedB3Entry<'a> {
+fn clone_owned_entry<'a>(e: &OwnedB3Entry, alloc: Alloc<'a>) -> OwnedB3Entry {
     OwnedB3Entry {
         mode: e.mode,
         name: copy_bytes(&e.name, alloc),
@@ -1783,9 +1783,9 @@ fn export_tar_rec<'a>(
         }
         let rel = join_rel_path(prefix, e.name, alloc)?;
         if e.is_dir() {
-            write_ustar_directory(rel.0.as_str(), out, alloc)?;
+            write_ustar_directory(rel.as_str(), out, alloc)?;
             *count = count.saturating_add(1);
-            export_tar_rec(store, e.child_b3, rel.0.as_str(), depth + 1, out, count, alloc)?;
+            export_tar_rec(store, e.child_b3, rel.as_str(), depth + 1, out, count, alloc)?;
         } else if e.mode == 0o120000 {
             let Some((ObjectKind::Blob, payload)) = read_verified_b3(store, &e.child_b3, &mut blob_buf, alloc)? else {
                 return Err(VfsError::NoEnt);
@@ -1797,11 +1797,11 @@ fn export_tar_rec<'a>(
             if !crate::valid_symlink_target(target, usize::from(depth)) {
                 return Err(VfsError::Inval);
             }
-            write_ustar_header(rel.0.as_bytes(), 0o777, 0, b'2', target, out)?;
+            write_ustar_header(rel.as_bytes(), 0o777, 0, b'2', target, out)?;
             *count = count.saturating_add(1);
         } else if e.mode == 0o160000 {
             // Submodule gitlink: emit an empty directory placeholder in tar export.
-            write_ustar_directory(rel.0.as_str(), out, alloc)?;
+            write_ustar_directory(rel.as_str(), out, alloc)?;
             *count = count.saturating_add(1);
         } else {
             let Some((ObjectKind::Blob, payload)) = read_verified_b3(store, &e.child_b3, &mut blob_buf, alloc)? else {
@@ -1812,7 +1812,7 @@ fn export_tar_rec<'a>(
                 SlabPayload::InOut => blob_buf.as_slice(),
             };
             let perm = if e.mode == 0o100755 { 0o755 } else { 0o644 };
-            write_ustar_header(rel.0.as_bytes(), perm, crate::offset(data.len()), b'0', b"", out)?;
+            write_ustar_header(rel.as_bytes(), perm, crate::offset(data.len()), b'0', b"", out)?;
             out.extend_from_slice(data);
             let rem = data.len() % 512;
             if rem != 0 {
@@ -1827,10 +1827,10 @@ fn export_tar_rec<'a>(
 }
 
 fn write_ustar_directory(path: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), VfsError> {
-    let mut name = guard(CapString::with_capacity(path.len() + 1), alloc);
-    name.0.push_str(path);
-    name.0.push('/');
-    write_ustar_header(name.0.as_bytes(), 0o755, 0, b'5', b"", out)
+    let mut name = CapString::with_capacity(path.len() + 1);
+    name.push_str(path);
+    name.push('/');
+    write_ustar_header(name.as_bytes(), 0o755, 0, b'5', b"", out)
 }
 
 /// Writes one 512-byte POSIX `ustar` header block into `out`.

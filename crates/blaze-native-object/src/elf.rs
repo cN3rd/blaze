@@ -215,7 +215,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
     let table_end = shoff.checked_add(table_len).filter(|&end| end <= bytes.len())
         .ok_or(ReadError::Truncated { at: at32(shoff) })?;
 
-    let mut headers = LinearGuard::new(<Vec::<Shdr> as blaze_own::cap::TryAlloc>::try_reserved(shnum).map_err(blaze_own::AllocFailure::from).map_err(ReadError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut headers = LinearGuard::new(<Vec::<Shdr> as blaze_own::cap::TryAlloc>::try_reserved(shnum).map_err(blaze_own::AllocFailure::from).map_err(ReadError::Alloc)?, move |v| drop(v));
     push(&mut headers, first)?;
     for n in 1..shnum {
         let at = shoff + n * SHDR_LEN;
@@ -244,7 +244,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
     }, |object| object.drop_with(alloc));
     let Object { sections, symbols, relocs, groups, .. } = &mut *object;
     let mut symtab: Option<usize> = None;
-    let mut ranges = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    let mut ranges = LinearGuard::new(Vec::new(), |v| drop(v));
     push(&mut ranges, (0, 64, 0))?;
     let table_end = u64::try_from(table_end)
         .map_err(|cause| ReadError::Integer { what: "section table end", at: 40, cause })?;
@@ -302,7 +302,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
     }
 
     // The symbols, and for each the section an `STT_SECTION` symbol stands for.
-    let mut section_of = LinearGuard::new(Vec::<Option<u32>>::new(), move |v| v.drop_with(alloc));
+    let mut section_of = LinearGuard::new(Vec::<Option<u32>>::new(), move |v| drop(v));
     if let Some(table) = symtab {
         let h = *headers.get(table).ok_or(ReadError::Malformed { what: "missing SHT_SYMTAB", at: 60 })?;
         let strings_header = *headers.get(index(u64::from(h.link), h.at + 40)?).ok_or(ReadError::Malformed { what: "SHT_SYMTAB's sh_link names no section", at: at32(h.at + 40) })?;
@@ -542,7 +542,7 @@ fn read_group<'a>(
         (Some(None) | None, Some(s)) => s.name,
         (Some(None) | None, None) => return Err(ReadError::Malformed { what: "SHT_GROUP's sh_info names no symbol", at: at32(h.at + 44) }),
     };
-    let mut members = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    let mut members = LinearGuard::new(Vec::new(), |v| drop(v));
     for n in 1..words.len() / 4 {
         let number = u32_at(words, n * 4)?;
         if number == 0 || index(u64::from(number), h.at + 24)? >= sections.len() {

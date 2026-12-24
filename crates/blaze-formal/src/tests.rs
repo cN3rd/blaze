@@ -130,7 +130,7 @@ fn octagon_extreme_bounds_transfers_and_witnesses() {
             panic!("expected representable point");
         };
         assert!(offset.holds_on(point.as_slice()));
-        point.drop_with(Erased::new(alloc.alloc()).handle());
+        drop(point);
 
         assert_eq!(oct.assign(OctAssign::Const { dst: x, value: i64::MIN }), Ok(()));
         let op = OctAssign::NegAddConst { dst: y, src: x, delta: i64::MIN };

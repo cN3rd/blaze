@@ -336,7 +336,7 @@ pub struct Buffer<'a> {
 impl<'a> Buffer<'a> {
     pub fn new(alloc: Alloc<'a>) -> Self {
         fn release(#[blaze::consumes] (text, alloc): (String, Alloc<'_>)) {
-            text.drop_with(alloc);
+            drop(text);
         }
         let release: for<'b> fn((String, Alloc<'b>)) = release;
         Self { inner: LinearGuard::new((String::new(), alloc), release) }

@@ -559,18 +559,18 @@ struct Lay<'p, 'a> {
 impl<'a> DropWith<Alloc<'a>> for Lay<'_, '_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.first.drop_with(alloc);
-        self.secs.drop_with(alloc);
-        self.eh.drop_with(alloc);
-        self.pieces.drop_with(alloc);
-        self.fdes.drop_with(alloc);
-        self.stubs.drop_with(alloc);
-        self.nonshared.drop_with(alloc);
-        self.cells.drop_with(alloc);
-        self.cell_at.drop_with(alloc);
-        self.veneers.drop_with(alloc);
-        self.commons.drop_with(alloc);
-        self.section_runs.drop_with(alloc);
+        drop(self.first);
+        drop(self.secs);
+        drop(self.eh);
+        drop(self.pieces);
+        drop(self.fdes);
+        drop(self.stubs);
+        drop(self.nonshared);
+        drop(self.cells);
+        drop(self.cell_at);
+        drop(self.veneers);
+        drop(self.commons);
+        drop(self.section_runs);
     }
 }
 
@@ -1061,8 +1061,8 @@ impl<'p, 'a> Lay<'p, 'a> {
 
     /// The GOT cells and stubs the relocations need (sorted, deduplicated).
     fn collect(&mut self, alloc: Alloc<'_>) -> Result<(), LayoutError<'a>> {
-        let mut stubs = LinearGuard::new(Vec::<Target>::new(), |v| v.drop_with(alloc));
-        let mut cells = LinearGuard::new(Vec::<Cell>::new(), |v| v.drop_with(alloc));
+        let mut stubs = LinearGuard::new(Vec::<Target>::new(), |v| drop(v));
+        let mut cells = LinearGuard::new(Vec::<Cell>::new(), |v| drop(v));
         self.each_reloc(|me, o, s, _, r| {
             match r.kind {
                 RelocKind::Branch26 | RelocKind::CondBranch19 | RelocKind::TestBranch14 => {
@@ -1138,7 +1138,7 @@ impl<'p, 'a> Lay<'p, 'a> {
                 }
             }
         }
-        let mut nonshared = LinearGuard::new(Vec::<(NonsharedStub, Target)>::new(), |v| v.drop_with(alloc));
+        let mut nonshared = LinearGuard::new(Vec::<(NonsharedStub, Target)>::new(), |v| drop(v));
         for &(_, res) in plan.names.iter() {
             if let Resolution::Nonshared { stub } = res {
                 let backing = self.nonshared_backing(stub)?;
@@ -1202,7 +1202,7 @@ impl<'p, 'a> Lay<'p, 'a> {
         if region == Region::Inits {
             match self.image.platform {
                 Platform::LinuxArm64 | Platform::LinuxX86_64 => {
-                    let mut order = LinearGuard::new(Vec::<(u32, u32, u32)>::new(), |v| v.drop_with(alloc));
+                    let mut order = LinearGuard::new(Vec::<(u32, u32, u32)>::new(), |v| drop(v));
                     for (o, pulled) in plan.objects.iter().enumerate() {
                         let o = index32(o)?;
                         for (s, sec) in pulled.object.sections.iter().enumerate() {
@@ -1244,8 +1244,8 @@ impl<'p, 'a> Lay<'p, 'a> {
 
             // Only look up indices by hash. The vector and each chain keep encounter order.
             let mut index = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
-            let mut groups = LinearGuard::new(Vec::<Group>::new(), |v| v.drop_with(alloc));
-            let mut members = LinearGuard::new(Vec::<(u32, u32, Option<usize>)>::new(), |v| v.drop_with(alloc));
+            let mut groups = LinearGuard::new(Vec::<Group>::new(), |v| drop(v));
+            let mut members = LinearGuard::new(Vec::<(u32, u32, Option<usize>)>::new(), |v| drop(v));
             for (o, pulled) in plan.objects.iter().enumerate() {
                 let o = index32(o)?;
                 for (s, sec) in pulled.object.sections.iter().enumerate() {
@@ -1403,7 +1403,7 @@ impl<'p, 'a> Lay<'p, 'a> {
         }) {
             return Ok(());
         }
-        let mut placed = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+        let mut placed = LinearGuard::new(Vec::new(), |v| drop(v));
         for (o, pulled) in self.plan.objects.iter().enumerate() {
             let o = index32(o)?;
             for (s, sec) in pulled.object.sections.iter().enumerate() {
@@ -1507,7 +1507,7 @@ impl<'p, 'a> Lay<'p, 'a> {
         self.veneers_at = self.nonshared.iter()
             .try_fold(self.nonshared_at, |at, &(stub, _)| at.checked_add(stub.len_for(self.image.platform)))
             .ok_or(LayoutError::Overflow)?;
-        let mut far = LinearGuard::new(Vec::<u64>::new(), |v| v.drop_with(alloc));
+        let mut far = LinearGuard::new(Vec::<u64>::new(), |v| drop(v));
         self.each_reloc(|me, o, s, _, r| {
             if r.kind == RelocKind::Branch26 {
                 let place = me.site(o, s, r)?;
@@ -1532,7 +1532,7 @@ impl<'p, 'a> Lay<'p, 'a> {
     /// asked before the GOT and data are placed).
     fn rows(&self, real: bool, rows: &mut Vec<(Row, u32)>, alloc: Alloc<'_>) -> Result<(), LayoutError<'a>> {
         let plan = self.plan;
-        let mut covered = LinearGuard::new(Vec::<Target>::new(), |v| v.drop_with(alloc));
+        let mut covered = LinearGuard::new(Vec::<Target>::new(), |v| drop(v));
         for (o, pulled) in plan.objects.iter().enumerate() {
             let o = index32(o)?;
             let from = self.origin(o)?;
@@ -1618,12 +1618,12 @@ impl<'p, 'a> Lay<'p, 'a> {
     fn unwind_len(&self, alloc: Alloc<'_>) -> Result<u64, LayoutError<'a>> {
         match self.image.platform {
             Platform::MacosArm64 => {
-                let mut rows = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+                let mut rows = LinearGuard::new(Vec::new(), |v| drop(v));
                 self.rows(false, &mut rows, alloc)?;
                 if rows.is_empty() {
                     return Ok(0);
                 }
-                let mut list = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(rows.len()).map_err(blaze_own::AllocFailure::from)?, |v| v.drop_with(alloc));
+                let mut list = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(rows.len()).map_err(blaze_own::AllocFailure::from)?, |v| drop(v));
                 for (row, _) in rows.iter() {
                     push(&mut list, *row)?;
                 }
@@ -2317,7 +2317,7 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
     }
 
     // Every relocation, then the GOT.
-    let mut sites = LinearGuard::new(Vec::<(u32, u32, u32)>::new(), |v| v.drop_with(alloc));
+    let mut sites = LinearGuard::new(Vec::<(u32, u32, u32)>::new(), |v| drop(v));
     me.each_reloc(|_, o, s, index, _| push(&mut sites, (o, s, index)).map_err(LayoutError::from))?;
     for &(o, s, index) in sites.iter() {
         let obj = &plan.objects.get(slot(o)?).ok_or(LayoutError::Overflow)?.object;
@@ -2329,7 +2329,7 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
     // BNL2's pointer rows: each `FixTo::Word` cell (C data holding a Rust function's address),
     // sorted by cell; the launcher writes each with its word's slot thunk (one address per
     // function).
-    let mut rows = LinearGuard::new(Vec::<(u64, u32)>::new(), |v| v.drop_with(alloc));
+    let mut rows = LinearGuard::new(Vec::<(u64, u32)>::new(), |v| drop(v));
     for f in me.image.fixups.iter() {
         if let FixTo::Word { index } = f.to {
             push(&mut rows, (f.at, index))?;
@@ -2351,7 +2351,7 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
     // (Image::unwind) for an executable writer's one `__unwind_info` (W9).
     let unwind_at = me.region(Region::UnwindInfo)?.0;
     if unwind_len > 0 {
-        let mut out = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(Vec::<u8>::new(), |v| drop(v));
         let capacity = usize::try_from(unwind_len).map_err(|cause| LayoutError::Integer { what: "unwind index length", cause })?;
         if capacity > file_len {
             return Err(LayoutError::Overflow);
@@ -2359,7 +2359,7 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
         out.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from)?;
         let written = match platform {
             Platform::MacosArm64 => {
-                let mut rows = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+                let mut rows = LinearGuard::new(Vec::new(), |v| drop(v));
                 me.rows(true, &mut rows, alloc)?;
                 me.image.unwind.try_reserve_exact(rows.len()).map_err(blaze_own::AllocFailure::from)?;
                 for (row, _) in rows.iter() {
@@ -2495,7 +2495,7 @@ mod x86_64_tests {
     type Buffer<T> = LinearGuard<Vec<T>, fn(Vec<T>)>;
 
     fn buffer<T>() -> Buffer<T> {
-        Buffer::new(Vec::new(), |v| v.drop_with(blaze_own::testing::heap().alloc()))
+        Buffer::new(Vec::new(), |v| drop(v))
     }
 
     struct ElfObjBuilder {

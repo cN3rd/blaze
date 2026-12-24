@@ -110,7 +110,7 @@ impl<'a> ReadList<'a> {
     pub fn new(opts: ReadListOpts<'a>) -> ReadList<'a> {
         fn release(#[blaze::consumes] buffers: Buffers<'_>) {
             let Buffers { text, rows, alloc } = buffers;
-            (text, rows).drop_with(alloc);
+            drop((text, rows));
         }
         let buffers = Buffers { text: CompactString::new(), rows: CompactVec::new(), alloc: opts.alloc };
         let release: for<'b> fn(Buffers<'b>) = release;

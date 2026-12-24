@@ -1287,7 +1287,7 @@ fn serve(
 
 impl Drop for Routes {
     fn drop(&mut self) {
-        replace_linear(&mut self.closing, cap::Vec::new()).drop_with(self.alloc.local());
+        drop(replace_linear(&mut self.closing, cap::Vec::new()));
     }
 }
 

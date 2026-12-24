@@ -136,8 +136,8 @@ struct LockIndex<'a> {
 
 impl Drop for LockIndex<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.by_name, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.by_entry, CapVec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.by_name, CapVec::new()));
+        drop(replace_linear(&mut self.by_entry, CapVec::new()));
     }
 }
 

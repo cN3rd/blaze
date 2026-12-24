@@ -58,9 +58,9 @@ pub trait Origin {
 /// completes, a late one not used. Answers are then in `reader`.
 pub fn fetch<O: Origin + ?Sized>(reader: &mut Reader<'_>, origin: &mut O, clock: &mut dyn FnMut() -> u64, keys: &[ContentId], alloc: Alloc<'_>) -> Result<(), BatchError> {
     reader.begin(keys, clock())?;
-    let mut asks = LinearGuard::new(cap::Vec::<Ask>::new(), |v| v.drop_with(alloc));
-    let mut ids = LinearGuard::new(cap::Vec::<u32>::new(), |v| v.drop_with(alloc));
-    let mut outcomes = LinearGuard::new(cap::Vec::<BatchOutcome>::new(), |v| v.drop_with(alloc));
+    let mut asks = LinearGuard::new(cap::Vec::<Ask>::new(), |v| drop(v));
+    let mut ids = LinearGuard::new(cap::Vec::<u32>::new(), |v| drop(v));
+    let mut outcomes = LinearGuard::new(cap::Vec::<BatchOutcome>::new(), |v| drop(v));
     // Each turn makes at least one ask or ends the batch, and a batch makes at most
     // `asks_most` asks: the loop is bounded (rule 18).
     loop {

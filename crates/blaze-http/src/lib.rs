@@ -200,7 +200,7 @@ use core::fmt;
 
     impl<T> Drop for Scratch<'_, T> {
         fn drop(&mut self) {
-            replace_linear(&mut self.values, cap::Vec::new()).drop_with(self.grant.local());
+            drop(replace_linear(&mut self.values, cap::Vec::new()));
         }
     }
 

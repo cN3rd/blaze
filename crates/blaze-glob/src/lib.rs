@@ -232,7 +232,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
         classes: &mut cap::Vec<Class>,
         alloc: Alloc<'_>,
     ) -> Result<bool, E> {
-        let mut chars = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+        let mut chars = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
         for ch in pattern.chars() {
             E::push(&mut chars, ch)?;
         }
@@ -438,7 +438,7 @@ pub struct DirEntry {
 
 impl<'a> DropWith<Alloc<'a>> for DirEntry {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
+        drop(self.name);
     }
 }
 
@@ -491,7 +491,7 @@ pub struct GlobEntry<E> {
 
 impl<'a, E> DropWith<Alloc<'a>> for GlobEntry<E> {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.path.drop_with(alloc);
+        drop(self.path);
     }
 }
 
@@ -552,7 +552,7 @@ struct WalkPath {
 
 impl<'a> DropWith<Alloc<'a>> for WalkPath {
     fn drop_with(self, cx: Alloc<'a>) {
-        self.text.drop_with(cx);
+        drop(self.text);
         if let Some(mut edges) = self.edges {
             { let alloc = cx;
                 while let Some(((_, name), _)) = edges.pop_last() {
@@ -617,7 +617,7 @@ pub fn glob_in<T: Tree>(
         WalkError::Alloc(reason) => WalkError::Alloc(reason),
     })?;
 
-    let mut parts = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+    let mut parts = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
     let mut first_recursive = usize::MAX;
     let mut overlapping = false;
     for component in rest.split_terminator(is_separator) {
@@ -649,7 +649,7 @@ pub fn glob_in<T: Tree>(
     let mut path = LinearGuard::new(path, move |p| p.drop_with(alloc));
     let mut out = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with_alloc_elems(alloc));
     let mut todo = LinearGuard::new(cap::Vec::<Todo>::new(), move |v| v.drop_with_alloc_elems(alloc));
-    let mut expanded = LinearGuard::new(cap::BTreeSet::new(), move |s| s.drop_with(alloc));
+    let mut expanded = LinearGuard::new(cap::BTreeSet::new(), move |s| drop(s));
     let mut step = (!parts.is_empty()).then(|| (0, tree.is_dir(scope_str)));
     loop {
         if let Some((at, dir)) = step.take() {

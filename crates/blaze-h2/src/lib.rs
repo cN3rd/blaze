@@ -57,7 +57,7 @@ struct Buffer<'a, T> {
 impl<'a, T> Buffer<'a, T> {
     fn new_in(alloc: Alloc<'a>) -> Self {
         fn release<T>(#[blaze::consumes] (buf, alloc): (Vec<T>, Alloc<'_>)) {
-            buf.drop_with(alloc);
+            drop(buf);
         }
         Self { inner: LinearGuard::new((Vec::new(), alloc), release::<T>) }
     }

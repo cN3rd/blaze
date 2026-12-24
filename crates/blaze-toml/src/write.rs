@@ -52,7 +52,7 @@ impl<A: Allocator> WriteError<A> {
 impl<A: Allocator> Drop for WriteError<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.owner);
-        replace_linear(&mut self.path, cap::String::new()).drop_with(erased.handle());
+        drop(replace_linear(&mut self.path, cap::String::new()));
     }
 }
 
@@ -470,8 +470,8 @@ pub fn write_document<A: Allocator, B: core::alloc::AllocatorClone>(
     let erased = Erased::new(out.allocator().clone());
     let scratch = erased.handle();
     { 
-        let mut steps = LinearGuard::new(Vec::<Step<'_>>::new(), |v| v.drop_with(scratch));
-        let mut stack = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
+        let mut steps = LinearGuard::new(Vec::<Step<'_>>::new(), |v| drop(v));
+        let mut stack = LinearGuard::new(Vec::new(), |v| drop(v));
         let root = Path { depth: 0 };
         plain(map, root, out, options, &mut steps)?;
         stack.push(Table { map, next: 0, element: 0 });

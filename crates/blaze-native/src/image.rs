@@ -127,17 +127,17 @@ pub struct Image<'a> {
 impl<'a> DropWith<Alloc<'a>> for Image<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.regions.drop_with(alloc);
-        self.bytes.drop_with(alloc);
-        self.fixups.drop_with(alloc);
-        self.tls.drop_with(alloc);
-        self.imports.drop_with(alloc);
-        self.exports.drop_with(alloc);
-        self.words.drop_with(alloc);
-        self.libraries.drop_with(alloc);
-        self.unwind.drop_with(alloc);
-        self.frames.drop_with(alloc);
-        self.eh_pointers.drop_with(alloc);
+        drop(self.regions);
+        drop(self.bytes);
+        drop(self.fixups);
+        drop(self.tls);
+        drop(self.imports);
+        drop(self.exports);
+        drop(self.words);
+        drop(self.libraries);
+        drop(self.unwind);
+        drop(self.frames);
+        drop(self.eh_pointers);
     }
 }
 

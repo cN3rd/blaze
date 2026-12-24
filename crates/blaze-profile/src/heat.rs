@@ -357,7 +357,7 @@ impl<'id> WeightedPatriciaTree<'id> {
                     blaze_own::cap::try_from_elem([0u8; 32], selected_count)
                         .map_err(HeatError::Allocation)?
                 },
-                |buf| buf.drop_with(handle),
+                |buf| drop(buf),
             );
             self.write_prefix(scratch.as_mut_slice())?;
             scratch.as_mut_slice().sort_unstable();
@@ -383,8 +383,8 @@ impl<'id> WeightedPatriciaTree<'id> {
     #[blaze::consumes]
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
-        self.branches.drop_with(erased.handle());
-        self.leaves.drop_with(erased.handle());
+        drop(self.branches);
+        drop(self.leaves);
     }
 }
 

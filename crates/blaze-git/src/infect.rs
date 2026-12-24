@@ -41,11 +41,11 @@ pub struct InfectStats {
 }
 
 /// Complete native `.bgit` repository image emitted by [`InfectBuilder::finish`].
-pub struct InfectedImage<'a> {
-    pub slab_bytes: Scratch<'a, u8>,
-    pub index_bytes: Scratch<'a, u8>,
-    pub reftable_bytes: Scratch<'a, u8>,
-    pub commit_graph_bytes: Scratch<'a, u8>,
+pub struct InfectedImage {
+    pub slab_bytes: Scratch<u8>,
+    pub index_bytes: Scratch<u8>,
+    pub reftable_bytes: Scratch<u8>,
+    pub commit_graph_bytes: Scratch<u8>,
     pub stats: InfectStats,
 }
 
@@ -162,7 +162,7 @@ impl<'a> InfectBuilder<'a> {
 
     /// Compiles all ingested objects and refs into the native `.bgit` image (`BGOB` + `BGIX` +
     /// `BGRF` + `CGPH`).
-    pub fn finish(self, compression: SlabCompression) -> Result<InfectedImage<'a>, GitError> {
+    pub fn finish(self, compression: SlabCompression) -> Result<InfectedImage, GitError> {
         let mut img = build_bgit_image_from_store(&self.store, compression, self.alloc)?;
         img.stats.loose_objects_in = self.stats.loose_objects_in;
         img.stats.packfiles_in = self.stats.packfiles_in;
@@ -177,7 +177,7 @@ pub fn build_bgit_image_from_store<'a, S: RepoStore<'a> + ?Sized>(
     store: &S,
     compression: SlabCompression,
     alloc: Alloc<'a>,
-) -> Result<InfectedImage<'a>, GitError> {
+) -> Result<InfectedImage, GitError> {
     build_bgit_image(store, compression, alloc)
 }
 
@@ -185,7 +185,7 @@ fn build_bgit_image<'a, S: RepoStore<'a> + ?Sized>(
     store: &S,
     compression: SlabCompression,
     alloc: Alloc<'a>,
-) -> Result<InfectedImage<'a>, GitError> {
+) -> Result<InfectedImage, GitError> {
     let mut oids = Scratch::new(alloc);
     store.list_oids_into(&mut oids, alloc)?;
     oids.sort_unstable();
@@ -239,12 +239,12 @@ fn build_bgit_image<'a, S: RepoStore<'a> + ?Sized>(
 }
 
 /// Standard `.git/` files emitted by [`disinfect_from_store`].
-pub struct DisinfectedGit<'a> {
-    pub pack_bytes: Scratch<'a, u8>,
-    pub idx_bytes: Scratch<'a, u8>,
-    pub head_bytes: Text<'a>,
-    pub packed_refs_bytes: Text<'a>,
-    pub commit_graph_bytes: Scratch<'a, u8>,
+pub struct DisinfectedGit {
+    pub pack_bytes: Scratch<u8>,
+    pub idx_bytes: Scratch<u8>,
+    pub head_bytes: Text,
+    pub packed_refs_bytes: Text,
+    pub commit_graph_bytes: Scratch<u8>,
 }
 
 /// Exports any [`RepoStore`] (such as `.bgit`) cleanly back into standard `.git` files (`PACK` v2,
@@ -253,7 +253,7 @@ pub fn disinfect_from_store<'a, S: RepoStore<'a> + ?Sized>(
     store: &S,
     pack_opts: PackWriteOpts,
     alloc: Alloc<'a>,
-) -> Result<DisinfectedGit<'a>, GitError> {
+) -> Result<DisinfectedGit, GitError> {
     export_git_files(store, pack_opts, alloc)
 }
 
@@ -261,7 +261,7 @@ fn export_git_files<'a, S: RepoStore<'a> + ?Sized>(
     store: &S,
     pack_opts: PackWriteOpts,
     alloc: Alloc<'a>,
-) -> Result<DisinfectedGit<'a>, GitError> {
+) -> Result<DisinfectedGit, GitError> {
     let mut oids = Scratch::new(alloc);
     store.list_oids_into(&mut oids, alloc)?;
     oids.sort_unstable();
@@ -273,35 +273,35 @@ fn export_git_files<'a, S: RepoStore<'a> + ?Sized>(
     let mut idx_bytes = Scratch::new(alloc);
     write_pack_index_v2(&pack_bytes, &written, &mut idx_bytes)?;
 
-    let mut head = guard(String::new(), alloc);
+    let mut head = String::new();
     match store.read_head(alloc)? {
         Some(RefTarget::Symbolic(sym)) => {
             if !valid_ref_name(sym.as_bytes()) {
                 return Err(GitError { file: GitFile::Head, at: 0, kind: ErrorKind::Malformed });
             }
-            head.0.push_str("ref: ");
-            head.0.push_str(sym.as_str());
-            head.0.push('\n');
+            head.push_str("ref: ");
+            head.push_str(sym.as_str());
+            head.push('\n');
         }
         Some(RefTarget::Direct(oid)) => {
-            head.0.push_str(crate::ShortOid::from_oid(oid, 40).as_str());
-            head.0.push('\n');
+            head.push_str(crate::ShortOid::from_oid(oid, 40).as_str());
+            head.push('\n');
         }
         None => {
-            head.0.push_str("ref: refs/heads/main\n");
+            head.push_str("ref: refs/heads/main\n");
         }
     }
 
     let mut refs = Scratch::new(alloc);
     store.list_refs_into("", &mut refs, alloc)?;
-    let mut packed = guard(String::new(), alloc);
-    packed.0.push_str("# pack-refs with: peeled fully-peeled sorted \n");
+    let mut packed = String::new();
+    packed.push_str("# pack-refs with: peeled fully-peeled sorted \n");
     for r in refs.iter() {
         if !valid_ref_name(r.name.as_bytes()) {
             return Err(GitError { file: GitFile::PackedRefs, at: 0, kind: ErrorKind::Malformed });
         }
         let oid = match &r.target {
-            RefTarget::Direct(o) => Some(*o),
+            RefTarget::Direct(o) => Some(o),
             RefTarget::Symbolic(sym) => {
                 if !valid_ref_name(sym.as_bytes()) {
                     return Err(GitError { file: GitFile::Ref, at: 0, kind: ErrorKind::Malformed });
@@ -310,14 +310,14 @@ fn export_git_files<'a, S: RepoStore<'a> + ?Sized>(
             }
         };
         if let Some(oid) = oid {
-            packed.0.push_str(crate::ShortOid::from_oid(oid, 40).as_str());
-            packed.0.push(' ');
-            packed.0.push_str(r.name.as_str());
-            packed.0.push('\n');
+            packed.push_str(crate::ShortOid::from_oid(oid, 40).as_str());
+            packed.push(' ');
+            packed.push_str(r.name.as_str());
+            packed.push('\n');
             if let Some(peeled) = r.peeled {
-                packed.0.push('^');
-                packed.0.push_str(crate::ShortOid::from_oid(peeled, 40).as_str());
-                packed.0.push('\n');
+                packed.push('^');
+                packed.push_str(crate::ShortOid::from_oid(peeled, 40).as_str());
+                packed.push('\n');
             }
         } else {
             return Err(GitError { file: GitFile::Ref, at: 0, kind: ErrorKind::Missing });

@@ -110,7 +110,7 @@ impl<B: core::alloc::AllocatorClone> Drop for Edit<'_, '_, '_, B> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         let owner = erased.handle();
-        replace_linear(&mut self.splices, Vec::new()).into_iter().rev().for_each(|splice| splice.text.drop_with(owner));
+        replace_linear(&mut self.splices, Vec::new()).into_iter().rev().for_each(|splice| drop(splice.text));
     }
 }
 
@@ -146,7 +146,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
 
     fn text_of<V: Allocator>(&self, value: &Value<V>, at: usize, scratch: Alloc<'_>) -> Result<cap::String, EditError<B>> {
         { 
-            let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
+            let mut text = LinearGuard::new(cap::String::new(), |s| drop(s));
             inline(value, &mut TextSink(&mut text, scratch), &[], self.alloc.clone())
                 .map_err(|error| EditError { at, what: EditWhat::Value(error) })?;
             Ok(LinearGuard::dismiss(text))
@@ -206,7 +206,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
         { 
-            let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
+            let mut text = LinearGuard::new(cap::String::new(), |s| drop(s));
             match table.origin() {
                 Origin::Header => {
                     let at = crate::doc::widen(crate::doc::low(table.payload()));
@@ -290,12 +290,12 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
         { 
-            let item = LinearGuard::new(self.text_of(value, span.start, scratch)?, |s| s.drop_with(scratch));
+            let item = LinearGuard::new(self.text_of(value, span.start, scratch)?, |s| drop(s));
             let source = self.doc.text();
             let bytes = source.as_bytes();
             let invalid = || EditError::<B> { at: span.start, what: EditWhat::NotEditable { origin: Origin::Value } };
             let Some(last) = len.checked_sub(1).and_then(|i| array.at(i)) else {
-                let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
+                let mut text = LinearGuard::new(cap::String::new(), |s| drop(s));
                 let close = span.end.checked_sub(1).ok_or_else(invalid)?;
                 if source.get(span.start + 1..close).ok_or_else(invalid)?.trim().is_empty() {
                     text.push('[');
@@ -320,7 +320,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
             let line_start = line_start(bytes, model).ok_or_else(invalid)?;
             let indent = source.get(line_start..model).ok_or_else(invalid)?;
             let multi = line_start > span.start && indent.bytes().all(blank);
-            let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
+            let mut text = LinearGuard::new(cap::String::new(), |s| drop(s));
             if index < len {
                 text.push_str(item.as_str());
                 match multi {
@@ -414,7 +414,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
         { 
-            let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
+            let mut text = LinearGuard::new(cap::String::new(), |s| drop(s));
             if let Some(comma) = comma_after(bytes, end) {
                 // TOML 1.1 also allows comments before the separator.
                 let gap = self.doc.text().get(end..comma).ok_or_else(invalid)?;
@@ -471,7 +471,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
         { 
-            let mut ranges = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
+            let mut ranges = LinearGuard::new(Vec::new(), |v| drop(v));
             loop {
                 let row = nodes.get(widen(at)).ok_or_else(invalid)?;
                 let (kind, origin) = (*row.kind, *row.origin);
@@ -537,12 +537,12 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
         let scratch = erased.handle();
         { 
             // Sort references so Edit retains every linear text for teardown.
-            let mut ordered = LinearGuard::new(Vec::<&Splice>::new(), |v| v.drop_with(scratch));
+            let mut ordered = LinearGuard::new(Vec::<&Splice>::new(), |v| drop(v));
             for splice in self.splices.as_slice() {
                 ordered.push(splice);
             }
             ordered.as_mut_slice().sort_unstable_by_key(|s| (s.span.start, s.seq));
-            let mut keys = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
+            let mut keys = LinearGuard::new(Vec::new(), |v| drop(v));
             let mut done = 0;
             let mut previous = 0..0;
             for &splice in ordered.as_slice() {

@@ -517,12 +517,12 @@ impl<C: Clock, A: Allocator + Copy> Capture<C, A> {
     pub fn records(&self) -> Vec<Captured<A>, A> {
         let erased = Erased::new(self.alloc);
         let cx = erased.handle();
-        let mut ops = LinearGuard::new(CapVec::new(), |v: CapVec<&Op<A>>| v.drop_with(cx));
+        let mut ops = LinearGuard::new(CapVec::new(), |v: CapVec<&Op<A>>| drop(v));
         {  self.snapshot(&mut ops) };
         let id_to_idx = |id: u64| id.wrapping_sub(1).saturate::<usize>();
         let hint = self.next_id.load(Ordering::Acquire).saturate::<usize>().saturating_sub(1).min(ops.len());
         let storage = {  CapVec::with_capacity(hint) };
-        let mut slots = LinearGuard::new(storage, |v: CapVec<Option<Captured<A>>>| v.drop_with(cx));
+        let mut slots = LinearGuard::new(storage, |v: CapVec<Option<Captured<A>>>| drop(v));
 
         // Pass 1: materialize every created span and event indexed by `id - 1`.
         for &op in ops.iter() {
@@ -544,7 +544,7 @@ impl<C: Clock, A: Allocator + Copy> Capture<C, A> {
         }
 
         // Pass 2: fold enters, field updates and final closes across all threads.
-        let mut updates = LinearGuard::new(CapVec::new(), |v: CapVec<_>| v.drop_with(cx));
+        let mut updates = LinearGuard::new(CapVec::new(), |v: CapVec<_>| drop(v));
         for &op in ops.iter() {
             match op {
                 Op::Create(_) => {}

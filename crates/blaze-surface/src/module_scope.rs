@@ -383,13 +383,13 @@ pub struct ScopeBuilder<'alloc, N> {
 impl<N> DropWith<Alloc<'_>> for ScopeBuilder<'_, N> {
     fn drop_with(self, alloc: Alloc<'_>) {
         let Self { module: _module, bindings, globs, errors, textual, marks, traits, macro_exports } = self;
-        bindings.drop_with(alloc);
-        globs.drop_with(alloc);
-        errors.drop_with(alloc);
-        textual.drop_with(alloc);
-        marks.drop_with(alloc);
-        traits.drop_with(alloc);
-        macro_exports.drop_with(alloc);
+        drop(bindings);
+        drop(globs);
+        drop(errors);
+        drop(textual);
+        drop(marks);
+        drop(traits);
+        drop(macro_exports);
     }
 }
 

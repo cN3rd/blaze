@@ -139,20 +139,20 @@ pub(crate) fn narrow(value: usize) -> Result<u32, KeptError> {
 /// The cfg atoms an item walk asked ([`crate::ItemAttrs`]) with what each was answered, in the
 /// order asked: the part of a kept expansion's read list its key does not hold. Checked again
 /// on a hit ([`KeptEntry::asked`]).
-pub struct Asked<'a> {
-    bytes: Guarded<'a, CapVec<u8>>,
+pub struct Asked {
+    bytes: CapVec<u8>,
     count: u32,
 }
 
-impl core::fmt::Debug for Asked<'_> {
+impl core::fmt::Debug for Asked {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("Asked").field("bytes", &self.bytes.0.as_slice()).field("count", &self.count).finish()
+        f.debug_struct("Asked").field("bytes", &self.bytes.as_slice()).field("count", &self.count).finish()
     }
 }
 
-impl<'a> Asked<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Asked<'a> {
-        Asked { bytes: guard(CapVec::new(), alloc), count: 0 }
+impl<'a> Asked {
+    pub fn new_in(alloc: Alloc<'a>) -> Asked {
+        Asked { bytes: CapVec::new(), count: 0 }
     }
 
     /// The atom `name` (with `value`) was asked and answered `answer`.
@@ -161,7 +161,7 @@ impl<'a> Asked<'a> {
         let value_len = u16::try_from(value.map_or(0, str::len)).map_err(|_| KeptError::AtomTooLong)?;
         let count = self.count.checked_add(1).ok_or(KeptError::TooLarge)?;
         { 
-            let bytes = &mut self.bytes.0;
+            let bytes = &mut self.bytes;
             let additional = ATOM_HEAD + usize::from(name_len) + usize::from(value_len);
             narrow(bytes.len() + additional)?;
             bytes.try_reserve(additional).map_err(blaze_own::AllocFailure::from).map_err(KeptError::OutOfMemory)?;
@@ -334,34 +334,34 @@ impl<'e> KeptEntry<'e> {
 /// fallible), its token record made with the origin maps `maps` of the call's sources
 /// ([`crate::SourceIndexes::of`]`(def, call, alloc).maps()`). Equal values give equal bytes. No
 /// record root is built: the set keeps columns.
-pub fn write_entry<'b>(arena: Arena<'b>, asked: &Asked<'_>, expansion: &Expansion<'_>, maps: &OriginMaps<'_>) -> Result<GuardedVec<'b, u8>, KeptError> {
+pub fn write_entry<'b>(arena: Arena<'b>, asked: &Asked, expansion: &Expansion<'_>, maps: &OriginMaps<'_>) -> Result<GuardedVec<u8>, KeptError> {
     let alloc = arena.alloc();
     let columns = {
         expansion.write_columns(alloc)
     };
     let tokens = expansion.token_record(arena, maps).map_err(|error| KeptError::TokenRecord { error })?;
-    let asked_len = narrow(asked.bytes.0.len())?;
+    let asked_len = narrow(asked.bytes.len())?;
     let tokens_len = narrow(tokens.len())?;
-    let mut end = ENTRY_HEAD + asked.bytes.0.len() + COLUMNS * 4 + 4;
+    let mut end = ENTRY_HEAD + asked.bytes.len() + COLUMNS * 4 + 4;
     let mut lengths = [0u32; COLUMNS];
     for (column, len) in columns.iter().zip(&mut lengths) {
-        *len = narrow(column.0.len())?;
-        end = end.checked_add(column.0.len()).ok_or(KeptError::TooLarge)?;
+        *len = narrow(column.len())?;
+        end = end.checked_add(column.len()).ok_or(KeptError::TooLarge)?;
     }
     let tokens_at = align_up(end, TOKENS_ALIGN).map_err(KeptError::TokenAlignment)?;
     let total = tokens_at.checked_add(tokens.len()).ok_or(KeptError::TooLarge)?;
     {
-        let mut storage = guard(<CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(KeptError::OutOfMemory)?, alloc);
-        let out = &mut storage.0;
+        let mut storage = <CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from).map_err(KeptError::OutOfMemory)?;
+        let out = &mut storage;
         out.extend_from_slice(&asked.count.to_le_bytes());
         out.extend_from_slice(&asked_len.to_le_bytes());
-        out.extend_from_slice(&asked.bytes.0);
+        out.extend_from_slice(&asked.bytes);
         for len in lengths {
             out.extend_from_slice(&len.to_le_bytes());
         }
         out.extend_from_slice(&tokens_len.to_le_bytes());
         for column in &columns {
-            out.extend_from_slice(&column.0);
+            out.extend_from_slice(&column);
         }
         out.resize(tokens_at, 0);
         out.extend_from_slice(tokens);

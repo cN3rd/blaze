@@ -129,7 +129,7 @@ fn run<'a>(tape: &Tape, reader: &mut Reader<'_>, world: &World<'_>, keys: &[Cont
     let mut now = start_ns;
     reader.begin(keys, now).map_err(|e| Broke::Harness(std::format!("begin: {e}")))?;
     let mut flight: Flight<(u32, Result<Vec<u8, Alloc<'a>>, OriginError>)> = Flight::new();
-    let mut asks = LinearGuard::new(cap::Vec::<Ask>::new(), |v| v.drop_with(alloc));
+    let mut asks = LinearGuard::new(cap::Vec::<Ask>::new(), |v| drop(v));
     let mut steps = 0u32;
     loop {
         steps += 1;
@@ -440,7 +440,7 @@ fn head_bytes<'a>(objects: &Objects<'a>) -> Vec<u8, Alloc<'a>> {
 #[test]
 fn a_manifest_needs_a_full_header_and_the_signed_generation() {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut bytes = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
+    let mut bytes = LinearGuard::new(cap::Vec::<u8>::new(), |v| drop(v));
     assert!(form::encode_manifest(NS, 1, &[], |chunk| { bytes.try_extend_from_slice(chunk) }).is_ok());
     for len in [0, form::MANIFEST_HEADER - 1, form::MANIFEST_HEADER] {
         let manifest = ContentId::of(form::MANIFEST_DOMAIN, &bytes[..len]);
@@ -455,7 +455,7 @@ fn a_batch_cannot_be_replaced_or_dispatch_after_its_deadline() {
     let ledger = Ledger::new(alloc);
     let check = Ed25519Keys { namespace: NS, keys: &[], ledger: &ledger };
     let mut reader = Reader::new_in(NS, &check, Limits::DEFAULT, alloc);
-    let mut asks = LinearGuard::new(cap::Vec::<Ask>::new(), |v| v.drop_with(alloc));
+    let mut asks = LinearGuard::new(cap::Vec::<Ask>::new(), |v| drop(v));
     reader.begin(&[ContentId([1; 32])], 0).expect("first batch");
     assert_eq!(reader.begin(&[], 0), Err(super::BatchError::Busy));
     assert_eq!(reader.poll(Limits::DEFAULT.batch_ns, |ask| { asks.push(ask); Ok(()) }), Poll::Done);
@@ -553,7 +553,7 @@ fn summaries_fetched_separately_still_share_one_prefix_budget() {
         page_entries: 8, summary: ContentId([0; 32]), summary_len: form::SUMMARY_MOST,
         wire_len: crate::wire_segment::WIRE_MIN_LEN,
     });
-    let mut bytes = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
+    let mut bytes = LinearGuard::new(cap::Vec::<u8>::new(), |v| drop(v));
     assert!(form::encode_manifest(NS, 1, &rows, |chunk| { bytes.try_extend_from_slice(chunk) }).is_ok());
     let head = Head {
         namespace: NS, generation: 1, manifest: ContentId::of(form::MANIFEST_DOMAIN, &bytes),
@@ -618,7 +618,7 @@ fn previous_format_is_refused() {
     let arena = blaze_own::Inline::<65536>::new();
     let erased = Erased::new(&arena);
     let alloc = erased.handle();
-    let mut manifest_v1 = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
+    let mut manifest_v1 = LinearGuard::new(cap::Vec::<u8>::new(), |v| drop(v));
     assert!(form::encode_manifest(NS, 1, &[], |chunk| { manifest_v1.try_extend_from_slice(chunk) }).is_ok());
     manifest_v1.as_mut_slice()[4..8].copy_from_slice(&1u32.to_le_bytes());
     let mhead = Head { namespace: NS, generation: 1, manifest: ContentId::of(form::MANIFEST_DOMAIN, manifest_v1.as_slice()), manifest_len: crate::wide(manifest_v1.len()), signer: signer.public() };

@@ -266,16 +266,16 @@ pub struct SearchResponse {
 impl<'a> DropWith<Alloc<'a>> for SearchHit {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.uri.drop_with(alloc);
-        self.namespace.drop_with(alloc);
-        self.matched_terms.drop_with_alloc_elems(alloc);
+        drop(self.uri);
+        drop(self.namespace);
+        drop(self.matched_terms);
     }
 }
 
 impl<'a> DropWith<Alloc<'a>> for FacetCount {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.label.drop_with(alloc);
+        drop(self.label);
     }
 }
 
@@ -550,19 +550,19 @@ impl<A: Allocator> Drop for InvertedIndex<A> {
         let owner = Erased::new(&self.alloc);
         let alloc = owner.handle();
         while let Some(doc) = self.docs.pop() {
-            doc.namespace.drop_with(alloc);
-            doc.indexed_terms.drop_with(alloc);
+            drop(doc.namespace);
+            drop(doc.indexed_terms);
         }
-        replace_linear(&mut self.docs, cap::Vec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.docs, cap::Vec::new()));
         while let Some((uri, _)) = self.doc_ids.pop() {
-            uri.drop_with(alloc);
+            drop(uri);
         }
         replace_linear(&mut self.doc_ids, OrderMap::new()).drop_with(alloc);
         while let Some((term, _)) = self.terms.pop() {
-            term.drop_with(alloc);
+            drop(term);
         }
         replace_linear(&mut self.terms, OrderMap::new()).drop_with(alloc);
-        replace_linear(&mut self.postings, cap::Vec::new()).drop_with_alloc_elems(alloc);
+        drop(replace_linear(&mut self.postings, cap::Vec::new()));
     }
 }
 
@@ -685,8 +685,8 @@ impl<A: core::alloc::AllocatorClone> SearchEngine<A> {
                 let storage = owner.handle();
                 while self.index.terms.len() > initial_terms {
                     let (term, _) = self.index.terms.pop().ok_or(IndexError::TermIdsExhausted)?;
-                    term.drop_with(storage);
-                    self.index.postings.pop().drop_with(storage);
+                    drop(term);
+                    drop(self.index.postings.pop());
                 }
                 return Err(error);
             }

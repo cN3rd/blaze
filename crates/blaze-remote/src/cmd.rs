@@ -510,8 +510,8 @@ fn push<'a>(root: &'a Path, env: Env<'_>, json: &str, now_s: u64, connect: Conne
     let (report, counts, other) = {
         let core = driven.core();
         let mut other = 0usize;
-        let mut segments = LinearGuard::new(cap::Vec::<&[u8]>::new(), |v| v.drop_with(alloc));
-        let mut digests = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut segments = LinearGuard::new(cap::Vec::<&[u8]>::new(), |v| drop(v));
+        let mut digests = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         for (id, _) in core.segments() {
             let Some((seg, bytes)) = core.segment(id) else {
                 return Err(CmdError::SegmentNotFound { id });
@@ -614,7 +614,7 @@ struct SignInput<'a> {
 
 impl<'a> FromValue<Alloc<'a>> for SignInput<'a> {
     fn from_value(c: &Cursor<'_, '_, Alloc<'a>>) -> Result<SignInput<'a>, ShapeError<Alloc<'a>>> {
-        let mut keys = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(*c.alloc()));
+        let mut keys = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         let (namespace, serial, issued, out) = c.fields(|f| {
             let namespace = f.take("namespace")?;
             let serial = f.take("serial")?;
@@ -638,7 +638,7 @@ struct KeyInput<'a> {
 impl Drop for KeyInput<'_> {
     fn drop(&mut self) {
         // The key and list were decoded by the same cursor.
-        blaze_own::replace_linear(&mut self.roles, cap::Vec::new()).drop_with(*self.key.allocator());
+        drop(blaze_own::replace_linear(&mut self.roles, cap::Vec::new()));
     }
 }
 
@@ -646,7 +646,7 @@ impl<'a> FromValue<Alloc<'a>> for KeyInput<'a> {
     fn from_value(c: &Cursor<'_, '_, Alloc<'a>>) -> Result<KeyInput<'a>, ShapeError<Alloc<'a>>> {
         c.fields(|f| {
             let key = f.take("key")?;
-            let mut roles = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(*c.alloc()));
+            let mut roles = LinearGuard::new(cap::Vec::new(), |v| drop(v));
             read_form_list(&f.cursor("roles")?, &mut roles)?;
             Ok(KeyInput {
                 key,
@@ -730,7 +730,7 @@ fn keys_sign<'a>(env: Env<'_>, json: &str, alloc: Alloc<'a>) -> Result<String<Al
     use core::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let input: SignInput<'a> = read_json(json.as_bytes(), alloc).map_err(CmdError::SignInput)?;
-    let entries = LinearGuard::new(input.keys, |v| v.drop_with(alloc));
+    let entries = LinearGuard::new(input.keys, |v| drop(v));
     let Some(anchor) = anchor_seed(env)? else {
         return Err(not_configured("the anchor seed (BLAZE_CACHE_ANCHOR_SEED)", alloc));
     };
@@ -809,7 +809,7 @@ pub const EXPIRES_SOON_S: u64 = 30 * 86_400;
 /// The doctor's rows, in `alloc`: the settings, what can leave the machine, the anchors, and
 /// the key list's validity for this machine's signing key at `now_s`. Contacts nothing.
 pub fn doctor<'a>(root: &'a Path, env: Env<'_>, now_s: u64, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<Row<'a>>, impl FnOnce(cap::Vec<Row<'a>>) + use<'a>>, blaze_own::AllocFailure> {
-    let mut rows = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+    let mut rows = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
     let add = |rows: &mut cap::Vec<Row<'a>>, row| rows.push(row);
     let row = |what, verdict, said: String<Alloc<'a>>, fix: Option<&'static str>| Row { what, verdict, said, fix };
     let settings = match Settings::read(root, env, alloc) {

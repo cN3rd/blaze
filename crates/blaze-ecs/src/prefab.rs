@@ -216,7 +216,7 @@ pub(crate) fn push_template_rule<'a, Prop: 'static, Out: 'static, F: Fn(&Prop) -
     alloc: Alloc<'a>,
 ) -> Result<(), EcsError>
 {
-    let name = guard(blaze_own::cap::try_to_owned(slot_name)?, alloc);
+    let name = blaze_own::cap::try_to_owned(slot_name)?;
     let boxed: OwnBox<TypedTemplateApply<Prop, Out, F>, Alloc<'a>> =
         blaze_own::try_box_in(TypedTemplateApply { compute, _marker: PhantomData }, alloc)
             .map_err(|r| EcsError::Alloc(r.why))?;
@@ -224,7 +224,7 @@ pub(crate) fn push_template_rule<'a, Prop: 'static, Out: 'static, F: Fn(&Prop) -
     let rule = TemplateBindingRule {
         template_prefab,
         prop_cid,
-        slot_name: dismiss(name),
+        slot_name: name,
         applier: Some(applier),
     };
     push_linear_in(rules, rule)

@@ -556,14 +556,14 @@ pub struct InMemoryDirectFs<'a> {
 
 impl DropWith<Alloc<'_>> for MemFile {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.live_bytes.drop_with(alloc);
-        self.flushed_bytes.drop_with(alloc);
+        drop(self.live_bytes);
+        drop(self.flushed_bytes);
     }
 }
 
 impl DropWith<Alloc<'_>> for DurableFile {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.bytes.drop_with(alloc);
+        drop(self.bytes);
     }
 }
 
@@ -597,7 +597,7 @@ impl<'a> InMemoryDirectFs<'a> {
             self.live.reserve(self.durable.len());
             for entry in self.durable.as_slice() {
                 // Protect the first copy if allocating the second one unwinds.
-                let live = LinearGuard::new(<[_]>::to_vec(entry.bytes.as_slice()), |v| v.drop_with(teardown));
+                let live = LinearGuard::new(<[_]>::to_vec(entry.bytes.as_slice()), |v| drop(v));
                 self.live.push(MemFile {
                     path: entry.path.share(),
                     ino: entry.ino,
@@ -757,13 +757,13 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
         let modified_ns = entry.modified_ns;
         { 
             let snapshot = <[_]>::to_vec(entry.live_bytes.as_slice());
-            replace_linear(&mut entry.flushed_bytes, snapshot).drop_with(self.alloc);
+            drop(replace_linear(&mut entry.flushed_bytes, snapshot));
         }
         // If this inode's directory entry is already durable, flushing updates its on-disk bytes.
         for dur in self.durable.as_mut_slice() {
             if dur.ino == ino {
                 let bytes = {  <[_]>::to_vec(entry.flushed_bytes.as_slice()) };
-                replace_linear(&mut dur.bytes, bytes).drop_with(self.alloc);
+                drop(replace_linear(&mut dur.bytes, bytes));
                 dur.modified_ns = modified_ns;
             }
         }

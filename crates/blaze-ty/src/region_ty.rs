@@ -531,8 +531,8 @@ impl<'a> RegionAnalysis<'a> {
         root: RegionTyId,
         mut check_region: impl FnMut(LexicalRegionId) -> Result<bool, RegionAnalysisError>,
     ) -> Result<bool, RegionAnalysisError> {
-        let mut owner = guard({ Vec::with_capacity(16) }, self.alloc);
-        let stack = &mut owner.0;
+        let mut owner = { Vec::with_capacity(16) };
+        let stack = &mut owner;
         stack.push((root, 0usize));
         let mut steps: usize = 0;
 
@@ -655,8 +655,8 @@ pub(super) fn walk_regions(
     alloc: Alloc<'_>,
     mut visit: impl FnMut(Region) -> bool,
 ) -> Result<bool, WalkLimit> {
-    let mut owner = guard({ Vec::with_capacity(16) }, alloc);
-    let stack = &mut owner.0;
+    let mut owner = { Vec::with_capacity(16) };
+    let stack = &mut owner;
     stack.push((root.node(), 0usize));
     let mut remaining = MAX_WALK_STEPS;
     while let Some((node, depth)) = stack.pop() {

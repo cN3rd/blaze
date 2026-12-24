@@ -127,7 +127,7 @@ pub struct SchemaElement<A: Allocator> {
 impl<A: Allocator> Drop for SchemaElement<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.name, cap::String::new()).drop_with(storage.handle());
+        drop(replace_linear(&mut self.name, cap::String::new()));
     }
 }
 
@@ -160,10 +160,10 @@ pub struct Statistics<A: Allocator> {
 impl<A: Allocator> Drop for Statistics<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.max, None).drop_with(storage.handle());
-        replace_linear(&mut self.min, None).drop_with(storage.handle());
-        replace_linear(&mut self.max_value, None).drop_with(storage.handle());
-        replace_linear(&mut self.min_value, None).drop_with(storage.handle());
+        drop(replace_linear(&mut self.max, None));
+        drop(replace_linear(&mut self.min, None));
+        drop(replace_linear(&mut self.max_value, None));
+        drop(replace_linear(&mut self.min_value, None));
     }
 }
 
@@ -186,7 +186,7 @@ pub struct ColumnMeta<A: Allocator> {
 impl<A: Allocator> Drop for ColumnMeta<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.encodings, cap::Vec::new()).drop_with(storage.handle());
+        drop(replace_linear(&mut self.encodings, cap::Vec::new()));
     }
 }
 
@@ -251,8 +251,8 @@ pub struct FileMeta<A: Allocator> {
 impl<A: Allocator> Drop for FileMeta<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.schema, cap::Vec::new()).drop_with(storage.handle());
-        replace_linear(&mut self.created_by, None).drop_with(storage.handle());
+        drop(replace_linear(&mut self.schema, cap::Vec::new()));
+        drop(replace_linear(&mut self.created_by, None));
     }
 }
 
@@ -699,7 +699,7 @@ fn read_schema_element<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Res
                         column: crate::column_name(""), what: "schema name allocation refused",
                     });
                 };
-                replace_linear(&mut it.name, name).drop_with(storage.handle());
+                drop(replace_linear(&mut it.name, name));
                 named = true;
             }
             5 => it.num_children = Some(i32_field(input, ty, "a schema element's children is not an i32")?),
@@ -741,7 +741,7 @@ pub(crate) fn copy_statistic<A: Allocator>(
             column: crate::column_name(""), what: "statistic allocation refused",
         });
     };
-    replace_linear(slot, Some(value)).drop_with(storage.handle());
+    drop(replace_linear(slot, Some(value)));
     Ok(())
 }
 
@@ -993,7 +993,7 @@ pub(crate) fn read_file_meta<A: Allocator + Copy>(bytes: &[u8], alloc: A) -> Res
                         column: crate::column_name(""), what: "writer name allocation refused",
                     });
                 };
-                replace_linear(&mut it.created_by, Some(writer)).drop_with(storage.handle());
+                drop(replace_linear(&mut it.created_by, Some(writer)));
             }
             7 => {
                 input.require_type(ty, LIST, "the footer's column orders are not a list")?;

@@ -102,7 +102,7 @@ impl Deref for SbplProfile<'_> {
 /// Renders `rules` into a NUL-terminated SBPL profile in `alloc`.
 pub fn render_sbpl<'a, 'r>(rules: impl Iterator<Item = SbplRule<'r>>, alloc: Alloc<'a>) -> Result<SbplProfile<'a>, SbplError> {
     fn release(#[blaze::consumes] (bytes, alloc): (Vec<u8>, Alloc<'_>)) {
-        bytes.drop_with(alloc);
+        drop(bytes);
     }
     let mut out = SbplProfile { bytes: LinearGuard::new((Vec::new(), alloc), release) };
     let mut put = |bytes: &[u8]| {

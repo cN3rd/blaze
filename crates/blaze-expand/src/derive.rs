@@ -96,7 +96,7 @@ pub(crate) fn expand(
 /// or `#[derive_const(..)]`, each path's token range in `attr` in order. `None` for another
 /// attribute, or a derive list that is not paths between commas (the attribute's own checker
 /// names that).
-pub fn derive_attr<'a>(attr: &TokenStream<'_>, alloc: Alloc<'a>) -> Option<(Constness, GuardedVec<'a, Range<u32>>)> {
+pub fn derive_attr<'a>(attr: &TokenStream<'_>, alloc: Alloc<'a>) -> Option<(Constness, GuardedVec<Range<u32>>)> {
     let tokens = attr.tokens();
     let is_hash = matches!(tokens.first().map(|t| t.kind), Some(TokenKind::Punct { char: '#', .. }));
     let is_bracket = matches!(tokens.get(1).map(|t| t.kind), Some(TokenKind::Open(Delim::Bracket)));
@@ -116,7 +116,7 @@ pub fn derive_meta<'a>(
     attr: &TokenStream<'_>,
     meta: Range<u32>,
     alloc: Alloc<'a>,
-) -> Option<(Constness, GuardedVec<'a, Range<u32>>)> {
+) -> Option<(Constness, GuardedVec<Range<u32>>)> {
     let tokens = attr.tokens();
     let punct = |at: usize, want: char| matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Punct { char, .. }) if char == want);
     let open = |at: usize, want: Delim| matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Open(d)) if d == want);
@@ -157,7 +157,7 @@ pub fn derive_meta<'a>(
     if !open(name + 1, Delim::Paren) || close + 1 != wide(meta.end) {
         return None;
     }
-    let mut paths = guard(Vec::<Range<u32>>::new(), alloc);
+    let mut paths = Vec::<Range<u32>>::new();
     let mut at = name + 2;
     while at < close {
         // A path a macro forwarded as a `$x:path` fragment arrives inside invisible delimiters
@@ -170,7 +170,7 @@ pub fn derive_meta<'a>(
         let start = at;
         // A path: `::`? ident (`::` ident)*, its head possibly `$crate` (crate::attr_path).
         at = crate::attr_path::path_end(attr, start)?;
-        paths.0.push(index(start)..index(at));
+        paths.push(index(start)..index(at));
         for _ in outer..start {
             if tokens.get(at)?.kind != TokenKind::Close(Delim::Invisible) {
                 return None;
@@ -253,10 +253,10 @@ impl Side {
 struct W<'w, 'c, 'a> {
     out: &'w mut Out<'c, 'a>,
     input: &'c TokenStream<'c>,
-    adt: &'w Adt<'a>,
+    adt: &'w Adt,
     facts: DeriveFacts,
-    text: Buf<'a>,
-    normalized: Buf<'a>,
+    text: Buf,
+    normalized: Buf,
 }
 
 type Written = Result<(), ExpandError>;

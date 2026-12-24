@@ -99,7 +99,7 @@ pub fn offer<'a>(
     graph: &dyn Graph,
     bound: OfferBound,
     alloc: Alloc<'a>,
-) -> Result<GuardedVec<'a, Callee>, OfferError> {
+) -> Result<GuardedVec<Callee>, OfferError> {
     offer_inner(root, graph, bound, false, alloc)
 }
 
@@ -135,7 +135,7 @@ pub(crate) fn offer_planted<'a>(
     bound: OfferBound,
     alloc: Alloc<'a>,
     plant: Plant,
-) -> Result<GuardedVec<'a, Callee>, OfferError> {
+) -> Result<GuardedVec<Callee>, OfferError> {
     offer_inner(root, graph, bound, plant == Plant::IgnoreTotal, alloc)
 }
 
@@ -145,12 +145,12 @@ fn offer_inner<'a>(
     bound: OfferBound,
     ignore_total: bool,
     alloc: Alloc<'a>,
-) -> Result<GuardedVec<'a, Callee>, OfferError> {
+) -> Result<GuardedVec<Callee>, OfferError> {
     // A decision is final whether accepted or refused. Sort only the output.
     let mut decided = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
     let mut taken = GuardedVec::<Callee>::new(alloc);
-    let mut heap = LinearGuard::new(Vec::new(), |v: Vec<Candidate>| v.drop_with(alloc));
-    let mut edges = LinearGuard::new(Vec::new(), |v: Vec<Edge>| v.drop_with(alloc));
+    let mut heap = LinearGuard::new(Vec::new(), |v: Vec<Candidate>| drop(v));
+    let mut edges = LinearGuard::new(Vec::new(), |v: Vec<Edge>| drop(v));
     let mut running: u64 = 0;
     if bound.depth >= 1 {
         expand(root, 1, graph, &mut edges, &mut heap)?;

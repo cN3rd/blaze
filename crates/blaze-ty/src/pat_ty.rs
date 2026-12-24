@@ -350,14 +350,14 @@ impl<'a> IntPatTy<'a> {
     /// Interns this integer pattern type directly into `cx.tys` as a first-class `ty::PAT` node
     /// (`TyKind::Pat(base, ranges)`).
     pub fn intern_into(&self, cx: &mut TyCx<'_>, scratch: Alloc<'_>) -> Ty {
-        let mut args = guard({ Vec::<Arg>::with_capacity(self.ranges.len() * 2) }, scratch);
+        let mut args = { Vec::<Arg>::with_capacity(self.ranges.len() * 2) };
         for r in self.ranges.iter() {
             let lo_bits = u128::from_ne_bytes(r.lo.to_ne_bytes());
             let hi_bits = u128::from_ne_bytes(r.hi.to_ne_bytes());
-            args.0.push(cx.tys.const_value(self.base, lo_bits).arg());
-            args.0.push(cx.tys.const_value(self.base, hi_bits).arg());
+            args.push(cx.tys.const_value(self.base, lo_bits).arg());
+            args.push(cx.tys.const_value(self.base, hi_bits).arg());
         }
-        let list = cx.tys.mk_list(&args.0);
+        let list = cx.tys.mk_list(&args);
         cx.tys.pat(self.base, list)
     }
 }
@@ -745,14 +745,14 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
         covered: &[ConstPatMember<'_>],
         alloc: Alloc<'b>,
     ) -> GuardedVec<'b, ConstPatMember<'s>> {
-        let mut ordered = guard({ Vec::with_capacity(covered.len()) }, alloc);
+        let mut ordered = { Vec::with_capacity(covered.len()) };
         for c in covered {
-            ordered.0.push(c.bytes);
+            ordered.push(c.bytes);
         }
-        ordered.0.sort_unstable();
+        ordered.sort_unstable();
         let mut missing = GuardedVec::new_in(alloc);
         for &m in self.values.iter() {
-            if ordered.0.binary_search(&m.bytes).is_err() {
+            if ordered.binary_search(&m.bytes).is_err() {
                 missing.push(m);
             }
         }
@@ -775,18 +775,18 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
     /// Because `self.values` is canonically sorted and deduplicated, two sets with the same
     /// members in different declaration orders intern to the exact same `Ty` id.
     pub fn intern_into(&self, cx: &mut TyCx<'_>, scratch: Alloc<'_>) -> Ty {
-        let mut digests = guard({ Vec::with_capacity(self.values.len()) }, scratch);
+        let mut digests = { Vec::with_capacity(self.values.len()) };
         for &m in self.values.iter() {
-            digests.0.push(m.digest128());
+            digests.push(m.digest128());
         }
-        digests.0.sort_unstable();
+        digests.sort_unstable();
         assert!(digests.0.windows(2).all(|w| w[0] != w[1]), "distinct pattern members share a digest");
-        let mut args = guard({ Vec::with_capacity(digests.0.len() + 1) }, scratch);
-        args.0.push(Ty::NEVER.arg());
-        for &digest in digests.0.iter() {
-            args.0.push(cx.tys.const_value(IdxIntTy::U128.to_ty(), digest).arg());
+        let mut args = { Vec::with_capacity(digests.len() + 1) };
+        args.push(Ty::NEVER.arg());
+        for &digest in digests.iter() {
+            args.push(cx.tys.const_value(IdxIntTy::U128.to_ty(), digest).arg());
         }
-        let list = cx.tys.mk_list(&args.0);
+        let list = cx.tys.mk_list(&args);
         cx.tys.pat(self.base, list)
     }
 }

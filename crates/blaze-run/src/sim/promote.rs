@@ -44,18 +44,18 @@ fn promoted(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             Slots::new(SLOTS, 64, alloc).map_err(harness)?,
             |s| s.free(alloc),
         );
-        let mut writes: GuardedVec<'_, Write> = GuardedVec::new_in(scratch);
+        let mut writes: GuardedVec<Write> = GuardedVec::new_in(scratch);
         // Every slot runs fast code first, its slot word naming the fast body.
         for at in 0..SLOTS {
             slots.publish(SlotId(at), Tier::Fast, fast(SlotId(at)), alloc, &mut writes).map_err(harness)?;
         }
         writes.clear();
-        let mut hot: GuardedVec<'_, SlotId> = GuardedVec::new_in(scratch);
-        let mut optimizing: GuardedVec<'static, SlotId> = GuardedVec::default();
+        let mut hot: GuardedVec<SlotId> = GuardedVec::new_in(scratch);
+        let mut optimizing: GuardedVec<SlotId> = GuardedVec::default();
         let mut made = BTreeSet::new();
         let mut laid: BTreeSet<SlotId> = BTreeSet::new();
-        let mut spans: GuardedVec<'static, (u64, u64)> = GuardedVec::default();
-        let mut placements: GuardedVec<'_, Placement> = GuardedVec::new_in(scratch);
+        let mut spans: GuardedVec<(u64, u64)> = GuardedVec::default();
+        let mut placements: GuardedVec<Placement> = GuardedVec::new_in(scratch);
         let steps = tape.range(1..120, "steps");
         let mut step = 0;
         while step < steps || !optimizing.is_empty() || !made.is_empty() {
@@ -113,7 +113,7 @@ fn promoted(tape: &Tape, plant: Plant) -> Result<(), Broke> {
                         }
                         spans.push((placement.at, end));
                         slots.publish(slot, Tier::Optimized, placement.code, alloc, &mut writes).map_err(harness)?;
-                        let stores: GuardedVec<'static, Write> =
+                        let stores: GuardedVec<Write> =
                             writes.drain(..).filter(|write| matches!(write, Write::Slot { .. })).collect();
                         let one = match stores[..] {
                             [Write::Slot { slot: at, word }] => {
@@ -179,7 +179,7 @@ fn a_hot_callee_follows_its_caller_in_the_hot_region() {
     for callee_first in [true, false] {
         let scratch = blaze_own::testing::heap().alloc();
         let mut promote = { must_ok(Promote::new(4, HeatConfig { bound: 1 }, HOT, scratch), "a promotion") };
-        let mut hot: GuardedVec<'_, SlotId> = GuardedVec::new_in(scratch);
+        let mut hot: GuardedVec<SlotId> = GuardedVec::new_in(scratch);
         let rows = [
             SlotSamples { slot: SlotId(0), samples: 10 },
             SlotSamples { slot: SlotId(1), samples: 50 },
@@ -187,7 +187,7 @@ fn a_hot_callee_follows_its_caller_in_the_hot_region() {
         ];
         let edges = [SlotEdge { caller: SlotId(0), callee: SlotId(1), samples: 30 }];
         must_ok(promote.sampled(&rows, &edges, &mut hot), "sampled");
-        let ready = |promote: &mut Promote<'_>, slot: u32| {
+        let ready = |promote: &mut Promote, slot: u32| {
             must_ok(promote.ready(SlotId(slot), optimized(SlotId(slot)), 64), "ready");
         };
         if callee_first {
@@ -199,14 +199,14 @@ fn a_hot_callee_follows_its_caller_in_the_hot_region() {
             ready(&mut promote, 2);
             ready(&mut promote, 1);
         }
-        let mut out: GuardedVec<'_, Placement> = GuardedVec::new_in(scratch);
+        let mut out: GuardedVec<Placement> = GuardedVec::new_in(scratch);
         must_ok(promote.place(&mut out), "placed");
-        let order: GuardedVec<'static, u32> = out.iter().map(|it| it.slot.0).collect();
+        let order: GuardedVec<u32> = out.iter().map(|it| it.slot.0).collect();
         // Slot 1 (the densest, 50 over 64 bytes) joins its caller 0's cluster (a call of 30 is
         // more than a tenth of 50), which then holds 60 over 128 bytes; slot 2 alone holds 40 over
         // 64, denser, so it comes first, then the cluster of 0 and 1 in its merge order.
         assert_eq!(order.as_slice(), &[2, 0, 1], "callee first: {callee_first}");
-        let offsets: GuardedVec<'static, u64> = out.iter().map(|it| it.at).collect();
+        let offsets: GuardedVec<u64> = out.iter().map(|it| it.at).collect();
         assert_eq!(offsets.as_slice(), &[0, 64, 128]);
     }
 }

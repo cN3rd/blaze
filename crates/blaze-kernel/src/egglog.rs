@@ -483,13 +483,13 @@ impl EGraph {
         // have smaller IDs than their parents, `0..total` is already topologically sorted!).
         let mut terms = LinearGuard::new(
             <CompactVec::<EqTermNode> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from)?,
-            |v| v.drop_with(alloc),
+            |v| drop(v),
         );
         for node in self.nodes.as_slice() {
             terms.push(EqTermNode { op: node.op, arity: node.arity, args: node.args });
         }
 
-        let mut steps = LinearGuard::new(CompactVec::<EqStep>::new(), |v| v.drop_with(alloc));
+        let mut steps = LinearGuard::new(CompactVec::<EqStep>::new(), |v| drop(v));
         let mut memo = LinearGuard::new(Map::<(u32, u32), u32>::new(), |m| m.drop_with(alloc));
         let _root_step = self.emit_eq_path(lhs, rhs, 0, &mut steps, &mut memo, alloc)?;
 
@@ -523,7 +523,7 @@ impl EGraph {
 
         // Collect ancestor chains of `from` and `to` in the proof spanning tree to locate LCA.
         let mut path_a =
-            LinearGuard::new(CompactVec::<(u32, ProofEdge)>::new(), |v| v.drop_with(alloc));
+            LinearGuard::new(CompactVec::<(u32, ProofEdge)>::new(), |v| drop(v));
         let mut cur = from;
         loop {
             let idx = usize::try_from(cur)?;
@@ -539,7 +539,7 @@ impl EGraph {
         let root_a = cur;
 
         let mut path_b =
-            LinearGuard::new(CompactVec::<(u32, ProofEdge)>::new(), |v| v.drop_with(alloc));
+            LinearGuard::new(CompactVec::<(u32, ProofEdge)>::new(), |v| drop(v));
         cur = to;
         loop {
             let idx = usize::try_from(cur)?;
@@ -1035,7 +1035,7 @@ impl EgglogEngine {
                 LinearGuard::new(Map::<RelationId, u32>::new(), |m| m.drop_with(alloc));
             let mut delta_rel_next = LinearGuard::new(
                 <CompactVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(delta.len()).map_err(blaze_own::AllocFailure::from)?,
-                |v| v.drop_with(alloc),
+                |v| drop(v),
             );
             for (pos, fact) in delta.iter().enumerate() {
                 let rel = fact.rel;
@@ -1049,9 +1049,9 @@ impl EgglogEngine {
 
             // Collect newly derived facts & equality merges before mutating indices.
             let mut pending_facts =
-                LinearGuard::new(CompactVec::<(Fact, FactDeriv)>::new(), |v| v.drop_with(alloc));
+                LinearGuard::new(CompactVec::<(Fact, FactDeriv)>::new(), |v| drop(v));
             let mut pending_eqs =
-                LinearGuard::new(CompactVec::<(u32, u32, RuleId)>::new(), |v| v.drop_with(alloc));
+                LinearGuard::new(CompactVec::<(u32, u32, RuleId)>::new(), |v| drop(v));
 
             // 1. Evaluate Horn clauses semi-naively over `delta_rel_head`.
             for &clause in self.rules.as_slice() {
@@ -1378,9 +1378,9 @@ impl EgglogEngine {
             return Ok(None);
         };
 
-        let mut steps = LinearGuard::new(CompactVec::<ProofStep>::new(), |v| v.drop_with(alloc));
+        let mut steps = LinearGuard::new(CompactVec::<ProofStep>::new(), |v| drop(v));
         let mut emitted = LinearGuard::new(Map::<u32, u32>::new(), |m| m.drop_with(alloc));
-        let mut stack = LinearGuard::new(CompactVec::<(u32, bool)>::new(), |v| v.drop_with(alloc));
+        let mut stack = LinearGuard::new(CompactVec::<(u32, bool)>::new(), |v| drop(v));
         stack.push((root_fid, false));
 
         while let Some((fid, expanded)) = stack.pop() {

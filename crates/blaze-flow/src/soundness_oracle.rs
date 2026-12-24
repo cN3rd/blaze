@@ -127,24 +127,24 @@ pub struct TraceStep {
 }
 
 /// A concrete execution witness reaching undefined behavior in [`Flow`].
-pub struct ConcreteUbTrace<'a> {
+pub struct ConcreteUbTrace {
     pub kind: UbKind,
-    path: Guarded<'a, Vec<TraceStep>>,
+    path: Vec<TraceStep>,
 }
 
-impl ConcreteUbTrace<'_> {
+impl ConcreteUbTrace {
     pub fn path(&self) -> &[TraceStep] {
-        self.path.0.as_slice()
+        self.path.as_slice()
     }
 }
 
-impl fmt::Debug for ConcreteUbTrace<'_> {
+impl fmt::Debug for ConcreteUbTrace {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ConcreteUbTrace").field("kind", &self.kind).field("path", &self.path()).finish()
     }
 }
 
-impl fmt::Display for ConcreteUbTrace<'_> {
+impl fmt::Display for ConcreteUbTrace {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "UB: {} (steps={}):", self.kind, self.path().len())?;
         for step in self.path() {
@@ -161,14 +161,14 @@ impl fmt::Display for ConcreteUbTrace<'_> {
 
 /// Result of verifying [`crate::record::check`] against the concrete cell-memory oracle.
 #[derive(Debug)]
-pub enum SoundnessCheckResult<'a> {
+pub enum SoundnessCheckResult {
     /// Either no concrete UB exists within the state bound, or `blaze-flow` rejected the flow.
     Sound,
     /// CRITICAL: a concrete UB execution trace exists AND `blaze-flow` accepted the flow!
-    SoundnessHoleDetected(ConcreteUbTrace<'a>),
+    SoundnessHoleDetected(ConcreteUbTrace),
 }
 
-impl SoundnessCheckResult<'_> {
+impl SoundnessCheckResult {
     pub fn is_sound(&self) -> bool {
         matches!(self, Self::Sound)
     }
@@ -225,7 +225,7 @@ pub struct ResolvedCells {
 
 /// Summary report returned by [`run_soundness_hunter_suite`].
 #[derive(Debug)]
-pub struct HunterSummary<'a> {
+pub struct HunterSummary {
     pub gallery_checked: u32,
     pub gallery_ub_caught_by_both: u32,
     pub random_checked: u32,
@@ -233,31 +233,31 @@ pub struct HunterSummary<'a> {
     pub both_rejected_ub: u32,
     pub checker_conservative_rejects: u32,
     pub soundness_holes: u32,
-    pub first_hole: Option<ConcreteUbTrace<'a>>,
-    pub first_hole_description: Option<HoleDescription<'a>>,
+    pub first_hole: Option<ConcreteUbTrace>,
+    pub first_hole_description: Option<HoleDescription>,
 }
 
 /// Write the witness and the optional flow directly into one guarded buffer.
-pub struct HoleDescription<'a> {
-    text: Guarded<'a, String>,
+pub struct HoleDescription {
+    text: String,
 }
 
-impl HoleDescription<'_> {
+impl HoleDescription {
     pub fn as_str(&self) -> &str {
-        self.text.0.as_str()
+        self.text.as_str()
     }
 }
 
-impl fmt::Debug for HoleDescription<'_> {
+impl fmt::Debug for HoleDescription {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_str(), f)
     }
 }
 
-impl fmt::Write for HoleDescription<'_> {
+impl fmt::Write for HoleDescription {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         { 
-            self.text.0.push_str(text);
+            self.text.push_str(text);
         }
         Ok(())
     }
@@ -419,7 +419,7 @@ pub fn resolve_cells<A: Allocator>(
         return Vec::new();
     }
     let layouts = infer_local_layouts(flow);
-    LinearGuard::dismiss(resolve_cells_with_layouts(flow, &layouts, place, runtime_index_choices, alloc)).0
+    resolve_cells_with_layouts(flow, &layouts, place, runtime_index_choices, alloc)
 }
 
 fn resolve_cells_with_layouts<'a, A: Allocator>(
@@ -428,8 +428,8 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
     place: Place,
     runtime_index_choices: &[u8],
     alloc: Alloc<'a>,
-) -> Guarded<'a, Vec<ResolvedCells>> {
-    let mut out = guard(Vec::new(), alloc);
+) -> Vec<ResolvedCells> {
+    let mut out = Vec::new();
     let row = flow.place(place);
     let li = row.local.index();
     if li >= MAX_TRACKED_LOCALS {
@@ -454,7 +454,7 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
     }
     projs[..proj_len].reverse();
 
-    let release = move |v: Vec<CellRange>| v.drop_with(alloc);
+    let release = move |v: Vec<CellRange>| drop(v);
     let mut frontier = LinearGuard::new(Vec::with_capacity(4), release);
     let mut next_frontier = LinearGuard::new(Vec::with_capacity(4), release);
     frontier.push(CellRange {
@@ -586,7 +586,7 @@ fn resolve_cells_with_layouts<'a, A: Allocator>(
     for range in frontier.iter().copied() {
         let mask = range.to_mask();
         if mask != 0 {
-            out.0.push(ResolvedCells {
+            out.push(ResolvedCells {
                 local: row.local,
                 cell_mask: mask,
                 chosen_index: range.chosen_index,
@@ -1063,7 +1063,7 @@ fn check_dest_deref_prefix<A: Allocator>(
                 }
             }
             let prefix_res = resolve_cells_with_layouts(flow, &ctx.layouts, cur, &[], alloc);
-            for res in prefix_res.0.iter() {
+            for res in prefix_res.iter() {
                 if let Some(ub) =
                     check_cells_initialized(state, stmt, res.local, res.cell_mask, false)
                 {
@@ -1132,7 +1132,7 @@ fn apply_operand_frontier<A: Allocator>(
         if let Some(ub) = br.invalidated_at(li) {
             return Some((ub, br.index_choice));
         }
-        if resolved.0.is_empty() {
+        if resolved.is_empty() {
             let mut updated = *br;
             if deep && li < MAX_TRACKED_LOCALS {
                 updated.incoming_loans |= br.state.local_loans[li];
@@ -1140,7 +1140,7 @@ fn apply_operand_frontier<A: Allocator>(
             push_branch_capped(next_frontier, &updated, branch_cap);
             continue;
         }
-        for res in resolved.0.iter() {
+        for res in resolved.iter() {
             let idx_choice = res.chosen_index.or(br.index_choice);
             let mut required = res.cell_mask;
             if let Some(depth) = pointer_depth {
@@ -1215,7 +1215,7 @@ fn apply_dest_frontier<A: Allocator>(
                 return Some((ub, br.index_choice));
             }
         }
-        if resolved.0.is_empty() {
+        if resolved.is_empty() {
             let mut updated = *br;
             if dest_li < MAX_TRACKED_LOCALS {
                 let filtered = ctx.filter_loans_for_local(dest_row.local, updated.incoming_loans);
@@ -1228,7 +1228,7 @@ fn apply_dest_frontier<A: Allocator>(
             push_branch_capped(next_frontier, &updated, branch_cap);
             continue;
         }
-        for res in resolved.0.iter() {
+        for res in resolved.iter() {
             let idx_choice = res.chosen_index.or(br.index_choice);
             let mut updated = *br;
             updated.index_choice = idx_choice;
@@ -1286,15 +1286,15 @@ fn build_trace<'a>(
     final_step: TraceStep,
     kind: UbKind,
     alloc: Alloc<'a>,
-) -> ConcreteUbTrace<'a> {
-    let mut path = guard(Vec::new(), alloc);
-    path.0.push(final_step);
+) -> ConcreteUbTrace {
+    let mut path = Vec::new();
+    path.push(final_step);
     let mut cur = parent_idx;
     while let Some(prev) = nodes[cur].parent {
-        path.0.push(nodes[cur].step);
+        path.push(nodes[cur].step);
         cur = prev;
     }
-    path.0.reverse();
+    path.reverse();
     ConcreteUbTrace { kind, path }
 }
 
@@ -1307,7 +1307,7 @@ pub fn explore_concrete_ub<'a, A: Allocator>(
     flow: &Flow<A>,
     max_states: usize,
     alloc: Alloc<'a>,
-) -> Option<ConcreteUbTrace<'a>> {
+) -> Option<ConcreteUbTrace> {
     explore(flow, max_states, alloc)
 }
 
@@ -1315,7 +1315,7 @@ fn explore<'a, A: Allocator>(
     flow: &Flow<A>,
     max_states: usize,
     alloc: Alloc<'a>,
-) -> Option<ConcreteUbTrace<'a>> {
+) -> Option<ConcreteUbTrace> {
     if max_states == 0 || flow.validate().is_err() {
         return None;
     }
@@ -1325,9 +1325,9 @@ fn explore<'a, A: Allocator>(
 
     let mut nodes = LinearGuard::new(
         Vec::with_capacity(max_states.min(256)),
-        move |v: Vec<BfsNode>| v.drop_with(alloc),
+        move |v: Vec<BfsNode>| drop(v),
     );
-    let mut hashes = LinearGuard::new(BTreeMap::new(), move |m: BTreeMap<u64, usize>| m.drop_with(alloc));
+    let mut hashes = LinearGuard::new(BTreeMap::new(), move |m: BTreeMap<u64, usize>| drop(m));
 
     let init_hash = initial.fingerprint();
     nodes.push(BfsNode {
@@ -1339,7 +1339,7 @@ fn explore<'a, A: Allocator>(
     });
     hashes.insert(init_hash, 0);
 
-    let release = move |v: Vec<BranchState>| v.drop_with(alloc);
+    let release = move |v: Vec<BranchState>| drop(v);
     let mut frontier = LinearGuard::new(Vec::with_capacity(16), release);
     let mut next_frontier = LinearGuard::new(Vec::with_capacity(16), release);
     let branch_cap = max_states.clamp(16, 64);
@@ -1450,7 +1450,7 @@ fn explore<'a, A: Allocator>(
                                 alloc,
                             ));
                         }
-                        if resolved_borrow.0.is_empty() {
+                        if resolved_borrow.is_empty() {
                             let mut updated = *br;
                             if loan_bit != 0 {
                                 updated.incoming_loans |= loan_bit;
@@ -1461,7 +1461,7 @@ fn explore<'a, A: Allocator>(
                             push_branch_capped(&mut next_frontier, &updated, branch_cap);
                             continue;
                         }
-                        for res in resolved_borrow.0.iter() {
+                        for res in resolved_borrow.iter() {
                             let idx_choice = res.chosen_index.or(br.index_choice);
                             if let Some(ub) = check_cells_initialized(
                                 &br.state,
@@ -1649,11 +1649,11 @@ fn explore<'a, A: Allocator>(
                 let resolved = resolve_cells_with_layouts(flow, &ctx.layouts, place, &[], alloc);
                 next_frontier.clear();
                 for br in frontier.iter() {
-                    if resolved.0.is_empty() {
+                    if resolved.is_empty() {
                         push_branch_capped(&mut next_frontier, br, branch_cap);
                         continue;
                     }
-                    for res in resolved.0.iter() {
+                    for res in resolved.iter() {
                         let idx_choice = res.chosen_index.or(br.index_choice);
                         let mut updated = *br;
                         updated.index_choice = idx_choice;
@@ -1801,11 +1801,11 @@ fn explore<'a, A: Allocator>(
                             alloc,
                         ));
                     }
-                    if resolved.0.is_empty() {
+                    if resolved.is_empty() {
                         push_branch_capped(&mut next_frontier, br, branch_cap);
                         continue;
                     }
-                    for res in resolved.0.iter() {
+                    for res in resolved.iter() {
                         let idx_choice = res.chosen_index.or(br.index_choice);
                         if let Some(ub) =
                             check_cells_initialized(&br.state, stmt, res.local, res.cell_mask, false)
@@ -2024,7 +2024,7 @@ fn enqueue_unique(
 pub fn check_flow_soundness_against_oracle<'a>(
     flow: &Flow<Alloc<'a>>,
     alloc: Alloc<'a>,
-) -> SoundnessCheckResult<'a> {
+) -> SoundnessCheckResult {
     let checker_accepted = match record::check(flow, alloc) {
         Ok(rec) => rec.proof.is_some(),
         Err(_) => false,
@@ -2221,8 +2221,8 @@ fn build_projection_pool<'a>(
     root: Place,
     mode: u32,
     alloc: Alloc<'a>,
-) -> Guarded<'a, Vec<Place>> {
-    let mut pool = guard(Vec::with_capacity(8), alloc);
+) -> Vec<Place> {
+    let mut pool = Vec::with_capacity(8);
     match mode {
         0 => {
             // 1D array with ConstantIndex (start + end), Subslice (start + end), and Index.
@@ -2236,13 +2236,13 @@ fn build_projection_pool<'a>(
             let sub12 = b.project(root, Proj::Subslice { from: 1, to: 2, from_end: false });
             let sub_end = b.project(root, Proj::Subslice { from: 0, to: 1, from_end: true });
             let idx = b.project(root, Proj::Index);
-            pool.0.push(c0);
-            pool.0.push(c1);
-            pool.0.push(e1);
-            pool.0.push(sub01);
-            pool.0.push(sub12);
-            pool.0.push(sub_end);
-            pool.0.push(idx);
+            pool.push(c0);
+            pool.push(c1);
+            pool.push(e1);
+            pool.push(sub01);
+            pool.push(sub12);
+            pool.push(sub_end);
+            pool.push(idx);
         }
         1 => {
             // 2D `[[Box<T>; 2]; 2]` layout (Dave Plummer class).
@@ -2258,13 +2258,13 @@ fn build_projection_pool<'a>(
                 b.project(r1, Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false });
             let ri = b.project(root, Proj::Index);
             let ri_cj = b.project(ri, Proj::Index);
-            pool.0.push(r0);
-            pool.0.push(r1);
-            pool.0.push(r0_c0);
-            pool.0.push(r0_c1);
-            pool.0.push(r1_c0);
-            pool.0.push(ri);
-            pool.0.push(ri_cj);
+            pool.push(r0);
+            pool.push(r1);
+            pool.push(r0_c0);
+            pool.push(r0_c1);
+            pool.push(r1_c0);
+            pool.push(ri);
+            pool.push(ri_cj);
         }
         _ => {
             // 4-field struct layout.
@@ -2272,10 +2272,10 @@ fn build_projection_pool<'a>(
             let f1 = b.project(root, Proj::Field(1));
             let f2 = b.project(root, Proj::Field(2));
             let f3 = b.project(root, Proj::Field(3));
-            pool.0.push(f0);
-            pool.0.push(f1);
-            pool.0.push(f2);
-            pool.0.push(f3);
+            pool.push(f0);
+            pool.push(f1);
+            pool.push(f2);
+            pool.push(f3);
         }
     }
     pool
@@ -2486,7 +2486,7 @@ fn generate_adversarial_pair_flow<'a>(
 
     let mode = rng.below(3);
     let projections = build_projection_pool(&mut b, p_data, mode, alloc);
-    let pool = projections.0.as_slice();
+    let pool = projections.as_slice();
     let pool_len = u32::try_from(pool.len()).unwrap_or(1);
     let pa = pool[usize::try_from(rng.below(pool_len)).unwrap_or(0)];
     let pb = pool[usize::try_from(rng.below(pool_len)).unwrap_or(0)];
@@ -2641,7 +2641,7 @@ fn generate_freeform_multiblock_flow<'a>(
 
     let mode = rng.below(3);
     let projections = build_projection_pool(&mut b, p_data, mode, alloc);
-    let pool = projections.0.as_slice();
+    let pool = projections.as_slice();
     let pool_len = u32::try_from(pool.len()).unwrap_or(1);
 
     let bb0 = b.block();
@@ -2652,7 +2652,7 @@ fn generate_freeform_multiblock_flow<'a>(
     // Entry block switches into two parallel work blocks that reconverge at `bb3`.
     b.start(bb0);
     let entry_steps = 1 + rng.below(2);
-    let release = move |v: Vec<Loan>| v.drop_with(alloc);
+    let release = move |v: Vec<Loan>| drop(v);
     let mut entry_tp_loans = LinearGuard::new(Vec::new(), release);
     let mut active_ref_mask = 0u8;
     for _ in 0..entry_steps {
@@ -2771,7 +2771,7 @@ pub fn run_soundness_hunter_suite<'a>(
     seed: u64,
     count: u32,
     alloc: Alloc<'a>,
-) -> HunterSummary<'a> {
+) -> HunterSummary {
     let mut summary = HunterSummary {
         gallery_checked: 0,
         gallery_ub_caught_by_both: 0,
@@ -2805,7 +2805,7 @@ pub fn run_soundness_hunter_suite<'a>(
             Some(trace) if checker_accepted => {
                 summary.soundness_holes = summary.soundness_holes.saturating_add(1);
                 if summary.first_hole.is_none() {
-                    let mut description = HoleDescription { text: guard(String::new(), alloc) };
+                    let mut description = HoleDescription { text: String::new() };
                     if let Err(error) = write!(description, "gallery[{name}]: {trace}") {
                         panic!("format gallery witness: {error:?}");
                     }
@@ -2838,7 +2838,7 @@ pub fn run_soundness_hunter_suite<'a>(
             (true, Some(trace)) => {
                 summary.soundness_holes = summary.soundness_holes.saturating_add(1);
                 if summary.first_hole.is_none() {
-                    let mut description = HoleDescription { text: guard(String::new(), alloc) };
+                    let mut description = HoleDescription { text: String::new() };
                     if let Err(error) = write!(description, "random[{idx}]: {trace}\n--- FLOW ---\n") {
                         panic!("format random witness: {error:?}");
                     }
@@ -2894,17 +2894,17 @@ mod tests {
         let counting = blaze_own::testing::Counting::new(crate::test_alloc());
         let erased = blaze_own::Erased::new(&counting);
         { let alloc = erased.handle();
-            let mut nodes = guard(Vec::new(), alloc);
-            let mut hashes = guard(BTreeMap::new(), alloc);
+            let mut nodes = Vec::new();
+            let mut hashes = BTreeMap::new();
             let causes = [ConflictCause::NONE; MAX_TRACKED_LOANS];
             let step = TraceStep { stmt: flow.entry(), index_choice: None, branch_target: None };
-            enqueue_unique(&mut nodes.0, &mut hashes.0, 4, &a, &causes, 0, step, alloc);
+            enqueue_unique(&mut nodes, &mut hashes, 4, &a, &causes, 0, step, alloc);
             // Force both states into the same chain, then probe its head and tail.
-            hashes.0.insert(b.fingerprint(), 0);
-            enqueue_unique(&mut nodes.0, &mut hashes.0, 4, &b, &causes, 0, step, alloc);
-            hashes.0.insert(a.fingerprint(), 1);
+            hashes.insert(b.fingerprint(), 0);
+            enqueue_unique(&mut nodes, &mut hashes, 4, &b, &causes, 0, step, alloc);
+            hashes.insert(a.fingerprint(), 1);
             for state in [&a, &b] {
-                enqueue_unique(&mut nodes.0, &mut hashes.0, 4, state, &causes, 0, step, alloc);
+                enqueue_unique(&mut nodes, &mut hashes, 4, state, &causes, 0, step, alloc);
             }
             assert_eq!(nodes.0.len(), 2);
             assert_eq!(nodes.0[0].state, a);

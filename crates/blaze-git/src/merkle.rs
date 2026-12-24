@@ -686,7 +686,7 @@ fn commit_metadata_suffix(raw_git_commit: &[u8]) -> &[u8] {
 
 /// Strips non-standard commit headers (only invoked when `GitEnginePlant::DropCommitExtraHeaders`
 /// is active in a DST planted-bug control!).
-fn strip_extra_commit_headers<'a>(raw: &[u8], alloc: Alloc<'a>) -> Scratch<'a, u8> {
+fn strip_extra_commit_headers<'a>(raw: &[u8], alloc: Alloc<'a>) -> Scratch<u8> {
     let mut out = Scratch::with_capacity(raw.len(), alloc);
     let mut skipping_continuation = false;
     let mut body = false;
@@ -1272,16 +1272,16 @@ impl<'a, S: DualObjectStore<'a> + ?Sized> ObjectStore<'a> for DualAsGitStore<'_,
     }
 }
 
-struct StoredDual<'a> {
+struct StoredDual {
     sha1: Oid,
     kind: ObjectKind,
-    body: Scratch<'a, u8>,
+    body: Scratch<u8>,
 }
 
 /// Pure sans-IO in-memory [`DualObjectStore`] in the caller's [`Alloc`] (for DSTs & unit tests).
 pub struct SimDualStore<'a> {
     alloc: Alloc<'a>,
-    by_b3: Guarded<'a, Map<B3Id, StoredDual<'a>, BuildKeyHasher>>,
+    by_b3: Guarded<'a, Map<B3Id, StoredDual, BuildKeyHasher>>,
     sha1_index: Guarded<'a, Map<Oid, B3Id, BuildKeyHasher>>,
 }
 

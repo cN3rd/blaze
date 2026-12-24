@@ -895,7 +895,7 @@ impl<'c> Layer<'_, '_, 'c> {
             return Err(ImageError::Count { what: "statics", count: wide(defs.len()) });
         };
         let alloc = self.alloc;
-        let mut statics = LinearGuard::new(statics, |v| v.drop_with(alloc));
+        let mut statics = LinearGuard::new(statics, |v| drop(v));
         // Every static's memory first, so that their values may name one another.
         for def in defs {
             let record = held(records, &def.record, self.input.arch)?;
@@ -1136,7 +1136,7 @@ pub fn lay_in<'r, A: Allocator + Copy>(
     bases.mappings(input.page, geometry.area, 0)?;
     let erased = Erased::new(alloc);
     let alloc = erased.handle();
-    let mut scratch = LinearGuard::new(CapVec::new(), |bytes| bytes.drop_with(alloc));
+    let mut scratch = LinearGuard::new(CapVec::new(), |bytes| drop(bytes));
     let mut layer = Layer {
         limits,
         input: *input,

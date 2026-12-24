@@ -583,7 +583,7 @@ fn proof_db_bounded_capacity_conflict_refusal_and_round_trip_serialization() {
 
         // Round-trip encode -> decode (Rule 26).
         let mut encoded = LinearGuard::new(CompactVec::new(), |v: CompactVec<u8>| {
-            v.drop_with(*alloc.alloc());
+            drop(v);
         });
         let written = {  db.encode(&mut encoded) }
             .unwrap_or_else(|_| panic!("proof database encoding failed"));
@@ -610,7 +610,7 @@ fn proof_db_bounded_capacity_conflict_refusal_and_round_trip_serialization() {
 
         // Re-encoding decoded DB produces byte-for-byte identical output (Rule 25).
         let mut re_encoded = LinearGuard::new(CompactVec::new(), |v: CompactVec<u8>| {
-            v.drop_with(*alloc.alloc());
+            drop(v);
         });
         ({  decoded.encode(&mut re_encoded) })
             .unwrap_or_else(|_| panic!("proof database encoding failed"));
@@ -618,7 +618,7 @@ fn proof_db_bounded_capacity_conflict_refusal_and_round_trip_serialization() {
 
         // Flipping a payload byte triggers ChecksumMismatch loudly!
         let mut corrupted = LinearGuard::new(CompactVec::new(), |v: CompactVec<u8>| {
-            v.drop_with(*alloc.alloc());
+            drop(v);
         });
         {  corrupted.extend_from_slice(encoded.as_slice()); }
         *some(corrupted.as_mut_slice().get_mut(20)) ^= 0x01;
@@ -1058,7 +1058,7 @@ fn dogfood_blaze_subsystem_codedb_queries_proof_cache_and_unsafe_discharge() {
 
         // Check the exact guidance for the outstanding obligation.
         let mut diag = LinearGuard::new(CompactVec::new(), |v: CompactVec<u8>| {
-            v.drop_with(*alloc.alloc());
+            drop(v);
         });
         let ffi_rec = code_db.item(id_ffi)?;
         let emitted = { 

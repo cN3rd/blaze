@@ -82,7 +82,7 @@ fn text(write: impl FnOnce(&mut crate::put::TextSink<'_, '_>)) -> StdString {
         alloc)
     };
     let rendered = StdString::from(out.as_str());
-    out.drop_with(cx);
+    drop(out);
     rendered
 }
 
@@ -634,7 +634,7 @@ fn combinators_compose() {
         let first = <[u32; 3]>::try_from(out.as_slice());
         let invalid = sep_by("1, x", ", ", &mut out, u32::parse);
         let appended = <[u32; 4]>::try_from(out.as_slice());
-        out.drop_with(cx);
+        drop(out);
         assert!(matches!(rest, Ok("]")));
         assert!(matches!(first, Ok([1, 2, 3])), "{first:?}");
         match invalid {
@@ -711,7 +711,7 @@ fn human_units() {
 // Reflection and assertions can unwind while borrowing the vector.
 fn check_vec<T>(items: impl IntoIterator<Item = T>, check: impl FnOnce(&cap::Vec<T>)) {
     let cx = heap();
-    let mut v = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<T>| v.drop_with(cx));
+    let mut v = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<T>| drop(v));
     {  v.extend(items) };
     check(&v);
 }
@@ -1212,7 +1212,7 @@ fn the_arena_forms_match_format() {
             };
             let capacity = grown.capacity();
             let mismatch = (grown.as_str() != want).then(|| StdString::from(grown.as_str()));
-            grown.drop_with(arena);
+            drop(grown);
             if let Some(got) = mismatch {
                 let value = format!("{n}, {name:?}");
                 return Err(Broken::Oracle(TextBroken::Wrote { what: "frame_text_in", value, got, want: want.clone() }));

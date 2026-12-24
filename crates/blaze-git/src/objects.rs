@@ -212,8 +212,8 @@ impl StagedCounts {
 }
 
 /// One pending directory comparison between a `HEAD` tree object and a slice of `.git/index`.
-pub struct DiffDir<'a> {
-    pub prefix: Guarded<'a, String>,
+pub struct DiffDir {
+    pub prefix: String,
     pub tree_oid: Oid,
     pub cache_node: Option<u32>,
     pub index_start: usize,
@@ -221,9 +221,9 @@ pub struct DiffDir<'a> {
     pub depth: u16,
 }
 
-impl<'a> DiffDir<'a> {
-    fn child_path(&self, name: &[u8], alloc: Alloc<'a>) -> Result<Guarded<'a, String>, GitError> {
-        if self.prefix.0.len() + usize::from(!self.prefix.0.is_empty()) + name.len() > crate::MAX_PATH_BYTES {
+impl<'a> DiffDir {
+    fn child_path(&self, name: &[u8], alloc: Alloc<'a>) -> Result<String, GitError> {
+        if self.prefix.len() + usize::from(!self.prefix.is_empty()) + name.len() > crate::MAX_PATH_BYTES {
             return Err(GitError {
                 file: GitFile::TreeObject(self.tree_oid), at: 0, kind: ErrorKind::BudgetExceeded,
             });
@@ -231,21 +231,21 @@ impl<'a> DiffDir<'a> {
         let name = core::str::from_utf8(name).map_err(|e| GitError {
             file: GitFile::TreeObject(self.tree_oid), at: crate::offset(e.valid_up_to()), kind: ErrorKind::Malformed,
         })?;
-        let mut path = guard(String::from(self.prefix.0.as_str()), alloc);
-        if !path.0.is_empty() {
-            path.0.push('/');
+        let mut path = String::from(self.prefix.as_str());
+        if !path.is_empty() {
+            path.push('/');
         }
-        path.0.push_str(name);
+        path.push_str(name);
         Ok(path)
     }
 }
 
 /// Incremental sans-IO staged-diff engine with `TREE` cache-tree subtree pruning.
 pub struct StagedDiff<'a> {
-    queue: Guarded<'a, Vec<DiffDir<'a>>>,
+    queue: Vec<DiffDir>,
     pub counts: StagedCounts,
     /// Per-path staged changes (populated only when `detail == Detail::Full`).
-    pub staged_entries: Guarded<'a, Vec<(Guarded<'a, String>, FileStatus)>>,
+    pub staged_entries: Vec<(Guarded<'a, String>, FileStatus)>,
     detail: Detail,
     limits: Limits,
     remaining_entries: u32,
@@ -276,9 +276,9 @@ impl<'a> StagedDiff<'a> {
         alloc: Alloc<'a>,
     ) -> StagedDiff<'a> {
         let mut diff = StagedDiff {
-            queue: guard(Vec::new(), alloc),
+            queue: Vec::new(),
             counts: StagedCounts::default(),
-            staged_entries: guard(Vec::new(), alloc),
+            staged_entries: Vec::new(),
             detail,
             limits,
             // The caller's untracked scan budget does not apply to staged paths.
@@ -298,8 +298,8 @@ impl<'a> StagedDiff<'a> {
         }
 
         let root_node = index.cache_tree.and_then(|nodes| (!nodes.is_empty()).then_some(0u32));
-        diff.queue.0.push(DiffDir {
-            prefix: guard(String::new(), alloc),
+        diff.queue.push(DiffDir {
+            prefix: String::new(),
             tree_oid: root_tree,
             cache_node: root_node,
             index_start: 0,
@@ -310,7 +310,7 @@ impl<'a> StagedDiff<'a> {
     }
 
     pub fn is_done(&self) -> bool {
-        self.queue.0.is_empty() || (self.detail == Detail::Presence && self.counts.total() > 0)
+        self.queue.is_empty() || (self.detail == Detail::Presence && self.counts.total() > 0)
     }
 
     /// Collect all tree OIDs needed by currently queued directories.
@@ -332,7 +332,7 @@ impl<'a> StagedDiff<'a> {
         if self.is_done() {
             return Ok(());
         }
-        for item in self.queue.0.iter() {
+        for item in self.queue.iter() {
             if !cached(&item.tree_oid) && !seen.contains(&item.tree_oid) {
                 let file = GitFile::TreeObject(item.tree_oid);
                 out.try_reserve(1).map_err(|why| GitError::allocation(file, out.len(), why.into()))?;
@@ -363,11 +363,11 @@ impl<'a> StagedDiff<'a> {
     ) -> Result<(), GitError>
     {
         if self.is_done() {
-            self.queue.0.clear();
+            self.queue.clear();
             return Ok(());
         }
-        let batch = core::mem::replace(&mut self.queue, guard(Vec::new(), alloc));
-        for dir in batch.0.iter() {
+        let batch = core::mem::replace(&mut self.queue, Vec::new());
+        for dir in batch.iter() {
             if self.detail == Detail::Presence && self.counts.total() > 0 {
                 break;
             }
@@ -391,12 +391,12 @@ impl<'a> StagedDiff<'a> {
     fn diff_one_dir(
         &mut self,
         index: IndexView<'_>,
-        dir: &DiffDir<'a>,
+        dir: &DiffDir,
         tree_bytes: &[u8],
         alloc: Alloc<'a>,
     ) -> Result<(), GitError>
     {
-        let prefix_len = if dir.prefix.0.is_empty() { 0 } else { dir.prefix.0.len() + 1 };
+        let prefix_len = if dir.prefix.is_empty() { 0 } else { dir.prefix.len() + 1 };
         let mut tree_iter = TreeIter::new(dir.tree_oid, tree_bytes);
         let mut next_tree = tree_iter.next_entry()?;
         let mut idx_pos = dir.index_start;
@@ -540,7 +540,7 @@ impl<'a> StagedDiff<'a> {
             return;
         }
         if let Ok(s) = core::str::from_utf8(path) {
-            self.staged_entries.0.push((guard(String::from(s), alloc), status));
+            self.staged_entries.push((String::from(s), status));
         }
     }
 
@@ -548,7 +548,7 @@ impl<'a> StagedDiff<'a> {
         &mut self,
         index: IndexView<'_>,
         te: TreeEntry<'_>,
-        dir: &DiffDir<'a>,
+        dir: &DiffDir,
         alloc: Alloc<'a>,
     ) -> Result<(), GitError>
     {
@@ -560,12 +560,12 @@ impl<'a> StagedDiff<'a> {
             // them as unmerged (`UU`/`UD`/etc.), not as staged deletions.
             if !index.conflicts.is_empty() || self.detail == Detail::Full {
                 let full = dir.child_path(te.name, alloc)?;
-                if !index.conflicts.is_empty() && index.has_conflict(full.0.as_bytes()) {
+                if !index.conflicts.is_empty() && index.has_conflict(full.as_bytes()) {
                     return Ok(());
                 }
                 self.counts.deleted = self.counts.deleted.saturating_add(1);
-                if self.detail == Detail::Full && !full.0.is_empty() {
-                    self.staged_entries.0.push((full, FileStatus::Deleted));
+                if self.detail == Detail::Full && !full.is_empty() {
+                    self.staged_entries.push((full, FileStatus::Deleted));
                 }
             } else {
                 self.counts.deleted = self.counts.deleted.saturating_add(1);
@@ -590,7 +590,7 @@ impl<'a> StagedDiff<'a> {
 
     fn enqueue_subdir(
         &mut self,
-        parent: &DiffDir<'a>,
+        parent: &DiffDir,
         name: &[u8],
         tree_oid: Oid,
         cache_node: Option<u32>,
@@ -607,7 +607,7 @@ impl<'a> StagedDiff<'a> {
                 kind: ErrorKind::DepthExceeded { most },
             });
         }
-        self.queue.0.push(DiffDir {
+        self.queue.push(DiffDir {
             prefix: parent.child_path(name, alloc)?,
             tree_oid,
             cache_node,
@@ -688,7 +688,7 @@ impl CommitInfo {
         }
     }
 
-    pub fn from_graph(graph: &CommitGraph<'_, '_>, oid: &Oid) -> Option<CommitInfo> {
+    pub fn from_graph(graph: &CommitGraph<'_>, oid: &Oid) -> Option<CommitInfo> {
         let gc = graph.lookup(oid)?;
         let (_, layer, _) = graph.locate(gc.graph_pos)?;
         let mut parents = [Oid([0u8; 20]); 8];
@@ -732,11 +732,11 @@ pub struct AheadBehindWalker<'a> {
     upstream: Oid,
     colors: Guarded<'a, Map<Oid, u8, BuildKeyHasher>>,
     info_cache: Guarded<'a, Map<Oid, CommitInfo, BuildKeyHasher>>,
-    heap: Guarded<'a, Heap4<QueueItem>>,
+    heap: Heap4<QueueItem>,
     /// Commits we need raw commit objects for before continuing.
-    pending_lookup: Scratch<'a, Oid>,
+    pending_lookup: Scratch<Oid>,
     /// Commits queued to be pushed once their `CommitInfo` arrives.
-    pending_push: Scratch<'a, (Oid, u8)>,
+    pending_push: Scratch<(Oid, u8)>,
     non_common_in_heap: usize,
     explored: u32,
     most_commits: u32,
@@ -751,7 +751,7 @@ impl<'a> AheadBehindWalker<'a> {
     fn new_inner(head: Oid, upstream: Oid, limits: Limits, alloc: Alloc<'a>) -> Self {
         let mut colors = guard(Map::with_capacity_and_hasher(64, BuildKeyHasher::default(), alloc), alloc);
         let info_cache = guard(Map::with_capacity_and_hasher(64, BuildKeyHasher::default(), alloc), alloc);
-        let heap = guard(Heap4::new(), alloc);
+        let heap = Heap4::new();
         let pending_lookup = Scratch::new(alloc);
         let mut pending_push = Scratch::new(alloc);
 
@@ -796,7 +796,7 @@ impl<'a> AheadBehindWalker<'a> {
     /// Run as far as possible using `graph` (if present) and cached commit metadata.
     pub fn advance(
         &mut self,
-        graph: Option<&CommitGraph<'_, '_>>,
+        graph: Option<&CommitGraph<'_>>,
         plant: impl Planted<GitStatusPlant>,
     ) -> WalkStep {
         { let alloc = self.colors.1;
@@ -806,7 +806,7 @@ impl<'a> AheadBehindWalker<'a> {
 
     fn advance_inner(
         &mut self,
-        graph: Option<&CommitGraph<'_, '_>>,
+        graph: Option<&CommitGraph<'_>>,
         plant: impl Planted<GitStatusPlant>,
         alloc: Alloc<'a>,
     ) -> WalkStep {
@@ -821,7 +821,7 @@ impl<'a> AheadBehindWalker<'a> {
         while let Some(&(oid, color)) = self.pending_push.get(i) {
             i += 1;
             if let Some(info) = self.lookup_info(oid, graph, alloc) {
-                self.heap.0.push(QueueItem {
+                self.heap.push(QueueItem {
                     generation: info.generation,
                     commit_time: info.commit_time,
                     oid,
@@ -848,7 +848,7 @@ impl<'a> AheadBehindWalker<'a> {
             if self.explored >= self.most_commits {
                 return self.capped();
             }
-            let Some(item) = self.heap.0.pop() else {
+            let Some(item) = self.heap.pop() else {
                 break;
             };
             let raw_flags = self.colors.0.get(&item.oid).copied().unwrap_or(0);
@@ -892,7 +892,7 @@ impl<'a> AheadBehindWalker<'a> {
                 }
                 self.colors.0.insert(parent, next_flags, alloc);
                 if let Some(p_info) = self.lookup_info(parent, graph, alloc) {
-                    self.heap.0.push(QueueItem {
+                    self.heap.push(QueueItem {
                         generation: p_info.generation,
                         commit_time: p_info.commit_time,
                         oid: parent,
@@ -925,7 +925,7 @@ impl<'a> AheadBehindWalker<'a> {
         WalkStep::Done(div)
     }
 
-    fn lookup_info(&mut self, oid: Oid, graph: Option<&CommitGraph<'_, '_>>, alloc: Alloc<'a>) -> Option<CommitInfo>
+    fn lookup_info(&mut self, oid: Oid, graph: Option<&CommitGraph<'_>>, alloc: Alloc<'a>) -> Option<CommitInfo>
     {
         if let Some(&info) = self.info_cache.0.get(&oid) {
             return Some(info);

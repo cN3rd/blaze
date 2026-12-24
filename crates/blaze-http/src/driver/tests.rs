@@ -129,7 +129,7 @@ struct Peer {
 
 impl Drop for Peer {
     fn drop(&mut self) {
-        replace_linear(&mut self.asked, Vec::new()).drop_with(a().local());
+        drop(replace_linear(&mut self.asked, Vec::new()));
     }
 }
 
@@ -153,7 +153,7 @@ struct Server {
 impl Drop for Server {
     fn drop(&mut self) {
         while let Some((_, body)) = self.sent.pop_first() {
-            body.drop_with(a().local());
+            drop(body);
         }
     }
 }
@@ -210,7 +210,7 @@ impl Server {
             bytes.extend_from_slice(head.as_bytes());
             bytes.extend_from_slice(&sent);
             if let Some(previous) = self.sent.insert(String::from_str_in(path, a()), sent) {
-                previous.drop_with(a().local());
+                drop(previous);
             }
             Some((bytes, cut))
         }
@@ -309,7 +309,7 @@ struct Seen {
 
 impl Drop for Seen {
     fn drop(&mut self) {
-        replace_linear(&mut self.body, Vec::new()).drop_with(a().local());
+        drop(replace_linear(&mut self.body, Vec::new()));
     }
 }
 

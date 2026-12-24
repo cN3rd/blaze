@@ -467,7 +467,7 @@ impl<'b, 'a> Remote<'b, 'a> {
             self.check_location(namespace, segment)?;
         }
         let has_sketch = bundle::has_sketch(&bytes).ok_or_else(|| Refusal::new(&object, None, Why::Malformed("truncated bundle manifest")))?;
-        let mut missing = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+        let mut missing = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
         let metrics = if has_sketch && (known.is_some() || self.held.values().any(|it| it.namespace == namespace)) {
             Some(self.reconcile_bundle(&bundle, &bytes, known, &mut missing)?)
         } else {
@@ -554,7 +554,7 @@ impl<'b, 'a> Remote<'b, 'a> {
                 }
             }
         }
-        let mut keys = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut keys = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         keys.extend(local.iter().copied());
         let mut receiver = Reconciler::new(&keys, alloc).map_err(invalid)?;
         let (mut offset, mut at) = (0, 0);
@@ -721,7 +721,7 @@ impl Source for Remote<'_, '_> {
         }
         found.fill(None);
         let alloc = self.alloc;
-        let mut requested = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut requested = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         requested.extend(keys.iter().map(|it| it.key.0));
         let answer = self.find_entries(namespace, &requested).map_err(|it| store_error(&it))?;
         let mut by_key: BTreeMap<[u8; 32], &Entry, Alloc<'_>> = BTreeMap::new_in(alloc);

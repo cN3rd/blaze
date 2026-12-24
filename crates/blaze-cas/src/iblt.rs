@@ -229,8 +229,8 @@ struct Schedule<'a> {
 
 impl Drop for Schedule<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.items, cap::Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.mapping, cap::Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.items, cap::Vec::new()));
+        drop(replace_linear(&mut self.mapping, cap::Vec::new()));
     }
 }
 
@@ -333,8 +333,8 @@ pub struct Decoder<'a> {
 
 impl Drop for Decoder<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.cells, cap::Vec::new()).drop_with(self.local.alloc);
-        replace_linear(&mut self.work, cap::Vec::new()).drop_with(self.local.alloc);
+        drop(replace_linear(&mut self.cells, cap::Vec::new()));
+        drop(replace_linear(&mut self.work, cap::Vec::new()));
     }
 }
 

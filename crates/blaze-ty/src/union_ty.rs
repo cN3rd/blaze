@@ -418,8 +418,8 @@ pub fn may_overlap(
     disjoint_bounds: &[DisjointBound],
     scratch: Alloc<'_>,
 ) -> Result<bool, UnionError> {
-    let mut stack = guard(cap::Vec::new(), scratch);
-    may_overlap_with_stack(tys, a, b, disjoint_bounds, &mut stack.0)
+    let mut stack = cap::Vec::new();
+    may_overlap_with_stack(tys, a, b, disjoint_bounds, &mut stack)
 }
 
 fn may_overlap_with_stack(
@@ -758,7 +758,7 @@ impl<'a> UnionTy<'a> {
         let alloc = self.alloc;
         // Distinct concrete keys cannot overlap. Only polymorphic members need a scan,
         // even if a single generic appears in a large otherwise concrete union.
-        let mut stack = guard(cap::Vec::new(), alloc);
+        let mut stack = cap::Vec::new();
         for ma in members.iter().filter(|m| may_be_polymorphic(tys, m.key)) {
             for mb in members.iter() {
                 if ma.key == mb.key || (mb.key < ma.key && may_be_polymorphic(tys, mb.key)) {
@@ -767,7 +767,7 @@ impl<'a> UnionTy<'a> {
                 let lhs = ma.key.min(mb.key);
                 let rhs = ma.key.max(mb.key);
                 let overlap = {
-                    may_overlap_with_stack(tys, lhs, rhs, &self.disjoint_bounds, &mut stack.0)
+                    may_overlap_with_stack(tys, lhs, rhs, &self.disjoint_bounds, &mut stack)
                 }?;
                 if overlap {
                     return Err(UnionError::ParamOverlap { lhs, rhs });
@@ -1009,19 +1009,19 @@ impl<'a> UnionTy<'a> {
         matched: &[Ty],
         alloc: Alloc<'a>,
     ) -> Result<NarrowResult<'a>, UnionError> {
-        let mut keep = guard(cap::Vec::new(), alloc);
-        ({ keep.0.try_resize(self.members.len(), true) })?;
+        let mut keep = cap::Vec::new();
+        ({ keep.try_resize(self.members.len(), true) })?;
 
         for &ty in matched {
             let key = erase_regions(cx, ty, alloc);
             let pos = self.member_index(key)?;
-            let slot = keep.0.get_mut(pos).ok_or(UnionError::UnknownMember { key })?;
+            let slot = keep.get_mut(pos).ok_or(UnionError::UnknownMember { key })?;
             if !*slot {
                 return Err(UnionError::RedundantArm { key });
             }
             *slot = false;
         }
-        self.retain_members(&keep.0, alloc).map_err(UnionError::AllocationRefused)
+        self.retain_members(&keep, alloc).map_err(UnionError::AllocationRefused)
     }
 
     /// Computes the optimal local-tag layout for this union given `(size, align, niche)` for each
@@ -1137,14 +1137,14 @@ impl<'a> UnionTy<'a> {
     pub fn compute_layout(&self, layouts: &[MemberLayout]) -> Result<UnionLayout, UnionLayoutError> {
         let copy = { blaze_own::cap::try_to_vec(layouts) }
             .map_err(UnionLayoutError::AllocationRefused)?;
-        let mut ordered = guard(copy, self.alloc);
-        ordered.0.sort_unstable_by_key(|l| l.key);
-        for (a, b) in ordered.0.iter().zip(ordered.0.iter().skip(1)) {
+        let mut ordered = copy;
+        ordered.sort_unstable_by_key(|l| l.key);
+        for (a, b) in ordered.iter().zip(ordered.iter().skip(1)) {
             if a.key == b.key && a != b {
                 return Err(UnionLayoutError::ConflictingMember { key: a.key });
             }
         }
-        let mut descriptors = ordered.0.iter();
+        let mut descriptors = ordered.iter();
         self.layout_from(|key| {
             let l = descriptors.find(|l| l.key == key).ok_or(UnionLayoutError::MissingMember { key })?;
             Ok((l.size, l.align, l.niche))
@@ -1183,11 +1183,11 @@ impl<'a> UnionTy<'a> {
     /// sorted tag order.
     pub fn to_ty(&self, cx: &mut TyCx<'_>) -> Ty {
         let scratch = cx.tys.allocator();
-        let mut tys = guard({ cap::Vec::with_capacity(self.members.len()) }, scratch);
+        let mut tys = { cap::Vec::with_capacity(self.members.len()) };
         for m in self.members.iter() {
-            tys.0.push(m.ty);
+            tys.push(m.ty);
         }
-        let list = cx.tys.mk_ty_list(&tys.0);
+        let list = cx.tys.mk_ty_list(&tys);
         cx.tys.union(list)
     }
 
@@ -1304,15 +1304,15 @@ fn visit_union_members<'cx>(
     mut visit: impl FnMut(&mut TyCx<'cx>, Ty) -> Result<(), UnionError>,
 ) -> Result<(), UnionError> {
     let mut pending = crate::GuardedVec::new_in(alloc);
-    let mut seen = guard(cap::BTreeSet::new(), alloc);
+    let mut seen = cap::BTreeSet::new();
     let mut roots = raw.iter().copied();
     while let Some(ty) = pending.pop().or_else(|| roots.next()) {
         if let TyKind::Union(list) = cx.tys.ty_kind(ty) {
             // Shared subgraphs need one visit for deduplication or two to witness
             // duplicates. Further expansion can cost exponentially many visits.
-            let first = seen.0.insert((ty, false));
+            let first = seen.insert((ty, false));
             let repeat = !first && policy == DuplicatePolicy::RejectDuplicate
-                && seen.0.insert((ty, true));
+                && seen.insert((ty, true));
             if first || repeat {
                 for &arg in cx.tys.list(list) {
                     pending.try_push(arg.ty().ok_or(UnionError::UnknownMember { key: ty })?)?;
@@ -1490,12 +1490,12 @@ pub fn check_match_exhaustiveness<A: Allocator>(
 ) -> Result<MatchExhaustiveness<A>, UnionError> {
     let scratch = cx.tys.allocator();
     let member_count = union_ty.members.len();
-    let mut coverage = guard(cap::Vec::new(), scratch);
-    let covered = &mut coverage.0;
+    let mut coverage = cap::Vec::new();
+    let covered = &mut coverage;
     ({ covered.try_resize(member_count, false) })?;
     let mut remaining = member_count;
-    let mut dead_arms = guard(cap::Vec::new(), scratch);
-    let dead_scratch = &mut dead_arms.0;
+    let mut dead_arms = cap::Vec::new();
+    let dead_scratch = &mut dead_arms;
 
     for (arm_idx, &arm) in arms.iter().enumerate() {
         match arm.kind {
@@ -1680,8 +1680,8 @@ use super::{
     fn tags_use_every_u16_value_once_after_deduplication() -> Result<(), UnionError> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut cx = TyCx::new_in(alloc);
-        let mut storage = guard({ <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(65_538) }.map_err(blaze_own::AllocFailure::from)?, alloc);
-        let raw = &mut storage.0;
+        let mut storage = { <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(65_538) }.map_err(blaze_own::AllocFailure::from)?;
+        let raw = &mut storage;
         for id in 0..65_536u32 {
             raw.push(cx.tys.adt(Def(id), List::EMPTY));
         }

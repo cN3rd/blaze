@@ -36,7 +36,7 @@ impl<A: Allocator> Drop for Ident<A> {
     fn drop(&mut self) {
         if let Repr::Heap { text, storage } = &mut self.repr {
             let erased = Erased::new(&*storage);
-            replace_linear(text, cap::String::new()).drop_with(erased.handle());
+            drop(replace_linear(text, cap::String::new()));
         }
     }
 }

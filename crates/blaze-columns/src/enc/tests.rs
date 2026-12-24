@@ -18,7 +18,7 @@ use super::{IdView, IntView, StrView, encode_ids};
 pub(super) type Bytes = LinearGuard<cap::Vec<u8>, fn(cap::Vec<u8>)>;
 
 pub(super) fn buffer() -> Bytes {
-    LinearGuard::new(cap::Vec::new(), |v| v.drop_with(global()))
+    LinearGuard::new(cap::Vec::new(), |v| drop(v))
 }
 
 pub(super) fn global() -> Alloc<'static> {

@@ -30,7 +30,7 @@ use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 /// Scratch vectors contain ordinary Drop values. Bind teardown to the same allocation
 /// grant used for growth, including when a parser refuses input early.
 fn scratch<'a, T>(alloc: Alloc<'a>) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + 'a> {
-    LinearGuard::new(Vec::new(), move |values: Vec<T>| values.drop_with(alloc))
+    LinearGuard::new(Vec::new(), move |values: Vec<T>| drop(values))
 }
 
 pub mod advisory;

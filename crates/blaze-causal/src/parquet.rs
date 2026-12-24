@@ -323,7 +323,7 @@ pub(super) fn validate_forest<A: Allocator, B: Allocator + Copy>(
     let mut sums = { 
         let buffer = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(rows.len().min(crate::graph::INITIAL_ROWS))
             .map_err(|failure| allocation_error("fanout_total", failure.into()))?;
-        LinearGuard::new(buffer, move |v| v.drop_with(scratch))
+        LinearGuard::new(buffer, move |v| drop(v))
     };
     let mut total_ns = 0u64;
     for row in rows {
@@ -478,7 +478,7 @@ pub fn read_causal_parquet<'a>(
     let initial = total_rows.widen_to::<usize>().min(crate::graph::INITIAL_ROWS);
     let buffer = { <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(initial) }
         .map_err(|failure| allocation_error("task_idx", failure.into()))?;
-    let mut rows = LinearGuard::new(buffer, |v| v.drop_with(alloc));
+    let mut rows = LinearGuard::new(buffer, |v| drop(v));
 
     let copy_text = |value: Option<&str>, column: &'static str, row: usize| {
         let text = value.ok_or(CausalParquetError::NullValue { column, row })?;

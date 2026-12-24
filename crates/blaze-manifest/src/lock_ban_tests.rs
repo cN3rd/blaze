@@ -37,7 +37,7 @@ fn uses(file: &str, text: &str, banned: &str, out: &mut Vec<(String, usize)>) {
 /// Read one file at a time and retain only matches.
 fn sources(crates: &std::path::Path, banned: &str, out: &mut Vec<(String, usize)>, alloc: Alloc<'_>) -> std::io::Result<(usize, bool)>
 {
-    let mut work = LinearGuard::new(Vec::new(), |paths: Vec<std::path::PathBuf>| paths.drop_with(alloc));
+    let mut work = LinearGuard::new(Vec::new(), |paths: Vec<std::path::PathBuf>| drop(paths));
     let mut files = 0;
     let mut saw_reader = false;
     for entry in std::fs::read_dir(crates)? {
@@ -74,7 +74,7 @@ fn no_crate_reads_a_lock_by_text() -> std::io::Result<()> {
     let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let banned = banned();
     let alloc = blaze_own::testing::heap().alloc();
-    let mut found = LinearGuard::new(Vec::new(), |hits: Vec<(String, usize)>| hits.drop_with(alloc));
+    let mut found = LinearGuard::new(Vec::new(), |hits: Vec<(String, usize)>| drop(hits));
     {
         let (files, saw_reader) = sources(&crates, &banned, &mut found, alloc)?;
         assert!(files > 1000, "the scan saw the workspace's crates: {files} files under {}", crates.display());

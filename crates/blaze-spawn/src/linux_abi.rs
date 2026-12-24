@@ -1854,7 +1854,7 @@ pub fn encode_linux_dirent64<'a>(
     d_type: u8,
     name: &str,
     alloc: Alloc<'a>,
-) -> Result<GuardedVec<'a, u8>, u16> {
+) -> Result<GuardedVec<u8>, u16> {
     let name_bytes = name.as_bytes();
     let raw_len = 20usize.checked_add(name_bytes.len()).ok_or(EOVERFLOW)?;
     let aligned_len = raw_len.checked_add(7).ok_or(EOVERFLOW)? & !7usize;

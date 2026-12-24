@@ -354,8 +354,8 @@ pub struct Regex<A: Allocator> {
 impl<A: Allocator> Drop for Regex<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.nfa.storage);
-        replace_linear(&mut self.named_captures, cap::Vec::new()).drop_with(erased.handle());
-        replace_linear(&mut self.capture_names, cap::String::new()).drop_with(erased.handle());
+        drop(replace_linear(&mut self.named_captures, cap::Vec::new()));
+        drop(replace_linear(&mut self.capture_names, cap::String::new()));
     }
 }
 
@@ -514,7 +514,7 @@ impl<A: Allocator> Regex<A> {
     ) -> Result<cap::Vec<Match>, RegexError> {
         let max_steps = self.scan_limit(text, max_steps);
         let mut vm = PikeVmScratch::for_scan(self.nfa.state_count(), 2, alloc)?;
-        let mut out = LinearGuard::new(cap::Vec::<Match>::new(), move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(cap::Vec::<Match>::new(), move |v| drop(v));
         let mut remaining = max_steps;
         let mut search_pos = 0usize;
 
@@ -587,7 +587,7 @@ impl<A: Allocator> Regex<A> {
         let mut vm = PikeVmScratch::for_scan(self.nfa.state_count(), slots, alloc)?;
         let mut out = LinearGuard::new(
             <cap::String as blaze_own::cap::TryAlloc>::try_reserved(text.len().min(INITIAL_ITEMS)).map_err(blaze_own::AllocFailure::from).map_err(RegexError::alloc)?,
-            move |v| v.drop_with(alloc),
+            move |v| drop(v),
         );
         let mut remaining = max_steps;
         let mut search_pos = 0usize;
@@ -639,7 +639,7 @@ impl<A: Allocator> Regex<A> {
     ) -> Result<cap::Vec<&'t str>, RegexError> {
         let max_steps = self.scan_limit(text, max_steps);
         let mut vm = PikeVmScratch::for_scan(self.nfa.state_count(), 2, alloc)?;
-        let mut out = LinearGuard::new(cap::Vec::<&'t str>::new(), move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(cap::Vec::<&'t str>::new(), move |v| drop(v));
         let mut remaining = max_steps;
         let mut search_pos = 0usize;
         let mut last_end = 0usize;

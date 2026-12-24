@@ -32,7 +32,7 @@ pub(crate) fn scratch_map<'a, K, V>(alloc: Alloc<'a>) -> ScratchMap<'a, K, V> {
 
 pub(crate) fn scratch_string(alloc: Alloc<'_>) -> ScratchString<'_> {
     fn release(#[blaze::consumes] (text, alloc): WithAlloc<'_, String>) {
-        text.drop_with(alloc);
+        drop(text);
     }
     ScratchString::new((String::new(), alloc), release)
 }
@@ -70,7 +70,7 @@ impl<'a, T> ScratchVec<'a, T> {
 
     pub(crate) fn free(#[blaze::consumes] self) {
         let (values, alloc) = LinearGuard::dismiss(self.0);
-        values.drop_with(alloc);
+        drop(values);
     }
 
     pub(crate) fn alloc(&self) -> Alloc<'a> {
@@ -86,7 +86,7 @@ impl<'a, T> ScratchVec<'a, T> {
 
     fn guard(#[blaze::consumes] values: Vec<T>, alloc: Alloc<'a>) -> Self {
         fn release<T>(#[blaze::consumes] (values, alloc): (Vec<T>, Alloc<'_>)) {
-            values.drop_with(alloc);
+            drop(values);
         }
         Self(Cleanup::<Vec<T>>::new((values, alloc), release::<T>))
     }

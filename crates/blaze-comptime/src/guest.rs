@@ -66,7 +66,7 @@ impl DropWith<Alloc<'_>> for Frames {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         let Self { send, answer } = self;
-        (send, answer).drop_with(alloc);
+        drop((send, answer));
     }
 }
 

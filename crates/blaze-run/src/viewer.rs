@@ -80,7 +80,7 @@ impl fmt::Display for Bad {
 
 impl core::error::Error for Bad {}
 
-fn head(major: u8, value: u64, out: &mut GuardedVec<'_, u8>) {
+fn head(major: u8, value: u64, out: &mut GuardedVec<u8>) {
     let major = major << 5;
     let [_, _, _, _, a, b, c, d] = value.to_be_bytes();
     match value {
@@ -102,7 +102,7 @@ fn head(major: u8, value: u64, out: &mut GuardedVec<'_, u8>) {
 }
 
 /// Pushes the toggle of `hooks` to `on` for `slots` onto `out`.
-pub fn toggle(slots: &[SlotId], hooks: Hooks, on: bool, out: &mut GuardedVec<'_, u8>) {
+pub fn toggle(slots: &[SlotId], hooks: Hooks, on: bool, out: &mut GuardedVec<u8>) {
     head(ARRAY, 5, out);
     head(UINT, VERSION, out);
     head(UINT, TOGGLE, out);
@@ -162,7 +162,7 @@ impl Reader<'_> {
 
 /// The request in `bytes`, its slots pushed to `slots`: at most `most_slots` of them, refused
 /// before any is taken.
-pub fn read(bytes: &[u8], most_slots: usize, slots: &mut GuardedVec<'_, SlotId>) -> Result<Request, Bad> {
+pub fn read(bytes: &[u8], most_slots: usize, slots: &mut GuardedVec<SlotId>) -> Result<Request, Bad> {
     let mut reader = Reader { bytes, at: 0 };
     reader.array(5, "request of five fields")?;
     let found = reader.head(UINT, "schema version")?;

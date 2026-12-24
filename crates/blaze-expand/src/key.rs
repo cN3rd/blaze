@@ -89,7 +89,7 @@ pub fn call_key_of(content: MacroContent, site: DefSite, call: &Call<'_>) -> Cal
 pub fn expansion_key(
     def: &MacroDefinition<'_>,
     call: &Call<'_>,
-    reads: &Reads<'_>,
+    reads: &Reads,
 ) -> ExpansionKey {
     let mut hasher = Hasher::new("blaze v2 expand expansion 1");
     hasher.id(&call_key(def, call).0);

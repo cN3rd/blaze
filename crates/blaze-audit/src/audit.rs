@@ -159,10 +159,10 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
     let Input { lock, members, outside, pins, settings, database, trees, index, today } = input;
     let mut findings = LinearGuard::new(CapVec::new(), |v: CapVec<Finding>| v.drop_with_alloc_elems(alloc));
     let mut not_checked = crate::scratch(alloc);
-    let packages = LinearGuard::new(ordered_packages(lock, alloc), |v: CapVec<_>| v.drop_with(alloc));
+    let packages = LinearGuard::new(ordered_packages(lock, alloc), |v: CapVec<_>| drop(v));
     let parent = LinearGuard::new(
         parents(lock, &packages, members, &mut not_checked, alloc),
-        |v: CapVec<_>| v.drop_with(alloc),
+        |v: CapVec<_>| drop(v),
     );
     let mut pinned_facts = crate::scratch(alloc);
     // The locked package a refusal is about: the least version of that name from that source,
@@ -192,8 +192,8 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
 
     // Sources.
     let (refused, pinned) = check_packages(&packages, outside, pins, settings, trees, alloc);
-    let refused = LinearGuard::new(refused, |v: CapVec<_>| v.drop_with(alloc));
-    let mut pinned = LinearGuard::new(pinned, |v: CapVec<_>| v.drop_with(alloc));
+    let refused = LinearGuard::new(refused, |v: CapVec<_>| drop(v));
+    let mut pinned = LinearGuard::new(pinned, |v: CapVec<_>| drop(v));
     for why in refused.iter() {
         let at = find(why);
         let version = at.map(|(_, it)| it.version.to_string()).unwrap_or_default();

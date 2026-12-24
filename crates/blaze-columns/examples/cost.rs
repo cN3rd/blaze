@@ -129,7 +129,7 @@ fn ints_column(name: &str, values: &[u64], heap: &'static blaze_own::Heap) {
     rows.push(("chosen".to_owned(), IntPolicy::RECORD));
     rows.push(("chosen const".to_owned(), IntPolicy::CONSTANT));
     for (label, policy) in rows {
-        let mut bytes = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap.alloc()));
+        let mut bytes = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         let start = Instant::now();
         let result = { let alloc = heap.alloc(); encode_ints(values, policy, &mut bytes, alloc) };
         let choice = match result {
@@ -227,7 +227,7 @@ fn strs_column(name: &str, strs: &[&[u8]], heap: &'static blaze_own::Heap) {
     rows.push(("chosen".to_owned(), StrPolicy::RECORD));
     let mut buf = std::vec![0u8; strs.iter().map(|s| s.len()).max().unwrap_or(0).max(1 << 16)];
     for (label, policy) in rows {
-        let mut bytes = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap.alloc()));
+        let mut bytes = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         let start = Instant::now();
         let result = { let alloc = heap.alloc(); encode_strs(strs, policy, &mut bytes, alloc) };
         let choice = match result {
@@ -333,7 +333,7 @@ fn scope_ids(heap: &'static blaze_own::Heap) {
         let (mut plain, mut dict) = (0usize, 0usize);
         for (defs, vis) in &records {
             let rows = if pick == 0 { defs } else { vis };
-            let mut bytes = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap.alloc()));
+            let mut bytes = LinearGuard::new(cap::Vec::new(), |v| drop(v));
             let result = { let alloc = heap.alloc(); encode_ids(rows, &mut bytes, alloc) };
             if let Err(e) = result {
                 println!("  {label:<14} refused: {e}");

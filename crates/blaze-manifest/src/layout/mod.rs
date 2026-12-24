@@ -488,9 +488,9 @@ pub struct Layout<'a> {
 impl Drop for Layout<'_> {
     fn drop(&mut self) {
         let alloc = self.alloc;
-        replace_linear(&mut self.manifests, CapVec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.manifests, CapVec::new()));
         for entries in self.listings.values_mut() {
-            take_option(entries).drop_with(alloc);
+            drop(take_option(entries));
         }
     }
 }
@@ -573,12 +573,12 @@ impl<'a> Layout<'a> {
         {
             let slot = self.listings.entry(dir).or_insert(None);
             let Some(entries) = entries else {
-                take_option(slot).drop_with(alloc);
+                drop(take_option(slot));
                 return;
             };
             let mut out = LinearGuard::new(
                 CapVec::with_capacity(entries.len().min(crate::MAX_INITIAL_CAPACITY)),
-                |rows: CapVec<(Text<'a>, bool)>| rows.drop_with(alloc),
+                |rows: CapVec<(Text<'a>, bool)>| drop(rows),
             );
             for entry in entries {
                 // Every inferred target and glob appends a name as one component.
@@ -595,7 +595,7 @@ impl<'a> Layout<'a> {
             if out.windows(2).any(|pair| matches!(pair, [a, b] if a.0 == b.0)) {
                 self.invalid_listing = true;
             }
-            replace_linear(slot, Some(LinearGuard::dismiss(out))).drop_with(alloc);
+            drop(replace_linear(slot, Some(LinearGuard::dismiss(out))));
         }
     }
 

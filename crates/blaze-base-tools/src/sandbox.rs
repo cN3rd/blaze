@@ -178,7 +178,7 @@ fn line(out: &mut String, op: &str, filter: &str, path: &str) -> Result<(), Allo
 /// Nothing under `/bin`, `/usr/bin` or a developer-tools folder: [`HostRoot`] cannot be one.
 pub fn profile_lines(root: &HostRoot<'_>, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     let path = root.path;
-    let mut out = guard(String::new(), alloc);
+    let mut out = String::new();
     line(&mut out, "process-exec", "subpath", path)?;
     line(&mut out, "file-read*", "subpath", path)?;
     for (at, _) in path.match_indices('/').filter(|(at, _)| *at > 0) {
@@ -186,7 +186,7 @@ pub fn profile_lines(root: &HostRoot<'_>, alloc: Alloc<'_>) -> Result<String, Al
             line(&mut out, "file-read-metadata", "literal", parent)?;
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// The folders a profile may name although they hold the machine's tools: the set's own, and
@@ -290,7 +290,7 @@ impl<'t> Answers<'t> {
 /// from the pins file. An answer the file cannot hold is refused (the pins reader refuses it
 /// first; a hand-made [`Answers`] meets it here).
 pub fn answers_file<'t>(answers: &Answers<'t>, alloc: Alloc<'_>) -> Result<String, BadAnswer<'t>> {
-    let mut out = guard(String::new(), alloc);
+    let mut out = String::new();
     for (key, value) in answers.lines() {
         if !crate::pins::answer_ok(value) {
             return Err(BadAnswer::Invalid { key, value });
@@ -299,5 +299,5 @@ pub fn answers_file<'t>(answers: &Answers<'t>, alloc: Alloc<'_>) -> Result<Strin
             Ok::<_, blaze_own::AllocFailure>(out.push_str(part)).map_err(BadAnswer::Memory)?;
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }

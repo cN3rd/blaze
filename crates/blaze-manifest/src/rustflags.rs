@@ -80,7 +80,7 @@ struct Value<'a> {
 
 impl<'a> DropWith<Alloc<'a>> for Value<'a> {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.list.drop_with(alloc);
+        drop(self.list);
     }
 }
 

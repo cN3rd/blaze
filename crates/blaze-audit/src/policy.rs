@@ -58,8 +58,8 @@ impl Default for Settings {
 
 impl DropWith<Alloc<'_>> for Settings {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.allow_unpinned_paths.drop_with(alloc);
-        self.accept.drop_with(alloc);
+        drop(self.allow_unpinned_paths);
+        drop(self.accept);
     }
 }
 

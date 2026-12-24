@@ -391,7 +391,7 @@ impl<'a> DropWith<Alloc<'a>> for WorktreeSyncPlan {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { hits } = self;
-        hits.drop_with(alloc);
+        drop(hits);
     }
 }
 
@@ -465,7 +465,7 @@ fn classify_worktree_hits(
     shared: &[[u8; 32]],
     alloc: Alloc<'_>,
 ) -> Result<WorktreeSyncPlan, DeltaSyncError> {
-    let mut sorted = LinearGuard::new(Vec::new(), move |v: Vec<[u8; 32]>| v.drop_with(alloc));
+    let mut sorted = LinearGuard::new(Vec::new(), move |v: Vec<[u8; 32]>| drop(v));
     let shared = if keys.is_empty() || shared.windows(2).all(|pair| matches!(pair, [a, b] if a <= b)) {
         shared
     } else {
@@ -478,7 +478,7 @@ fn classify_worktree_hits(
     };
     let mut hits = LinearGuard::new(
         <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(keys.len()).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
-        move |v: Vec<WorktreeSyncHit>| v.drop_with(alloc),
+        move |v: Vec<WorktreeSyncHit>| drop(v),
     );
     for &key in keys {
         let kind = if shared.binary_search(&key).is_ok() {
@@ -708,7 +708,7 @@ impl<'a> DropWith<Alloc<'a>> for FunctionDeltaUpgradePlan {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { missing_functions, .. } = self;
-        missing_functions.drop_with(alloc);
+        drop(missing_functions);
     }
 }
 
@@ -737,18 +737,18 @@ pub fn plan_function_delta_upgrade(
     let mut full_segment_bytes = 0u64;
     let mut bloom_guaranteed_missing = LinearGuard::new(
         Vec::new(),
-        move |v: Vec<[u8; 32]>| v.drop_with(alloc),
+        move |v: Vec<[u8; 32]>| drop(v),
     );
     let mut iblt_remote_candidates = LinearGuard::new(
         <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(remote_manifest.functions.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(DeltaSyncError::allocation)?,
-        move |v: Vec<[u8; 32]>| v.drop_with(alloc),
+        move |v: Vec<[u8; 32]>| drop(v),
     );
 
     let mut key_lengths = LinearGuard::new(
         <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(remote_manifest.functions.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(DeltaSyncError::allocation)?,
-        move |v: Vec<([u8; 32], u64)>| v.drop_with(alloc),
+        move |v: Vec<([u8; 32], u64)>| drop(v),
     );
     for entry in remote_manifest.functions {
         if entry.namespace != remote_manifest.namespace {
@@ -782,7 +782,7 @@ pub fn plan_function_delta_upgrade(
 
     let mut missing_keys = LinearGuard::new(
         Vec::new(),
-        move |v: Vec<[u8; 32]>| v.drop_with(alloc),
+        move |v: Vec<[u8; 32]>| drop(v),
     );
     canonicalize(&mut bloom_guaranteed_missing)?;
     if bloom_guaranteed_missing.len() > limits.max_digest_count {
@@ -805,7 +805,7 @@ pub fn plan_function_delta_upgrade(
         );
         let mut scoped_local = LinearGuard::new(
             Vec::new(),
-            move |v: Vec<[u8; 32]>| v.drop_with(alloc),
+            move |v: Vec<[u8; 32]>| drop(v),
         );
         for &k in local_store_index.local_keys {
             if remote_ribbon.contains(&k) {
@@ -886,10 +886,10 @@ pub fn plan_function_delta_upgrade(
     }
     let mut missing_functions = LinearGuard::new(
         <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(missing_keys.len()).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
-        move |v: Vec<FunctionCodeRecordRef>| v.drop_with(alloc),
+        move |v: Vec<FunctionCodeRecordRef>| drop(v),
     );
     // Canonicalization gives every missing key one stable slot, even for shared records.
-    let mut accounted = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
+    let mut accounted = LinearGuard::new(Vec::new(), move |v: Vec<u8>| drop(v));
     accounted.try_resize(missing_keys.len(), 0).map_err(DeltaSyncError::allocation)?;
     let mut delta_bytes = 0u64;
     let mut reused_functions = 0u32;
@@ -938,7 +938,7 @@ fn copy_vec<T: Copy>(values: &[T]) -> Result<Vec<T>, DeltaSyncError> {
 fn filled_vec<T: Copy>(len: usize, value: T, alloc: Alloc<'_>) -> Result<Vec<T>, DeltaSyncError> {
     let mut result = LinearGuard::new(
         <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
-        move |v: Vec<T>| v.drop_with(alloc),
+        move |v: Vec<T>| drop(v),
     );
     for _ in 0..len {
         result.push(value);
@@ -950,7 +950,7 @@ fn sorted_keys(keys: &[[u8; 32]], alloc: Alloc<'_>) -> Result<Vec<[u8; 32]>, Del
     if core::mem::size_of_val(keys) > MAX_BATCH_PAYLOAD_BYTES {
         return Err(DeltaSyncError::DigestLimitExceeded);
     }
-    let mut keys = LinearGuard::new(copy_vec(keys)?, move |v: Vec<[u8; 32]>| v.drop_with(alloc));
+    let mut keys = LinearGuard::new(copy_vec(keys)?, move |v: Vec<[u8; 32]>| drop(v));
     canonicalize(&mut keys)?;
     Ok(LinearGuard::dismiss(keys))
 }
@@ -1067,7 +1067,7 @@ fn read_slot(packed: &[u8], slot: usize, fp_bits: u8) -> Option<u16> {
 }
 
 fn solve(rows: &[Row], fp_bits: u8, body_len: usize, alloc: Alloc<'_>) -> Result<Vec<u8>, DeltaSyncError> {
-    let mut packed = LinearGuard::new(filled_vec(body_len, 0u8, alloc)?, move |v: Vec<u8>| v.drop_with(alloc));
+    let mut packed = LinearGuard::new(filled_vec(body_len, 0u8, alloc)?, move |v: Vec<u8>| drop(v));
     let mut planes = [0u64; 16];
     for (slot, &Row { coeff, rhs }) in rows.iter().enumerate().rev() {
         let mut value = 0u16;
@@ -1125,7 +1125,7 @@ impl RibbonFilter {
         if keys.is_empty() {
             return Ok(Self { num_slots: 0, seed: 0, fp_bits, packed: Vec::new() });
         }
-        let keys = LinearGuard::new(sorted_keys(keys, alloc)?, move |v: Vec<[u8; 32]>| v.drop_with(alloc));
+        let keys = LinearGuard::new(sorted_keys(keys, alloc)?, move |v: Vec<[u8; 32]>| drop(v));
         let n = u64::from(u32::try_from(keys.len()).map_err(DeltaSyncError::slot_overflow)?);
         let overhead = n / 25 + u64::from(n % 25 != 0);
         let mut num_slots = u32::try_from(n + overhead + u64::from(RIBBON_BAND_WIDTH))
@@ -1134,7 +1134,7 @@ impl RibbonFilter {
             let body_len = ribbon_body_len(num_slots, fp_bits)?;
             let mut rows = LinearGuard::new(
                 filled_vec(size(num_slots), Row::default(), alloc)?,
-                move |v: Vec<Row>| v.drop_with(alloc),
+                move |v: Vec<Row>| drop(v),
             );
             for seed in 0..32 {
                 rows.as_mut_slice().fill(Row::default());
@@ -1162,7 +1162,7 @@ impl RibbonFilter {
     pub fn encode(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, DeltaSyncError> {
         let mut frame = LinearGuard::new(
             <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.wire_len()).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
-            move |v: Vec<u8>| v.drop_with(alloc),
+            move |v: Vec<u8>| drop(v),
         );
         let flags = [self.fp_bits, RIBBON_BAND_WIDTH, 0, 0];
         for part in [
@@ -1194,7 +1194,7 @@ impl<'a> DropWith<Alloc<'a>> for RibbonFilter {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { packed, .. } = self;
-        packed.drop_with(alloc);
+        drop(packed);
     }
 }
 
@@ -1393,13 +1393,13 @@ impl RatelessSketch {
     ) -> Result<Self, DeltaSyncError> {
         checked_end(start_index, count, MAX_IBLT_SYMBOLS)?;
         let mut symbols = LinearGuard::new(
-            filled_vec(size(count), CodedSymbol::default(), alloc)?, move |v: Vec<CodedSymbol>| v.drop_with(alloc),
+            filled_vec(size(count), CodedSymbol::default(), alloc)?, move |v: Vec<CodedSymbol>| drop(v),
         );
         if count != 0 {
             if keys.windows(2).all(|pair| matches!(pair, [a, b] if a < b)) {
                 fill_symbols(keys, start_index, seed, symbols.as_mut_slice())?;
             } else {
-                let keys = LinearGuard::new(sorted_keys(keys, alloc)?, move |v: Vec<[u8; 32]>| v.drop_with(alloc));
+                let keys = LinearGuard::new(sorted_keys(keys, alloc)?, move |v: Vec<[u8; 32]>| drop(v));
                 fill_symbols(keys.as_slice(), start_index, seed, symbols.as_mut_slice())?;
             }
         }
@@ -1440,18 +1440,18 @@ impl RatelessSketch {
         if self.start_index != 0 {
             return Err(DeltaSyncError::SketchMismatch);
         }
-        let mut symbols = LinearGuard::new(copy_vec(self.symbols())?, move |v: Vec<CodedSymbol>| v.drop_with(alloc));
+        let mut symbols = LinearGuard::new(copy_vec(self.symbols())?, move |v: Vec<CodedSymbol>| drop(v));
         let mut queue = LinearGuard::new(VecDeque::new(), move |v: VecDeque<usize>| v.drop_with(alloc));
         // At most one outstanding queue entry per row.
-        let mut queued = LinearGuard::new(filled_vec(symbols.len(), false, alloc)?, move |v: Vec<bool>| v.drop_with(alloc));
+        let mut queued = LinearGuard::new(filled_vec(symbols.len(), false, alloc)?, move |v: Vec<bool>| drop(v));
         for (index, (symbol, flag)) in symbols.as_slice().iter().zip(queued.as_mut_slice()).enumerate() {
             if symbol.is_pure(self.seed, index) {
                 queue.try_push_back(index, alloc).map_err(DeltaSyncError::insertion)?;
                 *flag = true;
             }
         }
-        let mut only_local = LinearGuard::new(Vec::new(), move |v: Vec<[u8; 32]>| v.drop_with(alloc));
-        let mut only_remote = LinearGuard::new(Vec::new(), move |v: Vec<[u8; 32]>| v.drop_with(alloc));
+        let mut only_local = LinearGuard::new(Vec::new(), move |v: Vec<[u8; 32]>| drop(v));
+        let mut only_remote = LinearGuard::new(Vec::new(), move |v: Vec<[u8; 32]>| drop(v));
         let next_symbol_count = (symbol_count(symbols.len()) * 2).clamp(16, MAX_IBLT_SYMBOLS);
         while let Some(index) = queue.pop_front() {
             *queued.as_mut_slice().get_mut(index).ok_or(DeltaSyncError::SketchMismatch)? = false;
@@ -1502,7 +1502,7 @@ impl<'a> DropWith<Alloc<'a>> for RatelessSketch {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { symbols, .. } = self;
-        symbols.drop_with(alloc);
+        drop(symbols);
     }
 }
 
@@ -1522,8 +1522,8 @@ impl<'a> DropWith<Alloc<'a>> for PeelOutcome {
     fn drop_with(self, alloc: Alloc<'a>) {
         match self {
             Self::Complete { only_local, only_remote } => {
-                only_local.drop_with(alloc);
-                only_remote.drop_with(alloc);
+                drop(only_local);
+                drop(only_remote);
             }
             Self::NeedMore { next_symbol_count: _ } => {}
         }
@@ -1598,7 +1598,7 @@ pub fn encode_iblt_message(message: &IbltMessage, alloc: Alloc<'_>) -> Result<Ve
         .ok_or(DeltaSyncError::InvalidLength)?;
     let mut bytes = LinearGuard::new(
         <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
-        move |v: Vec<u8>| v.drop_with(alloc),
+        move |v: Vec<u8>| drop(v),
     );
     let mut append = |part: &[u8]| bytes.try_extend_from_slice(part).map_err(DeltaSyncError::allocation);
     append(&IBLT_MAGIC)?;
@@ -1635,7 +1635,7 @@ pub fn encode_iblt_message(message: &IbltMessage, alloc: Alloc<'_>) -> Result<Ve
 fn decode_keys(bytes: &[u8], alloc: Alloc<'_>) -> Result<Vec<[u8; 32]>, DeltaSyncError> {
     let mut keys = LinearGuard::new(
         <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(bytes.len() / 32).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
-        move |v: Vec<[u8; 32]>| v.drop_with(alloc),
+        move |v: Vec<[u8; 32]>| drop(v),
     );
     for chunk in bytes.chunks_exact(32) {
         let key: [u8; 32] = chunk.try_into().map_err(DeltaSyncError::field_width)?;
@@ -1705,7 +1705,7 @@ pub fn decode_iblt_message(bytes: &[u8], limits: DeltaSyncLimits, alloc: Alloc<'
     if is_sketch {
         let mut symbols = LinearGuard::new(
             <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(size(second)).map_err(blaze_own::AllocFailure::from).map_err(DeltaSyncError::allocation)?,
-            move |v: Vec<CodedSymbol>| v.drop_with(alloc),
+            move |v: Vec<CodedSymbol>| drop(v),
         );
         let rows = body.get(8..).ok_or(DeltaSyncError::InvalidLength)?;
         for symbol in rows.chunks_exact(IBLT_SYMBOL_BYTES) {
@@ -1733,7 +1733,7 @@ pub fn decode_iblt_message(bytes: &[u8], limits: DeltaSyncLimits, alloc: Alloc<'
         let keys = body.get(8..).ok_or(DeltaSyncError::InvalidLength)?;
         let local = keys.get(..local_len).ok_or(DeltaSyncError::InvalidLength)?;
         let remote = keys.get(local_len..).ok_or(DeltaSyncError::InvalidLength)?;
-        let only_local = LinearGuard::new(decode_keys(local, alloc)?, move |v: Vec<[u8; 32]>| v.drop_with(alloc));
+        let only_local = LinearGuard::new(decode_keys(local, alloc)?, move |v: Vec<[u8; 32]>| drop(v));
         let only_remote = decode_keys(remote, alloc)?;
         PeelOutcome::Complete { only_local: LinearGuard::dismiss(only_local), only_remote }
     };
@@ -1833,8 +1833,8 @@ impl<'a> DropWith<Alloc<'a>> for IbltPeerSession {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { limits: _, local_keys, remote, difference } = self;
-        local_keys.drop_with(alloc);
-        remote.drop_with(alloc);
+        drop(local_keys);
+        drop(remote);
         difference.drop_with(alloc);
     }
 }
@@ -2314,7 +2314,7 @@ impl DeltaSyncMachine {
             IbltMessage::ReconcileReq(RatelessSketch::from_keys(local_keys, 0, request.symbols, request.seed, alloc)?),
             move |v: IbltMessage| v.drop_with(alloc),
         );
-        let bytes = LinearGuard::new(encode_iblt_message(&message, alloc)?, move |v: Vec<u8>| v.drop_with(alloc));
+        let bytes = LinearGuard::new(encode_iblt_message(&message, alloc)?, move |v: Vec<u8>| drop(v));
         reserve_batch(&mut self.reconcile_frames, 1)?;
         reserve_batch(&mut self.actions, 1)?;
         let start = self.reconcile_bytes.len();
@@ -2377,7 +2377,7 @@ impl DeltaSyncMachine {
                 self.queue_confirmed_missing_keys(namespace, server_only.as_slice(), now_ms, alloc)?;
                 self.flush_pulls(namespace)?;
                 let incoming = blaze_own::replace_linear(client_only, Vec::new());
-                blaze_own::replace_linear(&mut self.last_iblt_client_only, incoming).drop_with(alloc);
+                drop(blaze_own::replace_linear(&mut self.last_iblt_client_only, incoming));
                 self.reconcile = None;
                 self.stats.sync_iblt_decoded_deltas = self.stats.sync_iblt_decoded_deltas
                     .saturating_add(u64::try_from(missing_on_local.saturating_add(missing_on_remote)).unwrap_or(u64::MAX));
@@ -2643,22 +2643,22 @@ impl<'a> DropWith<Alloc<'a>> for DeltaSyncMachine {
             reconcile_frames, reconcile_bytes, last_iblt_client_only, ..
         } = self;
         ribbon.drop_with(alloc);
-        actions.drop_with(alloc);
-        awaiting_ribbon.drop_with(alloc);
-        compile_now.drop_with(alloc);
-        in_flight_pulls.drop_with(alloc);
-        public_pulls.drop_with(alloc);
-        private_pulls.drop_with(alloc);
-        public_pushes.drop_with(alloc);
-        private_pushes.drop_with(alloc);
-        pulled_keys.drop_with(alloc);
-        pull_batches.drop_with(alloc);
-        pushed_records.drop_with(alloc);
-        push_batches.drop_with(alloc);
-        pushed_keys.drop_with(alloc);
-        reconcile_frames.drop_with(alloc);
-        reconcile_bytes.drop_with(alloc);
-        last_iblt_client_only.drop_with(alloc);
+        drop(actions);
+        drop(awaiting_ribbon);
+        drop(compile_now);
+        drop(in_flight_pulls);
+        drop(public_pulls);
+        drop(private_pulls);
+        drop(public_pushes);
+        drop(private_pushes);
+        drop(pulled_keys);
+        drop(pull_batches);
+        drop(pushed_records);
+        drop(push_batches);
+        drop(pushed_keys);
+        drop(reconcile_frames);
+        drop(reconcile_bytes);
+        drop(last_iblt_client_only);
     }
 }
 
@@ -2726,7 +2726,7 @@ use super::*;
             assert!(body.len() == 83 && body[..2] == [0x4c, 0x02]);
             assert!(body[2..].iter().all(|&byte| byte == 0));
             assert!(must(decode_ribbon(bytes, bytes.len())).contains(&[0; 32]));
-            wire.drop_with(alloc);
+            drop(wire);
             ribbon.free(alloc);
         }
         counting.assert_empty();
@@ -2748,7 +2748,7 @@ use super::*;
             ));
             decoded.free(alloc);
             request.free(alloc);
-            req_wire.drop_with(alloc);
+            drop(req_wire);
 
             let response = IbltMessage::ReconcileResp { seed: 7, outcome: PeelOutcome::Complete {
                 only_local: must(copy_vec(&keys)), only_remote: Vec::new(),
@@ -2768,7 +2768,7 @@ use super::*;
             payload[IBLT_HEADER_BYTES + 8 + 32..].copy_from_slice(&keys[0]);
             trailer.copy_from_slice(&domain_hash(IBLT_TRAILER_DOMAIN, payload));
             assert!(decode_error(wire.as_slice(), limits, alloc) == DeltaSyncError::NonCanonicalKeys);
-            wire.drop_with(alloc);
+            drop(wire);
         }
         counting.assert_empty();
     }
@@ -2789,7 +2789,7 @@ use super::*;
             alloc);
             assert!(machine.on_iblt_reconcile_response(wire.as_slice(), &[], PUBLIC, 0, alloc)
                 == Err(DeltaSyncError::ReconcileBudgetExceeded));
-            wire.drop_with(alloc);
+            drop(wire);
             let next = must(machine.begin_iblt_reconcile(&[], 8, 16, alloc));
             assert!(next != first && machine.take_reconcile_action(next));
             machine.free(alloc);
@@ -2826,7 +2826,7 @@ use super::*;
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
             let mut machine = must(DeltaSyncMachine::start(config(DeltaSyncLimits::SHIPPED, 1)));
-            machine.drain_actions().drop_with(alloc);
+            drop(machine.drain_actions());
             let key = NamespacedKey { namespace: PUBLIC, key: numbered_key(1) };
             assert!(must(machine.on_key_needed(key, false, 0, alloc)) == DeltaKeyResolution::QueuedRemoteFetch);
             must(machine.queue_confirmed_missing_keys(PUBLIC, &[key.key], 0, alloc));
@@ -2834,7 +2834,7 @@ use super::*;
             let [DeltaSyncAction::FetchBatch { batch_id, .. }] = actions.as_slice()
                 else { panic!("expected immediate pull") };
             assert!(machine.pull_batch_keys(*batch_id) == Some(&[key.key][..]));
-            actions.drop_with(alloc);
+            drop(actions);
             must(machine.on_ribbon_absent(alloc));
             assert!(machine.compile_now.is_empty());
             machine.free(alloc);
@@ -2935,11 +2935,11 @@ use super::*;
                     }
                 }
                 assert!(posts == 1 && fetched == delta);
-                actions.drop_with(alloc);
-                wire.drop_with(alloc);
+                drop(actions);
+                drop(wire);
                 machine.free(alloc);
             }
-            catalog.drop_with(alloc);
+            drop(catalog);
         }
         counting.assert_empty();
     }
@@ -2961,7 +2961,7 @@ use super::*;
         );
 
         let ribbon = LinearGuard::new(must(RibbonFilter::from_keys(&[key], alloc)), move |v: RibbonFilter| v.drop_with(alloc));
-        let mut ribbon_wire = LinearGuard::new(must(ribbon.encode(alloc)), move |v: Vec<u8>| v.drop_with(alloc));
+        let mut ribbon_wire = LinearGuard::new(must(ribbon.encode(alloc)), move |v: Vec<u8>| drop(v));
         let trailer_at = ribbon_wire.len() - RIBBON_TRAILER_BYTES;
         ribbon_wire.as_mut_slice()[trailer_at] ^= 1;
         tape.reached("ribbon trailer");
@@ -2977,11 +2977,11 @@ use super::*;
         );
         let head = LinearGuard::new(
             encode_owned(IbltMessage::SketchSlice(must(RatelessSketch::from_keys(&[key], 0, 1, seed, alloc))), alloc),
-            move |v: Vec<u8>| v.drop_with(alloc),
+            move |v: Vec<u8>| drop(v),
         );
         let tail = LinearGuard::new(
             encode_owned(IbltMessage::SketchSlice(must(RatelessSketch::from_keys(&[key], 1, 2, seed, alloc))), alloc),
-            move |v: Vec<u8>| v.drop_with(alloc),
+            move |v: Vec<u8>| drop(v),
         );
         tape.reached("truncated packet");
         let truncated_rejected = match peer.on_slice(&head.as_slice()[..head.len() - 1], alloc) {
@@ -3042,7 +3042,7 @@ use super::*;
         let first = must(machine.on_key_needed_planted(named, false, 0, plant, alloc));
         let second = must(machine.on_key_needed_planted(named, false, 1, plant, alloc));
         must(machine.on_tick(11, alloc));
-        let actions = LinearGuard::new(machine.drain_actions(), move |v: Vec<DeltaSyncAction>| v.drop_with(alloc));
+        let actions = LinearGuard::new(machine.drain_actions(), move |v: Vec<DeltaSyncAction>| drop(v));
         let mut emitted = 0;
         for action in actions.as_slice() {
             if let DeltaSyncAction::FetchBatch { batch_id, .. } = action {
@@ -3069,7 +3069,7 @@ use super::*;
 
         // Only a verified record may contribute bytes to the simulated CAS.
         let mut cas = LinearGuard::new(
-            must(filled_vec(3 * payload.len(), 0u8, alloc)), move |v: Vec<u8>| v.drop_with(alloc),
+            must(filled_vec(3 * payload.len(), 0u8, alloc)), move |v: Vec<u8>| drop(v),
         );
         let mut written = 0;
         let attempts = [
@@ -3464,12 +3464,12 @@ use super::*;
             assert!(org_verified.namespace() == org_a);
 
             org_plan.free(alloc);
-            tampered_magic.drop_with(alloc);
-            tampered_body.drop_with(alloc);
+            drop(tampered_magic);
+            drop(tampered_body);
             plan.free(alloc);
-            changed_bzwc01.drop_with(alloc);
-            remote_manifest_fns.drop_with(alloc);
-            local_keys.drop_with(alloc);
+            drop(changed_bzwc01);
+            drop(remote_manifest_fns);
+            drop(local_keys);
         }
         counting.assert_empty();
     }

@@ -42,7 +42,7 @@ fn scan_output<'a, T: DropWith<Alloc<'a>>>(
 }
 
 fn test_text<'a>(a: Alloc<'a>) -> LinearGuard<String, impl FnOnce(String) + 'a> {
-    LinearGuard::new(String::new(), move |v| v.drop_with(a))
+    LinearGuard::new(String::new(), move |v| drop(v))
 }
 
 fn repeat_char<'a>(ch: char, count: usize, a: Alloc<'a>) -> LinearGuard<String, impl FnOnce(String) + 'a> {

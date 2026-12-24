@@ -95,15 +95,15 @@ impl<'a, A: Allocator> DropWith<Alloc<'a>> for AutoOp<A> {
         match self {
             Self::CopyField { path, src_name, dst_name }
             | Self::RenameField { path, from: src_name, to: dst_name, .. } => {
-                path.drop_with(storage);
-                src_name.drop_with(storage);
-                dst_name.drop_with(storage);
+                drop(path);
+                drop(src_name);
+                drop(dst_name);
             }
             Self::InsertDefault { path, name, .. } | Self::DropField { path, name, .. } => {
-                path.drop_with(storage);
-                name.drop_with(storage);
+                drop(path);
+                drop(name);
             }
-            Self::WidenValue { path, .. } | Self::EnumPreserve { path } => path.drop_with(storage),
+            Self::WidenValue { path, .. } | Self::EnumPreserve { path } => drop(path),
         }
     }
 }
@@ -112,8 +112,8 @@ impl<A: core::alloc::AllocatorClone> AutoOp<A> {
     fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         match self {
             AutoOp::CopyField { path, src_name, dst_name } => {
-                let path = LinearGuard::new(cap::String::from(path.as_str()), |s| s.drop_with(alloc));
-                let src = LinearGuard::new(cap::String::from(src_name.as_str()), |s| s.drop_with(alloc));
+                let path = LinearGuard::new(cap::String::from(path.as_str()), |s| drop(s));
+                let src = LinearGuard::new(cap::String::from(src_name.as_str()), |s| drop(s));
                 AutoOp::CopyField {
                     dst_name: cap::String::from(dst_name.as_str()),
                     path: LinearGuard::dismiss(path),
@@ -121,8 +121,8 @@ impl<A: core::alloc::AllocatorClone> AutoOp<A> {
                 }
             }
             AutoOp::RenameField { path, from, to, widen } => {
-                let path = LinearGuard::new(cap::String::from(path.as_str()), |s| s.drop_with(alloc));
-                let from = LinearGuard::new(cap::String::from(from.as_str()), |s| s.drop_with(alloc));
+                let path = LinearGuard::new(cap::String::from(path.as_str()), |s| drop(s));
+                let from = LinearGuard::new(cap::String::from(from.as_str()), |s| drop(s));
                 AutoOp::RenameField {
                     to: cap::String::from(to.as_str()),
                     path: LinearGuard::dismiss(path),
@@ -131,7 +131,7 @@ impl<A: core::alloc::AllocatorClone> AutoOp<A> {
                 }
             }
             AutoOp::InsertDefault { path, name, value } => {
-                let path = LinearGuard::new(cap::String::from(path.as_str()), |s| s.drop_with(alloc));
+                let path = LinearGuard::new(cap::String::from(path.as_str()), |s| drop(s));
                 AutoOp::InsertDefault {
                     value: value.clone(),
                     name: cap::String::from(name.as_str()),
@@ -139,7 +139,7 @@ impl<A: core::alloc::AllocatorClone> AutoOp<A> {
                 }
             }
             AutoOp::DropField { path, name, preserve_in_unknown } => {
-                let path = LinearGuard::new(cap::String::from(path.as_str()), |s| s.drop_with(alloc));
+                let path = LinearGuard::new(cap::String::from(path.as_str()), |s| drop(s));
                 AutoOp::DropField {
                     name: cap::String::from(name.as_str()),
                     path: LinearGuard::dismiss(path),
@@ -348,9 +348,9 @@ impl<A: Allocator> Drop for RenameConflict<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         let storage = erased.handle();
-        replace_linear(&mut self.path, cap::String::new()).drop_with(storage);
-        replace_linear(&mut self.removed, cap::Vec::new()).drop_with_alloc_elems(storage);
-        replace_linear(&mut self.added, cap::Vec::new()).drop_with_alloc_elems(storage);
+        drop(replace_linear(&mut self.path, cap::String::new()));
+        drop(replace_linear(&mut self.removed, cap::Vec::new()));
+        drop(replace_linear(&mut self.added, cap::Vec::new()));
     }
 }
 
@@ -391,10 +391,10 @@ impl<'a, A: Allocator> DropWith<Alloc<'a>> for BreakingDelta<A> {
         match self {
             Self::AddedRequiredFieldNoDefault { path, .. }
             | Self::IncompatibleTypeChange { path, .. }
-            | Self::NarrowingConversion { path, .. } => path.drop_with(storage),
+            | Self::NarrowingConversion { path, .. } => drop(path),
             Self::RemovedEnumVariant { path, variant } => {
-                path.drop_with(storage);
-                variant.drop_with(storage);
+                drop(path);
+                drop(variant);
             }
             Self::AmbiguousRenameOrSplit { conflict } => drop(conflict),
         }
@@ -425,7 +425,7 @@ impl<A: core::alloc::AllocatorClone> BreakingDelta<A> {
                 }
             }
             BreakingDelta::RemovedEnumVariant { path, variant } => {
-                let path = LinearGuard::new(cap::String::from(path.as_str()), |s| s.drop_with(alloc));
+                let path = LinearGuard::new(cap::String::from(path.as_str()), |s| drop(s));
                 BreakingDelta::RemovedEnumVariant {
                     variant: cap::String::from(variant.as_str()),
                     path: LinearGuard::dismiss(path),
@@ -945,8 +945,8 @@ enum DiffTask<'a, A: Allocator> {
 impl<'a, A: Allocator> DropWith<Alloc<'a>> for DiffTask<'_, A> {
     fn drop_with(self, storage: Alloc<'a>) {
         match self {
-            Self::StructFields { parent_path, .. } => parent_path.drop_with(storage),
-            Self::CompareTypes { path, .. } => path.drop_with(storage),
+            Self::StructFields { parent_path, .. } => drop(parent_path),
+            Self::CompareTypes { path, .. } => drop(path),
         }
     }
 }
@@ -970,7 +970,7 @@ fn plan_text<'a>(
     storage: Alloc<'a>,
 ) -> Result<LinearGuard<cap::String, impl FnOnce(cap::String) + 'a>, StateError> {
     let name = {  blaze_own::cap::try_to_owned(text) }?;
-    Ok(LinearGuard::new(name, move |s| s.drop_with(storage)))
+    Ok(LinearGuard::new(name, move |s| drop(s)))
 }
 
 fn join_dotted<'a>(
@@ -1034,7 +1034,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
     while let Some(task) = stack.pop() {
         match task {
             DiffTask::StructFields { parent_path, v1_fields, v2_fields } => {
-                let parent_path = LinearGuard::new(parent_path, |s| s.drop_with(storage));
+                let parent_path = LinearGuard::new(parent_path, |s| drop(s));
                 tick_schema_walk(&mut steps)?;
                 diff_field_list(
                     parent_path.as_str(),
@@ -1050,7 +1050,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
                 )?;
             }
             DiffTask::CompareTypes { path, v1_ty, v2_ty } => {
-                let mut path = LinearGuard::new(path, |s| s.drop_with(storage));
+                let mut path = LinearGuard::new(path, |s| drop(s));
                 tick_schema_walk(&mut steps)?;
                 match check_direct_type(v1_ty, v2_ty, plant)? {
                     DirectTypeCheck::Identical => {}
@@ -1133,7 +1133,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
                         (TypeDesc::Enum(e1), TypeDesc::Enum(e2)) => {
                             // The wire plan has no active-variant selector. Only additive
                             // changes can safely leave every existing payload untouched.
-                            let mut variants = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
+                            let mut variants = LinearGuard::new(cap::BTreeMap::new(), |m| drop(m));
                             for variant in e2.variants.as_slice() {
                                 let _ = variants.insert(variant.name.as_str(), variant);
                             }
@@ -1169,7 +1169,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy + core::alloc::AllocatorClone>(
                             TypeDesc::EcsWorld { components: c2 },
                         ) => {
                             let (c1, c2) = (c1.as_slice(), c2.as_slice());
-                            let mut components = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
+                            let mut components = LinearGuard::new(cap::BTreeMap::new(), |m| drop(m));
                             for component in c2 {
                                 let _ = components.insert(component.name.as_str(), component);
                             }
@@ -1274,14 +1274,14 @@ fn diff_field_list<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
 
     // verify_hash already established unique field IDs and names. Keep declaration
     // order for emitted operations, using borrowed indexes only for lookup.
-    let mut by_id = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
-    let mut by_name = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
+    let mut by_id = LinearGuard::new(cap::BTreeMap::new(), |m| drop(m));
+    let mut by_name = LinearGuard::new(cap::BTreeMap::new(), |m| drop(m));
     for (idx, field) in v1_fields.iter().enumerate() {
         let _ = by_id.insert(field.id, field);
         let _ = by_name.insert(field.name.as_str(), (idx, field));
     }
-    let mut names = LinearGuard::new(cap::BTreeSet::new(), |s| s.drop_with(storage));
-    let mut claims = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
+    let mut names = LinearGuard::new(cap::BTreeSet::new(), |s| drop(s));
+    let mut claims = LinearGuard::new(cap::BTreeMap::new(), |m| drop(m));
     for field in v2_fields {
         names.insert(field.name.as_str());
         if let Some(source) = field.renamed_from.as_deref() {
@@ -1292,7 +1292,7 @@ fn diff_field_list<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
             }
         }
     }
-    let mut reported = LinearGuard::new(cap::BTreeSet::new(), |s| s.drop_with(storage));
+    let mut reported = LinearGuard::new(cap::BTreeSet::new(), |s| drop(s));
     for f2 in v2_fields {
         tick_schema_walk(steps)?;
         // A reused stable ID must not silently turn a rename into drop + default,

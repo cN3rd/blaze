@@ -310,7 +310,7 @@ impl core::error::Error for TapesError {
 /// on what was written (one checker for both sides); on an error `out` is left as it was given.
 /// Counts and lengths are checked before anything is written, so an over-cap record never
 /// allocates its size.
-pub fn encode(rec: &TapesRecord<'_>, out: &mut GuardedVec<'_, u8>) -> Result<(), TapesError> {
+pub fn encode(rec: &TapesRecord<'_>, out: &mut GuardedVec<u8>) -> Result<(), TapesError> {
     let (least, most) = rec.kind.counts();
     let count = match u32::try_from(rec.tapes.len()) {
         Ok(n) if (least..=most).contains(&idx(n)) => n,
@@ -566,7 +566,7 @@ mod tests {
 
     /// Encodes `rec`, opens it, checks every field and entry, encodes the view again and checks
     /// the bytes are equal; returns the bytes.
-    fn round_trip(rec: &TapesRecord<'_>) -> GuardedVec<'static, u8> {
+    fn round_trip(rec: &TapesRecord<'_>) -> GuardedVec<u8> {
         let mut bytes = GuardedVec::new_in(blaze_own::testing::heap().alloc());
         must_ok(encode(rec, &mut bytes), "a well-formed record encodes");
         let view = must_ok(open(bytes.as_slice()), "written bytes open");

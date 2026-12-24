@@ -275,8 +275,8 @@ struct SymPool {
 
 impl<'a> DropWith<Alloc<'a>> for SymPool {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.nodes.drop_with(alloc);
-        self.ids.drop_with(alloc);
+        drop(self.nodes);
+        drop(self.ids);
     }
 }
 
@@ -475,7 +475,7 @@ impl SymPool {
         let mut const_acc = 0i64;
         let mut terms = LinearGuard::new(
             CompactVec::new(),
-            move |v: CompactVec<LinearTerm>| v.drop_with(alloc),
+            move |v: CompactVec<LinearTerm>| drop(v),
         );
         for &LinearTerm { base, coeff } in inputs {
             self.collect_linear(base, coeff, &mut const_acc, &mut terms, 0, alloc)?;
@@ -835,7 +835,7 @@ fn lower_cfg(
                     let dead = if nonzero { else_bb } else { then_bb };
                     let mut dead_ubs = LinearGuard::new(
                         CompactVec::new(),
-                        move |v: CompactVec<GuardedUb>| v.drop_with(alloc),
+                        move |v: CompactVec<GuardedUb>| drop(v),
                     );
                     lower_cfg(ir, dead, depth + 1, active_guard, env, pool, &mut dead_ubs, alloc)?;
                 }
@@ -1181,7 +1181,7 @@ fn check_instruction_ownership(ir: &FuncIr<'_>, alloc: Alloc<'_>) -> Result<(), 
     let mut owned = blaze_own::cap::try_from_elem(false, ir.insts.len())
         .map_err(|_| TvRejection::AllocFailure)?;
     let result = check_block_ranges(ir, owned.as_mut_slice());
-    owned.drop_with(alloc);
+    drop(owned);
     result
 }
 
@@ -1233,11 +1233,11 @@ pub fn validate_transform_planted(
         let mut pool = LinearGuard::new(SymPool::new(), move |p: SymPool| p.drop_with(alloc));
         let mut src_ubs = LinearGuard::new(
             CompactVec::new(),
-            move |v: CompactVec<GuardedUb>| v.drop_with(alloc),
+            move |v: CompactVec<GuardedUb>| drop(v),
         );
         let mut dst_ubs = LinearGuard::new(
             CompactVec::new(),
-            move |v: CompactVec<GuardedUb>| v.drop_with(alloc),
+            move |v: CompactVec<GuardedUb>| drop(v),
         );
         check_refinement(before, after, plant, &mut pool, &mut src_ubs, &mut dst_ubs, alloc)?;
     }
@@ -1260,14 +1260,14 @@ fn check_refinement(
     let src_ret = {
         let mut src_env = LinearGuard::new(
             blaze_own::cap::try_from_elem(None, before.insts.len()).map_err(|_| TvRejection::AllocFailure)?,
-            move |v: CompactVec<Option<SymId>>| v.drop_with(alloc),
+            move |v: CompactVec<Option<SymId>>| drop(v),
         );
         lower_cfg(before, before.entry, 0, None, &mut src_env, pool, src_ubs, alloc)?
     };
     let dst_ret = {
         let mut dst_env = LinearGuard::new(
             blaze_own::cap::try_from_elem(None, after.insts.len()).map_err(|_| TvRejection::AllocFailure)?,
-            move |v: CompactVec<Option<SymId>>| v.drop_with(alloc),
+            move |v: CompactVec<Option<SymId>>| drop(v),
         );
         lower_cfg(after, after.entry, 0, None, &mut dst_env, pool, dst_ubs, alloc)?
     };
@@ -1323,7 +1323,7 @@ pub fn eval_ir(
         return EvalOutcome::Invalid;
     };
     let outcome = eval_blocks(ir, args, vals.as_mut_slice());
-    vals.drop_with(alloc);
+    drop(vals);
     outcome
 }
 

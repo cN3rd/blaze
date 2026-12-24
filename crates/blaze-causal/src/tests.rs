@@ -50,7 +50,7 @@ fn heap() -> Alloc<'static> {
 fn assert_cone(graph: &CausalGraph<Alloc<'_>>, task_idx: u32, expected: &[u32]) {
     let alloc = heap();
     let cone = { must_ok(graph.impact_cone(task_idx, alloc), "compute impact cone") };
-    let cone = LinearGuard::new(cone, |v| v.drop_with(alloc));
+    let cone = LinearGuard::new(cone, |v| drop(v));
     assert_eq!(cone.as_slice(), expected);
 }
 
@@ -180,7 +180,7 @@ fn forest_top_roots_tie_breaking_and_stage_cutoffs() {
     let graph = attribute_causal_forest(&[r0, c1, r2, c3, c4, r5, c6, r7], alloc);
 
     let top_all = {
-        LinearGuard::new(must_ok(graph.top_roots(10, alloc), "rank roots"), |v| v.drop_with(alloc))
+        LinearGuard::new(must_ok(graph.top_roots(10, alloc), "rank roots"), |v| drop(v))
     };
     assert_eq!(top_all.len(), 4);
     assert_eq!(top_all[0].root_idx, 7);
@@ -189,12 +189,12 @@ fn forest_top_roots_tie_breaking_and_stage_cutoffs() {
     assert_eq!(top_all[3].root_idx, 5);
 
     let top2 = {
-        LinearGuard::new(must_ok(graph.top_roots(2, alloc), "rank roots"), |v| v.drop_with(alloc))
+        LinearGuard::new(must_ok(graph.top_roots(2, alloc), "rank roots"), |v| drop(v))
     };
     assert_eq!(top2.len(), 2);
     assert_eq!((top2[0].root_idx, top2[1].root_idx), (7, 2));
     let empty = {
-        LinearGuard::new(must_ok(graph.top_roots(0, alloc), "rank roots"), |v| v.drop_with(alloc))
+        LinearGuard::new(must_ok(graph.top_roots(0, alloc), "rank roots"), |v| drop(v))
     };
     assert!(empty.is_empty());
 
@@ -319,7 +319,7 @@ fn imported_cycles_and_invalid_indices_cannot_fabricate_paths() {
     assert_cone(&imported, 0, &[]);
     assert_cone(&imported, 5, &[]);
     let roots = {
-        LinearGuard::new(must_ok(imported.top_roots(8, alloc), "rank roots"), |v| v.drop_with(alloc))
+        LinearGuard::new(must_ok(imported.top_roots(8, alloc), "rank roots"), |v| drop(v))
     };
     assert_eq!(roots.len(), 1);
     assert_eq!(roots[0].root_idx, 5);
@@ -366,7 +366,7 @@ fn overbroad_cells_ranks_script_rg_hashing_235_files_first() {
 }
 
 fn check_overbroad_cells(alloc: Alloc<'_>) {
-    let mut labels = LinearGuard::new(Vec::with_capacity(255), |v| v.drop_with(alloc));
+    let mut labels = LinearGuard::new(Vec::with_capacity(255), |v| drop(v));
     labels.push(label(format_args!("Script(rg)")));
     for i in 0..235u32 {
         labels.push(label(format_args!("Bodies(rg::file_{i})")));
@@ -380,7 +380,7 @@ fn check_overbroad_cells(alloc: Alloc<'_>) {
         labels.push(label(format_args!("Bodies(api::fn_{i})")));
     }
 
-    let mut inputs = LinearGuard::new(Vec::with_capacity(labels.len()), |v| v.drop_with(alloc));
+    let mut inputs = LinearGuard::new(Vec::with_capacity(labels.len()), |v| drop(v));
 
     // Task 0: Script(rg) root
     let mut script_rg = task(1, labels[0].as_str(), "rg", StageKind::Scripts, CauseKind::ReadMoved, -1);
@@ -454,7 +454,7 @@ fn check_overbroad_cells(alloc: Alloc<'_>) {
     assert_eq!(rg_row.wasted_descendants, 235);
     assert_eq!(rg_row.subtree_dur_ns, 240_000_000);
 
-    let cells = LinearGuard::new(must_ok(graph.overbroad_cells(10, alloc), "query overbroad cells"), |v| v.drop_with(alloc));
+    let cells = LinearGuard::new(must_ok(graph.overbroad_cells(10, alloc), "query overbroad cells"), |v| drop(v));
     assert_eq!(cells.len(), 2);
     assert_eq!(cells[0].definer_label.as_str(), "Script(rg)");
     assert_eq!(cells[0].cell_kind.as_str(), "script_out");
@@ -544,7 +544,7 @@ fn parquet_round_trip_preserves_all_25_columns_and_metadata() {
 fn check_parquet_round_trip(alloc: Alloc<'_>) {
     use crate::parquet::encode_causal_parquet;
     let defaults = blaze_parquet::Options::DEFAULT;
-    let mut inputs = LinearGuard::new(Vec::with_capacity(9), |v| v.drop_with(alloc));
+    let mut inputs = LinearGuard::new(Vec::with_capacity(9), |v| drop(v));
     let stages = StageKind::ALL;
     let causes = CauseKind::ALL;
 
@@ -590,7 +590,7 @@ fn check_parquet_round_trip(alloc: Alloc<'_>) {
         ..blaze_parquet::Options::DEFAULT
     };
     let grouped = must_ok(crate::write_causal_parquet_with_options(&graph, &meta, options, alloc), "write causal parquet");
-    let grouped = LinearGuard::new(grouped, |v| v.drop_with(alloc));
+    let grouped = LinearGuard::new(grouped, |v| drop(v));
     let (group_meta, group_graph) = must_ok(read_causal_parquet(grouped.as_slice(), alloc), "read causal parquet");
     assert_eq!(group_meta, meta);
     assert_eq!(group_graph, graph);
@@ -740,12 +740,12 @@ fn check_causal_forest(
 ) -> Result<(), Broken<CausalBroken>> {
     let n = tape.range(0..65, "task_count").narrow_or_stop::<usize>();
 
-    let mut labels = LinearGuard::new(Vec::with_capacity(n), |v| v.drop_with(alloc));
+    let mut labels = LinearGuard::new(Vec::with_capacity(n), |v| drop(v));
     for i in 0..n {
         labels.push(label(format_args!("t{i}")));
     }
 
-    let mut inputs = LinearGuard::new(Vec::with_capacity(n), |v| v.drop_with(alloc));
+    let mut inputs = LinearGuard::new(Vec::with_capacity(n), |v| drop(v));
     for i in 0..n {
         let is_root = i == 0 || tape.one_in(4, "is_root");
         let parent_idx = if is_root {
@@ -899,7 +899,7 @@ fn check_causal_forest(
         if row.parent_idx < 0 {
             let cone = must_ok(graph.impact_cone(row.task_idx, alloc), "compute impact cone");
             let got_len = cone.len();
-            cone.drop_with(alloc);
+            drop(cone);
             if got_len != want_fanout_total.widen_to::<usize>() {
                 return Err(Broken::Oracle(CausalBroken::ImpactConeMismatch {
                     task_idx: row.task_idx,
@@ -920,11 +920,11 @@ fn check_causal_forest(
                 && (prev.fanout_total > curr.fanout_total
                     || (prev.fanout_total == curr.fanout_total && prev.root_idx < curr.root_idx)));
         if !ordered {
-            top.drop_with(alloc);
+            drop(top);
             return Err(Broken::Oracle(CausalBroken::TopRootsOrderBroken { at }));
         }
     }
-    top.drop_with(alloc);
+    drop(top);
 
     Ok(())
 }

@@ -96,7 +96,7 @@ impl<'a> FileForm<'a> {
 impl<'a> FromValue<Alloc<'a>> for FileForm<'a> {
     fn from_value(c: &Cursor<'_, '_, Alloc<'a>>) -> Result<FileForm<'a>, ShapeError<Alloc<'a>>> {
         let alloc = *c.alloc();
-        let mut namespaces = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut namespaces = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         let (enabled, bucket, root, sample_per_1024) = c.fields(|f| {
             let enabled = f.take_opt("enabled")?.unwrap_or(true);
             let bucket = f.take_opt("bucket")?;
@@ -143,7 +143,7 @@ struct NamespaceForm<'a> {
 impl Drop for NamespaceForm<'_> {
     fn drop(&mut self) {
         // The name and list were decoded by the same cursor.
-        blaze_own::replace_linear(&mut self.anchors, cap::Vec::new()).drop_with(*self.name.allocator());
+        drop(blaze_own::replace_linear(&mut self.anchors, cap::Vec::new()));
     }
 }
 
@@ -151,7 +151,7 @@ impl<'a> FromValue<Alloc<'a>> for NamespaceForm<'a> {
     fn from_value(c: &Cursor<'_, '_, Alloc<'a>>) -> Result<NamespaceForm<'a>, ShapeError<Alloc<'a>>> {
         c.fields(|f| {
             let name = f.take("name")?;
-            let mut anchors = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(*c.alloc()));
+            let mut anchors = LinearGuard::new(cap::Vec::new(), |v| drop(v));
             read_form_list(&f.cursor("anchors")?, &mut anchors)?;
             Ok(NamespaceForm { name, anchors: LinearGuard::dismiss(anchors) })
         })
@@ -298,7 +298,7 @@ pub(crate) fn read_whole<'a>(
     }
     #[cfg(unix)]
     let mode = metadata.permissions().mode();
-    let mut bytes = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut bytes = LinearGuard::new(cap::Vec::<u8>::new(), move |v| drop(v));
     let mut chunk = [0u8; 8192];
     // One byte past the bound, so a file past it is seen to be.
     let mut reader = file.take(most.saturating_add(1));
@@ -334,7 +334,7 @@ pub(crate) fn joined<'a>(
 ) -> LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + use<'a>> {
     use std::os::unix::ffi::OsStrExt;
     let dir = dir.as_os_str().as_bytes();
-    let mut out = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(cap::Vec::<u8>::new(), move |v| drop(v));
     out.extend_from_slice(dir);
     if !dir.is_empty() && !dir.ends_with(b"/") {
         out.push(b'/');
@@ -528,7 +528,7 @@ impl NamespaceSettings<'_> {
 
 impl Drop for NamespaceSettings<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.anchors, cap::Vec::new()).drop_with(*self.name.allocator());
+        drop(blaze_own::replace_linear(&mut self.anchors, cap::Vec::new()));
     }
 }
 
@@ -571,8 +571,8 @@ pub struct Settings<'a> {
 
 impl Drop for Settings<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.namespaces, cap::Vec::new()).drop_with(self.alloc);
-        blaze_own::replace_linear(&mut self.from, cap::Vec::new()).drop_with(self.alloc);
+        drop(blaze_own::replace_linear(&mut self.namespaces, cap::Vec::new()));
+        drop(blaze_own::replace_linear(&mut self.from, cap::Vec::new()));
     }
 }
 
@@ -610,7 +610,7 @@ fn one<'a, T>(what: &'static str, file: Option<T>, env: Option<T>, from: &mut ca
 
 /// The anchor keys from a named namespace or the public environment variable.
 fn anchors<'a, S: AsRef<str>>(namespace: Option<&str>, texts: &[S], alloc: Alloc<'a>) -> Result<cap::Vec<PublicKey>, SettingsError<'a>> {
-    let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(cap::Vec::new(), |v| drop(v));
     for text in texts {
         let text = text.as_ref();
         match PublicKey::from_hex(text) {
@@ -679,7 +679,7 @@ impl<'a> Settings<'a> {
             Ok(None) => FileForm::absent(),
             Ok(Some(file)) => read_json(&file.bytes, alloc).map_err(|why| SettingsError::Form { at, why })?,
         };
-        let configured = LinearGuard::new(form.namespaces, |v| v.drop_with(alloc));
+        let configured = LinearGuard::new(form.namespaces, |v| drop(v));
         let cat = Place { dir: root, file: CREDENTIALS };
         let creds: CredentialsForm<'a> = match read_whole(as_path(&joined(root, CREDENTIALS, alloc)), FILE_MOST, alloc) {
             Err(why) => return Err(SettingsError::File { at: cat, why }),
@@ -700,7 +700,7 @@ impl<'a> Settings<'a> {
                 })?
             }
         };
-        let mut from = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut from = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         let bucket_form = form.bucket.unwrap_or(BucketForm::ABSENT);
         let endpoint = one("bucket.endpoint (BLAZE_CACHE_ENDPOINT)", bucket_form.endpoint, env_text(env, "BLAZE_CACHE_ENDPOINT", alloc)?, &mut from)?;
         let name = one("bucket.name (BLAZE_CACHE_BUCKET)", bucket_form.name, env_text(env, "BLAZE_CACHE_BUCKET", alloc)?, &mut from)?;
@@ -719,7 +719,7 @@ impl<'a> Settings<'a> {
             name::part("bucket", name)?;
         }
 
-        let mut namespaces = LinearGuard::new(cap::Vec::<NamespaceSettings<'a>>::new(), |v| v.drop_with(alloc));
+        let mut namespaces = LinearGuard::new(cap::Vec::<NamespaceSettings<'a>>::new(), |v| drop(v));
         let mut seen = blaze_own::BTreeSet::new_in(alloc);
         for it in configured.iter() {
             let namespace = name::namespace_named(&it.name)?;
@@ -735,7 +735,7 @@ impl<'a> Settings<'a> {
             if namespaces.iter().any(|it| it.namespace == Namespace::PUBLIC) {
                 return Err(SettingsError::PublicAnchorsTwice);
             }
-            let mut texts = LinearGuard::new(cap::Vec::<&str>::new(), |v| v.drop_with(alloc));
+            let mut texts = LinearGuard::new(cap::Vec::<&str>::new(), |v| drop(v));
             texts.extend(text.split(',').map(str::trim).filter(|it| !it.is_empty()));
             let name = String::try_from_str_in("public", alloc).map_err(SettingsError::Allocation)?;
             let anchors = anchors(None, texts.as_slice(), alloc)?;

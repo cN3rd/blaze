@@ -348,7 +348,7 @@ fn batch_scratch<T>(
 ) -> Result<BatchScratch<T>, RemoteShardError> {
     static HEAP: Erased<Global> = Erased::new(Global);
     fn release<T>(values: CapVec<T>) {
-        values.drop_with(HEAP.handle());
+        drop(values);
     }
     { 
         let values = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(items.len())

@@ -55,7 +55,7 @@ impl<'a> DropWith<Alloc<'a>> for Unquoted<'_> {
     fn drop_with(self, cx: Alloc<'a>) {
         match self {
             Unquoted::Borrowed(_) => {}
-            Unquoted::Owned(text) => text.drop_with(cx),
+            Unquoted::Owned(text) => drop(text),
         }
     }
 }
@@ -66,7 +66,7 @@ impl<'a> DropWith<Bump<'a>> for Unquoted<'_> {
     fn drop_with(self, cx: Bump<'a>) {
         match self {
             Unquoted::Borrowed(_) => {}
-            Unquoted::Owned(text) => text.drop_with(cx),
+            Unquoted::Owned(text) => drop(text),
         }
     }
 }
@@ -77,7 +77,7 @@ impl<'a> DropWith<Arena<'a>> for Unquoted<'_> {
     fn drop_with(self, cx: Arena<'a>) {
         match self {
             Unquoted::Borrowed(_) => {}
-            Unquoted::Owned(text) => text.drop_with(cx),
+            Unquoted::Owned(text) => drop(text),
         }
     }
 }

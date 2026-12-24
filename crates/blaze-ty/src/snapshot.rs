@@ -727,13 +727,13 @@ impl TySnapshotView<'_> {
             }
             next[ix(n.tag())] += 1;
         }
-        let mut members = guard(Vec::new(), alloc);
+        let mut members = Vec::new();
         for i in 0..narrow(self.ty_slice_count())? {
-            members.0.clear();
+            members.clear();
             for index in self.ty_slice(TyListId(i)).iter() {
-                members.0.push(Ty(index));
+                members.push(Ty(index));
             }
-            if out.intern_ty_slice(members.0.as_slice()).index() != i {
+            if out.intern_ty_slice(members.as_slice()).index() != i {
                 return Err(Order);
             }
         }

@@ -396,7 +396,7 @@ fn a_full_chain_is_counted_and_stays_correct() {
 type Buffer = LinearGuard<cap::Vec<u8>, fn(cap::Vec<u8>)>;
 
 fn buffer() -> Buffer {
-    LinearGuard::new(cap::Vec::new(), |bytes| bytes.drop_with(heap()))
+    LinearGuard::new(cap::Vec::new(), |bytes| drop(bytes))
 }
 
 fn list_of(base: &ContentId, read: u8) -> Buffer {

@@ -527,7 +527,7 @@ fn intersect_pairs<'id, T: Copy + Ord, A: Allocator>(
     intersect: impl Fn(&T, &T) -> Option<T>,
 ) -> Result<(), CapError> {
     let erased = Erased::new(alloc.alloc());
-    let mut seen = Scoped::new(BTreeSet::new(), erased.handle());
+    let mut seen = BTreeSet::new();
     for a in left.iter() {
         for b in right.iter() {
             if let Some(rule) = intersect(a, b) {

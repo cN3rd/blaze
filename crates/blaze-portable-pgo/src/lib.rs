@@ -735,7 +735,7 @@ pub fn encode_blzpgo(
     let Ok(out) = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_len) else {
         return Err(PortablePgoError::AllocFailure);
     };
-    let mut out = LinearGuard::new(out, move |v: Vec<u8>| v.drop_with(alloc));
+    let mut out = LinearGuard::new(out, move |v: Vec<u8>| drop(v));
 
     push_bytes(&mut out, &PORTABLE_PGO_MAGIC)?;
     push_bytes(&mut out, &PORTABLE_PGO_VERSION.to_le_bytes())?;
@@ -1991,7 +1991,7 @@ mod tests {
         alloc: Alloc<'a>,
     ) -> LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'a> {
         let bytes = { must_ok(encode_blzpgo(pgo, alloc), label) };
-        LinearGuard::new(bytes, move |v| v.drop_with(alloc))
+        LinearGuard::new(bytes, move |v| drop(v))
     }
 
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]

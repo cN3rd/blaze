@@ -110,7 +110,7 @@ impl BodyDigest {
         let limits = ir.limits();
         let mut w = TaggedHasher::new(DOMAIN_BODY_DIGEST);
         let mut work = LinearGuard::new(CompactVec::new(), move |v: CompactVec<StmtId>| {
-            v.drop_with(*alloc.alloc());
+            drop(v);
         });
         work.push(root);
 
@@ -1317,7 +1317,7 @@ impl<'id> ProofDb<'id> {
 
         let mut entries =
             LinearGuard::new(CompactVec::new(), move |v: CompactVec<ProofCert>| {
-                v.drop_with(*alloc.alloc());
+                drop(v);
             });
         ({  entries.try_reserve(count_usize) })
             .map_err(|_| ProofDbError::AllocFailure)?;
@@ -1391,7 +1391,7 @@ impl<'id> ProofDb<'id> {
     /// Releases the backing buffer explicitly.
     #[inline]
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.entries.drop_with(*alloc.alloc());
+        drop(self.entries);
     }
 }
 

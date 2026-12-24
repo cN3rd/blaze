@@ -239,7 +239,7 @@ fn pack_store_bundle_impl<A: Allocator + Copy>(
     let cx = storage.handle();
     let mut unique = LinearGuard::new(
         {  <CapVec::<(Described, usize)> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from)?,
-        |v| v.drop_with(cx),
+        |v| drop(v),
     );
     for (idx, &raw_seg) in segments.iter().enumerate() {
         let described = check_segment(raw_seg)?;
@@ -1383,7 +1383,7 @@ where
     let cx = storage.handle();
     let mut verified_all = LinearGuard::new(
         {  <CapVec::<VerifiedWireSegment<'b, A>> as blaze_own::cap::TryAlloc>::try_reserved(prefix.entries.len()) }.map_err(blaze_own::AllocFailure::from)?,
-        |v| v.drop_with(cx),
+        |v| drop(v),
     );
     let mut remaining = header.executable_len;
     for (index, entry) in prefix.entries.as_slice().iter().enumerate() {
@@ -1924,7 +1924,7 @@ use blaze_cas::plain::{Namespace, check_segment};
         count: usize,
         alloc: Alloc<'a>,
     ) -> (StoreBundleMeta<'static>, StoreBundleSummary, OwnVec<u8, Alloc<'a>>) {
-        let mut segs = LinearGuard::new({ CapVec::with_capacity(count) }, |v| v.drop_with(alloc));
+        let mut segs = LinearGuard::new({ CapVec::with_capacity(count) }, |v| drop(v));
         for i in 0..u32::try_from(count).expect("fixture count") {
             let mut spans = OwnVec::with_capacity_in(512, alloc);
             for j in 0..128u32 {
@@ -1939,7 +1939,7 @@ use blaze_cas::plain::{Namespace, check_segment};
             let segment = make_segment(&[(SpanTable::TAG, spans.as_slice()), (Tag(3), body.as_slice())], alloc);
             segs.push(segment);
         }
-        let mut refs = LinearGuard::new({ CapVec::with_capacity(count) }, |v| v.drop_with(alloc));
+        let mut refs = LinearGuard::new({ CapVec::with_capacity(count) }, |v| drop(v));
         refs.extend(segs.iter().map(|s| s.as_slice()));
         let meta = StoreBundleMeta {
             namespace: Namespace::PUBLIC,

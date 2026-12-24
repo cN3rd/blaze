@@ -182,8 +182,8 @@ fn significant<'a>(
     if text.is_empty() || text.len() > MAX_SOURCE_BYTES {
         return Ok(None);
     }
-    let mut expected = LinearGuard::new(CapVec::<TokenKind>::new(), move |v| v.drop_with(alloc));
-    let mut out = LinearGuard::new(CapVec::<Sig>::new(), move |v| v.drop_with(alloc));
+    let mut expected = LinearGuard::new(CapVec::<TokenKind>::new(), move |v| drop(v));
+    let mut out = LinearGuard::new(CapVec::<Sig>::new(), move |v| drop(v));
     let mut at = 0u32;
     for token in tokenize(text, FrontmatterAllowed::No, cpu) {
         let start = at;
@@ -336,7 +336,7 @@ impl<A: Allocator + Clone> Row<A> {
             }
             Some(run.first()?.start..run.last()?.end)
         };
-        let mut groups = LinearGuard::new(CapVec::<(Arguments, usize)>::new(), |v| v.drop_with(scratch.handle()));
+        let mut groups = LinearGuard::new(CapVec::<(Arguments, usize)>::new(), |v| drop(v));
         for (i, token) in tokens.iter().enumerate() {
             if matches!(token.kind, TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace) {
                 let mut args = Arguments::Other;

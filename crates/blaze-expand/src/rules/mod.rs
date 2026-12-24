@@ -382,7 +382,7 @@ impl fmt::Display for DefError {
 /// the definition, so it holds nothing of the machine and could be written as a record keyed by
 /// the definition's content.
 pub(crate) struct Program<'a> {
-    dispatch: dispatch::Index<'a>,
+    dispatch: dispatch::Index,
     columns: Guarded<'a, ProgramColumns>,
     /// Number of binder slots across all arms.
     pub(crate) binder_count: u32,
@@ -406,13 +406,13 @@ pub(crate) struct ProgramColumns {
 impl<'a> DropWith<Alloc<'a>> for ProgramColumns {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        let _concat = guard(self.concat, alloc);
-        let _ops = guard(self.ops, alloc);
-        let _seps = guard(self.seps, alloc);
-        let _rep_vars = guard(self.rep_vars, alloc);
-        let _reps = guard(self.reps, alloc);
-        let _locs = guard(self.locs, alloc);
-        let _arms = guard(self.arms, alloc);
+        let _concat = self.concat;
+        let _ops = self.ops;
+        let _seps = self.seps;
+        let _rep_vars = self.rep_vars;
+        let _reps = self.reps;
+        let _locs = self.locs;
+        let _arms = self.arms;
     }
 }
 
@@ -482,13 +482,13 @@ pub(crate) fn compile<'d>(def: &'d MacroDefinition<'d>) -> Result<Program<'d>, E
         let mut c = Compiler {
             def: defs,
             program: &mut program,
-            scratch: guard(CapVec::new(), Alloc::of(frame)),
-            open: guard(CapVec::new(), Alloc::of(frame)),
-            flat: guard(CapVec::new(), Alloc::of(frame)),
-            declarations: guard(CapVec::new(), Alloc::of(frame)),
-            binder_slots: guard(CapVec::new(), Alloc::of(frame)),
-            body: Src { close: &body_close.0, base: 0 },
-            params: params_close.as_ref().map(|close| Src { close: &close.0, base: PARAMS }),
+            scratch: CapVec::new(),
+            open: CapVec::new(),
+            flat: CapVec::new(),
+            declarations: CapVec::new(),
+            binder_slots: CapVec::new(),
+            body: Src { close: &body_close, base: 0 },
+            params: params_close.as_ref().map(|close| Src { close: &close, base: PARAMS }),
             frame,
         };
         let result = match (def.kind(), c.params) {
@@ -532,7 +532,7 @@ fn closes<'f>(
     stream: &TokenStream<'_>,
     source: Stream,
     frame: &'f Frame,
-) -> Result<Guarded<'f, CapVec<u32>>, ExpandError> {
+) -> Result<CapVec<u32>, ExpandError> {
     { let alloc = Alloc::of(frame);
         closes_in(stream, source, alloc)
     }
@@ -542,11 +542,11 @@ fn closes_in<'f>(
     stream: &TokenStream<'_>,
     source: Stream,
     alloc: Alloc<'f>,
-) -> Result<Guarded<'f, CapVec<u32>>, ExpandError> {
+) -> Result<CapVec<u32>, ExpandError> {
     check_def_len(source, stream.len())?;
-    let mut close = guard(CapVec::from_iter(core::iter::repeat_n(NONE, stream.len())), alloc);
+    let mut close = CapVec::from_iter(core::iter::repeat_n(NONE, stream.len()));
     let mut invalid = None;
-    let unbalanced = stream.check_groups(|start, end| match close.0.get_mut(wide(start)) {
+    let unbalanced = stream.check_groups(|start, end| match close.get_mut(wide(start)) {
         Some(slot) => *slot = end,
         None => invalid = Some(start),
     });
@@ -619,13 +619,13 @@ struct Compiler<'p, 'd, 'f> {
     def: Def<'d>,
     program: &'p mut Program<'d>,
     /// A pattern's operations while it is read, before they become matcher locations.
-    scratch: Guarded<'f, CapVec<Op>>,
+    scratch: CapVec<Op>,
     /// Both walks drain their stacks on success. Reuse the frame storage across arms.
-    open: Guarded<'f, CapVec<(Cur<'f>, usize)>>,
-    flat: Guarded<'f, CapVec<FlatFrame>>,
+    open: CapVec<(Cur<'f>, usize)>,
+    flat: CapVec<FlatFrame>,
     /// The current arm's names in declaration order. Cache hashes for table growth.
-    declarations: Guarded<'f, CapVec<(DefTok, u64)>>,
-    binder_slots: Guarded<'f, CapVec<u32>>,
+    declarations: CapVec<(DefTok, u64)>,
+    binder_slots: CapVec<u32>,
     body: Src<'f>,
     params: Option<Src<'f>>,
     frame: &'f Frame,
@@ -745,7 +745,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
     fn macro2_simple(&mut self, params: Src<'f>) -> Result<(), Stop> {
         let pattern = Cur { src: params, at: 0, end: crate::tokens::index(params.close.len()) };
         let template = Cur { src: self.body, at: 0, end: crate::tokens::index(self.def.body.len()) };
-        self.scratch.0.clear();
+        self.scratch.clear();
         self.pattern(pattern, 0)?;
         self.finish_rule(Style::FnLike, template)?;
         self.validate(0).map_err(Stop::Def)
@@ -779,7 +779,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
             return Err(DefError::Message("expected `>`").into());
         }
         let (_, rhs) = self.expect_group(c).ok_or(subtree)?;
-        self.scratch.0.clear();
+        self.scratch.clear();
         match args {
             None => self.pattern(lhs, 0)?,
             // An `attr(..)` rule matches one input of two parenthesized groups, the attribute's
@@ -787,12 +787,12 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
             // pattern is read first, as rustc reads it, and placed second.
             Some((args_open, args)) => {
                 let item = self.group_op(item_open, lhs, 0)?;
-                let item_ops = self.scratch.0.len() - item;
-                let at = self.scratch.0.len();
+                let item_ops = self.scratch.len() - item;
+                let at = self.scratch.len();
                 self.group_op(args_open, args, 0)?;
                 // Move the args group before the item group, fixing the groups' ends.
-                let moved = self.scratch.0.len() - at;
-                let groups = self.scratch.0.get_mut(item..).ok_or(INVALID_RULE)?;
+                let moved = self.scratch.len() - at;
+                let groups = self.scratch.get_mut(item..).ok_or(INVALID_RULE)?;
                 groups.rotate_left(item_ops);
                 let item_ops = crate::tokens::index(item_ops);
                 let moved = crate::tokens::index(moved);
@@ -808,13 +808,13 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
     /// Reads the group `open` with inside `inner` as a pattern group of `(..)`, appended to the
     /// scratch; gives where it starts.
     fn group_op(&mut self, open: DefTok, inner: Cur<'f>, depth: usize) -> Result<usize, Stop> {
-        let at = self.scratch.0.len();
+        let at = self.scratch.len();
         let close = DefTok(inner.end | inner.src.base);
         { 
-            self.scratch.0.push(Op::Group { delim: Delim::Paren, open, close, end: 0 });
+            self.scratch.push(Op::Group { delim: Delim::Paren, open, close, end: 0 });
         }
         self.pattern(inner, depth + 1)?;
-        let end = crate::tokens::index(self.scratch.0.len());
+        let end = crate::tokens::index(self.scratch.len());
         self.set_end(Mode::Pattern, at, end)?;
         Ok(at)
     }
@@ -823,12 +823,12 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
     fn finish_rule(&mut self, style: Style, rhs: Cur<'f>) -> Result<(), Stop> {
         let names = self.program.binder_count;
         let locs = crate::tokens::index(self.program.locs.len());
-        self.declarations.0.clear();
-        self.binder_slots.0.clear();
+        self.declarations.clear();
+        self.binder_slots.clear();
         { 
             self.flatten()?;
         }
-        let binders = crate::tokens::index(self.declarations.0.len());
+        let binders = crate::tokens::index(self.declarations.len());
         self.program.binder_count += binders;
         { 
             self.program.columns.0.locs.push(Loc::Eof);
@@ -847,8 +847,8 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
     fn declare(&mut self, name: DefTok) -> Result<u32, Stop> {
         let def = self.def;
         let hash = def.name_hash(name);
-        let rows = &mut self.declarations.0;
-        let slots = &mut self.binder_slots.0;
+        let rows = &mut self.declarations;
+        let slots = &mut self.binder_slots;
         let at = crate::tokens::probe_row(
             slots,
             rows.len(),
@@ -867,7 +867,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
 
     /// Resolve each template reference as it is read, including inside `${concat(..)}`.
     fn binder(&self, name: DefTok) -> u32 {
-        let slots = &self.binder_slots.0;
+        let slots = &self.binder_slots;
         if slots.is_empty() {
             return NONE;
         }
@@ -880,11 +880,11 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
 
     /// The scratch's pattern operations as matcher locations.
     fn flatten(&mut self) -> Result<(), Stop> {
-        let mut storage = blaze_own::replace_linear(&mut self.flat, guard(CapVec::new(), Alloc::of(self.frame)));
-        let stack = &mut storage.0;
+        let mut storage = blaze_own::replace_linear(&mut self.flat, CapVec::new());
+        let stack = &mut storage;
         let mut repetitions = 0usize;
         { 
-            stack.push(FlatFrame { at: 0, to: self.scratch.0.len(), close: None });
+            stack.push(FlatFrame { at: 0, to: self.scratch.len(), close: None });
         }
         while let Some(top) = stack.last_mut() {
             if top.at >= top.to {
@@ -910,7 +910,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
                 continue;
             }
             let at = top.at;
-            match *self.scratch.0.get(at).ok_or(INVALID_RULE)? {
+            match *self.scratch.get(at).ok_or(INVALID_RULE)? {
                 Op::Tok(tok) => {
                     self.program.columns.0.locs.push(match self.def.kind(tok) {
                         TokenKind::Literal { .. } => Loc::Literal(tok),
@@ -1053,7 +1053,7 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
         // Each open level: the enclosing level's cursor after it, and its operation's index.
         loop {
             if c.is_empty() {
-                let Some((outer, at)) = self.open.0.pop() else { return Ok(()) };
+                let Some((outer, at)) = self.open.pop() else { return Ok(()) };
                 let end = self.ops_len(mode);
                 self.set_end(mode, at, end)?;
                 c = outer;
@@ -1070,10 +1070,10 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
                     self.push_op(mode, op);
                 }
                 Next::Open { at, inner } => {
-                    if depth + self.open.0.len() + 1 > DEPTH_BOUND {
+                    if depth + self.open.len() + 1 > DEPTH_BOUND {
                         return Err(Stop::Deep);
                     }
-                    self.open.0.push((c, at));
+                    self.open.push((c, at));
                     c = inner;
                 }
             }
@@ -1115,9 +1115,9 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
         match mode {
             Mode::Pattern => {
                 { 
-                    self.scratch.0.push(op);
+                    self.scratch.push(op);
                 }
-                self.scratch.0.len() - 1
+                self.scratch.len() - 1
             }
             Mode::Template => {
                 { 
@@ -1130,18 +1130,18 @@ impl<'d, 'f> Compiler<'_, 'd, 'f> {
 
     fn ops_len(&self, mode: Mode) -> u32 {
         crate::tokens::index(match mode {
-            Mode::Pattern => self.scratch.0.len(),
+            Mode::Pattern => self.scratch.len(),
             Mode::Template => self.program.ops.len(),
         })
     }
 
     fn set_end(&mut self, mode: Mode, at: usize, end: u32) -> Result<(), DefError> {
         let op = match mode {
-            Mode::Pattern => self.scratch.0.get_mut(at),
+            Mode::Pattern => self.scratch.get_mut(at),
             Mode::Template => self.program.columns.0.ops.get_mut(at),
         }.ok_or(INVALID_RULE)?;
         match op {
-            Op::Group { end: slot, .. } | Op::Repeat { end: slot, .. } => *slot = end,
+            Op::Group { end: slot, .. } | Op::Repeat { end: slot, .. } => slot = end,
             Op::Tok(_) | Op::Crate(_) | Op::Puncts { .. } | Op::Var { .. }
             | Op::Ignore { .. } | Op::Index { .. } | Op::Len { .. }
             | Op::Count { .. } | Op::Concat { .. } => return Err(INVALID_RULE),
@@ -1620,12 +1620,12 @@ pub(crate) struct Engine<'p, 'd, 'f> {
     pub(crate) frame: &'f Frame,
     pub(crate) budget: Budget,
     /// The fragment parser's messages of errors kept, by [`Msg::Parser`].
-    pub(crate) parser_texts: Guarded<'f, CapVec<u8>>,
+    pub(crate) parser_texts: CapVec<u8>,
 }
 
 impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
     fn new_in(program: &'p Program<'p>, def: Def<'d>, frame: &'f Frame) -> Self {
-        Engine { program, def, frame, budget: Budget { steps: 0 }, parser_texts: guard(CapVec::new(), Alloc::of(frame)) }
+        Engine { program, def, frame, budget: Budget { steps: 0 }, parser_texts: CapVec::new() }
     }
 
     /// The first matching arm commits the call, even if its template is invalid.
@@ -1633,7 +1633,7 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
         &mut self,
         style: Style,
         out: &mut Out<'_, '_>,
-        mut view: input::View<'_, 'f>,
+        mut view: input::View<'_>,
     ) -> Result<Result<(), ExpandError>, Bound> {
         if view.depth > DEPTH_BOUND {
             return Err(Bound::Limit(RulesLimit::Depth));
@@ -1760,11 +1760,11 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
         &mut self,
         arm: &Arm,
         outcome: linear::Outcome,
-        view: &mut input::View<'_, 'f>,
+        view: &mut input::View<'_>,
         buffers: &mut matcher::Buffers,
         scratch: &mut matcher::Match<'f>,
         lin: &linear::Linear<'_>,
-        tx: &mut transcribe::Scratch<'f>,
+        tx: &mut transcribe::Scratch,
         out: &mut Out<'_, '_>,
     ) -> Result<Result<(), ExpandError>, Bound> {
         let reference = matcher::match_(self, arm, view, buffers, scratch, None)?;
@@ -1781,9 +1781,9 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
             let wrote = out.exp.tokens.clone_in(Alloc::of(self.frame));
             let alloc = Alloc::of(self.frame);
             let origins = {
-                guard(<[_]>::to_vec(&out.exp.origins), alloc)
+                <[_]>::to_vec(&out.exp.origins)
             };
-            let origins = &origins.0;
+            let origins = &origins;
             tx.truncate(out, start);
             let b = match transcribe::transcribe(self, arm, view, &lin.flat, out, tx)? {
                 Ok(error) => error,
@@ -1805,7 +1805,7 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
     pub(crate) fn parser_text(&self, start: u32, len: u32) -> &str {
         let invalid = "invalid macro parser message";
         let Some(end) = start.checked_add(len) else { return invalid };
-        let Some(bytes) = self.parser_texts.0.get(wide(start)..wide(end)) else { return invalid };
+        let Some(bytes) = self.parser_texts.get(wide(start)..wide(end)) else { return invalid };
         core::str::from_utf8(bytes).unwrap_or(invalid)
     }
 
@@ -1813,9 +1813,9 @@ impl<'p, 'd, 'f> Engine<'p, 'd, 'f> {
     pub(crate) fn keep_text(&mut self, text: &str) -> Result<Msg, Bound> {
         // Every retained byte consumes fuel, so both offsets fit the u32 table.
         self.budget.charge(u64::try_from(text.len()).unwrap_or(u64::MAX))?;
-        let start = crate::tokens::index(self.parser_texts.0.len());
+        let start = crate::tokens::index(self.parser_texts.len());
         { 
-            self.parser_texts.0.try_extend_from_slice(text.as_bytes())
+            self.parser_texts.try_extend_from_slice(text.as_bytes())
                 .map_err(|_| Bound::Stream(StreamError::TooLarge { table: Table::Text }))?;
         }
         Ok(Msg::Parser { start, len: crate::tokens::index(text.len()) })

@@ -276,7 +276,7 @@ pub struct Canon<'a> {
     vars: Map<u32, u32, FixedState, Alloc<'a>>,
     /// The variables' terms in the arena, by canonical index: the form's original values.
     pub orig: Vec<Ty, Alloc<'a>>,
-    work: Guarded<'a, cap::Vec<(Ty, bool)>>,
+    work: cap::Vec<(Ty, bool)>,
     pub(crate) max_universe: u32,
 }
 
@@ -285,7 +285,7 @@ impl<'a> Canon<'a> {
         Canon {
             vars: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
             orig: Vec::new_in(alloc),
-            work: guard(cap::Vec::new(), alloc),
+            work: cap::Vec::new(),
             max_universe: 0,
         }
     }
@@ -293,7 +293,7 @@ impl<'a> Canon<'a> {
     pub fn clear(&mut self) {
         self.vars.clear();
         self.orig.clear();
-        self.work.0.clear();
+        self.work.clear();
         self.max_universe = 0;
     }
 
@@ -319,18 +319,18 @@ impl<'a> Canon<'a> {
         &mut self, tys: &T, out: &mut W, root: Ty
     ) -> Result<(), SolveError> {
         { 
-            self.work.0.push((root, false));
+            self.work.push((root, false));
         }
-        while let Some((t, after)) = self.work.0.pop() {
+        while let Some((t, after)) = self.work.pop() {
             // Each pending entry must still emit at least one word, including
             // ancestors whose children have not finished yet.
-            if out.len().saturating_add(self.work.0.len()) >= MAX_WORDS {
-                self.work.0.clear();
+            if out.len().saturating_add(self.work.len()) >= MAX_WORDS {
+                self.work.clear();
                 return Err(SolveError::Limit(Limit::CanonicalSize));
             }
             if after {
                 if let Err(e) = emit(tys, out, t) {
-                    self.work.0.clear();
+                    self.work.clear();
                     return Err(e);
                 }
                 continue;
@@ -339,14 +339,14 @@ impl<'a> Canon<'a> {
             let k = tys.kind(t);
             if let TyKind::Infer(v) = k {
                 if let Err(err) = out.try_reserve(3) {
-                    self.work.0.clear();
+                    self.work.clear();
                     return Err(SolveError::Allocation(err));
                 }
                 if v.kind == VarKind::Region && !T::REGIONS_BIND {
                     out.push(header(T_RE_ERASED, 0));
                 } else {
                     let c = self.var(v, t).map_err(|err| {
-                        self.work.0.clear();
+                        self.work.clear();
                         err
                     })?;
                     out.push(header(T_CANON, 0));
@@ -358,30 +358,30 @@ impl<'a> Canon<'a> {
                     self.max_universe = self.max_universe.max(u);
                 }
                 if let TyKind::Canonical(i) = k {
-                    self.work.0.clear();
+                    self.work.clear();
                     return Err(SolveError::Malformed(Malformed::Canonical { at: i }));
                 }
                 // Even a nullary function has an output term.
                 if matches!(k, TyKind::FnPtr(io, _) if io.len == 0) {
-                    self.work.0.clear();
+                    self.work.clear();
                     return Err(bad_word(out.len()));
                 }
                 let c = crate::term::children(k);
                 let width = crate::fold::arity(c);
                 let batch = crate::index(width).saturating_add(1);
-                if batch > MAX_WORDS - self.work.0.len() - out.len() {
-                    self.work.0.clear();
+                if batch > MAX_WORDS - self.work.len() - out.len() {
+                    self.work.clear();
                     return Err(SolveError::Limit(Limit::CanonicalSize));
                 }
                 { 
-                    if let Err(err) = self.work.0.try_reserve(batch) {
-                        self.work.0.clear();
+                    if let Err(err) = self.work.try_reserve(batch) {
+                        self.work.clear();
                         return Err(SolveError::Allocation(err.into()));
                     }
-                    self.work.0.push((t, true));
+                    self.work.push((t, true));
                     for i in (0..width).rev() {
                         let child = crate::fold::child(c, i, |l, j| tys.list_get(l, j));
-                        self.work.0.push((child, false));
+                        self.work.push((child, false));
                     }
                 }
             }
@@ -689,10 +689,10 @@ struct DecodeStacks<'a> {
 
 impl Drop for DecodeStacks<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.slots, cap::Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.tys, cap::Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.lists, cap::Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.kids, cap::Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.slots, cap::Vec::new()));
+        drop(replace_linear(&mut self.tys, cap::Vec::new()));
+        drop(replace_linear(&mut self.lists, cap::Vec::new()));
+        drop(replace_linear(&mut self.kids, cap::Vec::new()));
     }
 }
 
@@ -1090,8 +1090,8 @@ impl<'a> Pool<'a> {
 
 impl Drop for Pool<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.words, cap::Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.rows, cap::Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.words, cap::Vec::new()));
+        drop(replace_linear(&mut self.rows, cap::Vec::new()));
     }
 }
 
@@ -1497,8 +1497,8 @@ mod tests {
         let ptr = tys.mk_fn_ptr(io, FnPtrHeader::RUST, binder)?;
         let mut deferred = Vec::new_in(alloc);
         assert!(!tys.unify(plain, ptr, crate::tys::Relate::Structural, &mut deferred)?);
-        let mut words = guard(cap::Vec::new(), alloc);
-        Canon::new_in(alloc).term_into(&tys, &mut words.0, ptr)?;
+        let mut words = cap::Vec::new();
+        Canon::new_in(alloc).term_into(&tys, &mut words, ptr)?;
         let mut decoder = Decode::new_in(alloc);
         assert!(decoder.run(&mut tys, &words.0)?.is_none());
         assert_eq!(decoder.take_ty(), Some(ptr));
@@ -1525,9 +1525,9 @@ mod tests {
             assert!(!tys.unify(late, rhs, crate::tys::Relate::Structural, &mut deferred)?);
         }
         let mut c = Canon::new_in(alloc);
-        let mut words = guard(cap::Vec::new(), alloc);
+        let mut words = cap::Vec::new();
         for t in [a, b, a, param, late, other] {
-            c.term_into(&tys, &mut words.0, t)?;
+            c.term_into(&tys, &mut words, t)?;
         }
         assert_eq!(c.orig.as_slice(), &[a, b]);
         let mut d = Decode::new_in(alloc);
@@ -1535,7 +1535,7 @@ mod tests {
         assert_eq!(d.take_ty(), Some(other));
         assert_eq!(d.take_ty(), Some(late));
         assert_eq!(d.take_ty(), Some(param));
-        let last = d.take_ty().ok_or_else(|| bad_word(words.0.len()))?;
+        let last = d.take_ty().ok_or_else(|| bad_word(words.len()))?;
         assert_ne!(d.take_ty(), Some(last));
         assert_eq!(d.take_ty(), Some(last));
         assert!(matches!(tys.kind(last), TyKind::Infer(v) if v.kind == VarKind::Region));
@@ -1559,14 +1559,14 @@ mod tests {
         assert!(tys.unify(x, int, Relate::Structural, &mut deferred)?);
         let mut responses = Responses::new_in(alloc);
         let mut c = Canon::new_in(alloc);
-        let mut tmp = guard(cap::Vec::new(), alloc);
-        let r = { responses.make_for_input(&tys, &mut c, &mut tmp.0, &[x], &[], Certainty::Yes, Via::None, 0)? };
+        let mut tmp = cap::Vec::new();
+        let r = { responses.make_for_input(&tys, &mut c, &mut tmp, &[x], &[], Certainty::Yes, Via::None, 0)? };
         assert!(!responses.is_identity(r));
         assert!(!responses.vars_identity(r));
         let y = tys.fresh(VarKind::Ty)?;
         let mut d = Decode::new_in(alloc);
-        let mut goals = guard(cap::Vec::new(), alloc);
-        let result = { responses.apply(&mut tys, &mut d, &mut deferred, r, &[y], &mut goals.0) };
+        let mut goals = cap::Vec::new();
+        let result = { responses.apply(&mut tys, &mut d, &mut deferred, r, &[y], &mut goals) };
         assert!(result?);
         assert!(matches!(tys.kind(tys.shallow_resolve(y)), TyKind::Infer(v) if v.kind == VarKind::Int));
         Ok(())
@@ -1580,15 +1580,15 @@ mod tests {
         let r = tys.mk(TyKind::RePlaceholder(3, 0))?;
         let mut responses = Responses::new_in(alloc);
         let mut c = Canon::new_in(alloc);
-        let mut tmp = guard(cap::Vec::new(), alloc);
+        let mut tmp = cap::Vec::new();
         let g = RespGoal { source: GoalSource::Misc, bound: 0, pred: Pred::TypeOutlives { ty: p, region: r } };
-        let escaped = { responses.make_for_input(&tys, &mut c, &mut tmp.0, &[p], &[], Certainty::Yes, Via::None, 1)? };
-        let residual = { responses.make_for_input(&tys, &mut c, &mut tmp.0, &[], &[g], Certainty::Yes, Via::None, 2)? };
+        let escaped = { responses.make_for_input(&tys, &mut c, &mut tmp, &[p], &[], Certainty::Yes, Via::None, 1)? };
+        let residual = { responses.make_for_input(&tys, &mut c, &mut tmp, &[], &[g], Certainty::Yes, Via::None, 2)? };
         for id in [escaped, residual] {
             assert!(responses.is_identity(id));
             assert_eq!(responses.certainty(id), Certainty::Ambiguous);
         }
-        let allowed = { responses.make_for_input(&tys, &mut c, &mut tmp.0, &[], &[g], Certainty::Yes, Via::None, 3)? };
+        let allowed = { responses.make_for_input(&tys, &mut c, &mut tmp, &[], &[g], Certainty::Yes, Via::None, 3)? };
         assert_eq!(responses.certainty(allowed), Certainty::Yes);
         Ok(())
     }
@@ -1602,16 +1602,16 @@ mod tests {
         let mut responses = Responses::new_in(alloc);
         let mut d = Decode::new_in(alloc);
         let mut deferred = Vec::new_in(alloc);
-        let mut goals = guard(cap::Vec::new(), alloc);
+        let mut goals = cap::Vec::new();
         let mismatch = responses.push_cached(&[2, 1, T_BOOL, 1, T_BOOL, 0], Certainty::Yes, Via::None)?;
-        let result = { responses.apply(&mut tys, &mut d, &mut deferred, mismatch, &[x, y], &mut goals.0) };
+        let result = { responses.apply(&mut tys, &mut d, &mut deferred, mismatch, &[x, y], &mut goals) };
         assert!(!result?);
         assert_eq!(tys.shallow_resolve(x), x);
         let bad = responses.push_cached(
             &[1, 1, T_BOOL, 2, 0, 0, 2, T_BOOL, header(P_WF, 1), 99, 0, 0],
             Certainty::Yes, Via::None,
         )?;
-        let result = { responses.apply(&mut tys, &mut d, &mut deferred, bad, &[x], &mut goals.0) };
+        let result = { responses.apply(&mut tys, &mut d, &mut deferred, bad, &[x], &mut goals) };
         assert!(result.is_err());
         assert_eq!(tys.shallow_resolve(x), x);
         assert!(goals.0.is_empty());

@@ -87,7 +87,7 @@ impl<T: fmt::Debug> fmt::Debug for Payload<'_, T> {
 
 impl<T> Drop for Payload<'_, T> {
     fn drop(&mut self) {
-        replace_linear(&mut self.data, cap::Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.data, cap::Vec::new()));
     }
 }
 

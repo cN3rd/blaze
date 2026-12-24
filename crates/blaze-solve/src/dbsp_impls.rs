@@ -277,11 +277,11 @@ pub fn bilinear_join(
             continue;
         }
         let mut first = guard(Map::<(TraitId, SelfHeadKey), usize>::new(), alloc);
-        let mut links = guard(Vec::<(ZEntry<ImplKey>, Option<usize>)>::new(), alloc);
+        let mut links = Vec::<(ZEntry<ImplKey>, Option<usize>)>::new();
         for a in left.entries() {
             for head in a.key.head.query_heads() {
-                let prev = first.0.insert((a.key.trait_id, head), links.0.len(), alloc);
-                links.0.push((a, prev));
+                let prev = first.0.insert((a.key.trait_id, head), links.len(), alloc);
+                links.push((a, prev));
             }
         }
         for b in right.entries() {
@@ -289,7 +289,7 @@ pub fn bilinear_join(
             for head in core::iter::once(b.key.head).chain(blanket) {
                 let mut link = first.0.get(&(b.key.trait_id, head)).copied();
                 while let Some(i) = link {
-                    let &(a, prev) = links.0.as_slice().get(i).ok_or(ZSetError::DeltaCountOverflow)?;
+                    let &(a, prev) = links.as_slice().get(i).ok_or(ZSetError::DeltaCountOverflow)?;
                     // Each pair occurs at most once per product, so three i32
                     // products fit even when the final weight needs cancellation.
                     ZSet::add_wide(&mut wide.0, (a.key, b.key), i128::from(a.weight) * i128::from(b.weight), alloc)?;
@@ -355,8 +355,8 @@ impl<'a> DropWith<Alloc<'a>> for Bucket {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { impls, columns, .. } = self;
-        impls.drop_with(alloc);
-        columns.drop_with(alloc);
+        drop(impls);
+        drop(columns);
     }
 }
 
@@ -460,7 +460,7 @@ impl<'a> DropWith<Alloc<'a>> for TraitImpls<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { rows, int_heads, blankets, buckets } = self;
-        blankets.drop_with(alloc);
+        drop(blankets);
         rows.drop_with(alloc);
         int_heads.drop_with(alloc);
         buckets.drop_with(alloc);
@@ -680,7 +680,7 @@ impl<'storage> DbspImplIndex<'storage> {
         }
         let mut invalid = guard(Set::<u128>::new(), alloc);
         self.invalidate_impl_join(touched, blankets, retired.iter().chain(added.iter()).copied(), &mut invalid.0, alloc);
-        let mut rows = guard(Vec::<ImplRow>::new(), alloc);
+        let mut rows = Vec::<ImplRow>::new();
         for &trait_id in blankets.iter() {
             if let Some(impls) = self.impls.get_mut(&trait_id) {
                 impls.0.refresh_blankets(alloc);
@@ -692,7 +692,7 @@ impl<'storage> DbspImplIndex<'storage> {
         }
         for &(trait_id, head) in touched.iter() {
             if let Some(impls) = self.impls.get_mut(&trait_id) {
-                impls.0.refresh(head, &mut rows.0, alloc);
+                impls.0.refresh(head, &mut rows, alloc);
             }
         }
         for &(trait_id, _) in touched.iter() {

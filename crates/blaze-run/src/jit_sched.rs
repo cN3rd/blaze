@@ -472,15 +472,15 @@ struct CompileJobState<'a> {
     weight: u64,
     seq: u64,
     affinity: Option<u64>,
-    waiters: GuardedVec<'a, Waiter>,
+    waiters: GuardedVec<Waiter>,
     // One edge per blocked symbol, in first-attachment order even when a shared
     // static has many callers or a symbol reattaches after a timeout.
     dependents: OrderSet<JobKey, FixedState, Alloc<'a>>,
 }
 
-struct BlockedDemand<'a> {
+struct BlockedDemand {
     waiting_on: Option<JobKey>,
-    waiters: GuardedVec<'a, Waiter>,
+    waiters: GuardedVec<Waiter>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -553,23 +553,23 @@ fn retain_demand(queue: &mut VecDeque<JobKey>, mut keep: impl FnMut(&JobKey) -> 
 pub struct JitScheduler<'a> {
     config: JitConfig,
     alloc: Alloc<'a>,
-    compile_idle: GuardedVec<'a, JitWorkerId>,
-    compile_busy: GuardedVec<'a, Option<JobKey>>,
+    compile_idle: GuardedVec<JitWorkerId>,
+    compile_busy: GuardedVec<Option<JobKey>>,
     // Tick and shutdown emit effects in dense row order, independent of hash buckets.
     jobs: OrderMap<JobKey, CompileJobState<'a>, FixedState, Alloc<'a>>,
     demand_queue: Guard<'a, VecDeque<JobKey>>,
-    spec_queue: GuardedVec<'a, JobKey>,
-    blocked: OrderMap<JobKey, BlockedDemand<'a>, FixedState, Alloc<'a>>,
+    spec_queue: GuardedVec<JobKey>,
+    blocked: OrderMap<JobKey, BlockedDemand, FixedState, Alloc<'a>>,
     busy_demand_count: usize,
     busy_spec_count: usize,
-    tier_up_idle: GuardedVec<'a, TierUpWorkerId>,
-    tier_up_busy: GuardedVec<'a, Option<JobKey>>,
+    tier_up_idle: GuardedVec<TierUpWorkerId>,
+    tier_up_busy: GuardedVec<Option<JobKey>>,
     tier_up_jobs: OrderMap<JobKey, TierUpEntry, FixedState, Alloc<'a>>,
-    tier_up_queue: GuardedVec<'a, JobKey>,
+    tier_up_queue: GuardedVec<JobKey>,
     tier_up_inflight: usize,
     osr_urgency: OrderMap<JobKey, u8, FixedState, Alloc<'a>>,
     osr_jobs: OrderMap<OsrJobKey, OsrJobEntry, FixedState, Alloc<'a>>,
-    osr_deferred: GuardedVec<'a, DeferredOsr>,
+    osr_deferred: GuardedVec<DeferredOsr>,
     osr_inflight: usize,
     next_seq: u64,
     last_now: Nanos,
@@ -1737,7 +1737,7 @@ impl<'a> JitScheduler<'a> {
 
     fn on_tick(&mut self, now: Nanos, out: &mut impl Extend<JitEffect>, alloc: Alloc<'_>) {
         let bound = self.config.demand_bound;
-        let mut keys = LinearGuard::new(CapVec::<JobKey>::new(), |v| v.drop_with(alloc));
+        let mut keys = LinearGuard::new(CapVec::<JobKey>::new(), |v| drop(v));
 
         for (&key, job) in self.jobs.iter_mut() {
             if job.waiters.is_empty() {
@@ -1826,7 +1826,7 @@ impl<'a> JitScheduler<'a> {
 
     fn on_run_ended(&mut self, run: RunId, out: &mut impl Extend<JitEffect>, alloc: Alloc<'_>) {
         // Evict queued speculative jobs for `run`.
-        let mut keys = LinearGuard::new(CapVec::<JobKey>::new(), |v| v.drop_with(alloc));
+        let mut keys = LinearGuard::new(CapVec::<JobKey>::new(), |v| drop(v));
         self.spec_queue.retain(|&key| {
             if key.run == run {
                 keys.push(key);
@@ -1919,7 +1919,7 @@ impl<'a> JitScheduler<'a> {
         for key in keys.as_slice().iter().copied() {
             self.osr_urgency.swap_remove(&key);
         }
-        let mut dead_osr = LinearGuard::new(CapVec::<OsrJobKey>::new(), |v| v.drop_with(alloc));
+        let mut dead_osr = LinearGuard::new(CapVec::<OsrJobKey>::new(), |v| drop(v));
         for (&key, entry) in self.osr_jobs.iter() {
             if key.run == run {
                 if entry.status == OsrJobStatus::InFlight {
@@ -1934,7 +1934,7 @@ impl<'a> JitScheduler<'a> {
     }
 }
 
-fn remove_from_vec<T: PartialEq>(vec: &mut GuardedVec<'_, T>, target: T) {
+fn remove_from_vec<T: PartialEq>(vec: &mut GuardedVec<T>, target: T) {
     if let Some(pos) = vec.iter().position(|item| *item == target) {
         let _removed = vec.remove_swap(pos);
     }
@@ -2045,11 +2045,11 @@ mod tests {
 
         let alloc = blaze_own::testing::heap().alloc();
         let mut sched = JitScheduler::new_planted(cfg, plant, alloc).map_err(harness)?;
-        let mut effects: GuardedVec<'_, JitEffect> = GuardedVec::new_in(alloc);
+        let mut effects: GuardedVec<JitEffect> = GuardedVec::new_in(alloc);
 
-        let mut compile_busy: GuardedVec<'_, Option<(RunId, Symbol)>> =
+        let mut compile_busy: GuardedVec<Option<(RunId, Symbol)>> =
             { GuardedVec::from_elem(None, blaze_int::idx(compile_workers), alloc) };
-        let mut tier_up_busy: GuardedVec<'_, Option<(RunId, Symbol)>> =
+        let mut tier_up_busy: GuardedVec<Option<(RunId, Symbol)>> =
             { GuardedVec::from_elem(None, blaze_int::idx(tier_up_workers), alloc) };
         // Active in-flight compiles per (run, sym) to catch DuplicateCompile.
         let mut active_compiles: BTreeMap<(u32, u8), usize> = BTreeMap::new();
@@ -2146,7 +2146,7 @@ mod tests {
                 }
                 // Complete one busy Tier-0 compile worker.
                 4 => {
-                    let busy_workers: GuardedVec<'static, usize> = compile_busy
+                    let busy_workers: GuardedVec<usize> = compile_busy
                         .iter()
                         .enumerate()
                         .filter_map(|(i, slot)| slot.map(|_| i))
@@ -2208,7 +2208,7 @@ mod tests {
                 }
                 // Complete a Tier-1 worker or advance Tick.
                 _ => {
-                    let busy_tu: GuardedVec<'static, usize> = tier_up_busy
+                    let busy_tu: GuardedVec<usize> = tier_up_busy
                         .iter()
                         .enumerate()
                         .filter_map(|(i, slot)| slot.map(|_| i))
@@ -2357,7 +2357,7 @@ mod tests {
     #[expect(clippy::too_many_arguments, reason = "DST effect verifier helper")]
     fn apply_effects(
         sched: &mut JitScheduler<'_>,
-        effects: &mut GuardedVec<'_, JitEffect>,
+        effects: &mut GuardedVec<JitEffect>,
         compile_busy: &mut [Option<(RunId, Symbol)>],
         tier_up_busy: &mut [Option<(RunId, Symbol)>],
         active_compiles: &mut BTreeMap<(u32, u8), usize>,
@@ -2466,7 +2466,7 @@ mod tests {
             demand_bound: Nanos(100),
         };
         let mut sched = must_ok(JitScheduler::new(cfg, alloc), "scheduler");
-        let mut out: GuardedVec<'_, JitEffect> = GuardedVec::new_in(alloc);
+        let mut out: GuardedVec<JitEffect> = GuardedVec::new_in(alloc);
         let run = RunId(0);
 
         // With 2 compile workers and 1 reserved for Demand, 1st speculative dispatches immediately
@@ -2593,7 +2593,7 @@ mod tests {
             demand_bound: Nanos(100),
         };
         let mut sched = must_ok(JitScheduler::new(cfg, alloc), "scheduler");
-        let mut out: GuardedVec<'_, JitEffect> = GuardedVec::new_in(alloc);
+        let mut out: GuardedVec<JitEffect> = GuardedVec::new_in(alloc);
         let run = RunId(0);
 
         // 1. Burst at t=0 on 1 worker: sym(1) starts immediately (started_at=0),
@@ -2772,10 +2772,10 @@ mod tests {
         let max_spec_workers = cw - cfg.effective_reserve();
         let alloc = blaze_own::testing::heap().alloc();
         let mut sched = JitScheduler::new_planted(cfg, plant, alloc).map_err(harness)?;
-        let mut effects: GuardedVec<'_, JitEffect> = GuardedVec::new_in(alloc);
+        let mut effects: GuardedVec<JitEffect> = GuardedVec::new_in(alloc);
 
         let run = RunId(0);
-        let mut compile_busy: GuardedVec<'_, Option<(Symbol, JobClass)>> = { GuardedVec::from_elem(None, cw, alloc) };
+        let mut compile_busy: GuardedVec<Option<(Symbol, JobClass)>> = { GuardedVec::from_elem(None, cw, alloc) };
         let mut pending_waiters: BTreeMap<(u64, [u8; 32]), u64> = BTreeMap::new();
         let mut answered_waiters: BTreeSet<(u64, [u8; 32])> = BTreeSet::new();
         let mut spec_finished = 0usize;
@@ -2877,7 +2877,7 @@ mod tests {
                     }));
                 }
             } else {
-                let busy_workers: GuardedVec<'static, usize> = compile_busy
+                let busy_workers: GuardedVec<usize> = compile_busy
                     .iter()
                     .enumerate()
                     .filter_map(|(i, slot)| slot.map(|_| i))
@@ -3055,7 +3055,7 @@ mod tests {
             demand_bound: Nanos(1000),
         };
         let mut sched = must_ok(JitScheduler::new(cfg, alloc), "scheduler");
-        let mut out: GuardedVec<'_, JitEffect> = GuardedVec::new_in(alloc);
+        let mut out: GuardedVec<JitEffect> = GuardedVec::new_in(alloc);
         let run = RunId(0);
 
         assert_eq!(sched.home_worker(6), JitWorkerId(2));
@@ -3163,8 +3163,8 @@ mod tests {
             };
             let alloc = blaze_own::testing::heap().alloc();
             let mut sched = JitScheduler::new(cfg, alloc).map_err(harness)?;
-            let mut effects: GuardedVec<'_, JitEffect> = GuardedVec::new_in(alloc);
-            let mut busy: GuardedVec<'_, Option<Symbol>> = { GuardedVec::from_elem(None, blaze_int::idx(cw), alloc) };
+            let mut effects: GuardedVec<JitEffect> = GuardedVec::new_in(alloc);
+            let mut busy: GuardedVec<Option<Symbol>> = { GuardedVec::from_elem(None, blaze_int::idx(cw), alloc) };
             let mut pending_waiters: BTreeMap<(u64, [u8; 32]), ()> = BTreeMap::new();
             let run = RunId(0);
             let mut now = 0u64;
@@ -3251,7 +3251,7 @@ mod tests {
                         }
                     }
                     _ => {
-                        let busy_workers: GuardedVec<'static, usize> = busy
+                        let busy_workers: GuardedVec<usize> = busy
                             .iter()
                             .enumerate()
                             .filter_map(|(i, s)| s.map(|_| i))
@@ -3659,7 +3659,7 @@ mod tests {
             "request tier-up",
         );
         let tier_worker = match out.as_slice() {
-            [JitEffect::DispatchTierUp { worker, .. }] => *worker,
+            [JitEffect::DispatchTierUp { worker, .. }] => worker,
             other => panic!("expected DispatchTierUp, got {other:?}"),
         };
         out.clear();
@@ -3710,7 +3710,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let cfg = JitConfig::new(2, 1, Nanos(10_000));
         let mut sched = must_ok(JitScheduler::new(cfg, alloc), "scheduler");
-        let mut out: GuardedVec<'_, JitEffect> = GuardedVec::new_in(alloc);
+        let mut out: GuardedVec<JitEffect> = GuardedVec::new_in(alloc);
         let run = RunId(1);
         let s = sym(42);
         let slot = SlotId(9);
@@ -3876,7 +3876,7 @@ mod tests {
         let request = |header, loop_depth, now| JitEvent::RequestOsr { run, slot, symbol, header, loop_depth, now };
         for last in [JitEvent::Tick { now: Nanos(7) }, request(1, 200, Nanos(7))] {
             let mut sched = must_ok(JitScheduler::new(JitConfig::new(2, 1, Nanos(10_000)), alloc), "scheduler");
-            let mut out: GuardedVec<'_, JitEffect> = GuardedVec::new_in(alloc);
+            let mut out: GuardedVec<JitEffect> = GuardedVec::new_in(alloc);
             must_ok(sched.feed(None, request(1, 200, Nanos(0)), &mut out), "deep loop");
             must_ok(sched.feed(None, request(2, OSR_URGENCY_MAX, Nanos(1)), &mut out), "boundary loop");
             for urgency in 2..OSR_URGENCY_MAX {

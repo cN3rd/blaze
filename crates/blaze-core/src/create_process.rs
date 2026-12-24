@@ -69,7 +69,7 @@ pub fn wide_command_line(
     }
     let units = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(program.len().saturating_add(3).min(4096)).map_err(blaze_own::AllocFailure::from)
         .map_err(allocation)?;
-    let mut line = LinearGuard::new(units, move |v| v.drop_with(alloc));
+    let mut line = LinearGuard::new(units, move |v| drop(v));
     line.push(QUOTE);
     line.try_extend_from_slice(program).map_err(allocation)?;
     line.push(QUOTE);
@@ -142,7 +142,7 @@ pub fn wide_environment<T: AsRef<[u16]>>(env: &[(T, T)], alloc: Alloc<'_>) -> io
     }
     by_name.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
     by_name.dedup_by(|later, kept| later.0 == kept.0);
-    let mut block = LinearGuard::new(cap::Vec::<u16>::new(), move |v| v.drop_with(alloc));
+    let mut block = LinearGuard::new(cap::Vec::<u16>::new(), move |v| drop(v));
     for (_, _, name, value) in by_name {
         block.try_extend_from_slice(name).map_err(allocation)?;
         block.push(EQUALS);
@@ -191,7 +191,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let units = { wide_command_line(&wide(program), &args, alloc) }?;
         let line = units.as_slice().strip_suffix(&[0]).map(String::from_utf16);
-        units.drop_with(alloc);
+        drop(units);
         Ok(crate::ok(crate::some(line)))
     }
 
@@ -200,7 +200,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let block = { wide_environment(&units, alloc) }?;
         let text = String::from_utf16(block.as_slice());
-        block.drop_with(alloc);
+        drop(block);
         Ok(crate::ok(text))
     }
 
@@ -399,7 +399,7 @@ mod tests {
             let program = wide(r"C:\p q\a.exe");
             let alloc = blaze_own::testing::heap().alloc();
             let units = crate::ok({ wide_command_line(&program, &args, alloc) });
-            let units = LinearGuard::new(units, move |v| v.drop_with(alloc));
+            let units = LinearGuard::new(units, move |v| drop(v));
             let ours = units.as_slice();
             assert_eq!(&split(&ours[..ours.len() - 1]), &args);
             assert_eq!(&split(&reference_line(&program, &args)), &args);
@@ -423,7 +423,7 @@ mod tests {
             let expected = reference_environment(&env);
             let block = crate::ok({ wide_environment(&env, alloc) });
             let matches = block.as_slice() == expected.as_slice();
-            block.drop_with(alloc);
+            drop(block);
             assert!(matches, "environment differs from the reference for {env:?}");
         })
     }

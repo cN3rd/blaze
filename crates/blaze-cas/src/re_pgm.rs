@@ -50,7 +50,7 @@ pub struct RePgm<A: Allocator> {
 
 impl<A: Allocator> Drop for RePgm<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.bytes, Vec::new()).drop_with(Erased::new(&self.alloc).handle());
+        drop(replace_linear(&mut self.bytes, Vec::new()));
     }
 }
 
@@ -135,8 +135,8 @@ struct Cone {
 impl<'a> DropWith<Alloc<'a>> for Cone {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.upper.drop_with(alloc);
-        self.lower.drop_with(alloc);
+        drop(self.upper);
+        drop(self.lower);
     }
 }
 

@@ -446,14 +446,14 @@ impl fmt::Debug for ShortOid {
 
 /// What `HEAD` currently points to.
 #[derive(PartialEq, Eq, Debug)]
-pub enum Head<'a> {
+pub enum Head {
     /// Attached to a local branch (`refs/heads/<name>`). `oid` is `None` for an unborn branch.
-    Branch { name: Text<'a>, oid: Option<Oid>, short: Option<ShortOid> },
+    Branch { name: Text, oid: Option<Oid>, short: Option<ShortOid> },
     /// Detached at a concrete commit.
     Detached { oid: Oid, short: ShortOid },
 }
 
-impl Head<'_> {
+impl Head {
     pub fn oid(&self) -> Option<Oid> {
         match self {
             Head::Branch { oid, .. } => *oid,
@@ -535,9 +535,9 @@ impl Divergence {
 
 /// Configured upstream tracking branch and its divergence from `HEAD`.
 #[derive(PartialEq, Eq, Debug)]
-pub struct Upstream<'a> {
-    pub remote: Text<'a>,
-    pub branch: Text<'a>,
+pub struct Upstream {
+    pub remote: Text,
+    pub branch: Text,
     pub oid: Option<Oid>,
     pub divergence: Divergence,
 }
@@ -608,8 +608,8 @@ pub enum ChangeKind {
 
 /// One bounded sample of an uncommitted file in the working tree or index.
 #[derive(PartialEq, Eq, Debug)]
-pub struct ChangedSample<'a> {
-    pub path: Text<'a>,
+pub struct ChangedSample {
+    pub path: Text,
     pub kind: ChangeKind,
 }
 
@@ -643,8 +643,8 @@ impl FileStatus {
 
 /// One per-path working-tree / index status record (Git porcelain v1 `XY path`).
 #[derive(PartialEq, Eq, Debug)]
-pub struct StatusEntry<'a> {
-    pub path: Text<'a>,
+pub struct StatusEntry {
+    pub path: Text,
     /// Index vs `HEAD` status (`X`), or `Untracked` (`?`) / unmerged conflict code.
     pub index: FileStatus,
     /// Working-tree vs index status (`Y`), or `Untracked` (`?`) / unmerged conflict code.
@@ -653,7 +653,7 @@ pub struct StatusEntry<'a> {
     pub unmerged: bool,
 }
 
-impl StatusEntry<'_> {
+impl StatusEntry {
     #[inline]
     pub const fn is_untracked(&self) -> bool {
         matches!(self.index, FileStatus::Untracked) && matches!(self.worktree, FileStatus::Untracked)
@@ -672,18 +672,18 @@ impl StatusEntry<'_> {
 
 /// Complete Starship-class summary of a Git repository snapshot.
 #[derive(PartialEq, Eq, Debug)]
-pub struct PromptStatus<'a> {
-    pub head: Head<'a>,
-    pub tag: Option<Text<'a>>,
+pub struct PromptStatus {
+    pub head: Head,
+    pub tag: Option<Text>,
     pub state: RepoState,
-    pub upstream: Option<Upstream<'a>>,
+    pub upstream: Option<Upstream>,
     pub counts: StatusCounts,
     pub worktree: WorktreeKind,
     pub truncated: Truncated,
     /// Up to 24 representative uncommitted file paths (modified, untracked, deleted, conflicted).
-    pub changed_samples: Scratch<'a, ChangedSample<'a>>,
+    pub changed_samples: Scratch<ChangedSample>,
     /// Complete sorted per-path status list (populated when [`StatusOpts::detail`] is [`Detail::Full`]).
-    pub entries: Scratch<'a, StatusEntry<'a>>,
+    pub entries: Scratch<StatusEntry>,
 }
 
 /// A typed refusal naming the git file, byte offset (when applicable), and rule violated.

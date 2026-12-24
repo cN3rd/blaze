@@ -141,7 +141,7 @@ fn draw_request(tape: &Tape) -> SpawnRequest {
     let mut tools = list((0..tape.int_in(0u32..=4, "tools")).map(|n| {
         let name = named("t", n);
         let entry = tool(&name);
-        name.drop_with(g());
+        drop(name);
         entry
     }));
     tape.shuffle(&mut tools, "tools order");
@@ -180,7 +180,7 @@ fn draw_request(tape: &Tape) -> SpawnRequest {
     .expect("blaze-spawn tests: a drawn request is well formed")
 }
 
-fn encoded_request(request: &SpawnRequest) -> GuardedVec<'static, u8> {
+fn encoded_request(request: &SpawnRequest) -> GuardedVec<u8> {
     let mut out = GuardedVec::new_in(g());
     request.encode(&mut out).expect("encode request");
     out
@@ -439,7 +439,7 @@ fn an_answer_round_trips_and_its_digest_ignores_order() {
         assert_eq!(decoded, ordered, "the decoded answer is the answer");
         let encoded = encoded_answer(&decoded);
         assert_eq!(encoded, bytes, "the decoded answer encodes to the same bytes");
-        encoded.drop_with(g());
+        drop(encoded);
         decoded.drop_with(g());
 
         let scripted = Scripted { answer: &bytes };
@@ -448,7 +448,7 @@ fn an_answer_round_trips_and_its_digest_ignores_order() {
         assert_eq!(replayed.digest(g()), ordered.digest(g()), "the scripted executor gives the recorded answer");
         replayed.drop_with(g());
         request.drop_with(g());
-        bytes.drop_with(g());
+        drop(bytes);
         ordered.drop_with(g());
         shuffled.drop_with(g());
     });

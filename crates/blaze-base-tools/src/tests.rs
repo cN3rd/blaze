@@ -92,12 +92,12 @@ fn the_checked_in_file_is_the_spec_table_and_pending() {
     assert_eq!(platforms, Platform::ALL);
     for row in file.rows.iter() {
         assert_eq!((row.digest, row.size), (Pinned::Pending, Pinned::Pending), "{}", row.platform);
-        let programs = guard({ row.programs(alloc) }.expect("program storage"), alloc);
+        let programs = { row.programs(alloc) }.expect("program storage");
         assert_eq!(programs.as_slice(), spec_table(row.platform).as_slice(), "{}", row.platform);
         assert_eq!(row.answers.hostname, "localhost");
     }
     let mac = file.row(Platform::Aarch64AppleDarwin).expect("the Apple row");
-    let answers = guard({ answers_file(&mac.answers, alloc) }.expect("answers of their form"), alloc);
+    let answers = { answers_file(&mac.answers, alloc) }.expect("answers of their form");
     assert_eq!(
         answers.as_str(),
         "hostname=localhost\nuname.m=arm64\nuname.n=localhost\nuname.o=Darwin\nuname.p=arm\nuname.r=20.0.0\nuname.s=Darwin\nuname.v=Darwin Kernel Version 20.0.0\n"
@@ -106,7 +106,7 @@ fn the_checked_in_file_is_the_spec_table_and_pending() {
 
     let mut invalid = mac.answers;
     invalid.uname.v = "two\nlines";
-    let rejected = guard({ answers_file(&invalid, alloc) }, alloc);
+    let rejected = { answers_file(&invalid, alloc) };
     assert!(matches!(rejected.as_ref(), Err(crate::BadAnswer::Invalid { key: "uname.v", .. })));
 }
 
@@ -132,7 +132,7 @@ fn a_pending_set_is_the_named_refusal() {
     let pinned = fake(&FAKE_A);
     let file = PinsFile::parse(&pinned, alloc).unwrap_or_else(|e| panic!("{e}"));
     let set = apple_set(&file);
-    let folder = guard({ set.folder_name(alloc) }.expect("folder name"), alloc);
+    let folder = { set.folder_name(alloc) }.expect("folder name");
     assert_eq!(folder.as_str(), ["base-tools-", DIGEST_A].concat());
     // A platform the file has no row for.
     let missing = guard({ BaseSet::from_file(&file, Platform::X86_64UnknownLinuxGnu, alloc) }, alloc);
@@ -200,7 +200,7 @@ fn a_program_not_in_the_set_says_command_not_found() {
 fn the_profile_grants_the_set_and_no_os_tool() {
     let alloc = alloc();
     let root = HostRoot::new("/w/shelf/base-tools-aa").expect("a host folder");
-    let lines = guard({ profile_lines(&root, alloc) }.expect("profile rules"), alloc);
+    let lines = { profile_lines(&root, alloc) }.expect("profile rules");
     assert_eq!(
         lines.as_str(),
         "(allow process-exec (subpath \"/w/shelf/base-tools-aa\"))\n(allow file-read* (subpath \"/w/shelf/base-tools-aa\"))\n(allow file-read-metadata (literal \"/w\"))\n(allow file-read-metadata (literal \"/w/shelf\"))\n"

@@ -546,7 +546,7 @@ mod tests {
         let mut bytes = cap::Vec::<u8>::new();
         let encoded = { stamp.encode(&mut bytes) };
         let wire = <[u8; Stamp::BYTES]>::try_from(bytes.as_slice());
-        bytes.drop_with(alloc);
+        drop(bytes);
         crate::ok(encoded);
         let bytes = crate::ok(wire);
         assert_eq!(Stamp::decode(&bytes), Some(stamp));

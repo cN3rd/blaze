@@ -136,7 +136,7 @@ mod tests {
     fn small_tag_col_panics_on_tag_overflow() {
         let base = testing::heap().alloc();
         {
-            let mut c2 = LinearGuard::new(SmallTagCol::<2>::new(), |c| c.drop_with(base));
+            let mut c2 = LinearGuard::new(SmallTagCol::<2>::new(), |c| drop(c));
             c2.push(4, base);
         }
     }

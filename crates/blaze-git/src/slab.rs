@@ -100,7 +100,7 @@ pub struct EncodedSlabRecord {
 }
 
 /// Writes the 16-byte `BGOB` v1 file header into `out`.
-pub fn write_slab_header(out: &mut Scratch<'_, u8>) -> Result<(), GitError> {
+pub fn write_slab_header(out: &mut Scratch<u8>) -> Result<(), GitError> {
     { 
         out.try_extend_from_slice(&slab_header(1))
             .map_err(|why| GitError::allocation(GitFile::Slab, out.len(), why))
@@ -123,7 +123,7 @@ pub fn encode_slab_record_with_oid(
     kind: ObjectKind,
     body: &[u8],
     compression: SlabCompression,
-    out: &mut Scratch<'_, u8>,
+    out: &mut Scratch<u8>,
 ) -> Result<EncodedSlabRecord, GitError> {
     if oid_of(kind, body) != oid {
         return Err(GitError {
@@ -239,17 +239,17 @@ fn record_crc(header: &[u8], payload: &[u8]) -> u32 {
 }
 
 /// Append-only encoder for a `BGOB` v1 object slab.
-pub struct SlabWriter<'a> {
+pub struct SlabWriter {
     slab_id: u16,
     compression: SlabCompression,
-    buf: Scratch<'a, u8>,
-    entries: Scratch<'a, SlabIndexEntry>,
+    buf: Scratch<u8>,
+    entries: Scratch<SlabIndexEntry>,
     raw_bytes_total: u64,
     stored_bytes_total: u64,
 }
 
-impl<'a> SlabWriter<'a> {
-    pub fn new(slab_id: u16, compression: SlabCompression, alloc: Alloc<'a>) -> Result<SlabWriter<'a>, GitError> {
+impl<'a> SlabWriter {
+    pub fn new(slab_id: u16, compression: SlabCompression, alloc: Alloc<'a>) -> Result<SlabWriter, GitError> {
         let mut buf = Scratch::new_in(alloc);
         write_slab_header(&mut buf)?;
         Ok(SlabWriter {
@@ -328,7 +328,7 @@ impl<'a> SlabWriter<'a> {
         self.stored_bytes_total
     }
 
-    pub fn into_parts(self) -> (Scratch<'a, u8>, Scratch<'a, SlabIndexEntry>) {
+    pub fn into_parts(self) -> (Scratch<u8>, Scratch<SlabIndexEntry>) {
         (self.buf, self.entries)
     }
 }
@@ -418,7 +418,7 @@ impl<'b> SlabReader<'b> {
     pub fn scan_headers<'a>(
         &self,
         slab_id: u16,
-        out: &mut Scratch<'a, SlabIndexEntry>,
+        out: &mut Scratch<SlabIndexEntry>,
     ) -> Result<(), GitError> {
         let original_len = out.len();
         let mut pos = SLAB_HEADER_LEN;
@@ -704,7 +704,7 @@ pub(crate) fn lookup_key(bytes: &[u8], fanout: usize, keys: usize, key: &[u8]) -
 /// Encodes a sorted `BGIX` v1 binary fanout index from `entries` (deduplicating identical OIDs).
 pub fn encode_slab_index(
     entries: &[SlabIndexEntry],
-    out: &mut Scratch<'_, u8>,
+    out: &mut Scratch<u8>,
 ) -> Result<u32, GitError> {
     { let alloc = out.alloc();
         encode_slab_index_into(entries, out, alloc)
@@ -724,7 +724,7 @@ fn encode_slab_index_into(
     order.extend(0..entries.len());
     order.sort_unstable_by_key(|&i| (entries.get(i).map(|entry| entry.oid), i));
     // Deduplicate keeping the first occurrence of each OID.
-    let mut unique: Scratch<'_, SlabIndexEntry> = Scratch::with_capacity(order.len(), alloc);
+    let mut unique: Scratch<SlabIndexEntry> = Scratch::with_capacity(order.len(), alloc);
     for &i in order.iter() {
         let e = *entries.get(i).ok_or(GitError {
             file: GitFile::SlabIndex, at: crate::offset(i), kind: ErrorKind::Malformed,
@@ -899,9 +899,9 @@ impl<'b> SlabIndex<'b> {
 
 /// Encodes `HEAD` and a list of refs into a single atomic `BGRF` v1 binary reftable.
 pub fn encode_reftable(
-    head: Option<&RefTarget<'_>>,
-    refs: &[RefEntry<'_>],
-    out: &mut Scratch<'_, u8>,
+    head: Option<&RefTarget>,
+    refs: &[RefEntry],
+    out: &mut Scratch<u8>,
 ) -> Result<(), GitError> {
     { let alloc = out.alloc();
         encode_reftable_into(head, refs, out, alloc)
@@ -909,8 +909,8 @@ pub fn encode_reftable(
 }
 
 fn encode_reftable_into(
-    head: Option<&RefTarget<'_>>,
-    refs: &[RefEntry<'_>],
+    head: Option<&RefTarget>,
+    refs: &[RefEntry],
     out: &mut cap::Vec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<(), GitError> {
@@ -1326,7 +1326,7 @@ impl<'b> RefTableView<'b> {
         &self,
         prefix: &str,
         alloc: Alloc<'a>,
-        mut emit: impl FnMut(RefEntry<'a>) -> Result<(), GitError>,
+        mut emit: impl FnMut(RefEntry) -> Result<(), GitError>,
     ) -> Result<(), GitError> {
         let indexed = self.version == 2;
         let first = if indexed && !prefix.is_empty() { self.lower_bound(prefix)? } else { 0 };
@@ -1356,9 +1356,9 @@ impl<'b> RefTableView<'b> {
 }
 
 /// Decoded single-file `BGRF` v1/v2 reftable.
-pub struct DecodedRefTable<'a> {
-    pub head: Option<RefTarget<'a>>,
-    pub refs: Scratch<'a, RefEntry<'a>>,
+pub struct DecodedRefTable {
+    pub head: Option<RefTarget>,
+    pub refs: Scratch<RefEntry>,
 }
 
 /// Parses and CRC-verifies a `BGRF` v1 or v2 binary reftable.
@@ -1366,7 +1366,7 @@ pub fn decode_reftable<'a>(
     bytes: &[u8],
     max_refs: u32,
     alloc: Alloc<'a>,
-) -> Result<DecodedRefTable<'a>, GitError> {
+) -> Result<DecodedRefTable, GitError> {
     let view = RefTableView::parse_fast(bytes, max_refs)?;
     let head = view.head()?.map(|t| match t {
         BorrowedRefTarget::Direct(o) => RefTarget::Direct(o),
@@ -1384,11 +1384,11 @@ pub fn decode_reftable<'a>(
 }
 
 /// One commit's metadata fed into [`encode_commit_graph`].
-pub struct GraphCommitInput<'a> {
+pub struct GraphCommitInput {
     pub oid: Oid,
     pub tree: Oid,
     pub commit_time: u64,
-    pub parents: Scratch<'a, Oid>,
+    pub parents: Scratch<Oid>,
 }
 
 const PARENT_NONE: u32 = 0x7000_0000;
@@ -1399,8 +1399,8 @@ const EDGE_MASK: u32 = 0x8000_0000;
 ///
 /// Directly readable by both [`crate::commit_graph::CommitGraphLayer::parse`] and standard `git`.
 pub fn encode_commit_graph(
-    commits: &[GraphCommitInput<'_>],
-    out: &mut Scratch<'_, u8>,
+    commits: &[GraphCommitInput],
+    out: &mut Scratch<u8>,
 ) -> Result<u32, GitError> {
     { let alloc = out.alloc();
         encode_commit_graph_into(
@@ -1630,7 +1630,7 @@ fn encode_commit_graph_into<'a>(
 /// Builds a `CGPH` v1 commit-graph directly from every commit object in `store`.
 pub fn build_commit_graph_from_store<'a, S: ObjectStore<'a> + ?Sized>(
     store: &S,
-    out: &mut Scratch<'a, u8>,
+    out: &mut Scratch<u8>,
 ) -> Result<u32, GitError> {
     { let alloc = out.alloc();
         build_commit_graph_from_store_into(store, out, alloc)

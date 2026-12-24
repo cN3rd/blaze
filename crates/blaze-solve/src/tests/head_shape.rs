@@ -411,18 +411,18 @@ fn head_shape_case(t: &Tape, head: Head) -> Result<(), Broke> {
         fps.push(fp);
     }
 
-    let mut keep = guard(cap::Vec::new(), alloc);
+    let mut keep = cap::Vec::new();
     {
-        let mut cols = guard(cap::Vec::new(), alloc);
-        let stride = prefilter::columns_into(&fps, &mut cols.0);
-        let columns = Columns { bytes: &cols.0, stride, len: count.truncate_to::<u32>() };
+        let mut cols = cap::Vec::new();
+        let stride = prefilter::columns_into(&fps, &mut cols);
+        let columns = Columns { bytes: &cols, stride, len: count.truncate_to::<u32>() };
         prefilter::filter_n::<LANES, _>(&gfp, columns, |i| {
-            Ok(keep.0.push(i))
+            Ok(keep.push(i))
         })?;
     }
     let mut deferred: blaze_own::Vec<(Ty, Ty), Alloc<'static>> = blaze_own::Vec::new_in(alloc);
     for (i, header) in impl_ops.iter().enumerate() {
-        if keep.0.iter().any(|&k| crate::index(k) == i) {
+        if keep.iter().any(|&k| crate::index(k) == i) {
             continue;
         }
         let snap = tys.snapshot();

@@ -165,7 +165,7 @@ impl MemRepo {
         opts: StatusOpts,
         alloc: Alloc<'a>,
         plant: P,
-    ) -> Result<PromptStatus<'a>, crate::GitError> {
+    ) -> Result<PromptStatus, crate::GitError> {
         let mut m = StatusMachine::new(opts, self.worktree_kind, alloc, plant);
         let mut steps = 0u32;
         loop {

@@ -482,7 +482,7 @@ fn per_thread_lock_free_buffers_merge_concurrent_threads_without_loss() {
     use blaze_own::{DropWith, LinearGuard, cap::Vec as Handles};
     let cx = alloc.local();
     let storage = {  Handles::with_capacity(THREADS) };
-    let mut handles = LinearGuard::new(storage, |v: Handles<std::thread::JoinHandle<()>>| v.drop_with(cx));
+    let mut handles = LinearGuard::new(storage, |v: Handles<std::thread::JoinHandle<()>>| drop(v));
     for tid in 0..THREADS {
         let handle = on_thread(move || {
             crate::with_thread_sink(cap, || {

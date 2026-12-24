@@ -95,7 +95,7 @@ impl Drop for ImportError<'_> {
     fn drop(&mut self) {
         if let Self::Front { place, alloc, .. } = self {
             if let Some((_, path)) = take_option(place) {
-                path.drop_with(*alloc);
+                drop(path);
             }
         }
     }
@@ -143,8 +143,8 @@ pub struct Import<'a, F> {
 
 impl<F> Drop for Import<'_, F> {
     fn drop(&mut self) {
-        replace_linear(&mut self.probe, String::new()).drop_with(self.alloc);
-        replace_linear(&mut self.opened, String::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.probe, String::new()));
+        drop(replace_linear(&mut self.opened, String::new()));
         self.opened_at.clear(); self.opened_at.shrink_to_fit();
     }
 }

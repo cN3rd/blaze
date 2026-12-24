@@ -192,7 +192,7 @@ impl Registry {
     pub fn register(
         &mut self,
         entry: &Entry,
-        out: &mut GuardedVec<'_, Effect>,
+        out: &mut GuardedVec<Effect>,
     ) -> Result<(), Error> {
         if let Some(name) = self.me {
             return Err(Error::Twice { name });
@@ -202,14 +202,14 @@ impl Registry {
         Ok(())
     }
 
-    pub fn unregister(&mut self, out: &mut GuardedVec<'_, Effect>) -> Result<(), Error> {
+    pub fn unregister(&mut self, out: &mut GuardedVec<Effect>) -> Result<(), Error> {
         let name = self.me.take().ok_or(Error::NotRegistered)?;
         out.push(Effect::Remove { name });
         Ok(())
     }
 
     /// One event of this run, for its stream.
-    pub fn say(&self, event: &RunEvent, out: &mut GuardedVec<'_, Effect>) -> Result<(), Error> {
+    pub fn say(&self, event: &RunEvent, out: &mut GuardedVec<Effect>) -> Result<(), Error> {
         let name = self.me.ok_or(Error::NotRegistered)?;
         out.push(Effect::Append { name, event: *event });
         Ok(())
@@ -223,7 +223,7 @@ impl Registry {
         processes: &P,
         live: &mut Entries<'id>,
         alloc: &BrandedAlloc<'id, A>,
-        out: &mut GuardedVec<'_, Effect>,
+        out: &mut GuardedVec<Effect>,
     ) -> Result<(), Error> {
         for (file, bytes) in listing {
             let entry = Entry::decode(bytes).map_err(|bad| Error::BadEntry { name: *file, bad })?;

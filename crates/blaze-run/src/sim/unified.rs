@@ -97,8 +97,8 @@ fn affected_dispatches_append_changed_and_unrecorded_entries_in_id_order() {
         assert!(tests.record_unified(old, Verdict::Passed, &[changed]));
         tests.declare_unified(old);
         assert_eq!(tests.verdict(old.test()), Some(Verdict::Passed));
-        let mut out = guard(cap::Vec::new(), alloc);
-        tests.affected_dispatches(&[], &mut out.0, alloc);
+        let mut out = cap::Vec::new();
+        tests.affected_dispatches(&[], &mut out, alloc);
         assert_eq!(out.0.as_slice(), &[unit]);
         let updated = old.with_shrink_runs(17);
         tests.declare_unified(updated);
@@ -107,16 +107,16 @@ fn affected_dispatches_append_changed_and_unrecorded_entries_in_id_order() {
         assert_eq!(tests.dispatch_of(old.test()), Some(updated));
         assert_eq!(tests.kind_of(old.test()), Some(UnifiedTestKind::Property));
         assert_eq!(tests.verdict(old.test()), None);
-        let mut ids = guard(cap::Vec::new(), alloc);
-        tests.affected(&[], &mut ids.0, alloc);
+        let mut ids = cap::Vec::new();
+        tests.affected(&[], &mut ids, alloc);
         assert_eq!(ids.0.as_slice(), &[new.test(), updated.test(), legacy]);
-        tests.affected_dispatches(&[], &mut out.0, alloc);
+        tests.affected_dispatches(&[], &mut out, alloc);
         assert_eq!(out.0.as_slice(), &[unit, new, updated, unit]);
         assert!(tests.record_unified(updated, Verdict::Passed, &[]));
         let recorded = TestId([5; 32]);
         tests.record(recorded, Verdict::Passed, &[changed]);
         assert_eq!(tests.kind_of(recorded), Some(UnifiedTestKind::Unit));
-        tests.affected_dispatches(&[changed, changed], &mut out.0, alloc);
+        tests.affected_dispatches(&[changed, changed], &mut out, alloc);
         let affected = UnifiedDispatch::from_facts(recorded, UNIT);
         assert_eq!(out.0.as_slice(), &[unit, new, updated, unit, new, unit, affected]);
     }
@@ -132,8 +132,8 @@ fn legacy_record_cannot_settle_a_redeclared_simulation() {
         suite.declare_unified(STRICT);
         suite.record(TEST, Verdict::Passed, &[code]);
         assert_eq!(suite.verdict(TEST), None);
-        let mut out = guard(cap::Vec::new(), alloc);
-        suite.affected_dispatches(&[], &mut out.0, alloc);
+        let mut out = cap::Vec::new();
+        suite.affected_dispatches(&[], &mut out, alloc);
         assert_eq!(out.0.as_slice(), &[STRICT]);
     }
 }
@@ -151,8 +151,8 @@ fn stale_unit_completion_cannot_settle_a_redeclared_simulation() {
         let entered = [CodeId([3; 32])];
         assert!(!tests.record_unified(unit, Verdict::Passed, &entered));
         assert_eq!(tests.verdict(TEST), None);
-        let mut out = guard(cap::Vec::new(), alloc);
-        tests.affected_dispatches(&[], &mut out.0, alloc);
+        let mut out = cap::Vec::new();
+        tests.affected_dispatches(&[], &mut out, alloc);
         assert_eq!(out.0.as_slice(), &[strict]);
         assert!(tests.record_unified(strict, Verdict::Passed, &entered));
         assert_eq!(tests.verdict(TEST), Some(Verdict::Passed));
@@ -359,7 +359,7 @@ const STRICT: UnifiedDispatch = UnifiedDispatch::from_facts(TEST, SIM.with_error
 const START: Effect = Effect::Start { test: TEST, deadline: Nanos(100) };
 const MOVED: Ask = Ask::Fn(FnName([3; 32]));
 
-fn pending_unified_lookup<'a>(alloc: blaze_own::Alloc<'a>, out: &mut GuardedVec<'a, Effect>) -> Plan<'a, 'static> {
+fn pending_unified_lookup<'a>(alloc: blaze_own::Alloc<'a>, out: &mut GuardedVec<Effect>) -> Plan<'a, 'static> {
     let config = Config {
         width: 1, deadline: Nanos(100), run_all: false, ignored: Ignored::Skip, benches: false,
         filter: Filter::All, skip: &[], fail_fast: FailFast::Off,

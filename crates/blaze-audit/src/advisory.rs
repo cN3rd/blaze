@@ -98,18 +98,18 @@ pub struct Advisory {
 
 impl DropWith<Alloc<'_>> for Advisory {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.references.drop_with(alloc);
-        self.categories.drop_with(alloc);
-        self.keywords.drop_with(alloc);
-        self.aliases.drop_with(alloc);
-        self.related.drop_with(alloc);
-        self.functions.into_iter().rev().for_each(|(_, ranges)| ranges.drop_with(alloc));
-        self.arch.drop_with(alloc);
-        self.os.drop_with(alloc);
-        self.patched.drop_with(alloc);
-        self.unaffected.drop_with(alloc);
-        self.patched_reqs.drop_with(alloc);
-        self.unaffected_reqs.drop_with(alloc);
+        drop(self.references);
+        drop(self.categories);
+        drop(self.keywords);
+        drop(self.aliases);
+        drop(self.related);
+        self.functions.into_iter().rev().for_each(|(_, ranges)| drop(ranges));
+        drop(self.arch);
+        drop(self.os);
+        drop(self.patched);
+        drop(self.unaffected);
+        drop(self.patched_reqs);
+        drop(self.unaffected_reqs);
     }
 }
 
@@ -530,7 +530,7 @@ pub struct Database {
 impl DropWith<Alloc<'_>> for Database {
     fn drop_with(self, alloc: Alloc<'_>) {
         self.advisories.drop_with_alloc_elems(alloc);
-        self.withdrawn.drop_with(alloc);
+        drop(self.withdrawn);
     }
 }
 

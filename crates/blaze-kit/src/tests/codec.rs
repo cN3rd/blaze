@@ -50,7 +50,7 @@ fn delta_case(tape: &Tape) -> Result<(), Broke> {
             let z = zigzag(v);
             ensure(unzigzag(z) == v, || format!("zigzag of {v} does not come back"))?;
             let erased = Erased::new(&alloc);
-            let mut one = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(erased.handle()));
+            let mut one = LinearGuard::new(cap::Vec::new(), |v| drop(v));
             ({  write_uleb128(z, &mut one) }).map_err(|e| Broke::Harness(format!("{e}")))?;
             ensure(one.len() == blaze_leb128::len_u64(z), || format!("uleb128_len of {z} is not the round trip's {}", one.len()))?;
             let mut at = 0;
@@ -145,7 +145,7 @@ fn codec_and_dict_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Bro
             other => Why::Changed(format!("{other}")),
         };
         let erased = Erased::new(alloc);
-        let mut one = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(erased.handle()));
+        let mut one = LinearGuard::new(cap::Vec::<u8>::new(), |v| drop(v));
         step(&mut *one, |b| StdVec::from(b.as_slice()), |b| {
             {  write_uleb128(300, b) }
         })?;

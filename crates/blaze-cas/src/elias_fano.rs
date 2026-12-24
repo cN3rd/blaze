@@ -54,7 +54,7 @@ pub struct EliasFano<A: Allocator> {
 
 impl<A: Allocator> Drop for EliasFano<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.bytes, Vec::new()).drop_with(Erased::new(&self.alloc).handle());
+        drop(replace_linear(&mut self.bytes, Vec::new()));
     }
 }
 

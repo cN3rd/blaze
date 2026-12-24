@@ -221,7 +221,7 @@ impl<'id> EncodedManifest<'id> {
     #[blaze::consumes]
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
-        self.bytes.drop_with(erased.handle());
+        drop(self.bytes);
     }
 }
 

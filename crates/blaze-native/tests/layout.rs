@@ -450,7 +450,7 @@ fn unwind_info_round_trips() {
         Row { start: 0x4000, length: 0x20, encoding: 0x0400_0000, personality: Some(0x8000), lsda: Some(0x5000) },
         Row { start: 0x4020, length: 0x10, encoding: 0x0300_0040, personality: None, lsda: None },
     ];
-    let mut out = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(a()));
+    let mut out = LinearGuard::new(Vec::new(), |bytes| drop(bytes));
     { 
         write_unwind_info(&rows, |word| out.extend_from_slice(&word.to_le_bytes())).expect("two sorted rows");
     }

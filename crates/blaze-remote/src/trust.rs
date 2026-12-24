@@ -646,7 +646,7 @@ impl Anchors<'_> {
     fn set(&mut self, namespace: u64, keys: &[PublicKey]) {
         let slot = self.keys.entry(namespace).or_insert_with(cap::Vec::new);
         let replacement = {  <[_]>::to_vec(keys) };
-        replace_linear(slot, replacement).drop_with(self.alloc);
+        drop(replace_linear(slot, replacement));
     }
 }
 
@@ -663,7 +663,7 @@ impl Clone for Anchors<'_> {
 impl Drop for Anchors<'_> {
     fn drop(&mut self) {
         while let Some((_, keys)) = self.keys.pop_first() {
-            keys.drop_with(self.alloc);
+            drop(keys);
         }
     }
 }

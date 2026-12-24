@@ -511,7 +511,7 @@ impl BloomHaveIndex {
         let mut out = LinearGuard::new(
             <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)
                 .map_err(RemoteCasError::allocation)?,
-            move |v: Vec<BloomBlock>| v.drop_with(alloc),
+            move |v: Vec<BloomBlock>| drop(v),
         );
         let left = self.blocks.as_slice();
         let right = other.blocks.as_slice();
@@ -581,7 +581,7 @@ impl<'a> DropWith<Alloc<'a>> for BloomHaveIndex {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { blocks } = self;
-        blocks.drop_with(alloc);
+        drop(blocks);
     }
 }
 
@@ -1030,7 +1030,7 @@ impl<'a, 'id> DecodedPullBatchResp<'a, 'id> {
     #[blaze::consumes]
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let DecodedPullBatchResp { items, .. } = self;
-        items.drop_with(Erased::new(alloc.alloc()).handle());
+        drop(items);
     }
 
     #[inline]
@@ -1123,7 +1123,7 @@ impl<'a, 'id> DecodedPushBatchReq<'a, 'id> {
     #[blaze::consumes]
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let DecodedPushBatchReq { items, .. } = self;
-        items.drop_with(Erased::new(alloc.alloc()).handle());
+        drop(items);
     }
 
     #[inline]
@@ -1479,7 +1479,7 @@ impl RemoteCasSync {
         let mut keys = LinearGuard::new(
             <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(plan.missing_functions().len()).map_err(blaze_own::AllocFailure::from)
                 .map_err(RemoteCasError::allocation)?,
-            move |v: Vec<[u8; 32]>| v.drop_with(alloc),
+            move |v: Vec<[u8; 32]>| drop(v),
         );
         for missing in plan.missing_functions() {
             keys.push(missing.key);
@@ -1567,7 +1567,7 @@ impl RemoteCasSync {
         }
         let mut actions = LinearGuard::new(
             <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(pending.len()).map_err(blaze_own::AllocFailure::from).map_err(RemoteCasError::allocation)?,
-            move |v: Vec<RemoteCasAction>| v.drop_with(alloc),
+            move |v: Vec<RemoteCasAction>| drop(v),
         );
         for &action in pending {
             let action = match action {
@@ -1582,7 +1582,7 @@ impl RemoteCasSync {
             };
             actions.push(action);
         }
-        self.delta.drain_actions().drop_with(alloc);
+        drop(self.delta.drain_actions());
         Ok(LinearGuard::dismiss(actions))
     }
 
@@ -1774,7 +1774,7 @@ fn encode_items<T>(
     let mut out = LinearGuard::new(
         <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_len).map_err(blaze_own::AllocFailure::from)
             .map_err(RemoteCasError::allocation)?,
-        move |v: Vec<u8>| v.drop_with(alloc),
+        move |v: Vec<u8>| drop(v),
     );
     let mut hasher = blaze_ids::b3::Hasher::new();
     hasher.update(BATCH_TRAILER_DOMAIN);
@@ -1832,7 +1832,7 @@ fn decode_items<'a, T: Copy, M>(
     let mut items = LinearGuard::new(
         <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)
             .map_err(RemoteCasError::allocation)?,
-        move |v: Vec<T>| v.drop_with(alloc),
+        move |v: Vec<T>| drop(v),
     );
     let truncated = |end: usize| {
         match end.checked_add(BATCH_HEADER_BYTES + BATCH_TRAILER_BYTES) {
@@ -2014,7 +2014,7 @@ use blaze_own::testing::{Counting, TestHeap};
             let grant = erased.handle();
             let req_wire = LinearGuard::new(
                 must_ok({ let alloc = grant; encode_pull_batch_req(&[k0, k1, k2], alloc) }, "enc pull req"),
-                |v| v.drop_with(grant),
+                |v| drop(v),
             );
             let req_dec = must_ok(decode_pull_batch_req(req_wire.as_slice()), "dec pull req");
             assert!(req_dec.len() == 3);
@@ -2025,7 +2025,7 @@ use blaze_own::testing::{Counting, TestHeap};
             let mut bad_req = { 
                 LinearGuard::new(
                     must_ok(blaze_own::cap::try_to_vec(req_wire.as_slice()), "clone pull req"),
-                    move |v: Vec<u8>| v.drop_with(grant),
+                    move |v: Vec<u8>| drop(v),
                 )
             };
             bad_req.as_mut_slice()[BATCH_HEADER_BYTES] ^= 0x01;
@@ -2060,7 +2060,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     { let alloc = grant; encode_pull_batch_resp(&resp_items, MAX_BATCH_PAYLOAD_BYTES, alloc) },
                     "enc pull resp",
                 ),
-                |v| v.drop_with(grant),
+                |v| drop(v),
             );
             let resp_dec = LinearGuard::new(
                 must_ok(
@@ -2084,7 +2084,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     { let alloc = grant; encode_push_batch_req(&push_items, MAX_BATCH_PAYLOAD_BYTES, alloc) },
                     "enc push req",
                 ),
-                |v| v.drop_with(grant),
+                |v| drop(v),
             );
             let push_dec = LinearGuard::new(
                 must_ok(
@@ -2184,7 +2184,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 else { panic!("expected Ribbon prefetch") };
             assert!(ribbon_url.as_str() == "https://pkg.ix.dev/orgs/acme/v1/cas/ribbon");
             assert!(pgo_url.is_some() && *requires_oidc);
-            actions.drop_with(alloc);
+            drop(actions);
 
             let payload = b"private CAS record";
             let key = blaze_ids::b3::hash(payload);
@@ -2215,7 +2215,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 }
                 sync.record_batch_rtt();
             }
-            actions.drop_with(alloc);
+            drop(actions);
 
             let org_id = config.org_id.expect("org configured");
             let verified = must_ok(sync.on_remote_record_received(
@@ -2232,13 +2232,13 @@ use blaze_own::testing::{Counting, TestHeap};
             let [RemoteCasAction::FetchBatch { batch_id, .. }] = retry.as_slice()
                 else { panic!("expected one retry batch") };
             assert!(sync.pull_batch_keys(*batch_id) == Some(&[public][..]));
-            retry.drop_with(alloc);
+            drop(retry);
             sync.on_remote_miss(other, ns);
             let stats = sync.stats();
             assert!(stats.ribbon_loaded && stats.sync_rtt_count == 2);
             assert!(stats.sync_batch_frames_sent == 3 && stats.sync_singleflight_coalesced == 1);
             assert!(stats.sync_verified_records == 1 && stats.sync_rejected_untrusted == 1);
-            wire.drop_with(alloc);
+            drop(wire);
             ribbon.free(alloc);
             sync.free(alloc);
         }
@@ -2263,7 +2263,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 RemoteCasAction::PrefetchBootIndex { .. },
                 RemoteCasAction::PostIbltReconcile { reconcile_url, frame_id: posted_id, symbol_count, requires_oidc: false },
             ] if reconcile_url.as_str() == PUBLIC_RECONCILE_URL && *posted_id == frame_id && *symbol_count == symbols));
-            actions.drop_with(alloc);
+            drop(actions);
             let req_wire = sync.reconcile_req_bytes(frame_id).expect("IBLT request");
             assert!(req_wire.starts_with(b"BLZIBL01"));
             let request = must_ok(decode_iblt_message(req_wire, DeltaSyncLimits::SHIPPED, alloc), "decode request");
@@ -2279,8 +2279,8 @@ use blaze_own::testing::{Counting, TestHeap};
             assert!(sync.pull_batch_keys(*batch_id) == Some(&[server_only][..]));
             assert!(sync.stats().sync_iblt_decoded_deltas == 1 && sync.stats().sync_rtt_count == 1);
 
-            actions.drop_with(alloc);
-            wire.drop_with(alloc);
+            drop(actions);
+            drop(wire);
             response.free(alloc);
             difference.free(alloc);
             server.free(alloc);
@@ -2303,7 +2303,7 @@ use blaze_own::testing::{Counting, TestHeap};
             let RecordNamespace::OrgPrivate { org_id } = ns else { panic!("expected org") };
             let config = must_ok(RemoteCasSyncConfig::try_new(Some("acme")), "config");
             let mut sync = must_ok(RemoteCasSync::start(config), "sync start");
-            must_ok(sync.drain_actions(alloc), "drain boot").drop_with(alloc);
+            drop(must_ok(sync.drain_actions(alloc), "drain boot"));
             must_ok(sync.on_boot_ribbon_absent(alloc), "ribbon absent");
 
             // 500 functions (~5 MB segment); only function #42 is edited (~4 KB BZWC01 payload).
@@ -2399,7 +2399,7 @@ use blaze_own::testing::{Counting, TestHeap};
             };
             assert!(*key_count == 1 && *namespace == ns);
             assert!(sync.pull_batch_keys(*batch_id) == Some(&[changed_key][..]));
-            cas_actions.drop_with(alloc);
+            drop(cas_actions);
 
             // Race that single missing CodeRecord across LAN IXTP01 vs Cloudflare R2 HTTP/3!
             let mut coord = SpeculativeRaceCoordinator::new(DeltaSyncLimits::SHIPPED);
@@ -2439,7 +2439,7 @@ use blaze_own::testing::{Counting, TestHeap};
             }
             let lan_req = lan_req.expect("lan leg");
             let r2_req = r2_req.expect("r2 leg");
-            race_acts.drop_with(alloc);
+            drop(race_acts);
 
             // LAN IXTP01 wins in 300 us -> immediately cancels R2 leg via CancelInFlight!
             let won = must_ok(
@@ -2462,7 +2462,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     if *source_id == SourceId(2) && *req_id == r2_req
             )));
             assert!(coord.stats().verified_bytes_wasted_after_win == 0);
-            win_acts.drop_with(alloc);
+            drop(win_acts);
 
             // Plan verify_delta_payload accepts the verified BZWC01 payload and fails closed on 1-bit tamper.
             let verified = must_ok(
@@ -2491,9 +2491,9 @@ use blaze_own::testing::{Counting, TestHeap};
 
             coord.free(alloc);
             plan.free(alloc);
-            bzwc01_payload.drop_with(alloc);
-            manifest_fns.drop_with(alloc);
-            local_keys.drop_with(alloc);
+            drop(bzwc01_payload);
+            drop(manifest_fns);
+            drop(local_keys);
             sync.free(alloc);
         }
         counting.assert_empty();

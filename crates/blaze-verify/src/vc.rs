@@ -174,7 +174,7 @@ impl<'id> PrunedObligation<'id> {
     /// Releases the backing vector explicitly.
     #[inline]
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.kept_assumptions.drop_with(*alloc.alloc());
+        drop(self.kept_assumptions);
     }
 }
 
@@ -207,9 +207,9 @@ impl<'id> TheoryPartition<'id> {
     /// Releases all three bucket vectors explicitly.
     #[inline]
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.linear_int.drop_with(*alloc.alloc());
-        self.bit_vector.drop_with(*alloc.alloc());
-        self.nonlinear_arith.drop_with(*alloc.alloc());
+        drop(self.linear_int);
+        drop(self.bit_vector);
+        drop(self.nonlinear_arith);
     }
 }
 
@@ -324,7 +324,7 @@ impl<'id> VcSet<'id> {
     /// Releases the backing vector explicitly.
     #[inline]
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.obligations.drop_with(*alloc.alloc());
+        drop(self.obligations);
     }
 }
 
@@ -547,7 +547,7 @@ fn finish_vcs<'id>(
     vc_gen.ir.check_vc_cap(after.len())?;
 
     let mut out = LinearGuard::new(CompactVec::new(), move |v: CompactVec<VcObligation>| {
-        v.drop_with(*alloc.alloc());
+        drop(v);
     });
     ({  out.try_reserve(after.len()) })
         .map_err(|_| VerifyError::AllocFailure)?;
@@ -1467,7 +1467,7 @@ pub(crate) fn prune_context_for_slice_budgeted<'id>(
 
     let mut kept_guard = LinearGuard::new(
         CompactVec::new(),
-        move |v: CompactVec<PredId>| v.drop_with(*alloc.alloc()),
+        move |v: CompactVec<PredId>| drop(v),
     );
     let mut kept_count = 0u32;
     let mut pruned_count = 0u32;

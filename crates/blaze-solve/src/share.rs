@@ -256,8 +256,8 @@ impl<'a> DropWith<Alloc<'a>> for Taken {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { words, reads, .. } = self;
-        words.drop_with(alloc);
-        reads.drop_with(alloc);
+        drop(words);
+        drop(reads);
     }
 }
 
@@ -289,10 +289,10 @@ impl Taken {
 }
 
 /// What the audit keeps of a hit to compare with the fresh solve (eval.rs `share_after`).
-pub(crate) struct Audit<'a> {
+pub(crate) struct Audit {
     pub key: u128,
     pub ans: Option<(Certainty, Via)>,
-    pub words: Guarded<'a, CapVec<u32>>,
+    pub words: CapVec<u32>,
     pub reads_digest: u64,
     /// [`reads_digest`] of what the hit would have recorded.
     pub hit_reads: u64,
@@ -393,7 +393,7 @@ impl<'a> DbspSolverState<'a> {
         let revision = self.stats.delta_impls_applied;
         let epoch = self.epoch.get_or_insert_with(|| {
             let epoch = { let alloc = storage; Arc::new(AtomicU64::new(revision)) };
-            guard(epoch, storage)
+            epoch
         });
         let mut source = DbspSource { base: facts, cache: &mut self.cache };
         solver.evaluate_dbsp(tys, &mut source, mode, goal, reads, &epoch.0, storage, &mut self.stats)
@@ -473,8 +473,8 @@ impl<'a> DropWith<Alloc<'a>> for OwnedGoal {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { words, reads, .. } = self;
-        words.drop_with(alloc);
-        reads.drop_with(alloc);
+        drop(words);
+        drop(reads);
     }
 }
 

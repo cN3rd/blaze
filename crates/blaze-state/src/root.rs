@@ -38,7 +38,7 @@ mod snapshot_tests {
             diff_pointer::<Alloc<'_>>(&[], Step::Key("a/~é"), Step::Index(42), alloc)
         }.expect("diff pointer");
         assert_eq!(path.as_str(), "/a~1~0é/42");
-        path.drop_with(alloc);
+        drop(path);
     }
 
     #[test]
@@ -187,7 +187,7 @@ impl<A: Allocator> StateSnapshot<A> {
 impl<A: Allocator> Drop for StateSnapshot<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        replace_linear(&mut self.cbor, cap::Vec::new()).drop_with(erased.handle());
+        drop(replace_linear(&mut self.cbor, cap::Vec::new()));
     }
 }
 
@@ -732,7 +732,7 @@ pub(crate) fn render_value_tab<A: Allocator>(
     alloc: Alloc<'_>,
 ) -> Result<cap::String, StateError> {
     let storage = alloc;
-    let mut out = LinearGuard::new(cap::String::new(), move |s| s.drop_with(storage));
+    let mut out = LinearGuard::new(cap::String::new(), move |s| drop(s));
     blaze_tab::write_into(value, &mut out, options, alloc).map_err(|e| StateError::from_tab_write(&e))?;
     Ok(LinearGuard::dismiss(out))
 }
@@ -768,7 +768,7 @@ pub struct ValueDiffEntry<A: Allocator> {
 impl<'a, A: Allocator> DropWith<Alloc<'a>> for ValueDiffEntry<A> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.path.drop_with(alloc);
+        drop(self.path);
     }
 }
 
@@ -843,7 +843,7 @@ fn diff_pointer<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     }
 
     let storage = alloc;
-    let mut path = LinearGuard::new(cap::String::new(), move |s| s.drop_with(storage));
+    let mut path = LinearGuard::new(cap::String::new(), move |s| drop(s));
     for step in parents.iter().map(|parent| parent.step).chain([current, suffix]) {
         let mut sink = Sink { path: &mut path, storage, error: None };
         let written = match step {

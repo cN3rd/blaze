@@ -47,9 +47,9 @@ pub struct PackWriteOpts {
     pub most_objects: u32,
 }
 
-struct LastBase<'a> {
+struct LastBase {
     offset: u64,
-    bytes: Guarded<'a, Vec<u8>>,
+    bytes: Vec<u8>,
 }
 
 const MAX_TREE_DEPTH: u16 = 1024;
@@ -62,21 +62,21 @@ pub(crate) const MAX_PACK: PackLimits = PackLimits {
     most_cache: 128 << 20,
 };
 
-enum DeltaData<'a> {
-    Cached(Guarded<'a, Vec<u8>>),
+enum DeltaData {
+    Cached(Vec<u8>),
     InPack { start: usize, size: u64 },
 }
 
-struct RawEntry<'a> {
+struct RawEntry {
     offset: u64,
-    delta: DeltaData<'a>,
+    delta: DeltaData,
     next: Option<usize>,
 }
 
-struct PendingObj<'a> {
+struct PendingObj {
     oid: Oid,
     kind: ObjectKind,
-    body: Guarded<'a, Vec<u8>>,
+    body: Vec<u8>,
     visiting: bool,
 }
 
@@ -262,9 +262,9 @@ fn emit_copy(offset: u32, size: u32, out: &mut Vec<u8>) {
 
 /// One chunk of encoded PACK v2 entries produced independently on a worker thread (offsets are
 /// chunk-relative and rebased by [`assemble_pack_from_chunks`]).
-pub struct EncodedPackChunk<'a> {
-    pub bytes: Scratch<'a, u8>,
-    pub entries: Scratch<'a, WrittenPackEntry>,
+pub struct EncodedPackChunk {
+    pub bytes: Scratch<u8>,
+    pub entries: Scratch<WrittenPackEntry>,
 }
 
 /// Encodes an ordered slice of unique `oids` into a self-contained PACK v2 chunk (with intra-
@@ -276,7 +276,7 @@ pub fn encode_pack_chunk<'a, S: ObjectStore<'a> + ?Sized>(
     oids: &[Oid],
     opts: PackWriteOpts,
     alloc: Alloc<'a>,
-) -> Result<EncodedPackChunk<'a>, GitError> {
+) -> Result<EncodedPackChunk, GitError> {
     {
         let mut out = Scratch::new(alloc);
         let entries = write_entries(store, oids, opts, &mut out, MAX_PACK.most_total, alloc)?;
@@ -315,7 +315,7 @@ pub fn assemble_pack_from_chunks<'a>(
     most_objects: u32,
     alloc: Alloc<'a>,
     out: &mut Vec<u8>,
-) -> Result<Scratch<'a, WrittenPackEntry>, GitError> {
+) -> Result<Scratch<WrittenPackEntry>, GitError> {
     out.clear();
     let mut total_entries = 0usize;
     let mut total_bytes = 32usize;
@@ -371,7 +371,7 @@ pub fn write_pack_from_store<'a, S: ObjectStore<'a> + ?Sized>(
     opts: PackWriteOpts,
     alloc: Alloc<'a>,
     out: &mut CodecVec<u8, impl Allocator>,
-) -> Result<Scratch<'a, WrittenPackEntry>, GitError> {
+) -> Result<Scratch<WrittenPackEntry>, GitError> {
     out.clear();
     let mut bytes = Scratch::new_in(alloc);
     let entries = write_pack_from_store_planted(store, oids, opts, alloc, &mut bytes, NoPlant)?;
@@ -386,7 +386,7 @@ pub fn write_pack_from_store_planted<'a, S: ObjectStore<'a> + ?Sized, P: Planted
     alloc: Alloc<'a>,
     out: &mut Vec<u8>,
     plant: P,
-) -> Result<Scratch<'a, WrittenPackEntry>, GitError> {
+) -> Result<Scratch<WrittenPackEntry>, GitError> {
     write_pack_bounded(store, oids, opts, alloc, out, plant, MAX_PACK.most_total)
 }
 
@@ -398,7 +398,7 @@ pub(crate) fn write_pack_bounded<'a, S: ObjectStore<'a> + ?Sized, P: Planted<Git
     out: &mut Vec<u8>,
     plant: P,
     most_pack_bytes: u64,
-) -> Result<Scratch<'a, WrittenPackEntry>, GitError> {
+) -> Result<Scratch<WrittenPackEntry>, GitError> {
     write_pack(store, oids, opts, out, plant, most_pack_bytes.min(MAX_PACK.most_total), alloc)
 }
 
@@ -410,7 +410,7 @@ fn write_pack<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
     plant: P,
     most_pack_bytes: u64,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, WrittenPackEntry>, GitError> {
+) -> Result<Scratch<WrittenPackEntry>, GitError> {
     out.clear();
     let payload = most_pack_bytes.checked_sub(32).ok_or(pack_error(0, ErrorKind::BudgetExceeded))?;
     let payload_objects = u32::try_from(payload / 9).unwrap_or(u32::MAX);
@@ -455,7 +455,7 @@ fn write_entries<'a, S: ObjectStore<'a> + ?Sized>(
     out: &mut Vec<u8>,
     most_bytes: u64,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, WrittenPackEntry>, GitError> {
+) -> Result<Scratch<WrittenPackEntry>, GitError> {
     pack_count(oids.len(), opts.most_objects)?;
     let mut entries = Scratch::new(alloc);
     entries.try_reserve(oids.len()).map_err(|why| pack_alloc_error(0, why.into()))?;
@@ -465,8 +465,8 @@ fn write_entries<'a, S: ObjectStore<'a> + ?Sized>(
     let mut delta_buf = Scratch::new(alloc);
 
     // Keep the most recent whole object per kind as a quick OFS_DELTA candidate.
-    let mut last_blob: Option<LastBase<'a>> = None;
-    let mut last_tree: Option<LastBase<'a>> = None;
+    let mut last_blob: Option<LastBase> = None;
+    let mut last_tree: Option<LastBase> = None;
     let mut header = [0; 10];
     let mut remaining = MAX_PACK.most_total;
 
@@ -492,7 +492,7 @@ fn write_entries<'a, S: ObjectStore<'a> + ?Sized>(
                 ObjectKind::Commit | ObjectKind::Tag => None,
             };
             if let Some(base) = cand {
-                if encode_delta(&base.bytes.0, &body, &mut delta_buf, alloc)? {
+                if encode_delta(&base.bytes, &body, &mut delta_buf, alloc)? {
                     let back = crate::offset(entry_start) - base.offset;
                     out.extend_from_slice(pack_entry_header(6, crate::offset(delta_buf.len()), &mut header)?);
                     out.extend_from_slice(ofs_back(back, &mut header)?);
@@ -512,8 +512,8 @@ fn write_entries<'a, S: ObjectStore<'a> + ?Sized>(
                     ObjectKind::Commit | ObjectKind::Tag => None,
                 };
                 if let Some(slot) = slot {
-                    let saved = guard(blaze_own::cap::try_to_vec(&body)
-                        .map_err(|why| pack_alloc_error(entry_start, why))?, alloc);
+                    let saved = blaze_own::cap::try_to_vec(&body)
+                        .map_err(|why| pack_alloc_error(entry_start, why))?;
                     *slot = Some(LastBase { offset: crate::offset(entry_start), bytes: saved });
                 }
             }
@@ -685,7 +685,7 @@ fn verify_written(
 pub fn write_pack_index_v2(
     pack_bytes: &[u8],
     entries: &[WrittenPackEntry],
-    out: &mut Scratch<'_, u8>,
+    out: &mut Scratch<u8>,
 ) -> Result<(), GitError> {
     { let alloc = out.alloc(); encode_pack_index(pack_bytes, entries, out, alloc) }
 }
@@ -801,12 +801,12 @@ trait PackSink {
     fn write(&mut self, kind: ObjectKind, body: &[u8], at: u64, verify: bool) -> Result<Oid, GitError>;
 }
 
-struct GitSink<'s, 'a, S: ?Sized> {
+struct GitSink<'s, S: ?Sized> {
     store: &'s mut S,
-    base: Scratch<'a, u8>,
+    base: Scratch<u8>,
 }
 
-impl<'a, S: ObjectStore<'a> + ?Sized> PackSink for GitSink<'_, 'a, S> {
+impl<'a, S: ObjectStore<'a> + ?Sized> PackSink for GitSink<'_, S> {
     fn has_base(&self, oid: &Oid) -> bool {
         self.store.has_object(oid)
     }
@@ -951,7 +951,7 @@ fn unpack_entries<'a>(
         {
             let delta = if head.size <= limits.most_cache - cached_delta_bytes {
                 cached_delta_bytes += head.size;
-                DeltaData::Cached(guard(<[_]>::to_vec(&inflated), alloc))
+                DeltaData::Cached(<[_]>::to_vec(&inflated))
             } else {
                 DeltaData::InPack { start, size: head.size }
             };
@@ -1003,9 +1003,9 @@ fn unpack_entries<'a>(
                 }
                 let most = limits.most_object.min(limits.most_total - total_bytes);
                 let delta: &[u8] = match &entry.delta {
-                    DeltaData::Cached(bytes) => &bytes.0,
+                    DeltaData::Cached(bytes) => &bytes,
                     DeltaData::InPack { start, size } => {
-                        inflate(*start, *size, &mut inflated)?;
+                        inflate(start, size, &mut inflated)?;
                         &inflated
                     }
                 };
@@ -1077,8 +1077,8 @@ fn child_meta_for<'a, S: DualObjectStore<'a> + ?Sized>(
 
 struct DualSink<'s, 'a, S: ?Sized> {
     store: &'s mut S,
-    base: Scratch<'a, u8>,
-    pending: Scratch<'a, PendingObj<'a>>,
+    base: Scratch<u8>,
+    pending: Scratch<PendingObj>,
     remaining_pending: u64,
     by_oid: Guarded<'a, Map<Oid, usize, BuildKeyHasher>>,
     child_meta: Guarded<'a, Map<Oid, ChildMeta, BuildKeyHasher>>,
@@ -1093,7 +1093,7 @@ impl<'a, S: DualObjectStore<'a> + ?Sized> PackSink for DualSink<'_, 'a, S> {
     fn read_base(&mut self, oid: &Oid, at: u64) -> Result<(ObjectKind, &[u8]), GitError> {
         if let Some(&idx) = self.by_oid.0.get(oid) {
             let obj = self.pending.get(idx).ok_or(pack_error(at, ErrorKind::Malformed))?;
-            return Ok((obj.kind, obj.body.0.as_slice()));
+            return Ok((obj.kind, obj.body.as_slice()));
         }
         let missing = pack_error(at, ErrorKind::ObjectMissing(*oid));
         let b3 = self.store.sha1_to_b3(oid).ok_or(missing)?;
@@ -1118,13 +1118,13 @@ impl<'a, S: DualObjectStore<'a> + ?Sized> PackSink for DualSink<'_, 'a, S> {
             }
             self.blobs += 1;
         } else if !self.by_oid.0.contains_key(&oid) {
-            let cost = crate::offset(body.len()) + crate::offset(core::mem::size_of::<PendingObj<'a>>());
+            let cost = crate::offset(body.len()) + crate::offset(core::mem::size_of::<PendingObj>());
             self.remaining_pending = self.remaining_pending.checked_sub(cost)
                 .ok_or(pack_error(at, ErrorKind::BudgetExceeded))?;
             let idx = self.pending.len();
             let alloc = self.pending.alloc();
             {
-                let body = guard(<[_]>::to_vec(body), alloc);
+                let body = <[_]>::to_vec(body);
                 self.pending.push(PendingObj { oid, kind, body, visiting: false });
                 self.by_oid.0.insert(oid, idx, alloc);
             }
@@ -1220,7 +1220,7 @@ pub fn unpack_pack_into_dual_store_planted<'a, S: DualObjectStore<'a> + ?Sized, 
                     };
                     match obj.kind {
                         ObjectKind::Tree => {
-                            let mut iter = TreeIter::new(obj.oid, &obj.body.0);
+                            let mut iter = TreeIter::new(obj.oid, &obj.body);
                             while let Some(e) = iter.next_entry()? {
                                 if e.is_dir() {
                                     schedule(e.oid);
@@ -1228,13 +1228,13 @@ pub fn unpack_pack_into_dual_store_planted<'a, S: DualObjectStore<'a> + ?Sized, 
                             }
                         }
                         ObjectKind::Commit => {
-                            let commit = parse_commit(obj.oid, &obj.body.0)?;
+                            let commit = parse_commit(obj.oid, &obj.body)?;
                             schedule(commit.tree);
                             for parent in commit.parents() {
                                 schedule(parent);
                             }
                         }
-                        ObjectKind::Tag => schedule(parse_tag(obj.oid, &obj.body.0)?.object),
+                        ObjectKind::Tag => schedule(parse_tag(obj.oid, &obj.body)?.object),
                         ObjectKind::Blob => return Err(pack_error(0, ErrorKind::Malformed)),
                     }
                     continue;
@@ -1244,7 +1244,7 @@ pub fn unpack_pack_into_dual_store_planted<'a, S: DualObjectStore<'a> + ?Sized, 
                 let mut depth = 0u16;
                 let dual = match obj.kind {
                     ObjectKind::Tree => {
-                        let mut iter = TreeIter::new(obj.oid, &obj.body.0);
+                        let mut iter = TreeIter::new(obj.oid, &obj.body);
                         let mut build = Scratch::new(alloc);
                         while let Some(e) = iter.next_entry()? {
                             let (child_b3, subtree_files, subtree_bytes) = if e.mode == 0o160000 {
@@ -1279,7 +1279,7 @@ pub fn unpack_pack_into_dual_store_planted<'a, S: DualObjectStore<'a> + ?Sized, 
                         dual
                     }
                     ObjectKind::Commit => {
-                        let commit = parse_commit(obj.oid, &obj.body.0)?;
+                        let commit = parse_commit(obj.oid, &obj.body)?;
                         let tree = child_meta_for(store, &mut child_meta.0, &mut scratch, commit.tree, ObjectKind::Tree, alloc)?;
                         parents.clear();
                         for parent in commit.parents() {
@@ -1287,7 +1287,7 @@ pub fn unpack_pack_into_dual_store_planted<'a, S: DualObjectStore<'a> + ?Sized, 
                             parents.push(meta.b3);
                         }
                         let input = B3CommitInput {
-                            tree_b3: tree.b3, parent_b3s: &parents, raw_git_commit: &obj.body.0,
+                            tree_b3: tree.b3, parent_b3s: &parents, raw_git_commit: &obj.body,
                         };
                         let dual = store.write_commit_planted(&input, alloc, plant)?;
                         if !plant.has(GitEnginePlant::DropCommitExtraHeaders) && dual.sha1 != obj.oid {
@@ -1299,7 +1299,7 @@ pub fn unpack_pack_into_dual_store_planted<'a, S: DualObjectStore<'a> + ?Sized, 
                         dual
                     }
                     ObjectKind::Tag => {
-                        let tag = parse_tag(obj.oid, &obj.body.0)?;
+                        let tag = parse_tag(obj.oid, &obj.body)?;
                         let target = child_meta_for(store, &mut child_meta.0, &mut scratch, tag.object, tag.target_kind, alloc)?;
                         if target.kind == ObjectKind::Tag {
                             depth = target.depth;
@@ -1308,7 +1308,7 @@ pub fn unpack_pack_into_dual_store_planted<'a, S: DualObjectStore<'a> + ?Sized, 
                             return Err(pack_error(0, ErrorKind::RefCycle));
                         }
                         depth += 1;
-                        let input = B3TagInput { target_b3: target.b3, raw_git_tag: &obj.body.0 };
+                        let input = B3TagInput { target_b3: target.b3, raw_git_tag: &obj.body };
                         let dual = store.write_tag(&input, alloc)?;
                         if dual.sha1 != obj.oid {
                             return Err(GitError {
@@ -1324,7 +1324,7 @@ pub fn unpack_pack_into_dual_store_planted<'a, S: DualObjectStore<'a> + ?Sized, 
                     b3: dual.b3, kind: obj.kind, files, bytes, depth,
                 },
                 alloc);
-                obj.body.0.clear();
+                obj.body.clear();
             }
         }
     }
@@ -1341,7 +1341,7 @@ pub fn export_pack_from_dual_store<'a, S: DualObjectStore<'a> + ?Sized>(
     opts: PackWriteOpts,
     alloc: Alloc<'a>,
     out: &mut Vec<u8>,
-) -> Result<Scratch<'a, WrittenPackEntry>, GitError> {
+) -> Result<Scratch<WrittenPackEntry>, GitError> {
     let git_view = DualAsGitStore::new(store);
     write_pack_from_store_planted(&git_view, oids, opts, alloc, out, NoPlant)
 }

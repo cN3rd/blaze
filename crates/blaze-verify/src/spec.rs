@@ -58,9 +58,9 @@ impl<'id> SpecEnv<'id> {
     }
 
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.specs.drop_with(*alloc.alloc());
-        self.lemmas.drop_with(*alloc.alloc());
-        self.params.drop_with(*alloc.alloc());
+        drop(self.specs);
+        drop(self.lemmas);
+        drop(self.params);
     }
 
     pub fn spec_def(&self, symbol: FuncSymId) -> Option<SpecDef> {
@@ -225,7 +225,7 @@ pub struct SpecInstantiation<'id> {
 
 impl<'id> SpecInstantiation<'id> {
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.unfolded_spec_digests.drop_with(*alloc.alloc());
+        drop(self.unfolded_spec_digests);
     }
 }
 
@@ -252,7 +252,7 @@ struct Walk<'a, C> {
 
 impl<C> Drop for Walk<'_, C> {
     fn drop(&mut self) {
-        replace_linear(&mut self.pending, Vec::new()).drop_with(*self.seen.allocator());
+        drop(replace_linear(&mut self.pending, Vec::new()));
     }
 }
 

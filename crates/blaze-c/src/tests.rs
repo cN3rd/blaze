@@ -1433,7 +1433,7 @@ fn bodies_and_macro_fns_key_the_unit_and_the_rendering_never_the_record() {
     let owt = r#"mod m; header "a.h"; macro_fn A(p: *mut *const c_char) -> c_long; macro_fn B(x: c_int);"#;
     assert_eq!(unit(&request(two), site), unit(&request(owt), site));
     // The symbol is the key's: golden for a fixed key.
-    let mut symbol = { let alloc = heap(); crate::scoped(String::new(), alloc) };
+    let mut symbol = { let alloc = heap(); String::new() };
     {  test_unit().symbol("PyArray_NDIM", &mut symbol); }
     assert_eq!(symbol.as_str(), "__blaze_c_0102030405060708_PyArray_NDIM");
 }

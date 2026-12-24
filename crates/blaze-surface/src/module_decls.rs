@@ -148,12 +148,12 @@ pub struct DeclsBuilder<'alloc, N> {
 impl<N> DropWith<Alloc<'_>> for DeclsBuilder<'_, N> {
     fn drop_with(self, alloc: Alloc<'_>) {
         let Self { items, mods, uses, extern_crates, macro_rules, calls } = self;
-        items.drop_with(alloc);
-        mods.drop_with(alloc);
-        uses.drop_with(alloc);
-        extern_crates.drop_with(alloc);
-        macro_rules.drop_with(alloc);
-        calls.drop_with(alloc);
+        drop(items);
+        drop(mods);
+        drop(uses);
+        drop(extern_crates);
+        drop(macro_rules);
+        drop(calls);
     }
 }
 

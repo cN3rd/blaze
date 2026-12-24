@@ -193,7 +193,7 @@ impl<'id> UnprovenUnsafeResult<'id> {
 
     #[inline]
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.hits.drop_with(*alloc.alloc());
+        drop(self.hits);
     }
 }
 
@@ -232,7 +232,7 @@ impl<'id> SpecImpactResult<'id> {
 
     #[inline]
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.affected_callers.drop_with(*alloc.alloc());
+        drop(self.affected_callers);
     }
 }
 
@@ -279,7 +279,7 @@ impl<'id> HotUnverifiedResult<'id> {
 
     #[inline]
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.entries.drop_with(*alloc.alloc());
+        drop(self.entries);
     }
 }
 
@@ -558,7 +558,7 @@ impl<'id> CodeDb<'id> {
         // by full symbol, breaking ties between equal names by contract digest.
         let mut callees = LinearGuard::new(
             CompactVec::new(),
-            move |v: CompactVec<(&str, SpecDigest)>| v.drop_with(*alloc.alloc()),
+            move |v: CompactVec<(&str, SpecDigest)>| drop(v),
         );
         let edges = self.call_edges.as_slice();
         let first = edges.partition_point(|edge| edge.caller < item_id);
@@ -712,7 +712,7 @@ impl<'id> CodeDb<'id> {
     ) -> Result<UnprovenUnsafeResult<'id>, CodeDbError> {
         let mut hits = LinearGuard::new(
             CompactVec::new(),
-            move |v: CompactVec<UnprovenUnsafeHit>| v.drop_with(*alloc.alloc()),
+            move |v: CompactVec<UnprovenUnsafeHit>| drop(v),
         );
 
         for rec in self.items.as_slice() {
@@ -780,7 +780,7 @@ impl<'id> CodeDb<'id> {
 
         let mut affected =
             LinearGuard::new(CompactVec::new(), move |v: CompactVec<ItemId>| {
-                v.drop_with(*alloc.alloc());
+                drop(v);
             });
 
         if change == SpecChange::BodyOnly {
@@ -792,13 +792,13 @@ impl<'id> CodeDb<'id> {
         let mut visited = LinearGuard::new(
             {  blaze_own::cap::try_from_elem(false, self.items.len()) }
                 .map_err(|_| CodeDbError::AllocFailure)?,
-            move |v: CompactVec<bool>| v.drop_with(scratch),
+            move |v: CompactVec<bool>| drop(v),
         );
         // Index incoming edges once. Each newly visited caller also acts as a queue entry.
         let mut incoming = LinearGuard::new(
             {  blaze_own::cap::try_to_vec(self.call_edges.as_slice()) }
                 .map_err(|_| CodeDbError::AllocFailure)?,
-            move |v: CompactVec<CallEdge>| v.drop_with(scratch),
+            move |v: CompactVec<CallEdge>| drop(v),
         );
         incoming.as_mut_slice().sort_unstable_by_key(|edge| edge.callee);
         let edges = incoming.as_slice();
@@ -840,7 +840,7 @@ impl<'id> CodeDb<'id> {
     ) -> Result<HotUnverifiedResult<'id>, CodeDbError> {
         let mut entries = LinearGuard::new(
             CompactVec::new(),
-            move |v: CompactVec<HotUnverifiedEntry>| v.drop_with(*alloc.alloc()),
+            move |v: CompactVec<HotUnverifiedEntry>| drop(v),
         );
 
         if limit == 0 {
@@ -880,11 +880,11 @@ impl<'id> CodeDb<'id> {
 
     /// Releases all backing buffers explicitly.
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.items.drop_with(*alloc.alloc());
-        self.current_keys.drop_with(*alloc.alloc());
-        self.names.drop_with(*alloc.alloc());
-        self.obligations.drop_with(*alloc.alloc());
-        self.call_edges.drop_with(*alloc.alloc());
+        drop(self.items);
+        drop(self.current_keys);
+        drop(self.names);
+        drop(self.obligations);
+        drop(self.call_edges);
     }
 }
 

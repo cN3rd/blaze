@@ -175,7 +175,7 @@ struct Row {
 /// Both ends of the first-call protocol coalesce repeated asks and wake one
 /// slot in arrival order, without walking threads parked on other slots.
 pub(crate) struct Waiters<'a> {
-    by_slot: Map<SlotId, GuardedVec<'a, ThreadId>, FixedState, Alloc<'a>>,
+    by_slot: Map<SlotId, GuardedVec<ThreadId>, FixedState, Alloc<'a>>,
     waiting: Map<(SlotId, ThreadId), (), FixedState, Alloc<'a>>,
     alloc: Alloc<'a>,
 }
@@ -217,7 +217,7 @@ impl<'a> Waiters<'a> {
 }
 
 /// Walk only due deadlines. Simultaneous callbacks retain the original slot order.
-pub(crate) fn expired<'a>(deadlines: &BTreeSet<(Nanos, SlotId)>, now: Nanos, alloc: Alloc<'a>) -> GuardedVec<'a, SlotId> {
+pub(crate) fn expired<'a>(deadlines: &BTreeSet<(Nanos, SlotId)>, now: Nanos, alloc: Alloc<'a>) -> GuardedVec<SlotId> {
     let mut due = GuardedVec::new_in(alloc);
     for &(deadline, slot) in deadlines.iter() {
         if deadline > now {
@@ -232,11 +232,11 @@ pub(crate) fn expired<'a>(deadlines: &BTreeSet<(Nanos, SlotId)>, now: Nanos, all
 /// The first calls of one program. See the module's documentation.
 pub struct FirstCall<'a> {
     config: Config,
-    rows: GuardedVec<'a, Row>,
+    rows: GuardedVec<Row>,
     by_symbol: Map<Symbol, SlotId, FixedState, Alloc<'a>>,
     /// Threads waiting in a stub, each with its slot; at most `config.most_waiters`.
     waiters: Waiters<'a>,
-    deadlines: Guard<'a, BTreeSet<(Nanos, SlotId)>>,
+    deadlines: BTreeSet<(Nanos, SlotId)>,
     #[cfg(test)]
     pub(crate) slip: Slip,
 }
@@ -248,7 +248,7 @@ impl<'a> FirstCall<'a> {
             rows: GuardedVec::new_in(alloc),
             by_symbol: Map::new(MapOpts { hasher: FixedState, alloc: alloc, capacity: None }),
             waiters: Waiters::new(alloc),
-            deadlines: guard(BTreeSet::new(), alloc),
+            deadlines: BTreeSet::new(),
             #[cfg(test)]
             slip: Slip::None,
         }
@@ -337,7 +337,7 @@ impl<'a> FirstCall<'a> {
             }
             State::Stub => {
                 self.row_mut(slot)?.state = State::Asked { since: now };
-                { let alloc = self.deadlines.1; self.deadlines.0.insert((now.after(self.config.ask_bound), slot)); }
+                { let alloc = self.deadlines.1; self.deadlines.insert((now.after(self.config.ask_bound), slot)); }
                 out.extend([Do::Ask { slot, symbol: row.symbol }]);
             }
             State::Known(code) => self.publish(slot, code, out)?,
@@ -396,7 +396,7 @@ impl<'a> FirstCall<'a> {
     /// waiters with [`Why::Overran`].
     pub fn tick(&mut self, now: Nanos, out: &mut impl Extend<Do>) {
         let bound = self.config.ask_bound;
-        for slot in expired(&self.deadlines.0, now, self.deadlines.1) {
+        for slot in expired(&self.deadlines, now, self.deadlines.1) {
             self.fail_ask(slot, Why::Overran { bound }, out);
         }
     }
@@ -405,7 +405,7 @@ impl<'a> FirstCall<'a> {
         if let Some(row) = self.rows.get_mut(slot.index()) {
             if let State::Asked { since } = row.state {
                 row.state = State::Failed(why);
-                { let alloc = self.deadlines.1; self.deadlines.0.remove(&(since.after(self.config.ask_bound), slot)); }
+                { let alloc = self.deadlines.1; self.deadlines.remove(&(since.after(self.config.ask_bound), slot)); }
                 self.wake(slot, Woken::Fail(why), out);
             }
         }
@@ -413,7 +413,7 @@ impl<'a> FirstCall<'a> {
 
     fn publish(&mut self, slot: SlotId, code: CodeRef, out: &mut impl Extend<Do>) -> Result<(), Error> {
         if let State::Asked { since } = self.row(slot)?.state {
-            { let alloc = self.deadlines.1; self.deadlines.0.remove(&(since.after(self.config.ask_bound), slot)); }
+            { let alloc = self.deadlines.1; self.deadlines.remove(&(since.after(self.config.ask_bound), slot)); }
         }
         self.row_mut(slot)?.state = State::Publishing(code);
         out.extend([Do::Publish { slot, code }]);

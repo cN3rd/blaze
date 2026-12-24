@@ -98,13 +98,13 @@ pub struct InMemoryDirectNet<'a> {
 
 impl DropWith<Alloc<'_>> for MemListener {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.pending.drop_with(alloc);
+        drop(self.pending);
     }
 }
 
 impl DropWith<Alloc<'_>> for MemConn {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.inbox.drop_with(alloc);
+        drop(self.inbox);
     }
 }
 
@@ -702,7 +702,7 @@ pub struct DirectNetHandler<'io, 'b, B: DirectNetBackend> {
 
 impl<B: DirectNetBackend> Drop for DirectNetHandler<'_, '_, B> {
     fn drop(&mut self) {
-        replace_linear(&mut self.listener_addrs, Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.listener_addrs, Vec::new()));
         // An early return can bypass finish_checked. The backend outlives the handler.
         let backend = &mut *self.backend;
         self.conns.for_each_live(|&tok| {

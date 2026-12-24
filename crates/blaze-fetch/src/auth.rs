@@ -411,7 +411,7 @@ impl DropWith<Alloc<'_>> for ProcessOutput {
     fn drop_with(mut self, alloc: Alloc<'_>) {
         self.stdout.as_mut_slice().fill(0);
         core::hint::black_box(self.stdout.as_slice());
-        self.stdout.drop_with(alloc);
+        drop(self.stdout);
     }
 }
 
@@ -901,10 +901,10 @@ impl<'a> DropWith<Alloc<'a>> for ProviderSpec {
         match self {
             ProviderSpec::Token | ProviderSpec::UnportedKeychain { .. } => {}
             ProviderSpec::Command { program, args, .. } => {
-                program.drop_with(alloc);
-                args.drop_with_alloc_elems(alloc);
+                drop(program);
+                drop(args);
             }
-            ProviderSpec::UnportedBuiltin { provider } => provider.drop_with(alloc),
+            ProviderSpec::UnportedBuiltin { provider } => drop(provider),
         }
     }
 }
@@ -1102,7 +1102,7 @@ fn parse_provider_toml_val(
                     why: "too many arguments in credential-provider array",
                 });
             }
-            let mut parts = LinearGuard::new(CapVec::with_capacity(list.len()), |v| v.drop_with(alloc));
+            let mut parts = LinearGuard::new(CapVec::with_capacity(list.len()), |v| drop(v));
             for elem in list.iter() {
                 parts.push(elem.as_str());
             }
@@ -1125,7 +1125,7 @@ fn parse_provider_str(
     if raw.len() > MAX_CREDENTIALS_BYTES {
         return Err(AuthError::InvalidConfig { file, field, why: "credential provider exceeds size limit" });
     }
-    let mut parts = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+    let mut parts = LinearGuard::new(CapVec::new(), |v| drop(v));
     for token in raw.split_ascii_whitespace() {
         if parts.len() >= MAX_PROVIDER_ARGS {
             return Err(AuthError::InvalidConfig {
@@ -1169,7 +1169,7 @@ fn classify_provider_parts(
         _ => (Protocol::Cargo, head, tail),
     };
     let mut args = LinearGuard::new(CapVec::<CapString>::with_capacity(arguments.len()), |v| {
-        v.drop_with_alloc_elems(alloc)
+        drop(v)
     });
     for &arg in arguments {
         args.push(CapString::from(arg));
@@ -1191,7 +1191,7 @@ fn run_provider(
 ) -> Result<AuthToken, AuthError> {
     let plugin = matches!(protocol, Protocol::Cargo);
     let capacity = args.len() + usize::from(plugin);
-    let mut arg_refs = LinearGuard::new(CapVec::with_capacity(capacity), |v| v.drop_with(alloc));
+    let mut arg_refs = LinearGuard::new(CapVec::with_capacity(capacity), |v| drop(v));
     for a in args {
         arg_refs.push(a.as_str());
     }
@@ -1484,8 +1484,8 @@ enum TomlVal {
 impl<'a> DropWith<Alloc<'a>> for TomlVal {
     fn drop_with(self, alloc: Alloc<'a>) {
         match self {
-            TomlVal::Str(s) => s.drop_with(alloc),
-            TomlVal::StrArray(list) => list.drop_with_alloc_elems(alloc),
+            TomlVal::Str(s) => drop(s),
+            TomlVal::StrArray(list) => drop(list),
             TomlVal::Other => {}
         }
     }
@@ -1498,7 +1498,7 @@ struct TomlEntry {
 
 impl<'a> DropWith<Alloc<'a>> for TomlEntry {
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.path.drop_with_alloc_elems(alloc);
+        drop(self.path);
         self.value.drop_with(alloc);
     }
 }
@@ -1518,11 +1518,11 @@ enum TomlFrame {
 impl<'a> DropWith<Alloc<'a>> for TomlFrame {
     fn drop_with(self, alloc: Alloc<'a>) {
         match self {
-            TomlFrame::Array { strings, .. } => strings.drop_with_alloc_elems(alloc),
+            TomlFrame::Array { strings, .. } => drop(strings),
             TomlFrame::InlineTable { prefix, pending_path, .. } => {
-                prefix.drop_with_alloc_elems(alloc);
+                drop(prefix);
                 if let Some(path) = pending_path {
-                    path.drop_with_alloc_elems(alloc);
+                    drop(path);
                 }
             }
         }
@@ -1536,7 +1536,7 @@ enum ParseValState {
 
 fn clone_path(prefix: &[CapString], extra: &[CapString], alloc: Alloc<'_>) -> CapVec<CapString> {
     let capacity = prefix.len() + extra.len();
-    let mut out = LinearGuard::new(CapVec::<CapString>::with_capacity(capacity), |v| v.drop_with_alloc_elems(alloc));
+    let mut out = LinearGuard::new(CapVec::<CapString>::with_capacity(capacity), |v| drop(v));
     for p in prefix.iter().chain(extra) {
         out.push(CapString::from(p.as_str()));
     }
@@ -1652,7 +1652,7 @@ impl<'t> TomlCursor<'t> {
     }
 
     fn parse_dotted_key(&mut self, alloc: Alloc<'_>) -> Result<CapVec<CapString>, AuthError> {
-        let mut parts = LinearGuard::new(CapVec::<CapString>::new(), |v| v.drop_with_alloc_elems(alloc));
+        let mut parts = LinearGuard::new(CapVec::<CapString>::new(), |v| drop(v));
         loop {
             if parts.len() >= 32 {
                 return Err(self.err(self.at));
@@ -1675,7 +1675,7 @@ impl<'t> TomlCursor<'t> {
         prefix: &[CapString],
         alloc: Alloc<'_>,
     ) -> Result<CapVec<CapString>, AuthError> {
-        let parts = LinearGuard::new(self.parse_dotted_key(alloc)?, |k| k.drop_with_alloc_elems(alloc));
+        let parts = LinearGuard::new(self.parse_dotted_key(alloc)?, |k| drop(k));
         self.skip_hws();
         if self.peek() != Some(b'=') {
             return Err(self.err(self.at));
@@ -1707,7 +1707,7 @@ impl<'t> TomlCursor<'t> {
             }
         }
         let body_start = self.at;
-        let mut out = LinearGuard::new(CapString::new(), |s| s.drop_with(alloc));
+        let mut out = LinearGuard::new(CapString::new(), |s| drop(s));
         while let Some(b) = self.peek() {
             if self.starts_with(delimiter) {
                 let end = self.at;
@@ -1796,7 +1796,7 @@ impl<'t> TomlCursor<'t> {
         out: &mut CapVec<TomlEntry>,
         alloc: Alloc<'_>,
     ) -> Result<(), AuthError> {
-        let root_path = LinearGuard::new(root_path, |p| p.drop_with_alloc_elems(alloc));
+        let root_path = LinearGuard::new(root_path, |p| drop(p));
         let mut frames = LinearGuard::new(CapVec::<TomlFrame>::new(), |f| f.drop_with_alloc_elems(alloc));
         let mut state = ParseValState::WantValue;
 
@@ -1851,7 +1851,7 @@ impl<'t> TomlCursor<'t> {
                                     }
                                     Some(TomlFrame::Array { .. }) => (CapVec::new(), false),
                                 };
-                                let table_prefix = LinearGuard::new(table_prefix, |p| p.drop_with_alloc_elems(alloc));
+                                let table_prefix = LinearGuard::new(table_prefix, |p| drop(p));
                                 let full_path = self.assignment_path(table_prefix.as_slice(), alloc)?;
                                 frames.push(TomlFrame::InlineTable {
                                     prefix: LinearGuard::dismiss(table_prefix),
@@ -1899,7 +1899,7 @@ impl<'t> TomlCursor<'t> {
                                     if strings.len() <= MAX_PROVIDER_ARGS {
                                         strings.push(s);
                                     } else {
-                                        s.drop_with(alloc);
+                                        drop(s);
                                     }
                                 }
                                 Some(other) => {
@@ -1927,7 +1927,7 @@ impl<'t> TomlCursor<'t> {
                                     true
                                 }
                                 Some(_) | None => {
-                                    strings.drop_with_alloc_elems(alloc);
+                                    drop(strings);
                                     return Err(self.err(self.at));
                                 }
                             };
@@ -1935,7 +1935,7 @@ impl<'t> TomlCursor<'t> {
                                 let finished = if all_strings {
                                     TomlVal::StrArray(strings)
                                 } else {
-                                    strings.drop_with_alloc_elems(alloc);
+                                    drop(strings);
                                     TomlVal::Other
                                 };
                                 state = ParseValState::AfterValue(Some(finished));
@@ -1949,8 +1949,8 @@ impl<'t> TomlCursor<'t> {
                                 (Some(v), Some(path), true) => {
                                     if out.len() >= MAX_TOML_ENTRIES {
                                         v.drop_with(alloc);
-                                        path.drop_with_alloc_elems(alloc);
-                                        prefix.drop_with_alloc_elems(alloc);
+                                        drop(path);
+                                        drop(prefix);
                                         return Err(self.err(self.at));
                                     }
                                     out.push(TomlEntry { path, value: v });
@@ -1960,11 +1960,11 @@ impl<'t> TomlCursor<'t> {
                                         v.drop_with(alloc);
                                     }
                                     if let Some(path) = path {
-                                        path.drop_with_alloc_elems(alloc);
+                                        drop(path);
                                     }
                                 }
                             }
-                            let prefix = LinearGuard::new(prefix, |p| p.drop_with_alloc_elems(alloc));
+                            let prefix = LinearGuard::new(prefix, |p| drop(p));
                             self.skip_ws_and_comments();
                             match self.peek() {
                                 Some(b',') => {
@@ -2006,7 +2006,7 @@ fn parse_cargo_toml(
         return Err(AuthError::InvalidConfig { file, field: "file", why: "exceeds maximum credentials file size (1 MiB)" });
     }
     let mut cur = TomlCursor::new(file, text);
-    let free_path = |s: CapVec<CapString>| s.drop_with_alloc_elems(alloc);
+    let free_path = |s: CapVec<CapString>| drop(s);
     let mut section = LinearGuard::new(CapVec::new(), free_path);
     let mut entries = LinearGuard::new(CapVec::<TomlEntry>::new(), |e| e.drop_with_alloc_elems(alloc));
 

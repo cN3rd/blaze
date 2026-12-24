@@ -70,24 +70,24 @@ fn memo_hash((role, raw): (u8, u32)) -> u64 {
 }
 
 /// The transcriber's lists, kept across the arms of a call.
-pub(crate) struct Scratch<'f> {
-    stack: Guarded<'f, CapVec<Entry>>,
-    nesting: Guarded<'f, CapVec<Nesting>>,
-    memo: Guarded<'f, CapVec<Memo>>,
-    slots: Guarded<'f, CapVec<u32>>,
+pub(crate) struct Scratch {
+    stack: CapVec<Entry>,
+    nesting: CapVec<Nesting>,
+    memo: CapVec<Memo>,
+    slots: CapVec<u32>,
     /// The memo's entry the last token took.
     last: usize,
-    text: Buf<'f>,
+    text: Buf,
 }
 
-impl<'f> Scratch<'f> {
+impl<'f> Scratch {
     pub(crate) fn new_in(frame: &'f Frame) -> Self {
         let alloc = Alloc::of(frame);
         Scratch {
-            stack: guard(CapVec::new(), alloc),
-            nesting: guard(CapVec::new(), alloc),
-            memo: guard(CapVec::new(), alloc),
-            slots: guard(CapVec::new(), alloc),
+            stack: CapVec::new(),
+            nesting: CapVec::new(),
+            memo: CapVec::new(),
+            slots: CapVec::new(),
             last: 0,
             text: Buf::new_in(alloc),
         }
@@ -95,7 +95,7 @@ impl<'f> Scratch<'f> {
 
     fn push_stack(&mut self, entry: Entry) -> Result<(), Bound> {
         { 
-            push_match(&mut self.stack.0, entry)
+            push_match(&mut self.stack, entry)
         }
     }
 
@@ -108,23 +108,23 @@ impl<'f> Scratch<'f> {
         out.exp.origins.truncate(mark.tokens);
         // First uses are ordered by output position. As with the stream's context
         // index, no earlier insertion can have probed through a later one.
-        while let Some(&entry) = self.memo.0.last() {
+        while let Some(&entry) = self.memo.last() {
             if entry.at < mark.tokens {
                 break;
             }
-            let row = self.memo.0.len() - 1;
-            if row == 0 || self.slots.0.is_empty() {
-                self.slots.0.clear();
+            let row = self.memo.len() - 1;
+            if row == 0 || self.slots.is_empty() {
+                self.slots.clear();
             } else {
-                let slot = row_slot(&self.slots.0, memo_hash(entry.key), |at| at == row);
-                if let Some(cell) = self.slots.0.get_mut(slot) {
+                let slot = row_slot(&self.slots, memo_hash(entry.key), |at| at == row);
+                if let Some(cell) = self.slots.get_mut(slot) {
                     *cell = 0;
                 } else {
                     // Rebuild from the retained memo rows on the next probe.
-                    self.slots.0.clear();
+                    self.slots.clear();
                 }
             }
-            self.memo.0.truncate(row);
+            self.memo.truncate(row);
         }
         self.last = 0;
         // The token now last was joined to one let go of: it is last, so `Alone`.
@@ -138,7 +138,7 @@ impl<'f> Scratch<'f> {
 
 /// Writes a token from `origin`, its context made once per source context.
 fn push(
-    scratch: &mut Scratch<'_>,
+    scratch: &mut Scratch,
     out: &mut Out<'_, '_>,
     kind: TokenKind,
     text: WholeText<'_>,
@@ -153,12 +153,12 @@ fn push(
 /// The context of this expansion for a token of `origin`, whose source key is `key`
 /// ([`copy::source_key`]): made once per source context, then found in the memo.
 fn memo_ctx(
-    scratch: &mut Scratch<'_>,
+    scratch: &mut Scratch,
     out: &mut Out<'_, '_>,
     origin: TokenOrigin,
     key: (u8, u32),
 ) -> Result<Ctx, ExpandError> {
-    let memo = &mut scratch.memo.0;
+    let memo = &mut scratch.memo;
     if memo.is_empty() {
         let ctx = out.ctx_for(origin)?;
         memo.push(Memo { key, ctx, at: out.exp.tokens.len() });
@@ -170,12 +170,12 @@ fn memo_ctx(
         }
     }
     let slot = probe_row(
-        &mut scratch.slots.0, memo.len(), memo_hash(key),
+        &mut scratch.slots, memo.len(), memo_hash(key),
         |at| memo.get(at).map_or(0, |entry| memo_hash(entry.key)),
         |at| matches!(memo.get(at), Some(entry) if entry.key == key),
     );
     let invalid = ExpandError::ForeignOrigin { origin };
-    let cell = scratch.slots.0.get_mut(slot).ok_or(StreamError::TooLarge { table: Table::Contexts })?;
+    let cell = scratch.slots.get_mut(slot).ok_or(StreamError::TooLarge { table: Table::Contexts })?;
     if let Some(row) = cell.checked_sub(1) {
         scratch.last = wide(row);
         return Ok(memo.get(scratch.last).ok_or(invalid)?.ctx);
@@ -189,7 +189,7 @@ fn memo_ctx(
 }
 
 fn push_def(
-    scratch: &mut Scratch<'_>,
+    scratch: &mut Scratch,
     out: &mut Out<'_, '_>,
     engine: &Engine<'_, '_, '_>,
     tok: DefTok,
@@ -202,9 +202,9 @@ fn push_def(
 /// (the linear matcher's values: [`Copying::RANGES`]) as one run ([`copy::copy_frags`]), else
 /// token by token: the oracle's other side. Both write equal tokens, contexts and origins.
 fn push_view(
-    scratch: &mut Scratch<'_>,
+    scratch: &mut Scratch,
     out: &mut Out<'_, '_>,
-    view: &View<'_, '_>,
+    view: &View<'_>,
     toks: Toks,
     alone: bool,
     range: bool,
@@ -225,7 +225,7 @@ fn push_view(
 }
 
 /// `toks` without the one invisible group that is all of it.
-fn strip_invisible(view: &View<'_, '_>, toks: Toks) -> Toks {
+fn strip_invisible(view: &View<'_>, toks: Toks) -> Toks {
     if !toks.is_empty()
         && view.kind(toks.at) == TokenKind::Open(Delim::Invisible)
         && view.close_of(toks.at) + 1 == toks.end
@@ -240,7 +240,7 @@ fn strip_invisible(view: &View<'_, '_>, toks: Toks) -> Toks {
 /// `Fragment::Expr` ensures `#[cfg(...)]` attaches to the parenthesized expression itself (e.g.
 /// inside `vec![#[cfg(windows)] "a".to_owned(), ...]`) rather than leaving an empty
 /// `PAREN_EXPR` (`Expr::Missing`) when the `cfg` is false.
-fn split_leading_outer_attrs(view: &View<'_, '_>, toks: Toks) -> (Toks, Toks) {
+fn split_leading_outer_attrs(view: &View<'_>, toks: Toks) -> (Toks, Toks) {
     let mut at = toks.at;
     while toks.end - at >= 2
         && view.char(at) == Some('#')
@@ -256,7 +256,7 @@ fn split_leading_outer_attrs(view: &View<'_, '_>, toks: Toks) -> (Toks, Toks) {
 }
 
 /// The top-level trees of `toks`, as their first tokens.
-fn trees(view: &View<'_, '_>, toks: Toks) -> impl Iterator<Item = u32> {
+fn trees(view: &View<'_>, toks: Toks) -> impl Iterator<Item = u32> {
     let mut at = toks.at;
     core::iter::from_fn(move || {
         (at < toks.end).then(|| {
@@ -268,14 +268,14 @@ fn trees(view: &View<'_, '_>, toks: Toks) -> impl Iterator<Item = u32> {
 }
 
 /// Whether `toks` is one tree that is a group.
-fn is_group(view: &View<'_, '_>, toks: Toks) -> bool {
+fn is_group(view: &View<'_>, toks: Toks) -> bool {
     !toks.is_empty()
         && matches!(view.kind(toks.at), TokenKind::Open(_))
         && view.close_of(toks.at) + 1 == toks.end
 }
 
 /// mbe's `is_macro_call`: a path of identifiers and `:` before one `!`, then a group last.
-fn is_macro_call(view: &View<'_, '_>, toks: Toks) -> bool {
+fn is_macro_call(view: &View<'_>, toks: Toks) -> bool {
     let mut bang = false;
     let mut iter = trees(view, toks).peekable();
     while let Some(at) = iter.next() {
@@ -318,18 +318,18 @@ fn follower(engine: &Engine<'_, '_, '_>, next: Option<Op>) -> Follower {
 pub(crate) fn transcribe<'f, B: Copying>(
     engine: &mut Engine<'_, '_, 'f>,
     arm: &Arm,
-    view: &View<'_, 'f>,
+    view: &View<'_>,
     bindings: &B,
     out: &mut Out<'_, '_>,
-    scratch: &mut Scratch<'f>,
+    scratch: &mut Scratch,
 ) -> Result<Result<Option<CallError>, ExpandError>, Bound> {
-    scratch.stack.0.clear();
-    scratch.nesting.0.clear();
+    scratch.stack.clear();
+    scratch.nesting.clear();
     scratch.push_stack(Entry { at: arm.ops, end: arm.ops_end, seq: Seq::Top })?;
     let program = engine.program;
     loop {
         engine.budget.step()?;
-        let top = scratch.stack.0.last_mut().ok_or(Bound::Invalid)?;
+        let top = scratch.stack.last_mut().ok_or(Bound::Invalid)?;
         let (at, end) = (top.at, top.end);
         if at < end {
             let op = *program.ops.get(wide(at)).ok_or(Bound::Invalid)?;
@@ -382,7 +382,7 @@ pub(crate) fn transcribe<'f, B: Copying>(
                     if let Err(error) = push(scratch, out, TokenKind::Open(delim), WholeText::of(""), open.origin()) {
                         return Ok(Err(error));
                     }
-                    scratch.stack.0.last_mut().ok_or(Bound::Invalid)?.at = end;
+                    scratch.stack.last_mut().ok_or(Bound::Invalid)?.at = end;
                     let seq = Seq::Group { delim, close };
                     push_entry(scratch, Entry { at: at + 1, end, seq })?;
                     continue;
@@ -394,14 +394,14 @@ pub(crate) fn transcribe<'f, B: Copying>(
                     if B::RANGES
                         && sep == NONE
                         && Some(end) == at.checked_add(2)
-                        && scratch.stack.0.len() < DEPTH_BOUND
+                        && scratch.stack.len() < DEPTH_BOUND
                     {
                         if let Some(&Op::Var { binder, .. }) = program.ops.get(wide(at + 1)) {
-                            if let Some((run, len)) = tt_run(bindings, &scratch.nesting.0, binder) {
+                            if let Some((run, len)) = tt_run(bindings, &scratch.nesting, binder) {
                                 if kind == RepKind::ZeroOrOne && len > 1 {
                                     return Ok(Ok(Some(too_many_optional())));
                                 }
-                                scratch.stack.0.last_mut().ok_or(Bound::Invalid)?.at = end;
+                                scratch.stack.last_mut().ok_or(Bound::Invalid)?.at = end;
                                 if let Err(error) = repeat_run(engine, view, bindings, scratch, out, run, len)? {
                                     return Ok(Err(error));
                                 }
@@ -409,7 +409,7 @@ pub(crate) fn transcribe<'f, B: Copying>(
                             }
                         }
                     }
-                    scratch.stack.0.last_mut().ok_or(Bound::Invalid)?.at = end;
+                    scratch.stack.last_mut().ok_or(Bound::Invalid)?.at = end;
                     let ops = program.ops.get(wide(at + 1)..wide(end)).ok_or(Bound::Invalid)?;
                     engine.budget.charge(u64::from(end - at))?;
                     // Sizing visits every concat element even for a zero-length repeat.
@@ -418,7 +418,7 @@ pub(crate) fn transcribe<'f, B: Copying>(
                             engine.budget.charge(u64::from(*len))?;
                         }
                     }
-                    let len = match repeat_len(bindings, &scratch.nesting.0, ops, &program.concat) {
+                    let len = match repeat_len(bindings, &scratch.nesting, ops, &program.concat) {
                         Ok(n) => n,
                         Err(e) => return Ok(Ok(Some(e))),
                     };
@@ -435,7 +435,7 @@ pub(crate) fn transcribe<'f, B: Copying>(
                         return Ok(Ok(Some(CallError::LimitExceeded)));
                     }
                     { 
-                        push_match(&mut scratch.nesting.0, Nesting { idx: 0, len })?;
+                        push_match(&mut scratch.nesting, Nesting { idx: 0, len })?;
                     }
                     let seq = Seq::Repeat { body: at + 1, sep };
                     push_entry(scratch, Entry { at: at + 1, end, seq })?;
@@ -454,10 +454,10 @@ pub(crate) fn transcribe<'f, B: Copying>(
                     }
                 }
                 Op::Ignore { binder, name } => {
-                    get_fragment(bindings, &scratch.nesting.0, binder, name).err()
+                    get_fragment(bindings, &scratch.nesting, binder, name).err()
                 }
                 Op::Index { depth } => {
-                    let nesting = &scratch.nesting.0;
+                    let nesting = &scratch.nesting;
                     // The definition reader maps oversized depths to u32::MAX.
                     let index = nesting.iter().rev().nth(wide(depth)).map_or(0, |state| state.idx);
                     if let Err(error) = integer(scratch, out, index) {
@@ -466,7 +466,7 @@ pub(crate) fn transcribe<'f, B: Copying>(
                     None
                 }
                 Op::Len { depth } => {
-                    let Some(state) = scratch.nesting.0.iter().rev().nth(wide(depth)) else {
+                    let Some(state) = scratch.nesting.iter().rev().nth(wide(depth)) else {
                         return Ok(Ok(Some(CallError::Binding(SITE, Msg::Static(
                             "metavariable expression `${len}` depth exceeds repetition nesting",
                         )))));
@@ -478,14 +478,14 @@ pub(crate) fn transcribe<'f, B: Copying>(
                     None
                 }
                 Op::Count { binder, name, depth } => {
-                    let binding = match binding_at(bindings, &scratch.nesting.0, binder, name) {
+                    let binding = match binding_at(bindings, &scratch.nesting, binder, name) {
                         Ok(binding) => binding,
                         Err(e) => return Ok(Ok(Some(e))),
                     };
                     // Empty captures carry no children from which to infer the remaining
                     // depth. Check the matcher even when no iteration was taken.
                     let levels = program.nests.binder_depth(arm, binder);
-                    if depth >= levels.saturating_sub(index(scratch.nesting.0.len())) {
+                    if depth >= levels.saturating_sub(index(scratch.nesting.len())) {
                         return Ok(Ok(Some(CallError::Binding(name.origin(), Msg::Static(
                             "metavariable expression `${count}` depth exceeds repetition nesting",
                         )))));
@@ -513,7 +513,7 @@ pub(crate) fn transcribe<'f, B: Copying>(
             continue;
         }
         // The sequence on top is done.
-        let done = scratch.stack.0.pop().ok_or(Bound::Invalid)?;
+        let done = scratch.stack.pop().ok_or(Bound::Invalid)?;
         match done.seq {
             Seq::Top => return Ok(Ok(None)),
             Seq::Group { delim, close } => {
@@ -522,7 +522,7 @@ pub(crate) fn transcribe<'f, B: Copying>(
                 }
             }
             Seq::Repeat { body, sep } => {
-                let state = scratch.nesting.0.last_mut().ok_or(Bound::Invalid)?;
+                let state = scratch.nesting.last_mut().ok_or(Bound::Invalid)?;
                 state.idx += 1;
                 if state.idx < state.len {
                     if sep != NONE {
@@ -533,15 +533,15 @@ pub(crate) fn transcribe<'f, B: Copying>(
                     }
                     scratch.push_stack(Entry { at: body, end: done.end, seq: done.seq })?;
                 } else {
-                    scratch.nesting.0.pop();
+                    scratch.nesting.pop();
                 }
             }
         }
     }
 }
 
-fn push_entry(scratch: &mut Scratch<'_>, entry: Entry) -> Result<(), Bound> {
-    if scratch.stack.0.len() >= DEPTH_BOUND {
+fn push_entry(scratch: &mut Scratch, entry: Entry) -> Result<(), Bound> {
+    if scratch.stack.len() >= DEPTH_BOUND {
         return Err(Bound::Limit(crate::error::RulesLimit::Depth));
     }
     scratch.push_stack(entry)
@@ -591,9 +591,9 @@ fn tt_run<B: Copying>(bindings: &B, nesting: &[Nesting], binder: u32) -> Option<
 /// then every iteration's fragment copied in one run, each made `Alone` at its end.
 fn repeat_run<B: Values>(
     engine: &mut Engine<'_, '_, '_>,
-    view: &View<'_, '_>,
+    view: &View<'_>,
     bindings: &B,
-    scratch: &mut Scratch<'_>,
+    scratch: &mut Scratch,
     out: &mut Out<'_, '_>,
     run: Run<B::Node>,
     len: u32,
@@ -619,7 +619,7 @@ fn repeat_run<B: Values>(
 
 fn separator(
     engine: &Engine<'_, '_, '_>,
-    scratch: &mut Scratch<'_>,
+    scratch: &mut Scratch,
     out: &mut Out<'_, '_>,
     sep: Sep,
 ) -> Result<(), ExpandError> {
@@ -639,7 +639,7 @@ fn separator(
 }
 
 /// An integer literal made at the call site.
-fn integer(scratch: &mut Scratch<'_>, out: &mut Out<'_, '_>, value: u32) -> Result<(), ExpandError> {
+fn integer(scratch: &mut Scratch, out: &mut Out<'_, '_>, value: u32) -> Result<(), ExpandError> {
     let invalid = StreamError::TooLarge { table: Table::Text };
     let mut digits = [0u8; 10];
     let mut at = digits.len();
@@ -665,8 +665,8 @@ fn count<B: Values>(
     budget: &mut super::Budget,
     alloc: Alloc<'_>,
 ) -> Result<u32, Bound> {
-    let mut storage = guard(CapVec::<(B::Node, u32, u32, u32)>::new(), alloc);
-    let stack = &mut storage.0;
+    let mut storage = CapVec::<(B::Node, u32, u32, u32)>::new();
+    let stack = &mut storage;
     let mut total = 0u32;
     match bindings.kind(binding) {
         NodeKind::Nested(len) => match max == 0 {
@@ -795,16 +795,16 @@ fn get_fragment<B: Values>(
 #[expect(clippy::too_many_arguments, reason = "the transcriber's state, passed as its parts")]
 fn var<B: Copying>(
     engine: &Engine<'_, '_, '_>,
-    view: &View<'_, '_>,
+    view: &View<'_>,
     bindings: &B,
-    scratch: &mut Scratch<'_>,
+    scratch: &mut Scratch,
     out: &mut Out<'_, '_>,
     binder: u32,
     name: DefTok,
     follower: Follower,
 ) -> Result<Option<CallError>, ExpandError> {
     let id = name.origin();
-    let value = match get_fragment(bindings, &scratch.nesting.0, binder, name) {
+    let value = match get_fragment(bindings, &scratch.nesting, binder, name) {
         Ok(value) => value,
         Err(CallError::Binding(_, Msg::Unresolved(_))) => {
             // A name no binder declares is written as it is, `$` and the name.
@@ -816,11 +816,11 @@ fn var<B: Copying>(
         }
         Err(error) => return Ok(Some(error)),
     };
-    let invisible = |scratch: &mut Scratch<'_>, out: &mut Out<'_, '_>, open: bool| {
+    let invisible = |scratch: &mut Scratch, out: &mut Out<'_, '_>, open: bool| {
         let kind = if open { TokenKind::Open(Delim::Invisible) } else { TokenKind::Close(Delim::Invisible) };
         push(scratch, out, kind, WholeText::of(""), id)
     };
-    let paren = |scratch: &mut Scratch<'_>, out: &mut Out<'_, '_>, open: bool| {
+    let paren = |scratch: &mut Scratch, out: &mut Out<'_, '_>, open: bool| {
         let kind = if open { TokenKind::Open(Delim::Paren) } else { TokenKind::Close(Delim::Paren) };
         push(scratch, out, kind, WholeText::of(""), id)
     };
@@ -928,9 +928,9 @@ fn var<B: Copying>(
 #[expect(clippy::too_many_arguments, reason = "the transcriber's state, passed as its parts")]
 fn concat<'f, B: Values>(
     engine: &mut Engine<'_, '_, 'f>,
-    view: &View<'_, '_>,
+    view: &View<'_>,
     bindings: &B,
-    scratch: &mut Scratch<'f>,
+    scratch: &mut Scratch,
     out: &mut Out<'_, '_>,
     start: u32,
     len: u32,
@@ -947,7 +947,7 @@ fn concat<'f, B: Values>(
             ConcatElem::Ident(tok) => def.text(tok),
             ConcatElem::Literal(tok) => unsuffixed(def.kind(tok), def.text(tok))?,
             ConcatElem::Var { binder, name } => {
-                let value = match get_fragment(bindings, &scratch.nesting.0, binder, name) {
+                let value = match get_fragment(bindings, &scratch.nesting, binder, name) {
                     Ok(value) => value,
                     Err(e) => {
                         err = err.or(Some(e));

@@ -425,7 +425,7 @@ fn a_second_process_reads_in_0rtt_with_the_tickets_the_first_kept() {
     let tickets = first.take_tickets();
     assert!(!tickets.is_empty(), "the server sent a ticket");
     let scratch = alloc();
-    let mut file = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(scratch));
+    let mut file = LinearGuard::new(cap::Vec::new(), |v| drop(v));
     encode_tickets(&tickets, &mut file).unwrap();
     let kept = decode_tickets(file.as_slice(), wall_unix_s(), shared()).unwrap();
     assert_eq!(kept.as_slice(), tickets.as_slice(), "the tickets file round-trips");
@@ -497,7 +497,7 @@ fn the_tickets_file_round_trips_and_refuses_what_it_is_not() {
     };
     let tickets: [Kept<'static>; TICKETS_KEPT + 2] = core::array::from_fn(|i| ticket(crate::wide(i), 3_600));
     let scratch = alloc();
-    let mut file = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(scratch));
+    let mut file = LinearGuard::new(cap::Vec::new(), |v| drop(v));
     encode_tickets(&tickets, &mut file).unwrap();
     assert!(decode_tickets(file.as_slice(), 1_000, shared()).unwrap().is_empty(), "future tickets");
     let now = 1_000 + crate::wide(tickets.len());

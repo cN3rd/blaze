@@ -221,8 +221,8 @@ impl<'b> BinReader<'b> {
 pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result<cap::Vec<u8>, EcsError>
 {
     let builtins = builtin_list(world.builtins());
-    let mut user_entities = guard(cap::Vec::<Entity>::new(), alloc);
-    let mut user_map = guard(BTreeMap::<Entity, u32>::new(), alloc);
+    let mut user_entities = cap::Vec::<Entity>::new();
+    let mut user_map = BTreeMap::<Entity, u32>::new();
 
     for slot_idx in 0..world.slot_capacity() {
         let slot_u32 = usize_to_u32(slot_idx).ok_or(EcsError::EntityCapacityExceeded)?;
@@ -230,18 +230,18 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
         if builtins.contains(&ent) || world.is_pair_relation(ent) {
             continue;
         }
-        let code = usize_to_u32(user_entities.0.len())
+        let code = usize_to_u32(user_entities.len())
             .and_then(|n| n.checked_add(1))
             .filter(|&n| n < BUILTIN_FLAG)
             .ok_or(EcsError::EntityCapacityExceeded)?;
-        user_entities.0.push(ent);
-        let _ = user_map.0.insert(ent, code);
+        user_entities.push(ent);
+        let _ = user_map.insert(ent, code);
     }
 
-    let mut out = guard(cap::Vec::<u8>::new(), alloc);
-    out.0.try_extend_from_slice(SNAPSHOT_MAGIC)?;
+    let mut out = cap::Vec::<u8>::new();
+    out.try_extend_from_slice(SNAPSHOT_MAGIC)?;
     {
-        let mut w = BinWriter { out: &mut out.0 };
+        let mut w = BinWriter { out: &mut out };
         let scoped = world.one_of_scopes().any(|(rel, scope)| rel != scope);
         w.u32(if scoped { SCOPED_VERSION } else { SNAPSHOT_VERSION })?;
         w.u64(world.tick())?;
@@ -266,8 +266,8 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
         }
 
         // Section 2: User entities & optional names.
-        w.count(user_entities.0.len())?;
-        for &ent in user_entities.0.as_slice() {
+        w.count(user_entities.len())?;
+        for &ent in user_entities.as_slice() {
             match world.entity_name(ent) {
                 Some(name) => {
                     w.u8(1)?;
@@ -280,9 +280,9 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
         // Section 3: Dense archetype components (excluding `Parent` & `ParentDepth`, saved in Section 7).
         let parent_cid = world.component_id::<Parent>();
         let depth_cid = world.component_id::<super::id::ParentDepth>();
-        let mut payload = guard(cap::Vec::<u8>::new(), alloc);
-        let mut dense_records = guard(cap::Vec::<ComponentRecord>::new(), alloc);
-        let mut dense_blob = guard(cap::Vec::<u8>::new(), alloc);
+        let mut payload = cap::Vec::<u8>::new();
+        let mut dense_records = cap::Vec::<ComponentRecord>::new();
+        let mut dense_blob = cap::Vec::<u8>::new();
 
         for table in world.tables() {
             let ents = table.entities();
@@ -290,20 +290,19 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                 if world.is_pair_relation(ent) {
                     continue;
                 }
-                let ent_code = encode_entity_ref(ent, &builtins, &user_map.0)?;
+                let ent_code = encode_entity_ref(ent, &builtins, &user_map)?;
                 for col_entry in table.columns.as_slice() {
                     if Some(col_entry.id) == parent_cid || Some(col_entry.id) == depth_cid {
                         continue;
                     }
-                    payload.0.clear();
-                    if !col_entry.col.encode_row(table.id(), row, col_entry.id, &mut payload.0, alloc)? {
+                    payload.clear();
+                    if !col_entry.col.encode_row(table.id(), row, col_entry.id, &mut payload, alloc)? {
                         return Err(EcsError::InvalidSnapshot { reason: "component lacks a snapshot codec or reflection" });
                     }
-                    let start = dense_blob.0.len();
-                    dense_blob.0.try_extend_from_slice(payload.0.as_slice())?;
-                    let end = dense_blob.0.len();
-                    dense_records
-                        .0.push((
+                    let start = dense_blob.len();
+                    dense_blob.try_extend_from_slice(payload.as_slice())?;
+                    let end = dense_blob.len();
+                    dense_records.push((
                             ent_code,
                             col_entry.id,
                             col_entry.col.changed_tick(row),
@@ -314,11 +313,11 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                 }
             }
         }
-        w.components(world, dense_records.0.as_slice(), dense_blob.0.as_slice())?;
+        w.components(world, dense_records.as_slice(), dense_blob.as_slice())?;
 
         // Section 4: Sparse components.
-        let mut sparse_records = guard(cap::Vec::<ComponentRecord>::new(), alloc);
-        let mut sparse_blob = guard(cap::Vec::<u8>::new(), alloc);
+        let mut sparse_records = cap::Vec::<ComponentRecord>::new();
+        let mut sparse_blob = cap::Vec::<u8>::new();
         for (&cid, col) in world.sparse_component_entries() {
             // Section 7 remaps parent handles and reconstructs depths for both storage kinds.
             if Some(cid) == parent_cid || Some(cid) == depth_cid {
@@ -328,16 +327,15 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                 if world.is_pair_relation(ent) {
                     continue;
                 }
-                let ent_code = encode_entity_ref(ent, &builtins, &user_map.0)?;
-                payload.0.clear();
-                if !col.encode_entity(ent, cid, &mut payload.0, alloc)? {
+                let ent_code = encode_entity_ref(ent, &builtins, &user_map)?;
+                payload.clear();
+                if !col.encode_entity(ent, cid, &mut payload, alloc)? {
                     return Err(EcsError::InvalidSnapshot { reason: "component lacks a snapshot codec or reflection" });
                 }
-                let start = sparse_blob.0.len();
-                sparse_blob.0.try_extend_from_slice(payload.0.as_slice())?;
-                let end = sparse_blob.0.len();
-                sparse_records
-                    .0.push((
+                let start = sparse_blob.len();
+                sparse_blob.try_extend_from_slice(payload.as_slice())?;
+                let end = sparse_blob.len();
+                sparse_records.push((
                         ent_code,
                         cid,
                         col.entity_changed_tick(ent),
@@ -347,53 +345,50 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                     ));
             }
         }
-        w.components(world, sparse_records.0.as_slice(), sparse_blob.0.as_slice())?;
+        w.components(world, sparse_records.as_slice(), sparse_blob.as_slice())?;
 
         // Section 5: Tags (archetype + sparse DontFragment tags).
-        let mut tag_records = guard(cap::Vec::<(u32, u32)>::new(), alloc);
+        let mut tag_records = cap::Vec::<(u32, u32)>::new();
         for table in world.tables() {
             for &ent in table.entities() {
                 if world.is_pair_relation(ent) {
                     continue;
                 }
-                let ent_code = encode_entity_ref(ent, &builtins, &user_map.0)?;
+                let ent_code = encode_entity_ref(ent, &builtins, &user_map)?;
                 for &id in table.archetype() {
                     if let Id::Tag(tag) = id {
-                        let tag_code = encode_entity_ref(tag, &builtins, &user_map.0)?;
-                        tag_records
-                            .0.push((ent_code, tag_code));
+                        let tag_code = encode_entity_ref(tag, &builtins, &user_map)?;
+                        tag_records.push((ent_code, tag_code));
                     }
                 }
             }
         }
         for (&tag, set) in world.sparse_tag_entries() {
-            let tag_code = encode_entity_ref(tag, &builtins, &user_map.0)?;
+            let tag_code = encode_entity_ref(tag, &builtins, &user_map)?;
             for &ent in set.as_slice() {
-                let ent_code = encode_entity_ref(ent, &builtins, &user_map.0)?;
-                tag_records
-                    .0.push((ent_code, tag_code));
+                let ent_code = encode_entity_ref(ent, &builtins, &user_map)?;
+                tag_records.push((ent_code, tag_code));
             }
         }
-        w.count(tag_records.0.len())?;
-        for &(e_code, t_code) in tag_records.0.as_slice() {
+        w.count(tag_records.len())?;
+        for &(e_code, t_code) in tag_records.as_slice() {
             w.u32(e_code)?;
             w.u32(t_code)?;
         }
 
         // Section 6: Pairs (archetype + sparse DontFragment pairs).
-        let mut pair_records = guard(cap::Vec::<(u32, u32, u32)>::new(), alloc);
+        let mut pair_records = cap::Vec::<(u32, u32, u32)>::new();
         for table in world.tables() {
             for &ent in table.entities() {
                 if world.is_pair_relation(ent) {
                     continue;
                 }
-                let ent_code = encode_entity_ref(ent, &builtins, &user_map.0)?;
+                let ent_code = encode_entity_ref(ent, &builtins, &user_map)?;
                 for &id in table.archetype() {
                     if let Id::Pair(rel, tgt) = id {
-                        let r_code = encode_entity_ref(rel, &builtins, &user_map.0)?;
-                        let t_code = encode_entity_ref(tgt, &builtins, &user_map.0)?;
-                        pair_records
-                            .0.push((ent_code, r_code, t_code));
+                        let r_code = encode_entity_ref(rel, &builtins, &user_map)?;
+                        let t_code = encode_entity_ref(tgt, &builtins, &user_map)?;
+                        pair_records.push((ent_code, r_code, t_code));
                     }
                 }
             }
@@ -403,65 +398,61 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
             if world.is_pair_relation(rel) {
                 continue;
             }
-            let ent_code = encode_entity_ref(ent, &builtins, &user_map.0)?;
-            let r_code = encode_entity_ref(rel, &builtins, &user_map.0)?;
+            let ent_code = encode_entity_ref(ent, &builtins, &user_map)?;
+            let r_code = encode_entity_ref(rel, &builtins, &user_map)?;
             for &tgt in targets.as_slice() {
-                let t_code = encode_entity_ref(tgt, &builtins, &user_map.0)?;
-                pair_records
-                    .0.push((ent_code, r_code, t_code));
+                let t_code = encode_entity_ref(tgt, &builtins, &user_map)?;
+                pair_records.push((ent_code, r_code, t_code));
             }
         }
         // Sort `ChildOf` pairs first so `OneOf` target-parent constraints validate cleanly on restore!
-        let child_of_code = encode_entity_ref(world.child_of(), &builtins, &user_map.0)?;
+        let child_of_code = encode_entity_ref(world.child_of(), &builtins, &user_map)?;
         pair_records
-            .0
             .as_mut_slice()
             .sort_unstable_by_key(|&(e, r, t)| (r != child_of_code, r, e, t));
-        w.count(pair_records.0.len())?;
-        for &(e_code, r_code, t_code) in pair_records.0.as_slice() {
+        w.count(pair_records.len())?;
+        for &(e_code, r_code, t_code) in pair_records.as_slice() {
             w.u32(e_code)?;
             w.u32(r_code)?;
             w.u32(t_code)?;
         }
 
         // Section 7: Flecs 4.2 `Parent` hierarchy links (`(child, parent)` in depth-ascending order).
-        let mut parent_links = guard(cap::Vec::<(u32, u32, u32)>::new(), alloc);
-        for &ent in builtins.iter().chain(user_entities.0.as_slice().iter()) {
+        let mut parent_links = cap::Vec::<(u32, u32, u32)>::new();
+        for &ent in builtins.iter().chain(user_entities.as_slice().iter()) {
             if let Some(parent) = world.parent_component_of(ent)? {
-                let c_code = encode_entity_ref(ent, &builtins, &user_map.0)?;
-                let p_code = encode_entity_ref(parent, &builtins, &user_map.0)?;
+                let c_code = encode_entity_ref(ent, &builtins, &user_map)?;
+                let p_code = encode_entity_ref(parent, &builtins, &user_map)?;
                 let depth = world.parent_depth_of(ent)?;
-                parent_links
-                    .0.push((depth, c_code, p_code));
+                parent_links.push((depth, c_code, p_code));
             }
         }
-        parent_links.0.as_mut_slice().sort_unstable_by_key(|&(d, c, _)| (d, c));
-        w.count(parent_links.0.len())?;
-        for &(_, c_code, p_code) in parent_links.0.as_slice() {
+        parent_links.as_mut_slice().sort_unstable_by_key(|&(d, c, _)| (d, c));
+        w.count(parent_links.len())?;
+        for &(_, c_code, p_code) in parent_links.as_slice() {
             w.u32(c_code)?;
             w.u32(p_code)?;
         }
 
         // Section 8: Data-bearing `(Component, Target)` pairs.
         let mut dp_records =
-            guard(cap::Vec::<(u32, ComponentId, u32, u64, bool, usize, usize)>::new(), alloc);
-        let mut dp_blob = guard(cap::Vec::<u8>::new(), alloc);
+            cap::Vec::<(u32, ComponentId, u32, u64, bool, usize, usize)>::new();
+        let mut dp_blob = cap::Vec::<u8>::new();
         for (&(cid, tgt), col) in world.pair_data_entries() {
-            let tgt_code = encode_entity_ref(tgt, &builtins, &user_map.0)?;
+            let tgt_code = encode_entity_ref(tgt, &builtins, &user_map)?;
             for &ent in col.entities() {
                 if world.is_pair_relation(ent) {
                     continue;
                 }
-                let ent_code = encode_entity_ref(ent, &builtins, &user_map.0)?;
-                payload.0.clear();
-                if !col.encode_entity(ent, cid, &mut payload.0, alloc)? {
+                let ent_code = encode_entity_ref(ent, &builtins, &user_map)?;
+                payload.clear();
+                if !col.encode_entity(ent, cid, &mut payload, alloc)? {
                     return Err(EcsError::InvalidSnapshot { reason: "component lacks a snapshot codec or reflection" });
                 }
-                let start = dp_blob.0.len();
-                dp_blob.0.try_extend_from_slice(payload.0.as_slice())?;
-                let end = dp_blob.0.len();
-                dp_records
-                    .0.push((
+                let start = dp_blob.len();
+                dp_blob.try_extend_from_slice(payload.as_slice())?;
+                let end = dp_blob.len();
+                dp_records.push((
                         ent_code,
                         cid,
                         tgt_code,
@@ -472,26 +463,26 @@ pub(crate) fn save_world_snapshot(world: &World<'_>, alloc: Alloc<'_>) -> Result
                     ));
             }
         }
-        w.count(dp_records.0.len())?;
-        for &(e_code, cid, t_code, tick, enabled, start, end) in dp_records.0.as_slice() {
+        w.count(dp_records.len())?;
+        for &(e_code, cid, t_code, tick, enabled, start, end) in dp_records.as_slice() {
             let name = world.component_meta(cid).ok_or(EcsError::UnknownComponent(cid))?.name();
             w.u32(e_code)?;
             w.str(name)?;
             w.u32(t_code)?;
             w.u64(tick)?;
             w.u8(u8::from(enabled))?;
-            w.bytes(dp_blob.0.as_slice().get(start..end).ok_or(EcsError::InvalidSnapshot { reason: "payload range out of bounds" })?)?;
+            w.bytes(dp_blob.as_slice().get(start..end).ok_or(EcsError::InvalidSnapshot { reason: "payload range out of bounds" })?)?;
         }
         if scoped {
             w.count(world.one_of_scopes().count())?;
             for (&rel, &scope) in world.one_of_scopes() {
-                w.u32(encode_entity_ref(rel, &builtins, &user_map.0)?)?;
-                w.u32(encode_entity_ref(scope, &builtins, &user_map.0)?)?;
+                w.u32(encode_entity_ref(rel, &builtins, &user_map)?)?;
+                w.u32(encode_entity_ref(scope, &builtins, &user_map)?)?;
             }
         }
     }
 
-    Ok(dismiss(out))
+    Ok(out)
 }
 
 /// Restore snapshot bytes into `world` (which must already have the serialized component types
@@ -524,7 +515,7 @@ pub(crate) fn restore_world_snapshot<'a>(
             return Err(EcsError::InvalidSnapshot { reason: "ambiguous component name" });
         }
     }
-    let mut traits = guard(BTreeMap::new(), alloc);
+    let mut traits = BTreeMap::new();
     for _ in 0..r.u32()? {
         let name = r.str()?;
         let policy = match r.u8()? {
@@ -542,7 +533,7 @@ pub(crate) fn restore_world_snapshot<'a>(
                 return Err(EcsError::InvalidSnapshot { reason: "incompatible component traits" });
             }
         }
-        let old = traits.0.insert(name, (cid, policy, sparse, toggle));
+        let old = traits.insert(name, (cid, policy, sparse, toggle));
         if old.is_some() {
             return Err(EcsError::InvalidSnapshot { reason: "duplicate component metadata" });
         }
@@ -553,12 +544,12 @@ pub(crate) fn restore_world_snapshot<'a>(
     if count >= BUILTIN_FLAG || u32_to_usize(count) > bytes.len() - r.pos {
         return Err(EcsError::InvalidSnapshot { reason: "invalid entity count" });
     }
-    let mut names = guard(cap::Vec::new(), alloc);
-    let mut unique_names = guard(BTreeSet::new(), alloc);
+    let mut names = cap::Vec::new();
+    let mut unique_names = BTreeSet::new();
     for _ in 0..count {
         let name = if r.flag()? {
             let s = r.str()?;
-            if !unique_names.0.insert(s)
+            if !unique_names.insert(s)
                 || world.entity_by_name(s).is_some_and(|e| builtins.contains(&e) || world.is_pair_relation(e))
             {
                 return Err(EcsError::DuplicateEntityName);
@@ -567,15 +558,15 @@ pub(crate) fn restore_world_snapshot<'a>(
         } else {
             None
         };
-        names.0.push(name);
+        names.push(name);
     }
     drop(unique_names);
 
     // Borrow payloads until replay. Decode each exactly once in the staging world.
-    let mut records = guard(cap::Vec::new(), alloc);
-    let mut seen = guard(BTreeSet::new(), alloc);
-    let mut parents = guard(BTreeSet::new(), alloc);
-    let mut has_children = guard(BTreeSet::new(), alloc);
+    let mut records = cap::Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut parents = BTreeSet::new();
+    let mut has_children = BTreeSet::new();
     let check = |code: u32, pattern_forbidden: bool| -> Result<u32, EcsError> {
         if code & BUILTIN_FLAG != 0 {
             let e = decode_entity_ref(code, &builtins, &[])?;
@@ -593,7 +584,7 @@ pub(crate) fn restore_world_snapshot<'a>(
             let record = match section {
                 3 | 4 | 8 => {
                     let name = r.str()?;
-                    let Some(&(Some(cid), _, sparse, toggle)) = traits.0.get(name) else {
+                    let Some(&(Some(cid), _, sparse, toggle)) = traits.get(name) else {
                         return Err(EcsError::InvalidSnapshot { reason: "unknown snapshot component" });
                     };
                     let target = if section == 8 { Some(check(r.u32()?, true)?) } else { None };
@@ -603,7 +594,7 @@ pub(crate) fn restore_world_snapshot<'a>(
                     {
                         return Err(EcsError::InvalidSnapshot { reason: "wrong component section" });
                     }
-                    if !seen.0.insert((e, cid, target)) {
+                    if !seen.insert((e, cid, target)) {
                         return Err(EcsError::InvalidSnapshot { reason: "duplicate component record" });
                     }
                     let tick = r.u64()?;
@@ -623,25 +614,25 @@ pub(crate) fn restore_world_snapshot<'a>(
                     let p = check(r.u32()?, false)?;
                     // A parent must precede all its children in section 7. A node
                     // already seen as a parent cannot acquire a parent later.
-                    if e == p || has_children.0.contains(&e)
-                        || !parents.0.insert(e)
+                    if e == p || has_children.contains(&e)
+                        || !parents.insert(e)
                     {
                         return Err(EcsError::InvalidSnapshot { reason: "invalid parent order or cycle" });
                     }
-                    let _ = has_children.0.insert(p);
+                    let _ = has_children.insert(p);
                     Record::ParentLink(e, p)
                 }
                 _ => return Err(EcsError::InvalidSnapshot { reason: "invalid snapshot section" }),
             };
-            records.0.push(record);
+            records.push(record);
         }
     }
-    let mut scopes = guard(BTreeMap::new(), alloc);
+    let mut scopes = BTreeMap::new();
     if version == SCOPED_VERSION {
         for _ in 0..r.u32()? {
             let rel = check(r.u32()?, true)?;
             let scope = check(r.u32()?, false)?;
-            let old = scopes.0.insert(rel, scope);
+            let old = scopes.insert(rel, scope);
             if old.is_some() {
                 return Err(EcsError::InvalidSnapshot { reason: "duplicate OneOf scope" });
             }
@@ -650,8 +641,8 @@ pub(crate) fn restore_world_snapshot<'a>(
     if r.pos != bytes.len() {
         return Err(EcsError::InvalidSnapshot { reason: "trailing snapshot data" });
     }
-    let mut user_entities = guard(<cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(names.0.len()).map_err(blaze_own::AllocFailure::from)?, alloc);
-    for (_, &(cid, policy, sparse, toggle)) in traits.0.iter() {
+    let mut user_entities = <cap::Vec::<Entity> as blaze_own::cap::TryAlloc>::try_reserved(names.len()).map_err(blaze_own::AllocFailure::from)?;
+    for (_, &(cid, policy, sparse, toggle)) in traits.iter() {
         if let Some(id) = cid {
             world.set_on_instantiate_by_id(id, policy)?;
             if sparse {
@@ -662,16 +653,16 @@ pub(crate) fn restore_world_snapshot<'a>(
             }
         }
     }
-    for &name in names.0.as_slice() {
+    for &name in names.as_slice() {
         let ent = match name {
             Some(s) => world.spawn_named(s, alloc)?,
             None => world.spawn()?,
         };
-        user_entities.0.push(ent);
+        user_entities.push(ent);
     }
-    let decode = |code| decode_entity_ref(code, &builtins, user_entities.0.as_slice());
+    let decode = |code| decode_entity_ref(code, &builtins, user_entities.as_slice());
     world.set_tick_raw(saved_tick);
-    for record in records.0.as_slice() {
+    for record in records.as_slice() {
         if let Record::Component(e, cid, sparse, target, tick, enabled, payload) = *record {
             let ent = decode(e)?;
             if let Some(t) = target {
@@ -683,7 +674,7 @@ pub(crate) fn restore_world_snapshot<'a>(
             }
         }
     }
-    replay_relations(world, user_entities.0.as_slice(), records.0.as_slice(), &scopes.0, alloc)
+    replay_relations(world, user_entities.as_slice(), records.as_slice(), &scopes, alloc)
 }
 
 enum Record<'b> {
@@ -718,14 +709,14 @@ fn replay_relations<'a>(
             dst.set_parent(decode(e)?, decode(p)?, alloc)?;
         }
     }
-    let mut exclusive = guard(BTreeSet::new(), alloc);
+    let mut exclusive = BTreeSet::new();
     for child_of in [true, false] {
         for record in records {
             if let Record::Pair(e, rel, t) = *record {
                 let relation = decode(rel)?;
                 if (relation == dst.child_of()) == child_of {
                     if (dst.has_tag(relation, dst.exclusive())? || dst.has_tag(relation, dst.union_rel())?)
-                        && !exclusive.0.insert((e, rel))
+                        && !exclusive.insert((e, rel))
                     {
                         return Err(EcsError::InvalidSnapshot { reason: "duplicate exclusive relation" });
                     }

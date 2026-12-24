@@ -77,7 +77,7 @@ struct Rows<'a, T>(CapVec<CompactVec<T>>, Alloc<'a>);
 
 impl<T> Drop for Rows<'_, T> {
     fn drop(&mut self) {
-        replace_linear(&mut self.0, CapVec::new()).drop_with_alloc_elems(self.1);
+        drop(replace_linear(&mut self.0, CapVec::new()));
     }
 }
 

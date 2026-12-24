@@ -46,8 +46,8 @@ pub struct EntityGraph<A: core::alloc::AllocatorClone> {
 impl<A: core::alloc::AllocatorClone> Drop for EntityGraph<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.authority, cap::Vec::new()).drop_with(storage.handle());
-        replace_linear(&mut self.edges, cap::Vec::new()).drop_with(storage.handle());
+        drop(replace_linear(&mut self.authority, cap::Vec::new()));
+        drop(replace_linear(&mut self.edges, cap::Vec::new()));
     }
 }
 
@@ -147,7 +147,7 @@ impl<A: core::alloc::AllocatorClone> EntityGraph<A> {
         let storage = Erased::new(&self.alloc);
         { 
             let ranks = self.compute_pagerank(count, damping, iters, eps);
-            replace_linear(&mut self.authority, ranks).drop_with(storage.handle());
+            drop(replace_linear(&mut self.authority, ranks));
         }
         self.authority_doc_count = Some(count);
     }

@@ -300,12 +300,12 @@ struct State {
 impl Drop for State {
     fn drop(&mut self) {
         let alloc = crate::root_alloc();
-        replace_linear(&mut self.prefix, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.choices, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.spans, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.open, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.notes, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.reached, CapVec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.prefix, CapVec::new()));
+        drop(replace_linear(&mut self.choices, CapVec::new()));
+        drop(replace_linear(&mut self.spans, CapVec::new()));
+        drop(replace_linear(&mut self.open, CapVec::new()));
+        drop(replace_linear(&mut self.notes, CapVec::new()));
+        drop(replace_linear(&mut self.reached, CapVec::new()));
     }
 }
 

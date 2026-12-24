@@ -124,24 +124,24 @@ struct Ready {
 }
 
 /// One program's promotion. See the module's documentation.
-pub struct Promote<'a> {
+pub struct Promote {
     config: Config,
-    heat: Heat<'a>,
+    heat: Heat,
     /// Samples a slot, summed over the run.
-    samples: GuardedVec<'a, u64>,
+    samples: GuardedVec<u64>,
     /// Sampled edges summed over the run, keyed (callee, caller): a callee's callers are one range.
-    edges: Guard<'a, BTreeMap<(SlotId, SlotId), u64>>,
-    ready: GuardedVec<'a, Ready>,
+    edges: BTreeMap<(SlotId, SlotId), u64>,
+    ready: GuardedVec<Ready>,
     /// Membership is permanent from admission, including batches refused by `place`.
-    admitted: GuardedVec<'a, bool>,
+    admitted: GuardedVec<bool>,
     /// The hot region's next free byte.
     next: u64,
     #[cfg(test)]
     pub(crate) plant: Plant,
 }
 
-impl<'a> Promote<'a> {
-    pub fn new(slots: u32, heat: heat::Config, config: Config, alloc: Alloc<'a>) -> Result<Promote<'a>, Error> {
+impl<'a> Promote {
+    pub fn new(slots: u32, heat: heat::Config, config: Config, alloc: Alloc<'a>) -> Result<Promote, Error> {
         if config.align == 0 || !config.align.is_power_of_two() {
             return Err(Error::Config { what: "the alignment is not a power of two", value: config.align });
         }
@@ -175,7 +175,7 @@ impl<'a> Promote<'a> {
             config,
             heat,
             samples,
-            edges: guard(BTreeMap::new(), alloc),
+            edges: BTreeMap::new(),
             ready: GuardedVec::new(alloc),
             admitted,
             next: 0,
@@ -205,7 +205,7 @@ impl<'a> Promote<'a> {
     /// One sampling pass's rows and edges. Pushes to `hot` each slot that becomes hot, once for the
     /// run; give each to the optimizing tier (`tier::Tier::hot`). Every slot is checked before
     /// anything is counted, so a refused pass changes nothing.
-    pub fn sampled(&mut self, rows: &[SlotSamples], edges: &[SlotEdge], hot: &mut GuardedVec<'_, SlotId>) -> Result<(), Error> {
+    pub fn sampled(&mut self, rows: &[SlotSamples], edges: &[SlotEdge], hot: &mut GuardedVec<SlotId>) -> Result<(), Error> {
         for row in rows {
             self.check(row.slot)?;
         }
@@ -226,10 +226,10 @@ impl<'a> Promote<'a> {
         for edge in edges {
             let key = (edge.callee, edge.caller);
             let samples = u64::from(edge.samples);
-            if let Some(sum) = self.edges.0.get_mut(&key) {
+            if let Some(sum) = self.edges.get_mut(&key) {
                 *sum = sum.saturating_add(samples);
             } else {
-                { let alloc = self.edges.1; self.edges.0.insert(key, samples); }
+                { let alloc = self.edges.1; self.edges.insert(key, samples); }
             }
         }
         Ok(())
@@ -255,7 +255,7 @@ impl<'a> Promote<'a> {
     /// Lays the ready batch out in the hot region in the sampled edges' order and pushes each
     /// [`Placement`] to `out`, in the order to publish them. All or nothing: a batch that does not
     /// fit is refused whole and stays ready.
-    pub fn place(&mut self, out: &mut GuardedVec<'_, Placement>) -> Result<(), Error> {
+    pub fn place(&mut self, out: &mut GuardedVec<Placement>) -> Result<(), Error> {
         let invalid = Error::Config {
             what: "invalid promotion cluster for batch size",
             value: Cast::<usize, u64>::widen(self.ready.len()),
@@ -297,7 +297,7 @@ impl<'a> Promote<'a> {
     }
 
     /// The ready batch's order, as indices into `ready` (see the module's documentation).
-    fn order(&self, alloc: Alloc<'a>) -> Option<GuardedVec<'a, usize>> {
+    fn order(&self, alloc: Alloc<'a>) -> Option<GuardedVec<usize>> {
         let count = self.ready.len();
         // The head stays at its leader's original index. Keep each cluster's
         // density with its tail so sorting never dereferences a table index.
@@ -318,7 +318,7 @@ impl<'a> Promote<'a> {
             clusters.push(Cluster { head: at, tail: at, slot: record.slot, weight, bytes: record.len });
         }
         // Without sampled calls each cluster stays a singleton.
-        if self.edges.0.is_empty() {
+        if self.edges.is_empty() {
             clusters.sort_unstable_by(densest_first);
             let mut order = GuardedVec::with_capacity(count, alloc);
             for cluster in clusters.iter() {
@@ -327,19 +327,19 @@ impl<'a> Promote<'a> {
             return Some(order);
         }
         // The batch's slots, sorted: an edge's caller is found in the batch by a search.
-        let mut by_slot = LinearGuard::new(Vec::with_capacity(count), |v: Vec<(SlotId, usize)>| v.drop_with(alloc));
+        let mut by_slot = LinearGuard::new(Vec::with_capacity(count), |v: Vec<(SlotId, usize)>| drop(v));
         by_slot.extend(self.ready.iter().enumerate().map(|(at, it)| (it.slot, at)));
         by_slot.sort_unstable();
         let mut nodes = GuardedVec::from_slice(clusters.as_slice(), alloc);
         nodes.sort_unstable_by(densest_first);
-        let mut leader = LinearGuard::new(Vec::with_capacity(count), |v: Vec<usize>| v.drop_with(alloc));
+        let mut leader = LinearGuard::new(Vec::with_capacity(count), |v: Vec<usize>| drop(v));
         leader.extend(0..count);
-        let mut next = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(None, count)), |v: Vec<Option<usize>>| v.drop_with(alloc));
+        let mut next = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(None, count)), |v: Vec<Option<usize>>| drop(v));
         for node in nodes.iter() {
             let callee = node.slot;
             // The heaviest caller in the batch; ties to the lower slot (the range is by caller).
             let mut best: Option<(u64, usize)> = None;
-            for (&(_, caller), &samples) in self.edges.0.range((callee, SlotId(0))..=(callee, SlotId(u32::MAX))) {
+            for (&(_, caller), &samples) in self.edges.range((callee, SlotId(0))..=(callee, SlotId(u32::MAX))) {
                 if caller == callee {
                     continue;
                 }
@@ -435,7 +435,7 @@ fn saturated_profile_weights_cannot_wrap_the_density_comparison() {
     let callee = SlotId(1);
     promote.samples[0] = u64::MAX;
     promote.samples[1] = u64::MAX;
-    { let alloc = heap; promote.edges.0.insert((callee, caller), u64::MAX); }
+    { let alloc = heap; promote.edges.insert((callee, caller), u64::MAX); }
     must_ok(promote.ready(caller, CodeRef([1; 32]), u64::MAX - 1), "caller");
     must_ok(promote.ready(callee, CodeRef([2; 32]), 1), "callee");
     let mut out = GuardedVec::new_in(heap);

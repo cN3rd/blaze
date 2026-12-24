@@ -64,7 +64,7 @@ impl<'id> EncodedProfile<'id> {
 
     #[blaze::consumes]
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
-        self.bytes.drop_with(Erased::new(alloc.alloc()).handle());
+        drop(self.bytes);
     }
 }
 
@@ -237,7 +237,7 @@ fn encode<'id>(
 
     let mut out = LinearGuard::new(
         <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_wire_len).map_err(blaze_own::AllocFailure::from)?,
-        |v| v.drop_with(alloc),
+        |v| drop(v),
     );
 
     out.try_resize(MANIFEST_HEADER_LEN, 0u8)?;
@@ -245,7 +245,7 @@ fn encode<'id>(
     // Section 1: Deduplicated live CodeRecord pages sorted strictly ascending by CodeRecordHash.
     let mut sorted_pages = LinearGuard::new(
         <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(registry.live_page_count()).map_err(blaze_own::AllocFailure::from)?,
-        |v| v.drop_with(alloc),
+        |v| drop(v),
     );
     for (page_id, record_hash, _) in registry.live_pages_iter() {
         sorted_pages.push((record_hash, page_id));
@@ -272,7 +272,7 @@ fn encode<'id>(
     // Section 2: Installed AppManifests sorted strictly ascending by AppHash.
     let mut sorted_apps = LinearGuard::new(
         <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(registry.app_count()).map_err(blaze_own::AllocFailure::from)?,
-        |v| v.drop_with(alloc),
+        |v| drop(v),
     );
     for manifest in registry.installed_apps() {
         sorted_apps.push(manifest.root_hash);
@@ -579,7 +579,7 @@ fn decode<'id, A: Allocator>(
         cur.check_count_fits(ref_count, MIN_REF_WIRE_BYTES, tail)?;
         let mut refs = LinearGuard::new(
             <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(ref_count).map_err(blaze_own::AllocFailure::from)?,
-            |v| v.drop_with(alloc),
+            |v| drop(v),
         );
         for _ in 0..ref_count {
             let record_hash = CodeRecordHash::from_bytes(cur.read_hash32()?);
@@ -641,7 +641,7 @@ fn decode<'id, A: Allocator>(
 
         let mut changes = LinearGuard::new(
             <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(change_count).map_err(blaze_own::AllocFailure::from)?,
-            |v| v.drop_with(alloc),
+            |v| drop(v),
         );
         for _ in 0..change_count {
             let cmd = cur.read_str(MAX_NAME_LEN)?;

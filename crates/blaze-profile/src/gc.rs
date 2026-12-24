@@ -80,9 +80,9 @@ impl<'id> ReclaimPlan<'id> {
     #[blaze::consumes]
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
-        self.entries.dead_records.drop_with(erased.handle());
-        self.entries.dead_apps.drop_with(erased.handle());
-        self.entries.dead_generations.drop_with(erased.handle());
+        drop(self.entries.dead_records);
+        drop(self.entries.dead_apps);
+        drop(self.entries.dead_generations);
     }
 }
 
@@ -183,7 +183,7 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
 
     let erased = Erased::new(alloc.alloc());
     let handle = erased.handle();
-    let mut dead_generations = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+    let mut dead_generations = LinearGuard::new(Vec::new(), |v| drop(v));
     let mut live_generations_count = 0u64;
     for g in log.generations() {
         if live_gens.contains_key(&g.id) {
@@ -193,7 +193,7 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
         }
     }
 
-    let mut dead_apps = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+    let mut dead_apps = LinearGuard::new(Vec::new(), |v| drop(v));
     let mut live_apps_count = 0u64;
     for manifest in registry.installed_apps() {
         let app_hash = manifest.root_hash;
@@ -205,7 +205,7 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
     }
     dead_apps.as_mut_slice().sort_unstable();
 
-    let mut dead_records = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+    let mut dead_records = LinearGuard::new(Vec::new(), |v| drop(v));
     let mut live_records_count = 0u64;
     let mut reclaimable_bytes = 0u64;
     for (_, rec_hash, byte_len) in registry.live_pages_iter() {

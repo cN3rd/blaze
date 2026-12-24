@@ -45,7 +45,7 @@ pub struct BaseSet<'t> {
 impl<'a> DropWith<Alloc<'a>> for BaseSet<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.programs.drop_with(alloc);
+        drop(self.programs);
     }
 }
 
@@ -152,11 +152,11 @@ impl fmt::Display for WrongMachine<'_> {
 impl core::error::Error for WrongMachine<'_> {}
 
 fn concat(parts: &[&str], alloc: Alloc<'_>) -> Result<String, AllocFailure> {
-    let mut out = guard(String::new(), alloc);
+    let mut out = String::new();
     for part in parts {
         Ok::<_, blaze_own::AllocFailure>(out.push_str(part))?;
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 impl<'t> BaseSet<'t> {
@@ -189,7 +189,7 @@ impl<'t> BaseSet<'t> {
                 return Err(invalid(value, PinsWhy::BadName));
             }
         }
-        let programs = guard(row.programs(alloc).map_err(BaseSetError::Memory)?, alloc);
+        let programs = row.programs(alloc).map_err(BaseSetError::Memory)?;
         for (&program, &next) in programs.iter().zip(programs.iter().skip(1)) {
             if program == next {
                 return Err(BaseSetError::TwoPrograms { platform, program });
@@ -200,7 +200,7 @@ impl<'t> BaseSet<'t> {
             digest: SetDigest(digest),
             size,
             archive: row.archive,
-            programs: LinearGuard::dismiss(programs),
+            programs: programs,
             answers: row.answers,
         })
     }

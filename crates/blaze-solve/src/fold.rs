@@ -63,7 +63,7 @@ struct TermMemo<'a> {
 
 impl Drop for TermMemo<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.slots, cap::Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.slots, cap::Vec::new()));
     }
 }
 
@@ -227,12 +227,12 @@ impl<'a> DropWith<Alloc<'a>> for WalkStacks {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { work, out, kids, params_roots, params_work, prematch_work } = self;
-        prematch_work.drop_with(alloc);
-        params_work.drop_with(alloc);
-        params_roots.drop_with(alloc);
-        work.drop_with(alloc);
-        out.drop_with(alloc);
-        kids.drop_with(alloc);
+        drop(prematch_work);
+        drop(params_work);
+        drop(params_roots);
+        drop(work);
+        drop(out);
+        drop(kids);
     }
 }
 
@@ -674,8 +674,8 @@ pub fn import_at<T: Tys>(
     let k = *p.nodes.get(crate::index(root.0)).ok_or_else(|| SolveError::Malformed(Malformed::PortableIndex {
         node: root.0, len: u32::try_from(p.nodes.len()).unwrap_or(u32::MAX),
     }))?;
-    let mut ordered = guard(cap::Vec::new(), s.memo.alloc);
-    let inst = {  import_args(tys, inst, &mut ordered.0)? };
+    let mut ordered = cap::Vec::new();
+    let inst = {  import_args(tys, inst, &mut ordered)? };
     if let Some(r) = import_leaf(tys, s, k, inst, at) {
         return r;
     }
@@ -708,8 +708,8 @@ pub fn import_slice<T: Tys>(
         }));
     }
     let wb = s.stacks.work.len();
-    let mut ordered = guard(cap::Vec::new(), s.memo.alloc);
-    let inst = {  import_args(tys, inst, &mut ordered.0)? };
+    let mut ordered = cap::Vec::new();
+    let inst = {  import_args(tys, inst, &mut ordered)? };
     let mut memo_started = false;
     let r = import_slice_inner(tys, s, p, roots, inst, out, at, &mut memo_started);
     s.stacks.work.truncate(wb);
@@ -775,9 +775,9 @@ pub fn import_list_at<T: Tys>(
     } else {
         // Walk fuel bounds each root independently, not the number of roots.
         let values = {  cap::Vec::from_iter(core::iter::repeat_n(Ty::NONE, roots.len())) };
-        let mut out = guard(values, s.memo.alloc);
-        import_slice(tys, s, p, roots, inst, &mut out.0, at)?;
-        tys.mk_list(&out.0)
+        let mut out = values;
+        import_slice(tys, s, p, roots, inst, &mut out, at)?;
+        tys.mk_list(&out)
     }
 }
 
@@ -1013,7 +1013,7 @@ pub(crate) struct VisitDag<'a> {
 
 impl Drop for VisitDag<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.work, cap::Vec::new()).drop_with(self.seen.alloc);
+        drop(replace_linear(&mut self.work, cap::Vec::new()));
     }
 }
 
@@ -1122,11 +1122,11 @@ fn visit_charges_pending_siblings_and_preserves_occurrences() -> Result<(), Solv
     let roots = tys.mk_list(&[child, leaf])?;
     let root = tys.mk(TyKind::Tuple(roots))?;
     let alloc = blaze_own::testing::heap().alloc();
-    let mut work = guard(cap::Vec::new(), alloc);
-    work.0.push((leaf, 17));
+    let mut work = cap::Vec::new();
+    work.push((leaf, 17));
     let mut visits = 0;
     let failed = {
-        visit_with_fuel(&tys, &mut work.0, root, &mut WalkFuel(4), |_, _, _| {
+        visit_with_fuel(&tys, &mut work, root, &mut WalkFuel(4), |_, _, _| {
             visits += 1;
             Ok(true)
         })
@@ -1134,9 +1134,9 @@ fn visit_charges_pending_siblings_and_preserves_occurrences() -> Result<(), Solv
     assert_eq!(failed, Err(SolveError::Limit(Limit::Walk)));
     assert_eq!(visits, 2);
     assert_eq!(work.0.as_slice(), &[(leaf, 17)]);
-    let mut order = guard(cap::Vec::new(), alloc);
-    visit_with_fuel(&tys, &mut work.0, root, &mut WalkFuel(5), |t, _, _| {
-        order.0.push(t);
+    let mut order = cap::Vec::new();
+    visit_with_fuel(&tys, &mut work, root, &mut WalkFuel(5), |t, _, _| {
+        order.push(t);
         Ok(true)
     })?;
     assert_eq!(order.0.as_slice(), &[root, child, leaf, leaf, leaf]);

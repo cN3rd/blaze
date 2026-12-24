@@ -445,7 +445,7 @@ fn typed_api_round_trip_and_strict_errors() {
         match crate::write_typed_with(list.as_slice(), shallow, alloc) {
             Err(err) => assert_eq!(err.what, WriteWhat::TooDeep { most: 1 }),
             Ok(text) => {
-                text.drop_with(a);
+                drop(text);
                 panic!("typed writer exceeded the depth limit");
             }
         }

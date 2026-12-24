@@ -118,7 +118,7 @@ impl<'a> Bundle<'a> {
 
     #[cfg(feature = "sign")]
     fn encode_manifest(&self, signer: &Signer, sketch: bool, alloc: Alloc<'_>) -> Result<cap::Vec<u8>, Why> {
-        let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         {
             out.try_reserve_exact(HEADER + self.segments.len() * ROW + 96).map_err(blaze_own::AllocFailure::from).map_err(Why::Allocation)?;
             out.extend_from_slice(b"BLRB");

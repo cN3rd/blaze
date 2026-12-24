@@ -79,7 +79,7 @@ pub struct Tests<'a> {
     /// Each known test is in exactly one of these. Dense iteration visits only unrecorded
     /// tests even after a large suite has run all but one test.
     unrecorded: OrderSet<TestId, FixedState, Alloc<'a>>,
-    recorded: Map<TestId, (Verdict, GuardedVec<'a, CodeId>), FixedState, Alloc<'a>>,
+    recorded: Map<TestId, (Verdict, GuardedVec<CodeId>), FixedState, Alloc<'a>>,
     /// From each identity to the unique tests that entered it. Hashed: every record adds a
     /// posting for each body it entered, thousands in no order, which a sorted vector would shift for.
     postings: Map<CodeId, OrderSet<TestId, FixedState, Alloc<'a>>, FixedState, Alloc<'a>>,
@@ -148,9 +148,9 @@ impl<'a> Tests<'a> {
         out: &mut Vec<UnifiedDispatch>,
         alloc: Alloc<'_>,
     ) {
-        let mut ids = guard(Vec::new(), alloc);
-        self.affected(changed, &mut ids.0, alloc);
-        for &test in ids.0.as_slice() {
+        let mut ids = Vec::new();
+        self.affected(changed, &mut ids, alloc);
+        for &test in ids.as_slice() {
             if let Some(dispatch) = self.dispatch_of(test) {
                 out.push(dispatch);
             }

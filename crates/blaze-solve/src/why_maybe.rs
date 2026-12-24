@@ -196,9 +196,9 @@ const _: () = assert!(core::mem::size_of::<MaybeColumns>() == 72);
 impl<'a> DropWith<Alloc<'a>> for MaybeColumns {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.rows.drop_with(alloc);
-        self.cands.drop_with(alloc);
-        self.notes.drop_with(alloc);
+        drop(self.rows);
+        drop(self.cands);
+        drop(self.notes);
     }
 }
 

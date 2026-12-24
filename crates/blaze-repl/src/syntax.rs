@@ -215,7 +215,7 @@ impl Snippet {
             }
             Self::Binding { name, ty_text, rhs, src, .. } => {
                 drop(name);
-                ty_text.drop_with(alloc);
+                drop(ty_text);
                 drop(rhs);
                 drop(src);
             }

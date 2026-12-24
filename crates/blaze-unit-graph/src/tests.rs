@@ -34,7 +34,7 @@ fn buffer() -> Buffer {
 
 impl Drop for Buffer {
     fn drop(&mut self) {
-        replace_linear(&mut self.0, CapString::new()).drop_with(a());
+        drop(replace_linear(&mut self.0, CapString::new()));
     }
 }
 

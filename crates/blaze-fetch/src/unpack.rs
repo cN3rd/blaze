@@ -361,7 +361,7 @@ pub(crate) fn verified_record_in<'a, S: Sink>(
     }
     let mut top = LinearGuard::new(
         { <CapString as blaze_own::cap::TryAlloc>::try_reserved(capacity) }.map_err(blaze_own::AllocFailure::from).map_err(UnpackError::Alloc)?,
-        move |s: CapString| s.drop_with(alloc),
+        move |s: CapString| drop(s),
     );
     Ok::<_, blaze_own::AllocFailure>(top.push_str(name)).map_err(UnpackError::Alloc)?;
     top.push('-');
@@ -635,15 +635,15 @@ where
     let inflate = Inflate { most_out: limits.most_inflated, most_ratio: limits.most_ratio, most_header: 4096 };
     let tar_limits = tar_limits(limits.pack, limits.pack.most_bytes, limits.pack.most_bytes);
     let mut reader = Reader::new(tar_limits);
-    let mut top_folder = LinearGuard::new(CapVec::new(), move |v: CapVec<u8>| v.drop_with(alloc));
-    let mut meta = LinearGuard::new(CapVec::new(), move |v: CapVec<u8>| v.drop_with(alloc));
+    let mut top_folder = LinearGuard::new(CapVec::new(), move |v: CapVec<u8>| drop(v));
+    let mut meta = LinearGuard::new(CapVec::new(), move |v: CapVec<u8>| drop(v));
     let mut suffix = TarNameSuffix {
         header: [0; 512], have: 0, skip: 0, meta: &mut *meta, remaining: 0,
         long_slash: None, pax_size: None, slash: false,
     };
     // The tar reader checks exact duplicates. Also reject aliases before the callback
     // can materialize them on a case- or normalization-insensitive volume.
-    let mut spellings = LinearGuard::new(CapVec::new(), move |v: CapVec<u8>| v.drop_with(alloc));
+    let mut spellings = LinearGuard::new(CapVec::new(), move |v: CapVec<u8>| drop(v));
     let mut components: blaze_own::BTreeMap<_, (usize, core::ops::Range<usize>), _> =
         blaze_own::BTreeMap::new_in(alloc);
     let mut path_bytes = 0usize;
@@ -899,8 +899,8 @@ pub fn git_db_record_in<'a, D: ObjectSource<Alloc<'a>>, S: Sink>(
 ) -> Result<(S, Made), UnpackError> {
     let limits = &limits.bounded();
     let mut db = ObjectDb::new(packs, limits.git_pack, alloc).map_err(|(_, why)| UnpackError::GitStore(why))?;
-    let mut listed = LinearGuard::new(CapVec::new(), move |v: CapVec<Listed<Oid>>| v.drop_with(alloc));
-    let mut names = LinearGuard::new(CapVec::new(), move |v: CapVec<u8>| v.drop_with(alloc));
+    let mut listed = LinearGuard::new(CapVec::new(), move |v: CapVec<Listed<Oid>>| drop(v));
+    let mut names = LinearGuard::new(CapVec::new(), move |v: CapVec<u8>| drop(v));
     let mut no_commit = false;
     let mut store_err: Option<StoreWhy> = None;
     let mut alloc_err: Option<AllocFailure> = None;
@@ -1042,8 +1042,8 @@ pub fn git_pack_record_in<'a, S: Sink>(
         Some(_) | None => return Err(UnpackError::NoCommit),
     };
     // Every file listed first, so the record is sized exactly before a byte is written.
-    let mut listed = LinearGuard::new(CapVec::new(), move |v: CapVec<Listed<ListedPayload>>| v.drop_with(alloc));
-    let mut names = LinearGuard::new(CapVec::new(), move |v: CapVec<u8>| v.drop_with(alloc));
+    let mut listed = LinearGuard::new(CapVec::new(), move |v: CapVec<Listed<ListedPayload>>| drop(v));
+    let mut names = LinearGuard::new(CapVec::new(), move |v: CapVec<u8>| drop(v));
     let mut total = 0u64;
     let mut failed: Option<UnpackError> = None;
     blaze_git_fetch::files(&mut index, root, limits.git_tree, alloc, |file| {

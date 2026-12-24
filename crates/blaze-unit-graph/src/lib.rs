@@ -213,7 +213,7 @@ pub struct Scratch<'a, T> {
 
 impl<T> Drop for Scratch<'_, T> {
     fn drop(&mut self) {
-        replace_linear(&mut self.values, CapVec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.values, CapVec::new()));
     }
 }
 

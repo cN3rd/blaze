@@ -423,7 +423,7 @@ struct Flip {
 impl<'a> DropWith<Alloc<'a>> for Flip {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.waiters.drop_with(alloc);
+        drop(self.waiters);
     }
 }
 
@@ -495,12 +495,12 @@ impl<A: Allocator + core::alloc::AllocatorClone> Drop for BlockRows<A> {
     fn drop(&mut self) {
         let owner = Erased::new(&self.alloc);
         let alloc = owner.handle();
-        replace_linear(&mut self.files, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.reserved, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.dropped, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.stale_free, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.trusted_free, None).drop_with(alloc);
-        replace_linear(&mut self.ops, cap::Vec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.files, cap::Vec::new()));
+        drop(replace_linear(&mut self.reserved, cap::Vec::new()));
+        drop(replace_linear(&mut self.dropped, cap::Vec::new()));
+        drop(replace_linear(&mut self.stale_free, cap::Vec::new()));
+        drop(replace_linear(&mut self.trusted_free, None));
+        drop(replace_linear(&mut self.ops, cap::Vec::new()));
         replace_linear(&mut self.op_by_tag, Map::new()).drop_with(alloc);
         replace_linear(&mut self.flips, cap::Vec::new()).drop_with_alloc_elems(alloc);
     }

@@ -134,9 +134,9 @@ impl<'a> DropWith<Alloc<'a>> for EnvBinding {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { name, rust_type, ts_type, .. } = self;
-        name.drop_with(alloc);
-        rust_type.drop_with(alloc);
-        ts_type.drop_with(alloc);
+        drop(name);
+        drop(rust_type);
+        drop(ts_type);
     }
 }
 
@@ -202,8 +202,8 @@ impl<'a> DropWith<Alloc<'a>> for JsEmitOutput {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
         let Self { js, dts, exported_env_bindings, .. } = self;
-        js.drop_with(alloc);
-        dts.drop_with(alloc);
+        drop(js);
+        drop(dts);
         exported_env_bindings.drop_with_alloc_elems(alloc);
     }
 }
@@ -329,15 +329,15 @@ pub fn compile_source_to_js(
     let safe = safety::verify_safe_for_js(&cst)?;
     let mut module = scoped(analysis::ModuleInfo::analyze(&safe, limits, alloc)?, alloc);
 
-    let js = scoped(emit_js::emit_js(&cst, &module, limits, alloc)?, alloc);
-    let dts = scoped(emit_dts::emit_dts(&cst, &module, limits, alloc)?, alloc);
+    let js = emit_js::emit_js(&cst, &module, limits, alloc)?;
+    let dts = emit_dts::emit_dts(&cst, &module, limits, alloc)?;
     cst.check_reads()?;
 
     let digest = compute_output_digest(js.as_str(), dts.as_str());
 
     Ok(JsEmitOutput {
-        js: LinearGuard::dismiss(js),
-        dts: LinearGuard::dismiss(dts),
+        js: js,
+        dts: dts,
         exported_env_bindings: replace_linear(&mut module.env_bindings, Vec::new()),
         is_async_worker: module.is_async_worker,
         digest,

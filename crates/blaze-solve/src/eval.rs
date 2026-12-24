@@ -224,11 +224,11 @@ enum Got {
 }
 
 /// What a root's look into the request's table gave (`Solver::share_root`).
-enum Shared<'a> {
+enum Shared {
     /// The answer, taken: the root is done.
     Hit(Ans),
     /// A hit the audit solves again (share.rs `ShareOpts::audit`).
-    Audit(Audit<'a>),
+    Audit(Audit),
     Miss,
 }
 
@@ -556,33 +556,33 @@ fn coinductive_as_inductive() -> bool {
 
 impl<E> Drop for Solver<'_, E> {
     fn drop(&mut self) {
-        replace_linear(&mut self.env_clauses, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.env_rows, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.env_properties, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.env_next, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.env_words, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.env_word_rows, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.words, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.tmp, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.frames, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.cands, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.cands_buf, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.dones, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.merge_dones, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.resp_goals, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.goals, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.added, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.origs, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.marker_pool, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.share_hits, CapVec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.env_clauses, CapVec::new()));
+        drop(replace_linear(&mut self.env_rows, CapVec::new()));
+        drop(replace_linear(&mut self.env_properties, CapVec::new()));
+        drop(replace_linear(&mut self.env_next, CapVec::new()));
+        drop(replace_linear(&mut self.env_words, CapVec::new()));
+        drop(replace_linear(&mut self.env_word_rows, CapVec::new()));
+        drop(replace_linear(&mut self.words, CapVec::new()));
+        drop(replace_linear(&mut self.tmp, CapVec::new()));
+        drop(replace_linear(&mut self.frames, CapVec::new()));
+        drop(replace_linear(&mut self.cands, CapVec::new()));
+        drop(replace_linear(&mut self.cands_buf, CapVec::new()));
+        drop(replace_linear(&mut self.dones, CapVec::new()));
+        drop(replace_linear(&mut self.merge_dones, CapVec::new()));
+        drop(replace_linear(&mut self.resp_goals, CapVec::new()));
+        drop(replace_linear(&mut self.goals, CapVec::new()));
+        drop(replace_linear(&mut self.added, CapVec::new()));
+        drop(replace_linear(&mut self.origs, CapVec::new()));
+        drop(replace_linear(&mut self.marker_pool, CapVec::new()));
+        drop(replace_linear(&mut self.share_hits, CapVec::new()));
         replace_linear(&mut self.congruence, CongruenceTable::new()).drop_with(self.alloc);
-        replace_linear(&mut self.congruence_reads, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.congruence_proofs, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.share_key, CapVec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.congruence_reads, CapVec::new()));
+        drop(replace_linear(&mut self.congruence_proofs, CapVec::new()));
+        drop(replace_linear(&mut self.share_key, CapVec::new()));
         replace_linear(&mut self.share_got, Taken::new()).drop_with(self.alloc);
-        replace_linear(&mut self.share_ids, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.share_new, CapVec::new()).drop_with(self.alloc);
-        take_option(&mut self.root_keys).drop_with(self.alloc);
+        drop(replace_linear(&mut self.share_ids, CapVec::new()));
+        drop(replace_linear(&mut self.share_new, CapVec::new()));
+        drop(take_option(&mut self.root_keys));
     }
 }
 
@@ -592,7 +592,7 @@ impl<'a> Solver<'a, NoDerivation> {
     }
 }
 
-impl<'a> Solver<'a, Derivations<'a>> {
+impl<'a> Solver<'a, Derivations> {
     /// The choice recorded for `goal` (witness.rs): the candidate the merge chose when the
     /// goal was framed and answered `Yes`. `None`: never framed in this solver (or not `Yes`).
     /// The goal is put in canonical form as the solver does, so a goal with an unconstrained
@@ -603,7 +603,7 @@ impl<'a> Solver<'a, Derivations<'a>> {
         Ok(self.emit.choice(input))
     }
 
-    pub fn derivations(&self) -> &Derivations<'a> {
+    pub fn derivations(&self) -> &Derivations {
         &self.emit
     }
 }
@@ -806,7 +806,7 @@ impl<'a, E: Emit> Solver<'a, E> {
     /// of one body another body asks too). Off by default: it hashes every root goal's words.
     pub fn keep_root_keys(&mut self) {
         if self.root_keys.is_none() {
-            replace_linear(&mut self.root_keys, Some(CapVec::new())).drop_with(self.alloc);
+            drop(replace_linear(&mut self.root_keys, Some(CapVec::new())));
         }
     }
 
@@ -952,8 +952,8 @@ impl<'a, E: Emit> Solver<'a, E> {
         let ask = Ask::new(facts);
         let init_cap = clauses.len().saturating_mul(2).min(MAX_ENV);
         let storage = self.alloc;
-        let mut clauses_buf = {  guard(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(init_cap).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?, storage) };
-        let all = &mut clauses_buf.0;
+        let mut clauses_buf = {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(init_cap).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)? };
+        let all = &mut clauses_buf;
         let mut seen = { let alloc = storage;
             guard(blaze_hash::cap::Set::<Clause>::try_with_capacity(init_cap, alloc).map_err(SolveError::Allocation)?, storage)
         };
@@ -1135,7 +1135,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         stats: &mut DbspSolveStats,
     ) -> Result<Answer, Stop> {
         if self.dbsp_epoch.as_ref().map_or(true, |old| !Arc::ptr_eq(&old.0, epoch)) {
-            self.dbsp_epoch = Some(guard(Arc::clone(epoch), epoch_alloc));
+            self.dbsp_epoch = Some(Arc::clone(epoch));
             self.dbsp_revision = None;
         }
         self.refresh_congruence_epoch();
@@ -1317,9 +1317,9 @@ impl<'a, E: Emit> Solver<'a, E> {
                 }
             }
         }
-        let mut terms = guard(CapVec::new(), self.alloc);
+        let mut terms = CapVec::new();
         pred_terms(&*tys, f.goal.pred, &mut |t| {
-            {  terms.0.push(t); }
+            {  terms.push(t); }
             Ok(())
         })?;
         let alias = if let Pred::Projection { alias, .. } | Pred::NormalizesTo { alias, .. } = f.goal.pred {
@@ -1332,8 +1332,8 @@ impl<'a, E: Emit> Solver<'a, E> {
             None
         };
         // A projection's term is the variable the goal binds: only its alias is read.
-        let read = if alias.is_some() { 1 } else { terms.0.len() };
-        for (i, &t) in terms.0.iter().take(read).enumerate() {
+        let read = if alias.is_some() { 1 } else { terms.len() };
+        for (i, &t) in terms.iter().take(read).enumerate() {
             let t = fold::resolve(tys, &mut self.scratch, t)?;
             if tys.flags(t).has(Flags::HAS_INFER) {
                 return Ok(Shallow::Unresolved { term: crate::error::row(i)? });
@@ -1634,7 +1634,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         }
         // THE REQUEST'S SHARED GOALS (share.rs): a goal another body solved is one read here.
         let root_lo = crate::index(self.reads.lo);
-        let mut audit: Option<Audit<'a>> = None;
+        let mut audit: Option<Audit> = None;
         // A recording solver takes no shared answer (it has no choice behind it: witness.rs);
         // it still puts its own final goals (`share_after`) for the bodies that do.
         if !E::ON && !self.why_on {
@@ -1654,10 +1654,10 @@ impl<'a, E: Emit> Solver<'a, E> {
         self.share_new.clear();
         self.share_refused_pending = [0; 6];
         self.steps_at = self.steps_now();
-        let mut snaps = {  guard(CapVec::with_capacity(16), self.alloc) };
-        let mut probes = {  guard(CapVec::with_capacity(16), self.alloc) };
-        let r = self.push_frame(tys, &mut snaps.0, &mut probes.0, input, mode, self.limit, PathKind::Inductive)
-            .and_then(|()| self.drive(tys, src, &mut snaps.0, &mut probes.0));
+        let mut snaps = {  CapVec::with_capacity(16) };
+        let mut probes = {  CapVec::with_capacity(16) };
+        let r = self.push_frame(tys, &mut snaps, &mut probes, input, mode, self.limit, PathKind::Inductive)
+            .and_then(|()| self.drive(tys, src, &mut snaps, &mut probes));
         self.sharing = false;
         let r = match r {
             Ok(ans) => {
@@ -1683,7 +1683,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             Ok(ans) => Ok((ans, orig_lo)),
             Err(e) => {
                 // Unwind: the root's base snapshot undoes every frame's and probe's bindings.
-                if let Some(&s) = snaps.0.first() {
+                if let Some(&s) = snaps.first() {
                     self.rollback(tys, s);
                 }
                 if matches!(e, Stop::Need(_)) {
@@ -1845,12 +1845,12 @@ impl<'a, E: Emit> Solver<'a, E> {
         if let Some(&id) = self.congruence_inputs.get(&input) {
             return Some(self.congruence.class_id(id));
         }
-        let mut words = guard(replace_linear(&mut self.share_key, CapVec::new()), self.alloc);
+        let mut words = replace_linear(&mut self.share_key, CapVec::new());
         let alloc = self.alloc;
-        let id = self.key_words(input, &mut words.0).ok().and_then(|()| {
-            self.congruence.intern_canon_goal_key(&words.0, alloc).ok().map(|(id, _)| id)
+        let id = self.key_words(input, &mut words).ok().and_then(|()| {
+            self.congruence.intern_canon_goal_key(&words, alloc).ok().map(|(id, _)| id)
         });
-        swap_linear(&mut self.share_key, &mut words.0);
+        swap_linear(&mut self.share_key, &mut words);
         if let Some(id) = id {
             let _previous: Option<_> = self.congruence_inputs.insert(input, id);
         }
@@ -1869,17 +1869,17 @@ impl<'a, E: Emit> Solver<'a, E> {
 
     fn learn_root_projection<F: Facts>(&mut self, facts: &F, input: u32, ans: Ans, root_lo: usize, depth: u32) {
         let Some(ans) = ans else { return };
-        let mut key = guard(replace_linear(&mut self.share_key, CapVec::new()), self.alloc);
+        let mut key = replace_linear(&mut self.share_key, CapVec::new());
         let mut got = guard(replace_linear(&mut self.share_got, Taken::new()), self.alloc);
         // Never learn a projection from a partial list of premises.
-        if self.key_words(input, &mut key.0).is_ok()
+        if self.key_words(input, &mut key).is_ok()
             && self.copy_reads(self.reads.seg.from(root_lo), &mut got.0.reads).is_ok()
         {
             got.0.words.clear();
             {  got.0.words.extend_from_slice(self.resps.words_of(ans)); }
-            self.learn_projection(facts, &key.0, self.resps.certainty(ans), &got.0.words, &got.0.reads, depth);
+            self.learn_projection(facts, &key, self.resps.certainty(ans), &got.0.words, &got.0.reads, depth);
         }
-        swap_linear(&mut self.share_key, &mut key.0);
+        swap_linear(&mut self.share_key, &mut key);
         swap_linear(&mut self.share_got, &mut got.0);
     }
 
@@ -1920,23 +1920,23 @@ impl<'a, E: Emit> Solver<'a, E> {
                     self.reset_congruence();
                     continue;
                 }
-                let mut premises = guard(CapVec::new(), storage);
-                if self.congruence.explain_goal(key, &mut premises.0, alloc).is_err()
-                    || value.is_some_and(|value| self.congruence.explain_term(value, &mut premises.0, alloc).is_err())
+                let mut premises = CapVec::new();
+                if self.congruence.explain_goal(key, &mut premises, alloc).is_err()
+                    || value.is_some_and(|value| self.congruence.explain_term(value, &mut premises, alloc).is_err())
                 {
                     return;
                 }
-                if equal && self.congruence.explain_equivalence(alias, output, &mut premises.0).is_err() {
+                if equal && self.congruence.explain_equivalence(alias, output, &mut premises).is_err() {
                     return;
                 }
-                premises.0.sort_unstable();
-                if premises.0.last().is_some_and(|&label| label >= proof) {
+                premises.sort_unstable();
+                if premises.last().is_some_and(|&label| label >= proof) {
                     return;
                 }
                 // Each premise already owns the transitive reads supporting it.
                 // Replaying every unrelated class here made N insertions quadratic.
                 let mut previous = None;
-                let stale = premises.0.iter().any(|&label| {
+                let stale = premises.iter().any(|&label| {
                     if previous == Some(label) {
                         return false;
                     }
@@ -1960,7 +1960,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                     let start = self.congruence_reads.len();
                     self.congruence_reads.extend_from_slice(reads);
                     let mut previous = None;
-                    for &label in premises.0.iter() {
+                    for &label in premises.iter() {
                         if previous == Some(label) {
                             continue;
                         }
@@ -2037,7 +2037,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         input: u32,
         goal: Goal,
         opts: ShareOpts,
-    ) -> Result<Shared<'a>, Stop> {
+    ) -> Result<Shared, Stop> {
         let vars = crate::error::row(self.canon.orig.len())?;
         if self.share_refusal(&*tys, goal, vars)?.is_some() {
             // Counted once, where the goal would be put (`share_after`).
@@ -2051,10 +2051,10 @@ impl<'a, E: Emit> Solver<'a, E> {
             && !opts.plant_hit_without_read;
         let projection = matches!(goal.pred, Pred::Projection { .. } | Pred::NormalizesTo { .. });
         let canonical = if rewrite { self.intern_goal_input(input) } else { None };
-        let mut kw = guard(replace_linear(&mut self.share_key, CapVec::new()), self.alloc);
+        let mut kw = replace_linear(&mut self.share_key, CapVec::new());
         let mut got = guard(replace_linear(&mut self.share_got, Taken::new()), self.alloc);
-        let r = self.share_root_with(tys, src, input, opts, canonical, rewrite, projection, &mut kw.0, &mut got.0);
-        swap_linear(&mut self.share_key, &mut kw.0);
+        let r = self.share_root_with(tys, src, input, opts, canonical, rewrite, projection, &mut kw, &mut got.0);
+        swap_linear(&mut self.share_key, &mut kw);
         swap_linear(&mut self.share_got, &mut got.0);
         r
     }
@@ -2070,7 +2070,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         projection: bool,
         kw: &mut CapVec<u32>,
         got: &mut Taken,
-    ) -> Result<Shared<'a>, Stop> {
+    ) -> Result<Shared, Stop> {
         self.key_words(input, kw)?;
         let key = GoalKey { digest: share::key_digest(kw), words: kw };
         let mut digest = key.digest;
@@ -2094,10 +2094,10 @@ impl<'a, E: Emit> Solver<'a, E> {
             {
                 return Ok(Shared::Miss);
             }
-            let mut words = guard(CapVec::new(), self.alloc);
-            self.key_words(representative, &mut words.0)?;
-            digest = share::key_digest(&words.0);
-            let rep = GoalKey { digest, words: &words.0 };
+            let mut words = CapVec::new();
+            self.key_words(representative, &mut words)?;
+            digest = share::key_digest(&words);
+            let rep = GoalKey { digest, words: &words };
             match table.get(rep, &mut |g| {  got.fill(g) }) {
                 Ok(true) => {}
                 Ok(false) | Err(ShareRefused::Full { .. }) => return Ok(Shared::Miss),
@@ -2109,17 +2109,17 @@ impl<'a, E: Emit> Solver<'a, E> {
                 return Ok(Shared::Miss);
             }
             let storage = self.alloc;
-            let mut proof = guard(CapVec::new(), storage);
+            let mut proof = CapVec::new();
             let explains = { let alloc = storage;
-                self.congruence.explain_goal(key.words, &mut proof.0, alloc) == Ok(class)
-                    && self.congruence.explain_goal(rep.words, &mut proof.0, alloc) == Ok(class)
+                self.congruence.explain_goal(key.words, &mut proof, alloc) == Ok(class)
+                    && self.congruence.explain_goal(rep.words, &mut proof, alloc) == Ok(class)
             };
-            if !explains || proof.0.is_empty() {
+            if !explains || proof.is_empty() {
                 return Ok(Shared::Miss);
             }
-            proof.0.sort_unstable();
+            proof.sort_unstable();
             let mut previous = None;
-            for &label in proof.0.iter() {
+            for &label in proof.iter() {
                 if previous == Some(label) {
                     continue;
                 }
@@ -2197,7 +2197,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             // THE AUDIT: the hit is solved again by the caller (`evaluate_root`), the fresh
             // solve's reads are the ones recorded, and `share_after` compares.
             let hit_reads = if plant || opts.one_read_only { share::reads_digest(&[]) } else { got.reads_digest };
-            let words = {  guard(<[_]>::to_vec(&got.words), self.alloc) };
+            let words = {  <[_]>::to_vec(&got.words) };
             return Ok(Shared::Audit(Audit { key: digest, ans: got.ans, words, reads_digest: got.reads_digest, hit_reads }));
         }
         let ans = match got.ans {
@@ -2312,7 +2312,7 @@ impl<'a, E: Emit> Solver<'a, E> {
 
     /// After a root finished: each final goal of its solve put in the request's table, and the
     /// audit's comparison when the root was a hit solved again.
-    fn share_after<T: Tys, S: FactSource<T>>(&mut self, tys: &T, src: &mut S, root_ans: Ans, root_lo: usize, goal: Goal, audit: Option<Audit<'a>>) -> Result<(), Stop> {
+    fn share_after<T: Tys, S: FactSource<T>>(&mut self, tys: &T, src: &mut S, root_ans: Ans, root_lo: usize, goal: Goal, audit: Option<Audit>) -> Result<(), Stop> {
         let Some(opts) = src.goals().map(|table| table.opts()) else { return Ok(()) };
         let [vars, local, const_holds, overflow, scope, full] = core::mem::take(&mut self.share_refused_pending);
         let s = &mut self.scratch.stats;
@@ -2323,14 +2323,14 @@ impl<'a, E: Emit> Solver<'a, E> {
         s.shared_refused_overflow += overflow;
         s.shared_refused_scope += scope;
         s.shared_refused_full += full;
-        let mut news = guard(replace_linear(&mut self.share_new, CapVec::new()), self.alloc);
-        let mut kw = guard(replace_linear(&mut self.share_key, CapVec::new()), self.alloc);
+        let mut news = replace_linear(&mut self.share_new, CapVec::new());
+        let mut kw = replace_linear(&mut self.share_key, CapVec::new());
         // Lookup has finished, so publication can reuse its read buffer.
-        let mut rs = guard(replace_linear(&mut self.share_got.reads, CapVec::new()), self.alloc);
-        let r = self.share_after_with(tys, src, opts, &news.0, root_ans, root_lo, goal, audit, &mut kw.0, &mut rs.0);
-        swap_linear(&mut self.share_new, &mut news.0);
-        swap_linear(&mut self.share_key, &mut kw.0);
-        swap_linear(&mut self.share_got.reads, &mut rs.0);
+        let mut rs = replace_linear(&mut self.share_got.reads, CapVec::new());
+        let r = self.share_after_with(tys, src, opts, &news, root_ans, root_lo, goal, audit, &mut kw, &mut rs);
+        swap_linear(&mut self.share_new, &mut news);
+        swap_linear(&mut self.share_key, &mut kw);
+        swap_linear(&mut self.share_got.reads, &mut rs);
         r
     }
 
@@ -2343,7 +2343,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         root_ans: Ans,
         root_lo: usize,
         goal: Goal,
-        audit: Option<Audit<'a>>,
+        audit: Option<Audit>,
         kw: &mut CapVec<u32>,
         rs: &mut CapVec<Read>,
     ) -> Result<(), Stop> {
@@ -2351,7 +2351,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             self.scratch.stats.shared_audited += 1;
             let same_ans = match (root_ans, a.ans) {
                 (None, None) => true,
-                (Some(id), Some((c, via))) => self.resps.certainty(id) == c && self.resps.via(id) == via && self.resps.words_of(id) == a.words.0.as_slice(),
+                (Some(id), Some((c, via))) => self.resps.certainty(id) == c && self.resps.via(id) == via && self.resps.words_of(id) == a.words.as_slice(),
                 (None, Some(_)) | (Some(_), None) => false,
             };
             self.copy_reads(self.reads.seg.from(root_lo), rs)?;
@@ -2764,30 +2764,30 @@ impl<'a, E: Emit> Solver<'a, E> {
         // answered, so a pulled stage starts again from them.
         let (r, st) = self.pull(tys, src, top, |s, tys, facts| {
             let previous = s.cands.get(crate::index(f.cands_lo)..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
-            let mut out = guard(replace_linear(&mut s.cands_buf, CapVec::new()), s.alloc);
-            out.0.clear();
-            {  out.0.try_extend_from_slice(previous).map_err(SolveError::Allocation)?; }
+            let mut out = replace_linear(&mut s.cands_buf, CapVec::new());
+            out.clear();
+            {  out.try_extend_from_slice(previous).map_err(SolveError::Allocation)?; }
             let mut st = f.tstate;
             let res = {
                 let mut cx = s.cx(tys, facts, top)?;
                 match f.kind {
-                    Kind::Trait => trait_goals::assemble(&mut cx, stage, &mut st, &mut out.0),
-                    Kind::Alias => crate::alias::assemble(&mut cx, stage, &mut out.0),
+                    Kind::Trait => trait_goals::assemble(&mut cx, stage, &mut st, &mut out),
+                    Kind::Alias => crate::alias::assemble(&mut cx, stage, &mut out),
                     Kind::WellFormed => {
                         let Pred::WellFormed(t) = f.goal.pred else {
                             return Err(Stop::Error(SolveError::Malformed(crate::error::bad_pred())));
                         };
-                        crate::structural::assemble_wf(&mut cx, t, &mut out.0).map(|()| AStep::Done)
+                        crate::structural::assemble_wf(&mut cx, t, &mut out).map(|()| AStep::Done)
                     }
-                    Kind::ForFields => assemble_for_fields(&mut cx, stage, &mut st, &mut out.0),
-                    Kind::HostEffect => assemble_host_effect(&mut cx, stage, &mut st, &mut out.0),
+                    Kind::ForFields => assemble_for_fields(&mut cx, stage, &mut st, &mut out),
+                    Kind::HostEffect => assemble_host_effect(&mut cx, stage, &mut st, &mut out),
                     Kind::Other(rule) => {
-                        cx.push_candidate(&mut out.0, Cand::new(Source::Builtin(crate::assembly::BuiltinSource::Misc), CandRule::Other(rule)))?;
+                        cx.push_candidate(&mut out, Cand::new(Source::Builtin(crate::assembly::BuiltinSource::Misc), CandRule::Other(rule)))?;
                         Ok(AStep::Done)
                     }
                 }
             };
-            blaze_own::swap_linear(&mut s.cands_buf, &mut out.0);
+            blaze_own::swap_linear(&mut s.cands_buf, &mut out);
             Ok((res?, st))
         })?;
         self.cands.truncate(crate::index(f.cands_lo));
@@ -2853,13 +2853,13 @@ impl<'a, E: Emit> Solver<'a, E> {
             if trait_goals::wants_impls(f.mode, &f.tstate, &self.resps, done) {
                 let st = f.tstate;
                 self.pull(tys, src, top, |s, tys, facts| {
-                    let mut out = guard(replace_linear(&mut s.cands_buf, CapVec::new()), s.alloc);
-                    out.0.clear();
+                    let mut out = replace_linear(&mut s.cands_buf, CapVec::new());
+                    out.clear();
                     let res = {
                         let mut cx = s.cx(tys, facts, top)?;
-                        trait_goals::assemble_impls(&mut cx, &st, &mut out.0)
+                        trait_goals::assemble_impls(&mut cx, &st, &mut out)
                     };
-                    blaze_own::swap_linear(&mut s.cands_buf, &mut out.0);
+                    blaze_own::swap_linear(&mut s.cands_buf, &mut out);
                     res
                 })?;
                 self.scratch.stats.impl_candidates += crate::len64(self.cands_buf.iter().filter(|c| matches!(c.source, Source::Impl(_))).count());
@@ -2875,13 +2875,13 @@ impl<'a, E: Emit> Solver<'a, E> {
             if self.dones.get(crate::index(f.dones_lo)..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?.is_empty() {
                 let st = f.tstate;
                 self.pull(tys, src, top, |s, tys, facts| {
-                    let mut out = guard(replace_linear(&mut s.cands_buf, CapVec::new()), s.alloc);
-                    out.0.clear();
+                    let mut out = replace_linear(&mut s.cands_buf, CapVec::new());
+                    out.clear();
                     let res = {
                         let mut cx = s.cx(tys, facts, top)?;
-                        trait_goals::assemble_deferred_global_env(&mut cx, &st, &mut out.0)
+                        trait_goals::assemble_deferred_global_env(&mut cx, &st, &mut out)
                     };
-                    blaze_own::swap_linear(&mut s.cands_buf, &mut out.0);
+                    blaze_own::swap_linear(&mut s.cands_buf, &mut out);
                     res
                 })?;
                 self.added.clear();
@@ -4092,9 +4092,9 @@ fn step_for_fields_structural<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, conta
             if !adt.flags.has(crate::facts::AdtFlags::STRUCT) {
                 return Ok(Step::No);
             }
-            let mut fields = guard(CapVec::new(), cx.alloc);
-            ({  crate::builtin::adt_fields(cx, adt_def, adt_args, &mut fields.0) })?;
-            add_for_fields_goals(cx, trait_, args_after_self, &fields.0, true)?;
+            let mut fields = CapVec::new();
+            ({  crate::builtin::adt_fields(cx, adt_def, adt_args, &mut fields) })?;
+            add_for_fields_goals(cx, trait_, args_after_self, &fields, true)?;
             Ok(Step::Done(Certainty::Yes))
         }
         TyKind::Record(_, _, fields_list) => {
@@ -4309,8 +4309,8 @@ mod env_tests {
         let mut tys = TestTys::new();
         let Ok(world) = World::build(&[]) else { panic!("invalid empty world") };
         let mut reads = Vec::new_in(alloc);
-        let mut rows = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        let clauses = &mut rows.0;
+        let mut rows = blaze_own::cap::Vec::new();
+        let clauses = &mut rows;
         {
             for i in 0..MAX_ENV {
                 clauses.push(Clause { pred: Pred::DynCompatible(Def(u128::from(crate::len64(i)))), bound: 0 });
@@ -4381,7 +4381,7 @@ mod project_fresh_tests {
         let mut solver = Solver::new_in(alloc);
         let mut tys = TestTys::new();
         let shared = tys.mk(TyKind::Bool)?;
-        let mut key = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
+        let mut key = blaze_own::cap::Vec::new();
         let identity = [u32::MAX, 0];
         let mut last = shared;
         for i in 1u128..=64 {
@@ -4391,9 +4391,9 @@ mod project_fresh_tests {
             let term = if i <= 32 { receiver } else { shared };
             let goal = Goal { env: EnvId(0), pred: Pred::Projection { alias, term }, bound: 0 };
             let input = solver.input_of(&tys, TypingMode::Analysis, goal)?;
-            solver.key_words(input, &mut key.0)?;
+            solver.key_words(input, &mut key)?;
             let read = Read { question: Question::IsLocal(Def(i)), digest: 0 };
-            solver.learn_projection(&world, &key.0, Certainty::Yes, &identity, &[read], 0);
+            solver.learn_projection(&world, &key, Certainty::Yes, &identity, &[read], 0);
             last = alias;
         }
         assert_eq!(solver.congruence_proofs.len(), 64);
@@ -4404,7 +4404,7 @@ mod project_fresh_tests {
         // found verbatim. The replacement evidence belongs to a fresh table.
         let current = solver.congruence_reads[63];
         solver.congruence_reads[63].digest = 1;
-        solver.learn_projection(&world, &key.0, Certainty::Yes, &identity, &[current], 0);
+        solver.learn_projection(&world, &key, Certainty::Yes, &identity, &[current], 0);
         assert!(world.asked.get() > 0);
         assert_eq!(solver.congruence_reads.as_slice(), &[current]);
 
@@ -4412,9 +4412,9 @@ mod project_fresh_tests {
         let term = tys.mk(TyKind::Char)?;
         let goal = Goal { env: EnvId(0), pred: Pred::Projection { alias: last, term }, bound: 0 };
         let input = solver.input_of(&tys, TypingMode::Analysis, goal)?;
-        solver.key_words(input, &mut key.0)?;
+        solver.key_words(input, &mut key)?;
         let generation = solver.congruence_generation;
-        solver.learn_projection(&world, &key.0, Certainty::Yes, &identity, &[current], 0);
+        solver.learn_projection(&world, &key, Certainty::Yes, &identity, &[current], 0);
         assert_ne!(generation, solver.congruence_generation);
         assert_eq!(solver.congruence_proofs.len(), 1);
         Ok(())

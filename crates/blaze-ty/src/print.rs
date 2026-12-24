@@ -329,9 +329,9 @@ impl Printer<'_, '_> {
 pub fn print(tys: &Tys<'_>, n: Node, names: &mut dyn Names, out: &mut dyn Out) {
     let alloc = tys.allocator();
     // Names and Out are caller callbacks and may unwind during traversal.
-    let mut stack = guard(Vec::new(), alloc);
+    let mut stack = Vec::new();
     {
-        let mut p = Printer { tys, stack: &mut stack.0 };
+        let mut p = Printer { tys, stack: &mut stack };
         p.push(Item::Node(n));
         while let Some(i) = p.stack.pop() {
             match i {

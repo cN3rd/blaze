@@ -102,7 +102,7 @@ impl<A: Allocator> WriteError<A> {
 impl<A: Allocator> Drop for WriteError<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.storage);
-        replace_linear(&mut self.path, cap::String::new()).drop_with(storage.handle());
+        drop(replace_linear(&mut self.path, cap::String::new()));
     }
 }
 
@@ -166,7 +166,7 @@ struct Columns<'v, 'a, A: Allocator> {
 
 impl<A: Allocator> Drop for Columns<'_, '_, A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.positions, cap::BTreeMap::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.positions, cap::BTreeMap::new()));
         drop(replace_linear(&mut self.cells, cap::Vec::new()));
     }
 }

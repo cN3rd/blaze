@@ -147,7 +147,7 @@ impl Report {
         alloc: blaze_own::Alloc<'a>,
     ) -> impl Iterator<Item = (Visit, &'a Report, usize)> + 'a {
         use blaze_own::{DropWith, LinearGuard, cap};
-        let mut parents = LinearGuard::new(cap::Vec::new(), move |stack| stack.drop_with(alloc));
+        let mut parents = LinearGuard::new(cap::Vec::new(), move |stack| drop(stack));
         let mut current = Some((self, self.causes.iter()));
         let rest = core::iter::from_fn(move || {
             let (report, mut causes) = current.take()?;

@@ -509,9 +509,9 @@ fn slot_index(slot: u32) -> Option<usize> {
 impl<K, V, P: Planted<HandleTablePlant>> Drop for HandleTable<'_, K, V, P> {
     fn drop(&mut self) {
         // Release both index buffers before running arbitrary V destructors.
-        replace_linear(&mut self.free_list, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.planted_task_slots, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.slots, Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.free_list, Vec::new()));
+        drop(replace_linear(&mut self.planted_task_slots, Vec::new()));
+        drop(replace_linear(&mut self.slots, Vec::new()));
     }
 }
 
@@ -821,8 +821,8 @@ use core::num::NonZeroU32;
                         HandleTableOpts { brand, max_slots: 16, alloc },
                         plant,
                     );
-                let mut live = LinearGuard::new(Vec::<(TaskId, Handle<'_, FileKind>, u64)>::new(), |v| v.drop_with(alloc));
-                let mut dead = LinearGuard::new(Vec::<Handle<'_, FileKind>>::new(), |v| v.drop_with(alloc));
+                let mut live = LinearGuard::new(Vec::<(TaskId, Handle<'_, FileKind>, u64)>::new(), |v| drop(v));
+                let mut dead = LinearGuard::new(Vec::<Handle<'_, FileKind>>::new(), |v| drop(v));
                 let mut next_val: u64 = 1;
 
                 let ops = tape.below(48, "ops");

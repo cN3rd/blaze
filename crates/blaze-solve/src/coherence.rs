@@ -388,7 +388,7 @@ fn trait_ref_is_knowable<T: Tys, F: Facts, L: Log + ?Sized>(
     self_ty: Ty,
     args: List,
 ) -> Result<bool, Stop> {
-    let mut buffers = guard((cap::Vec::new(), cap::Vec::new()), alloc);
+    let mut buffers = (cap::Vec::new(), cap::Vec::new());
     let def = ask.trait_def(reads, trait_)?;
     // blaze: a sealed trait has no downstream or cousin implementor.
     if !def.flags.has(TraitFlags::SEALED)
@@ -457,13 +457,13 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: 
             let args = cx.mk_list(items.as_slice())?;
             let root = Pred::Trait { trait_: cand.d, args, polarity };
             let mut seen = guard(Set::<Pred>::new(), cx.alloc);
-            let mut queue = guard(cap::Vec::new(), cx.alloc);
+            let mut queue = cap::Vec::new();
             { let alloc = cx.alloc;
                 seen.0.try_insert(root, alloc).map_err(|e| SolveError::Allocation(e.why))?;
-                queue.0.push(root);
+                queue.push(root);
             }
             let mut i = 0;
-            while let Some(&p) = queue.0.get(i) {
+            while let Some(&p) = queue.get(i) {
                 i += 1;
                 let Pred::Trait { trait_, args, polarity: Polarity::Positive } = p else { continue };
                 let def = cx.trait_def(trait_)?;
@@ -475,13 +475,13 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: 
                     if !inserted {
                         continue;
                     }
-                    if queue.0.len() >= MAX_ELABORATED {
+                    if queue.len() >= MAX_ELABORATED {
                         return Err(Stop::Error(SolveError::Limit(Limit::Table)));
                     }
-                    {  queue.0.push(q); }
+                    {  queue.push(q); }
                 }
             }
-            for &q in queue.0.iter().skip(1) {
+            for &q in queue.iter().skip(1) {
                 cx.add(GoalSource::Misc, q)?;
             }
             Ok(Step::Done(Certainty::Ambiguous))
@@ -519,7 +519,7 @@ pub(crate) fn fresh_args<'a, T: Tys>(
     s: &mut Scratch<'_>,
     h: &ImplHeader<'_>,
     alloc: Alloc<'a>,
-) -> Result<crate::assembly::SmallTys<'a>, SolveError> {
+) -> Result<crate::assembly::SmallTys, SolveError> {
     let (regions, is_const) = impl_params(s, h, alloc)?;
     let mut args = crate::assembly::SmallTys::new_with_len(crate::index(h.generics), alloc)?;
     for (slot, kind) in args.as_mut_slice().iter_mut().zip(param_kinds(regions, &is_const.0)) {
@@ -538,7 +538,7 @@ pub(crate) fn fresh_for_impl<'a, T: Tys>(
     impl_: Def,
     h: &ImplHeader<'_>,
     alloc: Alloc<'a>,
-) -> Result<crate::assembly::SmallTys<'a>, SolveError> {
+) -> Result<crate::assembly::SmallTys, SolveError> {
     if h.generics > 64 {
         return fresh_args(tys, s, h, alloc);
     }
@@ -639,7 +639,7 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
         }
     }
     let mut is_const = {
-        guard(blaze_own::cap::try_from_elem(false, crate::index(h.generics)).map_err(SolveError::Allocation)?, alloc)
+        blaze_own::cap::try_from_elem(false, crate::index(h.generics)).map_err(SolveError::Allocation)?
     };
     // A GAT can extend either namespace. Each value must fit its combined
     // arity, and only the excess over its own slots constrains the impl.
@@ -673,7 +673,7 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
         required = required.max(terms.saturating_sub(own));
         Ok::<(), SolveError>(())
     };
-    scan(roots, 0, is_const.0.as_mut_slice())?;
+    scan(roots, 0, is_const.as_mut_slice())?;
     // A GAT's parameters follow the impl's. Check each value against its
     // own arity, retaining only marks for the enclosing impl's slots.
     for item in h.assoc.iter().filter(|a| a.own_generics != 0) {
@@ -681,14 +681,14 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
             return Err(SolveError::Limit(Limit::Arena));
         }
         let arity = crate::index(h.generics + item.own_generics);
-        if arity > is_const.0.len() {
-            is_const.0.try_resize(arity, false).map_err(SolveError::Allocation)?;
+        if arity > is_const.len() {
+            is_const.try_resize(arity, false).map_err(SolveError::Allocation)?;
         }
-        let marks = is_const.0.get_mut(..arity).ok_or(SolveError::Limit(Limit::Arena))?;
+        let marks = is_const.get_mut(..arity).ok_or(SolveError::Limit(Limit::Arena))?;
         scan(&[item.value], item.own_generics, marks)?;
     }
     let available = check(h.generics, regions, required)?;
-    is_const.0.truncate(crate::index(available));
+    is_const.truncate(crate::index(available));
     Ok((regions, is_const))
 }
 
@@ -708,7 +708,7 @@ fn fresh_header<'a, T: Tys>(
     s: &mut Scratch<'_>,
     h: &ImplHeader<'_>,
     alloc: Alloc<'a>,
-) -> Result<(crate::assembly::SmallTys<'a>, List), SolveError> {
+) -> Result<(crate::assembly::SmallTys, List), SolveError> {
     let vars = fresh_args(tys, s, h, alloc)?;
     let args = import_list(tys, s, h.portable, h.args, vars.as_slice(), alloc)?;
     Ok((vars, args))
@@ -765,7 +765,7 @@ fn orphan_check_inner<T: Tys, F: Facts>(
         }
         return Ok(Orphan::NotLocal);
     }
-    let mut buffers = guard((cap::Vec::new(), cap::Vec::new()), alloc);
+    let mut buffers = (cap::Vec::new(), cap::Vec::new());
     match orphan_walk(&*tys, facts, reads, &mut buffers, self_ty, args, InCrate::Local)? {
         Walk::LocalTy => Ok(Orphan::Ok),
         Walk::NonLocal => Ok(Orphan::NotLocal),
@@ -850,7 +850,7 @@ fn overlap_inner<'a, T: Tys, F: Facts>(
     if la.len == 0 || la.len != lb.len {
         return Err(Stop::Error(SolveError::Malformed(crate::error::bad_pred())));
     }
-    let mut goals = guard(cap::Vec::<(Pred, u32)>::new(), alloc);
+    let mut goals = cap::Vec::<(Pred, u32)>::new();
     let mut deferred: Vec<(Ty, Ty), Alloc<'a>> = Vec::new_in(alloc);
     for i in 0..la.len {
         let (x, y) = (tys.list_get(la, i), tys.list_get(lb, i));
@@ -866,7 +866,7 @@ fn overlap_inner<'a, T: Tys, F: Facts>(
                 VarKind::Ty
             };
             let fresh = tys.fresh(kind)?;
-            goals.0.push((Pred::Projection { alias, term: fresh }, 0));
+            goals.push((Pred::Projection { alias, term: fresh }, 0));
             if !tys.unify(fresh, other, Relate::Lazy, &mut deferred)? {
                 return Ok(Overlap::Disjoint);
             }
@@ -875,33 +875,33 @@ fn overlap_inner<'a, T: Tys, F: Facts>(
     for (i, &wc) in ha.where_clauses.iter().enumerate() {
         let bound = ha.where_clause_bounds.get(i).copied().unwrap_or(0);
         let pred = crate::assembly::import_pred(tys, &mut s, ha.portable, wc, va.as_slice())?;
-        goals.0.push((pred, bound));
+        goals.push((pred, bound));
     }
     for (i, &wc) in hb.where_clauses.iter().enumerate() {
         let bound = hb.where_clause_bounds.get(i).copied().unwrap_or(0);
         let pred = crate::assembly::import_pred(tys, &mut s, hb.portable, wc, vb.as_slice())?;
-        goals.0.push((pred, bound));
+        goals.push((pred, bound));
     }
     let env = solver.env(tys, facts, &[], reads)?;
     let mut pending = goals;
-    let mut next = guard(cap::Vec::<(Pred, u32)>::new(), alloc);
+    let mut next = cap::Vec::<(Pred, u32)>::new();
     for _ in 0..MAX_ROUNDS {
         let bound_before = tys.bindings_len();
-        next.0.clear();
-        for &(pred, bound) in pending.0.iter() {
+        next.clear();
+        for &(pred, bound) in pending.iter() {
             match solver.evaluate(tys, facts, TypingMode::Coherence, Goal { env, pred, bound }, reads)? {
                 Answer::No => return Ok(Overlap::Disjoint),
                 Answer::Yes => {}
                 Answer::Maybe(_) => {
-                    next.0.push((pred, bound));
+                    next.push((pred, bound));
                 },
             }
         }
-        if next.0.is_empty() {
+        if next.is_empty() {
             return Ok(Overlap::Overlap);
         }
         // No goal settled and nothing was bound: evaluating again gives the same answers.
-        if next.0.len() == pending.0.len() && tys.bindings_len() == bound_before {
+        if next.len() == pending.len() && tys.bindings_len() == bound_before {
             return Ok(Overlap::MayOverlap);
         }
         core::mem::swap(&mut pending, &mut next);
@@ -948,8 +948,8 @@ mod tests {
         let tys = crate::testing::tys::TestTys::new();
         let world = crate::testing::world::World::build(&[])?;
         let mut reads = crate::readlog::ReadLog::new_in(alloc);
-        let mut buffers = guard((cap::Vec::new(), cap::Vec::new()), alloc);
-        buffers.0.0.push(Ty::NONE);
+        let mut buffers = (cap::Vec::new(), cap::Vec::new());
+        buffers.0.push(Ty::NONE);
         let args = List { start: 0, len: u32::MAX };
         let result = orphan_walk(&tys, &Ask::new(&world), &mut reads, &mut buffers, Ty::NONE, args, InCrate::Local);
         assert_eq!(result, Err(Stop::Error(SolveError::Limit(Limit::Walk))));
@@ -1099,18 +1099,18 @@ goal u8: Other => maybe";
         use crate::tys::FnBinder;
         let mut tys = crate::testing::tys::TestTys::new();
         let alloc = blaze_own::testing::heap().alloc();
-        let mut work = guard(cap::Vec::new(), alloc);
+        let mut work = cap::Vec::new();
         let mut fuel = fold::WalkFuel(fold::MAX_WALK);
         for (depth, expected) in [(0, false), (1, true)] {
             let slot = tys.mk(TyKind::Bound(depth, 0))?;
             let io = tys.mk_list(&[slot])?;
             let ptr = tys.mk_fn_ptr(io, FnPtrHeader::RUST, FnBinder { bound_vars: 1, effects: None })?;
-            let found = { has_ty_var(&tys, &mut work.0, ptr, &mut fuel) }?;
+            let found = { has_ty_var(&tys, &mut work, ptr, &mut fuel) }?;
             assert_eq!(found, expected);
         }
         for k in [TyKind::Placeholder(0, CONST_SLOT), TyKind::Bound(0, CONST_SLOT)] {
             let slot = tys.mk(k)?;
-            let found = { has_ty_var(&tys, &mut work.0, slot, &mut fuel) }?;
+            let found = { has_ty_var(&tys, &mut work, slot, &mut fuel) }?;
             assert!(!found);
         }
         Ok(())

@@ -309,7 +309,7 @@ impl Tape {
         label: &'static str,
         alloc: Alloc<'_>,
     ) -> cap::String {
-        let mut out = LinearGuard::new(cap::String::new(), |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(cap::String::new(), |v| drop(v));
         #[cfg(feature = "edge-first")]
         {
             if edge_text::name(self, &sizes, label, &mut |c| out.push(c)).is_some() {

@@ -220,7 +220,7 @@ impl DropWith<Alloc<'_>> for OutFile {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         let Self { path, data, .. } = self;
-        (path, data).drop_with(alloc);
+        drop((path, data));
     }
 }
 
@@ -239,7 +239,7 @@ impl DropWith<Alloc<'_>> for RunOutput {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         let Self { output, log, files } = self;
-        let _streams = LinearGuard::new((output, log), move |pair| pair.drop_with(alloc));
+        let _streams = LinearGuard::new((output, log), move |pair| drop(pair));
         files.drop_with_each(alloc);
     }
 }
@@ -308,7 +308,7 @@ impl<K: Copy> DropWith<Alloc<'_>> for Table<K> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         let Self { text, rows } = self;
-        (text, rows).drop_with(alloc);
+        drop((text, rows));
     }
 }
 
@@ -476,7 +476,7 @@ impl DropWith<Alloc<'_>> for Workspace {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         let Self { send, scratch, spare } = self;
-        (send, (scratch, spare)).drop_with(alloc);
+        drop((send, (scratch, spare)));
     }
 }
 
@@ -937,7 +937,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
             Found::Dir { names } => {
                 // The names the root admits, sorted and each once, into `spare` as words.
                 let grant = alloc;
-                let mut kept = LinearGuard::new(Vec::new(), move |v: Vec<&str>| v.drop_with(grant));
+                let mut kept = LinearGuard::new(Vec::new(), move |v: Vec<&str>| drop(v));
                 admitted_names(names, r, rel, ignore_globs, &mut kept, alloc);
                 kept.as_mut_slice().sort_unstable();
                 work.spare.clear();
@@ -1223,9 +1223,9 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         // insert cannot release the nested buffer on its own.
         self.buffers.0.files.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(output_allocation_error)?;
         // The path allocation may fail or unwind before the table owns the data.
-        let data = guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(output_allocation_error)?, alloc);
+        let data = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(output_allocation_error)?;
         let path = blaze_own::cap::try_to_vec(&self.work.0.scratch).map_err(output_allocation_error)?;
-        let (data, _) = LinearGuard::dismiss(data);
+        let data = data;
         self.buffers.0.files.insert(pos, OutFile { path, data, dir });
         Ok(pos)
     }
@@ -1333,7 +1333,7 @@ fn admitted_names<'n>(
     kept: &mut Vec<&'n str>,
     alloc: Alloc<'_>,
 ) {
-    let mut child = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
+    let mut child = LinearGuard::new(Vec::new(), move |v: Vec<u8>| drop(v));
     for name in names.iter() {
         let Ok(name) = core::str::from_utf8(name) else { continue };
         if name.is_empty() || name == "." || name == ".." || name.contains('/') {

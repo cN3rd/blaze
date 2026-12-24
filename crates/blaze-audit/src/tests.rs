@@ -960,7 +960,7 @@ fn reporting_a_directly_supplied_bad_pin_does_not_slice_through_a_character() {
     let alloc = heap().alloc();
     for (new, old) in [(&pins, &empty), (&empty, &pins)] {
         let moves = { new.moves(old, alloc) }.expect("render pin moves");
-        let lines = LinearGuard::new(moves, |v: CapVec<String>| v.drop_with(alloc));
+        let lines = LinearGuard::new(moves, |v: CapVec<String>| drop(v));
         assert!(matches!(lines.as_slice(), [line] if line.contains(commit)));
     }
 }

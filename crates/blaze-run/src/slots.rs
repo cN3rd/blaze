@@ -354,7 +354,7 @@ impl<'id> Slots<'id> {
         tier: Tier,
         code: CodeRef,
         alloc: &BrandedAlloc<'id, Alloc<'_>>,
-        out: &mut GuardedVec<'_, Write>,
+        out: &mut GuardedVec<Write>,
     ) -> Result<Body, Error> {
         let at = slot.index();
         let missing = Error::NoSlot { slot, slots: self.slots() };
@@ -429,17 +429,17 @@ impl<'id> Slots<'id> {
     }
 
     /// Turns `watch` on for `slot`: its slot word becomes the stub for the slot's whole watch.
-    pub fn observe(&mut self, slot: SlotId, watch: Watch, out: &mut GuardedVec<'_, Write>) -> Result<(), Error> {
+    pub fn observe(&mut self, slot: SlotId, watch: Watch, out: &mut GuardedVec<Write>) -> Result<(), Error> {
         self.watch(slot, watch, true, out)
     }
 
     /// Turns `watch` off for `slot`: its slot word becomes the stub for what is still watched,
     /// or, with nothing left, the body word as it is now (never one remembered from before).
-    pub fn plain(&mut self, slot: SlotId, watch: Watch, out: &mut GuardedVec<'_, Write>) -> Result<(), Error> {
+    pub fn plain(&mut self, slot: SlotId, watch: Watch, out: &mut GuardedVec<Write>) -> Result<(), Error> {
         self.watch(slot, watch, false, out)
     }
 
-    fn watch(&mut self, slot: SlotId, watch: Watch, on: bool, out: &mut GuardedVec<'_, Write>) -> Result<(), Error> {
+    fn watch(&mut self, slot: SlotId, watch: Watch, on: bool, out: &mut GuardedVec<Write>) -> Result<(), Error> {
         let at = slot.index();
         let missing = Error::NoSlot { slot, slots: self.slots() };
         let (slots, bodies, watches) = self.table.columns_mut();
@@ -545,7 +545,7 @@ impl<'id> Slots<'id> {
     pub fn collect(
         &mut self,
         alloc: &BrandedAlloc<'id, Alloc<'_>>,
-        out: &mut GuardedVec<'_, Write>,
+        out: &mut GuardedVec<Write>,
     ) -> usize {
         let mut kept = 0;
         #[cfg(test)]
@@ -585,7 +585,7 @@ impl<'id> Slots<'id> {
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
         self.table.free(alloc);
         let raw = *alloc.alloc();
-        self.bodies.drop_with(raw);
+        drop(self.bodies);
         self.batches.drop_with_alloc_elems(raw);
         self.threads.drop_with(raw);
     }

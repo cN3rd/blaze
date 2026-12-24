@@ -343,8 +343,8 @@ fn hierarchy_exclusive_reparent_cycle_cascade_transforms_and_delete_cascade() ->
 
         let cascade_spec_guard = guard_in(QuerySpec::new().with_component(local_id)?.cascade(child_of), a);
         let cascade_spec = &cascade_spec_guard.0;
-        let ordered_guard = guard_in(w.query_cascade(cascade_spec, a)?, a);
-        let ordered = &ordered_guard.0;
+        let ordered_guard = w.query_cascade(cascade_spec, a)?;
+        let ordered = &ordered_guard;
         assert_eq!(ordered.as_slice(), &[galaxy, sun, planet, moon]);
 
         for &e in ordered.as_slice() {
@@ -720,8 +720,8 @@ fn snapshot_tab_is_deterministic_and_complete() -> Result<(), EcsError> {
         let s1 = w.instantiate(ship, a)?;
         w.set(s1, Vel { dx: 5, dy: 0 }, a)?;
 
-        let snap1_guard = guard_in(w.snapshot_tab(a)?, a);
-        let snap1 = &snap1_guard.0;
+        let snap1_guard = w.snapshot_tab(a)?;
+        let snap1 = &snap1_guard;
         let snap2 = w.snapshot_tab(a)?;
         assert_eq!(snap1.as_str(), snap2.as_str());
         assert!(snap1.as_str().starts_with("# blaze-ecs snapshot\n"));
@@ -1534,8 +1534,8 @@ fn typed_queries_chunks_3_and_4_components_filters_and_aliasing_rejection() -> R
         assert_eq!(chunk_tables, 3);
         assert_eq!(w.get::<Pos>(e1)?, Some(&Pos { x: 21, y: 42 }));
 
-        let mut visited_guard = guard_in(cap::Vec::new(), a);
-        let visited = &mut visited_guard.0;
+        let mut visited_guard = cap::Vec::new();
+        let visited = &mut visited_guard;
         w.each_with_entity::<(&Pos, &Vel)>(|ent, _| {
             visited.push(ent);
         })?;
@@ -1709,8 +1709,8 @@ fn change_ticks_set_if_changed_and_reverse_relation_indices() -> Result<(), EcsE
         assert!(!w.set_copy_if_changed(e1, Pos { x: 1, y: 2 }, a)?);
         assert!(w.set_copy_if_changed(e2, Pos { x: 9, y: 4 }, a)?);
 
-        let mut changed_guard = guard_in(cap::Vec::new(), a);
-        let changed = &mut changed_guard.0;
+        let mut changed_guard = cap::Vec::new();
+        let changed = &mut changed_guard;
         w.each_changed::<Pos>(t0, |e, _| {
             changed.push(e);
         })?;
@@ -1878,8 +1878,8 @@ fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<
         let (shared_tid, _) = w.entity_table(first_child)?;
 
         // Build 998 more nested nodes (1,000 total entities across deep chains + wide branches).
-        let mut nodes_guard = guard_in(cap::Vec::<Entity>::new(), a);
-        let nodes = &mut nodes_guard.0;
+        let mut nodes_guard = cap::Vec::<Entity>::new();
+        let nodes = &mut nodes_guard;
         nodes.push(root);
         nodes.push(first_child);
         for i in 2usize..1000 {
@@ -1915,14 +1915,14 @@ fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<
 
         let spec_guard = guard_in(QuerySpec::new().with_component(pos_cid)?.cascade_parent(), a);
         let spec = &spec_guard.0;
-        let ordered_guard = guard_in(w.query_parent_cascade(spec, a)?, a);
-        let ordered = &ordered_guard.0;
+        let ordered_guard = w.query_parent_cascade(spec, a)?;
+        let ordered = &ordered_guard;
         assert_eq!(ordered.len(), 1000);
         assert_eq!(ordered.as_slice()[0], root);
 
         // Verify topological invariant: every node appears strictly AFTER its Parent!
-        let mut pos_in_order_guard = guard_in(CapFlatMap::<Entity, usize>::new(), a);
-        let pos_in_order = &mut pos_in_order_guard.0;
+        let mut pos_in_order_guard = CapFlatMap::<Entity, usize>::new();
+        let pos_in_order = &mut pos_in_order_guard;
         for (idx, &e) in ordered.as_slice().iter().enumerate() {
             assert!(matches!(pos_in_order.try_insert(e, idx), Ok(None)));
         }
@@ -2486,10 +2486,10 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
         drop(ordered);
 
         // Full deterministic binary snapshot SAVE -> RESTORE into a brand-new World!
-        let bytes1_guard = guard_in(w.save_snapshot(a)?, a);
-        let bytes1 = &bytes1_guard.0;
-        let bytes2_guard = guard_in(w.save_snapshot(a)?, a);
-        let bytes2 = &bytes2_guard.0;
+        let bytes1_guard = w.save_snapshot(a)?;
+        let bytes1 = &bytes1_guard;
+        let bytes2_guard = w.save_snapshot(a)?;
+        let bytes2 = &bytes2_guard;
         assert_eq!(bytes1.as_slice(), bytes2.as_slice(), "binary snapshot must be deterministic");
 
         let mut restored_world = guard_in(World::new(a)?, a);

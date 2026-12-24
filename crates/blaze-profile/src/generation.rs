@@ -92,7 +92,7 @@ impl<'id> CommandBinding<'id> {
 impl DropWith<Alloc<'_>> for CommandBinding<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.command_name.drop_with(alloc);
+        drop(self.command_name);
     }
 }
 
@@ -382,8 +382,8 @@ impl<'id> DirectoryPin<'id> {
 impl DropWith<Alloc<'_>> for DirectoryPin<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.command_name.drop_with(alloc);
-        self.dir.drop_with(alloc);
+        drop(self.command_name);
+        drop(self.dir);
     }
 }
 
@@ -449,7 +449,7 @@ pub fn canonicalize_dir_path(raw: &str, alloc: Alloc<'_>) -> Result<String, Prof
 
     let mut out = LinearGuard::new(
         <String as blaze_own::cap::TryAlloc>::try_reserved(raw.len()).map_err(blaze_own::AllocFailure::from)?,
-        |s| s.drop_with(alloc),
+        |s| drop(s),
     );
 
     let is_windows_drive = drive.is_some();
@@ -648,7 +648,7 @@ impl<'id> GenerationLog<'id> {
         let handle = erased.handle();
         let mut seen = LinearGuard::new(
             {  BitCol::try_from_elem(false, self.nodes.len())? },
-            |bits| bits.drop_with(handle),
+            |bits| drop(bits),
         );
         let mut stack = Frontier::new(None);
         for snapshot in self.generations.as_slice() {
@@ -1013,7 +1013,7 @@ impl<'id> GenerationLog<'id> {
         let handle = erased.handle();
         let canonical = LinearGuard::new(
             { let alloc = handle; canonicalize_dir_path(dir, alloc)? },
-            |s| s.drop_with(handle),
+            |s| drop(s),
         );
 
         let pos = self.dir_pins.as_slice().binary_search_by(|pin| {
@@ -1059,7 +1059,7 @@ impl<'id> GenerationLog<'id> {
         let handle = erased.handle();
         let canonical = LinearGuard::new(
             { let alloc = handle; canonicalize_dir_path(dir, alloc)? },
-            |s| s.drop_with(handle),
+            |s| drop(s),
         );
 
         let pos = self.dir_pins.as_slice().binary_search_by(|pin| {
@@ -1095,7 +1095,7 @@ impl<'id> GenerationLog<'id> {
         let handle = erased.handle();
         let canonical = LinearGuard::new(
             { let alloc = handle; canonicalize_dir_path(cwd, alloc)? },
-            |s| s.drop_with(handle),
+            |s| drop(s),
         );
 
         let mut cursor: Option<&str> = Some(canonical.as_str());
@@ -1213,7 +1213,7 @@ impl<'id> GenerationLog<'id> {
         // Stage all fallible work before changing any published root.
         let mut survivors = LinearGuard::new(
             <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.generations.len()).map_err(blaze_own::AllocFailure::from)?,
-            |v| v.drop_with(alloc),
+            |v| drop(v),
         );
         let mut index = LinearGuard::new(
             UnmanagedMap::try_with_capacity_and_hasher_in(
@@ -1223,11 +1223,11 @@ impl<'id> GenerationLog<'id> {
         );
         let mut nodes = LinearGuard::new(
             <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.nodes.len()).map_err(blaze_own::AllocFailure::from)?,
-            |v| v.drop_with(alloc),
+            |v| drop(v),
         );
         let mut leaves = LinearGuard::new(
             <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.leaves.len()).map_err(blaze_own::AllocFailure::from)?,
-            |v| v.drop_with(alloc),
+            |v| drop(v),
         );
         for _ in self.nodes.as_slice() {
             nodes.push(None::<usize>);
@@ -1310,7 +1310,7 @@ impl<'id> GenerationLog<'id> {
         }
         self.truncate_pools(node_count, leaf_count, alloc)?;
         replace_linear(&mut self.gen_index, LinearGuard::dismiss(index)).free(brand);
-        replace_linear(&mut self.generations, LinearGuard::dismiss(survivors)).drop_with(alloc);
+        drop(replace_linear(&mut self.generations, LinearGuard::dismiss(survivors)));
         Ok(removed)
     }
 
@@ -1359,7 +1359,7 @@ impl<'id> GenerationLog<'id> {
         alloc: Alloc<'_>,
     ) -> Result<(), ProfileError> {
         validate_identifier(command_name)?;
-        let canonical = LinearGuard::new(canonicalize_dir_path(dir, alloc)?, |s| s.drop_with(alloc));
+        let canonical = LinearGuard::new(canonicalize_dir_path(dir, alloc)?, |s| drop(s));
         if canonical.as_str() != dir {
             return Err(ProfileError::InvalidPath);
         }
@@ -1419,8 +1419,8 @@ impl<'id> GenerationLog<'id> {
         self.dir_pins.drop_with_alloc_elems(handle);
         self.gen_index.free(alloc);
         self.leaves.drop_with_alloc_elems(handle);
-        self.nodes.drop_with(handle);
-        self.generations.drop_with(handle);
+        drop(self.nodes);
+        drop(self.generations);
     }
 }
 

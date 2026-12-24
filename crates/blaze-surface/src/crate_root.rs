@@ -185,13 +185,13 @@ pub struct CrateRootBuilder<'alloc, N> {
 impl<N> DropWith<Alloc<'_>> for CrateRootBuilder<'_, N> {
     fn drop_with(self, alloc: Alloc<'_>) {
         let Self { head: _head, extern_prelude, deps, mut macro_use, macro_exports, tools, builtin_attrs, features } = self;
-        extern_prelude.drop_with(alloc);
-        deps.drop_with(alloc);
+        drop(extern_prelude);
+        drop(deps);
         macro_use.clear_and_free();
-        macro_exports.drop_with(alloc);
-        tools.drop_with(alloc);
-        builtin_attrs.drop_with(alloc);
-        features.drop_with(alloc);
+        drop(macro_exports);
+        drop(tools);
+        drop(builtin_attrs);
+        drop(features);
     }
 }
 

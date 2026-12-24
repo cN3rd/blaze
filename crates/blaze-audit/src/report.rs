@@ -197,9 +197,9 @@ pub struct Finding {
 
 impl DropWith<Alloc<'_>> for Finding {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.chain.drop_with(alloc);
-        self.functions.drop_with(alloc);
-        self.aliases.drop_with(alloc);
+        drop(self.chain);
+        drop(self.functions);
+        drop(self.aliases);
     }
 }
 
@@ -283,8 +283,8 @@ pub struct Report {
 
 impl DropWith<Alloc<'_>> for Report {
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.not_checked.drop_with(alloc);
-        self.pinned.drop_with(alloc);
+        drop(self.not_checked);
+        drop(self.pinned);
         self.findings.drop_with_alloc_elems(alloc);
     }
 }
@@ -300,8 +300,8 @@ impl Report {
         #[blaze::consumes] findings: Vec<Finding>,
         alloc: Alloc<'_>,
     ) -> Report {
-        let mut not_checked = LinearGuard::new(not_checked, |v: Vec<String>| v.drop_with(alloc));
-        let mut pinned = LinearGuard::new(pinned, |v: Vec<PinnedFacts>| v.drop_with(alloc));
+        let mut not_checked = LinearGuard::new(not_checked, |v: Vec<String>| drop(v));
+        let mut pinned = LinearGuard::new(pinned, |v: Vec<PinnedFacts>| drop(v));
         let mut findings = LinearGuard::new(findings, |v: Vec<Finding>| v.drop_with_alloc_elems(alloc));
         findings.sort_by(|a, b| a.key().cmp(&b.key()));
         findings.dedup_with(|it| it.drop_with(alloc));

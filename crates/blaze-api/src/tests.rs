@@ -62,7 +62,7 @@ fn encoded<'a, E: core::fmt::Debug>(
     alloc: Alloc<'a>,
     #[blaze::consumes] result: Result<cap::String, E>,
 ) -> LinearGuard<cap::String, impl FnOnce(cap::String) + 'a> {
-    LinearGuard::new(must_ok(result, "encode"), move |text| text.drop_with(alloc))
+    LinearGuard::new(must_ok(result, "encode"), move |text| drop(text))
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn codec_refusal_preserves_the_writer_error() {
         }
         Err(other) => panic!("wrong encoding error: {other:?}"),
         Ok(text) => {
-            text.drop_with(a);
+            drop(text);
             panic!("non-finite number encoded as JSON");
         }
     }
@@ -420,7 +420,7 @@ fn request_byte_limit_includes_whitespace_before_decoding() {
     let a = heap();
     let most = 1024 * 1024;
     {
-        let mut text = LinearGuard::new(cap::String::from(r#"{"cmd":"check"}"#), |s| s.drop_with(a));
+        let mut text = LinearGuard::new(cap::String::from(r#"{"cmd":"check"}"#), |s| drop(s));
         for _ in text.as_str().len()..most {
             text.push(' ');
         }
@@ -873,7 +873,7 @@ fn build_spec_rejects_unknown_keys_and_illegal_combinations() {
 fn tab_decoders_bound_expansion_before_rejecting_unknown_fields() {
     let a = heap();
     {
-        let mut tab = LinearGuard::new(cap::String::from("{cmd:check extra:[["), |s| s.drop_with(a));
+        let mut tab = LinearGuard::new(cap::String::from("{cmd:check extra:[["), |s| drop(s));
         for _ in 0..1024 {
             tab.push('x');
         }

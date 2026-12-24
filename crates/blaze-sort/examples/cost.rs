@@ -117,7 +117,7 @@ fn buffer<T: Copy>(
     items: &mut dyn Iterator<Item = T>,
 ) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + use<T>> {
     // A later allocation or sort can panic while earlier buffers are still live.
-    let mut data = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut data = LinearGuard::new(Vec::new(), move |v| drop(v));
     {
         data.extend(items);
     }

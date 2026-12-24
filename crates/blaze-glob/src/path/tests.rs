@@ -260,8 +260,8 @@ fn property_matches_the_recursive_reference() {
 fn long_anchored_suffixes_and_disjoint_star_runs() {
     let storage = Erased::new(Root::default());
     let a = storage.handle();
-    let mut pattern = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    let mut longer = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
+    let mut pattern = LinearGuard::new(cap::String::new(), move |s| drop(s));
+    let mut longer = LinearGuard::new(cap::String::new(), move |s| drop(s));
     { 
         pattern.push_str("**/");
         for _ in 0..16_384 {

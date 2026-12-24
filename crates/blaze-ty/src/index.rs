@@ -205,7 +205,7 @@ fn first(m: &[u64; 3]) -> Option<usize> {
 
 impl Drop for Index<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.groups, Vec::new()).drop_with(self.alloc);
+        drop(blaze_own::replace_linear(&mut self.groups, Vec::new()));
     }
 }
 
@@ -320,8 +320,8 @@ impl<'a> Index<'a> {
         let count = self.groups.len() * 2;
         let groups = {  Vec::from_iter(core::iter::repeat_n(BLANK, count)) };
         // The caller-supplied rehash function can unwind.
-        let old = guard(blaze_own::replace_linear(&mut self.groups, groups), self.alloc);
-        for g in old.0.iter() {
+        let old = blaze_own::replace_linear(&mut self.groups, groups);
+        for g in old.iter() {
             for (t, id) in g.tags[..SLOTS].iter().zip(g.ids.iter()) {
                 if *t != EMPTY {
                     self.place(rehash(*id), *id);

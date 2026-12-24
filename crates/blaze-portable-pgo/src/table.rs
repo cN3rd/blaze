@@ -581,7 +581,7 @@ impl<A: Allocator> Drop for PgoSiteTable<A> {
 
 fn scratch<'a, T>(capacity: usize, cx: Alloc<'a>) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + 'a> {
     let rows = { Vec::with_capacity(capacity) };
-    LinearGuard::new(rows, move |rows: Vec<T>| rows.drop_with(cx))
+    LinearGuard::new(rows, move |rows: Vec<T>| drop(rows))
 }
 
 // One historical caller can match many current functions with the same CFG.

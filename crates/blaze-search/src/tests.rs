@@ -17,7 +17,7 @@ fn heap() -> Alloc<'static> {
 
 fn collect_tokens(text: &str) -> LinearGuard<cap::Vec<cap::String>, impl FnOnce(cap::Vec<cap::String>)> {
     let a = heap();
-    let mut out = LinearGuard::new(cap::Vec::<cap::String>::new(), move |v| v.drop_with_alloc_elems(a));
+    let mut out = LinearGuard::new(cap::Vec::<cap::String>::new(), move |v| drop(v));
     for_each_token(text, |tok, _, _, _| { 
         out.push(cap::String::from(tok));
     });

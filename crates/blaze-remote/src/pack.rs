@@ -205,7 +205,7 @@ pub fn encode_pack_index(
     // Sort segments by digest and record old->new index permutation.
     let mut seg_order = LinearGuard::new(
         { <CapVec::<(ContentId, usize)> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?,
-        |v| v.drop_with(alloc),
+        |v| drop(v),
     );
     for (i, seg) in segments.iter().enumerate() {
         validate_segment(seg)
@@ -220,7 +220,7 @@ pub fn encode_pack_index(
     }
     let mut remap = LinearGuard::new(
         { <CapVec::<u16> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?,
-        |v| v.drop_with(alloc),
+        |v| drop(v),
     );
     remap.resize(segments.len(), 0);
     for (new_idx, &(_, old_idx)) in seg_order.iter().enumerate() {
@@ -232,7 +232,7 @@ pub fn encode_pack_index(
 
     let mut sorted_recs = LinearGuard::new(
         { <CapVec::<PackRecord> as blaze_own::cap::TryAlloc>::try_reserved(records.len()) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?,
-        |v| v.drop_with(alloc),
+        |v| drop(v),
     );
     for (i, rec) in records.iter().enumerate() {
         let old_seg_idx = usize::from(rec.seg_idx);
@@ -840,12 +840,12 @@ pub struct PackFetchStats {
 impl Drop for PackFetchMachine<'_> {
     fn drop(&mut self) {
         let alloc = self.alloc;
-        replace_linear(&mut self.segments, CapVec::new()).into_iter().rev().for_each(|seg| seg.records.drop_with(alloc));
-        replace_linear(&mut self.range_records, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.ranges, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.probe_digests, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.probe_seg_indices, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.active, CapVec::new()).drop_with(alloc);
+        replace_linear(&mut self.segments, CapVec::new()).into_iter().rev().for_each(|seg| drop(seg.records));
+        drop(replace_linear(&mut self.range_records, CapVec::new()));
+        drop(replace_linear(&mut self.ranges, CapVec::new()));
+        drop(replace_linear(&mut self.probe_digests, CapVec::new()));
+        drop(replace_linear(&mut self.probe_seg_indices, CapVec::new()));
+        drop(replace_linear(&mut self.active, CapVec::new()));
     }
 }
 
@@ -901,7 +901,7 @@ impl<'a> PackFetchMachine<'a> {
         // All rows in one verified pack have unique keys. Validate against prior
         // packs before committing any rows, so a conflict cannot install a prefix.
         let alloc = self.alloc;
-        let mut additions = LinearGuard::new(CapVec::<(u16, PlannedRecord)>::new(), |v| v.drop_with(alloc));
+        let mut additions = LinearGuard::new(CapVec::<(u16, PlannedRecord)>::new(), |v| drop(v));
         let mut select = |rec: PackRecord| -> Result<(), PackFetchError> {
             let meta = pack.segment(usize::from(rec.seg_idx))
                 .ok_or(PackFetchError::Misuse { what: "record references missing pack segment" })?;
@@ -938,7 +938,7 @@ impl<'a> PackFetchMachine<'a> {
             let mut selected = LinearGuard::new(
                 { blaze_own::cap::try_from_elem(false, pack.record_count()) }
                     .map_err(PackFetchError::Allocation)?,
-                |v| v.drop_with(alloc),
+                |v| drop(v),
             );
             for key in keys {
                 if let Some(i) = pack.record_index(key) {
@@ -998,7 +998,7 @@ impl<'a> PackFetchMachine<'a> {
             while self.segments.len() > prior_segments {
                 let seg = self.segments.pop()
                     .ok_or(PackFetchError::Misuse { what: "missing appended pack segment" })?;
-                seg.records.drop_with(alloc);
+                drop(seg.records);
                 self.segment_slots.remove(&seg.meta.segment)
                     .ok_or(PackFetchError::Misuse { what: "missing segment slot during pack rollback" })?;
             }
@@ -1036,8 +1036,8 @@ impl<'a> PackFetchMachine<'a> {
 
         // Temporary coalescing buffer per segment.
         let alloc = self.alloc;
-        let mut by_off = LinearGuard::new(CapVec::<PlannedRecord>::new(), |v| v.drop_with(alloc));
-        let mut seg_ranges = LinearGuard::new(CapVec::<(u64, u32, usize, usize)>::new(), |v| v.drop_with(alloc));
+        let mut by_off = LinearGuard::new(CapVec::<PlannedRecord>::new(), |v| drop(v));
+        let mut seg_ranges = LinearGuard::new(CapVec::<(u64, u32, usize, usize)>::new(), |v| drop(v));
 
         for seg_idx in 0..self.segments.len() {
             let seg = planned_segment_mut(&mut self.segments, seg_idx)?;

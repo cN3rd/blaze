@@ -37,18 +37,18 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
                 1 => {
                     let set: BTreeSet<CodeId> =
                         (0..BODIES).filter(|_| tape.coin("entered")).map(body).collect();
-                    let list: GuardedVec<'static, CodeId> = set.iter().copied().collect();
+                    let list: GuardedVec<CodeId> = set.iter().copied().collect();
                     let verdict = if tape.coin("failed") { Verdict::Failed } else { Verdict::Passed };
                     tests.record(test, verdict, &list);
                     known.insert(test);
                     model.insert(test, set);
                 }
                 _ => {
-                    let changed: GuardedVec<'static, CodeId> =
+                    let changed: GuardedVec<CodeId> =
                         (0..BODIES).filter(|_| tape.one_in(3, "changed")).map(body).collect();
-                    let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<TestId>| ids.drop_with(alloc));
+                    let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<TestId>| drop(ids));
                     tests.affected(&changed, &mut got, alloc);
-                    let want: GuardedVec<'static, TestId> = known
+                    let want: GuardedVec<TestId> = known
                         .iter()
                         .filter(|test| match model.get(*test) {
                             None => true,
@@ -91,7 +91,7 @@ fn reverse_declarations_and_replacements_keep_only_unrecorded_and_changed_tests(
         assert_eq!(tests.verdict(id(5)), None);
         assert_eq!(tests.verdict(id(17)), Some(Verdict::Failed));
         assert_eq!(tests.verdict(id(22)), Some(Verdict::Passed));
-        let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<TestId>| ids.drop_with(alloc));
+        let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<TestId>| drop(ids));
         got.push(id(99));
         tests.affected(&[body(1), body(1)], &mut got, alloc);
         assert_eq!(got.as_slice(), &[id(99), id(5), id(17)]);
@@ -111,18 +111,18 @@ fn entered_reads_the_bitmaps_and_what_optimized_bodies_inlined() {
     check(Config::cases(300), |tape| {
         let slots = 6usize;
         // Two threads of one test, a bitmap each; the driver hands over every byte set.
-        let bitmaps: GuardedVec<'static, GuardedVec<'static, u8>> =
+        let bitmaps: GuardedVec<GuardedVec<u8>> =
             (0..2).map(|_| (0..slots).map(|_| u8::from(tape.coin("marked"))).collect()).collect();
-        let marked: GuardedVec<'static, SlotId> = bitmaps
+        let marked: GuardedVec<SlotId> = bitmaps
             .iter()
             .flat_map(|bitmap| (0u32..).zip(bitmap).filter_map(|(at, &bit)| (bit != 0).then_some(SlotId(at))))
             .collect();
-        let ids: GuardedVec<'static, CodeId> = (0..blaze_own::blaze_int::Cast::<usize, u64>::widen(slots)).map(|n| body(n % 4)).collect();
-        let inlined: GuardedVec<'static, GuardedVec<'static, CodeId>> = (0..slots)
+        let ids: GuardedVec<CodeId> = (0..blaze_own::blaze_int::Cast::<usize, u64>::widen(slots)).map(|n| body(n % 4)).collect();
+        let inlined: GuardedVec<GuardedVec<CodeId>> = (0..slots)
             .map(|_| (0..BODIES).filter(|_| tape.one_in(4, "inlined")).map(body).collect())
             .collect();
         let alloc = blaze_own::testing::heap().alloc();
-        let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<CodeId>| ids.drop_with(alloc));
+        let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<CodeId>| drop(ids));
         entered(&marked, &ids, |slot: SlotId| inlined[slot.index()].as_slice(), &mut got, alloc);
         let mut want = BTreeSet::new();
         for at in 0..slots {
@@ -131,7 +131,7 @@ fn entered_reads_the_bitmaps_and_what_optimized_bodies_inlined() {
                 want.extend(inlined[at].iter().copied());
             }
         }
-        let want: GuardedVec<'static, CodeId> = want.into_iter().collect();
+        let want: GuardedVec<CodeId> = want.into_iter().collect();
         oracle(got.as_slice() == want.as_slice(), || format!("entered gave {:?}, wanted {want:?}", got.as_slice()))
     });
 }
@@ -139,7 +139,7 @@ fn entered_reads_the_bitmaps_and_what_optimized_bodies_inlined() {
 #[test]
 fn threads_marking_the_same_slot_expand_its_inlined_bodies_once() {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<CodeId>| ids.drop_with(alloc));
+    let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<CodeId>| drop(ids));
     let calls = core::cell::Cell::new(0);
     let inlined = [body(1), body(2)];
     entered(&[SlotId(0); 128], &[body(0)], |_| {

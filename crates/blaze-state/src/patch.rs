@@ -286,11 +286,11 @@ impl<A: Allocator> Drop for ReloadDelta<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         let storage = erased.handle();
-        replace_linear(&mut self.names, cap::String::new()).drop_with(storage);
-        replace_linear(&mut self.callees, cap::Vec::new()).drop_with(storage);
-        replace_linear(&mut self.fn_patches, cap::Vec::new()).drop_with(storage);
-        replace_linear(&mut self.blob_updates, cap::Vec::new()).drop_with(storage);
-        replace_linear(&mut self.state_updates, cap::Vec::new()).drop_with(storage);
+        drop(replace_linear(&mut self.names, cap::String::new()));
+        drop(replace_linear(&mut self.callees, cap::Vec::new()));
+        drop(replace_linear(&mut self.fn_patches, cap::Vec::new()));
+        drop(replace_linear(&mut self.blob_updates, cap::Vec::new()));
+        drop(replace_linear(&mut self.state_updates, cap::Vec::new()));
     }
 }
 
@@ -594,10 +594,10 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> Drop for HotPatchSession
         let alloc = &self.alloc;
         let erased = Erased::new(alloc);
         let storage = erased.handle();
-        replace_linear(&mut self.names, cap::String::new()).drop_with(storage);
-        replace_linear(&mut self.slot_indices, cap::BTreeMap::new()).drop_with(storage);
-        replace_linear(&mut self.state_indices, cap::BTreeMap::new()).drop_with(storage);
-        replace_linear(&mut self.asset_indices, cap::BTreeMap::new()).drop_with(storage);
+        drop(replace_linear(&mut self.names, cap::String::new()));
+        drop(replace_linear(&mut self.slot_indices, cap::BTreeMap::new()));
+        drop(replace_linear(&mut self.state_indices, cap::BTreeMap::new()));
+        drop(replace_linear(&mut self.asset_indices, cap::BTreeMap::new()));
         let _inlined_callees = LinearGuard::new(
             replace_linear(&mut self.inlined_callees, cap::Vec::new()),
             |v| drop(v),
@@ -1016,7 +1016,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> HotPatchSession<A> {
         ({  planned_swaps.try_reserve_exact(delta.fn_patches.len().min(64)) }).map_err(blaze_own::AllocFailure::from)?;
 
         // 1. Validate EVERY edited function's slot & `FnSigHash` ABI match.
-        let mut edited_slots = LinearGuard::new(cap::BTreeSet::new(), |set| set.drop_with(storage));
+        let mut edited_slots = LinearGuard::new(cap::BTreeSet::new(), |set| drop(set));
         for patch in delta.fn_patches() {
             let inserted = edited_slots.insert(patch.slot_id);
             if !inserted {
@@ -1094,7 +1094,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> HotPatchSession<A> {
         ({ 
             planned_migrations.try_reserve_exact(delta.state_updates.len().min(64))
         }).map_err(blaze_own::AllocFailure::from)?;
-        let mut edited_states = LinearGuard::new(cap::BTreeSet::new(), |set| set.drop_with(storage));
+        let mut edited_states = LinearGuard::new(cap::BTreeSet::new(), |set| drop(set));
         for upd in delta.state_updates.as_slice() {
             let inserted = edited_states.insert(upd.state_id);
             if !inserted {
@@ -1125,7 +1125,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> HotPatchSession<A> {
         // 4. Validate EVERY `ShaderAsset` / `ComptimeBlob` update.
         let mut planned_blobs = crate::scratch(storage);
         ({  planned_blobs.try_reserve_exact(delta.blob_updates.len().min(64)) }).map_err(blaze_own::AllocFailure::from)?;
-        let mut edited_assets = LinearGuard::new(cap::BTreeSet::new(), |set| set.drop_with(storage));
+        let mut edited_assets = LinearGuard::new(cap::BTreeSet::new(), |set| drop(set));
         for upd in delta.blob_updates.as_slice() {
             let inserted = edited_assets.insert(upd.asset_id);
             if !inserted {

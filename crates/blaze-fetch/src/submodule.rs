@@ -103,7 +103,7 @@ impl Show for SubmoduleRefused<'_> {
 pub fn submodules<'v, 'a>(
     view: &PackView<'v>, parent: &str, alloc: Alloc<'a>,
 ) -> Result<LinearGuard<CapVec<Submodule<'v>>, impl FnOnce(CapVec<Submodule<'v>>) + use<'v, 'a>>, SubmoduleRefused<'v>> {
-    let mut out = LinearGuard::new(CapVec::new(), move |v: CapVec<Submodule<'v>>| v.drop_with(alloc));
+    let mut out = LinearGuard::new(CapVec::new(), move |v: CapVec<Submodule<'v>>| drop(v));
     if !view.entries().any(|entry| entry.mode == Mode::Submodule) {
         return Ok(out);
     }
@@ -151,7 +151,7 @@ pub fn submodules<'v, 'a>(
 pub fn gitmodules<'t, 'a>(
     text: &'t str, alloc: Alloc<'a>,
 ) -> Result<LinearGuard<CapVec<(&'t str, &'t str)>, impl FnOnce(CapVec<(&'t str, &'t str)>) + use<'t, 'a>>, SubmoduleRefused<'static>> {
-    let mut out = LinearGuard::new(CapVec::new(), move |v: CapVec<(&'t str, &'t str)>| v.drop_with(alloc));
+    let mut out = LinearGuard::new(CapVec::new(), move |v: CapVec<(&'t str, &'t str)>| drop(v));
     read_gitmodules(text, |pair| {
         Ok(out.push(pair))
     })?;

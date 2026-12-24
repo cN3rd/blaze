@@ -35,7 +35,7 @@ pub struct RibbonFilter<A: Allocator> {
 
 impl<A: Allocator> Drop for RibbonFilter<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.bytes, Vec::new()).drop_with(Erased::new(&self.alloc).handle());
+        drop(replace_linear(&mut self.bytes, Vec::new()));
     }
 }
 

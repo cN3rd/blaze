@@ -145,7 +145,7 @@ fn an_expression_list_is_the_parsers() {
     let stream = tokens("f::<A, B>(), |a, b| a, x < y,");
     let words = Words::new(&stream, alloc());
     let list = { let alloc = alloc(); crate::ok(words.list(Prefix::Expr, 0..stream.len(), alloc)) };
-    let pieces = list.0.iter().map(|r| text(&stream, r.clone()));
+    let pieces = list.iter().map(|r| text(&stream, r.clone()));
     assert!(pieces.eq(["f : : < A , B > ( )", "| a , b | a", "x < y"]));
     let unseparated = tokens("a b");
     let words = Words::new(&unseparated, alloc());
@@ -488,7 +488,7 @@ fn chained_tuple_field_indices_parse_in_extent_and_assert() {
     let list = { let alloc = alloc();
         crate::ok(words.list(Prefix::Expr, 0..list_stream.len(), alloc))
     };
-    let pieces = list.0.iter().map(|r| text(&list_stream, r.clone()));
+    let pieces = list.iter().map(|r| text(&list_stream, r.clone()));
     assert!(pieces.eq(["literal . 3.2 . is_some ( )", "missing"]));
 
     // End-to-end builtin `assert!` expansion with chained tuple field indices.

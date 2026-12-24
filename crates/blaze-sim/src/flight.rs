@@ -41,7 +41,7 @@ pub struct Flight<T> {
 
 impl<T> Drop for Flight<T> {
     fn drop(&mut self) {
-        replace_linear(&mut self.waiting, Vec::new()).drop_with(crate::root_alloc());
+        drop(replace_linear(&mut self.waiting, Vec::new()));
     }
 }
 

@@ -38,7 +38,7 @@ pub enum BatchPlant {
 }
 
 /// Ordered expansion results.
-pub type BatchResults<'a> = GuardedVec<'a, Result<Expanded<'a>, ExpandError>>;
+pub type BatchResults<'a> = GuardedVec<Result<Expanded<'a>, ExpandError>>;
 
 pub fn expand_batch_prepared<'a, C: ExpandCx + Sync, P: BatchPar, A: Fn(usize) -> Alloc<'a> + Sync>(
     calls: &[BatchCall<'_>],
@@ -58,14 +58,14 @@ pub fn expand_batch_prepared_with_plant<'a, C: ExpandCx + Sync, P: BatchPar, A: 
     plant: BatchPlant,
     alloc: Alloc<'a>,
 ) -> BatchResults<'a> {
-    let mut out = guard(Vec::<Result<Expanded<'a>, ExpandError>>::with_capacity(calls.len().min(4096)), alloc);
+    let mut out = Vec::<Result<Expanded<'a>, ExpandError>>::with_capacity(calls.len().min(4096));
     par.map(calls.len(), |index| {
         let call = calls.get(index).ok_or(crate::StreamError::TooLarge { table: crate::error::Table::Tokens })?;
         expand_prepared(call.prepared, call.call, cx, item_alloc(index))
-    }, &mut out.0,
+    }, &mut out,
     alloc);
     if plant == BatchPlant::ReverseOutput {
-        out.0.reverse();
+        out.reverse();
     }
     GuardedVec::new(out)
 }
@@ -101,18 +101,18 @@ use super::{
 
     impl BatchPar for Shuffled<'_> {
         fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>, alloc: Alloc<'_>) {
-            let mut order = guard(Vec::<usize>::with_capacity(n), alloc);
-            order.0.extend(0..n);
-            let mut slots = guard(Vec::<Option<T>>::with_capacity(n), alloc);
-            slots.0.extend((0..n).map(|_| None));
+            let mut order = Vec::<usize>::with_capacity(n);
+            order.extend(0..n);
+            let mut slots = Vec::<Option<T>>::with_capacity(n);
+            slots.extend((0..n).map(|_| None));
             for remaining in (1..=n).rev() {
                 let bound = crate::ok(u64::try_from(remaining));
                 let selected = crate::ok(usize::try_from(self.0.below(bound, "next worker index")));
-                order.0.swap(selected, remaining - 1);
-                let index = order.0[remaining - 1];
-                slots.0[index] = Some(f(index));
+                order.swap(selected, remaining - 1);
+                let index = order[remaining - 1];
+                slots[index] = Some(f(index));
             }
-            for slot in slots.0.iter_mut() {
+            for slot in slots.iter_mut() {
                 out.push(crate::some(blaze_own::take_option(slot)));
             }
         }

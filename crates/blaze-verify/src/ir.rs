@@ -570,8 +570,8 @@ impl<'id> Model<'id> {
     /// Releases the model's backing allocation explicitly.
     #[inline]
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.bindings.drop_with(*alloc.alloc());
-        self.app_args.drop_with(*alloc.alloc());
+        drop(self.bindings);
+        drop(self.app_args);
     }
 }
 
@@ -689,15 +689,15 @@ impl<'id> VerifyIr<'id> {
 
     /// Releases all arena buffers into `alloc`.
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.vars.drop_with(*alloc.alloc());
-        self.funcs.drop_with(*alloc.alloc());
-        self.names.drop_with(*alloc.alloc());
-        self.exprs.drop_with(*alloc.alloc());
-        self.app_args.drop_with(*alloc.alloc());
-        self.contract_params.drop_with(*alloc.alloc());
-        self.preds.drop_with(*alloc.alloc());
-        self.stmts.drop_with(*alloc.alloc());
-        self.stmt_items.drop_with(*alloc.alloc());
+        drop(self.vars);
+        drop(self.funcs);
+        drop(self.names);
+        drop(self.exprs);
+        drop(self.app_args);
+        drop(self.contract_params);
+        drop(self.preds);
+        drop(self.stmts);
+        drop(self.stmt_items);
     }
 
     /// Number of declared variables.

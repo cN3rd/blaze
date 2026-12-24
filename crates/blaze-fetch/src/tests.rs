@@ -416,7 +416,7 @@ pub(crate) type TestVec<T> = blaze_own::LinearGuard<blaze_own::cap::Vec<T>, fn(b
 
 pub(crate) fn test_vec<T>() -> TestVec<T> {
     use blaze_own::DropWith;
-    let release: fn(blaze_own::cap::Vec<T>) = |v| v.drop_with(blaze_own::testing::heap().alloc());
+    let release: fn(blaze_own::cap::Vec<T>) = |v| drop(v);
     blaze_own::LinearGuard::new(blaze_own::cap::Vec::new(), release)
 }
 

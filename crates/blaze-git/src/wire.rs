@@ -149,7 +149,7 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
     store: &S,
     wants: &[Oid],
     haves: &[Oid],
-    updates: &[RefUpdate<'_>],
+    updates: &[RefUpdate],
     deepen: Option<u32>,
     limits: WireLimits,
     out: &mut Vec<Oid>,
@@ -321,7 +321,7 @@ fn split_capabilities(line: &[u8]) -> (&[u8], Option<&[u8]>) {
 fn advertised_refs<'a, S: RepoStore<'a> + ?Sized>(
     store: &S,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, RefEntry<'a>>, GitError> {
+) -> Result<Scratch<RefEntry>, GitError> {
     let mut refs = Scratch::new_in(alloc);
     ({ store.list_refs_into("", &mut refs, alloc) })?;
     if refs.len() > WireLimits::SHIPPED.most_commands {
@@ -329,7 +329,7 @@ fn advertised_refs<'a, S: RepoStore<'a> + ?Sized>(
     }
     for r in &refs {
         let valid_target = match &r.target {
-            RefTarget::Direct(oid) => *oid != ZERO_OID,
+            RefTarget::Direct(oid) => oid != ZERO_OID,
             RefTarget::Symbolic(sym) => valid_ref_name(sym.as_str().as_bytes()),
         };
         if !valid_target || !valid_ref_name(r.name.as_str().as_bytes()) || r.peeled == Some(ZERO_OID) {
@@ -353,10 +353,10 @@ fn packet_error(at: usize, why: PktWhy) -> GitError {
     }
 }
 
-fn owned_wire_text<'a>(text: &str, alloc: Alloc<'a>) -> Result<Text<'a>, GitError> {
+fn owned_wire_text<'a>(text: &str, alloc: Alloc<'a>) -> Result<Text, GitError> {
     let value = { blaze_own::cap::try_to_owned(text) }
         .map_err(|why| GitError::allocation(GitFile::Wire, 0, why))?;
-    Ok(Text::from_guard(guard(value, alloc)))
+    Ok(Text::from_guard(value))
 }
 
 fn wire_text(bytes: &[u8], at: usize) -> Result<&str, GitError> {
@@ -669,7 +669,7 @@ impl UploadPackServer {
                 continue;
             }
             let resolved_oid = match &r.target {
-                RefTarget::Direct(oid) => Some(*oid),
+                RefTarget::Direct(oid) => Some(oid),
                 RefTarget::Symbolic(_) => store.resolve_ref(r.name.as_str())?,
             };
             let Some(oid) = resolved_oid else {
@@ -756,7 +756,7 @@ impl ReceivePackServer {
         let mut emitted = 0usize;
         for r in refs.iter() {
             let oid = match &r.target {
-                RefTarget::Direct(o) => Some(*o),
+                RefTarget::Direct(o) => Some(o),
                 RefTarget::Symbolic(_) => store.resolve_ref(r.name.as_str())?,
             };
             let Some(oid) = oid else {
@@ -985,33 +985,33 @@ impl ReceivePackServer {
 
 /// One reference parsed from a remote `ls-refs` or `receive-pack` advertisement.
 #[derive(PartialEq, Eq, Debug)]
-pub struct RemoteRef<'a> {
-    pub name: Text<'a>,
+pub struct RemoteRef {
+    pub name: Text,
     pub oid: Option<Oid>,
-    pub symref_target: Option<Text<'a>>,
+    pub symref_target: Option<Text>,
     pub peeled: Option<Oid>,
 }
 
 /// Result of one ref reported by a remote `receive-pack` server.
 #[derive(PartialEq, Eq, Debug)]
-pub struct PushRefReport<'a> {
-    pub name: Text<'a>,
+pub struct PushRefReport {
+    pub name: Text,
     pub ok: bool,
-    pub message: Option<Text<'a>>,
+    pub message: Option<Text>,
 }
 
 /// Parsed response from a remote `receive-pack` push.
 #[derive(PartialEq, Eq, Debug)]
-pub struct PushReport<'a> {
+pub struct PushReport {
     pub unpack_ok: bool,
-    pub unpack_message: Text<'a>,
-    pub refs: Scratch<'a, PushRefReport<'a>>,
+    pub unpack_message: Text,
+    pub refs: Scratch<PushRefReport>,
 }
 
 /// Parsed `receive-pack` server capability advertisement.
 #[derive(PartialEq, Eq, Debug)]
-pub struct ReceivePackAdvert<'a> {
-    pub refs: Scratch<'a, RemoteRef<'a>>,
+pub struct ReceivePackAdvert {
+    pub refs: Scratch<RemoteRef>,
     pub report_status: bool,
     pub delete_refs: bool,
     pub ofs_delta: bool,
@@ -1024,7 +1024,7 @@ pub struct WireClient;
 
 impl WireClient {
     /// Collect fetch wants or haves once per object, retaining advertisement order.
-    pub fn unique_tips<'a>(tips: impl Iterator<Item = Oid>, alloc: Alloc<'a>) -> Result<Scratch<'a, Oid>, GitError>
+    pub fn unique_tips<'a>(tips: impl Iterator<Item = Oid>, alloc: Alloc<'a>) -> Result<Scratch<Oid>, GitError>
 {
         let mut seen = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
         let mut out = Scratch::new(alloc);
@@ -1067,7 +1067,7 @@ impl WireClient {
     pub fn parse_ls_refs<'a>(
         body: &[u8],
         alloc: Alloc<'a>,
-    ) -> Result<Scratch<'a, RemoteRef<'a>>, GitError> {
+    ) -> Result<Scratch<RemoteRef>, GitError> {
         if body.len() > MAX_CONTROL_BYTES {
             return Err(wire_budget(0));
         }
@@ -1219,7 +1219,7 @@ impl WireClient {
     pub fn parse_receive_pack_advert<'a>(
         body: &[u8],
         alloc: Alloc<'a>,
-    ) -> Result<ReceivePackAdvert<'a>, GitError> {
+    ) -> Result<ReceivePackAdvert, GitError> {
         if body.len() > MAX_CONTROL_BYTES {
             return Err(wire_budget(0));
         }
@@ -1314,8 +1314,8 @@ impl WireClient {
     /// Builds a complete `git-receive-pack` push request (ref-update pkt-lines + PACK v2).
     pub fn encode_push_request<'a, S: ObjectStore<'a> + ?Sized>(
         store: &S,
-        advert: &ReceivePackAdvert<'_>,
-        updates: &[RefUpdate<'_>],
+        advert: &ReceivePackAdvert,
+        updates: &[RefUpdate],
         atomic: bool,
         limits: WireLimits,
         pack_opts: PackWriteOpts,
@@ -1414,7 +1414,7 @@ impl WireClient {
         body: &[u8],
         sideband: bool,
         alloc: Alloc<'a>,
-    ) -> Result<PushReport<'a>, GitError> {
+    ) -> Result<PushReport, GitError> {
         if body.len() > MAX_CONTROL_BYTES {
             return Err(wire_budget(0));
         }
@@ -1475,19 +1475,19 @@ impl WireClient {
 // ---------------------------------------------------------------------------
 
 /// Parsed HTTP/1.1 request produced by [`parse_http_request`].
-pub struct HttpRequest<'a> {
-    pub method: Text<'a>,
-    pub target: Text<'a>,
+pub struct HttpRequest {
+    pub method: Text,
+    pub target: Text,
     pub git_protocol_v2: bool,
-    pub body: Scratch<'a, u8>,
+    pub body: Scratch<u8>,
 }
 
 /// Outcome of feeding bytes to [`parse_http_request`].
-pub enum HttpParse<'a> {
+pub enum HttpParse {
     /// Need more bytes from the socket before a complete request is available.
     Incomplete,
     /// Complete HTTP/1.1 request parsed (with `consumed` bytes taken from input).
-    Complete { req: HttpRequest<'a>, consumed: usize },
+    Complete { req: HttpRequest, consumed: usize },
 }
 
 /// Parses one HTTP/1.1 request (supporting both `Content-Length` and `Transfer-Encoding: chunked`,
@@ -1496,7 +1496,7 @@ pub fn parse_http_request<'a>(
     bytes: &[u8],
     max_body: usize,
     alloc: Alloc<'a>,
-) -> Result<HttpParse<'a>, GitError> {
+) -> Result<HttpParse, GitError> {
     let max_body = max_body.min(usize::try_from(WireLimits::SHIPPED.most_pack_bytes).unwrap_or(usize::MAX));
     let Some(hdr_end) = find_subslice(bytes, b"\r\n\r\n") else {
         if bytes.len() > 64 * 1024 {
@@ -1630,7 +1630,7 @@ pub fn parse_http_request<'a>(
 /// Routes a parsed Smart HTTP request against `store`, writing the complete HTTP/1.1 response
 /// (status line, headers, `Content-Length`, body) into `out` (cleared first).
 pub fn handle_smart_http<'a, S: RepoStore<'a> + ?Sized>(
-    req: &HttpRequest<'_>,
+    req: &HttpRequest,
     store: &mut S,
     limits: WireLimits,
     pack_opts: PackWriteOpts,

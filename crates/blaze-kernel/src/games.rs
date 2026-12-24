@@ -205,7 +205,7 @@ impl RustTraitGame {
         Self::install_rules(&mut engine, alloc)?;
 
         let mut base_facts =
-            LinearGuard::new(CompactVec::<Fact>::new(), |v| v.drop_with(alloc));
+            LinearGuard::new(CompactVec::<Fact>::new(), |v| drop(v));
 
         for &(ty, tr, crate_id) in query.impls {
             let f_impl = Fact::new2(IMPL, ty, tr);
@@ -504,14 +504,14 @@ impl BorrowGame {
         let mut engine = LinearGuard::new(EgglogEngine::new(), |e| e.drop_with(alloc));
         Self::install_rules(&mut engine, alloc)?;
         let mut base_facts =
-            LinearGuard::new(CompactVec::<Fact>::new(), |v| v.drop_with(alloc));
+            LinearGuard::new(CompactVec::<Fact>::new(), |v| drop(v));
 
         if prog.boundary_slots.len() > crate::kernel::MAX_BOUNDARY_SLOTS {
             return Err(ResourceError::CapacityExceeded.into());
         }
         // Only CFG destinations can match the propagation rule. Index them once,
         // so a sparse u32 range never expands into billions of ground facts.
-        let mut targets = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+        let mut targets = LinearGuard::new(CompactVec::<u32>::new(), |v| drop(v));
         for &(u, v) in prog.cfg_edges {
             let f = Fact::new2(CFG_EDGE, u, v);
             if engine.add_base_fact(f, alloc)? {
@@ -862,7 +862,7 @@ impl RegionGame {
         let mut engine = LinearGuard::new(EgglogEngine::new(), |e| e.drop_with(alloc));
         Self::install_rules(&mut engine, alloc)?;
         let mut base_facts =
-            LinearGuard::new(CompactVec::<Fact>::new(), |v| v.drop_with(alloc));
+            LinearGuard::new(CompactVec::<Fact>::new(), |v| drop(v));
 
         for &r in prog.regions {
             let f = Fact::new1(REGION_DECL, r.0);
@@ -1203,7 +1203,7 @@ impl SepLogicGame {
         let mut engine = LinearGuard::new(EgglogEngine::new(), |e| e.drop_with(alloc));
         Self::install_rules(&mut engine, alloc)?;
         let mut base_facts =
-            LinearGuard::new(CompactVec::<Fact>::new(), |v| v.drop_with(alloc));
+            LinearGuard::new(CompactVec::<Fact>::new(), |v| drop(v));
 
         for &(h, addr) in prog.owned_cells {
             let f = Fact::new2(CELL_OWNED, h, addr);

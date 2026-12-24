@@ -485,7 +485,7 @@ fn state_schema_hash_matches_runtime_and_root_queries_roundtrip() {
     let tab = { root.query_tab(StateQuery::Root, alloc) }.expect("query_tab");
     assert!(tab.as_str().contains("blaze-node"));
     assert!(tab.as_str().contains("hp:85"));
-    tab.drop_with(alloc);
+    drop(tab);
 
     // Canonical CBOR snapshot + verified restore.
     let snap = root.snapshot_cbor(CborLimits::SHIPPED).expect("snapshot");
@@ -776,7 +776,7 @@ fn prompt_tab_and_synthesized_migration_verification() {
     assert!(prompt_tab.as_str().contains("SimpleV1"));
     assert!(prompt_tab.as_str().contains("SimpleV2"));
     assert!(prompt_tab.as_str().contains("breaking_deltas"));
-    prompt_tab.drop_with(alloc);
+    drop(prompt_tab);
 
     let snap_v1 = root_v1.snapshot_cbor(CborLimits::SHIPPED).expect("snap v1");
 
@@ -857,8 +857,8 @@ impl<'a> Handler<VfsTxEffect<blaze_own::Alloc<'a>>> for MockTxDriver<'a> {
         #[blaze::consumes] request: VfsTxEffect<Alloc<'a>>,
     ) -> Result<(), Self::Error> {
         match request {
-            VfsTxEffect::RequestLlmMigration { prompt_tab, .. } => prompt_tab.drop_with(self.alloc),
-            VfsTxEffect::CompileAndVerifyMigration { source_rust, .. } => source_rust.drop_with(self.alloc),
+            VfsTxEffect::RequestLlmMigration { prompt_tab, .. } => drop(prompt_tab),
+            VfsTxEffect::CompileAndVerifyMigration { source_rust, .. } => drop(source_rust),
             VfsTxEffect::AtomicCommitAndFlipVfs { lease, .. } | VfsTxEffect::AbortTx { lease, .. } => {
                 let _ = lease.abort();
                 self.aborted_count += 1;
@@ -884,11 +884,11 @@ impl<'a> Handler<VfsTxEffect<blaze_own::Alloc<'a>>> for MockTxDriver<'a> {
                 VfsTxEvent::AutoDryRunDone { result: Ok(plan.plan_digest) }
             }
             VfsTxEffect::RequestLlmMigration { prompt_tab, .. } => {
-                prompt_tab.drop_with(self.alloc);
+                drop(prompt_tab);
                 VfsTxEvent::SynthesizedSourceReady { source_rust: "fn migrate(v: V1) -> V2 { .. }" }
             }
             VfsTxEffect::CompileAndVerifyMigration { source_rust, v2, .. } => {
-                source_rust.drop_with(self.alloc);
+                drop(source_rust);
                 VfsTxEvent::SynthesizedVerifyDone { result: Ok(v2.0) }
             }
             VfsTxEffect::AtomicCommitAndFlipVfs { lease, .. } => {
@@ -1429,13 +1429,13 @@ fn run_state_dst(tape: &Tape, plant: StatePlant) -> Result<(), Broken<StateBroke
                 next_ev = Some(VfsTxEvent::AutoDryRunDone { result: Ok(plan.plan_digest) });
             }
             VfsTxEffect::RequestLlmMigration { prompt_tab, .. } => {
-                prompt_tab.drop_with(alloc);
+                drop(prompt_tab);
                 next_ev = Some(VfsTxEvent::SynthesizedSourceReady {
                     source_rust: "fn migrate() {}",
                 });
             }
             VfsTxEffect::CompileAndVerifyMigration { source_rust, v2, .. } => {
-                source_rust.drop_with(alloc);
+                drop(source_rust);
                 migration_check_passed = true;
                 next_ev = Some(VfsTxEvent::SynthesizedVerifyDone { result: Ok(v2.0) });
             }

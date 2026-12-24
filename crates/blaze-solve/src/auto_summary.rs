@@ -77,11 +77,11 @@ const _: () = assert!(core::mem::size_of::<SummaryColumns>() == 120);
 impl<'a> DropWith<Alloc<'a>> for SummaryColumns {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.rows.drop_with(alloc);
-        self.params.drop_with(alloc);
-        self.opaque.drop_with(alloc);
-        self.reads.drop_with(alloc);
-        self.stack.drop_with(alloc);
+        drop(self.rows);
+        drop(self.params);
+        drop(self.opaque);
+        drop(self.reads);
+        drop(self.stack);
     }
 }
 
@@ -137,26 +137,26 @@ pub fn summary<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, d: Def, trait_: Def)
     let sub = crate::error::row(cx.reads.seg.len())?;
     cx.reads.lo = sub;
     {  cx.scratch.auto.columns.0.stack.push(d) };
-    let mut params = guard(Vec::new(), cx.alloc);
-    let mut opaque = guard(Vec::new(), cx.alloc);
-    let r = walk_adt(cx, d, trait_, &mut params.0, &mut opaque.0);
+    let mut params = Vec::new();
+    let mut opaque = Vec::new();
+    let r = walk_adt(cx, d, trait_, &mut params, &mut opaque);
     cx.scratch.auto.columns.0.stack.pop();
     let row = r.and_then(|()| {
-        params.0.sort_unstable();
-        params.0.dedup();
+        params.sort_unstable();
+        params.dedup();
         let a = &mut cx.scratch.auto;
         let ids = cx.reads.seg.from(crate::index(sub));
         // Each addend is below u32::MAX / 2, even when the end exceeds that bound.
         let ends = Row {
-            params: crate::error::row(a.columns.0.params.len())? + crate::error::row(params.0.len())?,
-            opaque: crate::error::row(a.columns.0.opaque.len())? + crate::error::row(opaque.0.len())?,
+            params: crate::error::row(a.columns.0.params.len())? + crate::error::row(params.len())?,
+            opaque: crate::error::row(a.columns.0.opaque.len())? + crate::error::row(opaque.len())?,
             reads: crate::error::row(a.columns.0.reads.len())? + crate::error::row(ids.len())?,
         };
         let row = crate::error::row(a.columns.0.rows.len())?;
         { 
             let columns = &mut a.columns.0;
-            columns.params.extend_from_slice(&params.0);
-            columns.opaque.extend_from_slice(&opaque.0);
+            columns.params.extend_from_slice(&params);
+            columns.opaque.extend_from_slice(&opaque);
             columns.reads.extend_from_slice(ids);
             columns.rows.push(ends);
         };
@@ -181,13 +181,13 @@ fn walk_adt<T: Tys, F: Facts>(
     let adt = cx.adt(d)?;
     let lang = cx.trait_def(trait_)?.lang;
     let mut work = FieldWalk::new_in(cx.alloc);
-    let mut found = guard(Vec::new(), cx.alloc);
+    let mut found = Vec::new();
     for (j, &f) in adt.fields.iter().enumerate() {
         cx.scratch.stats.summary_fields += 1;
-        found.0.clear();
+        found.clear();
         work.field = crate::error::row(j)?;
-        if walk_field(cx, adt.portable, f, trait_, lang, &mut work, &mut found.0)? {
-            {  params.extend_from_slice(&found.0) };
+        if walk_field(cx, adt.portable, f, trait_, lang, &mut work, &mut found)? {
+            {  params.extend_from_slice(&found) };
         } else {
             {  opaque.push(work.field) };
         }
@@ -214,7 +214,7 @@ impl State {
 const _: () = assert!(core::mem::size_of::<State>() == 4);
 
 struct FieldWalk<'a> {
-    stack: Guarded<'a, Vec<Visit>>,
+    stack: Vec<Visit>,
     seen: Map<Ty, State, FixedState, Alloc<'a>>,
     field: u32,
     fuel: usize,
@@ -223,7 +223,7 @@ struct FieldWalk<'a> {
 impl<'a> FieldWalk<'a> {
     fn new_in(alloc: Alloc<'a>) -> Self {
         Self {
-            stack: guard(Vec::new(), alloc),
+            stack: Vec::new(),
             seen: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
             field: 0,
             fuel: 0,
@@ -232,12 +232,12 @@ impl<'a> FieldWalk<'a> {
 
     fn push(&mut self, t: Ty) -> Result<(), Stop> {
         self.fuel = self.fuel.checked_sub(1).ok_or(Stop::Error(SolveError::Limit(Limit::Walk)))?;
-        {  self.stack.0.push(Visit::Enter(t)) };
+        {  self.stack.push(Visit::Enter(t)) };
         Ok(())
     }
 
     fn next_node(&mut self) -> Result<Option<Ty>, Stop> {
-        while let Some(visit) = self.stack.0.pop() {
+        while let Some(visit) = self.stack.pop() {
             match visit {
                 Visit::Exit(t) => {
                     self.seen.insert(t, State(self.field | State::DONE));
@@ -247,7 +247,7 @@ impl<'a> FieldWalk<'a> {
                     Some(State(j)) if j == (self.field | State::DONE) => {}
                     Some(_) | None => {
                         self.seen.insert(t, State(self.field));
-                        {  self.stack.0.push(Visit::Exit(t)) };
+                        {  self.stack.push(Visit::Exit(t)) };
                         return Ok(Some(t));
                     }
                 },
@@ -268,7 +268,7 @@ fn walk_field<T: Tys, F: Facts>(
     work: &mut FieldWalk<'_>,
     found: &mut Vec<u32>,
 ) -> Result<bool, Stop> {
-    work.stack.0.clear();
+    work.stack.clear();
     work.fuel = crate::fold::MAX_WALK;
     work.push(root)?;
     let node = |t: Ty| p.nodes.get(crate::index(t.0)).copied();

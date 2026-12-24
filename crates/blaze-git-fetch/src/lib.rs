@@ -66,5 +66,5 @@ pub(crate) fn scratch<'a, T>(
 ) -> blaze_own::LinearGuard<blaze_own::cap::Vec<T>, impl FnOnce(blaze_own::cap::Vec<T>) + 'a> {
     use blaze_own::{DropWith, LinearGuard, cap::Vec};
 
-    LinearGuard::new(Vec::new(), move |values: Vec<T>| values.drop_with(alloc))
+    LinearGuard::new(Vec::new(), move |values: Vec<T>| drop(values))
 }

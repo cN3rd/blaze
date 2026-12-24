@@ -90,10 +90,10 @@ mod tests {
     #[test]
     fn tree_digest_is_the_proc_macro_routes_encoding() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut scratch = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+        let mut scratch = LinearGuard::new(Vec::new(), |v| drop(v));
         let files: [(&[u8], &[u8]); 2] = [(b"a.rs", b"fn a() {}"), (b"src/b.rs", b"")];
         let got = { tree_digest(files, &mut scratch) }.unwrap();
-        let mut want = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+        let mut want = LinearGuard::new(Vec::new(), |v| drop(v));
         for (path, bytes) in files {
             let len = u32::try_from(path.len()).expect("fixture path length fits in u32");
             want.extend_from_slice(&len.to_le_bytes());
@@ -106,7 +106,7 @@ mod tests {
     #[test]
     fn an_unsorted_tree_is_refused() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut scratch = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+        let mut scratch = LinearGuard::new(Vec::new(), |v| drop(v));
         let files: [(&[u8], &[u8]); 2] = [(b"b", b""), (b"a", b"")];
         let result = { tree_digest(files, &mut scratch) };
         assert_eq!(result, Err(TreeError::Unsorted { at: 1 }));

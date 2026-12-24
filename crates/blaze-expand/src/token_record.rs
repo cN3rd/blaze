@@ -114,10 +114,10 @@ struct SourceColumns {
 impl DropWith<Alloc<'_>> for SourceColumns {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        let _params = guard(self.params, alloc);
-        let _body = guard(self.body, alloc);
-        let _attr_args = guard(self.attr_args, alloc);
-        let _input = guard(self.input, alloc);
+        let _params = self.params;
+        let _body = self.body;
+        let _attr_args = self.attr_args;
+        let _input = self.input;
     }
 }
 
@@ -159,9 +159,9 @@ impl<'a> SourceIndexes<'a> {
 /// For each token of `stream`, the record token it is or is part of (a lifetime's `'` and name
 /// the same one; an invisible delimiter the record token after it), then the record's token
 /// count: the `word_at` of the one conversion ([`crate::parser_words`]).
-pub fn record_indexes<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, u32> {
-    let mut indexes = guard(Vec::new(), alloc);
-    emit_indexes(stream, &mut indexes.0);
+pub fn record_indexes<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> GuardedVec<u32> {
+    let mut indexes = Vec::new();
+    emit_indexes(stream, &mut indexes);
     GuardedVec::new(indexes)
 }
 
@@ -281,7 +281,7 @@ fn token_record_in<'b>(
             origin,
         })?;
     }
-    for group in groups.0.iter() {
+    for group in groups.iter() {
         out.group(*group)?;
     }
     let record: &'b [u8] = out.finish(arena)?;
@@ -292,10 +292,10 @@ fn token_record_in<'b>(
 /// the visible depth of each endpoint would accept groups that close and reopen a sibling.
 fn record_groups<'a>(
     stream: &TokenStream<'_>,
-    parser: &crate::body::ParserWords<'_>,
+    parser: &crate::body::ParserWords,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, Vec<TokenRange>>, TokenRecordError> {
-    let mut groups = guard(Vec::new(), alloc);
+) -> Result<Vec<TokenRange>, TokenRecordError> {
+    let mut groups = Vec::new();
     let mut invalid = None;
     let bad = stream.check_groups(|open, close| {
         let (Some(token), Some(&start), Some(&end)) = (
@@ -307,7 +307,7 @@ fn record_groups<'a>(
             return;
         };
         if token.kind == TokenKind::Open(Delim::Invisible) {
-            groups.0.push(TokenRange::new(start, end));
+            groups.push(TokenRange::new(start, end));
         }
     });
     if let Some(token) = invalid {
@@ -316,7 +316,7 @@ fn record_groups<'a>(
     if let Some(token) = bad {
         return Err(TokenRecordError::Group { token, what: "unpaired or crossing delimiters" });
     }
-    groups.0.sort_unstable_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end)));
+    groups.sort_unstable_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end)));
     Ok(groups)
 }
 
@@ -324,7 +324,7 @@ fn lexeme<'s>(
     stream: &TokenStream<'_>,
     tokens: &[crate::tokens::Token],
     word: u32,
-    spelled: &'s mut Buf<'_>,
+    spelled: &'s mut Buf,
 ) -> Option<&'s str> {
     if parser::word_kind(word).fixed_text().is_some() {
         return None;
@@ -374,13 +374,13 @@ pub(crate) fn verify_projection(
     }
     let groups = { record_groups(stream, &parser, alloc) };
     let groups = groups.map_err(invalid_projection)?;
-    if !record.groups().eq(groups.0.iter().copied()) {
+    if !record.groups().eq(groups.iter().copied()) {
         return Err(RecordError::Invalid { column: RecordColumn::Tokens, at: 0, what: "different invisible groups" });
     }
     let mut spelled = Buf::new_in(alloc);
     // Without the external sources, the observed indexes must still be a
     // restriction of a map starting at zero and advancing by zero or one.
-    let mut observed = guard(Vec::<(u64, u32, u32)>::new(), alloc);
+    let mut observed = Vec::<(u64, u32, u32)>::new();
     for (k, range) in parser.source_tokens(stream).enumerate() {
         let first = range.start;
         let invalid = || RecordError::Invalid {
@@ -393,7 +393,7 @@ pub(crate) fn verify_projection(
         let stored = record.origin(k);
         let mut observe = |at: u32, word: u32| {
             // Group by the low three source bits of TokenOrigin::to_word.
-            observed.0.push((source.to_word() & 7, at, word));
+            observed.push((source.to_word() & 7, at, word));
             at < u32::MAX && word <= at
         };
         let agrees = match maps {
@@ -417,8 +417,8 @@ pub(crate) fn verify_projection(
             });
         }
     }
-    observed.0.sort_unstable();
-    for (&(kind, from, left), &(next, to, right)) in observed.0.iter().zip(observed.0.iter().skip(1)) {
+    observed.sort_unstable();
+    for (&(kind, from, left), &(next, to, right)) in observed.iter().zip(observed.iter().skip(1)) {
         if kind == next && (right < left || right - left > to - from) {
             return Err(RecordError::Invalid {
                 column: RecordColumn::Origins, at: 0, what: "inconsistent source-to-record indexes",

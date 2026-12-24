@@ -16,7 +16,7 @@ use crate::guarded::{Guarded, Scratch, guard};
 use crate::{GitStatusPlant, Limits};
 
 /// One compiled `.gitignore` rule.
-struct IgnoreRule<'a> {
+struct IgnoreRule {
     negated: bool,
     only_dir: bool,
     anchored: bool,
@@ -24,34 +24,34 @@ struct IgnoreRule<'a> {
     /// byte-equality fast path.
     literal: bool,
     /// The pattern's bytes as written (git matches ignore patterns bytewise; need not be UTF-8).
-    pattern: Scratch<'a, u8>,
+    pattern: Scratch<u8>,
 }
 
 /// Rules parsed from one `.gitignore` or `info/exclude` file, scoped to `base_dir` (`""` = root).
-struct IgnoreFile<'a> {
-    base_dir: Guarded<'a, String>,
-    rules: Scratch<'a, IgnoreRule<'a>>,
+struct IgnoreFile {
+    base_dir: String,
+    rules: Scratch<IgnoreRule>,
 }
 
 /// Hierarchical ignore rule table for one status computation.
-pub struct IgnoreStack<'a> {
-    exclude: Option<Scratch<'a, IgnoreRule<'a>>>,
+pub struct IgnoreStack {
+    exclude: Option<Scratch<IgnoreRule>>,
     /// Global/config excludesfile rules if supplied by driver.
-    global_exclude: Option<Scratch<'a, IgnoreRule<'a>>>,
+    global_exclude: Option<Scratch<IgnoreRule>>,
     /// Per-folder `.gitignore` files, sorted by `base_dir` bytes.
-    folders: Guarded<'a, Vec<IgnoreFile<'a>>>,
+    folders: Vec<IgnoreFile>,
     total_rules: u32,
     max_rules: u32,
     remaining_bytes: usize,
     pub rules_capped: bool,
 }
 
-impl<'a> IgnoreStack<'a> {
-    pub fn new(limits: Limits, alloc: Alloc<'a>) -> IgnoreStack<'a> {
+impl<'a> IgnoreStack {
+    pub fn new(limits: Limits, alloc: Alloc<'a>) -> IgnoreStack {
         IgnoreStack {
             exclude: None,
             global_exclude: None,
-            folders: guard(Vec::new(), alloc),
+            folders: Vec::new(),
             total_rules: 0,
             max_rules: limits.most_ignore_rules.min(Limits::SHIPPED.most_ignore_rules),
             remaining_bytes: usize::try_from(Limits::SHIPPED.most_object_bytes).unwrap_or(usize::MAX),
@@ -84,8 +84,8 @@ impl<'a> IgnoreStack<'a> {
         let alloc = self.folders.1;
         {
             let rules = self.parse_rules(bytes, plant, alloc);
-            match self.folders.0.binary_search_by(|f| f.base_dir.0.as_bytes().cmp(base_dir.as_bytes())) {
-                Ok(at) => match self.folders.0.get_mut(at) {
+            match self.folders.binary_search_by(|f| f.base_dir.as_bytes().cmp(base_dir.as_bytes())) {
+                Ok(at) => match self.folders.get_mut(at) {
                     Some(folder) => folder.rules = rules,
                     None => self.rules_capped = true,
                 },
@@ -98,10 +98,10 @@ impl<'a> IgnoreStack<'a> {
                         return;
                     }
                     self.remaining_bytes -= base_dir.len();
-                    self.folders.0.insert(
+                    self.folders.insert(
                         at,
                         IgnoreFile {
-                            base_dir: guard(String::from(base_dir), alloc),
+                            base_dir: String::from(base_dir),
                             rules,
                         },
                     );
@@ -115,7 +115,7 @@ impl<'a> IgnoreStack<'a> {
         bytes: &[u8],
         plant: impl Planted<GitStatusPlant>,
         alloc: Alloc<'a>,
-    ) -> Scratch<'a, IgnoreRule<'a>> {
+    ) -> Scratch<IgnoreRule> {
         let mut out = Scratch::new(alloc);
         for line in crate::metadata_lines(bytes) {
             if line.len() > self.remaining_bytes {
@@ -150,9 +150,9 @@ impl<'a> IgnoreStack<'a> {
         // Root first, then each directory prefix in increasing order of precedence.
         for end in core::iter::once(0).chain(memchr::memchr_iter(b'/', path.as_bytes())) {
             let Some(base) = path.get(..end) else { return ignored };
-            if let Ok(idx) = self.folders.0.binary_search_by(|f| f.base_dir.0.as_bytes().cmp(base.as_bytes()))
+            if let Ok(idx) = self.folders.binary_search_by(|f| f.base_dir.as_bytes().cmp(base.as_bytes()))
             {
-                let Some(folder) = self.folders.0.get(idx) else { return ignored };
+                let Some(folder) = self.folders.get(idx) else { return ignored };
                 if let Some(val) = eval_rules(&folder.rules, base, path, is_dir) {
                     ignored = val;
                 }
@@ -162,7 +162,7 @@ impl<'a> IgnoreStack<'a> {
     }
 }
 
-fn eval_rules(rules: &[IgnoreRule<'_>], base: &str, path: &str, is_dir: bool) -> Option<bool> {
+fn eval_rules(rules: &[IgnoreRule], base: &str, path: &str, is_dir: bool) -> Option<bool> {
     let rel = if base.is_empty() {
         path
     } else {
@@ -184,7 +184,7 @@ fn parse_rule_line<'a>(
     raw: &[u8],
     plant: impl Planted<GitStatusPlant>,
     alloc: Alloc<'a>,
-) -> Option<IgnoreRule<'a>> {
+) -> Option<IgnoreRule> {
     // Strip UTF-8 BOM on line 1 if present.
     let raw = raw.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(raw);
     if *raw.first()? == b'#' {
@@ -238,7 +238,7 @@ fn parse_rule_line<'a>(
     })
 }
 
-fn rule_matches(rule: &IgnoreRule<'_>, rel: &str) -> bool {
+fn rule_matches(rule: &IgnoreRule, rel: &str) -> bool {
     let pat = rule.pattern.as_slice();
     let target = if rule.anchored {
         rel.as_bytes()

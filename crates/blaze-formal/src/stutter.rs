@@ -211,7 +211,7 @@ pub fn verify_stuttering_simulation(
     charge(&mut fuel, pairs)?;
     let mut rel = LinearGuard::new(
         alloc_vec(pairs).map_err(StutterError::Domain)?,
-        move |v: CompactVec<bool>| v.drop_with(alloc),
+        move |v: CompactVec<bool>| drop(v),
     );
     for &left in impl_lts.labels {
         for &right in spec_lts.labels {
@@ -220,7 +220,7 @@ pub fn verify_stuttering_simulation(
     }
     let mut edges = LinearGuard::new(
         alloc_vec(spec_lts.edges.len()).map_err(StutterError::Domain)?,
-        move |v: CompactVec<(StateId, StateId)>| v.drop_with(alloc),
+        move |v: CompactVec<(StateId, StateId)>| drop(v),
     );
     edges.try_extend_from_slice(spec_lts.edges)
         .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
@@ -228,24 +228,24 @@ pub fn verify_stuttering_simulation(
     let mut seen = LinearGuard::new(
         blaze_own::cap::try_from_elem(false, n_spec)
             .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?,
-        move |v: CompactVec<bool>| v.drop_with(alloc),
+        move |v: CompactVec<bool>| drop(v),
     );
     let mut queue = LinearGuard::new(
         alloc_vec(n_spec).map_err(StutterError::Domain)?,
-        move |v: CompactVec<StateId>| v.drop_with(alloc),
+        move |v: CompactVec<StateId>| drop(v),
     );
     let mut nodes = LinearGuard::new(
         blaze_own::cap::try_from_elem(RankNode::default(), n_impl)
             .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?,
-        move |v: CompactVec<RankNode>| v.drop_with(alloc),
+        move |v: CompactVec<RankNode>| drop(v),
     );
     let mut dependencies = LinearGuard::new(
         alloc_vec(impl_lts.edges.len()).map_err(StutterError::Domain)?,
-        move |v: CompactVec<(StateId, Option<NonZeroU32>)>| v.drop_with(alloc),
+        move |v: CompactVec<(StateId, Option<NonZeroU32>)>| drop(v),
     );
     let mut ready = LinearGuard::new(
         alloc_vec(n_impl).map_err(StutterError::Domain)?,
-        move |v: CompactVec<StateId>| v.drop_with(alloc),
+        move |v: CompactVec<StateId>| drop(v),
     );
 
     let overflow = StutterError::Domain(FormalError::SizeOverflow);

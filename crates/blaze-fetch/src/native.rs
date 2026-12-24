@@ -284,7 +284,7 @@ pub fn record_in<'a, S: Sink>(
             let mut bzip2 = blaze_bzip2::Decoder::new(blaze_bzip2::DecoderOpts { alloc, limits });
             let mut piece = LinearGuard::new(
                 { blaze_own::cap::try_from_elem(0u8, PIECE) }.map_err(NativeError::Alloc)?,
-                move |v| v.drop_with(alloc),
+                move |v| drop(v),
             );
             let mut fed_at = 0usize;
             // Bounded: a pass that stops for room wrote a whole piece, counted against

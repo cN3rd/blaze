@@ -56,7 +56,7 @@ pub enum ExpireError {
 
 /// The prefixes of toolchains to delete, sorted.
 pub fn toolchains<'a>(namespace: Namespace, current: &Toolchain, seen: &[Seen], now_s: u64, policy: Policy, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<ObjectName>, impl FnOnce(cap::Vec<ObjectName>) + use<'a>>, ExpireError> {
-    let mut by_use = LinearGuard::new(cap::Vec::<&Seen>::new(), |v| v.drop_with(alloc));
+    let mut by_use = LinearGuard::new(cap::Vec::<&Seen>::new(), |v| drop(v));
     by_use.extend(seen.iter());
     // A stale observation cannot expire a prefix also seen with a newer push.
     by_use.sort_unstable_by(|a, b| a.toolchain.cmp(&b.toolchain).then(b.last_push.cmp(&a.last_push)));
@@ -64,7 +64,7 @@ pub fn toolchains<'a>(namespace: Namespace, current: &Toolchain, seen: &[Seen], 
     by_use.retain_mut(|&mut it| previous.replace(&it.toolchain) != Some(&it.toolchain));
     // A total order (last push, then name), so an unstable sort is exact.
     by_use.sort_unstable_by(|a, b| b.last_push.cmp(&a.last_push).then(a.toolchain.cmp(&b.toolchain)));
-    let mut out = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
     for (rank, it) in by_use.iter().enumerate() {
         if it.toolchain == *current || rank < policy.keep || now_s.saturating_sub(it.last_push) <= policy.idle_s {
             continue;
@@ -79,7 +79,7 @@ pub fn toolchains<'a>(namespace: Namespace, current: &Toolchain, seen: &[Seen], 
 /// The index generations under `root`'s toolchain to delete: listed, not named by a run, and
 /// older than the root by more than the grace.
 pub fn generations<'a>(root: &Root<'_>, listed: &[u64], policy: Policy, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<u64>, impl FnOnce(cap::Vec<u64>) + use<'a>>, AllocFailure> {
-    let mut out = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
     out.extend(listed.iter().copied().filter(|g| {
         !root.runs.iter().any(|run| run.generation == *g) && root.generation.saturating_sub(*g) > policy.grace
     }));

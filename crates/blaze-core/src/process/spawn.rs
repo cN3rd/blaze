@@ -473,7 +473,7 @@ fn clone_on(
     let form = start_form()?;
     // Both argument lists live until vfork returns, so they can share one allocation.
     let alloc = Alloc::global();
-    let mut args = LinearGuard::new(cap::Vec::<Arg<'_>>::new(), move |v| v.drop_with(alloc));
+    let mut args = LinearGuard::new(cap::Vec::<Arg<'_>>::new(), move |v| drop(v));
     let exec_args = if ask.confine.and_then(|c| c.exec_fd).is_some() {
         let strings = plan.argv.iter().chain(&plan.envp).map(|&p| {
             if p.is_null() {

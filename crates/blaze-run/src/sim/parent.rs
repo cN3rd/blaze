@@ -37,7 +37,7 @@ fn callees_of(slot: SlotId) -> [SlotId; 2] {
     [SlotId((slot.0 + 1) % FUNCTIONS), SlotId((slot.0 + 2) % FUNCTIONS)]
 }
 
-pub(super) fn functions() -> GuardedVec<'static, Function> {
+pub(super) fn functions() -> GuardedVec<Function> {
     (0..FUNCTIONS)
         .map(|n| Function { instance: InstanceKey(key(u64::from(n))), code: CodeId(key(100 + u64::from(n))) })
         .collect()
@@ -46,12 +46,12 @@ pub(super) fn functions() -> GuardedVec<'static, Function> {
 /// The simulation's view of what is out, and what the oracle has seen.
 #[derive(Default)]
 struct World {
-    lookups: GuardedVec<'static, SlotId>,
-    compiles: GuardedVec<'static, SlotId>,
-    makes: GuardedVec<'static, RecordKey>,
+    lookups: GuardedVec<SlotId>,
+    compiles: GuardedVec<SlotId>,
+    makes: GuardedVec<RecordKey>,
     made: BTreeSet<RecordKey>,
     /// What each blocked function's last compile lacked.
-    blocked: BTreeMap<SlotId, GuardedVec<'static, RecordKey>>,
+    blocked: BTreeMap<SlotId, GuardedVec<RecordKey>>,
     waiting: BTreeMap<ThreadId, SlotId>,
     published: BTreeSet<SlotId>,
     answers: BTreeMap<SlotId, Answer>,
@@ -59,7 +59,7 @@ struct World {
 }
 
 impl World {
-    fn see(&mut self, effects: &mut GuardedVec<'_, Effect>, failing: Option<SlotId>) -> Result<(), Broke> {
+    fn see(&mut self, effects: &mut GuardedVec<Effect>, failing: Option<SlotId>) -> Result<(), Broke> {
         for effect in effects.drain(..) {
             match effect {
                 Effect::Lookup { slot, .. } => self.lookups.push(slot),
@@ -149,13 +149,13 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             store.remove(&failing);
         }
         // What each function's compile reads that may not be made yet: shared, so makes coalesce.
-        let lacks: GuardedVec<'static, GuardedVec<'static, RecordKey>> = (0..FUNCTIONS)
+        let lacks: GuardedVec<GuardedVec<RecordKey>> = (0..FUNCTIONS)
             .map(|_| (0..KEYS).filter(|_| tape.one_in(3, "lacks")).map(|n| RecordKey(key(50 + n))).collect())
             .collect();
         let mut world = World::default();
         let mut out = GuardedVec::new_in(blaze_own::testing::heap().alloc());
         let mut now = Nanos(0);
-        let history: GuardedVec<'static, SlotId> = (0..FUNCTIONS).filter(|_| tape.one_in(3, "ran last time")).map(SlotId).collect();
+        let history: GuardedVec<SlotId> = (0..FUNCTIONS).filter(|_| tape.one_in(3, "ran last time")).map(SlotId).collect();
         parent.start(&[SlotId(0)], &history, now, &mut out).map_err(harness)?;
         world.see(&mut out, failing)?;
         let steps = tape.range(1..120, "steps");
@@ -186,7 +186,7 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
                     let mut callees = GuardedVec::new_in(blaze_own::testing::heap().alloc());
                     callees.extend_from_slice(&callees_of(slot));
                     let record = FastRecord { code: code_of(slot), callees, reads: GuardedVec::new_in(*alloc.alloc()) };
-                    let missing: GuardedVec<'static, RecordKey> =
+                    let missing: GuardedVec<RecordKey> =
                         lacks[slot.index()].iter().filter(|it| !world.made.contains(*it)).copied().collect();
                     let ended = if failing == Some(slot) {
                         Compiled::Failed(Why::Refused(FindingsRef(key(7))))
@@ -240,9 +240,9 @@ fn the_oracle_catches_a_compile_entered_before_what_it_lacked() {
 /// One run's start with every record in the store: each lookup it made, in order; how many of
 /// them `warm` made in its one call; and the image it leaves, and whether it writes it.
 struct Started {
-    lookups: GuardedVec<'static, SlotId>,
+    lookups: GuardedVec<SlotId>,
     warmed: usize,
-    image: GuardedVec<'static, Placement>,
+    image: GuardedVec<Placement>,
     wrote: bool,
 }
 
@@ -256,7 +256,7 @@ fn start_once(tape: &Tape, needed: &[SlotId], image: Option<&[Placement]>) -> Re
         let mut out = GuardedVec::new_in(blaze_own::testing::heap().alloc());
         let mut lookups = GuardedVec::default();
         let mut pending = GuardedVec::default();
-        let see = |out: &mut GuardedVec<'static, Effect>, lookups: &mut GuardedVec<'static, SlotId>, pending: &mut GuardedVec<'static, SlotId>| {
+        let see = |out: &mut GuardedVec<Effect>, lookups: &mut GuardedVec<SlotId>, pending: &mut GuardedVec<SlotId>| {
             for effect in out.drain(..) {
                 match effect {
                     Effect::Lookup { slot, .. } => {
@@ -299,7 +299,7 @@ fn start_once(tape: &Tape, needed: &[SlotId], image: Option<&[Placement]>) -> Re
 #[test]
 fn a_run_with_an_image_asks_for_the_same_records_only_earlier_and_in_one_pass() {
     check(Config::cases(300), |tape| {
-        let mut needed: GuardedVec<'static, SlotId> = (0..FUNCTIONS).filter(|_| tape.coin("needed")).map(SlotId).collect();
+        let mut needed: GuardedVec<SlotId> = (0..FUNCTIONS).filter(|_| tape.coin("needed")).map(SlotId).collect();
         if needed.is_empty() {
             needed.push(SlotId(0));
         }
@@ -311,7 +311,7 @@ fn a_run_with_an_image_asks_for_the_same_records_only_earlier_and_in_one_pass() 
             format!("the image changed what was asked for: {:?} against {:?}", cold.lookups, warm.lookups)
         })?;
         oracle(warm.lookups.len() == set(&warm.lookups).len(), || format!("a record was asked for twice: {:?}", warm.lookups))?;
-        let first: GuardedVec<'static, SlotId> = cold.image.iter().map(|row| row.slot).collect();
+        let first: GuardedVec<SlotId> = cold.image.iter().map(|row| row.slot).collect();
         oracle(warm.lookups[..warm.warmed] == first[..], || {
             format!("the image's rows {first:?} were not asked for first, in one pass: {:?}", warm.lookups)
         })?;

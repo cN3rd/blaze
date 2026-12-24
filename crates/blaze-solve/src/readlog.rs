@@ -49,9 +49,9 @@ const _: () = assert!(core::mem::size_of::<SegmentColumns>() == 72);
 impl<'a> DropWith<Alloc<'a>> for SegmentColumns {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.log.drop_with(alloc);
-        self.prev.drop_with(alloc);
-        self.last.drop_with(alloc);
+        drop(self.log);
+        drop(self.prev);
+        drop(self.last);
     }
 }
 
@@ -143,7 +143,7 @@ impl<'a> SegLog<'a> {
 /// [`SegLog`]. `lo` is the start of the open segment, the top frame's (set before a rule runs).
 pub struct ReadLog<'a> {
     ids: Map<Read, u32, FixedState, Alloc<'a>>,
-    rows: Guarded<'a, CapVec<Read>>,
+    rows: CapVec<Read>,
     pub(crate) seg: SegLog<'a>,
     pub(crate) lo: u32,
 }
@@ -152,7 +152,7 @@ impl<'a> ReadLog<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> ReadLog<'a> {
         ReadLog {
             ids: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
-            rows: guard(CapVec::new(), alloc),
+            rows: CapVec::new(),
             seg: SegLog::new_in(alloc),
             lo: 0,
         }
@@ -160,7 +160,7 @@ impl<'a> ReadLog<'a> {
 
     /// The read with id `id`, if it was interned in this log.
     pub fn read(&self, id: u32) -> Option<Read> {
-        self.rows.0.get(crate::index(id)).copied()
+        self.rows.get(crate::index(id)).copied()
     }
 
     /// The id of `r`, interning it.
@@ -168,10 +168,10 @@ impl<'a> ReadLog<'a> {
         if let Some(&id) = self.ids.get(&r) {
             return Ok(id);
         }
-        let id = crate::error::row(self.rows.0.len())?;
+        let id = crate::error::row(self.rows.len())?;
         self.ids.try_reserve(1).map_err(SolveError::Allocation)?;
         { 
-            self.rows.0.push(r);
+            self.rows.push(r);
         }
         self.ids.insert(r, id);
         Ok(id)

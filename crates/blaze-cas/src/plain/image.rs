@@ -57,7 +57,7 @@ pub struct StartupImage {
 impl<'a> DropWith<Alloc<'a>> for StartupImage {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.placed.drop_with(alloc);
+        drop(self.placed);
     }
 }
 

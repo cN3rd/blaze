@@ -28,7 +28,7 @@ pub(crate) struct Memo<'a> {
 
 impl Drop for Memo<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.slots, Vec::new()).drop_with(self.alloc);
+        drop(blaze_own::replace_linear(&mut self.slots, Vec::new()));
     }
 }
 
@@ -106,12 +106,12 @@ impl Memo<'_> {
     #[cold]
     fn grow_to(&mut self, cap: usize) {
         let slots = { Vec::from_iter(core::iter::repeat_n(Slot::default(), cap)) };
-        let old = crate::guarded::guard(blaze_own::replace_linear(&mut self.slots, slots), self.alloc);
+        let old = blaze_own::replace_linear(&mut self.slots, slots);
         let was = self.gen_now;
         self.gen_now = 1;
         self.len = 0;
         let mask = cap - 1;
-        for s in old.0.iter() {
+        for s in old.iter() {
             if s.generation != was {
                 continue;
             }

@@ -472,7 +472,7 @@ fn deterministic_double_emit_identical_bytes_and_digest() {
                 .expect("first emit succeeds"),
                 alloc,
         );
-        let mut hex = scoped(String::new(), alloc);
+        let mut hex = String::new();
         TextSink::write(&mut hex, cx, |sink| { let _ = sink.show(&out1.digest); }).expect("render");
         assert_eq!(hex.len(), 64);
         assert!(hex.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -599,7 +599,7 @@ fn fail_closed_safety_gate_refuses_unsafe_raw_ptrs_asm_unions_and_extern() {
         assert!(matches!(err, JsEmitError::SourceTooLarge { .. }));
 
         // 9. Show formatting works without core::fmt.
-        let mut msg = scoped(String::new(), alloc);
+        let mut msg = String::new();
         TextSink::write(&mut msg, cx, |sink| { let _ = sink.show(&err); }).expect("render");
         assert!(msg.as_str().contains("source length"));
     });

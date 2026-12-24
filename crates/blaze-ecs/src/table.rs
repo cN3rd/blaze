@@ -98,26 +98,25 @@ impl<'a> Table<'a> {
         alloc: Alloc<'a>,
     ) -> Result<Self, EcsError>
 {
-        let arch = guard(archetype, alloc);
-        if arch.0.as_slice().windows(2).any(|pair| matches!(pair, [a, b] if a >= b)) {
+        let arch = archetype;
+        if arch.as_slice().windows(2).any(|pair| matches!(pair, [a, b] if a >= b)) {
             return Err(EcsError::InvalidTable(id));
         }
-        let mut columns = guard(cap::Vec::<TableColumn<'a>>::new(), alloc);
-        for &entry in arch.0.as_slice() {
+        let mut columns = cap::Vec::<TableColumn<'a>>::new();
+        for &entry in arch.as_slice() {
             if let Id::Component(cid) = entry {
                 let meta = components
                     .get(u32_to_usize(cid.0))
                     .ok_or(EcsError::UnknownComponent(cid))?;
                 let col = meta.create_column(alloc)?;
-                columns
-                    .0.push(TableColumn { id: cid, col });
+                columns.push(TableColumn { id: cid, col });
             }
         }
         Ok(Self {
             id,
-            archetype: dismiss(arch),
+            archetype: arch,
             entities: cap::Vec::new(),
-            columns: dismiss(columns),
+            columns: columns,
             add_edges: BTreeMap::new(),
             remove_edges: BTreeMap::new(),
         })

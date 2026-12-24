@@ -269,7 +269,7 @@ impl<'a> Table<'a> {
         })?;
         let mut out = LinearGuard::new(
             { <CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }.map_err(blaze_own::AllocFailure::from).map_err(Bad::Alloc)?,
-            move |bytes| bytes.drop_with(alloc),
+            move |bytes| drop(bytes),
         );
         // The size calculation above covers every append, including the two extra strings.
         out.extend_from_slice(&MAGIC);

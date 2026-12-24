@@ -537,8 +537,8 @@ struct PutBuffers<A: Allocator> {
 impl<A: Allocator> Drop for PutBuffers<A> {
     fn drop(&mut self) {
         let alloc = self.alloc.handle();
-        replace_linear(&mut self.chunks, CapVec::new()).drop_with_alloc_elems(alloc);
-        replace_linear(&mut self.kept_held, CapVec::new()).into_iter().rev().for_each(|held| held.blocks.drop_with(alloc));
+        drop(replace_linear(&mut self.chunks, CapVec::new()));
+        replace_linear(&mut self.kept_held, CapVec::new()).into_iter().rev().for_each(|held| drop(held.blocks));
         self.lent.clear(); self.lent.shrink_to_fit();
         self.order.clear(); self.order.shrink_to_fit();
         self.shared.clear(); self.shared.shrink_to_fit();
@@ -1463,7 +1463,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A> {
                 if lent.pop() != Some(false) {
                     { kept_held.push(KeptChunk { blocks: chunk, accounted: !free_lent }); }
                 } else {
-                    chunk.drop_with(alloc);
+                    drop(chunk);
                 }
             }
             order.clear();
@@ -1905,7 +1905,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A> {
                     compact.push(arena);
                 }
                 compact.reverse();
-                replace_linear(kept, compact).drop_with(alloc);
+                drop(replace_linear(kept, compact));
             }
         }
         while let Some(chunk) = inner.buffers.kept_held.pop() {
@@ -1914,7 +1914,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A> {
                 inner.counts.held_bytes = inner.counts.held_bytes.saturating_sub(bytes);
                 inner.counts.freed_chunks = inner.counts.freed_chunks.saturating_add(1);
             }
-            chunk.blocks.drop_with(alloc);
+            drop(chunk.blocks);
             reclaimed += 1;
         }
         if inner.buffers.kept_held.capacity() > 16 {
@@ -1928,7 +1928,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A> {
                 inner.counts.freed_chunks = inner.counts.freed_chunks.saturating_add(1);
                 reclaimed += 1;
             }
-            chunk.drop_with(alloc);
+            drop(chunk);
         }
         if inner.buffers.chunks.capacity() > 16 {
             inner.buffers.chunks.clear(); inner.buffers.chunks.shrink_to_fit();

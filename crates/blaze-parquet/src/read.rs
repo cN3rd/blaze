@@ -52,7 +52,7 @@ fn allocation(name: &str, why: AllocFailure) -> ParquetError {
 }
 
 fn scratch<'a, T: 'a>(storage: Alloc<'a>) -> LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a> {
-    LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(storage))
+    LinearGuard::new(cap::Vec::new(), move |v| drop(v))
 }
 
 // Grow only after a run has been decoded. A short page can claim the full expansion limit.

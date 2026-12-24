@@ -51,8 +51,6 @@ unsafe impl<H, T> MayDangleDropWith<Alloc<'_>> for ThinArc<H, T> {}
 unsafe impl MayDangleDropWith<Alloc<'_>> for ThinStr {}
 // SAFETY: Only the byte vector is released. LenIdx is sealed to integers.
 unsafe impl<I: LenIdx> MayDangleDropWith<Alloc<'_>> for StringIdx<I> {}
-// SAFETY: Delegates to the owned tag column without interpreting bits.
-unsafe impl MayDangleDropWith<Alloc<'_>> for BitCol {}
 mod private {
     pub trait Sealed {}
     impl Sealed for crate::Alloc<'_> {}

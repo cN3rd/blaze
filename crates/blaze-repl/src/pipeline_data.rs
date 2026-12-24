@@ -133,7 +133,7 @@ impl CrateRecord {
         drop(self.name);
         drop(self.path);
         drop(self.edition);
-        self.deps.drop_with_alloc_elems(alloc);
+        drop(self.deps);
     }
 }
 
@@ -371,7 +371,7 @@ impl WorkspaceCatalog {
         drop(self.topo_order);
         drop(self.topo_rank);
         drop(self.ws_deps_count);
-        self.dependents.drop_with_alloc_elems(alloc);
+        drop(self.dependents);
     }
 }
 
@@ -1003,11 +1003,11 @@ pub fn tarjan_sccs_table(
         rows.push(row);
     }
 
-    components.drop_with_alloc_elems(alloc);
+    drop(components);
     drop(dfs_stack);
     drop(tarjan_stack);
     drop(nodes);
-    adj.drop_with_alloc_elems(alloc);
+    drop(adj);
     drop(in_subset);
 
     TableValue::new(columns, rows)
@@ -1174,7 +1174,7 @@ impl CellValue {
         match self {
             Self::Null | Self::Bool(_) | Self::Int(_) | Self::Float(_) => {}
             Self::Text(s) => drop(s),
-            Self::List(items) => items.drop_with_alloc_elems(alloc),
+            Self::List(items) => drop(items),
         }
     }
 }
@@ -1532,7 +1532,7 @@ impl TableValue {
             if !names.insert(c.as_str()) {
                 // Equal left names would overwrite one another in TAB row maps.
                 drop(names);
-                columns.drop_with_alloc_elems(alloc);
+                drop(columns);
                 return None;
             }
             columns.push(CompactString::from(c.as_str()));
@@ -1586,7 +1586,7 @@ impl TableValue {
             Ok(prefix) => prefix,
             Err(_) => {
                 drop(right);
-                columns.drop_with_alloc_elems(alloc);
+                drop(columns);
                 return None;
             }
         };
@@ -1612,7 +1612,7 @@ impl TableValue {
                 drop(ranges);
                 drop(prefix);
                 drop(right);
-                columns.drop_with_alloc_elems(alloc);
+                drop(columns);
                 return None;
             };
             let start = right.partition_point(|(key, _, _)| *key < lk);
@@ -1626,7 +1626,7 @@ impl TableValue {
                 drop(ranges);
                 drop(prefix);
                 drop(right);
-                columns.drop_with_alloc_elems(alloc);
+                drop(columns);
                 return None;
             }
             budget -= cost;
@@ -1777,7 +1777,7 @@ impl TableValue {
         }
 
         while let Some(row) = formatted_rows.pop() {
-            row.drop_with_alloc_elems(alloc);
+            drop(row);
         }
         drop(formatted_rows);
         drop(widths);
@@ -1801,14 +1801,14 @@ impl TableValue {
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.columns.drop_with_alloc_elems(alloc);
+        drop(self.columns);
         let mut rows = self.rows;
         while let Some(row) = rows.pop() {
             row.drop_with_alloc_elems(alloc);
         }
         drop(rows);
-        self.tty_view.drop_with(alloc);
-        self.plan_steps.drop_with_alloc_elems(alloc);
+        drop(self.tty_view);
+        drop(self.plan_steps);
     }
 }
 
@@ -2011,7 +2011,7 @@ pub fn parse_cargo_toml_crate_record(
 
     drop(seen);
     let Some(pkg_name) = name else {
-        deps.drop_with_alloc_elems(alloc);
+        drop(deps);
         return None;
     };
 

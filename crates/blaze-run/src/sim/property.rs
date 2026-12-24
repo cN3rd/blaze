@@ -70,7 +70,7 @@ fn panicking(tape: &Tape) {
 
 /// One child from the zygote: a fresh board of `spec`, check 1 run on it, the page after and
 /// how the child ended.
-fn child(spec: &Spec<'_>, fails: Fails) -> Result<(GuardedVec<'static, u8>, ChildEnd), Broke> {
+fn child(spec: &Spec<'_>, fails: Fails) -> Result<(GuardedVec<u8>, ChildEnd), Broke> {
     let shape = Shape::of(spec).map_err(harness)?;
     let mut page = GuardedVec::from_iter(core::iter::repeat_n(0u8, shape.end()));
     encode(spec, &mut page).map_err(harness)?;
@@ -107,7 +107,7 @@ fn replay_rejects_extra_seeds_and_another_cases_progress_without_consuming_the_r
     let alloc = blaze_own::testing::heap().alloc();
     let config = PropertyConfig { most_shrink_runs: 0 };
     let mut property = { Property::new(TestId(key(1)), config, alloc) };
-    let mut out = LinearGuard::new(CapVec::new(), |values: CapVec<PropAct>| values.drop_with(alloc));
+    let mut out = LinearGuard::new(CapVec::new(), |values: CapVec<PropAct>| drop(values));
     let (page, how) = must_ok(child(&spec, Fails::Returns), "initial failure");
     let board = must_ok(Board::open(&page), "first board");
     must_ok(property.ended(&board, how, &mut out), "replay");
@@ -153,7 +153,7 @@ fn drive(given: &[&[u64]], fails: Fails, plant: PropPlant) -> Result<(), Broke> 
     };
     let alloc = blaze_own::testing::heap().alloc();
     let mut property = { Property::planted(TestId(key(1)), PropertyConfig::DEFAULT, plant, alloc) };
-    let mut out = LinearGuard::new(CapVec::new(), |values: CapVec<PropAct>| values.drop_with(alloc));
+    let mut out = LinearGuard::new(CapVec::new(), |values: CapVec<PropAct>| drop(values));
     let (page, how) = child(&spec, fails)?;
     let board = Board::open(&page).map_err(harness)?;
     property.ended(&board, how, &mut out).map_err(harness)?;
@@ -194,7 +194,7 @@ fn drive(given: &[&[u64]], fails: Fails, plant: PropPlant) -> Result<(), Broke> 
 
 /// A first child with up to three passing given tapes, then one failing tape drawn from the case.
 fn run(tape: &Tape, plant: PropPlant) -> Result<(), Broke> {
-    let passing: GuardedVec<'static, [u64; 5]> = (0..tape.below(4, "passing tapes"))
+    let passing: GuardedVec<[u64; 5]> = (0..tape.below(4, "passing tapes"))
         .map(|_| {
             [
                 tape.below(256, "a"),
@@ -212,7 +212,7 @@ fn run(tape: &Tape, plant: PropPlant) -> Result<(), Broke> {
         tape.below(256, "m"),
         255,
     ];
-    let mut given: GuardedVec<'static, &[u64]> = passing.iter().map(|values| &values[..]).collect();
+    let mut given: GuardedVec<&[u64]> = passing.iter().map(|values| &values[..]).collect();
     given.push(&failing);
     drive(&given, Fails::Returns, plant)
 }

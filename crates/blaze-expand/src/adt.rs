@@ -91,20 +91,20 @@ pub(crate) struct Param {
 }
 
 /// The item a derive is of, by token indices of its stream.
-pub(crate) struct Adt<'a> {
+pub(crate) struct Adt {
     pub(crate) name: usize,
     pub(crate) kind: AdtKind,
     /// One for a struct, none for a union.
-    variants: Guarded<'a, Vec<Variant>>,
+    variants: Vec<Variant>,
     /// The fields of every variant, a variant's together; a union's.
-    fields: Guarded<'a, Vec<Field>>,
-    params: Guarded<'a, Vec<Param>>,
+    fields: Vec<Field>,
+    params: Vec<Param>,
     /// Each `where` predicate, without its comma.
-    predicates: Guarded<'a, Vec<Range<usize>>>,
+    predicates: Vec<Range<usize>>,
     /// Each path type of a field's type with two segments or more whose first is a type
     /// parameter (`T::Assoc`, `T::A::B`): what rustc's derives bound by the trait too
     /// (rustc_builtin_macros `find_type_parameters`), in preorder.
-    assoc: Guarded<'a, Vec<Range<usize>>>,
+    assoc: Vec<Range<usize>>,
     /// `#[repr(packed)]` (`packed(N)` too), `#[repr(wire)]` (`wire(vN)` too), or `#[blaze::bits]`:
     /// the fields may have no natural alignment of their own, so derives copy them out instead of
     /// taking references.
@@ -115,25 +115,25 @@ pub(crate) struct Adt<'a> {
     pub(crate) linear_or_must_handle: bool,
 }
 
-impl Adt<'_> {
+impl Adt {
     pub(crate) fn variants(&self) -> &[Variant] {
-        &self.variants.0
+        &self.variants
     }
 
     pub(crate) fn fields(&self) -> &[Field] {
-        &self.fields.0
+        &self.fields
     }
 
     pub(crate) fn params(&self) -> &[Param] {
-        &self.params.0
+        &self.params
     }
 
     pub(crate) fn predicates(&self) -> &[Range<usize>] {
-        &self.predicates.0
+        &self.predicates
     }
 
     pub(crate) fn assoc(&self) -> &[Range<usize>] {
-        &self.assoc.0
+        &self.assoc
     }
 
     pub(crate) fn is_enum(&self) -> bool {
@@ -174,11 +174,11 @@ impl NotAnAdt {
 }
 
 /// Reads the derive's item, `stream`, in `alloc`.
-pub(crate) fn read<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt<'a>, NotAnAdt> {
+pub(crate) fn read<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt, NotAnAdt> {
     read_in(stream, alloc)
 }
 
-fn read_in<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt<'a>, NotAnAdt> {
+fn read_in<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt, NotAnAdt> {
     let tree = crate::extent::item(stream, alloc).map_err(NotAnAdt::Syntax)?;
     let r = Reader { stream, tree: &tree };
     let root = 0;
@@ -230,11 +230,11 @@ fn read_in<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt<'a>, No
     let mut adt = Adt {
         name,
         kind,
-        variants: guard(Vec::with_capacity(variant_cap.min(OUTPUT_BYTES / size_of::<Variant>())), alloc),
-        fields: guard(Vec::with_capacity(field_cap.min(OUTPUT_BYTES / size_of::<Field>())), alloc),
-        params: guard(Vec::with_capacity(param_cap.min(OUTPUT_BYTES / size_of::<Param>())), alloc),
-        predicates: guard(Vec::with_capacity(predicate_cap.min(OUTPUT_BYTES / size_of::<Range<usize>>())), alloc),
-        assoc: guard(Vec::new(), alloc),
+        variants: Vec::with_capacity(variant_cap.min(OUTPUT_BYTES / size_of::<Variant>())),
+        fields: Vec::with_capacity(field_cap.min(OUTPUT_BYTES / size_of::<Field>())),
+        params: Vec::with_capacity(param_cap.min(OUTPUT_BYTES / size_of::<Param>())),
+        predicates: Vec::with_capacity(predicate_cap.min(OUTPUT_BYTES / size_of::<Range<usize>>())),
+        assoc: Vec::new(),
         packed,
         immovable,
         linear_or_must_handle,
@@ -242,45 +242,45 @@ fn read_in<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt<'a>, No
     if let Some(list) = tree.child(root, SyntaxKind::GENERIC_PARAM_LIST) {
         for param in tree.children(list) {
             if let Some(param) = r.param(param)? {
-                adt.params.0.push(param);
+                adt.params.push(param);
             }
         }
     }
     for clause in tree.children(root).filter(|&c| tree.kind(c) == SyntaxKind::WHERE_CLAUSE) {
         for predicate in tree.children(clause).filter(|&c| tree.kind(c) == SyntaxKind::WHERE_PRED) {
-            adt.predicates.0.push(tree.range(predicate));
+            adt.predicates.push(tree.range(predicate));
         }
     }
     match &mut adt.kind {
         AdtKind::Struct => {
-            let fields = r.fields(root, &mut adt.fields.0, &adt.params.0, &mut adt.assoc.0)?;
-            adt.variants.0.push(Variant { name, kind: fields, fields: 0..adt.fields.0.len() });
+            let fields = r.fields(root, &mut adt.fields, &adt.params, &mut adt.assoc)?;
+            adt.variants.push(Variant { name, kind: fields, fields: 0..adt.fields.len() });
         }
         AdtKind::Union => {
-            r.fields(root, &mut adt.fields.0, &adt.params.0, &mut adt.assoc.0)?;
+            r.fields(root, &mut adt.fields, &adt.params, &mut adt.assoc)?;
         }
         AdtKind::Enum { default_variant } => {
             let list = tree.child(root, SyntaxKind::VARIANT_LIST).ok_or(NotAnAdt::Malformed)?;
             for variant in tree.children(list).filter(|&c| tree.kind(c) == SyntaxKind::VARIANT) {
                 let name = tree.token(tree.child(variant, SyntaxKind::NAME).ok_or(NotAnAdt::NoName)?);
-                let start = adt.fields.0.len();
-                let fields = r.fields(variant, &mut adt.fields.0, &adt.params.0, &mut adt.assoc.0)?;
+                let start = adt.fields.len();
+                let fields = r.fields(variant, &mut adt.fields, &adt.params, &mut adt.assoc)?;
                 if default_variant.is_none() && r.is_default(variant) {
-                    *default_variant = Some(adt.variants.0.len());
+                    *default_variant = Some(adt.variants.len());
                 }
-                adt.variants.0.push(Variant { name, kind: fields, fields: start..adt.fields.0.len() });
+                adt.variants.push(Variant { name, kind: fields, fields: start..adt.fields.len() });
             }
         }
     }
     Ok(adt)
 }
 
-struct Reader<'s, 't> {
+struct Reader<'s> {
     stream: &'s TokenStream<'s>,
-    tree: &'s Tree<'t>,
+    tree: &'s Tree,
 }
 
-impl Reader<'_, '_> {
+impl Reader<'_> {
     /// The keyword or plain name `word` at `at` (not `r#word`).
     fn word(&self, at: usize, word: &str) -> bool {
         matches!(self.stream.tokens().get(at).map(|t| t.kind), Some(TokenKind::Ident { raw: Raw::No, .. }))

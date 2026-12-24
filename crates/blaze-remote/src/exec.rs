@@ -151,7 +151,7 @@ pub struct Batch<'a> {
 
 impl Drop for Batch<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.actions, cap::Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.actions, cap::Vec::new()));
     }
 }
 
@@ -165,7 +165,7 @@ impl Eq for Batch<'_> {}
 
 fn buffer<'a, T>(len: usize, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a>, AllocFailure> {
     let items = { <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len)? };
-    Ok(LinearGuard::new(items, move |v: cap::Vec<T>| v.drop_with(alloc)))
+    Ok(LinearGuard::new(items, move |v: cap::Vec<T>| drop(v)))
 }
 
 fn put_ref(out: &mut cap::Vec<u8>, it: &RecordRef) -> Result<(), AllocFailure> {
@@ -451,7 +451,7 @@ pub fn run<'a>(
     LinearGuard<cap::Vec<Outcome<'a>>, impl FnOnce(cap::Vec<Outcome<'a>>) + 'a>,
 ), RunError> {
     let mut made = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<(RecordRef, cap::Vec<u8>)>| {
-        v.into_iter().rev().for_each(|(_, bytes)| bytes.drop_with(alloc));
+        v.into_iter().rev().for_each(|(_, bytes)| drop(bytes));
     });
     made.try_reserve_exact(batch.actions.len()).map_err(blaze_own::AllocFailure::from).map_err(RunError::Allocate)?;
     let mut outcomes = buffer(batch.actions.len(), alloc).map_err(RunError::Allocate)?;

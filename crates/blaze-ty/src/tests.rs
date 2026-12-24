@@ -47,16 +47,16 @@ impl Default for Model {
 
 impl Drop for Model {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.nodes, Vec::new()).drop_with(heap().alloc());
+        drop(blaze_own::replace_linear(&mut self.nodes, Vec::new()));
     }
 }
 
-fn collect_vec<T>(items: impl IntoIterator<Item = T>) -> Guard<'static, Vec<T>> {
+fn collect_vec<T>(items: impl IntoIterator<Item = T>) -> Vec<T> {
     let items = items.into_iter();
     let alloc = heap().alloc();
-    let mut out = guard({ Vec::with_capacity(items.size_hint().0) }, alloc);
+    let mut out = { Vec::with_capacity(items.size_hint().0) };
     for item in items {
-        out.0.push(item);
+        out.push(item);
     }
     out
 }
@@ -141,7 +141,7 @@ fn build(tys: &mut Tys<'_>, m: &Model, at: usize, vars: &[Ty], params: Option<&[
         M::Var(v) => vars[*v],
         M::Tuple(k) => {
             let kids = collect_vec(k.iter().map(|c| build(tys, m, *c, vars, params)));
-            tys.tuple_of(&kids.0)
+            tys.tuple_of(&kids)
         }
         M::Ref(k) => {
             let t = build(tys, m, *k, vars, params);
@@ -153,7 +153,7 @@ fn build(tys: &mut Tys<'_>, m: &Model, at: usize, vars: &[Ty], params: Option<&[
         }
         M::Adt(d, k) => {
             let kids = collect_vec(k.iter().map(|c| build(tys, m, *c, vars, params)));
-            let l = tys.mk_ty_list(&kids.0);
+            let l = tys.mk_ty_list(&kids);
             let def = tys.def(key(*d));
             tys.adt(def, l)
         }
@@ -182,7 +182,7 @@ fn interning_is_structural() {
 /// Robinson unification over the model: the slow reference.
 fn model_unify(m: &Model, a: usize, b: usize, sub: &mut [Option<usize>]) -> bool {
     let mut work = collect_vec([(a, b)]);
-    while let Some((x, y)) = work.0.pop() {
+    while let Some((x, y)) = work.pop() {
         let x = walk(m, x, sub);
         let y = walk(m, y, sub);
         match (&m.nodes[x], &m.nodes[y]) {
@@ -204,7 +204,7 @@ fn model_unify(m: &Model, a: usize, b: usize, sub: &mut [Option<usize>]) -> bool
                     return false;
                 }
                 for pair in p.iter().copied().zip(q.iter().copied()) {
-                    {  work.0.push(pair); }
+                    {  work.push(pair); }
                 }
             }
             (M::Adt(d, p), M::Adt(e, q)) => {
@@ -212,10 +212,10 @@ fn model_unify(m: &Model, a: usize, b: usize, sub: &mut [Option<usize>]) -> bool
                     return false;
                 }
                 for pair in p.iter().copied().zip(q.iter().copied()) {
-                    {  work.0.push(pair); }
+                    {  work.push(pair); }
                 }
             }
-            (M::Ref(p), M::Ref(q)) | (M::Slice(p), M::Slice(q)) => {  work.0.push((*p, *q)) },
+            (M::Ref(p), M::Ref(q)) | (M::Slice(p), M::Slice(q)) => {  work.push((*p, *q)) },
             (p, q) => {
                 if p != q {
                     return false;
@@ -238,12 +238,12 @@ fn walk(m: &Model, mut x: usize, sub: &[Option<usize>]) -> usize {
 
 fn occurs(m: &Model, v: usize, t: usize, sub: &[Option<usize>]) -> bool {
     let mut work = collect_vec([t]);
-    while let Some(x) = work.0.pop() {
+    while let Some(x) = work.pop() {
         let x = walk(m, x, sub);
         match &m.nodes[x] {
             M::Var(w) if *w == v => return true,
-            M::Tuple(k) | M::Adt(_, k) => {  work.0.extend_from_slice(k) },
-            M::Ref(k) | M::Slice(k) => {  work.0.push(*k) },
+            M::Tuple(k) | M::Adt(_, k) => {  work.extend_from_slice(k) },
+            M::Ref(k) | M::Slice(k) => {  work.push(*k) },
             M::Bool | M::I32 | M::U8 | M::Param(_) | M::Var(_) => {}
         }
     }
@@ -262,7 +262,7 @@ fn unify_matches_robinson() {
 
         let mut cx = TyCx::new_in(blaze_own::testing::heap().alloc());
         let vars = collect_vec((0..nvars).map(|_| cx.next_ty_var()));
-        let vars = vars.0.as_slice();
+        let vars = vars.as_slice();
         let ta = build(&mut cx.tys, &m, a, vars, None);
         let tb = build(&mut cx.tys, &m, b, vars, None);
         let got = cx.eq(ta.arg(), tb.arg(), &mut AllInvariant);
@@ -310,7 +310,7 @@ fn snapshots(tape: &Tape, p: SnapPlant) -> Result<(), Broke> {
         kept += usize::from(random_op(tape, &mut cx, &vars));
     }
     let before = collect_vec(vars.iter().map(|v| cx.resolve_ty(*v)));
-    let before = before.0.as_slice();
+    let before = before.as_slice();
     let s = cx.snapshot();
     let ops = 1 + tape.index(6, "ops");
     for _ in 0..ops {
@@ -384,13 +384,13 @@ fn substitution_matches_the_model() {
 
 fn reaches(m: &Model, from: usize, to: usize) -> bool {
     let mut work = collect_vec([from]);
-    while let Some(x) = work.0.pop() {
+    while let Some(x) = work.pop() {
         if x == to {
             return true;
         }
         match &m.nodes[x] {
-            M::Tuple(k) | M::Adt(_, k) => {  work.0.extend_from_slice(k) },
-            M::Ref(k) | M::Slice(k) => {  work.0.push(*k) },
+            M::Tuple(k) | M::Adt(_, k) => {  work.extend_from_slice(k) },
+            M::Ref(k) | M::Slice(k) => {  work.push(*k) },
             M::Bool | M::I32 | M::U8 | M::Param(_) | M::Var(_) => {}
         }
     }
@@ -627,9 +627,9 @@ fn tape_op(tape: &Tape, cx: &mut TyCx<'_>, v: &Tape4) {
 }
 
 /// Every variable of every table, by its row, with the kind the binding log names it by.
-fn every_var(cx: &TyCx<'_>) -> Guard<'static, Vec<(crate::VarId, Node)>> {
+fn every_var(cx: &TyCx<'_>) -> Vec<(crate::VarId, Node)> {
     use crate::kind::{ct, ty};
-    let mut out = guard(Vec::new(), heap().alloc());
+    let mut out = Vec::new();
     for (kind, tag, k) in [
         (VarKind::Ty, crate::ids::TAG_TY, ty::TY_VAR),
         (VarKind::Int, crate::ids::TAG_TY, ty::INT_VAR),
@@ -639,7 +639,7 @@ fn every_var(cx: &TyCx<'_>) -> Guard<'static, Vec<(crate::VarId, Node)>> {
         for i in 0..cx.vars.var_count(kind) {
             let Ok(index) = u32::try_from(i) else { panic!("variable index exceeds u32") };
             let row = cx.var_row(tag, k, index);
-            {  out.0.push((crate::VarId { kind, index }, Node((row << 2) | tag))); }
+            {  out.push((crate::VarId { kind, index }, Node((row << 2) | tag))); }
         }
     }
     out
@@ -654,8 +654,8 @@ fn probe_node(cx: &TyCx<'_>, n: Node) -> Node {
 }
 
 /// The unbound roots, whose `probe` is themselves.
-fn unbound_roots(cx: &TyCx<'_>) -> Guard<'static, Vec<crate::VarId>> {
-    collect_vec(every_var(cx).0.iter().copied().filter(|(_, n)| probe_node(cx, *n) == *n).map(|(v, _)| v))
+fn unbound_roots(cx: &TyCx<'_>) -> Vec<crate::VarId> {
+    collect_vec(every_var(cx).iter().copied().filter(|(_, n)| probe_node(cx, *n) == *n).map(|(v, _)| v))
 }
 
 fn binding_log(tape: &Tape, plant: Plant) -> Result<(), Broke> {
@@ -670,9 +670,9 @@ fn binding_log(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         }
         // (2): probe equals shallow_resolve and writes nothing.
         let undo = cx.vars.undo_len();
-        let probed = collect_vec(every_var(&cx).0.iter().map(|(_, n)| (*n, probe_node(&cx, *n))));
+        let probed = collect_vec(every_var(&cx).iter().map(|(_, n)| (*n, probe_node(&cx, *n))));
         oracle(cx.vars.undo_len() == undo, || format!("step {step}: probing wrote {} undo entries", cx.vars.undo_len() - undo))?;
-        for &(n, p) in probed.0.iter() {
+        for &(n, p) in probed.iter() {
             let s = match n.as_ty() {
                 Some(t) => cx.shallow_resolve(t).node(),
                 None => cx.shallow_resolve_const(n.konst()).node(),
@@ -684,12 +684,12 @@ fn binding_log(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         let before = cx.vars.bindings().len();
         tape_op(tape, &mut cx, &v);
         let after = unbound_roots(&cx);
-        let mut changed = collect_vec(roots.0.iter().filter(|r| !after.0.contains(r)).copied());
+        let mut changed = collect_vec(roots.iter().filter(|r| !after.contains(r)).copied());
         let mut logged = collect_vec(cx.vars.bindings()[before..].iter().copied());
-        changed.0.sort_unstable();
-        logged.0.sort_unstable();
-        logged.0.dedup();
-        let (changed, logged) = (changed.0.as_slice(), logged.0.as_slice());
+        changed.sort_unstable();
+        logged.sort_unstable();
+        logged.dedup();
+        let (changed, logged) = (changed.as_slice(), logged.as_slice());
         oracle(changed == logged, || format!("step {step}: the log grew by {logged:?}, the roots that changed are {changed:?}"))?;
         if tape.one_in(3, "close") {
             if let Some((s, len)) = snaps.pop() {

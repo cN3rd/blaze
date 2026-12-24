@@ -434,11 +434,11 @@ pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request
     let mut c = Cursor { remaining: toks, end };
     let mut module: Option<&'r str> = None;
     let mut link: Option<&'r str> = None;
-    let mut seen = crate::scoped(BTreeSet::<(Arg, &'r str)>::new(), alloc);
+    let mut seen = BTreeSet::<(Arg, &'r str)>::new();
     let mut inline_bodies: Option<bool> = None;
     // Each `macro_fn` with its parameters, as written; laid out sorted at the end.
-    let mut macro_fns = crate::scoped(Vec::<(MacroFn<'r>, Tok<'r>)>::new(), alloc);
-    let mut written_params = crate::scoped(Vec::<MacroParam<'r>>::new(), alloc);
+    let mut macro_fns = Vec::<(MacroFn<'r>, Tok<'r>)>::new();
+    let mut written_params = Vec::<MacroParam<'r>>::new();
     let mut count = 0usize;
     while let Some(word) = c.take() {
         count += 1;

@@ -771,8 +771,8 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
                     .str_to_tag_u16(rest)
                     .ok_or(LiteralUnionError::InvalidWireValue);
             }
-            let mut decoded = guard({ Vec::with_capacity(rest.len()) }, self.alloc);
-            return self.escaped_tag(rest.as_bytes(), &mut decoded.0);
+            let mut decoded = { Vec::with_capacity(rest.len()) };
+            return self.escaped_tag(rest.as_bytes(), &mut decoded);
         }
         if !is_rfc8259_json_int(trimmed) {
             return Err(LiteralUnionError::InvalidWireValue);
@@ -940,7 +940,7 @@ mod tests {
                 if cause.kind() == &core::num::IntErrorKind::PosOverflow
         ));
         // The public decoder takes &str, so inject malformed bytes at the escape decoder.
-        let mut decoded = super::guard(super::Vec::new(), alloc);
+        let mut decoded = super::Vec::new();
         assert!(matches!(
             set.escaped_tag(b"a\xff", &mut decoded.0),
             Err(LiteralUnionError::InvalidUtf8(cause))

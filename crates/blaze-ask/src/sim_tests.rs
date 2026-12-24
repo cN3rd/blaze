@@ -110,7 +110,7 @@ fn world(tape: &Tape, cycle: bool) -> World {
 /// Whether some body's facts lead to the planted cycle.
 fn reaches_cycle(w: &World, alloc: Alloc<'_>) -> bool {
     let mut seen = [false; MOST_FACTS];
-    let mut work = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    let mut work = LinearGuard::new(Vec::new(), |v| drop(v));
     work.extend(w.early.iter().flatten().chain(w.late.iter().flatten()).copied());
     while let Some(f) = work.pop() {
         if seen[f] {
@@ -219,7 +219,7 @@ fn run_case(tape: &Tape, p: P, alloc: Alloc<'static>) -> Result<(), Broke> {
         P::Ask(pl) => pl,
         P::Clean | P::Restart => Plant::Clean,
     };
-    let mut bs = LinearGuard::new(Vec::with_capacity(bodies), |v| v.drop_with(alloc));
+    let mut bs = LinearGuard::new(Vec::with_capacity(bodies), |v| drop(v));
     for b in 0..bodies {
         bs.push(Body {
             asker: Asker::new(AskerOpts { board: &board, me: TaskId(u32::try_from(b).expect("at most three bodies")), alloc, plant, .. }),
@@ -235,9 +235,9 @@ fn run_case(tape: &Tape, p: P, alloc: Alloc<'static>) -> Result<(), Broke> {
     }
     let starts = RefCell::new([0u32; MOST_FACTS]);
     let broke = RefCell::new(None);
-    let mut cycles = LinearGuard::new(Vec::<Vec<usize>>::new(), |v| v.drop_with_alloc_elems(alloc));
-    let mut runnable = LinearGuard::new(Vec::with_capacity(bodies), |v| v.drop_with(alloc));
-    let mut woken = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    let mut cycles = LinearGuard::new(Vec::<Vec<usize>>::new(), |v| drop(v));
+    let mut runnable = LinearGuard::new(Vec::with_capacity(bodies), |v| drop(v));
+    let mut woken = LinearGuard::new(Vec::new(), |v| drop(v));
     let mut failures = 0u32;
     let mut finished = false;
     for _ in 0..4000 {
@@ -301,7 +301,7 @@ fn run_case(tape: &Tape, p: P, alloc: Alloc<'static>) -> Result<(), Broke> {
             Ok(Asked::Yielded) => false,
             Err(AskError::Cycle { needs }) => {
                 cycles.reserve(1);
-                let mut got = LinearGuard::new(Vec::with_capacity(needs.len()), |v| v.drop_with(alloc));
+                let mut got = LinearGuard::new(Vec::with_capacity(needs.len()), |v| drop(v));
                 got.extend(needs.iter().map(fact_of));
                 got.sort_unstable();
                 cycles.push(LinearGuard::dismiss(got));

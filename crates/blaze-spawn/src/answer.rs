@@ -78,7 +78,7 @@ impl DropWith<Alloc<'_>> for Seen {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         match self {
-            Self::Read { path, .. } | Self::Miss { path } | Self::List { path, .. } => path.drop_with(alloc),
+            Self::Read { path, .. } | Self::Miss { path } | Self::List { path, .. } => drop(path),
         }
     }
 }
@@ -100,9 +100,9 @@ impl fmt::Debug for Written {
 impl DropWith<Alloc<'_>> for Written {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.path.drop_with(alloc);
+        drop(self.path);
         if let Some(bytes) = self.bytes {
-            bytes.drop_with(alloc);
+            drop(bytes);
         }
     }
 }
@@ -123,8 +123,8 @@ pub struct SpawnAnswer {
 impl DropWith<Alloc<'_>> for SpawnAnswer {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        self.stdout.drop_with(alloc);
-        self.stderr.drop_with(alloc);
+        drop(self.stdout);
+        drop(self.stderr);
         self.written.drop_with_alloc_elems(alloc);
         self.seen.drop_with_alloc_elems(alloc);
     }
@@ -170,7 +170,7 @@ impl DropWith<Alloc<'_>> for AnswerError {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         match self {
-            Self::WrittenTwice { path } | Self::SeenTwice { path } | Self::Path { path } => path.drop_with(alloc),
+            Self::WrittenTwice { path } | Self::SeenTwice { path } | Self::Path { path } => drop(path),
         }
     }
 }
@@ -307,7 +307,7 @@ impl SpawnAnswer {
             };
             let path = LinearGuard::new(
                 blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?,
-                |text| text.drop_with(alloc),
+                |text| drop(text),
             );
             let bytes = match bytes {
                 Some(data) => Some(blaze_own::cap::try_to_vec(data).map_err(Malformed::Allocation)?),

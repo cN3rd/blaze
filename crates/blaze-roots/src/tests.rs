@@ -345,8 +345,8 @@ fn roots_and_read_list_handle_more_than_255_roots_and_enforce_cap() {
 fn check_many_roots(alloc: Alloc<'_>) {
     let Ok(glob) = Glob::new("**") else { panic!("glob") };
     let globs = [glob];
-    let mut list = LinearGuard::new(CapVec::with_capacity(300), |v| v.drop_with(alloc));
-    let mut spellings = LinearGuard::new(CapVec::<CapString>::with_capacity(300), |v| v.drop_with_alloc_elems(alloc));
+    let mut list = LinearGuard::new(CapVec::with_capacity(300), |v| drop(v));
+    let mut spellings = LinearGuard::new(CapVec::<CapString>::with_capacity(300), |v| drop(v));
     for idx in 0..298usize {
         list.push(Root { name: "tree", kind: RootKind::Tree { tree: Digest([u8::try_from(idx & 0xff).unwrap_or(0); 32]) } });
         let mut s = CapString::with_capacity(13);
@@ -382,7 +382,7 @@ fn check_many_roots(alloc: Alloc<'_>) {
     assert_ne!(roots_256.digest(), roots_257.digest());
     assert_ne!(roots_257.digest(), roots.digest());
 
-    let mut mount_list = LinearGuard::new(CapVec::with_capacity(spellings.len()), |v| v.drop_with(alloc));
+    let mut mount_list = LinearGuard::new(CapVec::with_capacity(spellings.len()), |v| drop(v));
     for (at, spelling) in spellings.iter().enumerate() {
         let Ok(id) = RootId::from_index(at) else { panic!("valid root id") };
         mount_list.push(Mount { spelling: spelling.as_str().as_bytes(), root: id });
@@ -421,7 +421,7 @@ fn check_many_roots(alloc: Alloc<'_>) {
 
     // Negative control: MOST_ROOTS + 1 must fail cleanly with RootsError::TooMany.
     assert_eq!(RootId::from_index(crate::MOST_ROOTS), Err(crate::RootsError::TooMany { most: crate::MOST_ROOTS }));
-    let mut over = LinearGuard::new(CapVec::with_capacity(crate::MOST_ROOTS + 1), |v| v.drop_with(alloc));
+    let mut over = LinearGuard::new(CapVec::with_capacity(crate::MOST_ROOTS + 1), |v| drop(v));
     for _ in 0..=crate::MOST_ROOTS {
         over.push(Root { name: "t", kind: RootKind::Tree { tree: Digest([0; 32]) } });
     }

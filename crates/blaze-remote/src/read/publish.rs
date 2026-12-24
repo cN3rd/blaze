@@ -125,7 +125,7 @@ pub fn publish_bound<'a>(
     }
     let mut summaries = BTreeMap::new_in(alloc);
     let mut prefix_len = crate::wide(form::HEAD_LEN + form::MANIFEST_HEADER);
-    let mut rows = LinearGuard::new(cap::Vec::<Row>::new(), |v| v.drop_with(alloc));
+    let mut rows = LinearGuard::new(cap::Vec::<Row>::new(), |v| drop(v));
     let mut wire_encoder = wire_segment::WireSegmentEncoder::new_in(alloc);
     for &bytes in segments {
         let described = check_segment(bytes)?;
@@ -149,7 +149,7 @@ pub fn publish_bound<'a>(
         }
         let mut remaining = described.index_at - crate::wide(blaze_keyed::store::HEADER);
         let mut index: Vec<u8, Alloc<'_>> = Vec::try_with_capacity_in(count * REMOTE_ENTRY, alloc).map_err(blaze_own::AllocFailure::from)?;
-        let mut keys = LinearGuard::new({ <cap::Vec::<ContentId> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
+        let mut keys = LinearGuard::new({ <cap::Vec::<ContentId> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)? }, |v| drop(v));
         for (i, raw) in (0..described.count).zip(run) {
             let entry = Entry::decode(raw).map_err(|what| PublishError::Entry { segment: described.digest, index: i, what })?;
             let payload = payload(bytes, &entry, described.digest, i)?;
@@ -162,7 +162,7 @@ pub fn publish_bound<'a>(
         }
         let page_size = crate::index(page_entries);
         let chunks = index.chunks(page_size * REMOTE_ENTRY);
-        let mut digests = LinearGuard::new({ <cap::Vec::<ContentId> as blaze_own::cap::TryAlloc>::try_reserved(chunks.len()).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
+        let mut digests = LinearGuard::new({ <cap::Vec::<ContentId> as blaze_own::cap::TryAlloc>::try_reserved(chunks.len()).map_err(blaze_own::AllocFailure::from)? }, |v| drop(v));
         digests.extend(chunks.map(form::page_digest));
         let summary = form::encode_summary(described.digest, keys.as_slice(), page_entries, digests.as_slice(), alloc)
             .map_err(|error| match error {
@@ -243,8 +243,8 @@ pub fn seal_pack_index<'a>(
     sealed_objects: &[Sealed<'_>],
     alloc: Alloc<'a>,
 ) -> Result<Sealed<'a>, PublishError> {
-    let mut pack_segs = LinearGuard::new(cap::Vec::<PackSegment>::new(), |v| v.drop_with(alloc));
-    let mut pack_recs = LinearGuard::new(cap::Vec::<PackRecord>::new(), |v| v.drop_with(alloc));
+    let mut pack_segs = LinearGuard::new(cap::Vec::<PackSegment>::new(), |v| drop(v));
+    let mut pack_recs = LinearGuard::new(cap::Vec::<PackRecord>::new(), |v| drop(v));
     let mut seen = BTreeSet::new_in(alloc);
     let mut wires = BTreeMap::new_in(alloc);
     if namespace == Namespace::LOCAL {

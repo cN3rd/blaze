@@ -18,7 +18,7 @@ mod unified;
 pub(crate) type ScratchValues = LinearGuard<cap::Vec<u64>, fn(cap::Vec<u64>)>;
 
 pub(crate) fn scratch_values() -> ScratchValues {
-    let release: fn(cap::Vec<u64>) = |values| values.drop_with(heap().alloc());
+    let release: fn(cap::Vec<u64>) = |values| drop(values);
     LinearGuard::new(cap::Vec::new(), release)
 }
 

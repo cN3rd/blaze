@@ -414,7 +414,7 @@ mod tests {
     fn tier_up_messages_round_trip_canonical_cbor_and_reject_cuts() {
         let alloc = blaze_own::testing::heap().alloc();
         let req = TierUpUp::Request(TierUpRequest { slot: Slot(17), symbol: Symbol([0x42; 32]) });
-        let mut buf = LinearGuard::new(CapVec::new(), move |bytes| bytes.drop_with(alloc));
+        let mut buf = LinearGuard::new(CapVec::new(), move |bytes| drop(bytes));
         req.encode_into(9, &mut (&mut *buf, alloc)).expect("encode TierUpRequest");
         let (item, took) = split(&buf).expect("split").expect("whole");
         assert_eq!(took, buf.len());
@@ -522,7 +522,7 @@ mod tests {
     #[test]
     fn osr_messages_round_trip_canonical_cbor_and_validate_bounds() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut buf = LinearGuard::new(CapVec::new(), move |bytes| bytes.drop_with(alloc));
+        let mut buf = LinearGuard::new(CapVec::new(), move |bytes| drop(bytes));
 
         // 1. `TierUpUp::OsrRequest` canonical CBOR round-trip + truncation rejection.
         let osr_req = TierUpUp::OsrRequest {

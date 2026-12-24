@@ -700,7 +700,7 @@ mod tests {
     fn message_batch<'a>(count: u8, first: u8, alloc: Alloc<'a>) -> LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'a>
     {
         let capacity = usize::from(count) * BATCH_MESSAGE;
-        let mut bytes = LinearGuard::new(cap::Vec::<u8>::with_capacity(capacity), move |v| v.drop_with(alloc));
+        let mut bytes = LinearGuard::new(cap::Vec::<u8>::with_capacity(capacity), move |v| drop(v));
         let prefix = crate::ok(u32::try_from(BATCH_BODY)).to_be_bytes();
         for idx in 0..count {
             bytes.extend_from_slice(&prefix);
@@ -749,7 +749,7 @@ mod tests {
         let mut parent_inbox = blaze_own::Vec::with_capacity_in(BATCH_MESSAGE + READ_MOST, alloc);
         let mut child_inbox = blaze_own::Vec::with_capacity_in(BATCH_MESSAGE + READ_MOST, alloc);
         let received = |len| {
-            LinearGuard::new(cap::Vec::<u8>::with_capacity(len), move |v| v.drop_with(alloc))
+            LinearGuard::new(cap::Vec::<u8>::with_capacity(len), move |v| drop(v))
         };
         let mut parent_got = received(expected_child_len);
         let mut child_got = received(expected_parent_len);

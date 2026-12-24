@@ -229,10 +229,10 @@ use std::panic;
                         v.push(i);
                     }
                     let sum = v.iter().sum::<u64>();
-                    v.drop_with(bump);
+                    drop(v);
                     let txt = cap::String::from("nested-scratch");
                     let matches = txt.as_str() == "nested-scratch";
-                    txt.drop_with(bump);
+                    drop(txt);
                     assert!(matches);
                     sum
                 }
@@ -320,7 +320,7 @@ use std::panic;
                 let mut v = cap::Vec::with_capacity(32);
                 v.extend_from_slice(&[5u64, 15, 25]);
                 let sum = v.iter().sum::<u64>();
-                v.drop_with(bump);
+                drop(v);
                 sum
             }
         });
@@ -421,11 +421,11 @@ use std::panic;
                     v.push(i);
                 }
                 let sum = v.iter().copied().sum::<u64>();
-                v.drop_with(arena);
+                drop(v);
                 let mut s = cap::String::from("region:");
                 let appended = Ok::<_, blaze_own::AllocFailure>(s.push_str("arena"));
                 let matches = s.as_str() == "region:arena";
-                s.drop_with(arena);
+                drop(s);
                 crate::ok(appended);
                 assert!(matches);
                 sum

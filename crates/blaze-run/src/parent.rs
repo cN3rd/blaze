@@ -106,23 +106,23 @@ pub use blaze_code::Read;
 
 /// What the compiler made of one function: its fast-tier code record (written to the store by
 /// the compile's task before it ends), the slots its code calls through, and its read list.
-pub struct FastRecord<'a> {
+pub struct FastRecord {
     pub code: CodeRef,
-    pub callees: GuardedVec<'a, SlotId>,
-    pub reads: GuardedVec<'a, Read>,
+    pub callees: GuardedVec<SlotId>,
+    pub reads: GuardedVec<Read>,
 }
 
 /// The fast tier's compiler: the type checker and codegen behind one call (the real one comes
 /// from the new item layer, bottom.md). A pure function of what it reads: it returns its record
 /// or the records it lacks, and never waits. Its driver calls it for each [`Effect::Compile`].
 pub trait Compiler {
-    fn compile<'a>(&mut self, key: CodeKey, alloc: Alloc<'a>) -> Result<Made<'a, FastRecord<'a>>, Why>;
+    fn compile<'a>(&mut self, key: CodeKey, alloc: Alloc<'a>) -> Result<Made<FastRecord>, Why>;
 }
 
 /// How one entry of a compile ended, as its driver hands it back. One lifetime: a record's
 /// allocator outlives the borrow of it, and the parent reads only its code and callees.
 pub enum Compiled<'r> {
-    Record(&'r FastRecord<'r>),
+    Record(&'r FastRecord),
     Need(&'r [RecordKey]),
     Failed(Why),
 }
@@ -323,13 +323,13 @@ pub struct Parent<'id, 'a> {
     deadlines: BTreeSet<(Nanos, SlotId)>,
     queues: [VecDeque<SlotId>; 3],
     /// Each record being made, and the slots whose compiles lack it: the few in flight.
-    making: BTreeMap<RecordKey, GuardedVec<'a, SlotId>>,
+    making: BTreeMap<RecordKey, GuardedVec<SlotId>>,
     running: u32,
     running_background: u32,
     /// What this run placed before `main`, in order: the next startup image.
-    placed: GuardedVec<'a, Placement>,
+    placed: GuardedVec<Placement>,
     /// The image this run started from (empty without one), and whether one was given.
-    image: GuardedVec<'a, Placement>,
+    image: GuardedVec<Placement>,
     warmed: bool,
     start: Start,
     now: Nanos,
@@ -356,7 +356,7 @@ impl<'id, 'a> Parent<'id, 'a> {
             }
             return Ok(ids);
         }
-        let mut pairs = LinearGuard::new(Vec::with_capacity(functions.len()), |v| v.drop_with(alloc));
+        let mut pairs = LinearGuard::new(Vec::with_capacity(functions.len()), |v| drop(v));
         pairs.extend(functions.iter().map(|function| (function.instance, function.code)));
         pairs.sort_unstable_by_key(|(instance, _)| *instance);
         if let Some(at) = pairs.iter().zip(pairs.iter().skip(1)).position(|(a, b)| a.0 >= b.0) {
@@ -391,7 +391,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         let n = functions.len();
         let slots = u32::try_from(n).map_err(|_| Error::Full { most: u32::MAX })?;
         let ids = { let alloc = raw; Self::index_functions(functions, alloc) }?;
-        let ids = LinearGuard::new(ids, |ids| ids.drop_with(raw));
+        let ids = LinearGuard::new(ids, |ids| drop(ids));
         let mut table = Rows::try_with_capacity_in(alloc, n).map_err(|cause| Error::Config {
             what: match cause {
                 AllocFailure::CapacityOverflow { .. } => "parent slot table exceeds address space",
@@ -496,7 +496,7 @@ impl<'id, 'a> Parent<'id, 'a> {
     /// places them before the child's first ask: the Welcome's known slots. A hint, never a
     /// proof: a row is looked up by its slot's key as any need is, and a row the store lacks is
     /// a miss like any other, compiled only when asked.
-    pub fn warm(&mut self, image: Option<&[Placement]>, out: &mut GuardedVec<'_, Effect>) -> Result<(), Error> {
+    pub fn warm(&mut self, image: Option<&[Placement]>, out: &mut GuardedVec<Effect>) -> Result<(), Error> {
         if self.warmed || self.start != Start::NotYet {
             return Err(Error::WarmLate);
         }
@@ -519,7 +519,7 @@ impl<'id, 'a> Parent<'id, 'a> {
 
     /// `main` returned: the image is written when what was placed before it differs, in set or
     /// order, from the image the run started from.
-    pub fn ended(&mut self, out: &mut GuardedVec<'_, Effect>) {
+    pub fn ended(&mut self, out: &mut GuardedVec<Effect>) {
         if self.placed.as_slice() != self.image.as_slice() {
             out.push(Effect::WriteImage);
         }
@@ -531,7 +531,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         needed: &[SlotId],
         history: &[SlotId],
         now: Nanos,
-        out: &mut GuardedVec<'_, Effect>,
+        out: &mut GuardedVec<Effect>,
     ) -> Result<(), Error> {
         if self.start != Start::NotYet {
             return Err(Error::StartedTwice);
@@ -542,7 +542,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         // Reserve the entire start before emitting lookups. A capacity refusal
         // must leave no partial start that could later emit Begin.
         let alloc = self.alloc;
-        let mut startup = LinearGuard::new(BTreeSet::new(), |set| set.drop_with(alloc));
+        let mut startup = LinearGuard::new(BTreeSet::new(), |set| drop(set));
         let available = idx(self.config.most_waiters).saturating_sub(self.waiters.len());
         for slot in needed {
             match self.state(*slot) {
@@ -580,7 +580,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         thread: ThreadId,
         slot: SlotId,
         now: Nanos,
-        out: &mut GuardedVec<'_, Effect>,
+        out: &mut GuardedVec<Effect>,
     ) -> Result<(), Error> {
         self.check(slot)?;
         self.now = self.now.max(now);
@@ -617,7 +617,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         slots: &[SlotId],
         hooks: Hooks,
         on: bool,
-        out: &mut GuardedVec<'_, Effect>,
+        out: &mut GuardedVec<Effect>,
     ) -> Result<(), Error> {
         for slot in slots {
             self.check(*slot)?;
@@ -643,7 +643,7 @@ impl<'id, 'a> Parent<'id, 'a> {
 
     /// The tier made optimized `code` for `slot`: its code from now, published at once (a stub
     /// in front of it stays in front of the new body).
-    pub fn tiered(&mut self, slot: SlotId, code: CodeRef, out: &mut GuardedVec<'_, Effect>) -> Result<(), Error> {
+    pub fn tiered(&mut self, slot: SlotId, code: CodeRef, out: &mut GuardedVec<Effect>) -> Result<(), Error> {
         self.check(slot)?;
         let State::Ready { .. } = self.state(slot) else {
             return Err(Error::NotReady { slot });
@@ -671,7 +671,7 @@ impl<'id, 'a> Parent<'id, 'a> {
     }
 
     /// Wants `slot` at `priority`: looked up first, or moved up in its queue.
-    fn want(&mut self, slot: SlotId, priority: Priority, out: &mut GuardedVec<'_, Effect>) {
+    fn want(&mut self, slot: SlotId, priority: Priority, out: &mut GuardedVec<Effect>) {
         match self.state(slot) {
             State::Unasked => {
                 self.set(slot, State::Looking { priority });
@@ -708,7 +708,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         &mut self,
         slot: SlotId,
         found: Option<Found<'_>>,
-        out: &mut GuardedVec<'_, Effect>,
+        out: &mut GuardedVec<Effect>,
     ) -> Result<(), Error> {
         self.check(slot)?;
         let State::Looking { priority } = self.state(slot) else {
@@ -741,7 +741,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         slot: SlotId,
         ended: Compiled<'_>,
         now: Nanos,
-        out: &mut GuardedVec<'_, Effect>,
+        out: &mut GuardedVec<Effect>,
     ) -> Result<(), Error> {
         self.check(slot)?;
         let (priority, deadline, late) = match self.state(slot) {
@@ -801,7 +801,7 @@ impl<'id, 'a> Parent<'id, 'a> {
 
     /// The record `key` was made (or could not be): each compile that lacked it is entered again
     /// once it lacks nothing, or fails with the record's error.
-    pub fn made(&mut self, key: RecordKey, result: Result<(), Why>, out: &mut GuardedVec<'_, Effect>) -> Result<(), Error> {
+    pub fn made(&mut self, key: RecordKey, result: Result<(), Why>, out: &mut GuardedVec<Effect>) -> Result<(), Error> {
         let slots = { let alloc = self.alloc; self.making.remove(&key) };
         let Some(slots) = slots else {
             return Err(Error::NotNeeded { key });
@@ -827,7 +827,7 @@ impl<'id, 'a> Parent<'id, 'a> {
     }
 
     /// The driver's clock: every compile past its deadline fails its askers.
-    pub fn tick(&mut self, now: Nanos, out: &mut GuardedVec<'_, Effect>) {
+    pub fn tick(&mut self, now: Nanos, out: &mut GuardedVec<Effect>) {
         self.now = self.now.max(now);
         for slot in expired(&self.deadlines, self.now, self.alloc) {
             // State::deadline indexes only pending work. Only a compile already
@@ -846,7 +846,7 @@ impl<'id, 'a> Parent<'id, 'a> {
     }
 
     /// `slot` has code: kept, published, its askers answered, its callees wanted.
-    fn has_code(&mut self, slot: SlotId, tier: Tier, code: CodeRef, callees: &[SlotId], out: &mut GuardedVec<'_, Effect>) {
+    fn has_code(&mut self, slot: SlotId, tier: Tier, code: CodeRef, callees: &[SlotId], out: &mut GuardedVec<Effect>) {
         self.set(slot, State::Ready { tier, code });
         let function = self.instance(slot);
         out.push(Effect::Say(match tier {
@@ -883,7 +883,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         false
     }
 
-    fn fail(&mut self, slot: SlotId, error: CompileError, out: &mut GuardedVec<'_, Effect>) {
+    fn fail(&mut self, slot: SlotId, error: CompileError, out: &mut GuardedVec<Effect>) {
         self.set(slot, State::Failed { error, compiling: None });
         out.push(Effect::Say(RunEvent::Failed { function: error.function }));
         self.answer(slot, Answer::Failed(error), out);
@@ -894,7 +894,7 @@ impl<'id, 'a> Parent<'id, 'a> {
     }
 
     /// Answers `slot`'s waiters in the order they asked, and the start if it waited.
-    fn answer(&mut self, slot: SlotId, answer: Answer, out: &mut GuardedVec<'_, Effect>) {
+    fn answer(&mut self, slot: SlotId, answer: Answer, out: &mut GuardedVec<Effect>) {
         self.waiters.wake(slot, |thread| out.push(Effect::Answer { thread, slot, answer }));
         let pending = { let alloc = self.alloc; self.startup.remove(&slot) };
         if !pending {
@@ -906,14 +906,14 @@ impl<'id, 'a> Parent<'id, 'a> {
         }
     }
 
-    fn begin_if_ready(&mut self, out: &mut GuardedVec<'_, Effect>) {
+    fn begin_if_ready(&mut self, out: &mut GuardedVec<Effect>) {
         if self.start == Start::Waiting && self.startup.is_empty() {
             self.start = Start::Begun;
             out.push(Effect::Begin);
         }
     }
 
-    fn refuse_start(&mut self, error: CompileError, out: &mut GuardedVec<'_, Effect>) {
+    fn refuse_start(&mut self, error: CompileError, out: &mut GuardedVec<Effect>) {
         if self.start == Start::Waiting {
             self.start = Start::Refused;
             { let alloc = self.alloc; self.startup.clear(); }
@@ -923,7 +923,7 @@ impl<'id, 'a> Parent<'id, 'a> {
 
     /// Starts what the workers may take: asks on any free worker, background work only while
     /// one worker stays free.
-    fn pump(&mut self, out: &mut GuardedVec<'_, Effect>) {
+    fn pump(&mut self, out: &mut GuardedVec<Effect>) {
         for priority in PRIORITIES {
             let background = priority != Priority::Asked;
             loop {
@@ -952,14 +952,14 @@ impl<'id, 'a> Parent<'id, 'a> {
     /// Consumes the parent, freeing its slot table in `alloc`.
     #[blaze::consumes]
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
-        self.ids.drop_with(self.alloc);
-        self.startup.drop_with(self.alloc);
-        self.deadlines.drop_with(self.alloc);
+        drop(self.ids);
+        drop(self.startup);
+        drop(self.deadlines);
         let [asked, callee, history] = self.queues;
         asked.drop_with(self.alloc);
         callee.drop_with(self.alloc);
         history.drop_with(self.alloc);
-        self.making.drop_with(self.alloc);
+        drop(self.making);
         self.table.free(alloc);
     }
 }

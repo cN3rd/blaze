@@ -500,7 +500,7 @@ impl<'a> Index<'a> {
         let write = { self.writes.pop_front() };
         if let Some((file, record)) = write {
             let alloc = self.alloc;
-            let record = LinearGuard::new(record, move |bytes| bytes.drop_with(alloc));
+            let record = LinearGuard::new(record, move |bytes| drop(bytes));
             self.files.get_mut(file.widen_to::<usize>())?.phase = Phase::Writing;
             return Some(IndexEffect::Write { file, record });
         }
@@ -650,7 +650,7 @@ impl<'a> Index<'a> {
                         match queued {
                             Ok(()) => state.phase = Phase::WriteQueued,
                             Err(error) => {
-                                error.value.1.drop_with(self.alloc);
+                                drop(error.value.1);
                                 self.fail_alloc(file, error.why);
                             }
                         }

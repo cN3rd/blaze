@@ -494,7 +494,7 @@ impl DropWith<Alloc<'_>> for ExpandedAssocList {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
         let Self { names, body_keys, items, text, .. } = self;
-        ((names, body_keys), (items, text)).drop_with(alloc);
+        drop(((names, body_keys), (items, text)));
     }
 }
 

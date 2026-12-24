@@ -1986,7 +1986,7 @@ mod tests {
         //   3: aux record for sym 2
         //   4: "weak_sym", section 0, WEAK_EXTERNAL, 1 aux (WeakExternal pointing to sym 1)
         //   5: aux record for sym 4
-        let mut strtab = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
+        let mut strtab = LinearGuard::new(Vec::<u8>::new(), move |bytes| drop(bytes));
         push_u32(&mut strtab, 0); // patched with final length
         let sec_name_off = u32::try_from(strtab.len()).map_err(|_| "fixture field overflow")?;
         strtab.extend_from_slice(b".text$very_long_section_name\0");
@@ -2021,7 +2021,7 @@ mod tests {
         let sym_off = reloc_off + relocs.len() * COFF_RELOC_LEN;
         let sym_count: u32 = 6;
 
-        let mut out = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
+        let mut out = LinearGuard::new(Vec::<u8>::new(), move |bytes| drop(bytes));
         // COFF header
         push_u16(&mut out, IMAGE_FILE_MACHINE_AMD64);
         push_u16(&mut out, 2);
@@ -2154,7 +2154,7 @@ mod tests {
         let reloc_off = text_off + text.len();
         let sym_off = reloc_off + relocs.len() * COFF_RELOC_LEN;
 
-        let mut out = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
+        let mut out = LinearGuard::new(Vec::<u8>::new(), move |bytes| drop(bytes));
         push_u16(&mut out, IMAGE_FILE_MACHINE_ARM64);
         push_u16(&mut out, 1);
         push_u32(&mut out, 0);
@@ -2594,7 +2594,7 @@ mod tests {
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
         {
-            let mut out = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
+            let mut out = LinearGuard::new(Vec::<u8>::new(), move |bytes| drop(bytes));
 
             let text_off = COFF_HEADER_LEN + COFF_SECTION_HEADER_LEN;
             let text = [0u8; 16];
@@ -2702,7 +2702,7 @@ mod tests {
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
         {
-            let mut lib = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
+            let mut lib = LinearGuard::new(Vec::<u8>::new(), move |bytes| drop(bytes));
             lib.extend_from_slice(AR_GLOBAL_HEADER);
             write_ar_member(&mut lib, b"//", b"a/\nbb/\n")?;
             let member = lib.len();
@@ -2737,7 +2737,7 @@ mod tests {
         let alloc = erased.handle();
         {
             // Build short import for kernel32.dll!ExitProcess (AMD64, Code, Name)
-            let mut imp1 = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
+            let mut imp1 = LinearGuard::new(Vec::<u8>::new(), move |bytes| drop(bytes));
             let payload1 = b"ExitProcess\0kernel32.dll\0";
             push_u16(&mut imp1, IMPORT_OBJECT_SIG1);
             push_u16(&mut imp1, IMPORT_OBJECT_SIG2);
@@ -2760,7 +2760,7 @@ mod tests {
             assert!(parsed1.resolved_export_name() == Some(&b"ExitProcess"[..]));
 
             // Build short import with NameUndecorate (ARM64, Data, "_foo@8" -> "foo")
-            let mut imp2 = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
+            let mut imp2 = LinearGuard::new(Vec::<u8>::new(), move |bytes| drop(bytes));
             let payload2 = b"_foo@8\0ucrtbase.dll\0";
             push_u16(&mut imp2, IMPORT_OBJECT_SIG1);
             push_u16(&mut imp2, IMPORT_OBJECT_SIG2);
@@ -2780,7 +2780,7 @@ mod tests {
 
             // Wrap both + an AMD64 COFF object inside a Windows `.lib` archive with dual `/` index + NUL `//` table.
             let obj = build_amd64_coff(alloc)?;
-            let mut lib = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
+            let mut lib = LinearGuard::new(Vec::<u8>::new(), move |bytes| drop(bytes));
             lib.extend_from_slice(AR_GLOBAL_HEADER);
             write_ar_member(&mut lib, b"/", b"\0\0\0\0")?;
             write_ar_member(&mut lib, b"/", b"\0\0\0\0")?;

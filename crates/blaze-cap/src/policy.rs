@@ -1881,14 +1881,14 @@ impl<'id> CapabilityPolicy<'id> {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         // Bind in reverse so unwinding preserves the remaining teardown order.
-        let _proc_deny = crate::Scoped::new(self.proc_deny.rules, handle);
-        let _proc_allow = crate::Scoped::new(self.proc_allow.rules, handle);
-        let _env_deny = crate::Scoped::new(self.env_deny.rules, handle);
-        let _env_allow = crate::Scoped::new(self.env_allow.rules, handle);
-        let _net_deny = crate::Scoped::new(self.net_deny.rules, handle);
-        let _net_allow = crate::Scoped::new(self.net_allow.rules, handle);
-        let _fs_deny = crate::Scoped::new(self.fs_deny.rules, handle);
-        let _fs_allow = crate::Scoped::new(self.fs_allow.rules, handle);
+        let _proc_deny = self.proc_deny.rules;
+        let _proc_allow = self.proc_allow.rules;
+        let _env_deny = self.env_deny.rules;
+        let _env_allow = self.env_allow.rules;
+        let _net_deny = self.net_deny.rules;
+        let _net_allow = self.net_allow.rules;
+        let _fs_deny = self.fs_deny.rules;
+        let _fs_allow = self.fs_allow.rules;
     }
 }
 

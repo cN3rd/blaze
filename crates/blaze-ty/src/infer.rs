@@ -71,10 +71,10 @@ struct Uf {
 impl DropWith<Alloc<'_>> for Uf {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'_>) {
-        let _universe = guard(self.universe, alloc);
-        let _value = guard(self.value, alloc);
-        let _rank = guard(self.rank, alloc);
-        let _parent = guard(self.parent, alloc);
+        let _universe = self.universe;
+        let _value = self.value;
+        let _rank = self.rank;
+        let _parent = self.parent;
     }
 }
 

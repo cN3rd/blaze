@@ -135,12 +135,12 @@ pub(crate) mod fields {
 
 /// Target of a Git reference (`HEAD` or `refs/...`).
 #[derive(PartialEq, Eq, Debug)]
-pub enum RefTarget<'a> {
+pub enum RefTarget {
     Direct(Oid),
-    Symbolic(Text<'a>),
+    Symbolic(Text),
 }
 
-impl<'a> RefTarget<'a> {
+impl<'a> RefTarget {
     pub(crate) fn valid(&self) -> bool {
         match self {
             RefTarget::Direct(oid) => *oid != ZERO_OID,
@@ -148,7 +148,7 @@ impl<'a> RefTarget<'a> {
         }
     }
 
-    pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> RefTarget<'b> {
+    pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> RefTarget {
         match self {
             RefTarget::Direct(oid) => RefTarget::Direct(*oid),
             RefTarget::Symbolic(s) => RefTarget::Symbolic(Text::from_str_in(s.as_str(), alloc)),
@@ -158,17 +158,17 @@ impl<'a> RefTarget<'a> {
 
 /// One advertised or listed reference entry.
 #[derive(PartialEq, Eq, Debug)]
-pub struct RefEntry<'a> {
-    pub name: Text<'a>,
-    pub target: RefTarget<'a>,
+pub struct RefEntry {
+    pub name: Text,
+    pub target: RefTarget,
     /// For annotated tags (or symbolic refs pointing to them), the peeled non-tag target OID.
     pub peeled: Option<Oid>,
 }
 
 /// A compare-and-swap reference update request.
 #[derive(PartialEq, Eq, Debug)]
-pub struct RefUpdate<'a> {
-    pub name: Text<'a>,
+pub struct RefUpdate {
+    pub name: Text,
     /// Expected current OID:
     /// - `None`: unconditional update (force / local reset)
     /// - `Some(ZERO_OID)`: ref must not exist yet (create)
@@ -240,19 +240,19 @@ pub(crate) fn read_verified<'a, S: ObjectStore<'a> + ?Sized>(
 
 /// Pluggable sans-IO Git reference store (`HEAD` + `refs/*` with atomic CAS transactions).
 pub trait RefStore<'a> {
-    fn read_head(&self, alloc: Alloc<'a>) -> Result<Option<RefTarget<'a>>, GitError>;
-    fn write_head(&mut self, target: &RefTarget<'_>) -> Result<(), GitError>;
-    fn read_ref(&self, name: &str, alloc: Alloc<'a>) -> Result<Option<RefTarget<'a>>, GitError>;
+    fn read_head(&self, alloc: Alloc<'a>) -> Result<Option<RefTarget>, GitError>;
+    fn write_head(&mut self, target: &RefTarget) -> Result<(), GitError>;
+    fn read_ref(&self, name: &str, alloc: Alloc<'a>) -> Result<Option<RefTarget>, GitError>;
     fn resolve_ref(&self, name: &str) -> Result<Option<Oid>, GitError>;
     /// Replace the output with the matching references in name order.
-    fn list_refs_into(&self, prefix: &str, out: &mut CapVec<RefEntry<'a>>, alloc: Alloc<'a>) -> Result<(), GitError>
+    fn list_refs_into(&self, prefix: &str, out: &mut CapVec<RefEntry>, alloc: Alloc<'a>) -> Result<(), GitError>
 ;
     fn apply_ref_updates(
         &mut self,
-        updates: &[RefUpdate<'_>],
+        updates: &[RefUpdate],
         atomic: bool,
         alloc: Alloc<'a>,
-    ) -> Result<Scratch<'a, RefUpdateStatus>, GitError>;
+    ) -> Result<Scratch<RefUpdateStatus>, GitError>;
 }
 
 /// A full repository store combining objects and refs.
@@ -569,9 +569,9 @@ pub fn peel_tag<'a, S: ObjectStore<'a> + ?Sized>(
     }
 }
 
-struct StoredObject<'a> {
+struct StoredObject {
     kind: ObjectKind,
-    body: Guarded<'a, CapVec<u8>>,
+    body: CapVec<u8>,
 }
 
 /// Pure sans-IO in-memory [`RepoStore`] in the caller's [`Alloc`].
@@ -579,9 +579,9 @@ struct StoredObject<'a> {
 /// Ideal for deterministic simulations, tests, ephemeral server/client mirrors, and staging
 /// conversions before flushing to disk.
 pub struct MemStore<'a> {
-    objects: Guarded<'a, Map<Oid, StoredObject<'a>, BuildKeyHasher>>,
-    head: Option<RefTarget<'a>>,
-    refs: Guarded<'a, Map<Text<'a>, RefTarget<'a>>>,
+    objects: Guarded<'a, Map<Oid, StoredObject, BuildKeyHasher>>,
+    head: Option<RefTarget>,
+    refs: Guarded<'a, Map<Text, RefTarget>>,
 }
 
 impl<'a> MemStore<'a> {
@@ -602,7 +602,7 @@ impl<'a> MemStore<'a> {
     }
 
     /// Sets a ref directly (symbolic or direct).
-    pub fn set_ref(&mut self, name: &str, target: RefTarget<'a>) -> Result<(), GitError> {
+    pub fn set_ref(&mut self, name: &str, target: RefTarget) -> Result<(), GitError> {
         if !valid_ref_name(name.as_bytes()) || !target.valid() {
             return Err(GitError { file: GitFile::Ref, at: 0, kind: ErrorKind::Malformed });
         }
@@ -621,7 +621,7 @@ impl<'a> MemStore<'a> {
                 self.refs.0.get(current)
             };
             Ok(target.map(|target| match target {
-                RefTarget::Direct(oid) => BorrowedRefTarget::Direct(*oid),
+                RefTarget::Direct(oid) => BorrowedRefTarget::Direct(oid),
                 RefTarget::Symbolic(next) => BorrowedRefTarget::Symbolic(next.as_str()),
             }))
         })
@@ -639,13 +639,13 @@ impl<'a> ObjectStore<'a> for MemStore<'a> {
         let Some(obj) = self.objects.0.get(oid) else {
             return Ok(None);
         };
-        out.try_extend_from_slice(&obj.body.0)
+        out.try_extend_from_slice(&obj.body)
             .map_err(|why| GitError::allocation(GitFile::LooseObject(*oid), 0, why))?;
         Ok(Some(obj.kind))
     }
 
     fn object_size(&self, oid: &Oid, _alloc: Alloc<'a>) -> Result<Option<u64>, GitError> {
-        Ok(self.objects.0.get(oid).map(|object| crate::offset(object.body.0.len())))
+        Ok(self.objects.0.get(oid).map(|object| crate::offset(object.body.len())))
     }
 
     fn write_object(&mut self, kind: ObjectKind, body: &[u8]) -> Result<Oid, GitError> {
@@ -654,7 +654,7 @@ impl<'a> ObjectStore<'a> for MemStore<'a> {
         }
         let oid = oid_of(kind, body);
         if let Some(existing) = self.objects.0.get(&oid) {
-            if existing.kind != kind || existing.body.0.as_slice() != body {
+            if existing.kind != kind || existing.body.as_slice() != body {
                 return Err(GitError {
                     file: GitFile::LooseObject(oid), at: 0, kind: ErrorKind::ChecksumMismatch,
                 });
@@ -664,7 +664,7 @@ impl<'a> ObjectStore<'a> for MemStore<'a> {
         { let alloc = self.objects.1;
             let bytes = blaze_own::cap::try_to_vec(body)
                 .map_err(|why| GitError::allocation(GitFile::LooseObject(oid), 0, why))?;
-            let body = guard(bytes, alloc);
+            let body = bytes;
             self.objects.0.try_put(oid, StoredObject { kind, body }, alloc)
                 .map_err(|err| GitError::allocation(GitFile::LooseObject(oid), 0, err.why))?;
         }
@@ -686,19 +686,19 @@ impl<'a> ObjectStore<'a> for MemStore<'a> {
 }
 
 impl<'a> RefStore<'a> for MemStore<'a> {
-    fn read_head(&self, alloc: Alloc<'a>) -> Result<Option<RefTarget<'a>>, GitError> {
+    fn read_head(&self, alloc: Alloc<'a>) -> Result<Option<RefTarget>, GitError> {
         Ok(self.head.as_ref().map(|h| h.clone_in(alloc)))
     }
 
-    fn write_head(&mut self, target: &RefTarget<'_>) -> Result<(), GitError> {
+    fn write_head(&mut self, target: &RefTarget) -> Result<(), GitError> {
         if !target.valid() {
             return Err(GitError { file: GitFile::Head, at: 0, kind: ErrorKind::Malformed });
         }
-        self.head = Some(target.clone_in(self.refs.1));
+        self.head = Some(target.clone());
         Ok(())
     }
 
-    fn read_ref(&self, name: &str, alloc: Alloc<'a>) -> Result<Option<RefTarget<'a>>, GitError> {
+    fn read_ref(&self, name: &str, alloc: Alloc<'a>) -> Result<Option<RefTarget>, GitError> {
         if name == "HEAD" {
             return self.read_head(alloc);
         }
@@ -712,7 +712,7 @@ impl<'a> RefStore<'a> for MemStore<'a> {
         self.resolve_internal(name)
     }
 
-    fn list_refs_into(&self, prefix: &str, out: &mut CapVec<RefEntry<'a>>, alloc: Alloc<'a>) -> Result<(), GitError>
+    fn list_refs_into(&self, prefix: &str, out: &mut CapVec<RefEntry>, alloc: Alloc<'a>) -> Result<(), GitError>
     {
         out.clear();
         for (name, target) in self.refs.0.iter() {
@@ -727,7 +727,7 @@ impl<'a> RefStore<'a> for MemStore<'a> {
         out.sort_unstable_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
         for entry in out.iter_mut() {
             let oid = match &entry.target {
-                RefTarget::Direct(oid) => Some(*oid),
+                RefTarget::Direct(oid) => Some(oid),
                 RefTarget::Symbolic(_) => self.resolve_internal(entry.name.as_str())?,
             };
             if let Some(oid) = oid {
@@ -739,10 +739,10 @@ impl<'a> RefStore<'a> for MemStore<'a> {
 
     fn apply_ref_updates(
         &mut self,
-        updates: &[RefUpdate<'_>],
+        updates: &[RefUpdate],
         atomic: bool,
         alloc: Alloc<'a>,
-    ) -> Result<Scratch<'a, RefUpdateStatus>, GitError> {
+    ) -> Result<Scratch<RefUpdateStatus>, GitError> {
         self.update_refs(updates, atomic, alloc)
     }
 }
@@ -750,10 +750,10 @@ impl<'a> RefStore<'a> for MemStore<'a> {
 impl<'a> MemStore<'a> {
     fn update_refs(
         &mut self,
-        updates: &[RefUpdate<'_>],
+        updates: &[RefUpdate],
         atomic: bool,
         alloc: Alloc<'a>,
-    ) -> Result<Scratch<'a, RefUpdateStatus>, GitError> {
+    ) -> Result<Scratch<RefUpdateStatus>, GitError> {
         if updates.len() > crate::index32(crate::Limits::SHIPPED.most_index_entries) {
             return Err(GitError { file: GitFile::Ref, at: 0, kind: ErrorKind::BudgetExceeded });
         }

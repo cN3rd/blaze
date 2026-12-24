@@ -165,7 +165,7 @@ impl core::error::Error for HeadError {}
 /// test's asks sorted and each once, reads sorted by name and each once, so equal input gives
 /// equal bytes. A test given twice, a read given two digests or a read asked and not given is
 /// refused. The buffers are in `alloc`.
-pub fn encode<'b>(rows: &[HeadRow<'_>], reads: &[(ReadName, ReadDigest)], alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, HeadError> {
+pub fn encode<'b>(rows: &[HeadRow<'_>], reads: &[(ReadName, ReadDigest)], alloc: Alloc<'b>) -> Result<GuardedVec<u8>, HeadError> {
     encode_rows(rows, reads, alloc)
 }
 
@@ -173,9 +173,9 @@ fn encode_rows<'b>(
     rows: &[HeadRow<'_>],
     reads: &[(ReadName, ReadDigest)],
     alloc: Alloc<'b>,
-) -> Result<GuardedVec<'b, u8>, HeadError> {
+) -> Result<GuardedVec<u8>, HeadError> {
     let tests = count(rows.len(), "rows")?;
-    let mut order = LinearGuard::new(CapVec::with_capacity(rows.len()), |v| v.drop_with(alloc));
+    let mut order = LinearGuard::new(CapVec::with_capacity(rows.len()), |v| drop(v));
     for row in rows {
         order.push(row);
     }
@@ -193,8 +193,8 @@ fn encode_rows<'b>(
             return Err(HeadError::TwoDigests { read: left.0 });
         }
     }
-    let mut asks = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
-    let mut ranges = LinearGuard::new(CapVec::with_capacity(order.len()), |v| v.drop_with(alloc));
+    let mut asks = LinearGuard::new(CapVec::new(), |v| drop(v));
+    let mut ranges = LinearGuard::new(CapVec::with_capacity(order.len()), |v| drop(v));
     let mut scratch = GuardedVec::new(alloc);
     for row in order.as_slice() {
         scratch.clear();
@@ -204,7 +204,7 @@ fn encode_rows<'b>(
         for ask in scratch.iter() {
             let Ask::Read(read) = ask else { continue };
             if table.binary_search_by(|(name, _)| name.cmp(read)).is_err() {
-                return Err(HeadError::Unanswered { test: row.test, read: *read });
+                return Err(HeadError::Unanswered { test: row.test, read: read });
             }
         }
         let start = count(asks.len(), "asks")?;
@@ -404,7 +404,7 @@ impl<'r> Head<'r> {
     pub fn moved_reads<E>(
         &self,
         mut answer: impl FnMut(ReadName) -> Result<ReadDigest, E>,
-        out: &mut GuardedVec<'_, Ask>,
+        out: &mut GuardedVec<Ask>,
     ) -> Result<(), E> {
         for (name, then) in self.reads() {
             if answer(name)? != then {

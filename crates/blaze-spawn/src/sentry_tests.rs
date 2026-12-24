@@ -27,7 +27,7 @@ fn heap() -> Alloc<'static> {
     blaze_own::testing::heap().alloc()
 }
 
-fn astr(text: &str) -> GuardedString<'static> {
+fn astr(text: &str) -> GuardedString {
     GuardedString::from_str_in(text, heap())
 }
 
@@ -82,19 +82,19 @@ struct SimulatedHost<'h> {
     host_root: &'h str,
     host_pid: u32,
     host_clock_base_ns: u64,
-    mounts: GuardedVec<'static, HostMountEntry<'h>>,
-    raw_dir_entries: GuardedVec<'static, HostDirEntry<'h>>,
+    mounts: GuardedVec<HostMountEntry<'h>>,
+    raw_dir_entries: GuardedVec<HostDirEntry<'h>>,
 }
 
 /// Guest-visible transcript captured from running one full workload against a Sentry.
 #[derive(PartialEq, Eq, Debug)]
 struct WorkloadTranscript {
-    trap_replies: GuardedVec<'static, TrapReply<'static>>,
+    trap_replies: GuardedVec<TrapReply>,
     raw_readdir_idx: usize,
     read_log_digest: ContentId,
     output_digest: ContentId,
-    macro_reply_bytes: GuardedVec<'static, u8>,
-    tool_reply_bytes: GuardedVec<'static, u8>,
+    macro_reply_bytes: GuardedVec<u8>,
+    tool_reply_bytes: GuardedVec<u8>,
 }
 
 fn run_guest_workload(
@@ -732,8 +732,8 @@ fn pooled_vm_1024_invocations_over_rpc_ring_with_clean_ephemeral_reset() {
     let mut encode_buf = GuardedVec::new_in(alloc);
 
     let pinned_step = cid(777);
-    let mut reply_at_7: Option<GuardedVec<'static, u8>> = None;
-    let mut reply_at_999: Option<GuardedVec<'static, u8>> = None;
+    let mut reply_at_7: Option<GuardedVec<u8>> = None;
+    let mut reply_at_999: Option<GuardedVec<u8>> = None;
 
     for i in 0u64..1024 {
         let step_key = if i == 7 || i == 999 { pinned_step } else { cid(i + 1) };

@@ -282,16 +282,16 @@ impl Pipeline {
     /// Partition every [`Phase`] into deterministic, order-preserving, pairwise conflict-free
     /// parallel batches via `using alloc: Alloc<'_>`.
     pub fn batches(&self, alloc: Alloc<'_>) -> Result<Batches, EcsError> {
-        let mut phases = guard(cap::Vec::<PhaseSchedule>::new(), alloc);
-        let mut batches = guard(cap::Vec::<Batch>::new(), alloc);
-        let mut systems = guard(cap::Vec::<usize>::new(), alloc);
-        let mut assigned = guard(cap::Vec::<(usize, usize)>::new(), alloc);
+        let mut phases = cap::Vec::<PhaseSchedule>::new();
+        let mut batches = cap::Vec::<Batch>::new();
+        let mut systems = cap::Vec::<usize>::new();
+        let mut assigned = cap::Vec::<(usize, usize)>::new();
 
-        self.build_batches_into(&mut phases.0, &mut batches.0, &mut systems.0, &mut assigned.0, alloc)?;
+        self.build_batches_into(&mut phases, &mut batches, &mut systems, &mut assigned, alloc)?;
         Ok(Batches {
-            phases: dismiss(phases),
-            batches: dismiss(batches),
-            systems: dismiss(systems),
+            phases: phases,
+            batches: batches,
+            systems: systems,
         })
     }
 
@@ -308,33 +308,33 @@ impl Pipeline {
             assigned.clear();
             // Each ID tracks the first batch after its latest writer and
             // after any access. Readers only wait for writers.
-            let mut barriers = guard(BTreeMap::<Id, (usize, usize)>::new(), alloc);
+            let mut barriers = BTreeMap::<Id, (usize, usize)>::new();
             for (sys_idx, sys) in self.systems.as_slice().iter().enumerate() {
                 if sys.phase != phase {
                     continue;
                 }
                 let mut batch = 0usize;
                 for id in sys.reads.as_slice() {
-                    if let Some(&(after_write, _)) = barriers.0.get(id) {
+                    if let Some(&(after_write, _)) = barriers.get(id) {
                         batch = batch.max(after_write);
                     }
                 }
                 for id in sys.writes.as_slice() {
-                    if let Some(&(_, after_access)) = barriers.0.get(id) {
+                    if let Some(&(_, after_access)) = barriers.get(id) {
                         batch = batch.max(after_access);
                     }
                 }
                 // At most one new batch per registered system.
                 let next = batch + 1;
                 for &id in sys.reads.as_slice() {
-                    if let Some((_, after_access)) = barriers.0.get_mut(&id) {
+                    if let Some((_, after_access)) = barriers.get_mut(&id) {
                         *after_access = (*after_access).max(next);
                     } else {
-                        barriers.0.insert(id, (0, next));
+                        barriers.insert(id, (0, next));
                     }
                 }
                 for &id in sys.writes.as_slice() {
-                    barriers.0.insert(id, (next, next));
+                    barriers.insert(id, (next, next));
                 }
                 assigned.push((batch, sys_idx));
             }

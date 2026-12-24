@@ -70,35 +70,35 @@ unsafe impl Portable for DefAt {}
 // and ranges enter the record, excluding allocator handles and buffer addresses.
 unsafe impl Portable for MacroDefinition<'_> {}
 
-struct Names<'a> {
-    bytes: Guarded<'a, Vec<u8>>,
-    helpers: Guarded<'a, Vec<Text>>,
+struct Names {
+    bytes: Vec<u8>,
+    helpers: Vec<Text>,
 }
 
-impl<'a> Names<'a> {
+impl<'a> Names {
     fn empty(alloc: Alloc<'a>) -> Self {
-        Self { bytes: guard(Vec::new(), alloc), helpers: guard(Vec::new(), alloc) }
+        Self { bytes: Vec::new(), helpers: Vec::new() }
     }
 
-    fn clone_in<'b>(&self, alloc: Alloc<'b>) -> Names<'b> {
+    fn clone_in<'b>(&self, alloc: Alloc<'b>) -> Names {
         Names {
-            bytes: guard(self.bytes.0.clone(), alloc),
-            helpers: guard(self.helpers.0.clone(), alloc),
+            bytes: self.bytes.clone(),
+            helpers: self.helpers.clone(),
         }
     }
 }
 
-impl Clone for Names<'_> {
+impl Clone for Names {
     fn clone(&self) -> Self {
         self.clone_in(self.bytes.1)
     }
 }
 
-impl fmt::Debug for Names<'_> {
+impl fmt::Debug for Names {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Names")
-            .field("bytes", &self.bytes.0.as_slice())
-            .field("helpers", &self.helpers.0.as_slice())
+            .field("bytes", &self.bytes.as_slice())
+            .field("helpers", &self.helpers.as_slice())
             .finish()
     }
 }
@@ -110,7 +110,7 @@ pub struct MacroDefinition<'a> {
     body: TokenStream<'a>,
     params: Option<TokenStream<'a>>,
     /// The text of a proc macro's name and of the helper attributes.
-    names: Names<'a>,
+    names: Names,
     /// A proc macro's export name, in `names`. Empty for other kinds.
     proc_name: Text,
     at: DefAt,
@@ -253,15 +253,15 @@ impl<'a> MacroDefinition<'a> {
     ) -> Result<MacroDefinition<'a>, StreamError> {
         let mut names = Names::empty(alloc);
         let proc_name = {
-            let name = push_text(&mut names.bytes.0, proc_name, Table::Text)?;
+            let name = push_text(&mut names.bytes, proc_name, Table::Text)?;
             let count = helpers.size_hint().0;
             crate::limit::check_table::<Text>(0, count, Table::Text)?;
             let too_large = StreamError::TooLarge { table: Table::Text };
-            names.helpers.0.try_reserve(count).map_err(|_| too_large)?;
+            names.helpers.try_reserve(count).map_err(|_| too_large)?;
             for helper in helpers {
-                crate::limit::check_table::<Text>(names.helpers.0.len(), 1, Table::Text)?;
-                let range = push_text(&mut names.bytes.0, helper, Table::Text)?;
-                names.helpers.0.push(range);
+                crate::limit::check_table::<Text>(names.helpers.len(), 1, Table::Text)?;
+                let range = push_text(&mut names.bytes, helper, Table::Text)?;
+                names.helpers.push(range);
             }
             name
         };
@@ -272,7 +272,7 @@ impl<'a> MacroDefinition<'a> {
         kind: MacroKind,
         body: TokenStream<'a>,
         params: Option<TokenStream<'a>>,
-        names: Names<'a>,
+        names: Names,
         proc_name: Text,
         at: DefAt,
     ) -> Self {
@@ -416,12 +416,12 @@ impl<'a> MacroDefinition<'a> {
 
     /// A proc macro's export name.
     pub fn proc_name(&self) -> Option<&str> {
-        matches!(self.kind, MacroKind::ProcMacro { .. }).then(|| self.proc_name.of(&self.names.bytes.0))
+        matches!(self.kind, MacroKind::ProcMacro { .. }).then(|| self.proc_name.of(&self.names.bytes))
     }
 
     /// A derive's helper attributes, in the order declared.
     pub fn helpers(&self) -> impl Iterator<Item = &str> + '_ {
-        self.names.helpers.0.iter().map(|text| text.of(&self.names.bytes.0))
+        self.names.helpers.iter().map(|text| text.of(&self.names.bytes))
     }
 
     /// The definition as records, in `alloc`: the `MacroDef` of the macro `item` named `name`
@@ -513,7 +513,7 @@ impl<'a> MacroDefinition<'a> {
             MacroKind::ProcMacro { krate, kind } => {
                 hasher.put(&[5, kind.byte()]);
                 hasher.id(&krate.0);
-                let name = self.proc_name.of(&self.names.bytes.0);
+                let name = self.proc_name.of(&self.names.bytes);
                 hasher.part(name.as_bytes());
             }
         }
@@ -526,7 +526,7 @@ impl<'a> MacroDefinition<'a> {
                 params.encode(&mut Buffered::new(&mut hasher));
             }
         }
-        hasher.put(&crate::tokens::index(self.names.helpers.0.len()).to_be_bytes());
+        hasher.put(&crate::tokens::index(self.names.helpers.len()).to_be_bytes());
         for helper in self.helpers() {
             hasher.part(helper.as_bytes());
         }

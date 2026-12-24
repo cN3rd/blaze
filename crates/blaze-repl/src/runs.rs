@@ -62,8 +62,8 @@ impl RunTelemetry {
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.profile_txt.drop_with(alloc);
-        self.start_txt.drop_with(alloc);
+        drop(self.profile_txt);
+        drop(self.start_txt);
     }
 }
 
@@ -97,8 +97,8 @@ impl KpiLedger {
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.repo_tab.drop_with(alloc);
-        self.local_tab.drop_with(alloc);
+        drop(self.repo_tab);
+        drop(self.local_tab);
     }
 }
 

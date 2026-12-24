@@ -159,7 +159,7 @@ use blaze_own::{DropWith, LinearGuard, cap};
         assert_eq!(view.checked_get(usize::MAX), None);
 
         let alloc = blaze_own::testing::heap().alloc();
-        let mut decoded = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+        let mut decoded = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
         let count = { decode(bytes, &mut decoded) }.unwrap();
         assert_eq!(count, values.len());
         assert_eq!(decoded.as_slice(), values);
@@ -186,7 +186,7 @@ use blaze_own::{DropWith, LinearGuard, cap};
 
     fn round_trip(values: &[u64]) {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut out = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
         // An unaligned section in a larger record, including the empty case.
         out.push(0xa5);
         let written = { encode_u64_to(values, &mut out, alloc) }.unwrap();
@@ -239,11 +239,11 @@ use blaze_own::{DropWith, LinearGuard, cap};
     #[test]
     fn u32_offsets_have_exact_wire_sizes_and_round_trip_as_u64() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut out = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
         ({ encode_u32_to(&[0, u32::MAX, u32::MAX], &mut out, alloc) }).unwrap();
         check(&out, &[0, u64::from(u32::MAX), u64::from(u32::MAX)]);
-        let mut values = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
-        let mut widened = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+        let mut values = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
+        let mut widened = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
         // The inclusive maximum is (n - 1) * stride, just below n * stride.
         for (stride, width, size) in [(4u32, 1, 54_724), (8, 2, 67_220), (16, 3, 79_724)] {
             out.clear();
@@ -278,7 +278,7 @@ use blaze_own::{DropWith, LinearGuard, cap};
     #[test]
     fn descending_offsets_are_refused_before_appending() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut out = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
         let result = { encode_u32_to(&[1, 1, 0], &mut out, alloc) };
         assert!(matches!(result, Err(EliasFanoError::NotMonotone { index: 2, .. })));
         let result = { encode_u64_to(&[u64::MAX, 0], &mut out, alloc) };

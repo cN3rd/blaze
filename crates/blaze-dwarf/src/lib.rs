@@ -326,9 +326,9 @@ pub fn encode_debug_line(
     if program.sequences.iter().all(|sequence| sequence.rows.is_empty()) {
         return Ok(Vec::new());
     }
-    let mut bytes = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut bytes = LinearGuard::new(Vec::new(), move |v| drop(v));
     let mut encoder = Encoder::new(program.directories, program.files, min_inst_len, &mut bytes)?;
-    let mut order = LinearGuard::new(Vec::<usize>::new(), move |v| v.drop_with(alloc));
+    let mut order = LinearGuard::new(Vec::<usize>::new(), move |v| drop(v));
     for sequence in program.sequences {
         encoder.sequence(sequence.start, sequence.end, 0, sequence.rows, &mut order)?;
     }
@@ -354,7 +354,7 @@ pub fn encode_placed(
     if info.functions.iter().all(|function| function.rows.is_empty()) {
         return Ok(Vec::new());
     }
-    let mut by_symbol = LinearGuard::new(Vec::<FunctionRange>::new(), move |v| v.drop_with(alloc));
+    let mut by_symbol = LinearGuard::new(Vec::<FunctionRange>::new(), move |v| drop(v));
     by_symbol.extend(placed);
     by_symbol.sort_unstable_by_key(|item| item.symbol);
     for (a, b) in by_symbol.iter().zip(by_symbol.iter().skip(1)) {
@@ -362,7 +362,7 @@ pub fn encode_placed(
             return Err(DwarfError::Invalid("ambiguous DWARF function placement"));
         }
     }
-    let mut resolved = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut resolved = LinearGuard::new(Vec::new(), move |v| drop(v));
     for function in info.functions.iter().filter(|function| !function.rows.is_empty()) {
         let i = by_symbol.binary_search_by_key(&function.symbol, |item| item.symbol)
             .map_err(|insertion| DwarfError::MissingFunction { symbol: function.symbol, insertion })?;
@@ -390,9 +390,9 @@ pub fn encode_placed(
             }
         }
     }
-    let mut bytes = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut bytes = LinearGuard::new(Vec::new(), move |v| drop(v));
     let mut encoder = Encoder::new(info.directories, info.files, min_inst_len, &mut bytes)?;
-    let mut order = LinearGuard::new(Vec::<usize>::new(), move |v| v.drop_with(alloc));
+    let mut order = LinearGuard::new(Vec::<usize>::new(), move |v| drop(v));
     let mut previous = None;
     for &(item, rows) in resolved.as_slice() {
         if previous == Some(item.at) {
@@ -683,7 +683,7 @@ fn decode_unit<'r>(
         .map_err(|cause| DwarfError::Integer { what: "DWARF header too large", cause })?;
     let mut prologue = Reader::new(unit.take(header_len)?);
     let header = LineHeader::read(&mut prologue)?;
-    let mut directories = LinearGuard::new(Vec::<&str>::new(), move |v| v.drop_with(alloc));
+    let mut directories = LinearGuard::new(Vec::<&str>::new(), move |v| drop(v));
     loop {
         let name = prologue.string()?;
         if name.is_empty() {
@@ -691,7 +691,7 @@ fn decode_unit<'r>(
         }
         directories.push(name);
     }
-    let mut files = LinearGuard::new(Vec::<DebugLineFile<'_>>::new(), move |v| v.drop_with(alloc));
+    let mut files = LinearGuard::new(Vec::<DebugLineFile<'_>>::new(), move |v| drop(v));
     loop {
         let name = prologue.string()?;
         if name.is_empty() {

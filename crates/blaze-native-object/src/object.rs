@@ -54,10 +54,10 @@ pub struct Object<'a> {
 impl<'a> DropWith<Alloc<'a>> for Object<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.sections.drop_with(alloc);
-        self.symbols.drop_with(alloc);
-        self.relocs.drop_with(alloc);
-        self.unwind.drop_with(alloc);
+        drop(self.sections);
+        drop(self.symbols);
+        drop(self.relocs);
+        drop(self.unwind);
         self.groups.drop_with_alloc_elems(alloc);
     }
 }
@@ -212,7 +212,7 @@ pub struct Group<'a> {
 impl<'a> DropWith<Alloc<'a>> for Group<'_> {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        self.sections.drop_with(alloc);
+        drop(self.sections);
     }
 }
 

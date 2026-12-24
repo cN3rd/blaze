@@ -339,7 +339,7 @@ impl CompiledClosureRef {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         drop(self.env_bytes);
-        self.using_caps.drop_with_alloc_elems(alloc);
+        drop(self.using_caps);
     }
 }
 
@@ -391,10 +391,10 @@ impl PersistedClosure {
 
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.params.drop_with_alloc_elems(alloc);
+        drop(self.params);
         drop(self.body_src);
         self.captures.drop_with_alloc_elems(alloc);
-        self.using_caps.drop_with_alloc_elems(alloc);
+        drop(self.using_caps);
         self.compiled.drop_with(alloc);
     }
 }
@@ -550,7 +550,7 @@ impl PipelineValue {
                         current = Some(field.value);
                         continue;
                     }
-                    type_tag.drop_with(alloc);
+                    drop(type_tag);
                     drop(fields);
                 }
                 Self::CrateSet(cs) => cs.free(),
@@ -870,7 +870,7 @@ impl PipelineOutcome {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         drop(self.rendered);
-        self.bound_name.drop_with(alloc);
+        drop(self.bound_name);
     }
 }
 
@@ -1110,7 +1110,7 @@ pub fn eval_pipeline<H: PipelineHost>(
     let val = match val_res {
         Ok(v) => v,
         Err(err) => {
-            bind_owned.drop_with(alloc);
+            drop(bind_owned);
             action_log.drop_with_alloc_elems(alloc);
             return Err(err);
         }
@@ -1121,7 +1121,7 @@ pub fn eval_pipeline<H: PipelineHost>(
         msg.push_str(extra.text);
         msg.push('`');
         val.free(alloc);
-        bind_owned.drop_with(alloc);
+        drop(bind_owned);
         action_log.drop_with_alloc_elems(alloc);
         return Err(PipelineError { message: msg });
     }
@@ -1129,7 +1129,7 @@ pub fn eval_pipeline<H: PipelineHost>(
     if let Some(name) = bind_name.filter(|_| all_actions_ok) {
         if !env.fits_binding(name, &val, catalog, alloc) {
             val.free(alloc);
-            bind_owned.drop_with(alloc);
+            drop(bind_owned);
             action_log.drop_with_alloc_elems(alloc);
             return Err(PipelineError::new_in("pipeline binding size or depth limit exceeded"));
         }
@@ -1437,7 +1437,7 @@ impl LocalValue {
             Self::Pipeline(v) => v.free(alloc),
             Self::CrateIdx(_) => {}
             Self::TableRow { columns, cells } => {
-                columns.drop_with_alloc_elems(alloc);
+                drop(columns);
                 cells.drop_with_alloc_elems(alloc);
             }
         }
@@ -2151,7 +2151,7 @@ fn parse_closure_literal<H: PipelineHost>(
     let mut params = CompactVec::new();
     while !p.peek().is_some_and(|t| t.kind == TokKind::Punct && t.text == "|") {
         let Some(id) = p.bump().filter(|t| t.kind == TokKind::Ident) else {
-            params.drop_with_alloc_elems(alloc);
+            drop(params);
             return Err(PipelineError::new_in("expected parameter name in closure"));
         };
         params.push(CompactString::from(id.text));
@@ -2160,12 +2160,12 @@ fn parse_closure_literal<H: PipelineHost>(
         }
     }
     if let Err(e) = p.expect_delim("|") {
-        params.drop_with_alloc_elems(alloc);
+        drop(params);
         return Err(e);
     }
     // Capture the raw slice of the closure body up to the matching `,` or closing delimiter at depth 0.
     let Some(first_tok) = p.peek() else {
-        params.drop_with_alloc_elems(alloc);
+        drop(params);
         return Err(PipelineError::new_in("expected closure body after `|...|`"));
     };
     let start_tok = p.toks;
@@ -2185,21 +2185,21 @@ fn parse_closure_literal<H: PipelineHost>(
     }
     let body_slice = p.src.get(start_byte..end_byte).unwrap_or("").trim();
     if body_slice.is_empty() {
-        params.drop_with_alloc_elems(alloc);
+        drop(params);
         return Err(PipelineError::new_in("expected closure body after `|...|`"));
     }
     // Capture by value even for non-persistent bindings. Otherwise rebinding a
     // non-finite value changes the closure and makes it appear serializable.
     let mut captures = CompactVec::new();
     let Some(body_toks) = start_tok.get(..start_tok.len() - p.toks.len()) else {
-        params.drop_with_alloc_elems(alloc);
+        drop(params);
         captures.drop_with_alloc_elems(alloc);
         return Err(PipelineError::new_in("invalid closure body range"));
     };
     let mut referenced = BTreeSet::new();
     if params.iter().any(|p| !referenced.insert(p.as_str()) && p.as_str() != "_") {
         drop(referenced);
-        params.drop_with_alloc_elems(alloc);
+        drop(params);
         captures.drop_with_alloc_elems(alloc);
         return Err(PipelineError::new_in("duplicate closure parameter"));
     }
@@ -2216,7 +2216,7 @@ fn parse_closure_literal<H: PipelineHost>(
                 if !charge_value(ev, 1, &mut ctx.remaining, ctx.catalog, alloc) {
                     drop(bindings);
                     drop(referenced);
-                    params.drop_with_alloc_elems(alloc);
+                    drop(params);
                     captures.drop_with_alloc_elems(alloc);
                     return Err(PipelineError::new_in("invalid capture or pipeline capture limit exceeded"));
                 }
@@ -2558,7 +2558,7 @@ fn eval_crate_set_method<H: PipelineHost>(
                         let scoped = cs.intersect(&matched, alloc);
                         matched.free();
                         drop(slices);
-                        files.drop_with_alloc_elems(alloc);
+                        drop(files);
                         Ok(PipelineValue::CrateSet(scoped))
                     }
                     Err(err_msg) => Err(PipelineError { message: err_msg }),
@@ -2634,7 +2634,7 @@ fn eval_crate_set_method<H: PipelineHost>(
                 for n in names.iter() {
                     list.push(PipelineValue::Text(CompactString::from(n.as_str())));
                 }
-                names.drop_with_alloc_elems(alloc);
+                drop(names);
                 Ok(PipelineValue::List(list))
             }
         }
@@ -4510,7 +4510,7 @@ fn decode_text_list<'a>(
     alloc: Alloc<'a>,
 ) -> Result<CompactVec<CompactString>, ShapeError<Alloc<'a>>> {
     let items = CompactVec::<CompactString>::with_capacity(cursor.list()?.len().min(MAX_PREALLOC));
-    let mut items = LinearGuard::new(items, |v| v.drop_with_alloc_elems(alloc));
+    let mut items = LinearGuard::new(items, |v| drop(v));
     cursor.each(|item| {
         items.push(CompactString::from(item.text()?));
         Ok::<(), ShapeError<Alloc<'a>>>(())
@@ -4622,7 +4622,7 @@ fn decode_pipeline_value<'a>(
                 let pkgs = f.cursor("packages")?;
                 let count = pkgs.list()?.len();
                 let refs = CompactVec::with_capacity(count.min(MAX_PREALLOC));
-                let mut refs = LinearGuard::new(refs, |v| v.drop_with(alloc));
+                let mut refs = LinearGuard::new(refs, |v| drop(v));
                 pkgs.each(|p| {
                     refs.push(p.text()?);
                     Ok::<(), ShapeError<Alloc<'a>>>(())
@@ -4639,7 +4639,7 @@ fn decode_pipeline_value<'a>(
             }
             7 => {
                 let columns = LinearGuard::new(decode_text_list(&f.cursor("columns")?, alloc)?, |v| {
-                    v.drop_with_alloc_elems(alloc)
+                    drop(v)
                 });
                 let rows_v = f.cursor("rows")?.list()?;
                 let mut names = BTreeSet::new();
@@ -4679,7 +4679,7 @@ fn decode_pipeline_value<'a>(
             }
             8 => {
                 let params = LinearGuard::new(decode_text_list(&f.cursor("params")?, alloc)?, |v| {
-                    v.drop_with_alloc_elems(alloc)
+                    drop(v)
                 });
                 let body_s = f.cursor("body_src")?.text()?;
                 match pipeline_tokens(body_s) {
@@ -4698,7 +4698,7 @@ fn decode_pipeline_value<'a>(
                     Some(uc) => decode_text_list(&uc, alloc)?,
                     None => CompactVec::new(),
                 };
-                let using_caps = LinearGuard::new(using_caps, |v| v.drop_with_alloc_elems(alloc));
+                let using_caps = LinearGuard::new(using_caps, |v| drop(v));
                 let comp_cursor = f.cursor_opt("compiled")?;
                 let mut captures = LinearGuard::new(CompactVec::<CapturedBinding>::new(), |v| {
                     v.drop_with_alloc_elems(alloc)
@@ -4749,7 +4749,7 @@ fn decode_pipeline_value<'a>(
                         let base_offset: u64 = cf.take("base_offset")?;
                         let cucaps = decode_text_list(&cf.cursor("using_caps")?, alloc)?;
                         let Some(env_bytes) = decode_hex_bytes(env_hex) else {
-                            cucaps.drop_with_alloc_elems(alloc);
+                            drop(cucaps);
                             return Err(comp_c.invalid(
                                 "compiled.env_hex",
                                 &"expected even-length hex string",
@@ -4830,7 +4830,7 @@ fn value_to_cell<B: Allocator>(
                 if let Value::Text(s) = it {
                     out.push(CompactString::from(s.as_str()));
                 } else {
-                    out.drop_with_alloc_elems(alloc);
+                    drop(out);
                     return Err("table cell list elements must be strings");
                 }
             }

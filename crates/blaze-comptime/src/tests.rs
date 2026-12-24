@@ -851,7 +851,7 @@ fn every_call_and_answer_round_trips_the_wire() {
         Call::Exit { code: -3 },
         Call::Denied { name: b"chmod" },
     ];
-    let mut out = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(heap()));
+    let mut out = LinearGuard::new(Vec::new(), |bytes| drop(bytes));
     for call in calls {
         out.clear();
         {  write_call(&call, &mut out, limits).unwrap(); }
@@ -927,7 +927,7 @@ fn guest_fits_accepts_too_large_on_bulk_calls_and_wire_caps_random() {
 
     let big = crate::WireLimits::SHIPPED;
     let small_rand = crate::WireLimits { most_random: 4, ..big };
-    let mut out = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(heap()));
+    let mut out = LinearGuard::new(Vec::new(), |bytes| drop(bytes));
     {  write_answer(&Answer::Random { bytes: b"12345" }, &mut out, big).unwrap(); }
     let (body, _) = split_frame(&out, big).unwrap().unwrap();
     assert!(matches!(read_answer(body, small_rand), Err(crate::WireError::Cbor(_))));

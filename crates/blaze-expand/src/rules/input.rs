@@ -55,27 +55,27 @@ impl Level {
 
 /// The logical sequence is either the input alone, or `( args ) ( input )`. The four
 /// parentheses have no source stream and carry the call site's edition.
-pub(crate) struct View<'c, 'f> {
+pub(crate) struct View<'c> {
     _checked: Checked,
     input: &'c TokenStream<'c>,
     args: Option<&'c TokenStream<'c>>,
     input_start: u32,
     len: u32,
     pub(super) depth: usize,
-    positions: Guarded<'f, CapVec<Position>>,
+    positions: CapVec<Position>,
     site: Edition,
     /// The parser's words of the window a fragment is parsed in, then [`Tokens::PAD`] words
     /// `EOF`: made for the window's tokens alone, so a parse costs by the fragment's length,
     /// not the input's.
-    window: Guarded<'f, CapVec<u32>>,
+    window: CapVec<u32>,
 }
 
-impl<'c, 'f> View<'c, 'f> {
+impl<'c, 'f> View<'c> {
     /// Derive both the layout and the streams to index from the same call.
     pub(crate) fn new_in(
         call: &Call<'c>,
         frame: &'f Frame,
-    ) -> Result<View<'c, 'f>, ExpandError> {
+    ) -> Result<View<'c>, ExpandError> {
         { let alloc = Alloc::of(frame);
             Self::new(call, alloc)
         }
@@ -84,7 +84,7 @@ impl<'c, 'f> View<'c, 'f> {
     fn new(
         call: &Call<'c>,
         alloc: Alloc<'f>,
-    ) -> Result<View<'c, 'f>, ExpandError> {
+    ) -> Result<View<'c>, ExpandError> {
         let input = call.input();
         let args = call.attr_args();
         // Each stream fits separately. A combined attribute view must fit as well.
@@ -103,7 +103,7 @@ impl<'c, 'f> View<'c, 'f> {
         crate::limit::check_table::<Position>(0, wide(len), Table::Tokens)?;
         let input_start = (len - crate::tokens::index(input.len())).saturating_sub(1);
         let row = Position { close: super::NONE, suffix: 1 };
-        let mut positions = guard(CapVec::from_iter(core::iter::repeat_n(row, wide(len))), alloc);
+        let mut positions = CapVec::from_iter(core::iter::repeat_n(row, wide(len)));
         // Check the input first, even though the arguments precede it in the logical view.
         // Answers are validated in order too, but are never visible to the matcher.
         let mut invalid = None;
@@ -117,7 +117,7 @@ impl<'c, 'f> View<'c, 'f> {
                     return;
                 }
             };
-            if record_pair(&mut positions.0, base + open, base + close).is_none() {
+            if record_pair(&mut positions, base + open, base + close).is_none() {
                 invalid = Some(ExpandError::Unbalanced { stream, token: open });
             }
         })?;
@@ -125,15 +125,15 @@ impl<'c, 'f> View<'c, 'f> {
             return Err(error);
         }
         if input_start != 0 {
-            record_pair(&mut positions.0, 0, input_start - 2)
+            record_pair(&mut positions, 0, input_start - 2)
                 .ok_or(ExpandError::Unbalanced { stream: Stream::AttrArgs, token: 0 })?;
-            record_pair(&mut positions.0, input_start - 1, len - 1)
+            record_pair(&mut positions, input_start - 1, len - 1)
                 .ok_or(ExpandError::Unbalanced { stream: Stream::Input, token: 0 })?;
         }
         // Non-close tokens count once. Subtracting two suffixes counts any nested level.
         let mut suffix = 0;
         let (mut depth, mut nesting) = (0usize, 0usize);
-        for pos in positions.0.iter_mut().rev() {
+        for pos in positions.iter_mut().rev() {
             // Reverse order opens a level at a close and leaves it at the paired open.
             if pos.suffix == 0 {
                 nesting += 1;
@@ -153,7 +153,7 @@ impl<'c, 'f> View<'c, 'f> {
             positions,
             depth,
             site: call.site.edition,
-            window: guard(CapVec::new(), alloc),
+            window: CapVec::new(),
         })
     }
 
@@ -163,7 +163,7 @@ impl<'c, 'f> View<'c, 'f> {
 
     pub(crate) fn remaining(&self, level: Level) -> usize {
         let suffix = |at: u32| {
-            self.positions.0.get(wide(at)).map_or(0, |pos| pos.suffix)
+            self.positions.get(wide(at)).map_or(0, |pos| pos.suffix)
         };
         if level.is_empty() { 0 } else { wide(suffix(level.at).saturating_sub(suffix(level.end))) }
     }
@@ -205,7 +205,7 @@ impl<'c, 'f> View<'c, 'f> {
 
     /// The close of the group opened at `at`.
     pub(crate) fn close_of(&self, at: u32) -> u32 {
-        self.positions.0.get(wide(at)).map_or(self.len, |pos| pos.close.min(self.len))
+        self.positions.get(wide(at)).map_or(self.len, |pos| pos.close.min(self.len))
     }
 
     /// The inside of the group opened at `at`.
@@ -303,8 +303,8 @@ impl<'c, 'f> View<'c, 'f> {
     fn make_window(&mut self, from: u32, to: u32) {
         let alloc = self.window.1;
         {
-            let mut storage = blaze_own::replace_linear(&mut self.window, guard(CapVec::new(), alloc));
-            let window = &mut storage.0;
+            let mut storage = blaze_own::replace_linear(&mut self.window, CapVec::new());
+            let window = &mut storage;
             window.clear();
             window.reserve(wide(to - from) + Tokens::PAD);
             words_range(from, to, self.len(), |at| (self.kind(at), self.text(at), self.edition(at)),
@@ -416,7 +416,7 @@ impl<'c, 'f> View<'c, 'f> {
             let whole = end >= level.end;
             engine.budget.charge(u64::from(end - start))?;
             self.make_window(start, end);
-            let tokens = Tokens::new(&self.window.0, true);
+            let tokens = Tokens::new(&self.window, true);
             let tokens = if first_counts { tokens } else { tokens.without_first_fragment() };
             let len = tokens.len();
             let output = entry.parse(tokens);
@@ -514,11 +514,11 @@ struct Cursor {
 }
 
 impl Cursor {
-    fn at_group_end(&self, view: &View<'_, '_>) -> bool {
+    fn at_group_end(&self, view: &View<'_>) -> bool {
         self.depth > 0 && matches!(view.kind(self.at), TokenKind::Close(_))
     }
 
-    fn bump_or_end(&mut self, view: &View<'_, '_>) {
+    fn bump_or_end(&mut self, view: &View<'_>) {
         if self.at_group_end(view) {
             self.depth -= 1;
             self.at += 1;
@@ -533,14 +533,14 @@ impl Cursor {
         self.at += 1;
     }
 
-    fn leave_invisible(&mut self, view: &View<'_, '_>) {
+    fn leave_invisible(&mut self, view: &View<'_>) {
         while self.depth > 0 && view.kind(self.at) == TokenKind::Close(Delim::Invisible) {
             self.depth -= 1;
             self.at += 1;
         }
     }
 
-    fn skip_invisible(&mut self, view: &View<'_, '_>) {
+    fn skip_invisible(&mut self, view: &View<'_>) {
         loop {
             self.leave_invisible(view);
             if !self.at_group_end(view)
@@ -556,7 +556,7 @@ impl Cursor {
     }
 
     /// The origin of the tree at the cursor, or the call site at a group's or the level's end.
-    fn tree_origin(&self, view: &View<'_, '_>) -> At {
+    fn tree_origin(&self, view: &View<'_>) -> At {
         match self.at_group_end(view) || self.at >= self.end {
             true => SITE,
             false => view.origin(self.at),
@@ -719,7 +719,7 @@ fn literal_kind(kind: LitKind) -> SyntaxKind {
 }
 
 /// Whether two glued punctuations are the same characters.
-pub(crate) fn same_puncts(view: &View<'_, '_>, at: u32, len: u8, def: Def<'_>, tok: DefTok, def_len: u8) -> bool {
+pub(crate) fn same_puncts(view: &View<'_>, at: u32, len: u8, def: Def<'_>, tok: DefTok, def_len: u8) -> bool {
     len == def_len && (0..u32::from(len)).all(|i| view.char(at + i) == Some(def.char(DefTok(tok.0 + i))))
 }
 
@@ -814,12 +814,12 @@ mod tests {
     #[test]
     fn a_fragment_costs_by_its_length_not_the_inputs() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut text = guard(CapVec::<u8>::new(), alloc);
-        text.0.extend_from_slice(b"pub(crate) ");
+        let mut text = CapVec::<u8>::new();
+        text.extend_from_slice(b"pub(crate) ");
         for _ in 0..40_000 {
-            text.0.extend_from_slice(b"x , ");
+            text.extend_from_slice(b"x , ");
         }
-        let text = crate::ok(core::str::from_utf8(&text.0));
+        let text = crate::ok(core::str::from_utf8(&text));
         let input = crate::ok(lex(text, Edition::E2021, alloc));
         let body = crate::ok(lex("() => {}", Edition::E2021, alloc));
         let at = DefAt {
@@ -839,7 +839,7 @@ mod tests {
             let top = view.top();
             let (end, error, _) = view.parse_fragment(&mut engine, PrefixEntryPoint::Vis, top);
             assert_eq!((end, error.is_none()), (4, true), "`pub(crate)` is the `vis`");
-            let made = view.window.0.len() - Tokens::PAD;
+            let made = view.window.len() - Tokens::PAD;
             assert!(made <= 16, "a `vis` of 4 tokens made {made} parser words of an input of {} tokens", view.len());
         });
     }
@@ -886,19 +886,19 @@ mod tests {
         };
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut words = guard(CapVec::<u32>::new(), alloc);
-            let mut offsets = guard(CapVec::<u32>::new(), alloc);
-            let (whole, word_at) = (&mut words.0, &mut offsets.0);
+            let mut words = CapVec::<u32>::new();
+            let mut offsets = CapVec::<u32>::new();
+            let (whole, word_at) = (&mut words, &mut offsets);
             words_of(n, token, |word| whole.push(word), |at| word_at.push(at));
             assert_eq!(&word_at[..5], &[0, 0, 1, 2, 3], "only the joint quote shares its name's word");
             let mut windows = 0;
             for from in 0..n {
                 for to in from..=n {
-                    let mut window = guard(CapVec::<u32>::new(), alloc);
-                    let window = &mut window.0;
+                    let mut window = CapVec::<u32>::new();
+                    let window = &mut window;
                     words_range(from, to, n, token, |word| window.push(word), |_| {});
-                    let mut expected = guard(CapVec::<u32>::new(), alloc);
-                    let expected = &mut expected.0;
+                    let mut expected = CapVec::<u32>::new();
+                    let expected = &mut expected;
                     expected.extend_from_slice(&whole[wide(word_at[wide(from)])..wide(word_at[wide(to)])]);
                     if toks[wide(from)].0 != open {
                         if let Some(first) = window.first_mut() {

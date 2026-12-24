@@ -72,7 +72,7 @@ fn render(style: Style, entries: &[Entry<'_>], flaky: &[Finding], filtered_out: 
 }
 
 /// A drawn order of `n` items (Fisher-Yates over the tape).
-fn shuffled<T: Clone>(tape: &Tape, items: &[T]) -> GuardedVec<'static, T> {
+fn shuffled<T: Clone>(tape: &Tape, items: &[T]) -> GuardedVec<T> {
     let mut out = GuardedVec::from_iter(items.iter().cloned());
     for i in (1..out.len()).rev() {
         let j = tape.index(i + 1, "the order tests ended in");

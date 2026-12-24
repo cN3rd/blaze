@@ -159,7 +159,7 @@ pub fn encode(namespace: Namespace, generation: u64, entries: &[Entry], alloc: A
         return Err(Why::TooMany { count: crate::wide(blocks), most: u64::from(u32::MAX) });
     };
     let head_len = HEAD + blocks * HEAD_BLOCK;
-    let mut out = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(cap::Vec::<u8>::new(), |v| drop(v));
     out.try_reserve_exact(head_len + entries.len() * ENTRY).map_err(blaze_own::AllocFailure::from).map_err(Why::Allocation)?;
     out.extend_from_slice(b"BLRS");
     out.extend_from_slice(&1u32.to_le_bytes());
@@ -196,7 +196,7 @@ pub struct Head<'a> {
 
 impl Drop for Head<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.blocks, cap::Vec::new()).drop_with(self.alloc);
+        drop(replace_linear(&mut self.blocks, cap::Vec::new()));
     }
 }
 
@@ -245,7 +245,7 @@ impl<'a> Head<'a> {
         if expected_generation.is_some_and(|expected| expected != generation) {
             return Err(refuse(Why::Malformed("shard generation differs from its run")));
         }
-        let mut blocks = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut blocks = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         blocks.try_reserve_exact(n).map_err(|error| refuse(Why::Allocation(error.into())))?;
         for i in 0..n {
             let at = HEAD + i * HEAD_BLOCK;
@@ -283,7 +283,7 @@ pub(crate) type EntryMap<'a, K> = BTreeMap<K, cap::Vec<Entry>, Alloc<'a>>;
 pub(crate) fn keep_entries<K: Ord>(map: &mut EntryMap<'_, K>, key: K, #[blaze::consumes] entries: cap::Vec<Entry>) -> Result<(), blaze_own::AllocFailure> {
     let alloc = *map.allocator();
     if let Some(old) = map.insert(key, entries) {
-        old.drop_with(alloc);
+        drop(old);
     }
     Ok(())
 }
@@ -291,7 +291,7 @@ pub(crate) fn keep_entries<K: Ord>(map: &mut EntryMap<'_, K>, key: K, #[blaze::c
 pub(crate) fn clear_entries<K: Ord>(map: &mut EntryMap<'_, K>) {
     let alloc = *map.allocator();
     while let Some((_, entries)) = map.pop_first() {
-        entries.drop_with(alloc);
+        drop(entries);
     }
 }
 
@@ -311,7 +311,7 @@ pub fn decode_block(object: &str, head: &Head<'_>, i: usize, bytes: &[u8], alloc
     if ContentId::of(BLOCK_DOMAIN, bytes) != digest {
         return Err(refuse(Why::Digest));
     }
-    let mut out = LinearGuard::new(cap::Vec::<Entry>::new(), |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(cap::Vec::<Entry>::new(), |v| drop(v));
     out.try_reserve_exact(head.block_entries(i)).map_err(|error| refuse(Why::Allocation(error.into())))?;
     for chunk in bytes.chunks(ENTRY) {
         let entry = Entry::decode(chunk).map_err(refuse)?;
@@ -373,7 +373,7 @@ pub(crate) fn decode_whole_for<'a>(
         known.keep_head(shard.digest, namespace, generation, head)
             .map_err(|error| Refusal::new(object, None, Why::Allocation(error)))?;
     }
-    let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+    let mut out = LinearGuard::new(cap::Vec::new(), |v| drop(v));
     out.try_reserve_exact(count).map_err(|error| Refusal::new(object, None, Why::Allocation(error.into())))?;
     for (i, block) in body.chunks(BLOCK).enumerate() {
         if let Some(entries) = known.block(&shard.digest, i) {
@@ -383,7 +383,7 @@ pub(crate) fn decode_whole_for<'a>(
         let grant = known.block_alloc();
         let head = known.head(shard, namespace, expected_generation)
             .ok_or_else(|| Refusal::new(object, None, Why::Malformed("missing checked shard head")))?;
-        let entries = LinearGuard::new(decode_block(object, head, i, block, grant, ledger)?, |v| v.drop_with(grant));
+        let entries = LinearGuard::new(decode_block(object, head, i, block, grant, ledger)?, |v| drop(v));
         out.extend_from_slice(entries.as_slice());
         known.keep_merged_block(shard.digest, i, LinearGuard::dismiss(entries))
             .map_err(|error| Refusal::new(object, None, Why::Allocation(error)))?;
@@ -486,7 +486,7 @@ impl<'a> Root<'a> {
     /// Release the signed bytes with `drop_with(alloc)`.
     pub fn encode(&self, signer: &Signer, alloc: Alloc<'_>) -> Result<cap::Vec<u8>, Why> {
         let len = 80 + self.runs.iter().map(|it| 16 + it.shards.len() * 72).sum::<usize>() + 96;
-        let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut out = LinearGuard::new(cap::Vec::new(), |v| drop(v));
         {
             out.try_reserve_exact(len).map_err(blaze_own::AllocFailure::from).map_err(Why::Allocation)?;
             out.extend_from_slice(b"BLRR");

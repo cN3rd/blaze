@@ -76,15 +76,15 @@ impl PageFrame {
 
 /// One virtual memory area (`VMA`) in a guest process address space.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Vma<'a> {
+pub struct Vma {
     pub start: u64,
     pub end: u64,
     pub prot: u32,
     pub flags: u32,
-    pub label: GuardedString<'a>,
+    pub label: GuardedString,
 }
 
-impl<'a> Vma<'a> {
+impl<'a> Vma {
     pub fn contains(&self, addr: u64) -> bool {
         addr >= self.start && addr < self.end
     }
@@ -114,7 +114,7 @@ fn refused_errno<T>(refused: Refused<T>) -> u16 {
 
 /// A snapshot owns the sparse table and shares only the resident frames. Frame
 /// handles have ordinary drop glue so removal and table teardown release each share.
-pub(crate) struct ResidentPages<'a>(Guard<'a, BTreeMap<u64, ARc<'a, PageFrame>>>);
+pub(crate) struct ResidentPages<'a>(BTreeMap<u64, ARc<'a, PageFrame>>);
 
 impl<'a> ResidentPages<'a> {
     fn allocate_zeroed(&mut self, page: u64) -> Result<(), u16> {
@@ -124,7 +124,7 @@ impl<'a> ResidentPages<'a> {
 
     fn writable(&mut self, page: u64, splits: &mut u64) -> Result<&mut PageFrame, u16> {
         let alloc = self.0.1;
-        let frame = self.0.0.get_mut(&page).ok_or(EFAULT)?;
+        let frame = self.0.get_mut(&page).ok_or(EFAULT)?;
         if ARc::get_mut(frame).is_none() {
             // Only replace the live share once its private copy exists.
             *frame = blaze_own::try_rc_in((**frame).clone(), alloc).map_err(refused_errno)?;
@@ -137,20 +137,20 @@ impl<'a> ResidentPages<'a> {
         if self.as_map().contains_key(&page) {
             return Err(EEXIST);
         }
-        self.0.0.insert(page, frame);
+        self.0.insert(page, frame);
         Ok(())
     }
 
     pub(crate) fn as_map(&self) -> &BTreeMap<u64, ARc<'a, PageFrame>> {
-        &self.0.0
+        &self.0
     }
 }
 
 impl Clone for ResidentPages<'_> {
     fn clone(&self) -> Self {
         let alloc = self.0.1;
-        let pages = self.0.0.clone();
-        Self(guard(pages, alloc))
+        let pages = self.0.clone();
+        Self(pages)
     }
 }
 
@@ -166,7 +166,7 @@ impl core::fmt::Debug for ResidentPages<'_> {
 pub struct GuestAddressSpace<'a> {
     alloc: Alloc<'a>,
     /// Sorted, non-overlapping VMAs.
-    pub vmas: GuardedVec<'a, Vma<'a>>,
+    pub vmas: GuardedVec<Vma>,
     /// Sparse resident 4 KiB pages keyed by `va >> 12`, wrapped in `ARc` for O(1) COW sharing!
     pub(crate) pages: ResidentPages<'a>,
     pub brk_base: u64,
@@ -182,7 +182,7 @@ impl<'a> GuestAddressSpace<'a> {
         GuestAddressSpace {
             alloc,
             vmas: GuardedVec::new_in(alloc),
-            pages: ResidentPages(guard(BTreeMap::new(), alloc)),
+            pages: ResidentPages(BTreeMap::new()),
             brk_base: 0x0000_0000_1000_0000,
             brk_current: 0x0000_0000_1000_0000,
             mmap_cursor: DEFAULT_MMAP_BASE,
@@ -197,7 +197,7 @@ impl<'a> GuestAddressSpace<'a> {
     }
 
     /// Finds the VMA covering `addr`, if any.
-    pub fn find_vma(&self, addr: u64) -> Option<&Vma<'a>> {
+    pub fn find_vma(&self, addr: u64) -> Option<&Vma> {
         let idx = self.vmas.as_slice().partition_point(|v| v.end <= addr);
         let vma = self.vmas.get(idx)?;
         if vma.contains(addr) { Some(vma) } else { None }
@@ -334,7 +334,7 @@ impl<'a> GuestAddressSpace<'a> {
         end: u64,
         protection: Option<u32>,
         limit: usize,
-    ) -> Result<GuardedVec<'a, Vma<'a>>, u16> {
+    ) -> Result<GuardedVec<Vma>, u16> {
         let extra = if protection.is_some() { 2 } else { 1 };
         let capacity = self.vmas.len().checked_add(extra).ok_or(ENOMEM)?.min(limit);
         let mut next = GuardedVec::with_capacity_in(capacity, self.alloc).map_err(allocation_errno)?;
@@ -399,7 +399,7 @@ impl<'a> GuestAddressSpace<'a> {
         }
         let p_start = start >> PAGE_SHIFT;
         let p_end = ((end - 1) >> PAGE_SHIFT) + 1;
-        { let alloc = self.alloc; self.pages.0.0.retain(|&page_no, _| page_no < p_start || page_no >= p_end) }
+        { let alloc = self.alloc; self.pages.0.retain(|&page_no, _| page_no < p_start || page_no >= p_end) }
     }
 
     /// Adjusts the process program break (`brk`), mapping/unmapping `[heap]` VMA as needed.
@@ -527,7 +527,7 @@ impl<'a> GuestAddressSpace<'a> {
             let Ok(page_off) = usize::try_from(cursor & (LINUX_PAGE_SIZE - 1)) else { return Err(EFAULT) };
             let take = rem.len().min(PAGE_SIZE_USIZE.checked_sub(page_off).ok_or(EFAULT)?);
             let page_end = page_off.checked_add(take).ok_or(EFAULT)?;
-            let frame = self.pages.0.0.get_mut(&page_no).ok_or(EFAULT)?;
+            let frame = self.pages.0.get_mut(&page_no).ok_or(EFAULT)?;
             let frame_mut = ARc::get_mut(frame).ok_or(EFAULT)?;
             frame_mut.bytes.get_mut(page_off..page_end).ok_or(EFAULT)?
                 .copy_from_slice(rem.get(..take).ok_or(EFAULT)?);
@@ -590,12 +590,12 @@ impl<'a> GuestAddressSpace<'a> {
     }
 
     /// Reads a NUL-terminated UTF-8 guest string within both `max_len` and `MAX_PATH_LEN`.
-    pub fn read_cstr(&self, va: u64, max_len: usize) -> Result<GuardedString<'a>, u16> {
+    pub fn read_cstr(&self, va: u64, max_len: usize) -> Result<GuardedString, u16> {
         if va == 0 {
             return Err(EFAULT);
         }
         let alloc = self.alloc;
-        let mut bytes = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
+        let mut bytes = LinearGuard::new(Vec::new(), move |v: Vec<u8>| drop(v));
         let mut cursor = va;
         for _ in 0..max_len.min(MAX_PATH_LEN) {
             let mut b = [0u8; 1];
@@ -613,7 +613,7 @@ impl<'a> GuestAddressSpace<'a> {
     }
 
     /// Formats `/proc/self/maps` deterministically.
-    pub fn format_proc_maps(&self) -> GuardedString<'a> {
+    pub fn format_proc_maps(&self) -> GuardedString {
         use core::fmt::Write as _;
         let mut out = GuardedString::new_in(self.alloc);
         for vma in self.vmas.iter() {
@@ -676,18 +676,18 @@ pub enum VfsEntryKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VfsEntry<'a> {
+pub struct VfsEntry {
     pub kind: VfsEntryKind,
     pub inode: u64,
     pub mode: u32,
-    pub bytes: GuardedVec<'a, u8>,
-    pub symlink_target: GuardedString<'a>,
+    pub bytes: GuardedVec<u8>,
+    pub symlink_target: GuardedString,
     pub mtime_ns: u64,
     pub readonly: bool,
 }
 
-impl<'a> VfsEntry<'a> {
-    fn file(inode: u64, mode: u32, bytes: GuardedVec<'a, u8>, mtime_ns: u64, readonly: bool, alloc: Alloc<'a>) -> Self
+impl<'a> VfsEntry {
+    fn file(inode: u64, mode: u32, bytes: GuardedVec<u8>, mtime_ns: u64, readonly: bool, alloc: Alloc<'a>) -> Self
 {
         Self {
             kind: VfsEntryKind::File,
@@ -726,8 +726,8 @@ impl<'a> VfsEntry<'a> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum OverlaySlot<'a> {
-    Present(VfsEntry<'a>),
+pub enum OverlaySlot {
+    Present(VfsEntry),
     Whiteout,
 }
 
@@ -737,8 +737,8 @@ pub enum OverlaySlot<'a> {
 #[derive(Clone, Debug)]
 pub struct CowVfs<'a> {
     alloc: Alloc<'a>,
-    base: ARc<'a, ABTreeMap<'a, GuardedString<'a>, VfsEntry<'a>>>,
-    overlay: ABTreeMap<'a, GuardedString<'a>, OverlaySlot<'a>>,
+    base: ARc<'a, ABTreeMap<'a, GuardedString, VfsEntry>>,
+    overlay: ABTreeMap<'a, GuardedString, OverlaySlot>,
     next_inode: u64,
 }
 
@@ -834,7 +834,7 @@ impl<'a> CowVfs<'a> {
     }
 
     /// Looks up a normalized canonical path without following a trailing symlink.
-    pub fn lookup_raw(&self, canonical: &str) -> Option<&VfsEntry<'a>> {
+    pub fn lookup_raw(&self, canonical: &str) -> Option<&VfsEntry> {
         if let Some(slot) = self.overlay.get(canonical) {
             return match slot {
                 OverlaySlot::Present(entry) => Some(entry),
@@ -851,7 +851,7 @@ impl<'a> CowVfs<'a> {
         base_dir: &str,
         raw_path: &str,
         follow_last_symlink: bool,
-    ) -> Result<GuardedString<'a>, u16> {
+    ) -> Result<GuardedString, u16> {
         use blaze_own::cap::String;
 
         if raw_path.is_empty() {
@@ -872,7 +872,7 @@ impl<'a> CowVfs<'a> {
         if !base.is_empty() {
             pending.try_push(base).map_err(refused_errno)?;
         }
-        let mut current = LinearGuard::new(String::new(), move |s: String| s.drop_with(alloc));
+        let mut current = LinearGuard::new(String::new(), move |s: String| drop(s));
         let mut followed = 0;
         while let Some(path) = pending.pop() {
             let part = match path.split_once('/') {
@@ -941,7 +941,7 @@ impl<'a> CowVfs<'a> {
         if len > Self::MAX_FILE_BYTES { Err(EFBIG) } else { Ok(()) }
     }
 
-    fn writable_file(entry: &VfsEntry<'_>) -> Result<(), u16> {
+    fn writable_file(entry: &VfsEntry) -> Result<(), u16> {
         match entry.kind {
             VfsEntryKind::Dir => Err(EISDIR),
             VfsEntryKind::Symlink => Err(ELOOP),
@@ -1173,10 +1173,10 @@ impl<'a> CowVfs<'a> {
     }
 
     /// Lists direct children of `dir_path` in deterministic lexicographic order.
-    pub fn list_dir(&self, dir_path: &str) -> Result<GuardedVec<'a, (GuardedString<'a>, u64, VfsEntryKind)>, u16> {
+    pub fn list_dir(&self, dir_path: &str) -> Result<GuardedVec<(GuardedString, u64, VfsEntryKind)>, u16> {
         // Borrow names until whiteouts have been applied, then own only the returned names.
         let alloc = self.alloc;
-        let mut merged = LinearGuard::new(BTreeMap::new(), move |map: BTreeMap<&str, (u64, VfsEntryKind)>| map.drop_with(alloc));
+        let mut merged = LinearGuard::new(BTreeMap::new(), move |map: BTreeMap<&str, (u64, VfsEntryKind)>| drop(map));
         for (path, entry) in self.base.iter() {
             if let Some(child) = direct_child(dir_path, path.as_str()) {
                 let _previous = merged.insert(child, (entry.inode, entry.kind));
@@ -1225,9 +1225,9 @@ impl<'a> CowVfs<'a> {
 }
 
 /// Normalize a guest path without allocating an intermediate joined path.
-pub fn normalize_abs_path<'a>(base_dir: &str, raw: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
+pub fn normalize_abs_path<'a>(base_dir: &str, raw: &str, alloc: Alloc<'a>) -> GuardedString {
     let base = if raw.starts_with('/') { "" } else { base_dir };
-    let mut parts = LinearGuard::new(Vec::new(), move |v: Vec<&str>| v.drop_with(alloc));
+    let mut parts = LinearGuard::new(Vec::new(), move |v: Vec<&str>| drop(v));
     for seg in base.split('/').chain(raw.split('/')) {
         if seg.is_empty() || seg == "." {
             continue;
@@ -1297,28 +1297,28 @@ pub enum NetPolicy {
 /// The guest never touches host sockets directly; every socket syscall translates into one
 /// of these typed requests.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NetOp<'a> {
+pub enum NetOp {
     Socket { sock_id: SocketId, domain: u32, sock_type: u32, protocol: u32 },
-    Bind { sock_id: SocketId, addr: GuardedVec<'a, u8> },
+    Bind { sock_id: SocketId, addr: GuardedVec<u8> },
     Listen { sock_id: SocketId, backlog: i32 },
     Accept { sock_id: SocketId, flags: u32 },
-    Connect { sock_id: SocketId, addr: GuardedVec<'a, u8> },
-    SendTo { sock_id: SocketId, data: GuardedVec<'a, u8>, flags: u32, dest_addr: Option<GuardedVec<'a, u8>> },
+    Connect { sock_id: SocketId, addr: GuardedVec<u8> },
+    SendTo { sock_id: SocketId, data: GuardedVec<u8>, flags: u32, dest_addr: Option<GuardedVec<u8>> },
     RecvFrom { sock_id: SocketId, max_len: usize, flags: u32 },
     Shutdown { sock_id: SocketId, how: u32 },
-    SetSockOpt { sock_id: SocketId, level: i32, optname: i32, optval: GuardedVec<'a, u8> },
+    SetSockOpt { sock_id: SocketId, level: i32, optname: i32, optval: GuardedVec<u8> },
     GetSockOpt { sock_id: SocketId, level: i32, optname: i32 },
     Close { sock_id: SocketId },
 }
 
 /// Reply injected back by the host egress proxy / `ix` actor bridge to complete a [`NetOp`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NetReply<'a> {
+pub enum NetReply {
     Ok,
-    Accepted { peer_sock_id: SocketId, peer_addr: GuardedVec<'a, u8> },
+    Accepted { peer_sock_id: SocketId, peer_addr: GuardedVec<u8> },
     Sent { bytes: usize },
-    Received { data: GuardedVec<'a, u8>, src_addr: Option<GuardedVec<'a, u8>> },
-    SockOptValue { optval: GuardedVec<'a, u8> },
+    Received { data: GuardedVec<u8>, src_addr: Option<GuardedVec<u8>> },
+    SockOptValue { optval: GuardedVec<u8> },
     Errno(u16),
 }
 
@@ -1373,16 +1373,16 @@ pub struct VirtualSocketState<'a> {
     pub connected: bool,
     pub shutdown_rd: bool,
     pub shutdown_wr: bool,
-    pub local_addr: GuardedVec<'a, u8>,
-    pub peer_addr: GuardedVec<'a, u8>,
+    pub local_addr: GuardedVec<u8>,
+    pub peer_addr: GuardedVec<u8>,
     pub(crate) rx_buf: ByteQueue<'a>,
 }
 
 #[derive(Clone, Debug)]
 pub enum OpenFileKind<'a> {
-    RegularFile { path: GuardedString<'a>, offset: u64 },
-    Directory { path: GuardedString<'a>, dir_index: usize },
-    ProcFile { content: GuardedVec<'a, u8>, offset: u64 },
+    RegularFile { path: GuardedString, offset: u64 },
+    Directory { path: GuardedString, dir_index: usize },
+    ProcFile { content: GuardedVec<u8>, offset: u64 },
     ProcFdDir { dir_index: usize },
     Stdio { kind: StdioKind, termios: LinuxTermios, winsize: LinuxWinsize },
     DevNull,
@@ -1392,8 +1392,8 @@ pub enum OpenFileKind<'a> {
     Pipe { pipe_id: PipeId, is_write_end: bool },
     EventFd { counter: u64, semaphore: bool },
     TimerFd { clock_id: u32, next_expiry_ns: u64, interval_ns: u64, expirations: u64 },
-    Epoll { interests: GuardedVec<'a, EpollInterest> },
-    MemFd { name: GuardedString<'a>, data: GuardedVec<'a, u8>, offset: u64 },
+    Epoll { interests: GuardedVec<EpollInterest> },
+    MemFd { name: GuardedString, data: GuardedVec<u8>, offset: u64 },
     Socket(VirtualSocketState<'a>),
 }
 

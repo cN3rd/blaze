@@ -322,7 +322,7 @@ fn egglog_seminaive_fixpoint_provenance_fuel_and_tampering_rejection() {
             )
             .expect("rule2");
 
-        let mut base = LinearGuard::new(CompactVec::<Fact>::new(), |v| v.drop_with(handle));
+        let mut base = LinearGuard::new(CompactVec::<Fact>::new(), |v| drop(v));
         for i in 0u32..10 {
             let f = Fact::new2(edge, i, i + 1);
             let _ = engine.add_base_fact(f, alloc).expect("base fact");
@@ -356,7 +356,7 @@ fn egglog_seminaive_fixpoint_provenance_fuel_and_tampering_rejection() {
         // Adversarial tampering #2: forged base fact (not in declared base set) must fail.
         let forged_goal = Fact::new2(reach, 0, 999);
         let mut forged_steps =
-            LinearGuard::new(CompactVec::<ProofStep>::new(), |v| v.drop_with(handle));
+            LinearGuard::new(CompactVec::<ProofStep>::new(), |v| drop(v));
         forged_steps.push(ProofStep { fact: forged_goal, derivation: StepDerivation::Base });
         let forged_digest = compute_proof_tree_digest(forged_goal, forged_steps.as_slice());
         let forged_tree = LinearGuard::new(
@@ -488,11 +488,11 @@ fn egglog_congruence_closure_and_forged_equality_rejection() {
 
         // Adversarial falsification: forged axiom without declaring it must be rejected.
         let mut forged_terms =
-            LinearGuard::new(CompactVec::<EqTermNode>::new(), |v| v.drop_with(handle));
+            LinearGuard::new(CompactVec::<EqTermNode>::new(), |v| drop(v));
         forged_terms.push(EqTermNode::leaf(op_vec_u32));
         forged_terms.push(EqTermNode::leaf(op_u32));
         let mut forged_steps =
-            LinearGuard::new(CompactVec::<EqStep>::new(), |v| v.drop_with(handle));
+            LinearGuard::new(CompactVec::<EqStep>::new(), |v| drop(v));
         forged_steps.push(EqStep::Axiom { rule_id: RuleId(999), lhs: 0, rhs: 1 });
         let digest = compute_eq_proof_digest(0, 1, forged_terms.as_slice(), forged_steps.as_slice());
         let forged = LinearGuard::new(
@@ -736,7 +736,7 @@ fn resource_solver_non_monotonic_transitions_and_rejection() {
 
         // Forged raw ResourceProof with overlapping exclusive allocations MUST be rejected by kernel.
         let mut forged_ops =
-            LinearGuard::new(CompactVec::<ResourceOp>::new(), |v| v.drop_with(handle));
+            LinearGuard::new(CompactVec::<ResourceOp>::new(), |v| drop(v));
         forged_ops.push(
                 ResourceOp::Alloc {
                     res: ResourceId(1),
@@ -1380,7 +1380,7 @@ fn cross_game_composition_and_adversarial_falsification() {
         // --- Adversarial Falsification #6: Forged MemSafetyProof directly at kernel waist ---
         let dummy_goal = Fact::new1(RelationId(999), 1);
         let mut dummy_steps =
-            LinearGuard::new(CompactVec::<ProofStep>::new(), |v| v.drop_with(handle));
+            LinearGuard::new(CompactVec::<ProofStep>::new(), |v| drop(v));
         dummy_steps.push(ProofStep { fact: dummy_goal, derivation: StepDerivation::Base });
         let dummy_tree_digest = compute_proof_tree_digest(dummy_goal, dummy_steps.as_slice());
         let dummy_tree = LinearGuard::new(
@@ -1647,7 +1647,7 @@ fn deterministic_property_fuzz_reachability_and_kernel_verification() {
 
             // Random 8-node directed graph compared against an exact adjacency-matrix oracle.
             let mut adj = [[false; 8]; 8];
-            let mut base = LinearGuard::new(CompactVec::<Fact>::new(), |v| v.drop_with(handle));
+            let mut base = LinearGuard::new(CompactVec::<Fact>::new(), |v| drop(v));
             for _ in 0..12 {
                 let u = next_u32() % 8;
                 let v = next_u32() % 8;

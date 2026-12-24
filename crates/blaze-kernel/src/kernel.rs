@@ -1405,7 +1405,7 @@ impl ProofKernel {
 
         // Single linear pass to validate term DAG acyclicity and compute canonical hashes.
         let term_hashes = <CompactVec::<DefHash> as blaze_own::cap::TryAlloc>::try_reserved(term_count).map_err(blaze_own::AllocFailure::from)?;
-        let mut guard_hashes = blaze_own::LinearGuard::new(term_hashes, |v| v.drop_with(alloc));
+        let mut guard_hashes = blaze_own::LinearGuard::new(term_hashes, |v| drop(v));
         for (i, node) in terms.iter().enumerate() {
             let i_u32 = u32::try_from(i)?;
             let arity = usize::from(node.arity);
@@ -1431,7 +1431,7 @@ impl ProofKernel {
 
         // Single linear pass over steps recording each step's proven `(lhs, rhs)` pair.
         let proven = <CompactVec::<(u32, u32)> as blaze_own::cap::TryAlloc>::try_reserved(steps.len()).map_err(blaze_own::AllocFailure::from)?;
-        let mut guard_proven = blaze_own::LinearGuard::new(proven, |v| v.drop_with(alloc));
+        let mut guard_proven = blaze_own::LinearGuard::new(proven, |v| drop(v));
         let term_hash = |term: u32| {
             let invalid = KernelError::InvalidEqTerm { term };
             let index = usize::try_from(term)?;

@@ -324,9 +324,9 @@ impl<'id> LandlockPlan<'id> {
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let _strict_deny_paths = crate::Scoped::new(self.strict_deny_paths, handle);
-        let _net_port_rules = crate::Scoped::new(self.net_port_rules, handle);
-        let _path_rules = crate::Scoped::new(self.path_rules, handle);
+        let _strict_deny_paths = self.strict_deny_paths;
+        let _net_port_rules = self.net_port_rules;
+        let _path_rules = self.path_rules;
     }
 }
 
@@ -433,7 +433,7 @@ fn collect_rules<T: Copy + Ord>(
     rules: impl Iterator<Item = Result<T, CapError>>,
     alloc: Alloc<'_>,
 ) -> Result<(), CapError> {
-    let mut seen = crate::Scoped::new(BTreeSet::new(), alloc);
+    let mut seen = BTreeSet::new();
     for rule in rules {
         let rule = rule?;
         if seen.insert(rule) {

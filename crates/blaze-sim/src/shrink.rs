@@ -224,11 +224,11 @@ fn rebuild<'a>(
 impl<A: Allocator> Drop for ShrinkerIn<A> {
     fn drop(&mut self) {
         let alloc = handle(&self.alloc);
-        replace_linear(&mut self.best, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.spans, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.candidate, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.values, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.seen, Vec::new()).drop_with(alloc);
+        drop(replace_linear(&mut self.best, Vec::new()));
+        drop(replace_linear(&mut self.spans, Vec::new()));
+        drop(replace_linear(&mut self.candidate, Vec::new()));
+        drop(replace_linear(&mut self.values, Vec::new()));
+        drop(replace_linear(&mut self.seen, Vec::new()));
     }
 }
 

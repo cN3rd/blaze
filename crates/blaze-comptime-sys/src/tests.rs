@@ -176,7 +176,7 @@ impl Host {
             | Call::TrackEnv { .. } | Call::TrackPath { .. } | Call::Return { .. } | Call::Exit { .. }
             | Call::Denied { .. } => return Err(harness(call)),
         };
-        let mut out: Reply = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(heap()));
+        let mut out: Reply = LinearGuard::new(Vec::new(), |bytes| drop(bytes));
         {  write_answer(&answer, &mut out, WireLimits::SHIPPED).map_err(harness)?; }
         let (body, end) = split_frame(&out, WireLimits::SHIPPED).map_err(harness)?.ok_or_else(|| harness("no frame"))?;
         let len = body.len();
@@ -1183,7 +1183,7 @@ fn oversized_hello_preserves_the_wire_fault_without_sending() {
 fn mismatched_replies_break_the_call_before_publishing_state() {
     fn reject(sys: &mut Sys<'_>, answer: Answer<'_>) {
         assert!(sys.next_effect().is_some());
-        let mut out = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(heap()));
+        let mut out = LinearGuard::new(Vec::new(), |bytes| drop(bytes));
         {  write_answer(&answer, &mut out, WireLimits::SHIPPED).unwrap(); }
         let (body, _) = split_frame(&out, WireLimits::SHIPPED).unwrap().unwrap();
         assert!(sys.step(Nanos(0), GuestEvent::Frame(body)).is_err());
@@ -1345,7 +1345,7 @@ fn independent_opens_share_bytes_and_caps_but_keep_offsets() {
 
 fn answer_file_operation(sys: &mut Sys<'_>, answer: Answer<'_>) {
     assert!(sys.next_effect().is_some());
-    let mut out = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(heap()));
+    let mut out = LinearGuard::new(Vec::new(), |bytes| drop(bytes));
     {  write_answer(&answer, &mut out, WireLimits::SHIPPED).unwrap(); }
     let (body, _) = split_frame(&out, WireLimits::SHIPPED).unwrap().unwrap();
     sys.step(Nanos(0), GuestEvent::Frame(body)).unwrap();

@@ -151,8 +151,8 @@ impl<'a> Tys<'a> {
     /// Iterative postorder visits each edge twice even for shared, very deep terms.
     fn by_depth(&self, rows: &mut Depths<'_>, order: &mut Vec<(u32, Node)>) {
         let alloc = rows.alloc;
-        let mut scratch = guard(Vec::<(Node, bool)>::new(), alloc);
-        let stack = &mut scratch.0;
+        let mut scratch = Vec::<(Node, bool)>::new();
+        let stack = &mut scratch;
         order.reserve_exact(rows.values.len());
         let counts = [self.type_count(), self.re.len(), self.ct.len(), self.list_start.len()];
         for tag in 0..=TAG_LIST {
@@ -201,8 +201,8 @@ impl<'a> Tys<'a> {
         };
         // All three sorts use the same temporary index column. The remap owns
         // each output column before it grows, including on conflict or unwind.
-        let mut scratch = guard(Vec::<u32>::new(), alloc);
-        let ids = &mut scratch.0;
+        let mut scratch = Vec::<u32>::new();
+        let ids = &mut scratch;
         indices(ids, self.items.len());
         map.defs.resize(ids.len(), 0);
         ids.sort_unstable_by_key(|i| self.items[ix(*i)]);
@@ -218,8 +218,8 @@ impl<'a> Tys<'a> {
 
         // Reuse the depth column for translated row numbers. All comparisons within a
         // level finish before inserting that level and only read earlier levels.
-        let mut sorted = guard(Vec::<(u32, Node)>::new(), alloc);
-        let order = &mut sorted.0;
+        let mut sorted = Vec::<(u32, Node)>::new();
+        let order = &mut sorted;
         self.by_depth(&mut map.rows, order);
         for tag in 0..=TAG_LIST {
             for i in 0..PRESETS[ix(tag)] {
@@ -266,8 +266,8 @@ impl<'a> Tys<'a> {
             self.ty_slice(TyListId(*a)).iter().map(mapped)
                 .cmp(self.ty_slice(TyListId(*b)).iter().map(mapped))
         });
-        let mut buffer = guard(Vec::<Ty>::new(), alloc);
-        let members = &mut buffer.0;
+        let mut buffer = Vec::<Ty>::new();
+        let members = &mut buffer;
         for &i in ids.as_slice() {
             members.clear();
             for &ty in self.ty_slice(TyListId(i)) {

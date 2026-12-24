@@ -106,7 +106,7 @@ impl<A: Allocator + Clone> Fuse8<A> {
         // alloc: a build's scratch, the keys sorted once per build
         let erased = Erased::new(&alloc);
         let cx = erased.handle();
-        let mut keys = LinearGuard::new({  <[_]>::to_vec(keys) }, |v| v.drop_with(cx));
+        let mut keys = LinearGuard::new({  <[_]>::to_vec(keys) }, |v| drop(v));
         keys.sort_unstable();
         keys.dedup();
         let (segment_length, mut segments) = match sizes(keys.len()) {
@@ -218,7 +218,7 @@ impl<A: Allocator> Fuse8<A> {
     fn fill(&mut self, keys: &[u64], alloc: Alloc<'_>) -> bool {
         let slots = self.fingerprints.len();
         // alloc: a build's scratch, once per seed tried
-        let mut hashes = LinearGuard::new(CapVec::with_capacity(keys.len()), |v| v.drop_with(alloc));
+        let mut hashes = LinearGuard::new(CapVec::with_capacity(keys.len()), |v| drop(v));
         for &key in keys {
             hashes.push(mix(key.wrapping_add(self.seed)));
         }
@@ -227,9 +227,9 @@ impl<A: Allocator> Fuse8<A> {
         // Per slot: the keys hashing to it times four, plus the xor of which of each key's
         // three slots it is; and the xor of their hashes, which is the key's when one is left.
         // alloc: a build's scratch, once per seed tried
-        let mut count = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0u8, slots)), |v| v.drop_with(alloc));
+        let mut count = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0u8, slots)), |v| drop(v));
         // alloc: a build's scratch, once per seed tried
-        let mut xor = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0u64, slots)), |v| v.drop_with(alloc));
+        let mut xor = LinearGuard::new(CapVec::from_iter(core::iter::repeat_n(0u64, slots)), |v| drop(v));
         for &hash in hashes.iter() {
             for (which, at) in (0u8..).zip(self.slots(hash)) {
                 let Some(degree) = count.get_mut(at) else { return false };
@@ -242,14 +242,14 @@ impl<A: Allocator> Fuse8<A> {
             }
         }
         // alloc: a build's scratch, once per seed tried
-        let mut alone = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+        let mut alone = LinearGuard::new(CapVec::new(), |v| drop(v));
         for (at, &degree) in (0..u32::MAX).zip(count.iter()) {
             if degree >> 2 == 1 {
                 alone.push(at);
             }
         }
         // alloc: a build's scratch, once per seed tried
-        let mut peeled = LinearGuard::new(CapVec::with_capacity(keys.len()), |v| v.drop_with(alloc));
+        let mut peeled = LinearGuard::new(CapVec::with_capacity(keys.len()), |v| drop(v));
         while let Some(at) = alone.pop() {
             let Ok(at) = usize::try_from(at) else { return false };
             let Some(&degree) = count.get(at) else { return false };
