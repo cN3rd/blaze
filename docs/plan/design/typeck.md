@@ -1,5 +1,5 @@
 ---
-status: current
+status: historical
 summary: "The per-body type checker (crates/blaze-typeck): one body in, one record out, a pure function that returns its result or the facts it lacks; every fact from outside the body read through one sealed recorder, so a result cannot depend on what its read list does not hold; the walk an explicit work stack in rustc's order; results and diagnostics in portable columns; pattern types, closure identity and async witnesses as records."
 ---
 # The type-check driver

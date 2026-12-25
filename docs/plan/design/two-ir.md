@@ -172,7 +172,7 @@ AirFunc<'a, S: AirStage>  (single frame-arena SoA buffer; S = StageA | StageB)
   - `TwoPhaseActivate(loan)` (RFC 2025 activation at method call entry)
   - `LoadPlace(Copy | Move, place) -> T` and `StorePlace(place, val)`
   - `ProjectPlace(base, proj) -> Place`
-  - `DropPlace(place)` and `DropWith(place, ctx_val)` (for `#[blaze::linear]` and unified `using alloc: Alloc<'_>` containers; see [using-alloc-unification.md](using-alloc-unification.md))
+  - `DropPlace(place)` and `DropWith(place, ctx_val)` (for `#[blaze::linear]` and unified `using alloc: Alloc<'_>` containers; see `using-alloc-unification.md` (historical reference; file removed))
   - `StorageLive(local)` / `StorageDead(local)`
   - `CallPoly { callee, witness_args, using_args, args } -> R`
   - `MakeClosure` / `Suspend` (async coroutine yield points) / `Assume` / `RefineCheck` / `RegionMap` / `RegionReduce` (structured GPU/combinator ops)

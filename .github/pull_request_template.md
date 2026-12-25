@@ -1,10 +1,11 @@
 ## What and why
 
-<!-- What this changes and the problem it solves. Link an issue if there is one. -->
+<!-- Describe the behavior changed and link any issue. -->
 
-## What I ran
+## Verification
 
-<!-- Tests and harnesses you ran, on which platform, and what you did not run. -->
+<!-- List each exact command and its result; note failures and anything not run. -->
 
-- [ ] A reduced case that fails before and passes after
-- [ ] `blaze check` and `blaze test -p <each crate touched>`
+- [ ] Focused regression test for a behavior change (or explain why not applicable)
+- [ ] Relevant Cargo checks/tests reported with results
+- [ ] CLI smoke run when applicable (or explain why not run)

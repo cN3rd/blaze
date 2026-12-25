@@ -48,7 +48,7 @@ elaboration, linear checks, `using` inference). Under rustc it is manual memory 
 
 | Phase | What | Status |
 |---|---|---|
-| 0 | Outside checker: stock-rustc CI job; stale tests caught up with their APIs | done; three stale tests need their owners ([rust-build.md](../rust-build.md#check)) |
+| 0 | Outside checker: stock-rustc CI job; stale tests caught up with their APIs | done; three stale tests need their owners ([rust-build.md](../rust-build.md)) |
 | 0.5 | Subsystem audit: what the CLI does not need, proposed for deletion | proposal: [standard-rust-audit.md](standard-rust-audit.md) |
 | 1 | Cargo/rustc build path: syntax lowered by codemods; documented; rules updated | done |
 | 1.5 | Retire the blaze edition: port the twelve edition apps; convert the edition fixtures; refuse `blaze-*` manifests; delete `BlazeEdition`, its policies, checks and lints (22 rules) and the tests of them; drop the implicit bstd and bstd from the toolchain shelf (96 packs, 23 MiB → 30 packs, 8.8 MiB) | done, except the parser's blaze syntax extensions (`Extensions`, `using`/`with`, effects, …), which go next |

@@ -1,5 +1,5 @@
 ---
-status: current
+status: historical
 summary: Sans-IO, hardware-floor git prompt and status engine (`crates/blaze-git`) with its capability-based `bstd::git` driver over `bstd::fs`. Covers everything a Starship-class shell prompt needs (branch, detached HEAD, tag, repo state, ahead/behind, conflicted, staged, modified, deleted, typechanged, untracked, stashed) using batched IO, single-pass `getattrlistbulk` directory walks, zero-copy `.git/index` and binary `commit-graph` parsing, cache-tree subtree pruning, and bounded progress.
 date: 2026-11-24
 ---

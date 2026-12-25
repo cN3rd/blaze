@@ -26,7 +26,7 @@ left-pad = { allow = ["fs"], reason = "reads its config", version = "=1.4.0" }
 - std, core, alloc, bstd, proc_macro and test are the toolchain's.
 - Removing a third-party crate in favor of an audited, compiler-bundled `bstd::*` battery deletes
   both its trust grant and its transitive dependency surface; see
-  [std-bstd-bridge.md](std-bstd-bridge.md) for the single-core `std` ↔ `bstd` adoption strategy.
+  `std-bstd-bridge.md` (historical reference; file removed) for the single-core `std` ↔ `bstd` adoption strategy.
 
 ## Capabilities and the walk
 

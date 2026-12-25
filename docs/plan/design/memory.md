@@ -28,7 +28,7 @@ All of it lives in `crates/blaze-mem`.
 | image values of any size that outlive requests and die one by one (syntax-tree blocks, token trees, crate sources' bytes) | **kept blocks**, `blaze_mem::Kept(tag)`: an `Allocator` over `blaze_mem::blocks`' size classes (four per doubling, 64 B to the largest class), one reserved region per class, no header (the class comes from the layout), bytes counted to the tag | one by one, onto its class's free list for the next value of that size; never to the general-purpose allocator. A class of blocks of 256 KiB or more gives a block's pages back to the OS as it is freed; a smaller class, once its free bytes pass 2 MiB, gives back the whole pages its free blocks cover until 1 MiB is left. The address range stays reserved, so a block keeps its address and the free list stays lock-free |
 | a whole program or test | **root**, `blaze_mem::Root`: one reservation in size classes, made at the entry (or a test's top) and handed down as `Alloc` (D102, D173) | when the program ends |
 
-Choose the allocator by lifetime and keep the [container type](using-alloc-unification.md)
+Choose the allocator by lifetime and keep the `container type` (historical reference; file removed)
 fixed. `bstd::cap::Vec<T>` stores a pointer, length and capacity, with zero allocator
 bytes. Supply `using alloc: Alloc<'_>` on growth. Use `blaze_own::cap::BrandedVec<'id, T>`
 inside `BrandedAlloc::scope` when helpers must prove they use the same allocator.

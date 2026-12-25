@@ -1,38 +1,13 @@
 # Contributing
 
-The long version, with the rules for code and how to change the vendored rust-analyzer, is
-[docs/contributing.md](../docs/contributing.md). The short version:
+Blaze is written in standard Rust 2024 with nightly features. Use an installed `nightly` and Cargo. CI pins `nightly-2026-12-18`; substitute that dated toolchain in the commands below to match CI exactly:
 
-## Build
-
-```
-git clone https://github.com/indexable-inc/blaze
-cd blaze
-cargo +nightly build --release -p blaze-cli -p blaze-launcher
+```sh
+cargo +nightly check --workspace --all-targets
+cargo +nightly test --workspace --lib --bins
+(cd apps && cargo +nightly test --workspace)
 ```
 
-The repository maintenance commands are in the workspace `xtask` package;
-run `cargo +nightly xtask --help` for the retained subcommands.
+Some tests still fail; describe exact failures rather than claiming a clean suite. For a CLI change, build the CLI and launcher and smoke a hello crate as in [building from source](../docs/rust-build.md). The active CI is [rustc.yaml](workflows/rustc.yaml).
 
-## Test
-
-```
-cargo +nightly test -p xtask
-cargo +nightly xtask layouts
-cargo +nightly xtask toolchain_pins
-```
-
-CI (`.github/workflows/rustc.yaml`) builds with stock Cargo and checks every workspace target.
-
-The real gate is real crates' own test suites passing under blaze, and tests that state their
-expected result: see [docs/harness.md](../docs/harness.md). Run what fits your change and say in the pull request
-what you ran and on which platform.
-
-## Changes
-
-- Add a reduced case that fails before your change and passes after.
-- Credit anyone whose idea, diagnosis or patch the change carries with a `Co-authored-by:`
-  trailer: [docs/contributing.md](../docs/contributing.md#credit).
-- Contributions are accepted under MIT OR Apache-2.0, the project's licence.
-
-Security problems go through [SECURITY.md](SECURITY.md), not public issues.
+Make narrow, root-cause changes with a focused regression when behavior changes. Prefer established crates over private reimplementations. Explain what you changed, why, what you ran, and what could not be verified in your pull request. See [contributor guide](../docs/contributing.md) and [security reporting](SECURITY.md). Contributions are MIT OR Apache-2.0. Credit other people's work with `Co-authored-by:` trailers.

@@ -7,7 +7,7 @@ date: 2026-11-02
 
 A blaze extension (AGENTS.md rule 4, superset-of-rust: opt-in per struct, and a program that
 doesn't use it lays out and runs exactly as before). Widths of `uN`/`iN` come from
-[arbitrary-ints.md](arbitrary-ints.md).
+`arbitrary-ints.md` (historical reference; file removed).
 
 ```rust
 #[blaze::bits]                 // or #[blaze::bits(u32)]

@@ -1,40 +1,37 @@
 name: Bug
-description: blaze built something wrong, crashed, or fell back to cargo when it should not have.
+description: Report a reproducible Blaze compiler or build-tool failure
 labels: ["bug"]
 body:
   - type: textarea
-    id: what
+    id: expected
     attributes:
-      label: What happened
-      description: What you ran, what you expected, and what you got. A miscompile (the program behaves differently from rustc's build) is the most useful kind of report.
+      label: Expected and actual behavior
+      description: What happened, what you expected, and what you ran.
     validations:
       required: true
   - type: textarea
     id: repro
     attributes:
-      label: How to reproduce
-      description: The smallest project or function that shows it, and the commands. A public repository and commit work too.
-      render: shell
+      label: Minimal reproduction
+      description: Include a small Cargo project with a lockfile, commands and output; a public repository and commit are also helpful.
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: blaze version
-      description: Output of `blaze-engine --version` (or the commit you built).
+      label: Blaze version
+      description: The source commit or output of `blaze --version`.
     validations:
       required: true
   - type: input
     id: platform
     attributes:
       label: Platform
-      description: OS and architecture, and how you installed blaze (nix, release binary, source).
-      placeholder: macOS 15, aarch64, nix
+      description: OS, architecture and installation method.
     validations:
       required: true
   - type: textarea
-    id: log
+    id: output
     attributes:
-      label: Output
-      description: What blaze printed. `blaze status` helps when it fell back to cargo.
+      label: Diagnostics or logs
       render: text

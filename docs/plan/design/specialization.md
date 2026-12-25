@@ -118,7 +118,7 @@ which it can only do by using the extension.
 - Selection: blaze-solve (above).
 - The checker, the attribute and trait flags (`SPECIALIZATION_ALWAYS_APPLICABLE`,
   `SPECIALIZATION_UNSAFE_MARKER`, `BLAZE_SPECIALIZATION_TRAIT`) and the mode are not on the item
-  layer yet: the attribute meets the catch-all ([extensions](extensions.md), row S).
+  layer yet: the attribute meets the catch-all (`extensions` (historical reference; file removed), row S).
 
 ## Prior art
 

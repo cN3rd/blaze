@@ -9,7 +9,7 @@ Rust drops a local where its scope ends. For a lock guard that is the point; for
 only holds memory longer and makes the borrow checker count a use nobody wrote. Under
 `#![blaze::early_drop]` a value whose destructor only frees memory is dropped after its last
 use. A crate without the attribute builds to the same MIR as before (`superset-of-rust`).
-[Linear](linear.md) values are never dropped implicitly, so they are outside this.
+`Linear` (historical reference; file removed) values are never dropped implicitly, so they are outside this.
 
 ## 1. Which values
 

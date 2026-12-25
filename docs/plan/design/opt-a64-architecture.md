@@ -1,5 +1,5 @@
 ---
-status: current
+status: historical
 summary: V3 Optimizer (`opt`) AArch64 compiler architecture — destination-passing lowering (lower_lir.rs), unified MemorySSA (memssa.rs), pure-SSA typed SoA Machine IR (MFunc/misel/mopt/msched/mra/mencode/mfmt replacing deleted 9,523-line u32-disassembling mach_a64.rs), whole-program Zero-ABI (InternalFast 15-GPR/16-FP args + ColdPreserveAll + bottom-up Tarjan SCC IPRA), PGO branch-entropy if-conversion, and local Mach-O N_SECT function symbols.
 date: 2026-11-26
 ---

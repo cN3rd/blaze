@@ -1,3 +1,5 @@
+> **Historical plan.** This describes an earlier architecture; see [current documentation](README.md) and [design history](plan/README.md).
+
 ---
 status: plan
 summary: The plan for blaze, whole, on one page. The goal, the rules, the one design every part shares, the targets, and how the work is run; decisions are the rows of plan/decisions.json.
@@ -108,7 +110,7 @@ byte belongs to a running task's frame or is a record; footprint is measured, an
 work by memory.
 Specs: [parallel](plan/design/parallel.md), [end-state](plan/design/end-state.md) (D157, D161,
 D179), [deadline-waits](plan/design/deadline-waits.md),
-[named-locks](plan/design/named-locks.md), [memory](plan/design/memory.md).
+`named-locks` (historical reference; file removed), [memory](plan/design/memory.md).
 
 ### 7. Code per function, and no link in the dev loop
 
@@ -125,10 +127,10 @@ compiled optimized once, shared by every checkout through the store, and arrive 
 image. A release build goes
 through blaze's pinned LLVM with per-function summaries, and blaze's own linker writes ELF
 and Mach-O in parallel (`blaze build`). blaze never runs rustc; what still does is listed in
-[no-rustc](no-rustc.md).
+`no-rustc` (historical reference; file removed).
 Specs: [backend-next](plan/design/backend-next.md), [codegen](plan/design/codegen.md),
 [icf](plan/design/icf.md), [polymorph](plan/design/polymorph.md),
-[constspec](plan/design/constspec.md), [devirt](plan/design/devirt.md),
+`constspec` (historical reference; file removed), [devirt](plan/design/devirt.md),
 [heap-to-stack](plan/design/heap-to-stack.md),
 [opt-a64-architecture](plan/design/opt-a64-architecture.md), [c](plan/design/c.md).
 
@@ -142,7 +144,7 @@ proves it pure is keyed without running. Tests run one process each from a fork 
 selected by the code hashes they reached, so a change runs only the tests it can affect. Doctests
 are built by blaze's own front end. One `blaze check` covers every configuration of a package.
 Specs: [proc-macros](plan/design/proc-macros.md), [doctests](plan/design/doctests.md),
-[conditions](plan/design/conditions.md), [lock-policy](plan/design/lock-policy.md).
+`conditions` (historical reference; file removed), [lock-policy](plan/design/lock-policy.md).
 
 ### 9. One interface
 
@@ -166,13 +168,13 @@ Spec: [end-state](plan/design/end-state.md), D178.
 | output is deterministic | build twice, compare bytes |
 | it is fast enough | the bounds in [bounds.md](plan/bounds.md) |
 | concurrent, durable, crash-recovering, billing or deleting code is right | a deterministic simulation test with an invariant oracle and a planted bug |
-| lock-free code is right | the model checker ([model-checker](plan/design/model-checker.md)) |
+| lock-free code is right | the model checker (`model-checker` (historical reference; file removed)) |
 | unsafe code is sound | blaze's own UB checker on the MIR evaluator, and fuzzing ([unsafe](plan/design/unsafe.md)) |
 
 **One statement, a ladder of evidence.** What the code promises is written once, in blaze, and
 every kind of check reads that same text:
 
-- a **contract** (`requires`, `ensures`) says what one call does ([contracts](plan/design/contracts.md));
+- a **contract** (`requires`, `ensures`) says what one call does (`contracts` (historical reference; file removed));
 - a **reference model** is a small, pure, sequential implementation of what a component means
   ("a store is a map from key to bytes"), an ordinary type in the crate;
 - a **refinement** says the real component behaves as its model, or as another implementation
@@ -186,7 +188,7 @@ A statement then climbs as far as it needs to, unchanged:
 | tested | a property test generated from the contract or the refinement | no counterexample in N tries |
 | simulated | the same, under the deterministic simulation with faults, crashes and interleavings, and a planted bug | none under adversarial schedules |
 | model-checked | every interleaving to a bound | none up to the bound |
-| proved | Lean, from the same contract and model ([formal-verification](plan/design/formal-verification.md)), on top of the levels below | none |
+| proved | Lean, from the same contract and model (`formal-verification` (historical reference; file removed)), on top of the levels below | none |
 
 The model is the object all four share: the simulation runs the real code against it, and it is
 the first thing translated to Lean, where properties of the model are proved; the compiled Lean
@@ -204,21 +206,21 @@ planted-bug control beside it or names a proof that is not there. So what blaze 
 is read in one place; dropping or weakening a guarantee is a visible line in a pull request; and
 generated code is judged against that list, not against itself.
 
-How each harness is run is in [harness.md](harness.md).
+How each harness is run is in `harness.md` (historical reference; file removed).
 
 ### 12. Extensions are opt-in and rest on few primitives
 
 blaze's own language features are libraries on the language where they can be, and otherwise the
 smallest general primitive, checked on MIR in one shared walk. They build on each other in this
-order: pure, then [effects](plan/design/effects.md) (purity is its first part) and
-may-suspend ([extensions](plan/design/extensions.md)), then [linear](plan/design/linear.md) and
-[contracts](plan/design/contracts.md), then verification (historical Verus/Z3 syntax,
-[formal-verification](plan/design/formal-verification.md)). Beside them:
-[comptime](plan/design/comptime.md), [arbitrary-ints](plan/design/arbitrary-ints.md),
+order: pure, then `effects` (historical reference; file removed) (purity is its first part) and
+may-suspend (`extensions` (historical reference; file removed)), then `linear` (historical reference; file removed) and
+`contracts` (historical reference; file removed), then verification (historical Verus/Z3 syntax,
+`formal-verification` (historical reference; file removed)). Beside them:
+`comptime` (historical reference; file removed), `arbitrary-ints` (historical reference; file removed),
 [bits](plan/design/bits.md), [sealed-orphan](plan/design/sealed-orphan.md),
 [specialization](plan/design/specialization.md), the borrow check's [flow](plan/design/flow.md)
 and the lints [vecreport](plan/design/vecreport.md) and
-[borrow-workarounds](plan/design/lint-borrow-workarounds.md). Further out: [future/](future/).
+`borrow-workarounds` (historical reference; file removed). Further out: `future/` (historical reference; file removed).
 blaze's own crates use each extension as soon as it exists.
 
 ### 13. Its own standard library
@@ -233,7 +235,7 @@ too: each task has a `Cx` (deadline, cancellation, span, frame allocator) passed
 and there is no global heap, so running out of memory fails one task and never the process. A program on it is a deterministic
 simulation test for free, and its signatures are its permissions. Every blaze crate moves onto
 it; later it is the `std` of the blaze edition, where the sandbox of section 8 is derived from
-what `main` hands out. Spec: [std](plan/design/std.md).
+what `main` hands out. Spec: `std` (historical reference; file removed).
 
 ### 14. Its own edition
 
@@ -242,7 +244,7 @@ unions, view types, records and named arguments, contexts (`with`), effects (pan
 diverge) declared at the border, values that must be used up, contracts with pattern types, compile-time reflection, and `&uniq` as the spelling of the unique reference.
 It removes lossy `as`, `async`, ambient IO, the global allocator and `static mut`. The lint group
 `blaze::edition` gets a crate ready before the edition exists. Sections 12 and 13 are its parts.
-Spec: [edition](plan/design/edition.md).
+Spec: `edition` (historical reference; file removed).
 
 ## How the work is run
 
@@ -257,7 +259,7 @@ says so.
 **Every agent has one task.** A task is a named piece of a decision or of a design's unbuilt part,
 with its outcome and the check that decides it, each in one line, the paths it may touch and what
 "done" prints. An agent with no task is not started. The agent app's sidebar lists tasks with their
-agents under them ([tasks](plan/design/tasks.md)).
+agents under them (`tasks` (historical reference; file removed)).
 
 **The loop**, run by one coordinator (the main agent of a session):
 

@@ -6,9 +6,9 @@ date: 2026-11-01
 # Proc macros
 
 The **calling crate** selects the macro policy. Rust 2015–2024 crates, including
-crates.io dependencies, retain Rust macros. From [`blaze-2026.11`](edition.md)
+crates.io dependencies, retain Rust macros. From ``blaze-2026.11`` (historical reference; file removed)
 onward, [`BlazeEdition::denies_macros()`](../../../crates/edition/src/lib.rs) applies.
-Use [typed generation](comptime.md) with `#[blaze::reflect]`, `inline for` and
+Use `typed generation` (historical reference; file removed) with `#[blaze::reflect]`, `inline for` and
 `comptime fn(...) -> Type`.
 
 - `blaze::no_macros_in_blaze_edition` flags `macro_rules!` and proc-macro definitions.

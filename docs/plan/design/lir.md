@@ -170,7 +170,7 @@ on LIR ([icf.md](icf.md)).
 ## LIR is not the const evaluator
 
 Const eval runs on the checker's typed bodies in `crates/blaze-consteval`
-([consteval.md](consteval.md)), on Rust's abstract machine: allocations with provenance,
+(`consteval.md` (historical reference; file removed)), on Rust's abstract machine: allocations with provenance,
 uninitialized bytes, alignment and validity checked, its errors those of the pinned nightly.
 LIR has lowered all of that away: it is per target and after layout, its pointers are
 addresses and its memory is bytes. A constant evaluated on LIR, or by running native code, would

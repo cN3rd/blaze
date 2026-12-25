@@ -1,60 +1,14 @@
----
-status: current
-summary: "Getting started: using blaze on a project, in short."
----
-# Using blaze
+# Using Blaze
 
-Not installed yet: [install.md](install.md).
-
-## Use it on your project
+Blaze is an incremental compiler/build tool for ordinary Rust Cargo packages. For a project with `Cargo.toml` and `Cargo.lock`:
 
 ```sh
-cd my-project
 blaze check
+blaze build
+blaze run
+blaze test
 ```
 
-Keep your package on a Rust edition (2015–2024) if it relies on Rust macros. To opt into the
-[Blaze edition](plan/design/edition.md), set `edition = "blaze-2026.11"` under `[package]`.
-This and later Blaze editions ban `macro_rules!` and procedural macros. Use
-`#[blaze::reflect]` and `inline for` to traverse fields, and a function such as
-`comptime fn Partial(comptime T: Type) -> Type`
-to generate structs or enums. See [pipes and postfix match](plan/design/edition.md#pipes-and-postfix-match)
-for `|>` and `.match` examples and current formatter limits.
+`check` checks sources, `build` builds, `run` executes, and `test` runs tests. See `blaze --help` for the options supported by your build. Blaze does **not** generate Cargo.lock yet; in a new project run `cargo generate-lockfile` first. Git dependencies are fetched with the `git` CLI; HTTP uses `ureq`.
 
-There is no daemon: each command is a process that answers and exits, from records kept under
-blaze's home (docs/plan/design/bottom.md, "The commands"). No `cargo build` and no rustc run.
-
-- `blaze run` and `blaze test` take `-p` and `--bin` as cargo does: `run` passes what follows
-  `--` to your program, and `test` runs and reports the tests. Neither writes an executable.
-- `blaze check` reports the errors and makes no code.
-- `blaze build` writes a JIT-on-call executable; `--release` a standalone PGO-optimized one.
-
-The others: `ci` (the checks with structured reporting), `doctor` (local diagnostics),
-`why` (why a file or item was rechecked), `explain`
-(a diagnostic, lint or exit code), `clean`, `gc`, `toolchain`, `warm-toolchain`,
-`store`, `rpc`, `self` (including a local source build via `self upgrade`), and
-`version`. `env`, `home`, `os`, `update`, `completions`, and `man` use sibling
-binaries. Their specifications are in `crates/blaze-cli-spec/src/blaze_app.rs`.
-Help, man pages, and static Bash, Fish, Nushell, and Zsh completion scripts are
-generated from the clap command tree; `blaze completions <shell>` prints a script.
-
-`blaze help <command>` lists the flags each command takes. A build blaze can't do fails with
-the reason and is not handed to cargo. Each is a bug
-([#84](https://github.com/indexable-inc/blaze/issues/84), [the plan](no-rustc.md)).
-
-## Plain `cargo build`
-
-Plain cargo does not build through blaze: `blaze` is the only way in.
-
-## What works and what doesn't yet
-
-- **Platforms.** macOS on Apple silicon and Linux ARM64 first; Linux x86-64 has a release build, and CI runs no test on it.
-  Intel Macs and Windows are not supported.
-- **One Rust version, the latest nightly.** blaze builds with the dated nightly it pins
-  (`pins/toolchain`, bumped by hand) whatever toolchain the project pins. Stable code and
-  `#![feature(...)]` code both build; code that needs what that nightly lacks, such as a feature
-  it removed, fails with blaze's error (see [install.md](install.md#what-you-need) and
-  the pinned toolchain).
-- **Correctness.** If a program behaves differently under blaze, that's a bug, and an
-  [issue](https://github.com/indexable-inc/blaze/issues) is welcome.
-
+Blaze's own sources build with Cargo and a pinned development nightly. It uses the nightly rust-src plus a repository overlay for its toolchain cut, not a vendored standard library. See [toolchain](toolchain.md) and [building from source](rust-build.md). The retired `blaze-2026.11` edition and its custom syntax are not supported. Rust compatibility and tests are still being improved; report small, reproducible failures in the [issue tracker](https://github.com/indexable-inc/blaze/issues).

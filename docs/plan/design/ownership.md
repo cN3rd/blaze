@@ -8,7 +8,7 @@ date: 2026-11-10
 A property of a type's shape is const Rust over reflection, stated as a trait with a blanket
 impl (rule `reflection-first`). The library parts are in `crates/blaze-std/src/own/`
 (`reach.rs`, `extended.rs`, `shared.rs`, `shares.rs`). What the compiler must do for them is
-tracked per extension in [extensions](extensions.md): `where const` is checked on the new layer,
+tracked per extension in `extensions` (historical reference; file removed): `where const` is checked on the new layer,
 generic const expressions are not yet checked, and
 `#[blaze::linear]` and `holds` reach the catch-all refusal.
 
@@ -53,7 +53,7 @@ and child through a cell are not; `Pool { jobs: Mutex<Vec<Arc<Job>>> }` is acycl
 - **Closures and `impl Trait`** are not seen into (phase 2 reflects no captures): left.
 - **Trusted.** `unsafe impl Acyclic for X {}` answers for `X` alone; a holder of an `X` is still
   walked through `X`'s fields. It and `Owns` are `unsafe impl`s, for the lint
-  `blaze::untrusted_unsafe` ([edition](edition.md)) to flag; no listing of their own is built.
+  `blaze::untrusted_unsafe` (`edition` (historical reference; file removed)) to flag; no listing of their own is built.
 
 ## 2. Other questions
 
@@ -125,7 +125,7 @@ name. (One `new` for both needs "is `T` linear" as a const fact,
 (`Last(T)` or `NotLast`) ends it; the caller finishes `T` in the `Last` arm. `release` is
 `Arc::into_inner`, which gives the value to exactly one of the handles released together.
 
-**`#[blaze::holds]`** ([linear](linear.md) rule 7) makes such a handle linear: on
+**`#[blaze::holds]`** (`linear` (historical reference; file removed) rule 7) makes such a handle linear: on
 a struct or enum it says a value holds a value of each type argument though no field does. The
 type then holds a linear value when an argument does, and the bodies of its own crate's impls,
 which move the contents by trusted code, are not checked for those arguments.
@@ -147,4 +147,4 @@ fn whole(self) -> T where const { N == D };
   to `D`; so the holder of `D` is the only handle.
 - **No cycle**: `new` asks `T: Acyclic` and a `Shares` is a `Jointly` pointer to the walk; and
   a part stored anywhere is still a linear value, so the whole cannot be taken without it.
-  When to use which is in [std](std.md), "Shared mutation".
+  When to use which is in `std` (historical reference; file removed), "Shared mutation".

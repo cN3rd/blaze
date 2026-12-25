@@ -1,3 +1,5 @@
+> **Historical material.** This records past measurements or design; check the current tree before relying on claims.
+
 ---
 status: record
 summary: "Results: every number with the harness, commit and report it came from."

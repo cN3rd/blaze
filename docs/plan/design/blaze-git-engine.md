@@ -1,5 +1,5 @@
 ---
-status: current
+status: historical
 summary: Full sans-IO, Git-wire-compatible VCS engine (`crates/blaze-git`) with pluggable storage backends, a macOS-optimized native `.bgit` format (mmap'd Zstd/Raw object slabs, binary fanout index, single-file binary reftable, `CGPH` commit-graph), ORT-style O(changed) 3-way merge, Git protocol v2 + v1 push server & client (Smart HTTP + stdio/stream), and `bgit infect` to convert existing `.git` repos in place.
 date: 2026-11-26
 ---

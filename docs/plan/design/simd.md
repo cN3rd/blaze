@@ -28,7 +28,7 @@ every stability check reads them as if written by hand. Nothing else changes. Th
 it on: one more bit of the edition branch's `edition::Extensions` (not on main). A crate that
 does not opt in sees today's behaviour exactly: E0658 on each `core::simd` path unless it
 writes `#![feature(portable_simd)]`. For the bstd lane: `bstd::simd` is one line,
-`pub use core::simd;`, in bstd's facade ([std](std.md)); bstd's crates carry `#![blaze::simd]`.
+`pub use core::simd;`, in bstd's facade (`std` (historical reference; file removed)); bstd's crates carry `#![blaze::simd]`.
 
 ## 2. What blaze adds beside `core::simd`
 
@@ -58,7 +58,7 @@ the dev tier's stencils do not vectorize), and `blaze::vecreport` ([vecreport](v
 `native_lanes!` in a clone is still the unit's. The primitive that closes it is a clone
 choosing its callee's instance (a function over `const N: usize`, each clone naming its
 level's width); it waits for a use. (b) Structs of `Simd` fields want `inline for`
-([comptime](comptime.md), phase 2), not new syntax. (c) The lint `blaze::arch_intrinsic` (a
+(`comptime` (historical reference; file removed), phase 2), not new syntax. (c) The lint `blaze::arch_intrinsic` (a
 `core::arch` call with a direct `core::simd` equivalent; allow by default, warn in the edition)
 needs an intrinsic-to-method table checked against the evaluator's shims: not built.
 
@@ -111,14 +111,14 @@ and set, in order). An edit recompiles each clone of the edited function.
 
 ## 4. The differentiator and GPU kernels
 
-`#[blaze::differentiable(symbolic)]` ([autodiff](../../future/autodiff.md), layer 2) lifts
+`#[blaze::differentiable(symbolic)]` (`autodiff` (historical reference; file removed), layer 2) lifts
 `Simd<f32|f64, N>` by scalarizing: a lane-wise `simd_*` intrinsic becomes N scalar nodes, a
 reduction a fold, a swizzle a renaming. No vector sort enters the graph, so the derivative
 rules and the e-graph stay scalar; lowering emits `Simd` again where N isomorphic lane
 expressions remain. Next step: the lift's intrinsic table gains the lane-wise float operations
 (blaze-diff is not on main; commit d12e99d15a holds it).
 
-Kernels ([gpu](../../future/gpu/plan.md)) use the same types: `vec2/3/4` are
+Kernels (`gpu` (historical reference; file removed)) use the same types: `vec2/3/4` are
 `Simd<f32, 2|3|4>`, masks `Mask<i32, N>`. The SPIR-V lowering maps `Simd<T, N>` for N in 2..=4
 to `OpTypeVector`, lane-wise intrinsics to the vector forms of the scalar opcodes,
 `simd_swizzle!` to `OpVectorShuffle`, `Mask` to a `bool` vector with `select` as `OpSelect`,
@@ -129,7 +129,7 @@ reductions to extract-and-fold; N above 4 is a typed error naming the kernel.
 
 Built: `native_lanes!` (library/core/src/blaze_simd.rs); `target_features::multiversion` (levels,
 `Plan`, `select`, `key`; called by its tests alone). Not built on the item layer: the gate and the
-attribute read (both refused by the catch-all, [extensions](extensions.md) row D), the clones,
+attribute read (both refused by the catch-all, `extensions` (historical reference; file removed) row D), the clones,
 cells, dispatcher and initializer. Tests: the two still to
 write with the clones (the instances and sets a function compiles to; each clone giving the
 baseline's bits).

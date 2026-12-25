@@ -5,7 +5,7 @@ date: 2026-11-10
 ---
 # blaze-sys and the runtime under bstd
 
-[std.md](std.md) puts two layers under the drivers: `bstd::sys` (layer 1) and `bstd::rt`. This is
+`std.md` (historical reference; file removed) puts two layers under the drivers: `bstd::sys` (layer 1) and `bstd::rt`. This is
 their design and the order they are built in. Slice 1 is built (written, not yet run): the crate
 `crates/blaze-sys`, the first driver calls on it, and bstd as `#![no_std]`.
 

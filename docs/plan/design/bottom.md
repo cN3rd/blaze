@@ -19,7 +19,7 @@ questions about a few hundred of them. That layer was deleted on 2026-11-15 (#21
 
 Each decision is stated once, in its final form; detail lives in
 [run.md](run.md), [typeck.md](typeck.md), [end-state.md](end-state.md),
-[std.md](std.md#two-builders), and [third-party.md](../third-party.md).
+`std.md` (historical reference; file removed), and [third-party.md](../third-party.md).
 
 ## Today
 
@@ -550,7 +550,7 @@ The exceptions, each dated 2026-11-15:
 for anything here? our own std library ... blaze-std"; "no alloc! we should have our own").
 `core` stays: it is the language. `std` is replaced by bstd (`crates/blaze-std`), split so rustc
 builds its base and blaze adds what needs its extensions under `cfg(blaze)`
-([std.md](std.md#two-builders)). `alloc` is replaced by collections of our own (crates/blaze-own:
+(`std.md` (historical reference; file removed)). `alloc` is replaced by collections of our own (crates/blaze-own:
 `Vec`, `Box`, `Arc`, `Rc`, `VecDeque`, sorted maps, `Cow`, the column vector `Soa`) with no
 default allocator: `new_in(alloc)` is the only constructor, so rule 11 is held by the types.
 bstd's entry installs the global allocator. Nightly features are allowed for it:

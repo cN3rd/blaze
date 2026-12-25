@@ -1,5 +1,5 @@
 ---
-status: current
+status: historical
 summary: "The toolchain shelf holds Rust's core, alloc, std, proc_macro and their dependencies, pinned by crates/blaze-toolchain/PINNED. bstd is an ordinary workspace dependency, not a shelf crate."
 ---
 # The toolchain as records

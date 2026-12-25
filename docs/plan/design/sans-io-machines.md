@@ -122,8 +122,8 @@ combinators directly as `Request`s:
 ### `TaskFrame`: cross-thread migration without `Pin`
 
 Moving a paused machine with its arena requires the backing blocks to stay in place.
-A [canonical vector](using-alloc-unification.md) stores no pointer to the frame header.
-Reestablish the same allocation authority before growth or [teardown](drop-with.md).
+A `canonical vector` (historical reference; file removed) stores no pointer to the frame header.
+Reestablish the same allocation authority before growth or `teardown` (historical reference; file removed).
 `TaskFrame` pairs the owned arena with an existentially branded machine state
 (`Send` iff the state's payload is `Send`) and tracks `in_flight_dma: u32`: resetting or dropping
 the arena while a cancelled kernel DMA operation is still in flight is refused until all cancelled
@@ -160,7 +160,7 @@ A direct-style function over lexical branded capabilities (`fs: Fs<'h>`, `net: N
 
 ## 2. Two-tier capabilities and generational handles (`blaze-core`, module `handle`)
 
-The compiler enforces a clean two-tier boundary ([drop-with.md](drop-with.md) §6):
+The compiler enforces a clean two-tier boundary (`drop-with.md` (historical reference; file removed) §6):
 
 - **`#[blaze::capability]`** — executing/ambient authority (`Io`, `Cx`, `Alloc`, `BrandedBump`,
   `BrandedAlloc`, `RankedLock`). Forbidden in `#![blaze::sans_io]` ADT fields

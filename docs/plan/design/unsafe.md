@@ -40,7 +40,7 @@ be proved, not just reviewed.
   ThreadSanitizer, MemorySanitizer and SanitizerCoverage instrumentation. This turns today's
   refusal of `-Zsanitizer` into support, which is superset-of-rust: rustc's sanitizer flags work under blaze.
 - **Model checking of concurrency.** Every lock-free structure is tested under blaze-check
-  ([model-checker.md](model-checker.md)), a loom-style scheduler (built). It explores the
+  (`model-checker.md` (historical reference; file removed)), a loom-style scheduler (built). It explores the
   interleavings and memory orderings (relaxed, acquire, release) up to a bound, against a
   sequential model.
 - **Fuzzing.** Coverage-guided fuzz targets, built by blaze with SanitizerCoverage and ASan, for

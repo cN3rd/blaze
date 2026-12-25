@@ -1,5 +1,5 @@
 ---
-status: current
+status: historical
 summary: "Structured GPU AIR with verification, combinator fusion and direct LIR, MSL, WGSL, SPIR-V and PTX lowering in blaze-gpu-emit."
 date: 2026-12-06
 ---

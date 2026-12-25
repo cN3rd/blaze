@@ -413,7 +413,7 @@ secp256k1-sys 0.10/0.11/0.14, sha3-asm, tikv-jemalloc-sys, zstd-sys) with the un
 (on tempo: 20 native-tool, 86 pure-Rust). Five spawn more than the compiler: sha3-asm `perl` and `patch`,
 tikv-jemalloc-sys `sh` and `make`, aws-lc-sys and zstd-sys may take `cmake`, libusb1-sys and
 hidapi-rusb `pkg-config`. Those programs come only from the base tool set
-([base-tools.md](base-tools.md), D192); any other spawn is refused by name.
+(`base-tools.md` (historical reference; file removed), D192); any other spawn is refused by name.
 
 **The compiler** (D69). The LLVM project's release of the LLVM the nightly reports
 (`probe::LLVM`, 23.1.4), pinned by sha256 in `pins/clang.json` and fetched once to

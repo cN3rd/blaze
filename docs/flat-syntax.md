@@ -1,3 +1,5 @@
+> **Historical material.** This records past measurements or design; check the current tree before relying on claims.
+
 ---
 status: record
 summary: "Flat syntax trees for files nobody edits (#42): the design and its memory and time, measured."
