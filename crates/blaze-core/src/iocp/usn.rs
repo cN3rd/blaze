@@ -27,7 +27,9 @@ use std::{
     sync::Arc,
 };
 
-use blaze_hash::{FixedState, Map, MapOpts, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use std::alloc::Global;
 use blaze_own::LenIdx as _;
 use blaze_sys::windows::{
@@ -279,7 +281,7 @@ pub(super) struct Names {
 
 impl Names {
     pub(super) fn new(dir: FileName, root: u128) -> Names {
-        let mut dirs = Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None });
+        let mut dirs = Map::with_hasher_in(FixedState::default(), Global);
         dirs.insert(root, Place::Under(0));
         // alloc: setup, once per watch; the buffers are reused for its life.
         Names {
@@ -288,7 +290,7 @@ impl Names {
             dir,
             root,
             dirs,
-            seen: Set::new(SetOpts { hasher: FixedState, alloc: Global, capacity: None }),
+            seen: Set::with_hasher_in(FixedState::default(), Global),
             // alloc: setup.
             files: Vec::new(),
             lost: Vec::new(), // alloc: setup.

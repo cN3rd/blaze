@@ -28,10 +28,14 @@
 //! resolved at its first call, as a file the folder does not hold is.
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedMap as _;
 use core::fmt;
 
-use blaze_hash::{BuildKeyHasher, ByHash, ByHashSet};
-use blaze_hash::{Map, Set};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as ByHash;
+use hashbrown::HashSet as ByHashSet;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_ids::ContentId;
 use blaze_ladder::code_records::{CodeClass, CodeKey, CodeStore, ENTRY_FORM, EntryError, EntryView, StoreError, entry_under};
 use blaze_tier::record::VerifiedRecordBytes;
@@ -161,10 +165,10 @@ impl<'e> DecodedEntry<'e> {
 /// The optimized record's own declarations cannot certify a cold edge.
 fn baseline_functions<'a>(
     front: &impl Front, symbol: [u8; 32], entry: DecodedEntry<'_>, alloc: Alloc<'a>,
-) -> Result<ByHashSet<[u8; 32], Alloc<'a>>, ParentError> {
+) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'a>>, ParentError> {
     let mut declarations = blaze_ladder::body_ids::DeclaredList::new_in(alloc);
     entry.declared(front, &mut declarations).map_err(|why| ParentError::Entry { symbol, why })?;
-    let mut functions = ByHashSet::with_capacity_in(declarations.len(), alloc);
+    let mut functions = ByHashSet::with_capacity_and_hasher_in(declarations.len(), foldhash::fast::FixedState::default(), alloc);
     for i in 0..declarations.len() {
         functions.insert(blaze_ladder::symbols::fn_symbol_of_name(declarations.row(i).1).0);
     }
@@ -175,7 +179,7 @@ fn baseline_functions<'a>(
 /// promoted target with a cold edge needs the full declarations again.
 pub(crate) fn staged_functions<'a>(
     front: &impl Front, symbol: [u8; 32], bytes: &[u8], proof: Option<VerifiedRecordBytes<'_>>, alloc: Alloc<'a>,
-) -> Result<ByHashSet<[u8; 32], Alloc<'a>>, ParentError> {
+) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'a>>, ParentError> {
     let view = proof.map(|checked| EntryView::read_pinned(bytes, Some(checked)))
         .transpose().map_err(|why| ParentError::Entry { symbol, why })?;
     baseline_functions(front, symbol, DecodedEntry { bytes, view }, alloc)
@@ -184,7 +188,7 @@ pub(crate) fn staged_functions<'a>(
 /// Recover a cold edge only from the entry matching the certified row.
 pub(crate) fn admitted_functions<'a>(
     row: Row, (front, store): (&impl Front, &dyn CodeStore), alloc: Alloc<'a>,
-) -> Result<Option<ByHashSet<[u8; 32], Alloc<'a>>>, ParentError> {
+) -> Result<Option<ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'a>>>, ParentError> {
     let mut declared = None;
     if admit_code(row, front, store, |_, _, entry| {
         declared = Some(baseline_functions(front, row.symbol.0, entry, alloc)?);
@@ -221,8 +225,8 @@ pub(crate) fn admit_code<'s, F: Front>(
 }
 
 struct Siblings<'a> {
-    symbols: ByHashSet<[u8; 32], Alloc<'a>>,
-    records: ByHash<[u8; 32], Scratch<u8>, Alloc<'a>>,
+    symbols: ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'a>>,
+    records: ByHash<[u8; 32], Scratch<u8>, foldhash::fast::FixedState, Alloc<'a>>,
 }
 
 /// One decode per containing entry, even when a group names every vtable it carries.
@@ -230,12 +234,12 @@ struct Siblings<'a> {
 /// datum, and the retained carrier need only name one of them.
 /// The front lends vtable bytes only inside its callback, so keep them in batch scratch.
 pub(crate) struct VtableCache<'a> {
-    entries: ByHash<[u8; 32], Siblings<'a>, Alloc<'a>>,
+    entries: ByHash<[u8; 32], Siblings<'a>, foldhash::fast::FixedState, Alloc<'a>>,
 }
 
 impl<'a> VtableCache<'a> {
     pub(crate) fn new(alloc: Alloc<'a>) -> Self {
-        Self { entries: ByHash::new_in(alloc) }
+        Self { entries: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc) }
     }
 }
 
@@ -277,14 +281,14 @@ pub(crate) fn admit_record<F: Front>(
             let Some(entry) = store.get(under).map_err(stored)? else {
                 return Ok(Some(BootImageMissReason::MissingVtable));
             };
-            let mut siblings = Siblings { symbols: ByHashSet::new_in(alloc), records: ByHash::new_in(alloc) };
+            let mut siblings = Siblings { symbols: ByHashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc), records: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc) };
             DecodedEntry::read(front, store, under, entry).map_err(unread)?.each_vtable(front, symbol.0, &mut |name, bytes| {
                 siblings.symbols.try_reserve(1).map_err(|_| no_room(name.0.len()))?;
                 if !siblings.symbols.insert(name.0) {
                     return Err(unread(EntryError::VtablesOrder));
                 }
                 let digest = *blake3::hash(bytes).as_bytes();
-                let held = siblings.records.try_get_or_insert_with(&digest, |id| (*id, { Scratch::new(alloc) }))
+                let held = siblings.records.reserve_or_insert_with(&digest, |id| (*id, { Scratch::new(alloc) }))
                     .map_err(|_| no_room(bytes.len()))?;
                 if held.is_empty() {
                     held.try_extend_from_slice(bytes).map_err(|_| no_room(bytes.len()))?;
@@ -293,7 +297,7 @@ pub(crate) fn admit_record<F: Front>(
                 }
                 Ok(())
             })?;
-            vtables.entries.try_get_or_insert_with(&under.0.0, |key| (*key, siblings))
+            vtables.entries.reserve_or_insert_with(&under.0.0, |key| (*key, siblings))
                 .map_err(|_| no_room(core::mem::size_of::<([u8; 32], Siblings<'_>)>()))?
         }
     };

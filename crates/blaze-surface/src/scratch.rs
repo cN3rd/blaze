@@ -1,7 +1,7 @@
 use blaze_own::cap::VecCompat;
 use core::ops::{Deref, DerefMut};
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::cap::{BrandedVecIdx, String, Vec};
 use blaze_own::{Alloc, BrandedAlloc, DropWith, LinearGuard};
 
@@ -20,14 +20,14 @@ pub(crate) fn scoped_vec<'cx, 'id, 'a, T>(
 type WithAlloc<'a, T> = (T, Alloc<'a>);
 type Cleanup<'a, T> = WithAlloc<'a, T>;
 
-pub(crate) type ScratchMap<'a, K, V> = Cleanup<'a, Map<K, V>>;
+pub(crate) type ScratchMap<'a, K, V> = Cleanup<'a, Map<K, V, foldhash::fast::FixedState>>;
 pub(crate) type ScratchString<'a> = Cleanup<'a, String>;
 
 pub(crate) fn scratch_map<'a, K, V>(alloc: Alloc<'a>) -> ScratchMap<'a, K, V> {
-    fn release<K, V>( (map, alloc): WithAlloc<'_, Map<K, V>>) {
+    fn release<K, V>( (map, _alloc): WithAlloc<'_, Map<K, V, foldhash::fast::FixedState>>) {
         drop(map);
     }
-    (Map::empty(), alloc)
+    (Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)
 }
 
 pub(crate) fn scratch_string(alloc: Alloc<'_>) -> ScratchString<'_> {

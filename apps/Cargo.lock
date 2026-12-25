@@ -120,7 +120,7 @@ version = "0.0.0"
 dependencies = [
  "base64",
  "blaze-check",
- "blaze-hash",
+ "blaze-fnv",
  "blaze-int",
  "blaze-machine",
  "blaze-mem",
@@ -130,6 +130,9 @@ dependencies = [
  "blaze-sys",
  "const-hex",
  "crossbeam-queue",
+ "foldhash",
+ "hashbrown",
+ "papaya",
  "parking_lot",
  "rand_xoshiro",
  "url",
@@ -159,6 +162,10 @@ name = "blaze-fixed"
 version = "0.0.0"
 
 [[package]]
+name = "blaze-fnv"
+version = "0.0.0"
+
+[[package]]
 name = "blaze-format"
 version = "0.0.0"
 dependencies = [
@@ -178,30 +185,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-hash"
-version = "0.0.0"
-dependencies = [
- "blaze-check",
- "blaze-own",
- "blaze-reclaim",
- "hashbrown",
- "parking_lot",
- "spin",
-]
-
-[[package]]
 name = "blaze-ids"
 version = "0.0.0"
 dependencies = [
  "blake3",
  "blaze-check",
- "blaze-hash",
  "blaze-int",
  "blaze-mem",
  "blaze-own",
  "blaze-radix",
  "blaze-roots",
  "const-hex",
+ "foldhash",
  "hashbrown",
  "parking_lot",
  "rand_xoshiro",
@@ -228,9 +223,10 @@ dependencies = [
 name = "blaze-kit"
 version = "0.0.0"
 dependencies = [
- "blaze-hash",
  "blaze-int",
  "blaze-own",
+ "foldhash",
+ "hashbrown",
  "leb128",
 ]
 
@@ -268,6 +264,7 @@ dependencies = [
  "blaze-check",
  "blaze-fixed",
  "blaze-int",
+ "hashbrown",
  "memchr",
 ]
 
@@ -324,8 +321,8 @@ dependencies = [
  "blaze-columns",
  "blaze-comptime",
  "blaze-core",
+ "blaze-fnv",
  "blaze-format",
- "blaze-hash",
  "blaze-ids",
  "blaze-int",
  "blaze-json-check",
@@ -346,11 +343,15 @@ dependencies = [
  "crc32fast",
  "ed25519-dalek",
  "flate2",
+ "foldhash",
  "glob",
+ "hashbrown",
  "hmac",
+ "indexmap",
  "leb128",
  "memchr",
  "minicbor",
+ "papaya",
  "parking_lot",
  "rand_xoshiro",
  "regex",
@@ -372,10 +373,11 @@ version = "0.0.0"
 name = "blaze-tab"
 version = "0.0.0"
 dependencies = [
- "blaze-hash",
  "blaze-json-check",
  "blaze-own",
  "const-hex",
+ "foldhash",
+ "indexmap",
  "serde",
  "serde_json",
  "serde_path_to_error",
@@ -908,11 +910,11 @@ dependencies = [
  "blaze-alloc-count",
  "blaze-check",
  "blaze-core",
- "blaze-hash",
  "blaze-ids",
  "blaze-int",
  "blaze-mem",
  "blaze-own",
+ "foldhash",
  "hashbrown",
  "parking_lot",
  "rand_xoshiro",
@@ -996,6 +998,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "papaya"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da2442474a9404698c42509b8967f437249dbc7b50493e83020333d3943ec0ae"
+dependencies = [
+ "equivalent",
+ "seize",
 ]
 
 [[package]]
@@ -1206,6 +1218,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
+name = "seize"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b55fb86dfd3a2f5f76ea78310a88f96c4ea21a3031f8d212443d56123fd0521"
+dependencies = [
+ "libc",
+ "windows-sys",
+]
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1323,12 +1345,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
-name = "spin"
-version = "0.12.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0134f9043ed38b087ac4f7d4af44c79e2c9e5094421fe3164f435ce585953b10"
-
-[[package]]
 name = "spki"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1395,7 +1411,6 @@ version = "0.0.0"
 dependencies = [
  "blaze-alloc-count",
  "blaze-bytes",
- "blaze-hash",
  "blaze-ids",
  "blaze-int",
  "blaze-mem",
@@ -1418,10 +1433,11 @@ dependencies = [
  "blaze-alloc-count",
  "blaze-bytes",
  "blaze-core",
- "blaze-hash",
  "blaze-ids",
  "blaze-int",
  "blaze-mem",
+ "foldhash",
+ "hashbrown",
  "parking_lot",
  "rand_xoshiro",
  "text-size",
@@ -1611,6 +1627,15 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-sys"
+version = "0.61.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
+dependencies = [
+ "windows-link",
+]
 
 [[package]]
 name = "winnow"

@@ -14,10 +14,12 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+papaya.workspace = true
+foldhash.workspace = true
+hashbrown.workspace = true
 parking_lot.workspace = true
 blaze-core.workspace = true
 blaze-format.workspace = true
-blaze-hash.workspace = true
 const-hex.workspace = true
 blaze-ids.workspace = true
 blake3.workspace = true

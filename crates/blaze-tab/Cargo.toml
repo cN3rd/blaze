@@ -14,7 +14,8 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-blaze-hash.workspace = true
+indexmap.workspace = true
+foldhash.workspace = true
 blaze-json-check.workspace = true
 # Explicit-allocator collections (`Vec`, `String`, `BTreeSet`, `Alloc`).
 blaze-own.workspace = true

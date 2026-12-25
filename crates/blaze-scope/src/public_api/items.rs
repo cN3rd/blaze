@@ -1,7 +1,7 @@
 //! Ordinary declaration signatures. The binding table alone cannot distinguish
 //! two different types or signatures under the same key.
 
-use blaze_hash::HashSet;
+use hashbrown::HashSet;
 use blaze_id::ItemKey;
 use blaze_own::Alloc;
 use blaze_own::cap::{String, Vec};
@@ -15,7 +15,7 @@ use crate::task::{item_attrs, unraw};
 
 pub(super) fn project<'a, 'b>(
     names: &CrateNames<'a>,
-    public: &HashSet<ItemKey, Alloc<'b>>,
+    public: &HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'b>>,
     rows: &mut Vec<GuardedVec<'b, u8>>,
     alloc: Alloc<'b>,
 ) -> Result<(), BuildError> {

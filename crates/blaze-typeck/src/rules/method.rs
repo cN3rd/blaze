@@ -37,7 +37,8 @@
 //! autoderef reaches.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::HashSet;
+
+use hashbrown::HashSet;
 use blaze_own::Alloc;
 #[cfg(test)]
 use blaze_own::Vec;
@@ -84,7 +85,7 @@ impl Cand {
 /// vectors, even if a bound already contributed that item. A bound lookup checks
 /// just its (item, step) pair. Only inherent candidates can be private.
 fn first_candidate(
-    seen: &mut HashSet<(ItemKey, Option<Ty>), Alloc<'_>>,
+    seen: &mut HashSet<(ItemKey, Option<Ty>), foldhash::fast::FixedState, Alloc<'_>>,
     inh: &[Cand],
     private: &[Cand],
     c: Cand,
@@ -112,7 +113,7 @@ fn candidate_index_preserves_item_and_bound_identity_across_promotion() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut inh = Vec::new_in(alloc);
     let mut private = Vec::new_in(alloc);
-    let mut seen = HashSet::new_in(alloc);
+    let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let base = Cand { container: ItemKey(0), item: ItemKey(1), is_trait: false, is_method: true, on: None, denied: false };
     let bound = Cand { is_trait: true, on: Some(Ty(1)), ..base };
     assert_eq!(base.trait_key(), None);
@@ -478,7 +479,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // method `DbTxMut::put<T>(&self, key, value)` that `tx.put::<T>(k, v)` calls from
         // another crate. Only when nothing visible applies is it E0624.
         let mut private = crate::scratch_vec::<Cand>(self.alloc);
-        let mut seen = HashSet::new_in(self.alloc);
+        let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let mut bounds = crate::scratch_vec::<ItemKey>(self.alloc);
         let mut inh_buf = crate::scratch_vec(self.alloc);
         for &step in steps.iter() {
@@ -532,7 +533,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // consider unstable candidates if not found." The second pass runs only when the first
         // left a candidate out (work once), and its unmet bounds go to a throwaway list ("no
         // need to duplicate ourselves in the unsatisifed predicates list"). turso's
-        // `spill_state.distinct_key_places[i].try_insert(hash, place)?` on a `HashMap`: std's
+        // `spill_state.distinct_key_places[i].reserve_and_insert(hash, place)?` on a `HashMap`: std's
         // `#[unstable(feature = "map_try_insert")]` inherent `try_insert` is left out, and the
         // in-scope `TursoHashMapExt::try_insert` is the pick.
         let any_denied = inh.iter().any(|c| c.denied);

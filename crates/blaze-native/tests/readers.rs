@@ -397,7 +397,7 @@ fn refuses_unsupported_macho_section_types() {
 /// `__objc_protolist` (`S_COALESCED`), and `__objc_imageinfo`.
 #[test]
 fn objc_archive_with_literal_pointers_resolves_and_lays_out() {
-    use blaze_hash::FixedState;
+    use foldhash::fast::FixedState;
     use blaze_native::image::{FixTo, Fixup, Import, Region};
     use blaze_native::layout::{Layout, lay};
     use blaze_native::resolve::{Input, InputKind, Origin, Wanted, plan};
@@ -462,7 +462,7 @@ fn objc_archive_with_literal_pointers_resolves_and_lays_out() {
         Platform::MacosArm64,
         &inputs,
         Wanted { roots: &roots, rust: &[], libraries: &[] },
-        FixedState,
+        FixedState::default(),
         alloc,
     )
     .expect("ObjC archive resolves");

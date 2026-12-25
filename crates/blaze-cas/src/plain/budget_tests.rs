@@ -28,7 +28,8 @@ use blaze_core::{
     sim::{Faults, Sim},
     wait::Deadline,
 };
-use blaze_hash::{BuildKeyHasher, Map, MapOpts};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 use blaze_mem::Frame;
@@ -323,7 +324,7 @@ fn under_budget_evicts_nothing_and_hysteresis_holds() {
     const CAP: u64 = 20 << 10;
     let high = watermark_bytes(CAP, WATERMARK_HIGH_PCT);
     let low = watermark_bytes(CAP, WATERMARK_LOW_PCT);
-    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Frame> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &root, capacity: None });
+    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Frame> = Map::with_hasher_in(BuildKeyHasher::default(), &root);
 
     // Write 4 roots of ~3 KiB each (~13 KiB total < 17,408 B high watermark).
     for i in 0..4u32 {
@@ -503,7 +504,7 @@ fn indexed_roots_charge_shared_records_to_newest_root() {
     let mut sim = Sim::new(303, Faults::default());
     // Budget = 12 KiB -> high watermark ~10.4 KiB, low watermark ~9.2 KiB.
     const CAP: u64 = 12 << 10;
-    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Frame> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &root, capacity: None });
+    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Frame> = Map::with_hasher_in(BuildKeyHasher::default(), &root);
 
     // Shared records: 2 x 2500 B = 5000 B.
     // Old-only records: 2 x 2500 B = 5000 B.
@@ -575,7 +576,7 @@ fn concurrent_readers_writers_and_power_cuts_under_budget_lru() {
     let root = test_root();
     let mut sim = Sim::new(404, Faults::default());
     const CAP: u64 = 16 << 10;
-    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Frame> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &root, capacity: None });
+    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Frame> = Map::with_hasher_in(BuildKeyHasher::default(), &root);
 
     // Seed 5 roots (4 KiB each = ~20 KiB > 16 KiB cap) durably.
     let names = ["c0", "c1", "c2", "c3", "c4"];
@@ -897,7 +898,7 @@ fn multi_slice_compact_foreground_reclaims_many_segments_and_roots_soundly() {
     // Finite cap so both root-LRU eviction, sweeping, and tiered merges all run across slices.
     const CAP: u64 = 128 << 10;
     let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Frame> =
-        Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &root, capacity: Some(512) });
+        Map::with_capacity_and_hasher_in(512, BuildKeyHasher::default(), &root);
     let mut next_id = 1u32;
 
     // 1. 10 soon-to-expire roots + dead unrooted records (20 segments).
@@ -1316,7 +1317,7 @@ fn run_fate_lru(plant: Plant, case: FateCase, root: &Frame) -> FateSeen {
     const CAP: u64 = 20 << 10;
     const GROUPS: u32 = 3;
     const MEMBER: usize = 6000;
-    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Frame> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: root, capacity: None });
+    let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Frame> = Map::with_hasher_in(BuildKeyHasher::default(), root);
     for g in 0..GROUPS {
         sim.advance(HOUR);
         let mut s = open_whole(&mut sim, u64::from(g) + 1, 1, CAP, false, plant, root);

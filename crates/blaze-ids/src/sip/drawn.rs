@@ -11,7 +11,7 @@ impl LazyKey {
     /// ask gives the first key (two threads asking at once agree on one of their draws).
     #[inline]
     pub fn get_or(&self, draw: impl FnOnce() -> SipKey) -> SipKey {
-        *self.0.call_once(draw)
+        *self.0.get_or_init(draw)
     }
 }
 

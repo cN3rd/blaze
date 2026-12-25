@@ -18,7 +18,7 @@
 //! the expansion that wrote the `extern crate`, as `Ambiguous`.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_id::ItemKey;
 use blaze_own::{ABTreeMap, Alloc, blaze_int::idx};
 use blaze_surface::{AnonImport, Binding, GlobEdge, Path, ScopeBuilder, ScopeEntry, ScopeError, Site, TextualDef, TextualMark, Unresolved, UseSite};
@@ -37,10 +37,10 @@ pub(crate) struct WriteIndex<'a, N> {
     /// import of the same name is a `Duplicate` of.
     explicit: GuardedVec<'a, GuardedVec<'a, (Namespace, N, Def)>>,
     /// Bodies and outer blocks have a place in the sequence but no named declaration.
-    blocks: HashMap<ModId, GuardedVec<'a, TextualMark>, Alloc<'a>>,
+    blocks: HashMap<ModId, GuardedVec<'a, TextualMark>, foldhash::fast::FixedState, Alloc<'a>>,
     /// Sparse diagnostic rows, preserving the order within each source list.
-    diagnostics: HashMap<ModId, ModuleDiagnostics<'a, N>, Alloc<'a>>,
-    r8: HashMap<FragId, GuardedVec<'a, usize>, Alloc<'a>>,
+    diagnostics: HashMap<ModId, ModuleDiagnostics<'a, N>, foldhash::fast::FixedState, Alloc<'a>>,
+    r8: HashMap<FragId, GuardedVec<'a, usize>, foldhash::fast::FixedState, Alloc<'a>>,
 }
 
 struct ModuleDiagnostics<'a, N> {
@@ -108,7 +108,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
         let globs = &mut out.globs;
         globs.reserve_exact(md.edges.len());
-        let mut by_source: HashMap<ItemKey, usize, Alloc<'_>> = HashMap::with_capacity_in(md.edges.len(), self.alloc);
+        let mut by_source: HashMap<ItemKey, usize, foldhash::fast::FixedState, Alloc<'_>> = HashMap::with_capacity_and_hasher_in(md.edges.len(), foldhash::fast::FixedState::default(), self.alloc);
         for &j in md.glob_items.iter() {
             let it = &self.items[idx(j)];
             let Some(&(source, vis)) = md.edges.get(&it.index) else {
@@ -152,9 +152,9 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             uses: GuardedVec::with_capacity_in(n, alloc),
             call: GuardedVec::with_capacity_in(n, alloc),
             explicit: GuardedVec::with_capacity_in(n, alloc),
-            blocks: HashMap::new_in(alloc),
-            diagnostics: HashMap::new_in(alloc),
-            r8: HashMap::new_in(alloc),
+            blocks: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            diagnostics: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            r8: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
         };
         // Exactly the cuts a separate body solve receives. Group the queries once,
         // including bodies written by expansions and bodies of local items.

@@ -23,7 +23,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_build_script::outputs::OutputsRef;
-use blaze_hash::FixedState;
+use foldhash::fast::FixedState;
 use blaze_ids::producer::{Native, ProducerId};
 use blaze_ids::{ContentId, Hasher};
 pub use blaze_native::Platform;

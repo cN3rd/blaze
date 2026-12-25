@@ -9,7 +9,7 @@
 //! `#[macro_use] extern crate` reads the crate root's `macro_exports`.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_id::ItemKey;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith, replace_linear};
@@ -25,7 +25,7 @@ use crate::guarded::{GuardedVec, guard};
 /// expansions, or by an expansion and the crate's own text): the first by key is kept for
 /// each, and the caller notes the rest.
 pub fn publish_expanded_exports<'a>(
-    done: &mut HashMap<ItemKey, Resolved<'a, &'a str>, Alloc<'a>>,
+    done: &mut HashMap<ItemKey, Resolved<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>>,
     in_made: &[(&'a str, ItemKey, MacroShapes)],
     root: ItemKey,
     crate_root: &mut CrateRootBuilder<'a, &'a str>,

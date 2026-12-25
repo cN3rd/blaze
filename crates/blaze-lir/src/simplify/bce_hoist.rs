@@ -27,7 +27,9 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Map, MapOpts, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, BrandedAlloc, LinearGuard};
 
 use super::{
@@ -1687,7 +1689,7 @@ fn find_version_plan<'a, A: Allocator + Copy>(
         // Scan every block in `outer.loop_blocks` for hoistable bounds-check branches.
         let mut checks = scratch_vec(0, wave_alloc);
         let mut unique_guards = scratch_vec(0, wave_alloc);
-        let mut seen_unique_guards = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+        let mut seen_unique_guards = Set::with_hasher_in(FixedState::default(), alloc);
         let mut active_at_blk = scratch_vec::<ActiveLoop>(nested_loops.len(), wave_alloc);
 
         for &bb in outer.loop_blocks.iter() {
@@ -1821,7 +1823,7 @@ fn find_version_plan<'a, A: Allocator + Copy>(
         let mut fast_reaches_outside = scratch_filled(blocks, false, wave_alloc);
         let mut slow_reaches_outside = scratch_filled(blocks, false, wave_alloc);
         let mut trap_targets = scratch_filled(blocks, false, wave_alloc);
-        let mut folded_checks = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
+        let mut folded_checks = Map::with_hasher_in(FixedState::default(), alloc);
         for &ch in checks.iter() {
             folded_checks.insert(ch.br_inst, ch);
             set_at(&mut trap_targets, to_idx(ch.trap_blk), true);
@@ -1903,7 +1905,7 @@ fn find_version_plan<'a, A: Allocator + Copy>(
 
         // Collect values defined inside `outer.in_loop` directly used in non-`slow_only_sinks` outside blocks.
         let mut escaped_vals = scratch_vec(0, wave_alloc);
-        let mut seen_escaped_vals = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+        let mut seen_escaped_vals = Set::with_hasher_in(FixedState::default(), alloc);
         let mut escape_use_blocks = scratch_vec(0, wave_alloc);
         let mut uses_escape = scratch_filled(blocks, false, wave_alloc);
         for b in 0..blocks {

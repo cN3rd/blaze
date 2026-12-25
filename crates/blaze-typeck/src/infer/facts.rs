@@ -18,7 +18,10 @@
 use blaze_own::cap::VecCompat;
 use core::cell::{Cell, OnceCell, RefCell};
 
-use blaze_hash::{FixedState, HashMap, HashSet, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap;
+use hashbrown::HashSet;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, Vec};
 use blaze_solve::facts::{
     AdtDef, AdtFlags, AssocDef, AssocKind, AssocTy, ConstHolds, Facts, Fetch, FnSigDef, ImplAssoc, ImplFlags, ImplHeader,
@@ -383,8 +386,8 @@ pub struct FactCache<'a> {
     fields: Vec<STy, Alloc<'a>>,
     variants: Vec<(u32, u32), Alloc<'a>>,
     impl_defs: Vec<SDef, Alloc<'a>>,
-    traits: HashMap<u128, TraitRow, Alloc<'a>>,
-    impls: HashMap<(u128, SShape), ImplsRow<'a>, Alloc<'a>>,
+    traits: HashMap<u128, TraitRow, foldhash::fast::FixedState, Alloc<'a>>,
+    impls: HashMap<(u128, SShape), ImplsRow<'a>, foldhash::fast::FixedState, Alloc<'a>>,
     impl_columns: Vec<u8, Alloc<'a>>,
     /// Header-only fingerprint columns for `instance::holding_owning` when a bucket has `> 16`
     /// impls and was not already filled via `fill_one(SQ::Impls)` (reads headers only, never
@@ -400,16 +403,16 @@ pub struct FactCache<'a> {
     col_scratch: Vec<u8, Alloc<'a>>,
     /// Impl head terms waiting for nested type conversion to finish appending lists.
     impl_arg_scratch: Vec<STy, Alloc<'a>>,
-    headers: HashMap<u128, ImplRow, Alloc<'a>>,
-    adts: HashMap<u128, AdtRow, Alloc<'a>>,
-    adt_always_sized: HashMap<u128, AdtAlwaysSizedRow, Alloc<'a>>,
-    sigs: HashMap<u128, SigRow, Alloc<'a>>,
-    assoc: HashMap<u128, AssocRow, Alloc<'a>>,
-    opaques: HashMap<u128, OpaqueRow, Alloc<'a>>,
-    lang: HashMap<Lang, LangRow, Alloc<'a>>,
+    headers: HashMap<u128, ImplRow, foldhash::fast::FixedState, Alloc<'a>>,
+    adts: HashMap<u128, AdtRow, foldhash::fast::FixedState, Alloc<'a>>,
+    adt_always_sized: HashMap<u128, AdtAlwaysSizedRow, foldhash::fast::FixedState, Alloc<'a>>,
+    sigs: HashMap<u128, SigRow, foldhash::fast::FixedState, Alloc<'a>>,
+    assoc: HashMap<u128, AssocRow, foldhash::fast::FixedState, Alloc<'a>>,
+    opaques: HashMap<u128, OpaqueRow, foldhash::fast::FixedState, Alloc<'a>>,
+    lang: HashMap<Lang, LangRow, foldhash::fast::FixedState, Alloc<'a>>,
     /// Per-stretch bounded cache of `Question::Inherent(shape, name)` lookup results, with exact
     /// `(Question::Inherent(shape, name), digest)` replay on cross-body hits (Rule 21).
-    inherent: HashMap<(Shape, Name), InherentRow, Alloc<'a>>,
+    inherent: HashMap<(Shape, Name), InherentRow, foldhash::fast::FixedState, Alloc<'a>>,
     inherent_items: Vec<AssocItem, Alloc<'a>>,
     /// Ephemeral scratch buffer used when `inherent` reaches [`MOST_INHERENT_CACHE`].
     inherent_scratch: Vec<AssocItem, Alloc<'a>>,
@@ -438,36 +441,36 @@ pub struct FactCache<'a> {
     /// Body-local `assoc_def` keys inserted into `self.names` during the active round.
     round_inner_names: Vec<u128, Alloc<'a>>,
     /// `assoc_def(trait, name)` back to its trait and name.
-    pub names: HashMap<u128, (ItemKey, Name), Alloc<'a>>,
+    pub names: HashMap<u128, (ItemKey, Name), foldhash::fast::FixedState, Alloc<'a>>,
     /// Each closure and async block an opaque's hidden type holds ([`Self::body_terms`]), by
     /// its solver def (coroutine_id.rs `closure_of_def`, `coroutine_def`): the solver
     /// instantiates their terms itself when it reveals the opaque, so the context names them by
     /// this (infer/mod.rs `adopt`).
-    pub(crate) hidden_bodies: HashMap<u128, HiddenBody, Alloc<'a>>,
+    pub(crate) hidden_bodies: HashMap<u128, HiddenBody, foldhash::fast::FixedState, Alloc<'a>>,
     /// Questions filled after the solver stopped on them: each is one repeated evaluation.
     pub retries: u64,
     /// Every impl's `where const` conditions, in the order the impls were read:
     /// `(condition, the impl's trait)`, for the reason of an unmet bound.
     conditions: Vec<(u128, u128), Alloc<'a>>,
     /// Immutable field names for records reached from body or impl tables.
-    row_schemas: HashMap<u64, core::ops::Range<usize>, Alloc<'a>>,
+    row_schemas: HashMap<u64, core::ops::Range<usize>, foldhash::fast::FixedState, Alloc<'a>>,
     row_names: Vec<Name, Alloc<'a>>,
     /// A `where const` condition's value at ground arguments: the arguments (hash-consed terms,
     /// so equal arguments are equal terms) at `span` of `cond_args`, keyed by the condition and
     /// a hash of the terms; a second set of arguments under one key is refused (rule 21).
-    holds: HashMap<(u128, u64), (Span, ConstHolds), Alloc<'a>>,
+    holds: HashMap<(u128, u64), (Span, ConstHolds), foldhash::fast::FixedState, Alloc<'a>>,
     cond_args: Vec<STy, Alloc<'a>>,
     /// Whether the first impl specializes the second (`Facts::specializes`), as
     /// `InferCtx::fill` decided it.
-    specializes: HashMap<(u128, u128), bool, Alloc<'a>>,
+    specializes: HashMap<(u128, u128), bool, foldhash::fast::FixedState, Alloc<'a>>,
     /// What `table` did, for the tally (asks.rs `Tally`): read by `fill`.
     counted: Converted,
     /// The record tables this call has converted from, each to its number in `memo`.
-    seen: HashMap<crate::portable::MemoIdentity, usize, Alloc<'a>>,
+    seen: HashMap<crate::portable::MemoIdentity, usize, foldhash::fast::FixedState, Alloc<'a>>,
     /// A record table's node (its table's number, its index) to the solver term converted
     /// from it: each node an answer reaches is converted once per call (the cache lives for
     /// one check), and an answer whose roots were converted costs a lookup per root.
-    memo: HashMap<(usize, u32), STy, Alloc<'a>>,
+    memo: HashMap<(usize, u32), STy, foldhash::fast::FixedState, Alloc<'a>>,
     /// The call's erased region, once a node needed it.
     erased: Option<STy>,
     /// `ty`'s work list: a node and whether its children were pushed.
@@ -485,7 +488,7 @@ pub struct FactCache<'a> {
 
 /// The key of a `where const` condition's arguments in the cache: an FNV-1a hash of the terms.
 fn args_key(args: &[STy]) -> u64 {
-    args.iter().fold(blaze_hash::Fnv1a64::new(), |h, t| h.bytes(&t.0.to_le_bytes())).get()
+    args.iter().fold(blaze_fnv::Fnv1a64::new(), |h, t| h.bytes(&t.0.to_le_bytes())).get()
 }
 
 fn digest(domain: &str, v: &impl ContentHash) -> u64 {
@@ -1012,10 +1015,10 @@ impl<'a> FactCache<'a> {
             fields: Vec::new_in(alloc),
             variants: Vec::new_in(alloc),
             impl_defs: Vec::new_in(alloc),
-            traits: HashMap::new_in(alloc),
-            impls: HashMap::new_in(alloc),
+            traits: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            impls: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             impl_columns: Vec::new_in(alloc),
-            header_cols: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            header_cols: Map::with_hasher_in(FixedState::default(), alloc),
             header_run: 0,
             header_impl_defs: Vec::new_in(alloc),
             header_columns: Vec::new_in(alloc),
@@ -1023,14 +1026,14 @@ impl<'a> FactCache<'a> {
             fp_scratch: Vec::new_in(alloc),
             col_scratch: Vec::new_in(alloc),
             impl_arg_scratch: Vec::new_in(alloc),
-            headers: HashMap::new_in(alloc),
-            adts: HashMap::new_in(alloc),
-            adt_always_sized: HashMap::new_in(alloc),
-            sigs: HashMap::new_in(alloc),
-            assoc: HashMap::new_in(alloc),
-            opaques: HashMap::new_in(alloc),
-            lang: HashMap::new_in(alloc),
-            inherent: HashMap::new_in(alloc),
+            headers: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            adts: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            adt_always_sized: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            sigs: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            assoc: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            opaques: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            lang: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            inherent: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             inherent_items: Vec::new_in(alloc),
             inherent_scratch: Vec::new_in(alloc),
             cached_reads: Vec::new_in(alloc),
@@ -1043,18 +1046,18 @@ impl<'a> FactCache<'a> {
             round_snap: RoundSnap::default(),
             round_added: Vec::new_in(alloc),
             round_inner_names: Vec::new_in(alloc),
-            names: HashMap::new_in(alloc),
-            hidden_bodies: HashMap::new_in(alloc),
+            names: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            hidden_bodies: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             retries: 0,
             conditions: Vec::new_in(alloc),
-            row_schemas: HashMap::new_in(alloc),
+            row_schemas: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             row_names: Vec::new_in(alloc),
-            holds: HashMap::new_in(alloc),
+            holds: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             cond_args: Vec::new_in(alloc),
-            specializes: HashMap::new_in(alloc),
+            specializes: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             counted: Converted::default(),
-            seen: HashMap::new_in(alloc),
-            memo: HashMap::new_in(alloc),
+            seen: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            memo: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             erased: None,
             work: blaze_own::cap::Vec::new(),
             kids: blaze_own::cap::Vec::new(),
@@ -1504,7 +1507,7 @@ impl<'a> FactCache<'a> {
                 let mut all_headers_reusable = true;
                 let mut saw_bucket_trait = false;
                 let mut other_traits = crate::scratch_vec(self.alloc);
-                let mut seen_other = HashSet::new_in(self.alloc);
+                let mut seen_other = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
                 self.fp_scratch.clear();
                 for &k in got {
                     let q = Question::ImplHeader(k);
@@ -2939,10 +2942,10 @@ impl<'a> FactCache<'a> {
         let bounds = reads.predicates(k)?;
         // The hidden type's term. A closure or an async block in it, at its root
         // (`fn f() -> impl Fn(u8) -> u8 { |x| x }`, an `async fn`) or below it
-        // (`Map<Filter<Enumerate<..>, {closure#0}>, {closure#1}>`, blaze-mem's `Slab::iter_mut`),
+        // (`Map<Filter<Enumerate<..>, {closure#0}>, {closure#1}, foldhash::fast::FixedState>`, blaze-mem's `Slab::iter_mut`),
         // is made from its owner's facts first ([`Self::body_terms`]); the rest is converted
         // around them. Each one's question is folded into the digest below (rule 21).
-        let mut bodies: blaze_hash::IndexSet<Question, Alloc<'a>> = blaze_hash::IndexSet::new_in(self.alloc);
+        let mut bodies: indexmap::IndexSet<Question, foldhash::fast::FixedState> = indexmap::IndexSet::with_hasher(foldhash::fast::FixedState::default());
         let hidden_ty = match hidden {
             Some(h) => {
                 let c = self.table(q, h.types);
@@ -2998,7 +3001,7 @@ impl<'a> FactCache<'a> {
         &mut self,
         q: Question,
         h: crate::world::Hidden<'w>,
-        bodies: &mut blaze_hash::IndexSet<Question, Alloc<'a>>,
+        bodies: &mut indexmap::IndexSet<Question, foldhash::fast::FixedState>,
         reads: &mut Reads<'w, '_, W>,
     ) -> Result<(), Stop> {
         let mut ordered = crate::scratch_vec(self.alloc);

@@ -1278,8 +1278,8 @@ pub trait ShelfSource: Sync {
     }
 }
 
-type PageChecks = blaze_hash::Map<(usize, usize, u8), (), blaze_hash::FixedState, ShelfAlloc>;
-type PageLayouts = blaze_hash::Map<(usize, usize), usize, blaze_hash::FixedState, ShelfAlloc>;
+type PageChecks = hashbrown::HashMap<(usize, usize, u8), (), foldhash::fast::FixedState, ShelfAlloc>;
+type PageLayouts = hashbrown::HashMap<(usize, usize), usize, foldhash::fast::FixedState, ShelfAlloc>;
 
 /// The source borrow pins all of its immutable ranges until the last reader is done.
 /// Checks never cross a source or phase boundary, even if an address is recycled.
@@ -1320,12 +1320,8 @@ impl<'a> SharedPages<'a> {
         Self {
             source,
             descriptors: blaze_own::SharedSegs::new_in(Global),
-            layouts: parking_lot::Mutex::new(blaze_hash::Map::new(
-                blaze_hash::MapOpts { hasher: blaze_hash::FixedState, alloc: Global, capacity: None },
-            )),
-            checks: core::array::from_fn(|_| parking_lot::Mutex::new(blaze_hash::Map::new(
-                blaze_hash::MapOpts { hasher: blaze_hash::FixedState, alloc: Global, capacity: None },
-            ))),
+            layouts: parking_lot::Mutex::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default())),
+            checks: core::array::from_fn(|_| parking_lot::Mutex::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()))),
         }
     }
 
@@ -2014,8 +2010,8 @@ pub struct SharedAnyFilter {
     krate_ids: Vec<(u128, [u8; 16]), blaze_own::SharedAlloc<'static>>,
     all_unread_reads: Vec<BucketRead, blaze_own::SharedAlloc<'static>>,
     unread_positions: Vec<usize, blaze_own::SharedAlloc<'static>>,
-    by_trait_mark: blaze_hash::Map<u64, Vec<usize, blaze_own::SharedAlloc<'static>>, blaze_hash::FixedState, blaze_own::SharedAlloc<'static>>,
-    by_bucket_mark: blaze_hash::Map<u64, Vec<usize, blaze_own::SharedAlloc<'static>>, blaze_hash::FixedState, blaze_own::SharedAlloc<'static>>,
+    by_trait_mark: hashbrown::HashMap<u64, Vec<usize, blaze_own::SharedAlloc<'static>>, foldhash::fast::FixedState, blaze_own::SharedAlloc<'static>>,
+    by_bucket_mark: hashbrown::HashMap<u64, Vec<usize, blaze_own::SharedAlloc<'static>>, foldhash::fast::FixedState, blaze_own::SharedAlloc<'static>>,
 }
 
 impl SharedAnyFilter {
@@ -2040,18 +2036,18 @@ impl SharedAnyFilter {
         let mut all_unread_reads: Vec<BucketRead, blaze_own::SharedAlloc<'static>> =
             Vec::with_capacity_in(linked.len(), alloc);
         let mut unread_positions: Vec<usize, blaze_own::SharedAlloc<'static>> = Vec::new_in(alloc);
-        let mut by_trait_mark: blaze_hash::Map<
+        let mut by_trait_mark: hashbrown::HashMap<
             u64,
             Vec<usize, blaze_own::SharedAlloc<'static>>,
-            blaze_hash::FixedState,
+            foldhash::fast::FixedState,
             blaze_own::SharedAlloc<'static>,
-        > = blaze_hash::Map::new(blaze_hash::MapOpts { hasher: blaze_hash::FixedState, alloc, capacity: None });
-        let mut by_bucket_mark: blaze_hash::Map<
+        > = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut by_bucket_mark: hashbrown::HashMap<
             u64,
             Vec<usize, blaze_own::SharedAlloc<'static>>,
-            blaze_hash::FixedState,
+            foldhash::fast::FixedState,
             blaze_own::SharedAlloc<'static>,
-        > = blaze_hash::Map::new(blaze_hash::MapOpts { hasher: blaze_hash::FixedState, alloc, capacity: None });
+        > = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
 
         for (pos, &(key, _)) in linked.iter().enumerate() {
             let filter = read_no_impls_of(&tables, key)?;
@@ -2104,9 +2100,9 @@ struct AnyFilterCache<'a> {
     krate_ids: CapVec<(u128, [u8; 16])>,
     all_unread_reads: CapVec<BucketRead>,
     unread_positions: CapVec<usize>,
-    by_trait_mark: Map<u64, CapVec<usize>>,
-    by_bucket_mark: Map<u64, CapVec<usize>>,
-    traits: Covariant<'a, Map<LibKey, CachedTraitAny>>,
+    by_trait_mark: Map<u64, CapVec<usize>, foldhash::fast::FixedState>,
+    by_bucket_mark: Map<u64, CapVec<usize>, foldhash::fast::FixedState>,
+    traits: Covariant<'a, Map<LibKey, CachedTraitAny, foldhash::fast::FixedState>>,
 }
 
 struct CachedTraitAny {
@@ -2127,11 +2123,11 @@ pub struct TableSet<'a> {
     local_checks: RefCell<blaze_own::BTreeMap<(usize, usize, u8), (), Alloc<'a>>>,
     notes: RefCell<CapVec<ImplRead>>,
     hashes: RefCell<blaze_own::BTreeMap<surface::BucketKey, surface::BucketHash, Alloc<'a>>>,
-    probes: RefCell<Covariant<'a, Map<ProbeKey, ProbeName>>>,
+    probes: RefCell<Covariant<'a, Map<ProbeKey, ProbeName, foldhash::fast::FixedState>>>,
     probe_derivations: Cell<usize>,
     any_cache: RefCell<Option<AnyFilterCache<'a>>>,
     shared_any: Option<&'a SharedAnyFilter>,
-    shared_traits: RefCell<Covariant<'a, Map<LibKey, CachedTraitAny>>>,
+    shared_traits: RefCell<Covariant<'a, Map<LibKey, CachedTraitAny, foldhash::fast::FixedState>>>,
     alloc: Alloc<'a>,
 }
 
@@ -2269,11 +2265,11 @@ impl<'a> TableSet<'a> {
             local_checks: RefCell::new(blaze_own::BTreeMap::new_in(alloc)),
             notes: RefCell::new(CapVec::new()),
             hashes: RefCell::new(blaze_own::BTreeMap::new_in(alloc)),
-            probes: RefCell::new(Covariant::new(Map::empty(), alloc)),
+            probes: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
             probe_derivations: Cell::new(0),
             any_cache: RefCell::new(None),
             shared_any: None,
-            shared_traits: RefCell::new(Covariant::new(Map::empty(), alloc)),
+            shared_traits: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
             alloc,
         }
     }
@@ -2298,8 +2294,8 @@ impl<'a> TableSet<'a> {
         let mut krate_ids = { CapVec::with_capacity(linked.len()) };
         let mut all_unread_reads = { CapVec::with_capacity(linked.len()) };
         let mut unread_positions = CapVec::new();
-        let mut by_trait_mark = Map::empty();
-        let mut by_bucket_mark = Map::empty();
+        let mut by_trait_mark = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut by_bucket_mark = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for (pos, &(key, _)) in linked.iter().enumerate() {
             let filter = read_no_impls_of(self, key)?;
             let krate_id = first16(key.0);
@@ -2328,7 +2324,7 @@ impl<'a> TableSet<'a> {
             unread_positions,
             by_trait_mark,
             by_bucket_mark,
-            traits: Covariant::new(Map::empty(), alloc),
+            traits: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
         });
         Ok(())
     }
@@ -2539,7 +2535,7 @@ impl<'a> TableSet<'a> {
         *self.any_cache.get_mut() = None;
         self.local_checks.get_mut().clear();
         self.shared_any = None;
-        *self.shared_traits.get_mut() = Covariant::new(Map::empty(), self.alloc);
+        *self.shared_traits.get_mut() = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc);
         let Held::Own { tables: held, ids: held_ids } = &mut self.held else {
             return self.refuse_put(tables);
         };
@@ -2771,8 +2767,8 @@ fn first_read<A: core::alloc::Allocator>(words: &mut Vec<u64, A>, ProbeId(id): P
 /// (~1 ns/probe, zero nested `Vec` allocs for the first 64 distinct bucket probes) and lazy
 /// overflow for mega-bodies past 64 distinct probes.
 pub struct BucketReadUnion<A: core::alloc::Allocator + Copy> {
-    cells: blaze_hash::IndexSet<u128, A>,
-    crate_keys: blaze_hash::IndexSet<u128, A>,
+    cells: indexmap::IndexSet<u128, foldhash::fast::FixedState>,
+    crate_keys: indexmap::IndexSet<u128, foldhash::fast::FixedState>,
     /// Inline 64-bit mask per crate index for probe IDs `0..64` (1 array load, ~1 ns/probe).
     fast_words: Vec<u64, A>,
     /// Lazy overflow words per crate for probe IDs `>= 64` (empty for 99%+ of bodies).
@@ -2783,8 +2779,8 @@ pub struct BucketReadUnion<A: core::alloc::Allocator + Copy> {
 impl<A: core::alloc::Allocator + Copy> BucketReadUnion<A> {
     pub fn new(alloc: A) -> Self {
         Self {
-            cells: blaze_hash::IndexSet::new_in(alloc),
-            crate_keys: blaze_hash::IndexSet::new_in(alloc),
+            cells: indexmap::IndexSet::with_hasher(foldhash::fast::FixedState::default()),
+            crate_keys: indexmap::IndexSet::with_hasher(foldhash::fast::FixedState::default()),
             fast_words: Vec::new_in(alloc),
             overflow: Vec::new_in(alloc),
             alloc,
@@ -2916,7 +2912,7 @@ pub(super) struct TablesCache {
     /// Per trait (keyed by checker `ItemKey`), the linked crates whose `NoImplsOf` filter may
     /// hold the trait, its 16-byte `Probe::Trait` cell for replay, plus the `Probe::Trait`
     /// fact row for every linked crate.
-    trait_any_filter: Covariant<'static, Map<ItemKey, TraitAnyFilter>>,
+    trait_any_filter: Covariant<'static, Map<ItemKey, TraitAnyFilter, foldhash::fast::FixedState>>,
 }
 
 struct TraitAnyFilter {
@@ -2947,7 +2943,7 @@ impl TablesCache {
             preplaced_base_cells: CapVec::new(),
             preplaced_base_foreign_wide: None,
             preplaced_base_all_wide: None,
-            trait_any_filter: Covariant::new(Map::empty(), alloc),
+            trait_any_filter: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
         }
     }
 
@@ -3409,7 +3405,7 @@ impl BucketIndex {
             preplaced_base_cells: CapVec::new(),
             preplaced_base_foreign_wide: None,
             preplaced_base_all_wide: None,
-            trait_any_filter: Covariant::new(Map::empty(), cache_alloc),
+            trait_any_filter: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), cache_alloc),
         });
         Ok(())
     }

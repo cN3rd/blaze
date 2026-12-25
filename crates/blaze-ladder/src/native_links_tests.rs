@@ -7,7 +7,7 @@
 //! and an unmangled item is exported "regardless of its visibility", so a PRIVATE
 //! `#[no_mangle] fn` is an export too.
 
-use blaze_hash::FixedState;
+use foldhash::fast::FixedState;
 use blaze_ids::producer::{Native, Producers};
 use blaze_native::Platform;
 use blaze_own::cap::Vec;
@@ -123,7 +123,7 @@ fn a_program_with_no_c_input_gets_a_system_only_image() {
     let installs = [at.linked(stub).unwrap_or_else(|e| panic!("the stub: {e}"))];
     let key = program_key(&crates, &installs, Platform::MacosArm64, &producer, alloc).unwrap_or_else(|e| panic!("the key: {e:?}"));
     let mut bytes = Vec::new();
-    let summary = program_image(&crates, &installs, Platform::MacosArm64, &producer, FixedState, &mut bytes, bump)
+    let summary = program_image(&crates, &installs, Platform::MacosArm64, &producer, FixedState::default(), &mut bytes, bump)
         .unwrap_or_else(|e| panic!("a program with no C input is refused: {e:?}"));
     assert_eq!(summary.inputs, 0, "no archive or object on the link line");
     assert!(!bytes.is_empty(), "no empty case: the image is written");
@@ -149,7 +149,7 @@ fn linux_arm64_no_c_input_writes_elf_so() {
     let [one] = asked.as_slice() else { panic!("a program with no C input asks for c alone: {:?}", asked.as_slice()) };
     assert!(matches!(one.source, Source::Linked(_)), "Linux resolves c directly without SDK stubs");
     let mut bytes = Vec::new();
-    let summary = program_image(&crates, &[], Platform::LinuxArm64, &producer, FixedState, &mut bytes, bump)
+    let summary = program_image(&crates, &[], Platform::LinuxArm64, &producer, FixedState::default(), &mut bytes, bump)
         .unwrap_or_else(|e| panic!("linux arm64 image refused: {e:?}"));
     assert_eq!(summary.inputs, 0);
     assert!(bytes.starts_with(b"\x7fELF"), "expected ELF header");

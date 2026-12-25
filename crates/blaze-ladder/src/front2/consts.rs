@@ -33,7 +33,8 @@ use blaze_consteval::{
 use blaze_consteval::{Answer, Codes, Limits, Need, RecordKey, value_of};
 use blaze_driver::diag_witness::Witness;
 use blaze_driver::world_hooks::ConstCallDecision;
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::{ContentId, Hasher};
 use blaze_ty::{PtrBytes, TargetLayout};
@@ -766,7 +767,7 @@ impl<'n> LitTable<'n> {
                 let operands = if let Some(operands) = &negated {
                     operands
                 } else {
-                    let mut operands = blaze_hash::HashSet::new_in(alloc);
+                    let mut operands = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
                     for (index, expr) in body.exprs.iter().enumerate() {
                         if let tc::Expr::Unary { op: tc::UnOp::Neg, operand: original } = expr {
                             let mut operand = *original;
@@ -1061,13 +1062,13 @@ struct ConstsIndex<'n> {
 impl<'n> ConstsIndex<'n> {
     fn new_in(alloc: Alloc<'static>) -> Self {
         ConstsIndex {
-            body_by_key: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
-            body_roots: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
-            prechecked_lits: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
-            record_by_key: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
-            record_by_instance: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
-            fn_by_key: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
-            vtable_by_key: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            body_by_key: Map::with_hasher_in(FixedState::default(), alloc),
+            body_roots: Map::with_hasher_in(FixedState::default(), alloc),
+            prechecked_lits: Map::with_hasher_in(FixedState::default(), alloc),
+            record_by_key: Map::with_hasher_in(FixedState::default(), alloc),
+            record_by_instance: Map::with_hasher_in(FixedState::default(), alloc),
+            fn_by_key: Map::with_hasher_in(FixedState::default(), alloc),
+            vtable_by_key: Map::with_hasher_in(FixedState::default(), alloc),
         }
     }
 }
@@ -1617,7 +1618,7 @@ impl<'n, S: NamesSource<'n>> ConstWorld for ConstsWorld<'_, '_, 'n, S> {
         // (rustc reifies `Instance::resolve`'s answer, compiler/rustc_middle/src/ty/instance.rs;
         // specialization picks the most specific impl there). alloc's `in_place_collect`
         // `from_iter` (`const { if .. { from_iter_in_place } else { SpecFromIterNested::<T,
-        // I>::from_iter } }`) at tempo's `[Bytes, Map<IntoIter<Vec<u8>>, ..>]` was refused
+        // I>::from_iter } }`) at tempo's `[Bytes, Map<IntoIter<Vec<u8>>, .., foldhash::fast::FixedState>]` was refused
         // "the world has no impl for an associated item" (t1545): every trait fn was `None`.
         let trait_ = self.trait_const(item).map(|(t, _)| t).or_else(|| self.trait_fn(item));
         if let Some(trait_) = trait_ {
@@ -2354,7 +2355,7 @@ impl<'n> Consts<'n> {
             let definers = self.definers.get_or_insert_with(|| super::tait::Definers::new_in(alloc));
             let world = ConstsWorld {
                 names: r.names,
-                code_inputs: core::cell::RefCell::new(blaze_hash::HashMap::new_in(alloc)),
+                code_inputs: core::cell::RefCell::new(hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
                 keys: r.keys,
                 index: r.index,
                 store: r.store,

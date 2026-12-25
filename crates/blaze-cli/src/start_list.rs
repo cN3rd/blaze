@@ -82,7 +82,7 @@ use blaze_cas::plain::{Lent, LentError, Namespace};
 pub(crate) use blaze_cli_core::list_name::ListName;
 use blaze_keyed::kind::ReservedTag;
 use blaze_core::Driver;
-use blaze_hash::ByHashSet;
+use hashbrown::HashSet as ByHashSet;
 use blaze_ids::ContentId;
 use blaze_ladder::code_records::CodeKey;
 use blaze_ladder::run::special::{EntryForm, EntryLine, StartHead};
@@ -803,8 +803,8 @@ pub(crate) fn read<'b>(bytes: &'b [u8], alloc: Alloc<'_>) -> Result<ListView<'b>
     if open > 0 {
         return Err(ReadError::Dangling { rows: open });
     }
-    let mut seen: ByHashSet<[u8; 32], Alloc<'_>> = ByHashSet::with_capacity_in(idx(count), alloc);
-    let mut data: ByHashSet<[u8; 32], Alloc<'_>> = ByHashSet::with_capacity_in(idx(count), alloc);
+    let mut seen: ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'_>> = ByHashSet::with_capacity_and_hasher_in(idx(count), foldhash::fast::FixedState::default(), alloc);
+    let mut data: ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'_>> = ByHashSet::with_capacity_and_hasher_in(idx(count), foldhash::fast::FixedState::default(), alloc);
     for group in view.groups() {
         if !seen.insert(group.code().symbol.0) {
             return Err(ReadError::Twice { symbol: group.code().symbol });

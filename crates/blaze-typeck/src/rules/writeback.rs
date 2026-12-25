@@ -26,7 +26,9 @@ use crate::ty::ClosureKind;
 mod selected_rows;
 use crate::diag::{At, Diag, DiagCode};
 use crate::error::{CheckError, Limit, Malformed, table_alloc};
-use blaze_hash::{FixedState, HashMap, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap;
+use hashbrown::HashMap as Map;
 
 use crate::ids::{ExprId, ItemKey, List, PatId};
 use crate::machine::{Machine, NAME_HASH_THRESHOLD};
@@ -55,7 +57,7 @@ struct Export<'a> {
     out: PortableTys<'a>,
     /// Each exported handle: its portable type, and whether it held an unresolved variable
     /// (then the portable type is the error type).
-    cache: HashMap<Ty, (PTy, bool), Alloc<'a>>,
+    cache: HashMap<Ty, (PTy, bool), foldhash::fast::FixedState, Alloc<'a>>,
     steps: u64,
     /// Whether E0282 was reported by writeback.
     reported: bool,
@@ -243,7 +245,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn first_ty_var(&mut self, t: Ty) -> Result<Option<Ty>, CheckError> {
         let mut stack = crate::scratch_vec::<Ty>(self.alloc);
         let mut kids = crate::scratch_vec::<Ty>(self.alloc);
-        let mut seen = blaze_hash::HashSet::new_in(self.alloc);
+        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         stack.push(t);
         while let Some(t) = stack.pop() {
             let t = self.ty.shallow_resolve(t);
@@ -270,7 +272,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn mentions_var(&mut self, tys: &[Ty], root: Ty) -> Result<bool, CheckError> {
         let mut stack = crate::scratch_vec::<Ty>(self.alloc);
         let mut kids = crate::scratch_vec::<Ty>(self.alloc);
-        let mut seen = blaze_hash::HashSet::new_in(self.alloc);
+        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         ({  stack.try_extend_from_slice(tys) }).map_err(table_alloc)?;
         while let Some(t) = stack.pop() {
             let t = self.ty.shallow_resolve(t);
@@ -925,7 +927,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // is the strongest of its captures' (`analyze_closures`'s rule, which settled it).
         let alloc = self.alloc;
         let closure_kinds_map = if self.closure_kinds.len() > NAME_HASH_THRESHOLD {
-            let mut m = Map::new(MapOpts { hasher: FixedState, alloc, capacity: Some(self.closure_kinds.len().min(MAX_INITIAL_CAPACITY)) });
+            let mut m = Map::with_capacity_and_hasher_in(self.closure_kinds.len().min(MAX_INITIAL_CAPACITY), FixedState::default(), alloc);
             for &(c, k, env) in self.closure_kinds.iter() {
                 m.entry(c).or_insert((k, env));
             }
@@ -934,7 +936,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             None
         };
         let closure_sig_from_map = if self.closures.len() > NAME_HASH_THRESHOLD {
-            let mut m = Map::new(MapOpts { hasher: FixedState, alloc, capacity: Some(self.closures.len().min(MAX_INITIAL_CAPACITY)) });
+            let mut m = Map::with_capacity_and_hasher_in(self.closures.len().min(MAX_INITIAL_CAPACITY), FixedState::default(), alloc);
             for c in self.closures.iter() {
                 m.entry(c.expr).or_insert(c.sig_from);
             }
@@ -1315,7 +1317,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let alloc = self.alloc;
         let mut ex = Export {
             out: PortableTys::new_in(alloc),
-            cache: HashMap::new_in(alloc),
+            cache: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             steps: 0,
             reported: false,
         };
@@ -1527,7 +1529,7 @@ mod tests {
         m.callees[first] = (outer, ItemKey(7), empty);
         assert_eq!(m.last_callee(outer), Some((ItemKey(6), args)));
 
-        let mut ex = Export { out: PortableTys::new_in(alloc), cache: HashMap::new_in(alloc), steps: 0, reported: false };
+        let mut ex = Export { out: PortableTys::new_in(alloc), cache: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), steps: 0, reported: false };
         let rows = success(m.wb_callees(&mut ex));
         assert_eq!(rows.column::<0>(), &[inner, outer, outer]);
         assert_eq!(rows.column::<1>(), &[ItemKey(5), ItemKey(7), ItemKey(6)]);
@@ -1547,7 +1549,7 @@ mod tests {
         let child = machine.common.bool_;
         let children = success(machine.ty.mk_list(&[child]));
         let parent = success(machine.ty.mk(TyView::Tuple(children)));
-        let mut ex = Export { out: PortableTys::new_in(alloc), cache: HashMap::new_in(alloc), steps: 0, reported: false };
+        let mut ex = Export { out: PortableTys::new_in(alloc), cache: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), steps: 0, reported: false };
 
         // Plant the traversal bug: assemble the list before its child was visited.
         assert_eq!(machine.export_list(&mut ex, parent, children), Err(CheckError::Malformed(Malformed::WritebackChild { owner, parent, child })));

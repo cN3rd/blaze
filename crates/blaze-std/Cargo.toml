@@ -15,6 +15,11 @@ name = "bstd"
 doctest = false
 
 [dependencies]
+papaya.workspace = true
+blaze-fnv.workspace = true
+indexmap.workspace = true
+foldhash.workspace = true
+hashbrown.workspace = true
 minicbor.workspace = true
 parking_lot.workspace = true
 blaze-core.workspace = true
@@ -32,7 +37,6 @@ blaze-comptime.workspace = true
 blaze-alloc-count = { workspace = true, optional = true }
 blaze-bytes.workspace = true
 blaze-format.workspace = true
-blaze-hash.workspace = true
 # `map::ContentMap`: values stored once, by content.
 # The sans-IO cores only: its `tokio` feature (the drivers) stays off. Behind `net`.
 # HTTP/1.1's request writer and response parser (`requests::Http::over`). Behind `net`.
@@ -50,7 +54,7 @@ serde.workspace = true
 # `sync`'s new primitives and `par`: Vec, VecDeque, Box, Arc with an allocator always named.
 blaze-own.workspace = true
 # `id::Table`, `bits::ChunkedBitSet`, `vec::InlineVec` and the rest of the forms (D120). blaze-kit
-# sits on blaze-own, blaze-hash, blaze-int and crates.io leb128, none of which depends on bstd.
+# sits on blaze-own, hashbrown, blaze-int and crates.io leb128, none of which depends on bstd.
 blaze-kit.workspace = true
 # `snappy`'s preamble length: LEB128's one home, on blaze-own alone.
 leb128.workspace = true

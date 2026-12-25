@@ -15,13 +15,13 @@
 //!
 //! Strictly sans-IO (all external workspace files are handed in as [`ContextFile`] slices),
 //! iterative (zero recursion), zero panics, zero integer `as` casts, and allocator-parametric
-//! (`blaze_own` + `blaze_hash`).
+//! (`blaze_own` + `hashbrown`).
 
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt::Write as _;
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, Erased, String as OwnString};
 use crate::guarded::SharedVec;
@@ -1011,9 +1011,9 @@ fn resolve_slice_docs<A: Allocator + Copy>(
     // - `method_by_name`: method name -> Some(idx) if unambiguous across indexed defs, None if ambiguous
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
-    let mut by_qualified = guard(Map::<&str, usize>::empty(), scratch);
-    let mut by_short = guard(Map::<&str, usize>::empty(), scratch);
-    let mut method_by_name = guard(Map::<&str, Option<usize>>::empty(), scratch);
+    let mut by_qualified = guard(Map::<&str, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
+    let mut by_short = guard(Map::<&str, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
+    let mut method_by_name = guard(Map::<&str, Option<usize>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
 
     for (idx, def) in defs.iter().enumerate() {
         let q = def.qualified_name.as_str();
@@ -1058,7 +1058,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
     }
 
     // Map explicit `use ... as Alias` bindings to their resolved `DefRecord` index.
-    let mut import_alias = guard(Map::empty(), scratch);
+    let mut import_alias = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
     for imp in imports {
         let Some(&last) = imp.path.last() else { continue };
         let candidate = imp
@@ -1067,7 +1067,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
             .checked_sub(2)
             .and_then(|i| imp.path.as_slice().get(i))
             .and_then(|prev| { let alloc = scratch;
-                qualified_index(&by_qualified.0, prev, last, alloc)
+                qualified_index(&by_qualified.0, prev, last)
             })
             .or_else(|| by_short.0.get(last).copied());
         if let Some(def_idx) = candidate {
@@ -1076,7 +1076,7 @@ fn resolve_slice_docs<A: Allocator + Copy>(
     }
 
     // Track `def_idx -> output symbol_index` so each symbol is deduplicated.
-    let mut emitted_map = guard(Map::<usize, usize>::empty(), scratch);
+    let mut emitted_map = guard(Map::<usize, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
 
     let Some((slice_start, _)) = line_index.line_bounds(source, view_range.start) else { return };
     let Some((_, slice_end)) = line_index.line_bounds(source, view_range.end) else { return };
@@ -1233,10 +1233,10 @@ fn resolve_token_path(
     segs: &[(usize, usize)],
     prev_was_dot: bool,
     followed_by_paren: bool,
-    import_alias: &Map<&str, usize>,
-    by_qualified: &Map<&str, usize>,
-    by_short: &Map<&str, usize>,
-    method_by_name: &Map<&str, Option<usize>>,
+    import_alias: &Map<&str, usize, foldhash::fast::FixedState>,
+    by_qualified: &Map<&str, usize, foldhash::fast::FixedState>,
+    by_short: &Map<&str, usize, foldhash::fast::FixedState>,
+    method_by_name: &Map<&str, Option<usize>, foldhash::fast::FixedState>,
     alloc: Alloc<'_>,
 ) -> Option<usize> {
     let first_pair = *segs.first()?;
@@ -1273,7 +1273,7 @@ fn resolve_token_path(
     }
     if let Some(prev_pair) = segs.len().checked_sub(2).and_then(|k| segs.get(k)) {
         if let Some(prev) = source.get(prev_pair.0..prev_pair.1) {
-            if let Some(idx) = qualified_index(by_qualified, prev, last, alloc) {
+            if let Some(idx) = qualified_index(by_qualified, prev, last) {
                 return Some(idx);
             }
         }
@@ -1281,7 +1281,7 @@ fn resolve_token_path(
     by_short.get(last).copied()
 }
 
-fn qualified_index(by_qualified: &Map<&str, usize>, parent: &str, name: &str, alloc: Alloc<'_>) -> Option<usize>
+fn qualified_index(by_qualified: &Map<&str, usize, foldhash::fast::FixedState>, parent: &str, name: &str) -> Option<usize>
 {
     let mut pair = String::with_capacity(parent.len().saturating_add(name.len()).min(4096) + 2);
     pair.push_str(parent);

@@ -14,11 +14,11 @@ rust-version.workspace = true
 doctest = false
 
 [dependencies]
+foldhash.workspace = true
 parking_lot.workspace = true
 hashbrown.workspace = true
 smallvec.workspace = true
 blaze-core.workspace = true
-blaze-hash.workspace = true
 blaze-ids.workspace = true
 blaze-mem.workspace = true
 

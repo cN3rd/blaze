@@ -26,7 +26,7 @@ use blaze_own::cap::VecInCompat;
 use core::cell::RefCell;
 
 use blaze_drive::{Input, Key, Name};
-use blaze_core::SharedSet;
+use papaya::HashSet as SharedSet;
 use blaze_core::wait::{Deadline, Monotonic, WaitError, Waited, wait_shared};
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::front2::source::{Load, LoadedExpansion};
@@ -2381,17 +2381,17 @@ pub(crate) struct StoreLoad<'n> {
     digests: Option<&'n dyn DigestLookup>,
     cx: Option<&'n Cx>,
     snapshot: Option<&'n StoreSnapshot>,
-    expansion_keys: Option<&'n SharedSet<Key, blaze_own::SharedAlloc<'static>>>,
+    expansion_keys: Option<&'n SharedSet<Key, foldhash::fast::FixedState>>,
     expansion_cache: Option<&'n SharedExpansionCache>,
     /// One retained decode per distinct compressed record outside the stage cache.
     /// The directory supplies each call's own header, even when calls share a payload.
     /// Keep the first miss inline so a single decode needs no table allocation.
     first_expansion: core::cell::Cell<Option<(Key, ExpansionRecord<'n>)>>,
-    local_expansions: RefCell<crate::guarded::Guarded<'n, blaze_hash::Map<Key, ExpansionRecord<'n>>>>,
+    local_expansions: RefCell<crate::guarded::Guarded<'n, hashbrown::HashMap<Key, ExpansionRecord<'n>, foldhash::fast::FixedState>>>,
     outlines: Option<&'n [crate::engine_tasks::Outlined<'n>]>,
     /// Bounded per-loader cache of outlined `CurrentFile` views for `CratesFrom::Opened` (e.g.
     /// `blaze run`), keyed by `(krate, file_index, edition_byte)`.
-    opened_file_items: RefCell<crate::guarded::Guarded<'n, blaze_hash::Map<(usize, u32, u16), CurrentFile<'n>>>>,
+    opened_file_items: RefCell<crate::guarded::Guarded<'n, hashbrown::HashMap<(usize, u32, u16), CurrentFile<'n>, foldhash::fast::FixedState>>>,
     /// Each (crate, call) whose expansion was asked and none was served, with why when its
     /// directory names one ([`ExpansionRecordsError::Missing`]: the store lacks its record; a
     /// damaged row); `None`: the crate made no text for the call.
@@ -2439,7 +2439,7 @@ impl<'n> StoreLoad<'n> {
         packages: &'n [&'n str],
         texts: &'n dyn SourceTexts<'n>,
         snapshot: Option<&'n StoreSnapshot>,
-        expansion_keys: Option<&'n SharedSet<Key, blaze_own::SharedAlloc<'static>>>,
+        expansion_keys: Option<&'n SharedSet<Key, foldhash::fast::FixedState>>,
         outlines: Option<&'n [crate::engine_tasks::Outlined<'n>]>,
         bump: Bump<'n>,
         alloc: Alloc<'n>,
@@ -2454,7 +2454,7 @@ impl<'n> StoreLoad<'n> {
         packages: &'n [&'n str],
         texts: impl StoreTexts<'n>,
         snapshot: Option<&'n StoreSnapshot>,
-        expansion_keys: Option<&'n SharedSet<Key, blaze_own::SharedAlloc<'static>>>,
+        expansion_keys: Option<&'n SharedSet<Key, foldhash::fast::FixedState>>,
         outlines: Option<&'n [crate::engine_tasks::Outlined<'n>]>,
         bump: Bump<'n>,
         alloc: Alloc<'n>,
@@ -2470,7 +2470,7 @@ impl<'n> StoreLoad<'n> {
         packages: &'n [&'n str],
         texts: impl StoreTexts<'n>,
         snapshot: Option<&'n StoreSnapshot>,
-        expansion_keys: Option<&'n SharedSet<Key, blaze_own::SharedAlloc<'static>>>,
+        expansion_keys: Option<&'n SharedSet<Key, foldhash::fast::FixedState>>,
         outlines: Option<&'n [crate::engine_tasks::Outlined<'n>]>,
         stretch: StretchBump<'n>,
         alloc: Alloc<'n>,
@@ -2506,9 +2506,9 @@ impl<'n> StoreLoad<'n> {
             expansion_keys,
             expansion_cache,
             first_expansion: core::cell::Cell::new(None),
-            local_expansions: RefCell::new(crate::guarded::guard(blaze_hash::Map::empty(), stretch.alloc())),
+            local_expansions: RefCell::new(crate::guarded::guard(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), stretch.alloc())),
             outlines,
-            opened_file_items: RefCell::new(crate::guarded::guard(blaze_hash::Map::empty(), alloc)),
+            opened_file_items: RefCell::new(crate::guarded::guard(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
             unserved: RefCell::new({ crate::guarded::Scratch::new(alloc) }),
             alloc,
             stretch,

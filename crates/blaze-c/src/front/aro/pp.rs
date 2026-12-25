@@ -19,7 +19,7 @@ use core::fmt;
 use core::num::NonZeroU32;
 
 use blaze_format_core::derive_record::usize_to_u64;
-use blaze_hash::fnv1a_64;
+use blaze_fnv::fnv1a_64;
 use blaze_ids::ContentId;
 use blaze_own::cap::{CompactString, CompactVec};
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, Refused};

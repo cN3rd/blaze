@@ -14,6 +14,9 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+blaze-fnv.workspace = true
+foldhash.workspace = true
+hashbrown.workspace = true
 # `tokenize`: an item's own bytes to rustc_lexer's tokens, the one lex every rule shares.
 blaze-lex.workspace = true
 # `cap::Vec` and `Alloc`: the findings' columns and the pass's scratch, in the caller's allocator.
@@ -23,7 +26,6 @@ blaze-text.workspace = true
 # `Hasher::new_derive_key`: a rule set's identity, which joins every finding record's key.
 blake3.workspace = true
 # FNV-1a's one home: `variants`' module hash. The examples also take `HashMap`/`HashSet` from it.
-blaze-hash.workspace = true
 # `memchr`, `memrchr`: line bounds, for the rules that read the comment above a site.
 memchr.workspace = true
 # `Item`: an outline's entries, which `Units::plan` makes a file's lint units of.

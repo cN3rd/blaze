@@ -14,6 +14,8 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+foldhash.workspace = true
+hashbrown.workspace = true
 parking_lot.workspace = true
 blake3.workspace = true
 blaze-cas.workspace = true
@@ -22,7 +24,6 @@ blaze-core.workspace = true
 blaze-emit.workspace = true
 blaze-expand.workspace = true
 blaze-export.workspace = true
-blaze-hash.workspace = true
 const-hex.workspace = true
 blaze-ids.workspace = true
 blaze-ladder.workspace = true

@@ -519,7 +519,7 @@ fn ambient_hasher() {
     let only = RuleSet::only(&[rule]);
     assert_eq!(found(&only, "use std::collections::HashMap;", FILE), [("std-table", "collections::HashMap")]);
     assert_eq!(kinds(rule, "use std::collections::{hash_map::RandomState, HashSet};"), ["std-table"]);
-    assert_eq!(kinds(rule, "fn f() { let h = std::hash::DefaultHasher::new(); let s: hashbrown::HashSet<u8> = g(); }"), [
+    assert_eq!(kinds(rule, "fn f() { let h = std::hash::DefaultHasher::new(); let s: hashbrown::HashSet<u8, foldhash::fast::FixedState> = g(); }"), [
         "std-table",
         "std-table"
     ]);
@@ -532,7 +532,7 @@ fn ambient_hasher() {
         "fn f() { let m = bstd::cap::Map::with_hasher(FixedState); }",
         "fn f(a: A) { let m = HashMap::with_hasher_in(FixedState, a); }",
         "use core::hash::{BuildHasher, Hash};",
-        "use blaze_hash::hash_map::Entry;",
+        "use hashbrown::hash_map::Entry;",
         "fn f() { let m: my_collections::HashMap = g(); let h = my_hash::RandomState; }",
         "fn new_in(alloc: A) -> Self { g(alloc) }",
         "fn f() { let s = \"std::collections::HashMap HashMap::new_in(a)\"; }",
@@ -571,7 +571,7 @@ fn a_std_table_path_is_one_finding() {
         "std-table",
         "collections::HashMap"
     )]);
-    assert_eq!(found(&both, "fn f() { let s = hashbrown::HashSet::with_capacity(4); }", FILE), [(
+    assert_eq!(found(&both, "fn f() { let s = hashbrown::HashSet::with_capacity_and_hasher(4, foldhash::fast::FixedState::default()); }", FILE), [(
         "std-table",
         "hashbrown::HashSet"
     )]);
@@ -579,7 +579,7 @@ fn a_std_table_path_is_one_finding() {
         "std-table",
         "hash::RandomState"
     )]);
-    assert_eq!(found(&both, "fn f(a: A) { let m = hashbrown::HashMap::new_in(a); }", FILE), [(
+    assert_eq!(found(&both, "fn f(a: A) { let m = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), a); }", FILE), [(
         "std-table",
         "hashbrown::HashMap"
     )]);
@@ -2482,14 +2482,13 @@ fn lock_without_reason() {
     assert_eq!(kinds(rule, "fn f() { let a = Lock::unrecorded(0); let b = Lock::probed(p, 0); }"), ["no-reason", "no-reason"]);
     assert_eq!(kinds(rule, "fn f() { let a = ReadLock::new(n, 0); let b = ReadLock::unrecorded(0); }"), ["no-reason", "no-reason"]);
     assert_eq!(kinds(rule, "fn f() { let a = RwLock::new(0); let b = RankedLock::new(r, 0); }"), ["no-reason", "no-reason"]);
-    assert_eq!(found(&only, "fn f(a: A) { let m = SharedMap::new_in(a); }", FILE), [("no-reason", "SharedMap::new_in")]);
     assert_eq!(found(&only, "fn f() { let l = bstd::sync::Lock::<u8>::new(0); }", FILE), [("no-reason", "Lock::<u8>::new")]);
     assert_eq!(found(&only, "static L: Lock<u8> = Lock::new(\"l\", 0);", FILE), [("no-reason", "Lock::new")]);
     assert_eq!(kinds(rule, "fn f() { let v = xs.map(RwLock::new); }"), ["no-reason"]);
     // Not a constructor of D179's list, not the type, a method, a `use`, a type's own path, a
     // string, a comment, test code: none.
     none(rule, &[
-        "fn f() { let l = Lock::default(); let m = SharedMap::new(); let r = ReadLock::probed(p); }",
+        "fn f() { let l = Lock::default(); let m = papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()); let r = ReadLock::probed(p); }",
         "fn f() { let l = Mutex::new(0); let o = OnceLock::new(); }",
         "fn f() { let g = l.lock(); let n = x.Lock::new(); }",
         "use bstd::sync::Lock::new;",

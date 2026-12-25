@@ -11,7 +11,10 @@
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::{FixedState, HashMap, Set, SetOpts};
+use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap;
+use hashbrown::HashSet as Set;
 use blaze_own::blaze_int::idx;
 use blaze_own::{Alloc, Vec};
 
@@ -200,12 +203,12 @@ impl<'a> ScalarCoverage<'a> {
 /// Keep those sparsely so an array rest costs nothing for omitted elements.
 pub(crate) struct PayloadCoverage<'a> {
     scalar: ScalarCoverage<'a>,
-    columns: HashMap<u64, ScalarCoverage<'a>, Alloc<'a>>,
+    columns: HashMap<u64, ScalarCoverage<'a>, foldhash::fast::FixedState, Alloc<'a>>,
 }
 
 impl<'a> PayloadCoverage<'a> {
     pub(super) fn new(alloc: Alloc<'a>) -> Self {
-        Self { scalar: ScalarCoverage::new(alloc), columns: HashMap::new_in(alloc) }
+        Self { scalar: ScalarCoverage::new(alloc), columns: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc) }
     }
 }
 
@@ -237,9 +240,9 @@ impl ProductFrame {
 
 struct Inhabitation<'a> {
     // Only complete root queries have identical depth, step budget and active set.
-    roots: HashMap<Ty, bool, Alloc<'a>>,
+    roots: HashMap<Ty, bool, foldhash::fast::FixedState, Alloc<'a>>,
     // Within one query, None marks an active ancestor and Some is a finished node.
-    nodes: HashMap<Ty, Option<bool>, Alloc<'a>>,
+    nodes: HashMap<Ty, Option<bool>, foldhash::fast::FixedState, Alloc<'a>>,
     stack: Vec<ProductFrame, Alloc<'a>>,
     fields: Vec<Ty, Alloc<'a>>,
     variants: Vec<usize, Alloc<'a>>,
@@ -248,8 +251,8 @@ struct Inhabitation<'a> {
 impl<'a> Inhabitation<'a> {
     fn new(alloc: Alloc<'a>) -> Self {
         Self {
-            roots: HashMap::new_in(alloc),
-            nodes: HashMap::new_in(alloc),
+            roots: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            nodes: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             stack: Vec::new_in(alloc),
             fields: Vec::new_in(alloc),
             variants: Vec::new_in(alloc),
@@ -314,10 +317,10 @@ pub(crate) struct MatrixScratch<'a> {
     // Sparse columns in the machine are in evaluation order. Index once per
     // body, retaining the last resolution just like a reverse lookup.
     indexed: [usize; 3],
-    defs: HashMap<PatId, Def, Alloc<'a>>,
+    defs: HashMap<PatId, Def, foldhash::fast::FixedState, Alloc<'a>>,
     generic_consts: Set<PatId, FixedState, Alloc<'a>>,
-    union_pats: HashMap<PatId, UnionPat, Alloc<'a>>,
-    outer_tags: HashMap<TyList, HashMap<Ty, u32, Alloc<'a>>, Alloc<'a>>,
+    union_pats: HashMap<PatId, UnionPat, foldhash::fast::FixedState, Alloc<'a>>,
+    outer_tags: HashMap<TyList, HashMap<Ty, u32, foldhash::fast::FixedState, Alloc<'a>>, foldhash::fast::FixedState, Alloc<'a>>,
     work: Vec<MatrixTask<'a>, Alloc<'a>>,
     matrices: Vec<Matrix<'a>, Alloc<'a>>,
     rows: Vec<Row<'a>, Alloc<'a>>,
@@ -331,10 +334,10 @@ impl<'a> MatrixScratch<'a> {
         Self {
             remaining_cells: MAX_CELLS,
             indexed: [0; 3],
-            defs: HashMap::new_in(alloc),
-            generic_consts: Set::new(SetOpts { hasher: FixedState, alloc, capacity: None }),
-            union_pats: HashMap::new_in(alloc),
-            outer_tags: HashMap::new_in(alloc),
+            defs: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            generic_consts: Set::with_hasher_in(FixedState::default(), alloc),
+            union_pats: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            outer_tags: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             work: Vec::new_in(alloc),
             matrices: Vec::new_in(alloc),
             rows: Vec::new_in(alloc),
@@ -354,16 +357,16 @@ impl<'a> MatrixScratch<'a> {
         let [d, c, u] = self.indexed;
         for &(site, def) in defs.get(d..).ok_or(CheckError::Limit(Limit::Table))? {
             if let At::Pat(p) = site {
-                *self.defs.try_get_or_insert_with(&p, |&id| (id, def)).map_err(table_alloc)? = def;
+                *self.defs.reserve_or_insert_with(&p, |&id| (id, def)).map_err(table_alloc)? = def;
             }
         }
         for &(site, _) in consts.get(c..).ok_or(CheckError::Limit(Limit::Table))? {
             if let At::Pat(p) = site {
-                self.generic_consts.try_get_or_insert_with(&p, |&id| id).map_err(table_alloc)?;
+                self.generic_consts.reserve_or_insert_with(&p, |&id| id).map_err(table_alloc)?;
             }
         }
         for &(p, kind) in unions.get(u..).ok_or(CheckError::Limit(Limit::Table))? {
-            *self.union_pats.try_get_or_insert_with(&p, |&id| (id, kind)).map_err(table_alloc)? = kind;
+            *self.union_pats.reserve_or_insert_with(&p, |&id| (id, kind)).map_err(table_alloc)? = kind;
         }
         self.indexed = [defs.len(), consts.len(), unions.len()];
         Ok(())
@@ -474,7 +477,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let scalar = m.ty.view(ty);
             let (id, field) = m.peel_payload(id, scalar)?;
             let column = if rows == 1 {
-                coverage.columns.try_get_or_insert_with(&pos, |&i| (i, ScalarCoverage::new(m.alloc)))
+                coverage.columns.reserve_or_insert_with(&pos, |&i| (i, ScalarCoverage::new(m.alloc)))
                     .map_err(table_alloc)?
             } else if let Some(column) = coverage.columns.get_mut(&pos) {
                 column
@@ -623,7 +626,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
 
         let mut scratch = self.indexed_matrix_scratch()?;
-        let mut errors = Set::new(SetOpts { hasher: FixedState, alloc: self.alloc, capacity: None });
+        let mut errors = Set::with_hasher_in(FixedState::default(), self.alloc);
         let mut indexed = 0;
         let mut pending: Vec<PatId, Alloc<'a>> = Vec::new_in(self.alloc);
         for (ix, scrutinee, arms_list) in matches {
@@ -631,7 +634,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             // Skip if an error was already reported on this match expression or its scrutinee
             // (avoids cascading E0004 on type-broken code).
             for diag in self.diags.get(indexed..).ok_or(CheckError::Limit(Limit::Table))? {
-                errors.try_get_or_insert_with(&diag.at, |&at| at).map_err(table_alloc)?;
+                errors.reserve_or_insert_with(&diag.at, |&at| at).map_err(table_alloc)?;
             }
             indexed = self.diags.len();
             if errors.contains(&At::Expr(match_expr)) || errors.contains(&At::Expr(scrutinee)) {
@@ -1243,7 +1246,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     | TyView::Foreign(_) => variants.push(fields.len()),
                 }
                 if let Some(child) = frame.next_field(variants, fields) {
-                    nodes.try_get_or_insert_with(&t, |&key| (key, None)).map_err(table_alloc)?;
+                    nodes.reserve_or_insert_with(&t, |&key| (key, None)).map_err(table_alloc)?;
                     stack.push(frame);
                     next = child;
                     continue 'eval;
@@ -1251,7 +1254,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let result = variants.len() == frame.variants;
                 fields.truncate(frame.fields);
                 variants.truncate(frame.variants);
-                nodes.try_get_or_insert_with(&t, |&key| (key, Some(result))).map_err(table_alloc)?;
+                nodes.reserve_or_insert_with(&t, |&key| (key, Some(result))).map_err(table_alloc)?;
                 result
             };
 
@@ -1281,7 +1284,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
             }
             if empty || !depth_truncated {
-                roots.try_get_or_insert_with(&root, |&key| (key, empty)).map_err(table_alloc)?;
+                roots.reserve_or_insert_with(&root, |&key| (key, empty)).map_err(table_alloc)?;
             }
             return Ok(empty);
         }
@@ -1571,9 +1574,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 let arity = fields.len();
                 let mut next_tys_rec = scratch.types(arity.saturating_add(rest_tys.len()), self.alloc)?;
-                let mut positions = blaze_hash::HashMap::new_in(self.alloc);
+                let mut positions = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
                 for (pos, &(name, fty)) in fields.iter().enumerate() {
-                    *positions.try_get_or_insert_with(&name, |&key| (key, pos)).map_err(table_alloc)? = pos;
+                    *positions.reserve_or_insert_with(&name, |&key| (key, pos)).map_err(table_alloc)? = pos;
                     next_tys_rec.push(fty);
                 }
                 next_tys_rec.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
@@ -1913,13 +1916,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     return Err(malformed);
                 }
                 // Every residual of this union shares the same inverse index.
-                let tags = scratch.outer_tags.try_get_or_insert_with(&outer, |&list| {
-                    (list, HashMap::new_in(self.alloc))
+                let tags = scratch.outer_tags.reserve_or_insert_with(&outer, |&list| {
+                    (list, HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc))
                 }).map_err(table_alloc)?;
                 if tags.is_empty() {
                     for i in 0..count {
                         let member = self.ty.list_get(outer, i);
-                        tags.try_get_or_insert_with(&member, |&ty| (ty, i)).map_err(table_alloc)?;
+                        tags.reserve_or_insert_with(&member, |&ty| (ty, i)).map_err(table_alloc)?;
                     }
                 }
                 let member = self.ty.list_get(local, tag);

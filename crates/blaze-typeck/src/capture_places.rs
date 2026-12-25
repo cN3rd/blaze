@@ -47,12 +47,14 @@
 //! proof and its gaps.
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
 use blaze_own::blaze_int::idx;
 use core::cmp::Ordering;
 use core::fmt;
 use core::mem::DropGuard;
 
-use blaze_hash::{Map, Set};
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, DropWith, LinearGuard};
 use blaze_own::cap::Vec;
 use crate::error::table_alloc;
@@ -289,12 +291,12 @@ pub(crate) struct CapturePlaces<'a> {
     fru_ix: Vec<(ExprId, u32, Ty)>,
     /// Calls with a selected `Fn*` method, sorted.
     calls: Vec<ExprId>,
-    copy_cache: Map<Ty, Copyness>,
+    copy_cache: Map<Ty, Copyness, foldhash::fast::FixedState>,
     owned_box: Option<ItemKey>,
     copy_trait: Option<ItemKey>,
     drop_trait: Option<ItemKey>,
     drop_with_trait: Option<ItemKey>,
-    destructors: Map<ItemKey, bool>,
+    destructors: Map<ItemKey, bool, foldhash::fast::FixedState>,
     bound: crate::rules::closure::PatEpochSet<'a>,
     mentioned: crate::rules::closure::PatEpochSet<'a>,
     sweep: Vec<(ExprId, bool)>,
@@ -324,7 +326,7 @@ pub(crate) struct CapturePlaces<'a> {
     done_arena: Vec<Proj>,
     done_places: Vec<CapturedPlace>,
     /// Each analysed owner's result, keyed by owner for `O(1)` lookup and insert.
-    done: Map<ExprId, Result<Precise, CaptureGap>>,
+    done: Map<ExprId, Result<Precise, CaptureGap>, foldhash::fast::FixedState>,
 }
 
 fn append<T: Copy>(out: &mut Vec<T>, value: T) -> Result<(), CheckError> {
@@ -474,12 +476,12 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             pat_defs: Vec::new(),
             fru_ix: Vec::new(),
             calls: Vec::new(),
-            copy_cache: Map::empty(),
+            copy_cache: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             owned_box,
             copy_trait,
             drop_trait,
             drop_with_trait,
-            destructors: Map::empty(),
+            destructors: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             bound: crate::rules::closure::PatEpochSet::new_in(self.body.pats.len(), alloc),
             mentioned: crate::rules::closure::PatEpochSet::new_in(self.body.pats.len(), alloc),
             sweep: Vec::new(),
@@ -502,7 +504,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             widened: Vec::new(),
             done_arena: Vec::new(),
             done_places: Vec::new(),
-            done: Map::empty(),
+            done: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         }, alloc);
         let cp = owner.value_mut();
         cp.adjust_ix.try_reserve_exact(rows.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
@@ -542,7 +544,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             Err(Halt::Gap(g)) => Err(g),
             Err(Halt::Stop(s)) => return Err(s),
         };
-        let _ = { cp.done.try_insert(owner, got) }.map_err(|r| table_alloc(r.why))?;
+        let _ = { cp.done.reserve_and_insert(owner, got) }.map_err(|r| table_alloc(r.why))?;
         Ok(got)
     }
 
@@ -557,8 +559,8 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     pub(crate) fn rows_from_places(&mut self, cp: &CapturePlaces<'a>, owner: ExprId, first: usize, p: Precise) -> Result<bool, CheckError> {
         let places = cp.places(p);
         let alloc = self.alloc;
-        let mut strongest = Map::<PatId, CaptureKind>::empty();
-        ({ strongest.try_reserve(places.len()) }).map_err(table_alloc)?;
+        let mut strongest = Map::<PatId, CaptureKind, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        ({ strongest.try_reserve(places.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let mut whole = true;
         for c in places {
             if c.len != 0 {
@@ -572,25 +574,25 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                     }
                 }
                 None => {
-                    let _ = { strongest.try_insert(c.base, row_mode) }.map_err(|r| table_alloc(r.why))?;
+                    let _ = { strongest.reserve_and_insert(c.base, row_mode) }.map_err(|r| table_alloc(r.why))?;
                 }
             }
         }
         let existing = self.captures.len().saturating_sub(first);
-        let mut seen = Set::<PatId>::empty();
+        let mut seen = Set::<PatId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         ({ seen.try_reserve(existing.saturating_add(strongest.len()).min(MAX_BODY_NODES)) })
-            .map_err(table_alloc)?;
+            .map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let rows = self.captures.get_mut(first..).ok_or(CheckError::Limit(Limit::Table))?;
         for (_, pat, kind) in rows {
             let pat = *pat;
-            let _ = { seen.try_insert(pat) }.map_err(|r| table_alloc(r.why))?;
+            let _ = { seen.reserve_and_insert(pat) }.map_err(|r| table_alloc(r.why))?;
             match strongest.get(&pat).copied() {
                 Some(mode) => *kind = mode,
                 None => whole = false,
             }
         }
         for c in places {
-            let fresh = { seen.try_insert(c.base) }.map_err(|r| table_alloc(r.why))?;
+            let fresh = { seen.reserve_and_insert(c.base) }.map_err(|r| table_alloc(r.why))?;
             if fresh {
                 let mode = strongest.get(&c.base).copied().unwrap_or_else(|| c.mode.row());
                 self.captures.push((owner, c.base, mode));
@@ -614,11 +616,11 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let mut tys = crate::scratch_vec::<Ty>(self.alloc);
         ({ tys.try_reserve_exact(places.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let alloc = self.alloc;
-        let mut whole_moves = Set::<PatId>::empty();
+        let mut whole_moves = Set::<PatId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for c in places {
             append(&mut tys, c.stored)?;
             if c.len == 0 && c.mode == PlaceMode::ByValue {
-                let _ = { whole_moves.try_insert(c.base) }.map_err(|r| table_alloc(r.why))?;
+                let _ = { whole_moves.reserve_and_insert(c.base) }.map_err(|r| table_alloc(r.why))?;
             }
         }
         for &(_, base, kind) in self.captures.get(first..).ok_or(CheckError::Limit(Limit::Table))? {
@@ -1319,7 +1321,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 }
             }
         };
-        let _ = { cp.copy_cache.try_insert(t, answer) }.map_err(|r| table_alloc(r.why))?;
+        let _ = { cp.copy_cache.reserve_and_insert(t, answer) }.map_err(|r| table_alloc(r.why))?;
         Ok(answer)
     }
 
@@ -1610,7 +1612,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 break;
             }
         }
-        let _ = { cp.destructors.try_insert(k, answer) }.map_err(|r| table_alloc(r.why))?;
+        let _ = { cp.destructors.reserve_and_insert(k, answer) }.map_err(|r| table_alloc(r.why))?;
         Ok(answer)
     }
 

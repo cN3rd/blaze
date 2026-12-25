@@ -11,7 +11,7 @@
 
 #![blaze::sans_io]
 
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_own::{Alloc, Vec};
 
 use crate::body::{BodyView, Expr};
@@ -185,7 +185,7 @@ fn check_constructors<'a>(
     };
     // Index only the forbidden constructors. Traversal is bounded by the input and
     // emitted diagnostics, with no prefix that can establish a whole-body proof.
-    let mut forbidden = HashMap::new_in(alloc);
+    let mut forbidden = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     for decl in decls {
         if !is_authorized_verifier(decl, owner_fn, owner_fn_name) {
             forbidden.entry(decl.adt).or_insert_with(|| Vec::new_in(alloc)).push(decl);

@@ -1621,7 +1621,7 @@ fn adt_args_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::PTys<
 fn names_no_param(tys: tc::PTys<'_>, t: tc::PTy, alloc: blaze_own::Alloc<'_>) -> bool {
     // The spelling budget counts occurrences. Charge a shared subtree its full
     // size on every use, but expand it only once. Zero marks an active node.
-    let mut sizes = blaze_hash::HashMap::new_in(alloc);
+    let mut sizes = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut todo = Vec::new();
     let mut kids = Vec::new();
     let mut steps = 0usize;
@@ -3113,7 +3113,7 @@ fn holds_param(v: tc::PTys<'_>, args: tc::List, alloc: blaze_own::Alloc<'static>
 struct TypeWork<'a> {
     top: u32,
     seen: u64,
-    distant: blaze_hash::HashSet<tc::PTy, blaze_own::Alloc<'a>>,
+    distant: hashbrown::HashSet<tc::PTy, foldhash::fast::FixedState, blaze_own::Alloc<'a>>,
     pending: blaze_own::FixedVec<tc::PTy, 16>,
     spill: OwnedVec<'a, tc::PTy>,
 }
@@ -3149,7 +3149,7 @@ fn any_type_node(
     let mut work = TypeWork {
         top: last.0,
         seen: 0,
-        distant: blaze_hash::HashSet::new_in(alloc),
+        distant: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
         pending: blaze_own::FixedVec::new(),
         spill: Vec::new(),
     };

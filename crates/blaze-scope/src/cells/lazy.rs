@@ -28,7 +28,7 @@
 
 #![blaze::sans_io]
 
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_id::ItemKey;
 use crate::guarded::GuardedVec;
 use blaze_own::Alloc;
@@ -90,7 +90,7 @@ impl MemberRefusalOf for crate::crate_scope::CrateScopeError<'_> {
 pub struct Demanded<'a> {
     /// In the order solved.
     pub groups: GuardedVec<'a, NameGroup<'a>>,
-    by_module: HashMap<ItemKey, usize, Alloc<'a>>,
+    by_module: HashMap<ItemKey, usize, foldhash::fast::FixedState, Alloc<'a>>,
     /// The one-group solves asked, refused ones counted.
     pub solves: usize,
     /// The deepest stack of demands met.
@@ -104,7 +104,7 @@ pub struct DemandedOpts<'a> {
 
 impl<'a> Demanded<'a> {
     pub fn new(opts: DemandedOpts<'a>) -> Demanded<'a> {
-        Demanded { groups: GuardedVec::new_in(opts.alloc), by_module: HashMap::new_in(opts.alloc), solves: 0, deepest: 0 }
+        Demanded { groups: GuardedVec::new_in(opts.alloc), by_module: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), opts.alloc), solves: 0, deepest: 0 }
     }
 
     /// Whether `module` is in a group solved here.

@@ -1,6 +1,6 @@
 //! Trait discipline and lexical witness selection for impl buckets.
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::Vec};
 use crate::guarded::Covariant;
 
@@ -15,7 +15,7 @@ pub enum WitnessResolution {
     Ambiguous(LibKey, LibKey),
 }
 
-struct Scope(Covariant<'static, Map<(ItemKey, Shape, Option<Name>), WitnessResolution>>);
+struct Scope(Covariant<'static, Map<(ItemKey, Shape, Option<Name>), WitnessResolution, foldhash::fast::FixedState>>);
 
 impl Clone for Scope {
     fn clone(&self) -> Self {
@@ -41,7 +41,7 @@ impl Default for ScopedWitnessTable {
 impl ScopedWitnessTable {
     pub fn new_in(alloc: Alloc<'static>) -> Self {
         Self {
-            root: Scope(Covariant::new(Map::empty(), alloc)),
+            root: Scope(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
             scopes: Vec::new(),
         }
     }
@@ -49,7 +49,7 @@ impl ScopedWitnessTable {
     pub fn push_scope(&mut self) {
         let owner = self.root.0.get().1;
         { 
-            self.scopes.push(Scope(Covariant::new(Map::empty(), owner)));
+            self.scopes.push(Scope(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), owner)));
         }
     }
 

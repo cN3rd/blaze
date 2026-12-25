@@ -31,8 +31,10 @@ use blaze_emit::{
     OptRecordAbiOpts, Outside, RoutinePlaces, ScratchOrder,
     ZeroAbiOpts, can_use_internal_fast_a64, plan_module_abi,
 };
-use blaze_hash::{Map as CapMap, Set as CapSet};
-use blaze_hash::{FixedState, Map, MapOpts};
+use hashbrown::HashMap as CapMap;
+use hashbrown::HashSet as CapSet;
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_lir::{
     Block, BlockKind, Flags, Op, Ty, VtableMethodOffset, VtableSlotOffset, find_vtable_load_slot,
     body::{Bodies, BodyId, DatumId, Target},
@@ -569,7 +571,7 @@ pub fn decode_lto_scc_header(bytes: &[u8]) -> Option<CachedLtoView<'_>> {
 
 // A source may outlive its worker and be released by a different worker. Keep
 // the shared allocator with the index, never a worker's scratch allocation.
-type ForeignIndex = (CapMap<ItemKey, usize>, SharedAlloc<'static>);
+type ForeignIndex = (CapMap<ItemKey, usize, foldhash::fast::FixedState>, SharedAlloc<'static>);
 
 struct IndexedForeignStatics {
     rows: Vec<BuiltForeignStatic, SharedAlloc<'static>>,
@@ -585,7 +587,7 @@ impl IndexedForeignStatics {
         let release_index: fn(ForeignIndex) = release;
         let local = shared.local();
         let mut index = { let alloc = local;
-            CapMap::with_capacity(rows.len())
+            CapMap::with_capacity_and_hasher(rows.len(), foldhash::fast::FixedState::default())
         };
         { let alloc = local;
             for (at, row) in rows.iter().enumerate() {
@@ -1066,9 +1068,9 @@ struct ExtraWalkSink<'w, 'wa, 'a> {
     tls_getter: Symbol,
     tls_desc: Symbol,
     shared: SharedAlloc<'static>,
-    seen_inst: Covariant<'a, CapSet<Symbol>>,
-    seen_static: Covariant<'a, CapSet<Symbol>>,
-    seen_tls: Covariant<'a, CapSet<Symbol>>,
+    seen_inst: Covariant<'a, CapSet<Symbol, foldhash::fast::FixedState>>,
+    seen_static: Covariant<'a, CapSet<Symbol, foldhash::fast::FixedState>>,
+    seen_tls: Covariant<'a, CapSet<Symbol, foldhash::fast::FixedState>>,
     instances: Vec<(usize, ItemKey, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>,
     statics: Vec<ItemKey, SharedAlloc<'static>>,
     tls: Vec<ItemKey, SharedAlloc<'static>>,
@@ -1087,9 +1089,9 @@ impl<'w, 'wa, 'a> ExtraWalkSink<'w, 'wa, 'a> {
             tls_getter,
             tls_desc,
             shared,
-            seen_inst: { Covariant::new(CapSet::with_capacity(64), alloc) },
-            seen_static: { Covariant::new(CapSet::with_capacity(32), alloc) },
-            seen_tls: { Covariant::new(CapSet::with_capacity(16), alloc) },
+            seen_inst: { Covariant::new(CapSet::with_capacity_and_hasher(64, foldhash::fast::FixedState::default()), alloc) },
+            seen_static: { Covariant::new(CapSet::with_capacity_and_hasher(32, foldhash::fast::FixedState::default()), alloc) },
+            seen_tls: { Covariant::new(CapSet::with_capacity_and_hasher(16, foldhash::fast::FixedState::default()), alloc) },
             instances: Vec::new_in(shared),
             statics: Vec::new_in(shared),
             tls: Vec::new_in(shared),
@@ -1642,7 +1644,7 @@ trait FrontierView: Sync {
     fn may_have_inline_bodies(&self) -> bool;
 }
 
-impl FrontierView for CapMap<[u8; 32], InlineBody> {
+impl FrontierView for CapMap<[u8; 32], InlineBody, foldhash::fast::FixedState> {
     #[inline]
     fn get_inline_body(&self, sym: &[u8; 32]) -> Option<&InlineBody> {
         self.get(sym)
@@ -1872,11 +1874,7 @@ fn optimize_cold_fast_bodies_par<R: LtoRunner, F: FrontierView + ?Sized>(
             let has_direct_call = has_frontier_callee
                 && (0..view.len()).any(|i| matches!(view.op(i), Op::Call | Op::Invoke));
             if has_direct_call {
-                let mut local_sums: Map<BodyId, FnSummary, FixedState, Alloc<'_>> = Map::new(MapOpts {
-                    hasher: FixedState,
-                    alloc: scratch,
-                    capacity: None,
-                });
+                let mut local_sums: Map<BodyId, FnSummary, FixedState, Alloc<'_>> = Map::with_hasher_in(FixedState::default(), scratch);
                 let inlined = inline_guided_with_cache(
                     view,
                     BodyId(orig.symbol.0),
@@ -2066,7 +2064,7 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
     adj: &[u32],
     node_flags: &[NodeFlags],
     node_lto_keys: &[Option<[u8; 32]>],
-    frontier: &mut CapMap<[u8; 32], InlineBody>,
+    frontier: &mut CapMap<[u8; 32], InlineBody, foldhash::fast::FixedState>,
     frontier_bytes: &mut usize,
     cache: &C,
     runner: &R,
@@ -2078,7 +2076,7 @@ fn ensure_frontier_inline_bodies<C: ExportLtoCache, R: LtoRunner>(
     };
     let mut next_wave = CapVec::new();
     let mut seen = {
-        guard(CapSet::with_capacity(seed_syms.len().saturating_mul(2)), alloc)
+        guard(CapSet::with_capacity_and_hasher(seed_syms.len().saturating_mul(2), foldhash::fast::FixedState::default()), alloc)
     };
     for &sym in seed_syms {
         if seen.0.insert(sym.0) {
@@ -2328,7 +2326,7 @@ fn is_inlineable_post_lto(view: blaze_lir::View<'_>, opts: &ExportLtoOpts<'_>) -
 fn build_batch_pgo_par<R: LtoRunner>(
     mod_bodies: &[ModuleBody<SharedAlloc<'static>>],
     persisted_pgo: Option<&PgoSiteTable<SharedAlloc<'static>>>,
-    renumbered: &CapSet<BodyId>,
+    renumbered: &CapSet<BodyId, foldhash::fast::FixedState>,
     shared: SharedAlloc<'static>,
     runner: &R,
 ) -> Result<PgoSiteTable<SharedAlloc<'static>>, ExportLtoError> {
@@ -2517,7 +2515,7 @@ fn absorb_vtable(
 #[expect(clippy::too_many_arguments, reason = "SCC-pure devirt over mod_bodies, batch_origins, SCC/adj graph, hot mask, frontier, and allocators")]
 fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
     mod_bodies: &mut [ModuleBody<SharedAlloc<'static>>],
-    renumbered: &mut CapSet<BodyId>,
+    renumbered: &mut CapSet<BodyId, foldhash::fast::FixedState>,
     batch_origins: &mut [BatchOrigin],
     batch_by_sym: &SymIndexMap,
     node_symbols: &[Symbol],
@@ -2560,7 +2558,7 @@ fn devirt_batch_cha_and_vtable<F: FrontierView + ?Sized>(
 
     // Pre-index batch members by SCC in `O(bn)` so each indirect-call site looks up its SCC
     // peers in `O(|SCC|)` instead of scanning all `bn` batch origins (`O(bn^2)`).
-    let mut scc_member_map = guard(CapMap::with_capacity(bn), alloc);
+    let mut scc_member_map = guard(CapMap::with_capacity_and_hasher(bn, foldhash::fast::FixedState::default()), alloc);
     for (m, o) in batch_origins.iter().take(bn).enumerate() {
         if let Some(&scc_id) = node_scc.get(o.node_idx) {
             scc_member_map.0
@@ -3041,7 +3039,7 @@ fn has_wide_abi_args(view: blaze_lir::View<'_>) -> bool {
 /// eligibility verification prior to parallel emission.
 struct BatchAbiNames<'b, F: FrontierView + ?Sized> {
     b_idx: usize,
-    by_place: &'b CapMap<(usize, RefKind, u32), usize>,
+    by_place: &'b CapMap<(usize, RefKind, u32), usize, foldhash::fast::FixedState>,
     lto_slice: &'b [BatchLtoBody],
     origins: &'b [BatchOrigin],
     batch_by_sym: &'b SymIndexMap,
@@ -3309,7 +3307,7 @@ fn plan_batch_zero_abi<'a, F: FrontierView + ?Sized>(
     //    every intra-SCC hot caller pass `can_use_internal_fast_a64` (zero ABI mismatch!).
     // The first role checked builds the shared ref index. Cache both successes
     // and failures so a caller shared by many helpers is scanned only once per role.
-    let mut by_place = guard(CapMap::empty(), alloc);
+    let mut by_place = guard(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut eligible = |b_idx: usize, view: blaze_lir::View<'_>, role: InternalFastRole| {
         let Some(roles) = eligibility.get_mut(b_idx) else { return false };
         let first_check = *roles == [None; 2];
@@ -3434,7 +3432,7 @@ fn rank_hot_symbols_from_heats<'a, 's>(
 ) -> CapVec<Symbol> {
     let ranked = { let alloc = scratch;
         let n = body_heats.len();
-        let mut sym_index = guard(CapMap::with_capacity(n), alloc);
+        let mut sym_index = guard(CapMap::with_capacity_and_hasher(n, foldhash::fast::FixedState::default()), alloc);
         for (idx, info) in body_heats.iter().enumerate() {
             sym_index.0.insert(info.symbol.0, idx);
         }
@@ -3903,19 +3901,19 @@ struct EmitTargets<'a> {
     funcs: SharedVec<(ItemKey, SharedVec<u8>)>,
     statics: SharedVec<ItemKey>,
     tls: SharedVec<ItemKey>,
-    seen_tf: Guarded<'a, CapSet<Symbol>>,
+    seen_tf: Guarded<'a, CapSet<Symbol, foldhash::fast::FixedState>>,
 }
 
 // Batch and frontier tables stay alive and immutable throughout one emit. Their
 // addresses are local membership keys only, never part of output order or cache keys.
-fn first_source<T>(seen: &mut Guarded<'_, CapSet<[usize; 2]>>, source: &[T]) -> bool {
+fn first_source<T>(seen: &mut Guarded<'_, CapSet<[usize; 2], foldhash::fast::FixedState>>, source: &[T]) -> bool {
     !source.is_empty() && ({ seen.0.insert([source.as_ptr().addr(), source.len()]) })
 }
 
 /// First declaration wins. Only append imported symbol text when its row wins too.
 struct ForeignStaticData<'a> {
     rows: Vec<BuiltForeignStatic, SharedAlloc<'static>>,
-    seen: Guarded<'a, CapSet<ItemKey>>,
+    seen: Guarded<'a, CapSet<ItemKey, foldhash::fast::FixedState>>,
 }
 
 impl<'a> ForeignStaticData<'a> {
@@ -3927,7 +3925,7 @@ impl<'a> ForeignStaticData<'a> {
         scratch: Alloc<'a>,
     ) -> Result<Self, ParLtoErr> {
         let mut rows = Vec::with_capacity_in(source.len(), shared);
-        let mut seen = { let alloc = scratch; guard(CapSet::with_capacity(source.len()), alloc) };
+        let mut seen = { let alloc = scratch; guard(CapSet::with_capacity_and_hasher(source.len(), foldhash::fast::FixedState::default()), alloc) };
         for (index, &row) in source.iter().enumerate() {
             // Validate even shadowed rows against the original caller text.
             session::c_str(text, row.start, row.len).ok_or(ParLtoErr::BadRef {
@@ -3961,16 +3959,16 @@ type VtableDatum = (Symbol, Vec<u8, SharedAlloc<'static>>);
 /// Preserve first occurrence and payload in caller order, then import order.
 struct VtableData<'a> {
     rows: Vec<VtableDatum, SharedAlloc<'static>>,
-    symbols: Guarded<'a, CapSet<Symbol>>,
-    sources: Guarded<'a, CapSet<[usize; 2]>>,
+    symbols: Guarded<'a, CapSet<Symbol, foldhash::fast::FixedState>>,
+    sources: Guarded<'a, CapSet<[usize; 2], foldhash::fast::FixedState>>,
 }
 
 impl<'a> VtableData<'a> {
     fn copy(source: &[VtableDatum], shared: SharedAlloc<'static>, scratch: Alloc<'a>) -> Self {
         let mut data = Self {
             rows: Vec::with_capacity_in(source.len(), shared),
-            symbols: { let alloc = scratch; guard(CapSet::with_capacity(source.len()), alloc) },
-            sources: guard(CapSet::empty(), scratch),
+            symbols: { let alloc = scratch; guard(CapSet::with_capacity_and_hasher(source.len(), foldhash::fast::FixedState::default()), alloc) },
+            sources: guard(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch),
         };
         data.append(source);
         data
@@ -4099,14 +4097,14 @@ impl<'t> LtoNames<'t> {
 struct EmitWalk<'w> {
     tls_getter: Symbol,
     tls_desc: Symbol,
-    symbols: &'w CapMap<[u8; 32], usize>,
+    symbols: &'w CapMap<[u8; 32], usize, foldhash::fast::FixedState>,
     declarations: &'w [(ItemKey, &'w [u8])],
     // Deferred liveness has already propagated before the surviving emit pass.
     live_index: Option<&'w SymIndexMap>,
 }
 
 fn add_declarations<'d, B: AsRef<[u8]>>(
-    map: &mut CapMap<Symbol, (ItemKey, &'d [u8])>,
+    map: &mut CapMap<Symbol, (ItemKey, &'d [u8]), foldhash::fast::FixedState>,
     rows: &'d [(ItemKey, B)],
     scratch: Alloc<'_>,
 ) {
@@ -4143,7 +4141,7 @@ impl CompileSession {
         routines: crate::front2::builtins_shim::Routines<'d>,
         traps: &[blaze_code::record::TrapSource],
         abi_opts: OptRecordAbiOpts<'_>,
-        decl_map: &mut CapMap<Symbol, (ItemKey, &'d [u8])>,
+        decl_map: &mut CapMap<Symbol, (ItemKey, &'d [u8]), foldhash::fast::FixedState>,
         walk: EmitWalk<'_>,
         fn_alloc: Alloc<'a>,
         shared: SharedAlloc<'static>,
@@ -4189,15 +4187,15 @@ impl CompileSession {
         );
         let mut target_func_decls: SharedVec<(ItemKey, SharedVec<u8>)> = SharedVec::new_in(shared);
         let mut seen_tf = { let alloc = fn_alloc;
-            guard(CapSet::with_capacity(16), alloc)
+            guard(CapSet::with_capacity_and_hasher(16, foldhash::fast::FixedState::default()), alloc)
         };
         let mut target_statics: SharedVec<ItemKey> = SharedVec::new_in(shared);
         let mut seen_ts = { let alloc = fn_alloc;
-            guard(CapSet::with_capacity(8), alloc)
+            guard(CapSet::with_capacity_and_hasher(8, foldhash::fast::FixedState::default()), alloc)
         };
         let mut target_tls: SharedVec<ItemKey> = SharedVec::new_in(shared);
         let mut seen_tt = { let alloc = fn_alloc;
-            guard(CapSet::with_capacity(4), alloc)
+            guard(CapSet::with_capacity_and_hasher(4, foldhash::fast::FixedState::default()), alloc)
         };
         let mut extra_walk_funcs: SharedVec<(Symbol, ItemKey, SharedVec<u8>)> =
             SharedVec::new_in(shared);
@@ -4287,7 +4285,7 @@ fn emit_surviving_deferred_par<R: LtoRunner>(
     machine: Machine,
     tls_getter: Symbol,
     tls_desc: Symbol,
-    walk_sym_index_ref: &CapMap<[u8; 32], usize>,
+    walk_sym_index_ref: &CapMap<[u8; 32], usize, foldhash::fast::FixedState>,
     walk_func_decls_slice: &[(ItemKey, &[u8])],
     shared: SharedAlloc<'static>,
 ) -> Result<Vec<Result<EmittedBatchItem, ParLtoErr>, SharedAlloc<'static>>, ExportLtoError> {
@@ -4310,7 +4308,7 @@ fn emit_surviving_deferred_par<R: LtoRunner>(
             }?;
             let view = verified.view();
             let mut decl_map = { let alloc = fn_alloc;
-                guard(CapMap::<Symbol, (ItemKey, &[u8])>::with_capacity(ib.declared.len().max(8)), alloc)
+                guard(CapMap::<Symbol, (ItemKey, &[u8]), foldhash::fast::FixedState>::with_capacity_and_hasher(ib.declared.len().max(8), foldhash::fast::FixedState::default()), alloc)
             };
             add_declarations(&mut decl_map.0, ib.declared.as_slice(), fn_alloc);
             let abi_opts = OptRecordAbiOpts {
@@ -4355,7 +4353,7 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
     adj_slice: &[u32],
     max_adj_hops: u8,
     batch_abi_slice: &[BatchFnAbiDecision],
-    walk_sym_index_ref: &CapMap<[u8; 32], usize>,
+    walk_sym_index_ref: &CapMap<[u8; 32], usize, foldhash::fast::FixedState>,
     walk_func_decls_slice: &[(ItemKey, &[u8])],
     bound_routines: Option<BoundRef<'_>>,
     opts: &ExportLtoOpts<'_>,
@@ -4401,10 +4399,10 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
     let mut tls = SharedVec::from_slice_in(&orig.tls, shared);
 
     let mut decl_map = { let alloc = fn_alloc;
-        guard(CapMap::<Symbol, (ItemKey, &[u8])>::with_capacity(orig.declared.len().saturating_mul(2).max(8)), alloc)
+        guard(CapMap::<Symbol, (ItemKey, &[u8]), foldhash::fast::FixedState>::with_capacity_and_hasher(orig.declared.len().saturating_mul(2).max(8), foldhash::fast::FixedState::default()), alloc)
     };
     add_declarations(&mut decl_map.0, orig.declared.as_slice(), fn_alloc);
-    let mut declaration_sources = guard(CapSet::empty(), fn_alloc);
+    let mut declaration_sources = guard(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), fn_alloc);
 
     let mut append_c_str = |s: &str, ref_id: u32| -> Result<(u32, u32), ParLtoErr> {
         let start = u32::try_from(c_text.len()).map_err(|_| ParLtoErr::BadRef {
@@ -4675,7 +4673,7 @@ fn emit_single_body_item<F: FrontierView + ?Sized, K: ClobbersLookup + ?Sized>(
         && traps.is_empty();
     if can_defer_emit {
         let mut seen_ib = { let alloc = fn_alloc;
-            guard(CapSet::with_capacity(16), alloc)
+            guard(CapSet::with_capacity_and_hasher(16, foldhash::fast::FixedState::default()), alloc)
         };
         let mut ib_decls: SharedVec<(ItemKey, SharedVec<u8>)> = SharedVec::new_in(shared);
         let mut push_ib_decl = |fsym: Symbol| {
@@ -5327,7 +5325,7 @@ fn propagate_live_deps(
     deps: &[usize],
     nodes: &mut NodeTable,
     dedup_rep_of: &[Option<usize>],
-    seen: &mut CapSet<usize>,
+    seen: &mut CapSet<usize, foldhash::fast::FixedState>,
     worklist: &mut CapVec<usize>,
     alloc: Alloc<'_>,
 ) {
@@ -5357,13 +5355,13 @@ fn finish_deferred_emit_phase<'w, 'wa, 'a, B, R, C>(
     node_lto_keys: &[Option<[u8; 32]>],
     adj_offsets: &[u32],
     adj: &[u32],
-    frontier: &mut CapMap<[u8; 32], InlineBody>,
-    deferred_meta: &mut CapMap<usize, DeferredMeta>,
+    frontier: &mut CapMap<[u8; 32], InlineBody, foldhash::fast::FixedState>,
+    deferred_meta: &mut CapMap<usize, DeferredMeta, foldhash::fast::FixedState>,
     deferred_cached_nodes: &mut SharedVec<usize>,
     machine: Machine,
     tls_getter: Symbol,
     tls_desc: Symbol,
-    walk_sym_index_ref: &CapMap<[u8; 32], usize>,
+    walk_sym_index_ref: &CapMap<[u8; 32], usize, foldhash::fast::FixedState>,
     walk_func_decls_slice: &[(ItemKey, &[u8])],
     lir_builder: &mut B,
     runner: &R,
@@ -5374,7 +5372,7 @@ fn finish_deferred_emit_phase<'w, 'wa, 'a, B, R, C>(
     pgo_log: &mut PgoLog,
     extra_walk: &mut ExtraWalkSink<'w, 'wa, 'a>,
     out_rows: &mut Vec<LtoRowResult, SharedAlloc<'static>>,
-    rep_emit_records: &mut CapMap<usize, RepEmitRecord>,
+    rep_emit_records: &mut CapMap<usize, RepEmitRecord, foldhash::fast::FixedState>,
     rep_needs_record: &[bool],
     dedup_rep_of: &[Option<usize>],
     times: &mut ExportLtoTimes,
@@ -5389,7 +5387,7 @@ where
     let t_defer = cache.now_ns();
     let mut live_worklist = CapVec::new();
     let mut seen_live_prop = {
-        guard(CapSet::with_capacity(64), alloc)
+        guard(CapSet::with_capacity_and_hasher(64, foldhash::fast::FixedState::default()), alloc)
     };
     for u in 0..num_nodes {
         let f = nodes.flags().get(u).copied().unwrap_or(NodeFlags::EMPTY);
@@ -5401,13 +5399,13 @@ where
         }
     }
     let mut loaded_ibs = { let alloc = Alloc::from(shared);
-        guard(CapMap::<usize, InlineBody>::with_capacity(64), alloc)
+        guard(CapMap::<usize, InlineBody, foldhash::fast::FixedState>::with_capacity_and_hasher(64, foldhash::fast::FixedState::default()), alloc)
     };
     let load_deferred_ib = |u: usize,
                                 sym: Symbol,
                                 lto_key: Option<[u8; 32]>,
-                                frontier: &mut CapMap<[u8; 32], InlineBody>,
-                                deferred_meta: &mut CapMap<usize, DeferredMeta>|
+                                frontier: &mut CapMap<[u8; 32], InlineBody, foldhash::fast::FixedState>,
+                                deferred_meta: &mut CapMap<usize, DeferredMeta, foldhash::fast::FixedState>|
      -> Result<InlineBody, ExportLtoError> {
         if let Some(meta) = deferred_meta.get_mut(&u) {
             if let Some(ib) = meta.unkeyed_ib.take() {
@@ -6159,7 +6157,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
 
     let mut folded_count = 0usize;
     let mut pass1_aliases: Map<[u8; 32], Symbol, FixedState, SharedAlloc<'static>> =
-        Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(64) });
+        Map::with_capacity_and_hasher_in(64, FixedState::default(), shared);
     let node_symbols = nodes.symbols();
     let node_sccs = nodes.sccs();
     let node_flags = nodes.flags();
@@ -6269,7 +6267,7 @@ fn pre_emit_dedup_missed_singletons<'a, R: LtoRunner>(
 
         // The lowest-symbol representative can itself have rewritten a callee.
         let mut best_by_digest = {
-            guard(CapMap::<[u8; 32], (usize, Symbol, bool)>::with_capacity(candidates.len()), alloc)
+            guard(CapMap::<[u8; 32], (usize, Symbol, bool), foldhash::fast::FixedState>::with_capacity_and_hasher(candidates.len(), foldhash::fast::FixedState::default()), alloc)
         };
         for (&(u, instance), h_opt) in candidates.iter().zip(hashes.iter()) {
             let Some(h) = h_opt else { continue };
@@ -6388,7 +6386,7 @@ fn materialize_dedup_duplicates<'a, C: ExportLtoCache>(
     nodes: &mut NodeTable,
     node_lto_keys: &[Option<[u8; 32]>],
     dedup_plan: &PreEmitDedupPlan,
-    rep_emit_records: &CapMap<usize, RepEmitRecord>,
+    rep_emit_records: &CapMap<usize, RepEmitRecord, foldhash::fast::FixedState>,
     optimized_bodies: &mut usize,
     skipped_dead_emit: &mut usize,
     total_inlined: &mut usize,
@@ -6532,7 +6530,7 @@ fn materialize_dedup_duplicates<'a, C: ExportLtoCache>(
 /// Zero-lock read-only view combining Phase-A cached `InlineBody`s and Release/Acquire published
 /// lower-SCC `DagOutputs` from earlier tasks in the same continuous Kahn DAG.
 struct DagFrontierView<'a> {
-    cached_frontier: &'a CapMap<[u8; 32], InlineBody>,
+    cached_frontier: &'a CapMap<[u8; 32], InlineBody, foldhash::fast::FixedState>,
     dag_outputs: &'a dyn DagOutputs<SccDagOutput>,
     node_by_sym: &'a SymIndexMap,
     node_symbols: &'a [Symbol],
@@ -6618,7 +6616,7 @@ struct SccInputs<'a> {
     sync_reader: Option<&'a dyn ExportLtoSyncReader>,
     persisted_pgo: Option<&'a PgoSiteTable<SharedAlloc<'static>>>,
     effective_hot_threshold: u64,
-    walk_sym_index_ref: &'a CapMap<[u8; 32], usize>,
+    walk_sym_index_ref: &'a CapMap<[u8; 32], usize, foldhash::fast::FixedState>,
     walk_func_decls_slice: &'a [(ItemKey, &'a [u8])],
     empty_func: &'a blaze_lir::Func<SharedAlloc<'static>>,
     opts: &'a ExportLtoOpts<'a>,
@@ -6728,7 +6726,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
     // Only the batch buffer is worker-local. Its functions can escape into the shared result.
     let mut mod_bodies = Vec::with_capacity(comp_len);
     let mut scc_by_sym: SymIndexMap =
-        Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(comp_len) });
+        Map::with_capacity_and_hasher_in(comp_len, FixedState::default(), shared);
 
     for &node_u32 in comp {
         let u = u32_idx(node_u32);
@@ -6903,7 +6901,7 @@ fn execute_missed_scc<F: FrontierView + ClobbersLookup + ?Sized>(
         }
         out
     } else {
-        let mut renumbered = guard(CapSet::<BodyId>::empty(), scratch);
+        let mut renumbered = guard(CapSet::<BodyId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::default()), scratch);
         if !is_thin {
             { let alloc = scratch;
                 devirt_batch_cha_and_vtable(
@@ -7166,7 +7164,7 @@ fn absorb_emitted<'w, 'wa, 'a>(
     pgo_log: &mut PgoLog,
     extra_walk: &mut ExtraWalkSink<'w, 'wa, 'a>,
     out_rows: &mut Vec<LtoRowResult, SharedAlloc<'static>>,
-    rep_emit_records: &mut CapMap<usize, RepEmitRecord>,
+    rep_emit_records: &mut CapMap<usize, RepEmitRecord, foldhash::fast::FixedState>,
     rep_needs_record: &[bool],
     times: &mut ExportLtoTimes,
     batch_puts_owned: &mut SharedVec<(bool, [u8; 32], SharedVec<u8>)>,
@@ -7296,16 +7294,16 @@ fn absorb_dag_scc_outputs<'w, 'wa, 'a, C: ExportLtoCache>(
     nodes: &mut NodeTable,
     adj_offsets: &[u32],
     adj: &[u32],
-    frontier: &mut CapMap<[u8; 32], InlineBody>,
+    frontier: &mut CapMap<[u8; 32], InlineBody, foldhash::fast::FixedState>,
     frontier_bytes: &mut usize,
-    deferred_meta: &mut CapMap<usize, DeferredMeta>,
+    deferred_meta: &mut CapMap<usize, DeferredMeta, foldhash::fast::FixedState>,
     optimized_bodies: &mut usize,
     skipped_dead_emit: &mut usize,
     total_inlined: &mut usize,
     pgo_log: &mut PgoLog,
     extra_walk: &mut ExtraWalkSink<'w, 'wa, 'a>,
     out_rows: &mut Vec<LtoRowResult, SharedAlloc<'static>>,
-    rep_emit_records: &mut CapMap<usize, RepEmitRecord>,
+    rep_emit_records: &mut CapMap<usize, RepEmitRecord, foldhash::fast::FixedState>,
     rep_needs_record: &[bool],
     times: &mut ExportLtoTimes,
     cache: &C,
@@ -7584,7 +7582,7 @@ fn compute_thin_lto_keys<'a>(
 
 /// Thin LTO exposes only inline bodies. A non-inlined callee's clobbers and
 /// escape mask must never influence the caller's cached code (Rule 21).
-impl ClobbersLookup for CapMap<[u8; 32], InlineBody> {
+impl ClobbersLookup for CapMap<[u8; 32], InlineBody, foldhash::fast::FixedState> {
     #[inline]
     fn clobbers_of(&self, _node_idx: usize) -> Option<CallClobbers> {
         None
@@ -7604,7 +7602,7 @@ fn build_pre_inline_body(
 ) -> InlineBody {
     let built = &im.built;
     let mut seen = { let alloc = scratch;
-        guard(CapSet::<Symbol>::with_capacity(im.declared.len().max(8)), alloc)
+        guard(CapSet::<Symbol, foldhash::fast::FixedState>::with_capacity_and_hasher(im.declared.len().max(8), foldhash::fast::FixedState::default()), alloc)
     };
     let mut declared: SharedVec<(ItemKey, SharedVec<u8>)> =
         SharedVec::with_capacity_in(im.declared.len(), shared);
@@ -8096,7 +8094,7 @@ where
     //    levels.
     let mut nodes = { NodeTable::with_capacity(num_nodes, alloc) };
     let mut node_by_sym: SymIndexMap =
-        Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(num_nodes) });
+        Map::with_capacity_and_hasher_in(num_nodes, FixedState::default(), shared);
 
     for (u, &row) in eligible_rows.iter().enumerate() {
         let sym = walk.symbol(row);
@@ -8254,7 +8252,7 @@ where
     // binary-independent `target_func_decls` BEFORE encoding `BLZOLT01` (zero serial target
     // verification or `BLZOLT01` re-encoding on the coordinator thread, Rule 16).
     let mut walk_sym_index = { let alloc = Alloc::from(shared);
-        guard(CapMap::<[u8; 32], usize>::with_capacity(walk.len()), alloc)
+        guard(CapMap::<[u8; 32], usize, foldhash::fast::FixedState>::with_capacity_and_hasher(walk.len(), foldhash::fast::FixedState::default()), alloc)
     };
     let mut walk_func_decls: SharedVec<(ItemKey, &[u8])> =
         SharedVec::with_capacity_in(walk.len(), shared);
@@ -8268,12 +8266,12 @@ where
     let walk_func_decls_slice = walk_func_decls.as_slice();
 
     let mut frontier = { let alloc = Alloc::from(shared);
-        guard(CapMap::<[u8; 32], InlineBody>::with_capacity(if is_thin { 0 } else { 1024 }), alloc)
+        guard(CapMap::<[u8; 32], InlineBody, foldhash::fast::FixedState>::with_capacity_and_hasher(if is_thin { 0 } else { 1024 }, foldhash::fast::FixedState::default()), alloc)
     };
     let mut frontier_bytes = 0usize;
 
     let mut deferred_meta = { let alloc = Alloc::from(shared);
-        guard(CapMap::<usize, DeferredMeta>::with_capacity(if is_thin { 0 } else { 256 }), alloc)
+        guard(CapMap::<usize, DeferredMeta, foldhash::fast::FixedState>::with_capacity_and_hasher(if is_thin { 0 } else { 256 }, foldhash::fast::FixedState::default()), alloc)
     };
     let mut deferred_cached_nodes: SharedVec<usize> = SharedVec::new_in(shared);
 
@@ -8325,7 +8323,7 @@ where
 
     let mut dedup_plan: Option<PreEmitDedupPlan> = None;
     let mut rep_emit_records = { let alloc = Alloc::from(shared);
-        guard(CapMap::<usize, RepEmitRecord>::with_capacity(if is_thin { 0 } else { 64 }), alloc)
+        guard(CapMap::<usize, RepEmitRecord, foldhash::fast::FixedState>::with_capacity_and_hasher(if is_thin { 0 } else { 64 }, foldhash::fast::FixedState::default()), alloc)
     };
 
     if is_thin {
@@ -8422,7 +8420,7 @@ where
                 // Build immutable pre-inline `InlineBody` frontier for direct inlineable callees of missed
                 // functions BEFORE missed workers `take` their own `BuiltLir` from `thin_lir_slab`.
                 let mut thin_frontier_map = { let alloc = Alloc::from(shared);
-                    guard(CapMap::<[u8; 32], InlineBody>::with_capacity(needed_callees.len().max(16)), alloc)
+                    guard(CapMap::<[u8; 32], InlineBody, foldhash::fast::FixedState>::with_capacity_and_hasher(needed_callees.len().max(16), foldhash::fast::FixedState::default()), alloc)
                 };
                 if !needed_callees.is_empty() {
                     let callees_slice = needed_callees.as_slice();
@@ -9114,7 +9112,7 @@ use super::{
         ExportLtoOpts, ExportLtoSyncReader, FixedState, Flags, FnAttrs, ForeignStaticData,
         Guarded, InMemoryLirSlab, IndexedForeignStatics, Inline, InlineBody, InlinePolicy,
         InstanceNames, Int, ItemKey, LoopHeat, LtoProducerId, LtoRowResult, LtoRunner, Machine,
-        Map, MapOpts, ModuleBody, NoPgoBehavior, NodeFlags, NodeRow, NodeTable, Op,
+        Map, ModuleBody, NoPgoBehavior, NodeFlags, NodeRow, NodeTable, Op,
         OptRecordAbiOpts, ParLtoErr, PgoSiteTable, QuotientBindings, RefId, RefKind, RefRec,
         RegSet, RelocKind, RoutinePlaces, SequentialLtoRunner, SharedAlloc, SharedVec,
         SimplifyError, SiteEntry, Space, SymIndexMap, Symbol, Target, ThinNodeSummary, Ty, Vec,
@@ -9559,7 +9557,7 @@ use super::{
 
         let shared = blaze_own::testing::heap().shared();
         let mut node_by_sym: Map<[u8; 32], usize, FixedState, SharedAlloc<'static>> =
-            Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(4) });
+            Map::with_capacity_and_hasher_in(4, FixedState::default(), shared);
         node_by_sym.insert(walk.symbol(r_call).0, 0);
         node_by_sym.insert(walk.symbol(r_tail).0, 1);
         node_by_sym.insert(walk.symbol(r_addr).0, 2);
@@ -9792,7 +9790,7 @@ use super::{
         fn new(shared: SharedAlloc<'static>) -> Self {
             Self {
                 lir_keys: core::cell::RefCell::new([Some([1; 32]), Some([2; 32]), Some([3; 32]), Some([4; 32])]),
-                store: core::cell::RefCell::new(Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None })),
+                store: core::cell::RefCell::new(Map::with_hasher_in(FixedState::default(), shared)),
                 gets: core::cell::Cell::new(0),
                 shared,
             }
@@ -10102,7 +10100,7 @@ use super::{
 
         let cache = StrictCache {
             lir_keys: [Some([0x11; 32]), Some([0x22; 32])],
-            store: RefCell::new(Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None })),
+            store: RefCell::new(Map::with_hasher_in(FixedState::default(), shared)),
             shared,
         };
         let mut opts = ExportLtoOpts::for_export(blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: blaze_emit::Os::MacOs });
@@ -11308,7 +11306,7 @@ use super::{
         let s_func_addr = Symbol::of_name("addr_only_callee");
 
         let mut node_by_sym: Map<[u8; 32], usize, FixedState, SharedAlloc<'static>> =
-            Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(8) });
+            Map::with_capacity_and_hasher_in(8, FixedState::default(), shared);
         node_by_sym.insert(s_direct.0, 1);
         node_by_sym.insert(s_tail.0, 2);
         node_by_sym.insert(s_got_call.0, 3);
@@ -11648,7 +11646,7 @@ use super::{
             row_lir_keys: row_lir_keys1,
             row_lir_bytes: row_lir_bytes1,
             hide_key: RefCell::new(None),
-            records: RefCell::new(Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(16) })),
+            records: RefCell::new(Map::with_capacity_and_hasher_in(16, FixedState::default(), shared)),
             two_values: RefCell::new(None),
             shared,
         };
@@ -11945,7 +11943,7 @@ use super::{
             }
         }
 
-        let mut initial_records = Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(16) });
+        let mut initial_records = Map::with_capacity_and_hasher_in(16, FixedState::default(), shared);
         for (k, bytes) in lir_keys.iter().zip(lir_payloads.into_iter()) {
             initial_records.insert(*k, bytes);
         }
@@ -11956,7 +11954,7 @@ use super::{
                 hits: AtomicUsize::new(0),
                 began: std::time::Instant::now(),
             },
-            puts: RefCell::new(Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(16) })),
+            puts: RefCell::new(Map::with_capacity_and_hasher_in(16, FixedState::default(), shared)),
             put_batches: AtomicUsize::new(0),
             shared,
         };
@@ -12023,7 +12021,7 @@ use super::{
                 hits: AtomicUsize::new(0),
                 began: std::time::Instant::now(),
             },
-            puts: RefCell::new(Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(16) })),
+            puts: RefCell::new(Map::with_capacity_and_hasher_in(16, FixedState::default(), shared)),
             put_batches: AtomicUsize::new(0),
             shared,
         };
@@ -12291,7 +12289,7 @@ use super::{
             }
         }
 
-        let mut map = Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(32) });
+        let mut map = Map::with_capacity_and_hasher_in(32, FixedState::default(), shared);
         for (k, p) in lir_keys.iter().zip(lir_payloads.into_iter()) {
             map.insert(*k, SharedVec::from_slice_in(p.as_slice(), shared));
         }
@@ -13045,7 +13043,7 @@ use super::{
             lir_keys,
             lir_bytes: encode_all(),
             lir_reads: AtomicUsize::new(0),
-            puts: RefCell::new(Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(16) })),
+            puts: RefCell::new(Map::with_capacity_and_hasher_in(16, FixedState::default(), shared)),
             shared,
         };
         let mut builder = UnusedBuilder("all LIRs provided by cache or slab");
@@ -13069,7 +13067,7 @@ use super::{
             lir_keys,
             lir_bytes: encode_all(),
             lir_reads: AtomicUsize::new(0),
-            puts: RefCell::new(Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(16) })),
+            puts: RefCell::new(Map::with_capacity_and_hasher_in(16, FixedState::default(), shared)),
             shared,
         };
         let out_par = crate::must_ok(optimize_export_all_par_with_calls(
@@ -13096,7 +13094,7 @@ use super::{
             lir_keys,
             lir_bytes: SharedVec::new_in(shared),
             lir_reads: AtomicUsize::new(0),
-            puts: RefCell::new(Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(16) })),
+            puts: RefCell::new(Map::with_capacity_and_hasher_in(16, FixedState::default(), shared)),
             shared,
         };
         let mut mem_opts = base_opts;
@@ -14070,7 +14068,7 @@ use super::{
             // 3. Shared strict TwoValues store proof: both binary versions write different encoded
             //    payloads for the exact same LIR body into one shared store with ZERO collision.
             let mut store: Map<[u8; 32], &[u8], FixedState, SharedAlloc<'static>> =
-                Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: Some(8) });
+                Map::with_capacity_and_hasher_in(8, FixedState::default(), shared);
             let put_strict = |map: &mut Map<[u8; 32], &[u8], FixedState, SharedAlloc<'static>>, k: [u8; 32], val: &'static [u8]| -> bool {
                 if let Some(&prev) = map.get(&k) {
                     return prev == val;
@@ -14168,7 +14166,7 @@ use super::{
 
         let cache = ThinMemCache {
             lir_keys: RefCell::new([Some([1; 32]), Some([2; 32]), Some([3; 32]), Some([4; 32])]),
-            store: RefCell::new(Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None })),
+            store: RefCell::new(Map::with_hasher_in(FixedState::default(), shared)),
             shared,
         };
         let mut opts_thin = ExportLtoOpts::for_export(blaze_emit::Isa {

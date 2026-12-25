@@ -18,7 +18,10 @@ pub mod blaze_2026_11 {
         option_env, stringify, test, test_case, todo, r#try, unimplemented, unreachable, write, writeln,
     };
 
-    pub use blaze_hash::{Map, OrderMap, OrderSet, Set};
+    pub use hashbrown::HashMap as Map;
+    pub use indexmap::IndexMap as OrderMap;
+    pub use indexmap::IndexSet as OrderSet;
+    pub use hashbrown::HashSet as Set;
     pub use blaze_own::cap::{BitCol, Buckets, Lists, Soa, String, Vec, VecCompat};
     pub use blaze_own::{AllocFailure, DropWith, Provide};
 
@@ -80,7 +83,10 @@ pub mod v2026_11 {
         size_of, size_of_val,
     };
 
-    pub use blaze_hash::{Map, OrderMap, OrderSet, Set};
+    pub use hashbrown::HashMap as Map;
+    pub use indexmap::IndexMap as OrderMap;
+    pub use indexmap::IndexSet as OrderSet;
+    pub use hashbrown::HashSet as Set;
     pub use blaze_own::cap::{BitCol, Box, Buckets, Lists, Soa, String, Vec};
     pub use blaze_own::{AllocFailure, DropWith, Provide};
 
@@ -113,11 +119,11 @@ fn canonical_prelude() -> Result<(), crate::fmt::FmtError> {
     // Type identity catches an accidental switch to a stored-allocator collection.
     let _: PhantomData<(
         BitCol, Box<u8>, Buckets<u8, 2>, Lists<u8>, Soa<(u64, u32)>, String, Vec<u8>,
-        Map<u8, u8>, OrderMap<u8, u8>, OrderSet<u8>, Set<u8>,
+        Map<u8, u8, foldhash::fast::FixedState>, OrderMap<u8, u8, foldhash::fast::FixedState>, OrderSet<u8, foldhash::fast::FixedState>, Set<u8, foldhash::fast::FixedState>,
     )> = PhantomData::<(
         crate::cap::BitCol, crate::cap::Box<u8>, crate::cap::Buckets<u8, 2>, crate::cap::Lists<u8>,
-        crate::cap::Soa<(u64, u32)>, crate::cap::String, crate::cap::Vec<u8>, crate::cap::Map<u8, u8>,
-        crate::cap::OrderMap<u8, u8>, crate::cap::OrderSet<u8>, crate::cap::Set<u8>,
+        crate::cap::Soa<(u64, u32)>, crate::cap::String, crate::cap::Vec<u8>, crate::cap::Map<u8, u8, foldhash::fast::FixedState>,
+        crate::cap::OrderMap<u8, u8, foldhash::fast::FixedState>, crate::cap::OrderSet<u8, foldhash::fast::FixedState>, crate::cap::Set<u8, foldhash::fast::FixedState>,
     )>;
     let _capabilities = PhantomData::<(Clock, Cx, Env, Fs, Net, Out, Rng)>;
     let _safety = PhantomData::<(

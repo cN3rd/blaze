@@ -19,8 +19,9 @@ use blaze_cli_core::list_name::ListName;
 use blaze_cli_core::store_consts::StoreAlloc;
 use blaze_cli_ui::util::adjacent_runs;
 use blaze_core::Driver;
-use blaze_hash::{BuildKeyHasher, ByHash};
-use blaze_hash::Map;
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as ByHash;
+use hashbrown::HashMap as Map;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::ReservedTag;
 use blaze_lir::body::BodyId;
@@ -689,9 +690,9 @@ pub fn pgo_body_entries_in<'a>(
 pub fn hot_symbols_in<'a>(
     bpg1_bytes: &[u8],
     alloc: Alloc<'a>,
-) -> Result<ByHash<[u8; 32], u64, Alloc<'a>>, PgoRecordError> {
+) -> Result<ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'a>>, PgoRecordError> {
     let entries = pgo_body_entries_in(bpg1_bytes, alloc)?;
-    let mut map: ByHash<[u8; 32], u64, Alloc<'a>> = ByHash::new_in(alloc);
+    let mut map: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'a>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut tier = PgoBodyGuard::new(0, DEFAULT_GUARD_LAMBDA_MILLI);
     for &(sym, weight) in entries.iter() {
         let admitted_weight = match tier.admission(sym, weight, PGO_OPT_PROMOTE_THRESHOLD) {

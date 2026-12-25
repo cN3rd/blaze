@@ -2,8 +2,8 @@
 
 #![blaze::sans_io]
 
-use blaze_hash::Fnv1a64;
-use blaze_hash::Map;
+use blaze_fnv::Fnv1a64;
+use hashbrown::HashMap as Map;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
 
@@ -162,7 +162,7 @@ pub struct CongruenceTable {
     uses: Vec<UseList>,
     edges: Vec<UseEdge>,
     // Digest collisions are chained through nodes and compared by their full signature.
-    hashcons: Map<u64, CanonTyId>,
+    hashcons: Map<u64, CanonTyId, foldhash::fast::FixedState>,
     trail: Vec<Undo>,
     epoch: u64,
     parser: Vec<Parsed>,
@@ -184,7 +184,7 @@ impl CongruenceTable {
             children: Vec::new(),
             uses: Vec::new(),
             edges: Vec::new(),
-            hashcons: Map::empty(),
+            hashcons: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             trail: Vec::new(),
             epoch: 0,
             parser: Vec::new(),

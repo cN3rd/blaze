@@ -1087,7 +1087,7 @@ mod tests {
     /// FNV-1a over a record's length and payload: odd for every input (an odd start times an
     /// odd prime), so a header of zeros never checks.
     fn checksum(len: u32, payload: &[u8]) -> u32 {
-        blaze_hash::Fnv1a32::new().bytes(&len.to_le_bytes()).bytes(payload).get()
+        blaze_fnv::Fnv1a32::new().bytes(&len.to_le_bytes()).bytes(payload).get()
     }
 
     /// A record: its payload's length, its checksum, then the payload.

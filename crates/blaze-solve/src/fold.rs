@@ -3,7 +3,8 @@
 //! arena with its generic parameters instantiated.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, AllocFailure, DropWith, Vec, cap, replace_linear};
 
 use crate::error::{Limit, Malformed, Met, SolveError};
@@ -261,12 +262,12 @@ impl Drop for Scratch<'_> {
 impl<'a> Scratch<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> Scratch<'a> {
         Scratch {
-            bound_vars: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            bound_vars: Map::with_hasher_in(FixedState::default(), alloc),
             direct_pairs: VisitPairs::new_in(alloc),
             stacks: WalkStacks::new(),
             memo: TermMemo::new_in(alloc),
             resolved: TermMemo::new_in(alloc),
-            masks: Map::new(MapOpts { hasher: FixedState, alloc: alloc, capacity: None }),
+            masks: Map::with_hasher_in(FixedState::default(), alloc),
             stats: crate::eval::Stats::default(),
             auto: crate::auto_summary::Summaries::new_in(alloc),
             off: crate::eval::Off { summaries: false, prematch: false, memo: false },
@@ -291,7 +292,7 @@ impl<'a> Scratch<'a> {
     }
 
     pub(crate) fn keep_param_layout(&mut self, impl_: crate::term::Def, digest: u64, layout: (u64, u32)) -> Result<(), SolveError> {
-        self.masks.try_reserve(1).map_err(SolveError::Allocation)?;
+        self.masks.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
         self.masks.insert((impl_, digest), layout);
         Ok(())
     }

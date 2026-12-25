@@ -230,7 +230,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             //    Run two passes: first assume non-redundant clauses (normalizing concrete aliases
             //    using `impl_preds` + impls), then re-normalize any clauses whose projections can
             //    now normalize via newly assumed projection bounds.
-            let mut assumed_goals = blaze_hash::HashSet::new_in(m.alloc);
+            let mut assumed_goals = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), m.alloc);
             for clause in trait_preds.clauses {
                 if Self::is_trait_self_clause(*clause, trait_, trait_sig.parent_count, trait_preds.types)? {
                     continue;
@@ -500,7 +500,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if !self.ty.ty_flags(root).has(TyFlags::HAS_ALIAS) {
             return Ok(root);
         }
-        let mut done: blaze_hash::HashMap<Ty, Ty, Alloc<'a>> = blaze_hash::HashMap::new_in(self.alloc);
+        let mut done: hashbrown::HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>> = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let mut stack = crate::scratch_vec::<(Ty, bool)>(self.alloc);
         let mut kids = crate::scratch_vec::<Ty>(self.alloc);
         let mut items = crate::scratch_vec::<Ty>(self.alloc);
@@ -529,13 +529,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 continue;
             }
-            let norm_child = |m: &mut Self, c: Ty, done: &blaze_hash::HashMap<Ty, Ty, Alloc<'a>>| -> Ty {
+            let norm_child = |m: &mut Self, c: Ty, done: &hashbrown::HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>| -> Ty {
                 let c = m.ty.shallow_resolve(c);
                 done.get(&c).copied().unwrap_or(c)
             };
             let norm_list = |m: &mut Self,
                              l: TyList,
-                             done: &blaze_hash::HashMap<Ty, Ty, Alloc<'a>>,
+                             done: &hashbrown::HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>,
                              items: &mut blaze_own::cap::Vec<Ty>|
              -> Result<TyList, Stop> {
                 if !m.ty.list_flags(l).has(TyFlags::HAS_ALIAS) {

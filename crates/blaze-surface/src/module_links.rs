@@ -53,7 +53,7 @@ use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, ItemKey};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith};
@@ -364,7 +364,7 @@ impl<'n> LinksBuilder<'n> {
         let mut rows: ScratchVec<'o, u8> = ScratchVec::with_capacity_in(self.names.len() * LINK_ROW, alloc);
         for &i in order.iter() {
             let r = self.names[i];
-            let name = intern(&mut tail, &mut interned.0, r.name, alloc)?;
+            let name = intern(&mut tail, &mut interned.0, r.name)?;
             // A definition has no path of its own: its list slot holds a written visibility's.
             let list = self.segment_list(r.written.unwrap_or(r.to), &mut tail, &mut interned.0, &mut spans, alloc)?;
             let mut row = [0u8; LINK_ROW];
@@ -444,14 +444,14 @@ impl<'n> LinksBuilder<'n> {
         &self,
         to: To,
         tail: &mut ScratchVec<'o, u8>,
-        interned: &mut Map<&'n str, (u32, u32)>,
+        interned: &mut Map<&'n str, (u32, u32), foldhash::fast::FixedState>,
         spans: &mut ScratchVec<'o, (u32, u32)>,
         alloc: Alloc<'_>,
     ) -> Result<(u32, u32), BuildError> {
         let To::Path { at, len, .. } = to else { return Ok((0, 0)) };
         spans.clear();
         for &s in self.segs[at..at + len].iter() {
-            spans.push(intern(tail, interned, s, alloc)?);
+            spans.push(intern(tail, interned, s)?);
         }
         while tail.len() % 4 != 0 {
             tail.push(0);
@@ -494,7 +494,7 @@ fn text_part(scratch: &mut ScratchVec<'_, u8>, text: &str) -> Result<(), BuildEr
 }
 
 /// `text` in the tail, written once: its (offset, length).
-fn intern<'n>(tail: &mut ScratchVec<'_, u8>, interned: &mut Map<&'n str, (u32, u32)>, text: &'n str, alloc: Alloc<'_>) -> Result<(u32, u32), BuildError> {
+fn intern<'n>(tail: &mut ScratchVec<'_, u8>, interned: &mut Map<&'n str, (u32, u32), foldhash::fast::FixedState>, text: &'n str) -> Result<(u32, u32), BuildError> {
     if let Some(&span) = interned.get(&text) {
         return Ok(span);
     }

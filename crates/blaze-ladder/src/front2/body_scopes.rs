@@ -19,7 +19,7 @@
 
 use core::cell::RefCell;
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_own::cap::Vec;
 use blaze_scope::body_scope::{BodyScopeRefusal, BodyScopeView, body_scope_scratch};
@@ -61,13 +61,13 @@ impl<'n> StoredBodyScopes<'n> for NoSurface {
 struct CrateParts<'n> {
     tree: &'n ReadTree<'n>,
     deps: &'n BodyDeps<'n, 'n>,
-    held: Covariant<'n, Map<LibKey, HeldBody<'n>>>,
+    held: Covariant<'n, Map<LibKey, HeldBody<'n>, foldhash::fast::FixedState>>,
 }
 
 struct Memo<'n> {
-    views: Covariant<'n, Map<LibKey, Result<&'n BodyScopeView<'n>, NoBodyScope>>>,
+    views: Covariant<'n, Map<LibKey, Result<&'n BodyScopeView<'n>, NoBodyScope>, foldhash::fast::FixedState>>,
     /// By crate index; `Err` when its tree record did not read.
-    crates: Covariant<'n, Map<usize, Result<CrateParts<'n>, NoBodyScope>>>,
+    crates: Covariant<'n, Map<usize, Result<CrateParts<'n>, NoBodyScope>, foldhash::fast::FixedState>>,
     refusals: Vec<BodyScopeRefusal<'n>>,
 }
 
@@ -82,7 +82,7 @@ pub struct Supplied<'n, S, T> {
     /// The driver's scratch for one body's solve, reset after it.
     hook: ScratchHook<'n>,
     bump: blaze_own::Bump<'n>,
-    by_prefix: Covariant<'n, Map<[u8; 8], usize>>,
+    by_prefix: Covariant<'n, Map<[u8; 8], usize, foldhash::fast::FixedState>>,
     memo: RefCell<Memo<'n>>,
 }
 
@@ -92,13 +92,13 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
     /// inside its own use: a body's solve asks the supplier nothing.
     pub fn new(names: &'n Names<'n>, crates: &'n [CrateInput<'n>], sources: &'n S, prepares: &'n Prepares<'n>, stored: &'n T, hook: ScratchHook<'n>, bump: blaze_own::Bump<'n>) -> Supplied<'n, S, T> {
         let alloc = bump.alloc();
-        let mut by_prefix = Covariant::new(Map::empty(), alloc);
+        let mut by_prefix = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         for (k, c) in crates.iter().enumerate() {
             by_prefix.insert(c.key.prefix(), k);
         }
         let memo = Memo {
-            views: Covariant::new(Map::empty(), alloc),
-            crates: Covariant::new(Map::empty(), alloc),
+            views: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            crates: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             refusals: Vec::new(),
         };
         Supplied { names, crates, sources, prepares, stored, hook, bump, by_prefix, memo: RefCell::new(memo) }
@@ -136,7 +136,7 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
             Ok(tree) => {
                 let tree: &'n ReadTree<'n> = self.bump.alloc_val(tree);
                 let deps: &'n BodyDeps<'n, 'n> = self.bump.alloc_val(BodyDeps::of_names(self.names, krate, alloc));
-                let mut held = Covariant::new(Map::empty(), alloc);
+                let mut held = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
                 for h in c.bodies.iter() {
                     held.insert(h.src.key, *h);
                 }

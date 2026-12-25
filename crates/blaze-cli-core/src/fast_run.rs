@@ -29,7 +29,7 @@ use blaze_export::{
     SequentialExportRunner, SlotTable, apply_patch_batch_to_slice, compute_record_abi_hash,
     plan_records_par_incremental_patch_checked, raw_record_digest,
 };
-use blaze_hash::ByHash;
+use hashbrown::HashMap as ByHash;
 use blaze_ladder::run::make_one::{BuiltCallee, BuiltLir};
 use blaze_lir::func::{RefId, RefKind, SigId};
 use blaze_lir::interp::{
@@ -393,7 +393,7 @@ impl<'a> StageBProgram {
         facts.stage_b_air_complete = false;
         // Borrow the root name directly. Only discovered declarations need owned storage.
         let mut work: Scratch<Instance> = { Scratch::new(alloc) };
-        let mut indices: ByHash<[u8; 32], usize, _> = ByHash::new_in(alloc);
+        let mut indices: ByHash<[u8; 32], usize, foldhash::fast::FixedState, _> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         indices.insert(root.symbol.0, 0);
         let mut program = Self { functions: { Scratch::new(alloc) } };
         facts.functions = 1;
@@ -433,7 +433,7 @@ impl<'a> StageBProgram {
                 return Ok(None);
             }
             // Hash each declared name once, even when many references share the same callee.
-            let mut declarations: ByHash<[u8; 32], usize, _> = ByHash::new_in(alloc);
+            let mut declarations: ByHash<[u8; 32], usize, foldhash::fast::FixedState, _> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
             for (index, (_, bytes)) in declared.iter().enumerate() {
                 let symbol = blaze_ladder::symbols::fn_symbol_of_name(bytes.as_slice());
                 declarations.entry(symbol.0).or_insert(index);

@@ -18,7 +18,7 @@
 
 use core::cell::RefCell;
 
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_id::{ContentId, ItemKey};
 use blaze_own::{Alloc, blaze_int::idx};
 use blaze_surface::ScopeBuilder;
@@ -41,7 +41,7 @@ const FINISHED_DOMAIN: &str = "blaze-scope finished scope 1";
 /// The crate's finished scopes as a body solve's tree source ([`Outside`]): every module of the
 /// crate answered from its scope as the crate solve wrote it, each module the solve read noted.
 pub(crate) struct FinishedScopes<'r, 'a> {
-    done: &'r HashMap<ItemKey, Resolved<'a, &'a str>, Alloc<'a>>,
+    done: &'r HashMap<ItemKey, Resolved<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>>,
     /// Each module's chain up to the root, itself first (`CrateNames::chains`): how a module
     /// no text of the body solve names is reached ([`Outside::chain`]). `None` only under the
     /// planted bug ([`crate::resolve::ReachPlant::Unplaced`]).
@@ -51,7 +51,7 @@ pub(crate) struct FinishedScopes<'r, 'a> {
 
 impl<'r, 'a> FinishedScopes<'r, 'a> {
     pub(crate) fn new(
-        done: &'r HashMap<ItemKey, Resolved<'a, &'a str>, Alloc<'a>>,
+        done: &'r HashMap<ItemKey, Resolved<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>>,
         chains: Option<&'r crate::resolve::ModuleChains<'a>>,
         alloc: Alloc<'a>,
     ) -> FinishedScopes<'r, 'a> {
@@ -340,7 +340,7 @@ impl<N: crate::Name> Cells<'_, N> {
         let mut stack: GuardedVec<'_, CutFrame> = GuardedVec::new_in(self.alloc);
         // Enter with an unknown total and publish it only on normal exit. A missing
         // record invalidates the rest of every active module, but earlier cuts stand.
-        let mut totals: HashMap<ModId, Option<u32>, Alloc<'_>> = HashMap::new_in(self.alloc);
+        let mut totals: HashMap<ModId, Option<u32>, foldhash::fast::FixedState, Alloc<'_>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         for &(target, _, _) in queries.iter() {
             let module = self.frags[idx(target)].module;
             let root = self.modules[idx(module)].text;

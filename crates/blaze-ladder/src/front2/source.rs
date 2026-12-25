@@ -27,10 +27,11 @@
 //! INSTEAD of the body's result: the result of a body checked over a logged error is void.
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedMap as _;
 use core::cell::{Cell, OnceCell, Ref, RefCell};
 
-use blaze_hash::HashMap;
-use blaze_hash::Map;
+use hashbrown::HashMap;
+use hashbrown::HashMap as Map;
 use blaze_id::{CrateItemKey, ItemKey};
 use blaze_own::cap::Vec;
 use blaze_own::{ARc, Alloc, Bump, Erased, LocalShare};
@@ -60,7 +61,7 @@ use crate::seam::PositionGap;
 /// Drops its `RefCell` borrow before invoking `compute` so re-entrant lookups on `&Records` never
 /// collide, and enforces `most` and fallible insertion (`try_insert`) so growth stays bounded.
 struct BoundedMemo<'n, K: core::hash::Hash + Eq, V: Copy> {
-    map: RefCell<Covariant<'n, Map<K, V>>>,
+    map: RefCell<Covariant<'n, Map<K, V, foldhash::fast::FixedState>>>,
     most: usize,
     alloc: Alloc<'n>,
 }
@@ -72,7 +73,7 @@ enum BoundedMemoTryError<E> {
 
 impl<'n, K: core::hash::Hash + Eq, V: Copy> BoundedMemo<'n, K, V> {
     fn new(most: usize, alloc: Alloc<'n>) -> Self {
-        Self { map: RefCell::new(Covariant::new(Map::empty(), alloc)), most, alloc }
+        Self { map: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)), most, alloc }
     }
 
     fn get(&self, key: &K) -> Option<V> {
@@ -99,7 +100,7 @@ impl<'n, K: core::hash::Hash + Eq, V: Copy> BoundedMemo<'n, K, V> {
         if map.len() >= self.most {
             return Err(BoundedMemoTryError::Memo);
         }
-        let inserted = map.try_insert(key, value);
+        let inserted = map.reserve_and_insert(key, value);
         if inserted.is_err() {
             return Err(BoundedMemoTryError::Memo);
         }
@@ -1356,7 +1357,7 @@ pub struct LoadedExpansion<'n> {
 /// key). Bounded by the expansion rows of the records' items records (each call is read
 /// through the items memo once, `ItemsRecord::whole`'s `seen`); an entry is two slices of a
 /// record, so keeping it costs a map row a read text.
-type OriginParts<'n> = RefCell<Covariant<'n, Map<(usize, ItemKey), Option<(&'n [u8], &'n [u8])>>>>;
+type OriginParts<'n> = RefCell<Covariant<'n, Map<(usize, ItemKey), Option<(&'n [u8], &'n [u8])>, foldhash::fast::FixedState>>>;
 
 /// The loader the two readers hold: the caller's, with "no record kept" filed in the log, and
 /// each expansion read's origin parts kept for its marks ([`OriginParts`]).
@@ -1605,13 +1606,13 @@ impl ExactSizeIterator for VariantIter<'_> {}
 pub struct Records<'n> {
     /// A verified trait item's block-bearing header length, including
     /// negative answers. Positions are relative to this reader's item text.
-    trait_headers: RefCell<HashMap<ItemKey, Option<usize>, Alloc<'n>>>,
+    trait_headers: RefCell<HashMap<ItemKey, Option<usize>, foldhash::fast::FixedState, Alloc<'n>>>,
     method_views: Cell<Option<&'n super::borrows::MethodViews>>,
     method_views_active: Cell<bool>,
     view_langs: Cell<Option<(&'n [usize], blaze_id::ContentId)>>,
     slots: &'n [CrateSlot<'n>],
-    scopes: RefCell<HashMap<ItemKey, &'n ScopeView<'n>, Alloc<'n>>>,
-    enums: RefCell<HashMap<ItemKey, blaze_scope::names_record::Variants<'n>, Alloc<'n>>>,
+    scopes: RefCell<HashMap<ItemKey, &'n ScopeView<'n>, foldhash::fast::FixedState, Alloc<'n>>>,
+    enums: RefCell<HashMap<ItemKey, blaze_scope::names_record::Variants<'n>, foldhash::fast::FixedState, Alloc<'n>>>,
     names_decoded: Cell<Decoded>,
     bump: Bump<'n>,
     items: RecordItems<'n, Loader<'n>>,
@@ -1661,7 +1662,7 @@ pub struct Records<'n> {
     /// column opened and verified ONCE (rule 74), its view handed out after in O(1). Before
     /// (tempo `engine-check`, 2026-11-17): every head and body site of an expansion re-opened
     /// the column, each open reading every mark and row. At most [`MOST_MARKED_TEXTS`].
-    marks: RefCell<Covariant<'n, Map<(usize, ItemKey), Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::item_site::MarksLost>>>>,
+    marks: RefCell<Covariant<'n, Map<(usize, ItemKey), Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::item_site::MarksLost>, foldhash::fast::FixedState>>>,
     /// Origin columns opened so far ([`Opened::origins`]).
     origins_opened: Cell<u64>,
     /// The ONE glob walk's working memory of every path these records resolve
@@ -1676,22 +1677,22 @@ pub struct Records<'n> {
     /// Per-crate written-local item start cache (`local_position::in_source`), built lazily once
     /// per crate on the first written-local source-position lookup so repeated publications do
     /// not rescan every enclosing body in the crate.
-    local_starts: RefCell<Covariant<'n, Map<usize, Result<LocalStarts<'n>, crate::seam::PositionGap>>>>,
+    local_starts: RefCell<Covariant<'n, Map<usize, Result<LocalStarts<'n>, crate::seam::PositionGap>, foldhash::fast::FixedState>>>,
     /// Each member's current text borrows this reader's checked file snapshot.
-    position_members: RefCell<HashMap<ItemKey, HashMap<ItemKey, MemberOf<'n>, Alloc<'n>>, Alloc<'n>>>,
-    position_lines: RefCell<HashMap<(usize, u32), PositionLines<Alloc<'n>>, Alloc<'n>>>,
+    position_members: RefCell<HashMap<ItemKey, HashMap<ItemKey, MemberOf<'n>, foldhash::fast::FixedState, Alloc<'n>>, foldhash::fast::FixedState, Alloc<'n>>>,
+    position_lines: RefCell<HashMap<(usize, u32), PositionLines<Alloc<'n>>, foldhash::fast::FixedState, Alloc<'n>>>,
     /// Per-(crate, file) source-domain digest (`blaze_scope::resolve::file_id`) memoized by
     /// borrowed snapshot slice identity so repeated `code_id_of` evaluations over one `Records`
     /// reader hash each linked source file at most once.
-    code_file_ids: RefCell<HashMap<(usize, u32), (&'n str, blaze_id::ContentId), Alloc<'n>>>,
+    code_file_ids: RefCell<HashMap<(usize, u32), (&'n str, blaze_id::ContentId), foldhash::fast::FixedState, Alloc<'n>>>,
     /// The allocator the records were opened with, the caller's: a walk's and a digest's
     /// scratch too.
     alloc: Alloc<'n>,
 }
 
-type LocalStarts<'n> = Covariant<'n, Map<blaze_typeck::ItemKey, Option<(ItemKey, u32)>>>;
+type LocalStarts<'n> = Covariant<'n, Map<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState>>;
 
-type FrozenStarts = HashMap<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, blaze_own::SharedAlloc<'static>>;
+type FrozenStarts = HashMap<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState, blaze_own::SharedAlloc<'static>>;
 
 /// Store only line starts and the extra bytes of multi-byte characters.
 /// Even a single generated line with many positions needs just one scan.
@@ -1728,7 +1729,7 @@ impl<A: core::alloc::Allocator + Copy> PositionLines<A> {
     }
 }
 
-type FrozenLines = HashMap<u32, PositionLines<blaze_own::SharedAlloc<'static>>, blaze_own::SharedAlloc<'static>>;
+type FrozenLines = HashMap<u32, PositionLines<blaze_own::SharedAlloc<'static>>, foldhash::fast::FixedState, blaze_own::SharedAlloc<'static>>;
 
 enum ScanCause {
     Items(usize, ItemsRecordError),
@@ -1748,7 +1749,7 @@ impl SharedLocalStarts {
         Self {
             alloc,
             starts: std::sync::OnceLock::new(),
-            files: parking_lot::RwLock::new(FrozenLines::new_in(alloc)),
+            files: parking_lot::RwLock::new(FrozenLines::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
         }
     }
 
@@ -1780,7 +1781,7 @@ impl SharedLocalStarts {
                 });
                 (gap, cause)
             })?;
-            let mut kept = FrozenStarts::with_capacity_in(scanned.len(), self.alloc);
+            let mut kept = FrozenStarts::with_capacity_and_hasher_in(scanned.len(), foldhash::fast::FixedState::default(), self.alloc);
             for (key, start) in scanned {
                 kept.insert(key, start);
             }
@@ -1946,17 +1947,17 @@ impl<'n> Records<'n> {
     /// `keys`: each crate's key by index (index 0 the program's own), as `load` and `log` know
     /// the crates. Nothing is read here.
     pub fn new(keys: &'n [CrateItemKey], load: &'n dyn Load<'n>, log: &'n Log<'n>, frame: &'n blaze_mem::Frame, alloc: Alloc<'n>) -> Records<'n> {
-        let origin_parts: ARc<'n, OriginParts<'n>> = ARc::new_in(RefCell::new(Covariant::new(Map::empty(), alloc)), alloc);
+        let origin_parts: ARc<'n, OriginParts<'n>> = ARc::new_in(RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)), alloc);
         let bump = frame.alloc(Erased::new(frame)).bump();
         let slots = frame.alloc_slice_from_iter(keys.iter().map(|_| CrateSlot::default()));
         Records {
-            trait_headers: RefCell::new(HashMap::new_in(bump.alloc())),
+            trait_headers: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc())),
             method_views: Cell::new(None),
             method_views_active: Cell::new(false),
             view_langs: Cell::new(None),
             slots,
-            scopes: RefCell::new(HashMap::new_in(bump.alloc())),
-            enums: RefCell::new(HashMap::new_in(bump.alloc())),
+            scopes: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc())),
+            enums: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc())),
             names_decoded: Cell::new(Decoded::default()),
             bump,
             items: RecordItems::new(keys, Loader { load, log, origins: origin_parts.local_share() }, bump),
@@ -1976,14 +1977,14 @@ impl<'n> Records<'n> {
             stale_scratch: Cell::new(false),
             no_item: Cell::new(None),
             no_lifetimes: Cell::new(None),
-            marks: RefCell::new(Covariant::new(Map::empty(), alloc)),
+            marks: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
             origins_opened: Cell::new(0),
             scratch: RefCell::new(ThroughScratch::new_in(alloc)),
             extensions: BoundedMemo::new(keys.len(), alloc),
-            local_starts: RefCell::new(Covariant::new(Map::empty(), alloc)),
-            position_members: RefCell::new(HashMap::new_in(bump.alloc())),
-            position_lines: RefCell::new(HashMap::new_in(bump.alloc())),
-            code_file_ids: RefCell::new(HashMap::new_in(bump.alloc())),
+            local_starts: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
+            position_members: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc())),
+            position_lines: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc())),
+            code_file_ids: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc())),
             alloc,
         }
     }
@@ -2849,7 +2850,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         // rows once, not once for each of those locals.
         // Publish only complete runs. A missing macro key in a complete run
         // is a cached miss, so looking up many invocations stays linear.
-        let mut rows = HashMap::new_in(self.bump.alloc());
+        let mut rows = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.bump.alloc());
         if !self.each_member(owner, &mut |member| {
             rows.insert(member.key, member);
         }) || !self.log.is_empty() {
@@ -2880,7 +2881,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         if !self.local_starts.borrow().contains_key(&krate) {
             let alloc = self.alloc;
             let built = self.scan_local_starts(krate, alloc).map(|starts| {
-                let mut kept = Covariant::new(Map::with_capacity(starts.len()), alloc);
+                let mut kept = Covariant::new(Map::with_capacity_and_hasher(starts.len(), foldhash::fast::FixedState::default()), alloc);
                 for (key, start) in starts {
                     kept.insert(key, start);
                 }

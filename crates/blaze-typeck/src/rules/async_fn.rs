@@ -92,7 +92,7 @@ pub(crate) fn superset_record<'w, W: World>(
 ) -> Result<Option<(ItemKey, u32)>, Stop> {
     let mut work = crate::scratch_vec(alloc);
     let mut kids = crate::scratch_vec::<PTy>(alloc);
-    let mut seen = blaze_hash::HashSet::new_in(alloc);
+    let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let importing = matches!(from, SupersetFrom::Import(_));
     match from {
         SupersetFrom::Type(t, types) => work.push((t, types)),
@@ -193,7 +193,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         self.probe(|m| {
             let first = m.lower(hidden.types, hidden.ty, Lower::Args(subst), obligation.cause)?;
             let mut work = crate::scratch_vec(m.alloc);
-            let mut seen = blaze_hash::HashSet::new_in(m.alloc);
+            let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), m.alloc);
             let mut unresolved = None;
             work.push((first, trait_));
             while let Some((ty, required)) = work.pop() {
@@ -449,7 +449,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn stored_witness_source(&mut self, source: Ty) -> Result<Witness, Stop> {
         let mut work = crate::scratch_vec(self.alloc);
         let mut children = crate::scratch_vec(self.alloc);
-        let mut seen = blaze_hash::HashSet::new_in(self.alloc);
+        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let mut witness = Witness::Fixed;
         work.push((source, false));
         while let Some((t, may_project)) = work.pop() {

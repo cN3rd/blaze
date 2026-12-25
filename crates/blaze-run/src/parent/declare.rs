@@ -26,7 +26,8 @@
 
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, BrandedAlloc};
 
 use super::{Compiled, Config, Effect, Error, FastRecord, Function, Parent, Row, State};
@@ -82,11 +83,11 @@ impl<'a> Names<'a> {
     /// The names of a parent started with `functions` in slots `0..`: no slot past them unless
     /// it was made by [`Parent::growing`].
     pub(crate) fn new(functions: &[Function], most: u32, alloc: Alloc<'a>) -> Names<'a> {
-        let mut by_instance = Map::new(MapOpts { hasher: FixedState, alloc: alloc, capacity: None });
+        let mut by_instance = Map::with_hasher_in(FixedState::default(), alloc);
         for (at, function) in (0..most).zip(functions.iter()) {
             by_instance.insert(function.instance, SlotId(at));
         }
-        Names { by_instance, told: Map::new(MapOpts { hasher: FixedState, alloc: alloc, capacity: None }), most }
+        Names { by_instance, told: Map::with_hasher_in(FixedState::default(), alloc), most }
     }
 
     /// Slots survive refusal. Only declarations staged by this call failed

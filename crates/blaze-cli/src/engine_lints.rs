@@ -637,10 +637,10 @@ pub(crate) struct LintsStage {
     /// Each entered task's last record, read back, keyed by task name ([`LintsStage::remember`]).
     /// Never iterated into output (only looked up by task name), so O(1) insert/lookup preserves
     /// deterministic output (rule 25).
-    priors: blaze_hash::Map<Name, Result<Prior, &'static str>, blaze_hash::BuildKeyHasher, Global>,
+    priors: hashbrown::HashMap<Name, Result<Prior, &'static str>, foldhash::fast::FixedState, Global>,
     /// Verified file bytes already read by `outline_one` during this request, keyed by `FileItems`
     /// name and guarded by its `edition_source` digest. Dropped in [`LintsStage::release_priors`].
-    in_hand: blaze_hash::Map<Name, (ContentId, blaze_own::Arc<[u8], SharedAlloc<'static>>), blaze_hash::BuildKeyHasher, Global>,
+    in_hand: hashbrown::HashMap<Name, (ContentId, blaze_own::Arc<[u8], SharedAlloc<'static>>), foldhash::fast::FixedState, Global>,
     /// Each task entered and made, sorted by name after its phase.
     made: std::vec::Vec<Made, Global>,
     /// Each task refused, and why (rule 19).
@@ -655,16 +655,8 @@ impl LintsStage {
         LintsStage {
             rules,
             tool,
-            priors: blaze_hash::Map::new(blaze_hash::MapOpts {
-                hasher: blaze_hash::BuildKeyHasher::default(),
-                alloc: g,
-                capacity: None,
-            }),
-            in_hand: blaze_hash::Map::new(blaze_hash::MapOpts {
-                hasher: blaze_hash::BuildKeyHasher::default(),
-                alloc: g,
-                capacity: None,
-            }),
+            priors: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), g),
+            in_hand: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), g),
             made: std::vec::Vec::new_in(g),
             refused: std::vec::Vec::new_in(g),
             counts: Tally::new(),

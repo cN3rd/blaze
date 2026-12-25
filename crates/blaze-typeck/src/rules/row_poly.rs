@@ -15,6 +15,7 @@
 #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedSet as _;
 use blaze_own::blaze_int::{idx, len32};
 use blaze_own::{Alloc, Vec};
 use blaze_ty::product_row::{RowPlanError, RowSide, plan_row_unify};
@@ -170,8 +171,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         fields.clear();
         let root = self.ty.shallow_resolve(root);
         let TyView::Record(mut schema, mut list) = self.ty.view(root) else { return Ok(None) };
-        let mut tails = blaze_hash::HashSet::new_in(self.alloc);
-        let mut seen = blaze_hash::HashSet::new_in(self.alloc);
+        let mut tails = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let mut duplicate: Option<Name> = None;
         let tail: Option<Ty>;
         let mut hops = 0u32;
@@ -191,7 +192,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             for (i, &nm) in names.iter().enumerate() {
                 let field_idx = crate::table_index(i)?;
                 let fty = self.ty.list_get(list, field_idx);
-                if seen.try_replace(nm).map_err(|r| table_alloc(r.why))?.is_some() {
+                if seen.reserve_and_replace(nm).map_err(|r| table_alloc(r.why))?.is_some() {
                     if duplicate.is_none() {
                         duplicate = Some(nm);
                     }
@@ -211,7 +212,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         tail = Some(cur);
                         break;
                     };
-                    if cur == root || tails.try_replace(cur).map_err(|r| table_alloc(r.why))?.is_some() {
+                    if cur == root || tails.reserve_and_replace(cur).map_err(|r| table_alloc(r.why))?.is_some() {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
                     schema = next_schema;
@@ -229,7 +230,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// identically (open or closed according to `open`), returning `(schema, canonical_names)`.
     fn find_matching_registered_schema(
         &self,
-        by_name: &blaze_hash::HashMap<Name, Ty, Alloc<'a>>,
+        by_name: &hashbrown::HashMap<Name, Ty, foldhash::fast::FixedState, Alloc<'a>>,
         want_len: usize,
         open: bool,
     ) -> Option<(RecordSchema, Vec<Name, Alloc<'a>>)> {
@@ -274,7 +275,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         preserve_order: bool,
     ) -> Result<Ty, Stop> {
         let open = tail.is_some();
-        let mut by_name = blaze_hash::HashMap::new_in(self.alloc);
+        let mut by_name = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         for &(nm, fty) in fields {
             by_name.entry(nm).or_insert(fty);
         }
@@ -340,7 +341,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return;
         }
         let n = self.required_row_lacks.len();
-        let mut target_fields = blaze_hash::HashSet::new_in(self.alloc);
+        let mut target_fields = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         for &(row, field, _) in self.required_row_lacks.iter() {
             if row == to_root {
                 target_fields.insert(field);

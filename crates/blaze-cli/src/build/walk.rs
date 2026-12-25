@@ -14,7 +14,8 @@ use blaze_build::compiled_world::{
 use blaze_code::record::Symbol as CodeSymbol;
 use blaze_emit::EmitProfile;
 use blaze_export::{Entry, InitStatic};
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_ladder::body_ids::{self, BodyIds as _, LIR_STUB_MAGIC, RowKind, Scratch, Stepped, Walk};
 use blaze_ladder::code_records::{
     CodeClass, CodeKey, Declared, EntryError, EntryView, ForeignStatic, InstanceNames, StoreError, entry_under,
@@ -115,10 +116,10 @@ where
         }, heap))?;
     let mut sym_name_buf = String::new_in(heap.alloc());
     let mut item_paths: Map<ItemKey, Option<&str>, FixedState, Alloc<'_>> =
-        Map::new(MapOpts { hasher: FixedState, alloc: heap.alloc(), capacity: Some(16) });
+        Map::with_capacity_and_hasher_in(16, FixedState::default(), heap.alloc());
     let alloc = heap.alloc();
     let mut lib_paths = {
-        crate::guarded::guard(blaze_hash::Map::with_capacity(16), alloc)
+        crate::guarded::guard(hashbrown::HashMap::with_capacity_and_hasher(16, foldhash::fast::FixedState::default()), alloc)
     };
     for (offset, outcome) in slice.iter().enumerate() {
         let RowOutcome::UnbuiltStub(bytes) = outcome else {
@@ -3120,7 +3121,7 @@ fn promote_pareto_rows<D: blaze_core::Driver>(
 
         // declare() calls us per target. Hash each outer instance name just once,
         // retaining the first declaration as in entry order.
-        let mut instances = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
+        let mut instances = Map::with_hasher_in(FixedState::default(), alloc);
         let mut declared = blaze_own::BTreeSet::new_in(alloc);
         entry.each_declared(
             |d| {

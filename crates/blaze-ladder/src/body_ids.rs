@@ -70,7 +70,7 @@ use core::fmt;
 use blaze_code::datum::DatumView;
 use blaze_code::record::Symbol;
 use blaze_tier::record::FormError;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_ids::producer::{CodeBuilder, ProducerId};
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::Alloc;
@@ -513,7 +513,7 @@ pub struct WalkEdgeCache<'a> {
     statics: CapVec<ItemKey>,
     vtables: CapVec<Symbol>,
     thread_locals: CapVec<ItemKey>,
-    index: Covariant<'a, Map<([u8; 32], [u8; 32]), u32>>,
+    index: Covariant<'a, Map<([u8; 32], [u8; 32]), u32, foldhash::fast::FixedState>>,
 }
 
 pub(super) fn slice_range<T>(buf: &[T], range: (u32, u32)) -> Option<&[T]> {
@@ -533,7 +533,7 @@ impl<'a> WalkEdgeCache<'a> {
             statics: CapVec::new(),
             vtables: CapVec::new(),
             thread_locals: CapVec::new(),
-            index: Covariant::new(Map::empty(), alloc),
+            index: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
         }
     }
 

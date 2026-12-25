@@ -9,8 +9,13 @@
 #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedMap as _;
 use blaze_own::blaze_int::idx as row_index;
-use blaze_hash::{FixedState, HashMap, HashSet, Map, MapOpts, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap;
+use hashbrown::HashSet;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, Soa, Vec};
 use blaze_zir::FnMode;
 use core::mem::DropGuard;
@@ -194,7 +199,7 @@ pub(crate) enum Flow {
 }
 
 /// Threshold above which field/variant name lookups switch from zero-alloc linear scans
-/// (faster in L1 cache) to O(1) `blaze_hash::Map` / `Set` lookups.
+/// (faster in L1 cache) to O(1) `hashbrown::HashMap` / `Set` lookups.
 pub(crate) const NAME_HASH_THRESHOLD: usize = 16;
 
 /// Trait for items carrying a field `Name`, shared by [`FieldNameSet`].
@@ -249,7 +254,7 @@ impl<'s, 'a, T: HasFieldName> FieldNameSet<'s, 'a, T> {
             });
             (FieldNameSet::Linear(items), duplicate)
         } else {
-            let mut set = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+            let mut set = Set::with_hasher_in(FixedState::default(), alloc);
             let mut duplicate = None;
             for item in items {
                 let name = item.field_name();
@@ -511,7 +516,7 @@ pub(crate) struct MatchNarrow<'a> {
     /// Uncovered indices into `orig_members`, in original order.
     pub remaining: crate::rules::union_try::UnionRemaining<'a>,
     /// Unguarded payload rows and conservative coverage bounds per member.
-    pub payloads: HashMap<u32, (Vec<PatId, Alloc<'a>>, crate::rules::match_exhaust::PayloadCoverage<'a>), Alloc<'a>>,
+    pub payloads: HashMap<u32, (Vec<PatId, Alloc<'a>>, crate::rules::match_exhaust::PayloadCoverage<'a>), foldhash::fast::FixedState, Alloc<'a>>,
     /// Matrix work shared by all arms and members of this match.
     pub steps: usize,
     /// Default binding mode accumulated from peeling references off the scrutinee.
@@ -555,7 +560,7 @@ pub(crate) struct Lowered<'a> {
     /// By node index: a node without a hole in its subtree, lowered once. A map of the nodes
     /// the walk reached, never a vector by index: a body's type sits above the whole records'
     /// table, so a vector would cost the table's length per lowering (runner 2, 2026-11-16).
-    memo: blaze_hash::HashMap<u32, Ty, Alloc<'a>>,
+    memo: hashbrown::HashMap<u32, Ty, foldhash::fast::FixedState, Alloc<'a>>,
     /// A node that holds a hole is lowered once per written occurrence
     /// ([`Machine::lower_holes`]): `(node, type)` for each occurrence its parent has not taken.
     pool: Vec<(u32, Ty), Alloc<'a>>,
@@ -563,13 +568,13 @@ pub(crate) struct Lowered<'a> {
 
 impl<'a> Lowered<'a> {
     fn new_in(alloc: Alloc<'a>) -> Self {
-        Self { memo: HashMap::new_in(alloc), pool: Vec::new_in(alloc) }
+        Self { memo: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), pool: Vec::new_in(alloc) }
     }
 }
 
 struct LowerScratch<'a> {
     low: Lowered<'a>,
-    holey: HashSet<u32, Alloc<'a>>,
+    holey: HashSet<u32, foldhash::fast::FixedState, Alloc<'a>>,
     stack: Vec<(u32, bool), Alloc<'a>>,
     kids: Vec<PTy, Alloc<'a>>,
     reached: Vec<u32, Alloc<'a>>,
@@ -579,7 +584,7 @@ impl<'a> LowerScratch<'a> {
     fn new_in(alloc: Alloc<'a>) -> Self {
         Self {
             low: Lowered::new_in(alloc),
-            holey: HashSet::new_in(alloc),
+            holey: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             stack: Vec::new_in(alloc),
             kids: Vec::new_in(alloc),
             reached: Vec::new_in(alloc),
@@ -715,7 +720,7 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// runtime types may constrain the logical side, never the other way around.
     /// Only committed frames (local reads and the ensures binder) create entries.
     /// Candidate probes can constrain the copies but never allocate or publish them.
-    logical_vars: HashMap<Ty, (Ty, At), Alloc<'a>>,
+    logical_vars: HashMap<Ty, (Ty, At), foldhash::fast::FixedState, Alloc<'a>>,
     pub reads: Reads<'w, 'a, W>,
     pub ty: &'c mut C,
     pub alloc: Alloc<'a>,
@@ -814,7 +819,7 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// order asked; exported at writeback as the record's `why` column.
     pub why_steps: blaze_own::cap::Vec<crate::diag::PendingWhyStep>,
     alias_work: Vec<(Ty, bool), Alloc<'a>>,
-    alias_done: HashMap<Ty, Ty, Alloc<'a>>,
+    alias_done: HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>,
     alias_items: Vec<Ty, Alloc<'a>>,
     /// Resolving an alias while reporting a failed obligation can re-enter selection.
     selection_depth: u32,
@@ -874,7 +879,7 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     pub call_using_args: Vec<(ExprId, u32, PatId, crate::columns::UsingPassMode, Ty), Alloc<'a>>,
     /// Call/method sites whose callee declared trailing `using` parameters, keyed by call.
     /// Resolved in `rules/using_regions.rs` after `select_all()`.
-    pub pending_using_calls: HashMap<ExprId, (ItemKey, TyList), Alloc<'a>>,
+    pub pending_using_calls: HashMap<ExprId, (ItemKey, TyList), foldhash::fast::FixedState, Alloc<'a>>,
     /// Local binding -> owning region/allocator binding `(value_pat, region_pat)` from explicit
     /// `T in r` annotations and unique-region inference. Written back sorted as
     /// `Checked::local_region_owners`.
@@ -1028,7 +1033,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let mut record_schemas = Vec::new_in(alloc);
         let mut record_names = Vec::new_in(alloc);
         let mut names_len = 0u32;
-        let mut seen = HashSet::new_in(alloc);
+        let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for (schema, names) in body.types.record_schemas() {
             if !seen.insert(schema) {
                 continue;
@@ -1058,7 +1063,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             expr_modes,
             expr_closures,
             ghost_bindings,
-            logical_vars: HashMap::new_in(alloc),
+            logical_vars: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             body,
             reads,
             ty,
@@ -1110,7 +1115,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             diags: Vec::new_in(alloc),
             why_steps: Vec::new(),
             alias_work: Vec::new_in(alloc),
-            alias_done: HashMap::new_in(alloc),
+            alias_done: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             alias_items: Vec::new_in(alloc),
             selection_depth: 0,
             named_holes: Vec::new_in(alloc),
@@ -1134,7 +1139,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             default_fields: Vec::new_in(alloc),
             index_mut: Vec::new_in(alloc),
             call_using_args: Vec::new_in(alloc),
-            pending_using_calls: HashMap::new_in(alloc),
+            pending_using_calls: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             local_region_owners: Vec::new_in(alloc),
             typed_findings: Vec::new_in(alloc),
             union_fields: Vec::new_in(alloc),
@@ -1149,7 +1154,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             undecided: Vec::new_in(alloc),
             coerce_many: Vec::new_in(alloc),
             coerce_sources: Vec::new_in(alloc),
-            name_index: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            name_index: Map::with_hasher_in(FixedState::default(), alloc),
             breaks: Vec::new_in(alloc),
             ret_sites: Vec::new_in(alloc),
             const_block_depth: 0,
@@ -1395,7 +1400,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         if self.logical_vars.is_empty() {
             return Ok(());
         }
-        let vars = core::mem::replace(&mut self.logical_vars, HashMap::new_in(self.alloc));
+        let vars = core::mem::replace(&mut self.logical_vars, HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc));
         // Equality can bind another runtime variable or emit a diagnostic.
         // Visit in type-ID order, independent of the hash table's bucket layout.
         let mut ordered = crate::scratch_vec(self.alloc);
@@ -2126,13 +2131,13 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         if len.saturating_sub(first) <= 1 {
             return Ok(());
         }
-        let mut trait_head = crate::zir::Guarded::new(blaze_hash::Map::empty(), self.alloc);
+        let mut trait_head = crate::zir::Guarded::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc);
         let mut trait_entries = crate::scratch_vec(self.alloc);
         for o in self.diags.iter().skip(first) {
             if let (DiagCode::Unsatisfied, Some((PendingGoal::Trait { trait_, args }, _))) = (o.code, o.unmet) {
                 let idx = trait_entries.len();
                 { let alloc = self.alloc;
-                    let prev = trait_head.value_mut().try_insert((o.at, trait_), idx)
+                    let prev = trait_head.value_mut().reserve_and_insert((o.at, trait_), idx)
                         .map_err(|r| crate::error::table_alloc(r.why))?.unwrap_or(usize::MAX);
                     trait_entries.push((args, prev));
                 }
@@ -2724,7 +2729,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         }
         // Check out the buffers so a recursive walk entered by selection has its own state.
         let mut work = core::mem::replace(&mut self.alias_work, Vec::new_in(self.alloc));
-        let mut done = core::mem::replace(&mut self.alias_done, HashMap::new_in(self.alloc));
+        let mut done = core::mem::replace(&mut self.alias_done, HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc));
         let mut items = core::mem::replace(&mut self.alias_items, Vec::new_in(self.alloc));
         let result = self.normalize_alias_tree(root, usage, &mut work, &mut done, &mut items);
         work.clear();
@@ -2741,7 +2746,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         root: Ty,
         usage: AliasUse,
         work: &mut Vec<(Ty, bool), Alloc<'a>>,
-        done: &mut HashMap<Ty, Ty, Alloc<'a>>,
+        done: &mut HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>,
         items: &mut Vec<Ty, Alloc<'a>>,
     ) -> Result<Ty, Stop> {
         let mut selected_without_progress = false;
@@ -2918,7 +2923,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         Ok(())
     }
 
-    fn normalized_child(&mut self, child: Ty, done: &HashMap<Ty, Ty, Alloc<'a>>) -> Ty {
+    fn normalized_child(&mut self, child: Ty, done: &HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>) -> Ty {
         if self.ty.ty_flags(child).is_empty() {
             return child;
         }
@@ -2927,7 +2932,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     }
 
     fn normalized_list(
-        &mut self, list: TyList, done: &HashMap<Ty, Ty, Alloc<'a>>, items: &mut Vec<Ty, Alloc<'a>>,
+        &mut self, list: TyList, done: &HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>, items: &mut Vec<Ty, Alloc<'a>>,
     ) -> Result<TyList, Stop> {
         if self.ty.list_flags(list).is_empty() {
             return Ok(list);
@@ -2950,7 +2955,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     }
 
     fn rebuild_normalized(
-        &mut self, original: Ty, view: TyView, done: &HashMap<Ty, Ty, Alloc<'a>>, items: &mut Vec<Ty, Alloc<'a>>,
+        &mut self, original: Ty, view: TyView, done: &HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>, items: &mut Vec<Ty, Alloc<'a>>,
     ) -> Result<Ty, Stop> {
         use TyView::{
             Adt, Alias, Array, Bool, Char, Closure, ClosureOf, ConstInfer, ConstParam, ConstValue,
@@ -3669,7 +3674,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             return map.get(&name).copied();
         }
         let names = self.record_names.get(range)?;
-        let mut map = Map::new(MapOpts { hasher: FixedState, alloc: self.alloc, capacity: None });
+        let mut map = Map::with_hasher_in(FixedState::default(), self.alloc);
         for (i, &n) in names.iter().enumerate() {
             if let Ok(idx) = u32::try_from(i) {
                 map.entry(n).or_insert(idx);
@@ -3696,13 +3701,13 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         if let Some(map) = self.name_index.get(&key) {
             return Ok(map.get(&name).copied());
         }
-        let mut map = Map::new(MapOpts { hasher: FixedState, alloc: self.alloc, capacity: None });
+        let mut map = Map::with_hasher_in(FixedState::default(), self.alloc);
         for (i, d) in declared.iter().enumerate() {
             let index = crate::table_index(i)?;
-            map.try_get_or_insert_with(&d.name, |&field| (field, index)).map_err(crate::error::table_alloc)?;
+            map.reserve_or_insert_with(&d.name, |&field| (field, index)).map_err(crate::error::table_alloc)?;
         }
         let out = map.get(&name).copied();
-        self.name_index.try_get_or_insert_with(&key, |&k| (k, map)).map_err(crate::error::table_alloc)?;
+        self.name_index.reserve_or_insert_with(&key, |&k| (k, map)).map_err(crate::error::table_alloc)?;
         Ok(out)
     }
 
@@ -3721,7 +3726,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         if let Some(map) = self.name_index.get(&key) {
             return map.get(&name).copied();
         }
-        let mut map = Map::new(MapOpts { hasher: FixedState, alloc: self.alloc, capacity: None });
+        let mut map = Map::with_hasher_in(FixedState::default(), self.alloc);
         for (i, v) in variants.iter().enumerate() {
             if let Ok(idx) = u32::try_from(i) {
                 map.entry(v.name).or_insert(idx);

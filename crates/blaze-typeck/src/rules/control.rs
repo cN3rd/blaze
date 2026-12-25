@@ -18,6 +18,7 @@
 //! `!`.
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
 use blaze_air::const_eval_seam::ConstTryDischarge;
 use blaze_own::Alloc;
 use blaze_own::blaze_int::idx;
@@ -101,7 +102,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn lower_union_members(&mut self, members: crate::TyList) -> Result<Ty, Stop> {
         let mut stack = crate::scratch_vec(self.alloc);
         let mut flat = crate::scratch_vec(self.alloc);
-        let mut seen = blaze_hash::HashSet::new_in(self.alloc);
+        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let mut fuel = crate::machine::MAX_TYPE_STEPS;
         stack.push((members, 0u32));
         while let Some((list, index)) = stack.last_mut() {
@@ -117,7 +118,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if ty == self.common.never || seen.contains(&ty) {
                 continue;
             }
-            seen.try_get_or_insert_with(&ty, |&key| key).map_err(table_alloc)?;
+            seen.reserve_or_insert_with(&ty, |&key| key).map_err(table_alloc)?;
             if let TyView::Union(nested) = self.view(ty) {
                 stack.push((nested, 0));
             } else {
@@ -510,16 +511,17 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// Once selection and numeric fallback have settled, plan each payload conversion
     /// using the resolved error types. An unsuffixed `Err(1)` can now inject `i32`.
     pub(crate) fn check_try_adjustments(&mut self) -> Result<(), Stop> {
-        use blaze_hash::{HashMap, HashSet};
+        use hashbrown::HashMap;
+use hashbrown::HashSet;
         use blaze_ty::union_ty::UnionError;
 
-        let mut batches = HashMap::new_in(self.alloc);
+        let mut batches = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let mut order = blaze_own::Vec::new_in(self.alloc);
         for i in 0..self.deferred.try_obs.len() {
             let &(_, args, cause, site) = self.deferred.try_obs.get(i).ok_or(CheckError::Limit(Limit::Table))?;
             let Some(pending) = site else { continue };
             let Some((members, dst, src)) = self.try_error_types(pending, args)? else { continue };
-            let (sites, _) = batches.try_get_or_insert_with(&members, |&key| {
+            let (sites, _) = batches.reserve_or_insert_with(&members, |&key| {
                 (key, (blaze_own::Vec::new_in(self.alloc), None))
             }).map_err(table_alloc)?;
             let ok = self.checked_expr_ty(pending.expr)?;
@@ -529,9 +531,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if order.is_empty() {
             return Ok(());
         }
-        let mut unsatisfied = HashSet::new_in(self.alloc);
+        let mut unsatisfied = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         for diag in self.diags.iter().filter(|diag| diag.code == DiagCode::Unsatisfied) {
-            unsatisfied.try_get_or_insert_with(&diag.at, |&at| at).map_err(table_alloc)?;
+            unsatisfied.reserve_or_insert_with(&diag.at, |&at| at).map_err(table_alloc)?;
         }
         // Compute each destination once, replaying interleaved sites in obligation order.
         for &(members, index, dst, callee, obligation) in order.iter() {
@@ -1082,7 +1084,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             {
                                 // Alternatives and separate arms contribute rows to the same
                                 // member's matrix. A guard can fail even for a matching row.
-                                let (roots, coverage) = narrow.payloads.try_get_or_insert_with(&tag, |&key| {
+                                let (roots, coverage) = narrow.payloads.reserve_or_insert_with(&tag, |&key| {
                                     (key, (blaze_own::Vec::new_in(self.alloc), super::match_exhaust::PayloadCoverage::new(self.alloc)))
                                 }).map_err(table_alloc)?;
                                 roots.push(sub);
@@ -1163,7 +1165,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         return Err(CheckError::Limit(Limit::Table).into());
                     }
                     let remaining = super::union_try::UnionRemaining::new(n, self.alloc).map_err(table_alloc)?;
-                    let payloads = blaze_hash::HashMap::new_in(self.alloc);
+                    let payloads = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
                     self.match_narrow.push(MatchNarrow { orig_members, remaining, payloads, steps: 0, peeled_mode });
                     return Ok(true);
                 }

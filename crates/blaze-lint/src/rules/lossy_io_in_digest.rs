@@ -2,7 +2,8 @@
 //! Imports come from the enclosing scope. Other evidence belongs to just one function.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::Map;
+use blaze_own::hash_tables::ReservedMap as _;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::Vec};
 use super::func_scan::{find_stmt_semi, skip_let_type_to_eq};
 use super::scope_track::is_locally_allowed;
@@ -89,7 +90,7 @@ enum Source {
     Other,
 }
 
-type Locals<'u> = Map<&'u str, Source>;
+type Locals<'u> = Map<&'u str, Source, foldhash::fast::FixedState>;
 
 enum Update {
     Bind(Source),
@@ -97,7 +98,7 @@ enum Update {
 }
 
 fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, alloc: Alloc<'_>) {
-    let mut locals = Locals::empty();
+    let mut locals = Locals::with_hasher(foldhash::fast::FixedState::default());
     let mut pending: Vec<(usize, &'u str, Update)> = Vec::new();
     let mut undo: Vec<(usize, &'u str, Option<Source>)> = Vec::new();
     let mut blocks = Vec::new();
@@ -117,7 +118,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
                 if let Some((_, name, update)) = pending.pop() {
                     match update {
                         Update::Bind(source) => {
-                            let Some(previous) = sink.record(locals.try_insert(name, source)) else { break };
+                            let Some(previous) = sink.record(locals.reserve_and_insert(name, source)) else { break };
                             let block = blocks.last().copied().unwrap_or(body);
                             undo.push((block, name, previous));
                         }
@@ -136,7 +137,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
                     while undo.last().is_some_and(|&(scope, _, _)| scope == block) {
                         let Some((_, name, previous)) = undo.pop() else { break };
                         if let Some(source) = previous {
-                            let Some(_shadow) = sink.record(locals.try_insert(name, source)) else { break 'scan };
+                            let Some(_shadow) = sink.record(locals.reserve_and_insert(name, source)) else { break 'scan };
                         } else {
                             locals.remove(name);
                         }

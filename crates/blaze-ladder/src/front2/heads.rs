@@ -17,8 +17,8 @@ use self::alloc::{alloc::Global, boxed::Box, format, vec::Vec};
 use core::fmt;
 
 use blaze_driver::world_hooks::{FnAuthority, FrontFunction, UsingParams};
-use blaze_hash::HashMap;
-use blaze_hash::Map;
+use hashbrown::HashMap;
+use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::machine::sig;
 use blaze_zir::body::{CfgAnswer, TextAt, ZirBody, ZirBodyView, form as lf, head};
@@ -587,7 +587,7 @@ fn extract_super_lifetimes<'n, S: NamesSource<'n>>(
     collect_self_outlives: bool,
     alloc: Alloc<'static>,
 ) -> Result<SuperLifetimes, Why> {
-    let mut trait_lts = guard(Map::empty(), alloc);
+    let mut trait_lts = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut next_lifetime = 0u32;
     for &row in v.rows(v.list(head::GENERICS))? {
         if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(row)? {
@@ -631,7 +631,7 @@ fn extract_super_lifetimes<'n, S: NamesSource<'n>>(
     };
     // Preserve first mention across direct and substituted bounds. Static has
     // no parameter index and a binder-local lifetime never escapes its binder.
-    let mut seen = guard(blaze_hash::Set::empty(), alloc);
+    let mut seen = guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut record_outlives = |lt: SuperLifetime| {
         let index = match lt {
             SuperLifetime::Static => None,
@@ -791,18 +791,18 @@ pub struct Maps {
     pub trait_aliases: Rows<LibKey, TraitAliasHead>,
     /// Each `usize` constant item a head's array length names, by its value
     /// ([`Why::NeedConst`]): filled by the driver that has the constant evaluator.
-    pub const_lens: HashMap<LibKey, u64, Alloc<'static>>,
+    pub const_lens: HashMap<LibKey, u64, foldhash::fast::FixedState, Alloc<'static>>,
     /// Each evaluated constant a head names, by its value's bits in its OWN type's width (an
     /// `i8` of -8 is `0xf8`; a `u128` or `i128` whole), as blaze-consteval writes them and as
     /// `PNode::ConstValue` holds them: the reader knows the type and extends by its sign.
     /// Keyed by a constant item's key or an anonymous constant's need key
     /// ([`super::anon::need_key`]); filled by `check::eval_len` beside `const_lens`, which
     /// holds only those that fit 64 bits.
-    pub const_bits: HashMap<LibKey, u128, Alloc<'static>>,
+    pub const_bits: HashMap<LibKey, u128, foldhash::fast::FixedState, Alloc<'static>>,
     /// The evaluated primitive type (`bool`, `char`, `Int`, `Uint`) of each constant in
     /// `const_bits`, when known; used to stamp the concrete type onto inferred anonymous
     /// constants (`const _: _ = ...`) rather than leaving `PNode::Infer`.
-    pub const_tys: HashMap<LibKey, PNode, Alloc<'static>>,
+    pub const_tys: HashMap<LibKey, PNode, foldhash::fast::FixedState, Alloc<'static>>,
     /// The current body's defining-text reads. A store shared across body tasks
     /// also keeps the source reads of values it can hand to a subsequent task.
     pub(super) const_text_reads: Option<Recorder<'static>>,
@@ -813,7 +813,7 @@ pub struct Maps {
     pub anon_asked: core::cell::RefCell<OwnedVec<'static, super::anon::Ask>>,
     /// Each anonymous constant the evaluator refused, by its need key, with the refusal as
     /// printed ([`Heads::anon_failed`]): the head that wrote it is refused naming both.
-    pub anon_failed: HashMap<LibKey, Box<str, Global>, Alloc<'static>>,
+    pub anon_failed: HashMap<LibKey, Box<str, Global>, foldhash::fast::FixedState, Alloc<'static>>,
     /// The qualified constant leaves the type builder asked for (`<B4 as Spec>::BITS`:
     /// [`Heads::ask_qpath`]) and each answered one's type; answered by
     /// [`super::const_qpath::eval_asked`], which `check::eval_len` calls. A value is in
@@ -881,13 +881,13 @@ impl Maps {
             alias_effects: Rows::new_in(alloc),
             alias_gaps: Rows::new_in(alloc),
             trait_aliases: Rows::new_in(alloc),
-            const_lens: HashMap::new_in(alloc),
-            const_bits: HashMap::new_in(alloc),
-            const_tys: HashMap::new_in(alloc),
+            const_lens: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            const_bits: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            const_tys: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             const_text_reads: None,
             const_proofs: None,
             anon_asked: core::cell::RefCell::new(Vec::new()),
-            anon_failed: HashMap::new_in(alloc),
+            anon_failed: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             qpaths: core::cell::RefCell::new(super::const_qpath::Table::new_in(alloc)),
             inherents: core::cell::RefCell::new(super::const_inherent::Table::new_in(alloc)),
             const_params: Rows::new_in(alloc),
@@ -951,13 +951,13 @@ impl Maps {
 
     /// Swap the per-body tables in both directions, leaving persistent heads in self.alloc.
     fn rebind_body(&mut self, work: Alloc<'static>) {
-        self.const_lens = HashMap::new_in(work);
-        self.const_bits = HashMap::new_in(work);
-        self.const_tys = HashMap::new_in(work);
+        self.const_lens = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), work);
+        self.const_bits = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), work);
+        self.const_tys = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), work);
         self.const_text_reads = None;
         self.const_proofs = None;
         *self.anon_asked.get_mut() = Vec::new();
-        self.anon_failed = HashMap::new_in(work);
+        self.anon_failed = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), work);
         *self.qpaths.get_mut() = super::const_qpath::Table::new_in(work);
         *self.inherents.get_mut() = super::const_inherent::Table::new_in(work);
         self.written_depth.set(0);
@@ -986,7 +986,7 @@ pub(super) struct ConstCapture(Option<Recorder<'static>>);
 
 pub(super) struct ConstProofs {
     rows: CapVec<ConstInputs>,
-    by_key: Covariant<'static, Map<LibKey, usize>>,
+    by_key: Covariant<'static, Map<LibKey, usize, foldhash::fast::FixedState>>,
     pub(super) filled: CapVec<LibKey>,
 }
 
@@ -994,7 +994,7 @@ impl ConstProofs {
     pub(super) fn new(alloc: Alloc<'static>) -> Self {
         Self {
             rows: CapVec::new(),
-            by_key: Covariant::new(Map::empty(), alloc),
+            by_key: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             filled: CapVec::new(),
         }
     }
@@ -1518,7 +1518,7 @@ impl AdtRow {
             return Err("an ADT needs one non-exhaustive marker per variant");
         }
         let field_count = u32::try_from(field_count).map_err(|_| "too many fields in an ADT")?;
-        let mut seen = guard(blaze_hash::Set::empty(), alloc);
+        let mut seen = guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         for (variant, &marked) in variants.iter().zip(markers) {
             if variant.key == ItemKey(0) {
                 return Err("a variant has a zero key");
@@ -1545,8 +1545,8 @@ impl AdtRow {
     }
 
     /// Derived only from declaration order, never serialized or iterated for a digest.
-    pub(super) fn index_fields(fields: &[tc::Field], alloc: Alloc<'static>) -> Guarded<'static, Map<Name, usize>> {
-        let mut index = guard(Map::empty(), alloc);
+    pub(super) fn index_fields(fields: &[tc::Field], alloc: Alloc<'static>) -> Guarded<'static, Map<Name, usize, foldhash::fast::FixedState>> {
+        let mut index = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         index.0.reserve(fields.len());
         for (at, field) in fields.iter().enumerate() {
             // Names may recur across variants. Preserve the first match.
@@ -1574,7 +1574,7 @@ pub struct AdtRow {
     /// Parallel to variants, including unit and braced variants without a ctor signature.
     pub variant_non_exhaustive: OwnedVec<'static, bool>,
     pub fields: OwnedVec<'static, tc::Field>,
-    pub(super) field_index: Guarded<'static, Map<Name, usize>>,
+    pub(super) field_index: Guarded<'static, Map<Name, usize, foldhash::fast::FixedState>>,
     /// Per-field visibility (`MemberVis`), parallel to `fields` (enums: `MemberVis::Public`),
     /// read by `World::member_visible` during field-access autoderef so private fields of a
     /// wrapper type (e.g. `ManuallyDrop::value`) do not shadow the deref target's fields.
@@ -1783,7 +1783,7 @@ fn discriminants<'a, 'n, S: NamesSource<'n>>(b: &Builder<'_, Maps, S>, tys: &mut
     // is asked before the first need is returned, so the driver evaluates them in one round.
     let mut need: Option<Why> = None;
     let alloc = tys.alloc();
-    let mut positions = guard(Map::<i128, usize>::empty(), alloc);
+    let mut positions = guard(Map::<i128, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     for (k, &(c, r)) in written.iter().enumerate() {
         let value = match c {
             Some(c) => {
@@ -2031,7 +2031,7 @@ const CONST_UNSTABLE_ATTR: &str = "rustc_const_unstable";
 const ALLOW_CONST_FN_UNSTABLE_ATTR: &str = "rustc_allow_const_fn_unstable";
 
 /// Parses `#[rustc_allow_const_fn_unstable(feat1, feat2, ..)]` feature identifiers into `out`.
-fn parse_allow_const_fn_unstable(args: &str, out: &mut OwnedVec<'static, Name>, seen: &mut blaze_hash::Set<Name>) {
+fn parse_allow_const_fn_unstable(args: &str, out: &mut OwnedVec<'static, Name>, seen: &mut hashbrown::HashSet<Name, foldhash::fast::FixedState>) {
     use parser::SyntaxKind as K;
     let lexed = parser::LexedStr::new(parser::Edition::Edition2024, args);
     let alloc = blaze_own::Alloc::global();
@@ -2817,7 +2817,7 @@ pub(super) fn extract_elaborated_param_bounds<A: core::alloc::Allocator>(
 ) {
     {
         let mut work = CapVec::new();
-        let mut expandable = guard(Map::empty(), alloc);
+        let mut expandable = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         'direct: for c in clauses {
             let Some((param, trait_, list)) = param_trait(tys, c) else { continue };
             let col = c.col.as_slice();
@@ -2846,8 +2846,8 @@ pub(super) fn extract_elaborated_param_bounds<A: core::alloc::Allocator>(
             return;
         }
         // Intern exact region prefixes so deduplication never scans the growing output.
-        let mut prefixes = guard(Map::<(usize, Region), usize>::empty(), alloc);
-        let mut seen = guard(blaze_hash::Set::empty(), alloc);
+        let mut prefixes = guard(Map::<(usize, Region), usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut seen = guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut fresh = |param: u32, trait_: ItemKey, regions: &[Region]| {
             {
                 let mut id = 0;
@@ -2961,7 +2961,7 @@ fn impl_container(v: &ZirBodyView<'_>, sink: &RegionSink<'_>, alloc: Alloc<'stat
     let Some(&f) = sink.frags().last() else {
         return Ok(Err(RegionRefusal::not_laid(NotLaidWhy::Stack, Range::new(0, 0))));
     };
-    let mut elided = guard(Map::<u32, u32>::empty(), alloc);
+    let mut elided = guard(Map::<u32, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut regions = Vec::with_capacity(sink.slots_of(f).len());
     let declared = c.count;
     for s in sink.slots_of(f) {
@@ -3048,7 +3048,7 @@ fn alias_slots<'n, H: Heads, S: NamesSource<'n>>(b: &Builder<'_, H, S>, tys: &mu
     let mut names = Vec::new();
     lifetime_names(v, &mut names)?;
     let Ok(lifetimes) = u32::try_from(names.len()) else { return Ok(None) };
-    let mut indices = guard(Map::empty(), alloc);
+    let mut indices = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     for (i, &name) in (0..lifetimes).zip(names.iter()) {
         indices.0.entry(name).or_insert(i);
     }
@@ -3117,7 +3117,7 @@ fn opaque_filed<'n, H: Heads, S: NamesSource<'n>>(
 fn written_of(v: &ZirBodyView<'_>, preds: &Preds, more: &[lf::TypeId], alloc: Alloc<'static>) -> (OwnedVec<'static, lf::TypeId>, Option<RegionsRefusal>) {
     let mut out = Vec::new();
     {
-        let mut seen = guard(blaze_hash::Set::empty(), alloc);
+        let mut seen = guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         for &t in more {
             if seen.0.insert(t) {
                 out.push(t);
@@ -3247,7 +3247,7 @@ fn const_regions<'n, H: Heads, S: NamesSource<'n>>(
         }
     }
     let numbering = Numbering { container: container.map_or(0, |c| c.count), own: 0, elided: 0 };
-    let elided = guard(Map::empty(), alloc);
+    let elided = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let sig = FnSig { numbering, own: &[], elided: &elided.0, container, inputs_laid: 0, receiver: false, item_fn: false, is_async: false, whole };
     let io = intern_list(tys, &[output])?;
     let sig_ty = intern(tys, PNode::FnPtr(io, tc::FnPtrHeader::RUST))?;
@@ -3405,7 +3405,7 @@ struct FnSig<'s> {
     /// The fn's own lifetimes as declared: each name and its text without the `'`.
     own: &'s [(Name, &'s str)],
     /// The elided input lifetimes' ids, in input slot order (the elided group).
-    elided: &'s Map<u32, u32>,
+    elided: &'s Map<u32, u32, foldhash::fast::FixedState>,
     container: Option<&'s ContainerRegions>,
     /// How many fragments on the sink are inputs (the one after them is the return type's).
     inputs_laid: usize,
@@ -3585,7 +3585,7 @@ fn fn_regions(v: &ZirBodyView<'_>, sink: &RegionSink<'_>, sig: &FnSig<'_>, alloc
         };
         let output_len = if sig.is_async { usize::try_from(count).unwrap_or(4096).min(4096) } else { output.len() };
         let mut sig_slots = CapVec::with_capacity(slots.len() + output_len);
-        let mut used = guard(blaze_hash::Set::empty(), alloc);
+        let mut used = guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut shift = 1u32;
         for f in inputs {
             for s in sink.slots_of(*f) {
@@ -3634,8 +3634,8 @@ fn bounded_lifetimes<'a>(v: &ZirBodyView<'_>, own: &[(Name, &str)], alloc: Alloc
 {
     let mut out = CapVec::with_capacity(own.len());
     out.resize(own.len(), false);
-    let mut names = guard(Map::empty(), alloc);
-    let mut edges = guard(Map::<(usize, u8), usize>::empty(), alloc);
+    let mut names = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut edges = guard(Map::<(usize, u8), usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut ends = CapVec::with_capacity(own.len());
     for (i, &(name, spelling)) in own.iter().enumerate() {
         names.0.entry(name).or_insert(i);
@@ -4053,7 +4053,7 @@ pub struct Store<'n> {
     /// Resolved concrete return types (in `self.tys`) for functions whose written return
     /// signature contained one or more `_` placeholders (`-> _`, `-> Option<_>`, `-> Result<T, _>`),
     /// populated once each function's body has been checked.
-    pub inferred_outputs: HashMap<ItemKey, PTy, Alloc<'static>>,
+    pub inferred_outputs: HashMap<ItemKey, PTy, foldhash::fast::FixedState, Alloc<'static>>,
     /// Active worklist stack of functions whose return-type `_` placeholders are currently being
     /// inferred (used to detect mutual recursion cycles without native recursion).
     pub(crate) inferring_output_stack: OwnedVec<'static, ItemKey>,
@@ -4142,8 +4142,8 @@ pub struct TraitExtra {
 
 impl TraitExtra {
     /// A repeated name resolves to its first declaration.
-    fn assoc_items(&self, work: Alloc<'static>) -> Guarded<'static, Map<Name, ItemKey>> {
-        let mut items = guard(Map::empty(), work);
+    fn assoc_items(&self, work: Alloc<'static>) -> Guarded<'static, Map<Name, ItemKey, foldhash::fast::FixedState>> {
+        let mut items = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), work);
         { let alloc = work;
             for assoc in &self.assoc {
                 items.0.entry(assoc.name).or_insert(assoc.item);
@@ -4939,7 +4939,7 @@ impl<'n> Store<'n> {
             rpitit_impls: Rows::new_in(alloc),
             hidden: super::opaque_auto::HiddenTable::new_in(alloc),
             locals: super::locals::Locals::new(frame, alloc),
-            anon_marks: HashMap::new_in(frame),
+            anon_marks: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame),
             lives: super::lifetimes::Lives::new_in(alloc),
             sources: None,
             prepared: None,
@@ -4953,7 +4953,7 @@ impl<'n> Store<'n> {
             trace: None,
             traced: None,
             more_needs: CapVec::new(),
-            inferred_outputs: HashMap::new_in(alloc),
+            inferred_outputs: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             inferring_output_stack: Vec::new(),
             inferred_output_wanted: None,
             inferred_output_cycle: None,
@@ -5129,7 +5129,7 @@ impl<'n> Store<'n> {
         self.trace = None;
         self.traced = None;
         self.more_needs = CapVec::new();
-        self.inferred_outputs = HashMap::new_in(work);
+        self.inferred_outputs = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), work);
         self.inferring_output_stack = Vec::new();
         self.inferred_output_wanted = None;
         self.inferred_output_cycle = None;
@@ -5658,7 +5658,7 @@ impl<'n> Store<'n> {
     pub(crate) fn adt_is_immovable<S: NamesSource<'n>>(&self, names: S, keys: &Keys, root: ItemKey) -> bool {
         let alloc = self.work_alloc();
         {
-            let mut seen = guard(blaze_hash::Set::empty(), alloc);
+            let mut seen = guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
             let mut work_adts = CapVec::new();
             let mut work_tys = CapVec::new();
             work_adts.push(root);
@@ -5764,7 +5764,7 @@ impl<'n> Store<'n> {
         let alloc = self.work_alloc();
         let n = from.len();
         // Presence marks a visited ID. Its destination is filled only during the ordered copy.
-        let mut slots = guard(Map::<PTy, Option<PTy>>::empty(), alloc);
+        let mut slots = guard(Map::<PTy, Option<PTy>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mapped = &mut slots.0;
         let mut reachable = CapVec::new();
         let mut work = CapVec::new();
@@ -5792,8 +5792,8 @@ impl<'n> Store<'n> {
         let mut kids = CapVec::new();
         for &t in reachable.iter() {
             let node = from.node(t).ok()?;
-            let m = |c: PTy, mapped: &Map<PTy, Option<PTy>>| mapped.get(&c).copied().flatten();
-            let mut l = |list: List, mapped: &Map<PTy, Option<PTy>>, out: &mut PortableTys<'static>| -> Option<List> {
+            let m = |c: PTy, mapped: &Map<PTy, Option<PTy>, foldhash::fast::FixedState>| mapped.get(&c).copied().flatten();
+            let mut l = |list: List, mapped: &Map<PTy, Option<PTy>, foldhash::fast::FixedState>, out: &mut PortableTys<'static>| -> Option<List> {
                 kids.clear();
                 for &c in from.list(list).ok()? {
                     kids.push(m(c, mapped)?);
@@ -5990,7 +5990,7 @@ impl<'n> Store<'n> {
         // still fails (no progress), which is named, never looped until `MOST_STEPS`.
         let mut just_made: Option<(Want, bool)> = None;
         let work = self.work_alloc();
-        let mut pending = guard(blaze_hash::Set::empty(), work);
+        let mut pending = guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), work);
         for _ in 0..MOST_STEPS {
             self.more_needs.clear();
             let Some((frame, parents)) = stack.as_mut_slice().split_last_mut() else { return Ok(()) };
@@ -7228,7 +7228,7 @@ impl<'n> Store<'n> {
         // RFC 1156 ("Default trait object lifetimes"): record direct `Self: 'static` and
         // `Self: 'lt_i` bounds from both supertrait bounds and `where Self: ..` clauses.
         let work = self.work_alloc();
-        let mut outlives = guard(blaze_hash::Set::empty(), work);
+        let mut outlives = guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), work);
         let mut record_self_lt = |nm: lf::NameIdx, binder: Option<lf::List>| -> Result<(), Why> {
             if v.name_text(nm)? == "'static" {
                 flags |= tc::TraitFlags::SELF_STATIC;
@@ -7997,7 +7997,7 @@ impl<'n> Store<'n> {
         let reader = self.regions.reader(alloc);
         let arity = HeadsArity { heads: &self.maps, opaques: &[], names };
         let mut input = AdtFactsInput::new_in(alloc);
-        let mut seen = guard(blaze_hash::Set::empty(), alloc);
+        let mut seen = guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut todo = CapVec::new();
         seen.0.insert(ck);
         todo.push((ck, key, root));
@@ -8132,7 +8132,7 @@ impl<'n> Store<'n> {
         let mut written = Vec::new();
         if kind == tc::AdtKind::Enum {
             names.crate_of(key).ok_or(Why::Need(key))?;
-            let mut lib_vs = guard(Map::empty(), alloc);
+            let mut lib_vs = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
             if let Some(rows) = names.variants(key) {
                 for var in rows.iter() {
                     lib_vs.0.entry(var.name).or_insert(var.key);
@@ -8767,7 +8767,7 @@ impl<'n> Store<'n> {
                     .map_err(HeadError::lowering_why)?;
                 // Only accepted methods shadow later duplicates. Keep fns in declaration order.
                 let indexed = fns.len().saturating_add(trait_ms.len()) > 16;
-                let mut present = guard(blaze_hash::Set::<Name>::empty(), alloc);
+                let mut present = guard(hashbrown::HashSet::<Name, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
                 if indexed {
                     for &(name, _) in fns.iter() {
                         present.0.insert(name);
@@ -9731,7 +9731,7 @@ impl<'n> Store<'n> {
         };
         // Number only surviving slots, in first-use order. A failed type walk may leave gaps.
         let elided_ids = {
-            let mut ids = guard(Map::<u32, u32>::empty(), alloc);
+            let mut ids = guard(Map::<u32, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
             for f in sink.frags() {
                 for s in sink.slots_of(*f) {
                     if let SlotKind::Elided(id) = s.kind {
@@ -10042,7 +10042,7 @@ impl<'n> Store<'n> {
         let mut qualifiers = FnQualifiers::of_flags(flags).note_lifetimes(text);
         let mut const_unstable: Option<Unstable> = None;
         let mut allow_const_fn_unstable = Vec::new();
-        let mut seen_unstable = guard(blaze_hash::Set::empty(), alloc);
+        let mut seen_unstable = guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut cost = tc::CostContract::NONE;
         let mut saw_cost = false;
         let mut parametric = super::parametric::ParametricAttr::Unmarked;
@@ -10317,7 +10317,7 @@ impl<'n> Store<'n> {
 
         // Preserve the first position for duplicate names, but count all fields for complements.
         let work_alloc = self.work_alloc();
-        let mut positions = guard(Map::<Name, usize>::empty(), work_alloc);
+        let mut positions = guard(Map::<Name, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), work_alloc);
         let mut field_count = 0usize;
         let mut add_field = |name: Name| {
             { let alloc = work_alloc;

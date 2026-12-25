@@ -2,7 +2,7 @@
 //! dependency AIR writeback, and bounded periodic CAS flushing for `blaze build`.
 
 use blaze_code::record::Symbol as CodeSymbol;
-use blaze_hash::Set;
+use hashbrown::HashSet as Set;
 use blaze_ladder::body_ids::{
     self, BodyIds as _, LIR_STUB_MAGIC, LirStubView, Make as _, RowKind, Scratch, Stepped, Walk, WalkEdgeCache,
 };
@@ -159,7 +159,7 @@ pub(super) fn flush_worker_typed_batches<'a, D: blaze_core::Driver>(
     }
     let alloc = heap.alloc();
     let mut seen_puts = {
-        crate::guarded::guard(Set::with_capacity(batches.len().saturating_mul(8)), alloc)
+        crate::guarded::guard(Set::with_capacity_and_hasher(batches.len().saturating_mul(8), foldhash::fast::FixedState::default()), alloc)
     };
     for batch in batches.drain(..) {
         {  dep_typed_program.extend_from_slice(batch.hit_program.as_slice()); }
@@ -899,7 +899,7 @@ pub(super) struct WalkEdgeRecorder<'a> {
     pub(super) prev_closed_only: bool,
     pub(super) next_full: WalkEdgeCache<'a>,
     pub(super) next_closed: WalkEdgeCache<'a>,
-    closed_unders: crate::guarded::Guarded<'a, Set<[u8; 32]>>,
+    closed_unders: crate::guarded::Guarded<'a, Set<[u8; 32], foldhash::fast::FixedState>>,
 }
 
 impl core::fmt::Debug for WalkEdgeRecorder<'_> {
@@ -936,7 +936,7 @@ impl<'a> WalkEdgeRecorder<'a> {
                 }
             };
         let closed_unders = {
-            let mut closed_unders = crate::guarded::guard(Set::with_capacity(verified.closed.len()), alloc);
+            let mut closed_unders = crate::guarded::guard(Set::with_capacity_and_hasher(verified.closed.len(), foldhash::fast::FixedState::default()), alloc);
             for &(_, under) in verified.closed.iter() {
                 closed_unders.0.insert(under);
             }

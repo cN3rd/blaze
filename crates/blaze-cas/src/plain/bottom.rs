@@ -99,7 +99,7 @@ use blaze_core::{
     threads::inline::Inline,
     wait::Deadline,
 };
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_ids::ContentId;
 use blaze_int::Int;
 use blaze_own::{Alloc, BTreeSet, DropWith, Erased, Share, cap, replace_linear};
@@ -444,7 +444,7 @@ struct BlockRows<A: Allocator + core::alloc::AllocatorClone> {
     stale_free: cap::Vec<Run>,
     trusted_free: Option<cap::Vec<Run>>,
     ops: cap::Vec<Op>,
-    op_by_tag: Map<u64, usize>,
+    op_by_tag: Map<u64, usize, foldhash::fast::FixedState>,
     flips: cap::Vec<Flip>,
 }
 
@@ -459,7 +459,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> BlockRows<A> {
             stale_free: cap::Vec::new(),
             trusted_free,
             ops: cap::Vec::new(),
-            op_by_tag: Map::empty(),
+            op_by_tag: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             flips: cap::Vec::new(),
         }
     }
@@ -494,7 +494,7 @@ impl<A: Allocator + core::alloc::AllocatorClone> Drop for BlockRows<A> {
         drop(core::mem::replace(&mut self.stale_free, cap::Vec::new()));
         drop(core::mem::replace(&mut self.trusted_free, None));
         drop(core::mem::replace(&mut self.ops, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.op_by_tag, Map::empty()));
+        drop(core::mem::replace(&mut self.op_by_tag, Map::with_hasher(foldhash::fast::FixedState::with_seed(0))));
         drop(core::mem::replace(&mut self.flips, cap::Vec::new()));
     }
 }

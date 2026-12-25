@@ -23,6 +23,7 @@ edition.workspace = true
 [dev-dependencies]
 rand_xoshiro.workspace = true
 blaze-int.workspace = true
+blaze-fnv.workspace = true
 blaze-cli-source = { workspace = true, default-features = false }
 blaze-ids.workspace = true
 # Self dev-dep enables `trace` so `blaze test -p parser` exercises the tracing spans too.
@@ -31,7 +32,6 @@ blaze-core.workspace = true
 test-utils.workspace = true
 
 blaze-alloc-count.workspace = true
-blaze-hash.workspace = true
 blaze-sim.workspace = true
 
 [[bench]]

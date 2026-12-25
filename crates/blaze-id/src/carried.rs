@@ -4,7 +4,10 @@
 
 use core::{alloc::Allocator, fmt, hash::Hash};
 
-use blaze_hash::{AllocFailure, FixedState, Map, MapOpts, hash_map};
+use blaze_own::AllocFailure;
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::hash_map;
 
 use crate::Portable;
 
@@ -12,7 +15,7 @@ use crate::Portable;
 /// that can only be keyed by a [`Portable`] key, so it never holds an id of a dead arena. An
 /// item is its [`crate::ItemKey`] here, never its interned id.
 ///
-/// It is the workspace's single-owner map (`blaze_hash::Map` on `FixedState`, AGENTS.md rule 12) in the
+/// It is the workspace's single-owner map (`hashbrown::HashMap` on `FixedState`, AGENTS.md rule 12) in the
 /// allocator `A`, which the maker names (rule 11): the process's `Heap`, handed down from `main`, for a
 /// table that lives as long as the process's database, a request's or a session's allocator for a shorter one. Shared
 /// between threads, it sits behind a `parking_lot::Mutex` as any single-owner map does.
@@ -23,12 +26,12 @@ pub struct Carried<K: Portable, V, A: Allocator + Clone> {
 impl<K: Portable + Eq + Hash, V, A: Allocator + Clone> Carried<K, V, A> {
     /// An empty table in `alloc`. It allocates nothing until its first insert.
     pub fn new_in(alloc: A) -> Carried<K, V, A> {
-        Carried { map: Map::new(MapOpts { hasher: FixedState, alloc: alloc, capacity: None }) }
+        Carried { map: Map::with_hasher_in(FixedState::default(), alloc) }
     }
 
     /// An empty table with room for `capacity` entries, or the allocation failure.
     pub fn try_with_capacity_in(capacity: usize, alloc: A) -> Result<Self, AllocFailure> {
-        let map = Map::try_new(MapOpts { hasher: FixedState, alloc, capacity: Some(capacity) })?;
+        let map = Map::with_capacity_and_hasher_in(capacity, FixedState::default(), alloc);
         Ok(Self { map })
     }
 

@@ -69,7 +69,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_mem::{Slab, Tag as MemTag};
 use crate::chan::{Receiver, Sender, TrySendError};
 use std::alloc::Global;
@@ -618,7 +619,7 @@ unsafe impl Send for Iocp {}
 
 fn reserved<K, V>() -> Map<K, V, FixedState, Global> {
     // alloc: setup, the room of a map of what is named by tag.
-    Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: Some(TAGGED) })
+    Map::with_capacity_and_hasher_in(TAGGED, FixedState, Global)
 }
 
 impl Iocp {
@@ -685,9 +686,9 @@ impl Iocp {
             dirs,
             files: Slab::new(FILES, MemTag::Io).map_err(mem)?,
             // alloc: setup, room for every handle kept.
-            readers: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: Some(CACHED) }),
+            readers: Map::with_capacity_and_hasher_in(CACHED, FixedState, Global),
             // alloc: as above.
-            appenders: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: Some(CACHED) }),
+            appenders: Map::with_capacity_and_hasher_in(CACHED, FixedState, Global),
             stale: 0,
             scratch: watch::Scratch::default(),
             // alloc: setup.
@@ -2784,7 +2785,8 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use blaze_hash::{FixedState, Map, MapOpts};
+    use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
     use blaze_mem::{Slab, Tag as MemTag};
     use blaze_sys::windows::threading::AssignProcessToJobObject;
 
@@ -3706,7 +3708,7 @@ mod tests {
         for seed in 0..64 {
             let mut rng = crate::sim::Rng::new(seed);
             let mut slab: Slab<Model> = ok(Slab::new(1 << 12, MemTag::Io));
-            let mut map: Map<u64, Tag, FixedState, Global> = Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None });
+            let mut map: Map<u64, Tag, FixedState, Global> = Map::with_hasher_in(FixedState::default(), Global);
             let mut next = 0u64;
             let (mut live, mut ended): (Vec<(u64, Of)>, Vec<(u64, Of)>) = (Vec::new(), Vec::new());
             for _ in 0..2000 {

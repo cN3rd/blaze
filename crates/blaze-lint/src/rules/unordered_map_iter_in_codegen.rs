@@ -2,7 +2,7 @@
 //! both an emission context and a concrete collection binding in that function.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::Set;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, cap::Vec};
 
 use super::func_scan::{find_for_in_kw, find_stmt_semi, skip_let_type_to_eq};
@@ -136,7 +136,7 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
         return;
     }
     let Some((open, close, body, end)) = find_fn_parts(v, i) else { return };
-    let mut maps = Set::empty();
+    let mut maps = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for_each_fn_param_type(v, open, close, |start, limit| {
         if let Some(id) = start.checked_sub(2).and_then(|at| v.path_ident(at)) {
             if typed(v, start, limit) {
@@ -153,7 +153,7 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
 }
 
 fn scan<'u>(
-    v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, maps: &mut Set<&'u str>,
+    v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, maps: &mut Set<&'u str, foldhash::fast::FixedState>,
     alloc: Alloc<'_>,
 ) {
     // Restore only names whose membership changes. Each binding pushes at

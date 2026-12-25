@@ -33,6 +33,17 @@ impl From<TryReserveError> for AllocFailure {
     }
 }
 
+impl From<hashbrown::TryReserveError> for AllocFailure {
+    fn from(failure: hashbrown::TryReserveError) -> AllocFailure {
+        match failure {
+            hashbrown::TryReserveError::CapacityOverflow =>
+                AllocFailure::CapacityOverflow { what: "hashbrown table", len: 0, additional: 0 },
+            hashbrown::TryReserveError::AllocError { layout } =>
+                AllocFailure::Refused { what: "hashbrown table", layout },
+        }
+    }
+}
+
 /// `failure` kept as what it was: a size past `isize::MAX`, or the global allocator refusing.
 fn refused_as(failure: TryReserveError, what: &'static str, additional: usize) -> AllocFailure {
     match failure.kind() {

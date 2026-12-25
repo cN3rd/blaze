@@ -27,7 +27,8 @@
 //! through an ADT's own fields is the search graph's coinductive cycle, as the Reference has
 //! it, and polymorphic recursion overflows where it did.
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::cap::{CompactVec, SmallVec, Vec};
 use blaze_own::{Alloc, DropWith};
 
@@ -83,7 +84,7 @@ pub struct Summary<'s> {
 impl<'a> Summaries<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> Summaries<'a> {
         Summaries {
-            by: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            by: Map::with_hasher_in(FixedState::default(), alloc),
             columns: guard(SummaryColumns {
                 rows: CompactVec::new(),
                 params: CompactVec::new(),
@@ -212,7 +213,7 @@ impl<'a> FieldWalk<'a> {
     fn new_in(alloc: Alloc<'a>) -> Self {
         Self {
             stack: Vec::new(),
-            seen: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            seen: Map::with_hasher_in(FixedState::default(), alloc),
             field: 0,
             fuel: 0,
         }

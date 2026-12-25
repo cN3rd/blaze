@@ -19,6 +19,8 @@ repository.workspace = true
 testing = []
 
 [dependencies]
+foldhash.workspace = true
+hashbrown.workspace = true
 # `ItemKey`, `CrateItemKey`, `ContentId`, `NoItem`, `Portable`: every item and file is named by
 # its key.
 blaze-id.workspace = true
@@ -26,7 +28,6 @@ blaze-id.workspace = true
 # The default feature enables WriterIn for Alloc and Aligned for testing.
 blaze-format.workspace = true
 # `HashMap`: a task's table from item keys to its local numbers.
-blaze-hash = { path = "../blaze-hash", default-features = false }
 # A bucket hash's digits through `{}`.
 const-hex.workspace = true
 # `Vec`: every builder's rows, in the allocator its caller names.

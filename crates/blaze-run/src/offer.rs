@@ -26,7 +26,8 @@
 use core::cmp::Ordering;
 use core::fmt;
 
-use blaze_hash::{FixedState, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashSet as Set;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith, LinearGuard};
 
@@ -147,7 +148,7 @@ fn offer_inner<'a>(
     alloc: Alloc<'a>,
 ) -> Result<GuardedVec<Callee>, OfferError> {
     // A decision is final whether accepted or refused. Sort only the output.
-    let mut decided = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+    let mut decided = Set::with_hasher_in(FixedState::default(), alloc);
     let mut taken = GuardedVec::<Callee>::new(alloc);
     let mut heap = Vec::new();
     let mut edges = Vec::new();

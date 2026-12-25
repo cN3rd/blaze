@@ -34,7 +34,7 @@
 
 use core::cell::{Cell, RefCell};
 
-use blaze_hash::HashSet;
+use hashbrown::HashSet;
 use blaze_zir::body_paths::{InputMark, UseBinding, WrittenPath, call_path, input_mark, item_name, macro_rules_parts, use_bindings};
 use blaze_zir::nested::{MacroEffect, Nested, NestedCall, NestedKind, scan};
 use blaze_id::ItemKey;
@@ -280,7 +280,7 @@ fn walk_surface<'a, 'o, N: BodyNames<'a>, B: Copy + Into<PlacedBodyAt>>(names: &
     let logged = Logged {
         names,
         reads: RefCell::new(GuardedVec::new_in(alloc)),
-        sources: RefCell::new(HashSet::new_in(alloc)),
+        sources: RefCell::new(HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
     };
     let mut rows: GuardedVec<'o, SurfaceRow> = GuardedVec::new_in(alloc);
     {
@@ -318,7 +318,7 @@ fn walk_surface<'a, 'o, N: BodyNames<'a>, B: Copy + Into<PlacedBodyAt>>(names: &
 struct Logged<'r, 'o, N> {
     names: &'r N,
     reads: RefCell<GuardedVec<'o, SurfaceRead>>,
-    sources: RefCell<HashSet<ItemKey, Alloc<'o>>>,
+    sources: RefCell<HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'o>>>,
 }
 
 const NONE: [u8; 32] = [0; 32];

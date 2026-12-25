@@ -195,7 +195,7 @@ const CHECKOUT_BUCKETS: usize = 2048;
 
 /// Deterministic hash of a checkout-relative path for [`CheckoutCache`] (rule 25, rule 75).
 fn checkout_hash(inner: &str) -> u64 {
-    core::hash::BuildHasher::hash_one(&blaze_hash::FixedState, inner)
+    core::hash::BuildHasher::hash_one(&foldhash::fast::FixedState::default(), inner)
 }
 
 /// Result of reading one checkout file (`/0/<inner>`) once per [`SyncLazyTrees`] lifetime

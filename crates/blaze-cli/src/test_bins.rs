@@ -637,7 +637,7 @@ struct BinProtocol<'a, S, T> {
     evidence: Scratch<OwnerEvidence>,
     /// The binaries whose code could not be made ([`BinServeWhy::spoils_binary`]), each once:
     /// a later peer of one is refused at its handshake, never served again (no retry).
-    unservable: Covariant<'a, blaze_hash::Set<usize>>,
+    unservable: Covariant<'a, hashbrown::HashSet<usize, foldhash::fast::FixedState>>,
     tables: Alloc<'static>,
     alloc: Alloc<'a>,
 }
@@ -658,7 +658,7 @@ impl<'a, S, T> BinProtocol<'a, S, T> {
             conns: { Scratch::new(alloc) },
             free_slots: { Scratch::new(alloc) },
             evidence: { Scratch::new(alloc) },
-            unservable: Covariant::new(blaze_hash::Set::empty(), alloc),
+            unservable: Covariant::new(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             tables,
             alloc,
         }
@@ -2905,7 +2905,8 @@ use super::{
         interpret_listener_poll, prepare_shared_row_stub_files, read_file_posix, with_cstr,
         write_small_file_posix,
     };
-    use blaze_hash::{FixedState, Set, SetOpts};
+    use foldhash::fast::FixedState;
+use hashbrown::HashSet as Set;
     use blaze_launch::wire::run::{Down, Needed, Symbol, Up};
     use blaze_launch::wire::{RecordId, split};
     use blaze_launch::{Slot, Tier};
@@ -2980,7 +2981,7 @@ use super::{
             let mut verified = { Scratch::with_capacity(bin_count, alloc) };
             let mut warm_counts = { Scratch::with_capacity(bin_count, alloc) };
             for _ in 0..bin_count {
-                verified.push(Set::new(SetOpts { hasher: FixedState::default(), alloc: tables, capacity: None }));
+                verified.push(Set::with_hasher_in(FixedState::default(), tables));
                 warm_counts.push(0);
             }
             Self {
@@ -3183,7 +3184,7 @@ use super::{
         let mut oracle_bztv: Scratch<Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>>> =
             { Scratch::with_capacity(BIN_COUNT, alloc) };
         for _ in 0..BIN_COUNT {
-            oracle_bztv.push(Set::new(SetOpts { hasher: FixedState::default(), alloc, capacity: None }));
+            oracle_bztv.push(Set::with_hasher_in(FixedState::default(), alloc));
         }
         let cert_today = Certificate::for_tests([0x42; 32]);
         let cert_stale = Certificate::for_tests([0x99; 32]);
@@ -3640,9 +3641,9 @@ use super::{
                     let stale = *cert_stale.bytes();
                     encode_verified(today, today, pairs.as_slice(), &[], &mut bytes);
                     let mut reloaded_closed: Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>> =
-                        Set::new(SetOpts { hasher: FixedState::default(), alloc, capacity: None });
+                        Set::with_hasher_in(FixedState::default(), alloc);
                     let mut reloaded_ws: Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>> =
-                        Set::new(SetOpts { hasher: FixedState::default(), alloc, capacity: None });
+                        Set::with_hasher_in(FixedState::default(), alloc);
                     match decode_verified_status(bytes.as_slice(), today, today, &mut reloaded_closed, &mut reloaded_ws) {
                         VerifiedDecode::Loaded(n, 0) if n == oset.len() => {
                             for pair in oset.iter() {
@@ -3656,9 +3657,9 @@ use super::{
                         }
                     }
                     let mut stale_closed: Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>> =
-                        Set::new(SetOpts { hasher: FixedState::default(), alloc, capacity: None });
+                        Set::with_hasher_in(FixedState::default(), alloc);
                     let mut stale_ws: Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>> =
-                        Set::new(SetOpts { hasher: FixedState::default(), alloc, capacity: None });
+                        Set::with_hasher_in(FixedState::default(), alloc);
                     if decode_verified_status(bytes.as_slice(), stale, stale, &mut stale_closed, &mut stale_ws)
                         != VerifiedDecode::StaleCertificate
                     {
@@ -3670,9 +3671,9 @@ use super::{
                     let truncated = bytes.len().saturating_sub(1);
                     bytes.truncate(truncated);
                     let mut corrupt_closed: Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>> =
-                        Set::new(SetOpts { hasher: FixedState::default(), alloc, capacity: None });
+                        Set::with_hasher_in(FixedState::default(), alloc);
                     let mut corrupt_ws: Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>> =
-                        Set::new(SetOpts { hasher: FixedState::default(), alloc, capacity: None });
+                        Set::with_hasher_in(FixedState::default(), alloc);
                     if decode_verified_status(bytes.as_slice(), today, today, &mut corrupt_closed, &mut corrupt_ws)
                         != VerifiedDecode::Corrupt
                     {

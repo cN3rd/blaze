@@ -28,7 +28,9 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_hash::{BuildKeyHasher, FixedState, Map, MapOpts};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_ids::Hasher as Blake3Hasher;
 use blaze_own::{Alloc, AllocFailure, cap::Vec};
 
@@ -557,11 +559,7 @@ impl<A: Allocator + Copy> SuperoptCache<A> {
     /// Creates an empty persistent superoptimizer cache in `alloc`.
     pub fn new_in(alloc: A) -> Self {
         Self {
-            entries: Map::new(MapOpts {
-                hasher: BuildKeyHasher::default(),
-                alloc,
-                capacity: None,
-            }),
+            entries: Map::with_hasher_in(BuildKeyHasher::default(), alloc),
         }
     }
 
@@ -678,11 +676,7 @@ impl<A: Allocator + Copy> SuperoptCache<A> {
         if count > payload.len().saturating_sub(pos) / 33 {
             return Err(CacheDecodeError::Truncated);
         }
-        let mut entries = Map::try_new(MapOpts {
-            hasher: BuildKeyHasher::default(),
-            alloc,
-            capacity: Some(count),
-        }).map_err(CacheDecodeError::Allocation)?;
+        let mut entries = Map::with_capacity_and_hasher_in(count, BuildKeyHasher::default(), alloc);
 
         for _ in 0..count {
             let digest = read_digest(payload, &mut pos).ok_or(CacheDecodeError::Truncated)?;
@@ -1005,7 +999,7 @@ impl<'a, A: Allocator + Copy> MachEGraph<'a, A> {
         Self {
             uf: UnionFind::new(64, scratch),
             classes: scratch_vec(64, scratch),
-            owners: Map::new(MapOpts { hasher: FixedState, alloc, capacity: Some(64) }),
+            owners: Map::with_capacity_and_hasher_in(64, FixedState::default(), alloc),
             total_nodes: 0,
             max_nodes,
         }

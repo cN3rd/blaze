@@ -12,7 +12,8 @@
 use blaze_own::cap::VecCompat;
 use blaze_build::layout::{LayoutCx, LayoutFacts, Layouts, Missing, ReprAttrs, Tail, ValidRange};
 use blaze_driver::world_hooks::FnAuthority;
-use blaze_hash::{Map, Set};
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_ids::Hasher;
 use blaze_scope::body_macros::Prepares;
 use blaze_typeck::zir::{InlineForKind, InlineForSite};
@@ -469,7 +470,7 @@ struct EnumVariantSpec {
 /// Written names and variant attributes from one head. Owned spellings let the
 /// lowered head's scratch go away.
 struct AdtSpelling {
-    names: Map<tc::Name, String>,
+    names: Map<tc::Name, String, foldhash::fast::FixedState>,
     tags: Vec<Option<String>>,
 }
 
@@ -480,7 +481,7 @@ impl AdtSpelling {
 }
 
 type SharedSpelling = Rc<AdtSpelling, Alloc<'static>>;
-type SpellingsByHead = Map<ItemKey, SharedSpelling>;
+type SpellingsByHead = Map<ItemKey, SharedSpelling, foldhash::fast::FixedState>;
 
 enum AdtReadError {
     Head(HeadError),
@@ -841,11 +842,11 @@ fn head_spelling<'n, S: NamesSource<'n>>(
     let mut scoped = ACTIVE_SPELLINGS.borrow_mut();
     let cache = scoped.as_mut().unwrap_or(local);
     let by_head = cache.by_head.get_or_insert_with(|| {
-        Covariant::new(Map::empty(), alloc)
+        Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)
     });
     let alloc = by_head.get().1;
     match by_head.entry(item) {
-        blaze_hash::Entry::Occupied(entry) => {
+        hashbrown::hash_map::Entry::Occupied(entry) => {
             // Replay the crate-wide reads made by signature lowering for this body.
             if let Some(krate) = r.names.crate_of(lib) {
                 let _ = r.names.cfg_atoms(krate);
@@ -857,13 +858,13 @@ fn head_spelling<'n, S: NamesSource<'n>>(
             tests::count(tests::Work::HeadHit);
             Ok(entry.get().clone())
         }
-        blaze_hash::Entry::Vacant(entry) => {
+        hashbrown::hash_map::Entry::Vacant(entry) => {
             #[cfg(test)]
             tests::count(tests::Work::Head);
             let spelling = super::heads::with_lowered(r.names, lib, text, |view| -> Result<SharedSpelling, HeadError> {
                 let spell = Spelling::of_in_typed(view, r.store.work_alloc(), lib)
                     .map_err(|why| HeadError::item(lib, why))?;
-                let mut names = Map::with_capacity(view.names.len());
+                let mut names = Map::with_capacity_and_hasher(view.names.len(), foldhash::fast::FixedState::default());
                 for &hash in view.names.iter() {
                     let name = tc::Name(hash);
                     if let Ok(text) = spell.get(name) {
@@ -4644,7 +4645,7 @@ pub fn specialize_generic_inline_fors<'n>(
 ) -> Result<OwnedVec<'static, SpecializedBody<'n>>, CheckFail> {
     let alloc = r.store.work_alloc();
     {
-        let mut generic_inline = Covariant::new(Set::empty(), alloc);
+        let mut generic_inline = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         for m in mains.iter() {
             if !m.typeck.inline_fors.is_empty() {
                 generic_inline.insert(m.owner);
@@ -4661,8 +4662,8 @@ pub fn specialize_generic_inline_fors<'n>(
         }
 
         // Track already-seen reached fns & bodies so merging sub-censuses never duplicates rows.
-        let mut seen_fns = Covariant::new(Set::empty(), alloc);
-        let mut seen_bodies = Covariant::new(Set::empty(), alloc);
+        let mut seen_fns = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut seen_bodies = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         for m in mains.iter() {
             seen_fns.insert(m.owner);
             seen_bodies.insert(m.owner);

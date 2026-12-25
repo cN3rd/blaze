@@ -51,7 +51,7 @@ use blaze_drive::key::ABSENT;
 use blaze_drive::view::{MemberView, ViewKey, ViewPlan, at_view};
 use blaze_drive::{Kind, Locate, Name};
 use blaze_engine::{CellId, Task, View};
-use blaze_hash::HashSet;
+use hashbrown::HashSet;
 use blaze_ids::ContentId;
 use std::vec::Vec;
 use blaze_run::guarded::GuardedVec;
@@ -424,11 +424,11 @@ fn walk_files(
     root: Name,
     test: Tri,
     found: &[FoundEdge],
-    test_cut: Option<&mut HashSet<Name, blaze_own::Alloc<'static>>>,
+    test_cut: Option<&mut HashSet<Name, foldhash::fast::FixedState, blaze_own::Alloc<'static>>>,
     g: blaze_own::Alloc<'static>,
 ) -> Result<Scratch<Name>, Unoutlined> {
     { let alloc = g;
-        let mut seen = HashSet::new_in(g);
+        let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), g);
         let mut reached = Scratch::new(alloc);
         let mut next: Scratch<Name> = Scratch::new(alloc);
         let mut cut_next: Scratch<Name> = Scratch::new(alloc);
@@ -691,7 +691,7 @@ struct LazyReach<'r> {
     members: blaze_own::Rc<crate::engine_members_record::View<'r>, blaze_own::Alloc<'static>>,
     /// Crate-list index (`at: u32`) for each ranked unit `0..units.len()`, in rank order.
     member_at: Scratch<u32>,
-    cache: core::cell::RefCell<blaze_hash::Map<Name, usize, blaze_hash::BuildKeyHasher, blaze_own::Alloc<'static>>>,
+    cache: core::cell::RefCell<hashbrown::HashMap<Name, usize, foldhash::fast::FixedState, blaze_own::Alloc<'static>>>,
     // Stable slots let earlier borrowers keep their slices across later queries and
     // materialization. Their guards release all per-file allocations with the reach.
     matches: [core::cell::OnceCell<Scratch<(Name, u32)>>; LAZY_REACH_MATERIALIZE_AT],
@@ -719,7 +719,7 @@ impl<'r> LazyReach<'r> {
         Self {
             members,
             member_at,
-            cache: core::cell::RefCell::new(blaze_hash::Map::new_in(alloc)),
+            cache: core::cell::RefCell::new(hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
             matches: [const { core::cell::OnceCell::new() }; LAZY_REACH_MATERIALIZE_AT],
             flat: core::cell::OnceCell::new(),
             alloc,
@@ -872,7 +872,7 @@ impl Reach {
             }
             by_root.sort_unstable();
             let mut files: Scratch<(Name, u32)> = Scratch::new(alloc);
-            let mut test_cut = HashSet::new_in(g);
+            let mut test_cut = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), g);
             let cuts = PlanCuts::of(outlined, g);
             for group in crate::adjacent_runs(&by_root, |a, b| (a.0, a.1) == (b.0, b.1)) {
                 let Some(&(root, _, rank)) = group.first() else { break };
@@ -968,7 +968,7 @@ impl Reach {
     /// `ready_pre_heads` so every member reaching an entering `Signature` task has its complete
     /// module tree outlined before `HeadsStage::run_phase` runs.
     pub(crate) fn roots_reaching(&self, files: &[Name], out: &mut blaze_own::cap::Vec<Name>, alloc: blaze_own::Alloc<'_>) {
-        let mut visited = HashSet::new_in(alloc);
+        let mut visited = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for &file in files {
             for &(_, rank) in self.ranks(file) {
                 if visited.insert(rank) {
@@ -1314,7 +1314,7 @@ fn by_file<'o, 'f>(outlined: &'o [Outlined<'_>], frame: &'f Frame) -> GuardedVec
 /// Multiple editions can name a path, so deduplicate by path, not file name.
 fn parent_paths<'o, 'f>(outlined: &'o [Outlined<'_>], frame: &'f Frame) -> GuardedVec<(&'o [u8], usize)> {
     let mut parents = GuardedVec::new_in(frame.arena().alloc());
-    let mut seen = HashSet::new_in(frame);
+    let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), frame);
     for (at, one) in outlined.iter().enumerate() {
         let Ok(record) = &one.made else { continue };
         for part in record.parts.iter() {

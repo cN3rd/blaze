@@ -291,6 +291,7 @@ dependencies = [
  "blaze-own",
  "blaze-query",
  "blaze-typeck",
+ "hashbrown",
 ]
 
 [[package]]
@@ -329,7 +330,7 @@ dependencies = [
  "blaze-build-script",
  "blaze-expand",
  "blaze-fetch",
- "blaze-hash",
+ "blaze-fnv",
  "blaze-ids",
  "blaze-json-check",
  "blaze-manifest",
@@ -363,12 +364,14 @@ dependencies = [
 name = "blaze-c"
 version = "0.0.0"
 dependencies = [
+ "blaze-fnv",
  "blaze-format-core",
- "blaze-hash",
  "blaze-ids",
  "blaze-own",
  "blaze-sim",
  "const-hex",
+ "foldhash",
+ "hashbrown",
 ]
 
 [[package]]
@@ -388,7 +391,6 @@ dependencies = [
  "blake3",
  "blaze-core",
  "blaze-format",
- "blaze-hash",
  "blaze-ids",
  "blaze-int",
  "blaze-keyed",
@@ -400,6 +402,9 @@ dependencies = [
  "blaze-sys",
  "const-hex",
  "crossbeam-queue",
+ "foldhash",
+ "hashbrown",
+ "papaya",
  "parking_lot 0.13.0",
  "serde",
  "serde_json",
@@ -492,7 +497,6 @@ dependencies = [
  "blaze-export",
  "blaze-fetch",
  "blaze-format",
- "blaze-hash",
  "blaze-id",
  "blaze-ids",
  "blaze-json-check",
@@ -531,6 +535,10 @@ dependencies = [
  "ed25519-dalek",
  "edition",
  "flate2",
+ "foldhash",
+ "hashbrown",
+ "indexmap",
+ "papaya",
  "parking_lot 0.13.0",
  "parser",
  "serde",
@@ -581,7 +589,6 @@ dependencies = [
  "blaze-expand",
  "blaze-export",
  "blaze-fetch",
- "blaze-hash",
  "blaze-ids",
  "blaze-ladder",
  "blaze-lir",
@@ -604,6 +611,8 @@ dependencies = [
  "blaze-world",
  "blaze-zir",
  "const-hex",
+ "foldhash",
+ "hashbrown",
  "parking_lot 0.13.0",
 ]
 
@@ -680,7 +689,6 @@ dependencies = [
  "blaze-cli-ui",
  "blaze-core",
  "blaze-emit",
- "blaze-hash",
  "blaze-ids",
  "blaze-keyed",
  "blaze-ladder",
@@ -696,6 +704,8 @@ dependencies = [
  "blaze-text",
  "blaze-tool-rt",
  "const-hex",
+ "foldhash",
+ "hashbrown",
 ]
 
 [[package]]
@@ -724,7 +734,6 @@ version = "0.0.0"
 dependencies = [
  "blake3",
  "blaze-cap",
- "blaze-hash",
  "blaze-own",
  "blaze-paths",
  "blaze-run",
@@ -732,6 +741,8 @@ dependencies = [
  "blaze-text",
  "blaze-tool-rt",
  "const-hex",
+ "foldhash",
+ "indexmap",
 ]
 
 [[package]]
@@ -792,7 +803,6 @@ dependencies = [
  "blaze-drive",
  "blaze-emit",
  "blaze-fetch",
- "blaze-hash",
  "blaze-ids",
  "blaze-json-check",
  "blaze-keyed",
@@ -812,6 +822,8 @@ dependencies = [
  "blaze-typeck",
  "const-hex",
  "edition",
+ "foldhash",
+ "hashbrown",
  "serde",
  "serde_json",
  "sha1",
@@ -922,7 +934,6 @@ dependencies = [
  "blaze-comptime",
  "blaze-consteval",
  "blaze-expand",
- "blaze-hash",
  "blaze-id",
  "blaze-ids",
  "blaze-mem",
@@ -933,6 +944,9 @@ dependencies = [
  "blaze-ty",
  "blaze-typeck",
  "blaze-zir",
+ "foldhash",
+ "hashbrown",
+ "indexmap",
 ]
 
 [[package]]
@@ -942,7 +956,7 @@ dependencies = [
  "base64 0.22.1",
  "blaze-alloc-count",
  "blaze-check",
- "blaze-hash",
+ "blaze-fnv",
  "blaze-ids",
  "blaze-int",
  "blaze-machine",
@@ -954,6 +968,9 @@ dependencies = [
  "blaze-sys",
  "const-hex",
  "crossbeam-queue",
+ "foldhash",
+ "hashbrown",
+ "papaya",
  "parking_lot 0.13.0",
  "rand_xoshiro",
  "url",
@@ -964,7 +981,7 @@ name = "blaze-drive"
 version = "0.0.0"
 dependencies = [
  "blaze-fetch",
- "blaze-hash",
+ "blaze-fnv",
  "blaze-id",
  "blaze-ids",
  "blaze-manifest",
@@ -973,6 +990,7 @@ dependencies = [
  "blaze-text",
  "blaze-unit-graph",
  "const-hex",
+ "foldhash",
 ]
 
 [[package]]
@@ -1062,10 +1080,12 @@ version = "0.0.0"
 dependencies = [
  "blaze-answer",
  "blaze-drive",
- "blaze-hash",
  "blaze-id",
+ "blaze-ids",
  "blaze-own",
  "blaze-sim",
+ "foldhash",
+ "hashbrown",
 ]
 
 [[package]]
@@ -1086,8 +1106,8 @@ dependencies = [
 name = "blaze-expand"
 version = "0.0.0"
 dependencies = [
+ "blaze-fnv",
  "blaze-format",
- "blaze-hash",
  "blaze-id",
  "blaze-ids",
  "blaze-mem",
@@ -1113,7 +1133,6 @@ dependencies = [
  "blaze-emit",
  "blaze-export",
  "blaze-exttsp",
- "blaze-hash",
  "blaze-icf",
  "blaze-ids",
  "blaze-lir",
@@ -1127,6 +1146,8 @@ dependencies = [
  "blaze-tier",
  "blaze-unwind",
  "const-hex",
+ "foldhash",
+ "hashbrown",
  "leb128",
  "sha2",
 ]
@@ -1189,6 +1210,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "blaze-fnv"
+version = "0.0.0"
+
+[[package]]
 name = "blaze-formal"
 version = "0.0.0"
 dependencies = [
@@ -1221,21 +1246,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-hash"
-version = "0.0.0"
-dependencies = [
- "blaze-alloc-count",
- "blaze-check",
- "blaze-own",
- "blaze-reclaim",
- "blaze-sim",
- "foldhash",
- "hashbrown",
- "parking_lot 0.13.0",
- "spin",
-]
-
-[[package]]
 name = "blaze-icf"
 version = "0.0.0"
 dependencies = [
@@ -1248,10 +1258,11 @@ dependencies = [
 name = "blaze-id"
 version = "0.0.0"
 dependencies = [
- "blaze-hash",
  "blaze-ids",
  "blaze-own",
  "blaze-sim",
+ "foldhash",
+ "hashbrown",
 ]
 
 [[package]]
@@ -1261,7 +1272,6 @@ dependencies = [
  "blake3",
  "blaze-alloc-count",
  "blaze-check",
- "blaze-hash",
  "blaze-ids",
  "blaze-int",
  "blaze-mem",
@@ -1270,6 +1280,7 @@ dependencies = [
  "blaze-roots",
  "blaze-sim",
  "const-hex",
+ "foldhash",
  "hashbrown",
  "parking_lot 0.13.0",
  "rand_xoshiro",
@@ -1319,10 +1330,11 @@ dependencies = [
 name = "blaze-kit"
 version = "0.0.0"
 dependencies = [
- "blaze-hash",
  "blaze-int",
  "blaze-own",
  "blaze-sim",
+ "foldhash",
+ "hashbrown",
  "leb128",
 ]
 
@@ -1349,8 +1361,8 @@ dependencies = [
  "blaze-export",
  "blaze-fetch",
  "blaze-flow",
+ "blaze-fnv",
  "blaze-format",
- "blaze-hash",
  "blaze-id",
  "blaze-ids",
  "blaze-impls",
@@ -1379,6 +1391,10 @@ dependencies = [
  "blaze-zir",
  "const-hex",
  "edition",
+ "foldhash",
+ "hashbrown",
+ "indexmap",
+ "papaya",
  "parking_lot 0.13.0",
  "parser",
 ]
@@ -1494,7 +1510,7 @@ name = "blaze-lint"
 version = "0.0.0"
 dependencies = [
  "blake3",
- "blaze-hash",
+ "blaze-fnv",
  "blaze-lex",
  "blaze-lint-defs",
  "blaze-own",
@@ -1504,6 +1520,8 @@ dependencies = [
  "blaze-text",
  "blaze-zir",
  "edition",
+ "foldhash",
+ "hashbrown",
  "memchr",
 ]
 
@@ -1526,13 +1544,16 @@ version = "0.0.0"
 dependencies = [
  "blake3",
  "blaze-cert",
+ "blaze-fnv",
  "blaze-format",
- "blaze-hash",
  "blaze-ids",
  "blaze-own",
  "blaze-portable-pgo",
  "blaze-sim",
  "const-hex",
+ "foldhash",
+ "hashbrown",
+ "indexmap",
 ]
 
 [[package]]
@@ -1587,11 +1608,12 @@ name = "blaze-native"
 version = "0.0.0"
 dependencies = [
  "blaze-code",
- "blaze-hash",
  "blaze-native-object",
  "blaze-own",
  "blaze-tbd",
  "blaze-unwind",
+ "foldhash",
+ "hashbrown",
  "object",
 ]
 
@@ -1611,6 +1633,8 @@ dependencies = [
  "blaze-fixed",
  "blaze-int",
  "blaze-sim",
+ "foldhash",
+ "hashbrown",
  "memchr",
 ]
 
@@ -1696,9 +1720,10 @@ name = "blaze-profile"
 version = "0.0.0"
 dependencies = [
  "blake3",
- "blaze-hash",
  "blaze-ids",
  "blaze-own",
+ "foldhash",
+ "hashbrown",
 ]
 
 [[package]]
@@ -1778,12 +1803,14 @@ dependencies = [
  "blake3",
  "blaze-code",
  "blaze-format",
- "blaze-hash",
  "blaze-launch",
  "blaze-own",
  "blaze-paths",
  "blaze-sim",
  "const-hex",
+ "foldhash",
+ "hashbrown",
+ "indexmap",
 ]
 
 [[package]]
@@ -1795,7 +1822,6 @@ dependencies = [
  "blaze-columns",
  "blaze-expand",
  "blaze-format",
- "blaze-hash",
  "blaze-id",
  "blaze-ids",
  "blaze-lib-features",
@@ -1812,7 +1838,10 @@ dependencies = [
  "blaze-zir",
  "const-hex",
  "edition",
+ "foldhash",
+ "hashbrown",
  "leb128",
+ "papaya",
  "parking_lot 0.13.0",
  "target-features",
  "unicode-ident",
@@ -1857,10 +1886,13 @@ dependencies = [
 name = "blaze-solve"
 version = "0.0.0"
 dependencies = [
- "blaze-hash",
+ "blaze-fnv",
  "blaze-mem",
  "blaze-own",
  "blaze-sim",
+ "foldhash",
+ "hashbrown",
+ "indexmap",
 ]
 
 [[package]]
@@ -1887,8 +1919,8 @@ dependencies = [
  "blaze-columns",
  "blaze-comptime",
  "blaze-core",
+ "blaze-fnv",
  "blaze-format",
- "blaze-hash",
  "blaze-ids",
  "blaze-int",
  "blaze-json-check",
@@ -1911,11 +1943,15 @@ dependencies = [
  "crc32fast",
  "ed25519-dalek",
  "flate2",
+ "foldhash",
  "glob",
+ "hashbrown",
  "hmac",
+ "indexmap",
  "leb128",
  "memchr",
  "minicbor",
+ "papaya",
  "parking_lot 0.13.0",
  "rand_xoshiro",
  "regex",
@@ -1937,11 +1973,12 @@ name = "blaze-surface"
 version = "0.0.0"
 dependencies = [
  "blaze-format",
- "blaze-hash",
  "blaze-id",
  "blaze-own",
  "blaze-sim",
  "const-hex",
+ "foldhash",
+ "hashbrown",
  "unicode-normalization",
 ]
 
@@ -1956,10 +1993,11 @@ dependencies = [
 name = "blaze-tab"
 version = "0.0.0"
 dependencies = [
- "blaze-hash",
  "blaze-json-check",
  "blaze-own",
  "const-hex",
+ "foldhash",
+ "indexmap",
  "serde",
  "serde_json",
  "serde_path_to_error",
@@ -1994,12 +2032,13 @@ name = "blaze-tokens"
 version = "0.0.0"
 dependencies = [
  "blaze-format-core",
- "blaze-hash",
  "blaze-id",
  "blaze-ids",
  "blaze-own",
  "blaze-std",
  "blaze-surface",
+ "foldhash",
+ "hashbrown",
  "parser",
 ]
 
@@ -2077,9 +2116,9 @@ dependencies = [
  "blaze-comptime",
  "blaze-expand",
  "blaze-flow",
+ "blaze-fnv",
  "blaze-formal",
  "blaze-format-core",
- "blaze-hash",
  "blaze-id",
  "blaze-ids",
  "blaze-lint-defs",
@@ -2092,6 +2131,9 @@ dependencies = [
  "blaze-typeck",
  "blaze-zir",
  "edition",
+ "foldhash",
+ "hashbrown",
+ "indexmap",
  "regex-automata",
  "regex-syntax",
 ]
@@ -2165,14 +2207,16 @@ dependencies = [
  "blake3",
  "blaze-comptime",
  "blaze-expand",
+ "blaze-fnv",
  "blaze-format",
- "blaze-hash",
  "blaze-ids",
  "blaze-lex",
  "blaze-own",
  "blaze-sim",
  "blaze-surface",
  "blaze-tokens",
+ "foldhash",
+ "hashbrown",
  "leb128",
  "memchr",
  "parser",
@@ -3160,6 +3204,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "papaya"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da2442474a9404698c42509b8967f437249dbc7b50493e83020333d3943ec0ae"
+dependencies = [
+ "equivalent",
+ "seize",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3236,7 +3290,7 @@ dependencies = [
  "blaze-alloc-count",
  "blaze-cli-source",
  "blaze-core",
- "blaze-hash",
+ "blaze-fnv",
  "blaze-ids",
  "blaze-int",
  "blaze-mem",
@@ -3578,6 +3632,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "seize"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b55fb86dfd3a2f5f76ea78310a88f96c4ea21a3031f8d212443d56123fd0521"
+dependencies = [
+ "libc",
+ "windows-sys",
+]
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3803,10 +3867,11 @@ dependencies = [
 name = "target-features"
 version = "0.0.0"
 dependencies = [
- "blaze-hash",
  "blaze-ids",
  "blaze-own",
  "blaze-sim",
+ "foldhash",
+ "hashbrown",
 ]
 
 [[package]]
@@ -4273,7 +4338,7 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "blake3",
- "blaze-hash",
+ "blaze-fnv",
  "blaze-lex",
  "blaze-lint",
  "blaze-own",

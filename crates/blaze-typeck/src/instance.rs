@@ -16,7 +16,9 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
-use blaze_hash::{FixedState, Map, MapOpts, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec as Column;
 use crate::error::table_alloc;
@@ -291,7 +293,7 @@ impl<'a> FreshRegions<'a> {
     fn new(cx: &InferCtxIn<'a, '_>) -> Self {
         Self {
             universe: cx.terms.cx.vars.universe(),
-            vars: Map::new(MapOpts { hasher: FixedState, alloc: cx.alloc(), capacity: None }),
+            vars: Map::with_hasher_in(FixedState::default(), cx.alloc()),
         }
     }
 
@@ -1059,7 +1061,7 @@ pub(crate) fn unique_impls<'a>(
 ) -> impl Iterator<Item = ItemKey> + 'a {
     let len = earlier.len().saturating_add(items.len());
     let mut seen = (!items.is_empty() && len > crate::machine::NAME_HASH_THRESHOLD).then(|| {
-        let mut set = Set::new(SetOpts { hasher: FixedState, alloc, capacity: Some(len.min(INITIAL_CAPACITY_LIMIT)) });
+        let mut set = Set::with_capacity_and_hasher_in(len.min(INITIAL_CAPACITY_LIMIT), FixedState::default(), alloc);
         for &imp in earlier {
             set.insert(imp);
         }
@@ -1569,7 +1571,7 @@ fn resolve_in<W: World>(
     // defining impl; RFC 1210: an impl that does not define an item inherits it). The pinned
     // core's zip.rs: `impl ZipImpl for Zip<A, B> where A: TrustedRandomAccess, ..` defines no
     // `fold`; it inherits the final `fold` of the `TrustedRandomAccessNoCoerce` impl it
-    // specializes (t1800: `Zip<Map<Iter<u8>, ..>, IterMut<u8>>::fold` ran the trait's bodiless
+    // specializes (t1800: `Zip<Map<Iter<u8>, .., foldhash::fast::FixedState>, IterMut<u8>>::fold` ran the trait's bodiless
     // `ZipImpl::fold`). Every holding impl but the selected one is its ancestor, and ancestors
     // are a chain, so the nearest that defines the item is the most specific of those; its
     // arguments are its own match at the goal (the translation, ground).

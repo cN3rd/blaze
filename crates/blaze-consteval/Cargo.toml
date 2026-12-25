@@ -15,6 +15,9 @@ doctest = false
 
 # Zero third-party crates.
 [dependencies]
+foldhash.workspace = true
+indexmap.workspace = true
+hashbrown.workspace = true
 blaze-air.workspace = true
 # The input: the body form (`BodyView`), the check's record (`Checked`), portable types, `Def`, `Adt`.
 blaze-typeck = { path = "../blaze-typeck", default-features = false }
@@ -30,7 +33,6 @@ blaze-own.workspace = true
 blaze-ids = { path = "../blaze-ids", default-features = false }
 # The unit's code by item and arguments (`Codes`). By path: the workspace entry turns on serde
 # and the shared tables.
-blaze-hash = { path = "../blaze-hash", default-features = false }
 # The fixture only (`testing`): bodies written as Rust text, lowered as the driver lowers them.
 blaze-zir = { workspace = true, optional = true }
 

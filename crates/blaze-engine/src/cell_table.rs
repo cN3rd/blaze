@@ -13,7 +13,7 @@ pub(crate) fn fold_words(mut hash: u64, bytes: &[u8]) -> u64 {
     let mut rest = bytes;
     while let [a, b, c, d, e, f, g, h, tail @ ..] = rest {
         let part = u64::from_le_bytes([*a, *b, *c, *d, *e, *f, *g, *h]);
-        hash = blaze_hash::fold_part(hash, part);
+        hash = blaze_ids::fold_part(hash, part);
         rest = tail;
     }
     // Fixed-width IDs always end on a word boundary. Zero-extend a partial
@@ -23,7 +23,7 @@ pub(crate) fn fold_words(mut hash: u64, bytes: &[u8]) -> u64 {
         for (dst, &src) in tail.iter_mut().zip(rest) {
             *dst = src;
         }
-        hash = blaze_hash::fold_part(hash, u64::from_le_bytes(tail));
+        hash = blaze_ids::fold_part(hash, u64::from_le_bytes(tail));
     }
     hash
 }
@@ -34,7 +34,7 @@ fn tag(id: &CellId) -> u64 {
     let subject = &id.of.subject.0;
     let [_, _, _, _, _, _, _, _, suffix @ ..] = subject;
     let hash = fold_words(0, suffix);
-    blaze_hash::digest_word(subject) ^ fold_words(hash, &id.cell.0)
+    blaze_ids::digest_word(subject) ^ fold_words(hash, &id.cell.0)
 }
 
 // Equal tags, selectors and subject[8..] imply equal subject[0..8] by cancellation.

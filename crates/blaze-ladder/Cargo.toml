@@ -14,6 +14,11 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+papaya.workspace = true
+blaze-fnv.workspace = true
+indexmap.workspace = true
+foldhash.workspace = true
+hashbrown.workspace = true
 parking_lot.workspace = true
 blaze-driver.workspace = true
 blaze-air.workspace = true
@@ -46,7 +51,6 @@ blaze-ty.workspace = true
 # (tests/front2_solver_cost.rs names its question kinds too).
 blaze-solve = { workspace = true }
 blaze-own = { workspace = true, features = ["std"] }
-blaze-hash.workspace = true
 # Keys, symbols and record ids as hex (a native record's identifier, error lines).
 const-hex.workspace = true
 # The command's frame: a body's local items are kept in it for the command (front2/locals.rs).

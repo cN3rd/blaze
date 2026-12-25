@@ -10,8 +10,9 @@
 #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
 use blaze_air::const_eval_seam::ConstUsingCaps;
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_own::{Alloc, Soa, Vec, blaze_int::Cast};
 use blaze_ty::effect_ty::EffectRow;
 
@@ -2072,15 +2073,15 @@ pub struct Reads<'w, 'a, W: World> {
     /// ([`Asking::repeat`]): the world's reads of it were recorded at its first answer, so a
     /// world that records them mutes the second. A hole is not in it (the next ask may be
     /// answered, by reads the hole's did not make).
-    heard: blaze_hash::HashSet<Question, Alloc<'a>>,
+    heard: hashbrown::HashSet<Question, foldhash::fast::FixedState, Alloc<'a>>,
     /// Per-run `(Question -> recorded digest)` memo: once a question has been answered `Ok` and
     /// hashed into `entries`, repeat reads in the same `Reads` run skip re-running `StableHasher`
     /// (`Hashes::rooted` / `hash_of`), skip duplicate `entries` pushes, and answer `recorded(q)`
     /// in O(1) instead of scanning `entries`.
-    digests: HashMap<Question, Option<u64>, Alloc<'a>>,
+    digests: HashMap<Question, Option<u64>, foldhash::fast::FixedState, Alloc<'a>>,
     /// Parameters besides `Self` for traits already checked by `impl_header`. The first
     /// successful read records the trait digest for this run. Holes never enter this map.
-    trait_arities: HashMap<ItemKey, u32, Alloc<'a>>,
+    trait_arities: HashMap<ItemKey, u32, foldhash::fast::FixedState, Alloc<'a>>,
     #[cfg(target_has_atomic = "64")]
     run_id: u64,
 }
@@ -2090,8 +2091,8 @@ pub struct Reads<'w, 'a, W: World> {
 /// outlives the answers it was read from.
 pub(crate) struct Hashes<'a> {
     alloc: Alloc<'a>,
-    seen: HashMap<crate::portable::MemoIdentity, u32, Alloc<'a>>,
-    memo: HashMap<(u32, u32), u64, Alloc<'a>>,
+    seen: HashMap<crate::portable::MemoIdentity, u32, foldhash::fast::FixedState, Alloc<'a>>,
+    memo: HashMap<(u32, u32), u64, foldhash::fast::FixedState, Alloc<'a>>,
     roots: Vec<Root, Alloc<'a>>,
     work: blaze_own::cap::Vec<(u32, bool)>,
     kids: blaze_own::cap::Vec<u32>,
@@ -2101,8 +2102,8 @@ impl<'a> Hashes<'a> {
     fn new_in(alloc: Alloc<'a>) -> Hashes<'a> {
         Hashes {
             alloc,
-            seen: HashMap::new_in(alloc),
-            memo: HashMap::new_in(alloc),
+            seen: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            memo: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             roots: Vec::new_in(alloc),
             work: Vec::new(),
             kids: Vec::new(),
@@ -2758,9 +2759,9 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
             log,
             tally,
             hashes: Hashes::new_in(alloc),
-            heard: blaze_hash::HashSet::new_in(alloc),
-            digests: HashMap::new_in(alloc),
-            trait_arities: HashMap::new_in(alloc),
+            heard: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            digests: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            trait_arities: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             #[cfg(target_has_atomic = "64")]
             run_id: 0,
         }
@@ -2924,7 +2925,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
             self.structural_reads = None;
         }
         if got.is_ok() {
-            self.heard.try_get_or_insert_with(&q, |&key| key).map_err(crate::error::table_alloc)?;
+            self.heard.reserve_or_insert_with(&q, |&key| key).map_err(crate::error::table_alloc)?;
         }
         if let Some(l) = &mut self.log {
             let ask = Ask {
@@ -2947,7 +2948,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                     if d.is_some() {
                         self.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
                     }
-                    self.digests.try_get_or_insert_with(&q, |&key| (key, d)).map_err(crate::error::table_alloc)?;
+                    self.digests.reserve_or_insert_with(&q, |&key| (key, d)).map_err(crate::error::table_alloc)?;
                     if let Some(d) = d {
                         self.entries.push((q, d));
                     }
@@ -3001,7 +3002,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 None => Question::Path(bp.scope, PathIdx(i)),
             });
         }
-        let mut scopes = blaze_hash::HashSet::new_in(alloc);
+        let mut scopes = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for e in body.exprs {
             if let crate::body::Expr::MethodCall { scope, .. } = *e {
                 if !scopes.insert(scope) {

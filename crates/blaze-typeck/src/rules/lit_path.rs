@@ -10,7 +10,7 @@
 //! type first, then the traits in scope, as rustc's probe does without autoderef.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::HashSet;
+use hashbrown::HashSet;
 
 use crate::body::{BodyPath, IntSuffix, Lit, Segment};
 use crate::diag::{About, At, DiagCode, PendingDiag};
@@ -1141,7 +1141,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut found = None;
         let mut count = 0u32;
         // Count the first occurrence in world order, including invisible and denied items.
-        let mut seen = HashSet::new_in(self.alloc);
+        let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         for (i, cand) in cands.as_slice().iter().enumerate() {
             let duplicate = if cands.len() <= NAME_HASH_THRESHOLD {
                 cands.iter().take(i).any(|c| c.item == cand.item)
@@ -1227,7 +1227,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(super) fn item_param_bound_traits(
         &mut self, owner: ItemKey, i: u32, out: &mut blaze_own::cap::Vec<ItemKey>,
     ) -> Result<(), Stop> {
-        let mut seen = blaze_hash::HashSet::new_in(self.alloc);
+        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         for &key in out.iter() {
             seen.insert(key);
         }
@@ -1251,7 +1251,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn elaborate_bound_traits(&mut self, out: &mut blaze_own::cap::Vec<ItemKey>, start: usize) -> Result<(), Stop> {
         // The worklist is `out` itself from `start`: each distinct trait is pushed once, so it
         // ends after the world's traits at most.
-        let mut seen = blaze_hash::HashSet::new_in(self.alloc);
+        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         for &key in out.iter() {
             seen.insert(key);
         }

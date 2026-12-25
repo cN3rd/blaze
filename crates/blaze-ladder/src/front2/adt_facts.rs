@@ -1121,7 +1121,7 @@ fn lay_hashed<F: Arity + ?Sized>(
 /// nodes by discovery order so unrelated table entries cannot move a digest.
 fn hash_failed_type(h: &mut StableHasher, tys: tc::PTys<'_>, root: tc::PTy, alloc: Alloc<'_>) {
     let mut stack = Vec::new();
-    let mut seen = blaze_hash::HashMap::new_in(alloc);
+    let mut seen = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     stack.push(root);
     while let Some(ty) = stack.pop() {
         if let Some(&ordinal) = seen.get(&ty.0) {

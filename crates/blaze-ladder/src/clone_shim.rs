@@ -16,7 +16,7 @@ use core::cell::RefCell;
 
 use blaze_build::layout::LayoutFacts;
 use blaze_build::{BuildError, Instance};
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 use crate::guarded::{Covariant, guard};
@@ -271,7 +271,7 @@ fn capture_keys(
 ) -> Result<Option<List>, BuildError> {
     let mut captures = None;
     let mut todo = Vec::new();
-    let mut done = guard(Map::<PTy, bool>::empty(), alloc);
+    let mut done = guard(Map::<PTy, bool, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     todo.push((me, Some(0usize)));
     while let Some((ty, depth)) = todo.pop() {
         let Some(depth) = depth else {
@@ -397,7 +397,7 @@ pub(crate) struct Clones {
     clone: Option<ItemKey>,
     copy: Option<ItemKey>,
     /// Each ground Self's decision and the first caller whose world resolved it.
-    copies: RefCell<Covariant<'static, Map<PTy, (ClonePlan, usize)>>>,
+    copies: RefCell<Covariant<'static, Map<PTy, (ClonePlan, usize), foldhash::fast::FixedState>>>,
 }
 
 impl Clones {
@@ -407,7 +407,7 @@ impl Clones {
         Ok(Clones {
             clone: program.lang_trait_fn(LangItem::Clone, "clone"),
             copy: program.lang_item(LangItem::Copy)?,
-            copies: RefCell::new(Covariant::new(Map::empty(), alloc)),
+            copies: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
         })
     }
 

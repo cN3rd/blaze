@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use blaze_hash::fnv1a_64;
+use blaze_fnv::fnv1a_64;
 
 use super::{
     CrateSpec, SemVer, SparseIndexCache,

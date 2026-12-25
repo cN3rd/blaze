@@ -305,7 +305,7 @@ pub fn diff_images(
             items.push(DiffItem::EntryMismatch { left: left.entry, right: right.entry });
         }
         for (source, other, added) in [(left, right, false), (right, left, true)] {
-            let mut names = blaze_hash::Set::<&str>::new(blaze_hash::SetOpts { hasher: blaze_hash::FixedState, alloc: alloc::alloc::Global, capacity: Some(other.dylibs.len()) });
+            let mut names = hashbrown::HashSet::<&str, foldhash::fast::FixedState>::with_capacity_and_hasher(other.dylibs.len(), foldhash::fast::FixedState::default());
             for name in other.dylibs.iter() {
                 names.insert(name.as_str());
             }

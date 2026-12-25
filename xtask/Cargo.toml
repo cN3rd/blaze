@@ -11,6 +11,7 @@ rust-version.workspace = true
 repository.workspace = true
 
 [dependencies]
+blaze-fnv.workspace = true
 clap.workspace = true
 blake3.workspace = true
 blaze-script.workspace = true
@@ -22,7 +23,6 @@ blaze-lint.workspace = true
 # The workspace's one SHA-256, with no dependencies: `smoke` names the binary it ran by its hash.
 sha2.workspace = true
 # FNV-1a's one home: `lint_table`'s digest of its written file.
-blaze-hash.workspace = true
 blaze-zir.workspace = true
 blaze-surface.workspace = true
 # Hex, its one home: digests named in hex, a git source's commit, `%XX` and `\xNN` escapes.

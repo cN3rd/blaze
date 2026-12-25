@@ -176,8 +176,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if self.futures.is_empty() {
             return Ok(());
         }
-        let mut seen_expr = blaze_hash::HashSet::new_in(self.alloc);
-        let mut bound = blaze_hash::HashSet::new_in(self.alloc);
+        let mut seen_expr = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut bound = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let mut exprs = crate::scratch_vec::<ExprId>(self.alloc);
         let mut pats = crate::scratch_vec::<PatId>(self.alloc);
         let mut locals = crate::scratch_vec::<(PatId, Ty)>(self.alloc);

@@ -7,7 +7,7 @@
 //! checker identity comes from its container, kind and name ([`Keys::member`]).
 //! Its source identity is its member-row key ([`Keys::source_member`]).
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_own::Alloc;
 use blaze_typeck::ItemKey;
@@ -118,7 +118,7 @@ pub struct Keys {
     /// The kind of each item declared in a body ([`Keys::local`]): the names library keys no
     /// such item and holds no outline entry for it, so what it is is told here, beside its
     /// origin, and never guessed from a missing entry.
-    locals: Covariant<'static, Map<ItemKey, super::locals::LocalKind>>,
+    locals: Covariant<'static, Map<ItemKey, super::locals::LocalKind, foldhash::fast::FixedState>>,
 }
 
 /// The checker key of a library key: its first 16 bytes.
@@ -143,7 +143,7 @@ impl Keys {
 
     /// Creates a key map whose backing tables live in `alloc` (e.g. a body's resettable scratch).
     pub fn new_in(alloc: Alloc<'static>) -> Keys {
-        Keys { origins: super::rows::Rows::new_in(alloc), locals: Covariant::new(Map::empty(), alloc) }
+        Keys { origins: super::rows::Rows::new_in(alloc), locals: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc) }
     }
 
     /// Resets all filed keys to empty while retaining bounded backing allocations for reuse.
@@ -160,7 +160,7 @@ impl Keys {
     /// Rebinds the per-body `locals` map to `work` (the body's resettable scratch frame) before
     /// checking a body over a stretch-reused [`Keys`].
     pub(super) fn begin_body_reuse(&mut self, work: Alloc<'static>) {
-        self.locals = Covariant::new(Map::empty(), work);
+        self.locals = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), work);
     }
 
     /// Removes every body-local key filed during the body check from `origins` and swaps `locals`
@@ -170,7 +170,7 @@ impl Keys {
         for &ck in self.locals.keys() {
             self.origins.remove(&ck);
         }
-        self.locals = Covariant::new(Map::empty(), heads_alloc);
+        self.locals = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), heads_alloc);
     }
 
     /// Every body-local checker key filed by [`Keys::local`] during the current body check.

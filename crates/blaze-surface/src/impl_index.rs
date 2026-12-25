@@ -38,7 +38,7 @@ use core::fmt;
 use core::mem::offset_of;
 
 use blaze_format::{FormatError, Part, Record, SchemaHash, Slice, Writer, WriterOpts, schema_of};
-use blaze_hash::Set;
+use hashbrown::HashSet as Set;
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith, Int, LinearGuard};
@@ -649,7 +649,7 @@ fn build_impl_records<'a, 'b, C: BucketClaim<'b>>(
     sorted.sort_unstable();
     let mut kept: ScratchVec<'a, ImplRow> = ScratchVec::with_capacity_in(dirty_rows.len(), alloc);
     let mut refused = Vec::new();
-    let mut reused_keys = Set::<ItemKey>::empty();
+    let mut reused_keys = Set::<ItemKey, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::default());
     let mut pending = sorted.iter().peekable();
     while let Some(row) = pending.next() {
         let checked = if pending.next_if(|next| next.impl_ == row.impl_).is_some() {

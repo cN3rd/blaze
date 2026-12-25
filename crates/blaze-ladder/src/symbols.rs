@@ -446,8 +446,8 @@ impl<'s> Forest {
             };
             // FNV-1a: fixed and seedless, it decides only where a node is looked for, never
             // what is written.
-            room(by_bytes, rows.len(), |row| Some(blaze_hash::fnv1a_64(at(row)?)))?;
-            probe(by_bytes, blaze_hash::fnv1a_64(node.as_slice()), |row| at(row) == Some(node.as_slice()))
+            room(by_bytes, rows.len(), |row| Some(blaze_fnv::fnv1a_64(at(row)?)))?;
+            probe(by_bytes, blaze_fnv::fnv1a_64(node.as_slice()), |row| at(row) == Some(node.as_slice()))
         };
         match found {
             Ok(row) => u32::try_from(row).map_err(|_| SymbolError::TableFull),

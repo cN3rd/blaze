@@ -24,6 +24,7 @@
 //! lacks stops the body with typeck's `Need`, as every read does.
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedMap as _;
 mod facts;
 mod scratch;
 mod terms;
@@ -34,7 +35,10 @@ pub(crate) use scratch::with_worker;
 pub use terms::{Terms, def_of, item_key, var_index, var_of_index};
 pub use crate::ty::TyFlags;
 
-use blaze_hash::{FixedState, HashMap, HashSet, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap;
+use hashbrown::HashSet;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, Vec};
 use blaze_solve::eval::Answer;
 use blaze_solve::fulfill::{Fulfill, State, Wake};
@@ -73,7 +77,7 @@ struct TraitObs<'a> {
 struct ClosureObsCache<'a> {
     valid: bool,
     scanned: usize,
-    by_closure: HashSet<(ExprId, ItemKey), Alloc<'a>>,
+    by_closure: HashSet<(ExprId, ItemKey), foldhash::fast::FixedState, Alloc<'a>>,
     unresolved: Vec<usize, Alloc<'a>>,
 }
 
@@ -82,7 +86,7 @@ impl<'a> ClosureObsCache<'a> {
         ClosureObsCache {
             valid: false,
             scanned: 0,
-            by_closure: HashSet::new_in(alloc),
+            by_closure: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             unresolved: Vec::new_in(alloc),
         }
     }
@@ -225,11 +229,11 @@ struct ForeignCoroutine {
 /// the solver, so a fact the solver asks for mid-step can be read through [`Exporter`] while
 /// the solver holds the rest of the context borrowed (`Pull::fill`, a `where const` condition).
 pub(crate) struct BodyRows<'a> {
-    closures: HashMap<u128, ClosureRow, Alloc<'a>>,
+    closures: HashMap<u128, ClosureRow, foldhash::fast::FixedState, Alloc<'a>>,
     /// Each closure of another body this context made, in the order made (a body names few).
     foreign: Vec<ForeignClosure, Alloc<'a>>,
     /// Each async block's future this body made, by its def: its expression.
-    futures: HashMap<u128, ExprId, Alloc<'a>>,
+    futures: HashMap<u128, ExprId, foldhash::fast::FixedState, Alloc<'a>>,
     /// Each future of another body this context made (`TyView::CoroutineOf`).
     foreign_coroutines: Vec<ForeignCoroutine, Alloc<'a>>,
     /// The first handle a read could not read (`Malformed::Unreadable`): the `TypeCtx` reads
@@ -241,9 +245,9 @@ pub(crate) struct BodyRows<'a> {
 impl<'a> BodyRows<'a> {
     fn new_in(alloc: Alloc<'a>) -> BodyRows<'a> {
         BodyRows {
-            closures: HashMap::new_in(alloc),
+            closures: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             foreign: Vec::new_in(alloc),
-            futures: HashMap::new_in(alloc),
+            futures: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             foreign_coroutines: Vec::new_in(alloc),
             malformed: core::cell::Cell::new(None),
         }
@@ -614,14 +618,14 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
         }
     }
     let mut work = crate::scratch_vec(alloc);
-    let mut finished = crate::zir::Guarded::new(blaze_hash::Map::empty(), alloc);
+    let mut finished = crate::zir::Guarded::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut children = crate::scratch_vec::<PTy>(alloc);
     work.push((question, hidden, false));
     while let Some((q, h, leave)) = work.pop() {
         let key = (q, h.ty);
         let node = h.types.node(h.ty)?;
         if leave {
-            let _previous = finished.value_mut().try_insert(key, true).map_err(|r| table_alloc(r.why))?;
+            let _previous = finished.value_mut().reserve_and_insert(key, true).map_err(|r| table_alloc(r.why))?;
             if matches!(node, PNode::Closure { .. } | PNode::Coroutine { .. }) {
                 ordered.push((q, h));
             }
@@ -635,7 +639,7 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
         if finished.len() >= MAX_NODES || work.len() >= MAX_NODES {
             return Err(CheckError::Limit(Limit::HiddenBodyNodes { record: q, node: h.ty, limit: MAX_NODES }).into());
         }
-        let _previous = finished.value_mut().try_insert(key, false).map_err(|r| table_alloc(r.why))?;
+        let _previous = finished.value_mut().reserve_and_insert(key, false).map_err(|r| table_alloc(r.why))?;
         work.push((q, h, true));
         children.clear();
         if !matches!(node, PNode::Future(..)) {
@@ -878,7 +882,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         let buffers = facts.idle_buffers.take().unwrap_or_else(|| scratch::BodyBuffers::new_in(facts.alloc()));
         InferCtxIn {
             mode,
-            norm_memo: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            norm_memo: Map::with_hasher_in(FixedState::default(), alloc),
             alloc,
             terms: Terms::new_in(alloc),
             obligations: crate::obligation_cache::ObligationCache::new_in(alloc),
@@ -892,7 +896,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             obs_floor: 0,
             first_pending_ob: 0,
             first_active_ob: 0,
-            obs_2arg_by_trait: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            obs_2arg_by_trait: Map::with_hasher_in(FixedState::default(), alloc),
             obs_rollback_epoch: 0,
             closure_obs: ClosureObsCache::new_in(alloc),
             error_at: 0,
@@ -2420,11 +2424,11 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
 
         let mut results = Vec::try_with_capacity_in(sites.len(), alloc).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let mut raw = crate::scratch_vec(alloc);
-        let mut tags = HashMap::new_in(alloc);
+        let mut tags = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for i in 0..self.list_len(target) {
             let member = self.bty(self.list_get(target, i));
             // Canonicalization sorts and collapses duplicates. Keep the first original tag.
-            tags.try_get_or_insert_with(&member, |&ty| (ty, i)).map_err(table_alloc)?;
+            tags.reserve_or_insert_with(&member, |&ty| (ty, i)).map_err(table_alloc)?;
             raw.push(member);
         }
         let union = match UnionTy::from_members(&mut self.terms.cx, raw.as_slice(), alloc) {

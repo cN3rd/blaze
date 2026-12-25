@@ -9,7 +9,8 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::hash::{Hash, Hasher};
 
-use blaze_hash::{Entry, Map};
+use hashbrown::hash_map::Entry;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, AllocFailure, DropWith, cap::Vec, replace_linear};
 
 use crate::digest::{BLAKE3_LEN, Blake3};
@@ -146,12 +147,12 @@ struct QueryEntry<V> {
 /// up to the longest list seen for that key. Use ordinary drop values for V
 /// and the same allocation capability for every put and for drop_with.
 pub struct ArenaQueryStore<V> {
-    entries: Map<QueryKey, QueryEntry<V>>,
+    entries: Map<QueryKey, QueryEntry<V>, foldhash::fast::FixedState>,
 }
 
 impl<V> ArenaQueryStore<V> {
     pub const fn new() -> Self {
-        Self { entries: Map::empty() }
+        Self { entries: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 
     pub fn reads_of(&self, key: QueryKey) -> Option<&[QueryKey]> {
@@ -167,7 +168,7 @@ impl<V> QueryStore<V> for ArenaQueryStore<V> {
     fn put(&mut self, key: QueryKey, value: V, reads: &[QueryKey], alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
         // Reserve the slot before allocating reads so insertion is infallible.
-        match self.entries.try_entry(key).map_err(|refused| refused.why)? {
+        match self.entries.entry(key) {
             Entry::Occupied(entry) => {
                 let previous = entry.into_mut();
                 // Growth reserves before changing the length. Shrinking retains
@@ -319,20 +320,20 @@ impl<In, Out> Memo<In, Out> {
 
 /// A cache keyed by equality. Hits require only a table lookup.
 ///
-/// Like `blaze_hash::Map`, this cell stores no allocator. Pass the same
+/// Like `hashbrown::HashMap`, this cell stores no allocator. Pass the same
 /// backing `Alloc<'_>` to every growing operation and to `drop_with` or `free`.
 /// The cell must not outlive that allocator. Both `K` and `V` must be ordinary
 /// drop values, with no linear obligations.
 pub struct MemoCell<K, V> {
     compute: PureCompute<K, V>,
-    entries: Map<K, MemoEntry<V>>,
+    entries: Map<K, MemoEntry<V>, foldhash::fast::FixedState>,
     hits: u64,
     recomputations: u64,
 }
 
 impl<K, V> MemoCell<K, V> {
     pub const fn new(compute: PureCompute<K, V>) -> Self {
-        Self { compute, entries: Map::empty(), hits: 0, recomputations: 0 }
+        Self { compute, entries: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), hits: 0, recomputations: 0 }
     }
 
     pub fn clear(&mut self) {
@@ -366,7 +367,7 @@ impl<K: Eq + Hash, V> MemoCell<K, V> {
     where
         V: Hash,
     {
-        match self.entries.try_entry(key).map_err(|refused| refused.why)? {
+        match self.entries.entry(key) {
             Entry::Occupied(entry) => {
                 self.hits = self.hits.saturating_add(1);
                 Ok(&entry.into_mut().value)
@@ -460,20 +461,20 @@ struct Frame {
 /// A demand-driven graph. Redefinitions preserve the last output so equal
 /// results stop invalidation at that node.
 ///
-/// Like `blaze_own::cap::Vec` and `blaze_hash::Map`, the graph stores no
+/// Like `blaze_own::cap::Vec` and `hashbrown::HashMap`, the graph stores no
 /// allocator. Pass the same backing `Alloc<'_>` to every growing operation,
 /// including evaluation, and to `drop_with` or `free`. The graph must not
 /// outlive that allocator. Both `K` and `V` must be ordinary drop values,
 /// with no linear obligations.
 pub struct MemoGraph<K, V> {
     revision: Revision,
-    index: Map<K, usize>,
+    index: Map<K, usize, foldhash::fast::FixedState>,
     nodes: Vec<GraphNode<K, V>>,
 }
 
 impl<K, V> MemoGraph<K, V> {
     pub const fn new() -> Self {
-        Self { revision: Revision(0), index: Map::empty(), nodes: Vec::new() }
+        Self { revision: Revision(0), index: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), nodes: Vec::new() }
     }
 
     pub const fn revision(&self) -> Revision {
@@ -529,12 +530,8 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
             Some((value, fp)) => (Some(value), Some(fp), revision),
             None => (None, None, Revision(0)),
         };
-        match self.index.try_entry(key) {
-            Err(refused) => {
-                drop(kind);
-                return Err(refused.why.into());
-            }
-            Ok(Entry::Occupied(entry)) => {
+        match self.index.entry(key) {
+            Entry::Occupied(entry) => {
                 let Some(node) = self.nodes.get_mut(*entry.get()) else {
                     drop(kind);
                     return Err(MemoError::MissingNode);
@@ -547,7 +544,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     node.changed_at = stamp;
                 }
             }
-            Ok(Entry::Vacant(entry)) => {
+            Entry::Vacant(entry) => {
                 let index = self.nodes.len();
                 let node = GraphNode {
                     kind,

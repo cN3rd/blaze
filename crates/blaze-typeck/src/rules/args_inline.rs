@@ -3,7 +3,7 @@
 //! written as a struct literal directly in the call that takes it:
 //!
 //! ```text
-//! Map::new(MapOpts { hasher: FixedState, alloc: frame, capacity: None })   // the only form
+//! Map::with_hasher_in(FixedState, frame)   // the only form
 //! ```
 //!
 //! The first of blaze's typed lints: the body check knows each struct literal's type and the

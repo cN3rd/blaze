@@ -20,6 +20,9 @@ build-script = ["dep:blaze-build-script"]
 parallel = []
 
 [dependencies]
+papaya.workspace = true
+foldhash.workspace = true
+hashbrown.workspace = true
 # `ItemKey`, `CrateItemKey`, `ContentId`: every module, item and crate is named by its key.
 blaze-id.workspace = true
 # `enc::{IntView, IdView}`: columnar encoding for `ItemsRecord` tables (rule 30, rule 51).
@@ -27,7 +30,6 @@ blaze-columns = { workspace = true, optional = true }
 # `ZstdEncoder` / `decompress_in`: pure no_std zstd compression for cold `ExpansionRecord` payloads.
 zstd = { workspace = true, optional = true }
 # `HashMap`: the machine's single-owner indexes, in the allocator it is made in.
-blaze-hash = { path = "../blaze-hash", default-features = false }
 # The words of the item layer (`Namespace`, `Def`, `Binding`, `Visibility`, ...), the working
 # forms of the records the machine reads and writes (`DeclsBuilder`, `CrateRootBuilder`,
 # `ScopeBuilder`) and `Items`, which `RecordFacts` reads them through: one home for each.

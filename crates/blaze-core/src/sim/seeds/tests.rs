@@ -36,7 +36,7 @@ fn capped_hash_ignores_formatter_boundaries() {
     }
     let whole = render(&["aλ0123456789"]);
     assert_eq!(whole, render(&["a", "λ01", "", "234567", "89"]));
-    assert_eq!(whole, (String::from("a"), 12, blaze_hash::fnv1a_64("λ0123456789".as_bytes())));
+    assert_eq!(whole, (String::from("a"), 12, blaze_fnv::fnv1a_64("λ0123456789".as_bytes())));
 }
 
 const RECORD: usize = 8;

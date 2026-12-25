@@ -40,7 +40,8 @@ use blaze_build::data::{DataAlloc, DataRecord, DataTarget};
 use blaze_build::StaticItem;
 use parking_lot::{Mutex, RwLock, Condvar};
 use blaze_core::wait::{Clock as _, Monotonic};
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::ContentId;
 use blaze_own::{SharedAlloc, String as OwnString};
@@ -325,7 +326,7 @@ impl<K: Eq + core::hash::Hash, V> ShardedMap<K, V> {
         let shard_count = if cap < SHARDS { 1 } else { SHARDS };
         let mut shards = SharedVec::with_capacity_in(shard_count, alloc);
         for _ in 0..shard_count {
-            let map = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
+            let map = Map::with_hasher_in(FixedState::default(), alloc);
             shards.push_in(CachePadded(MapShard {
                 map: RwLock::new(map),
                 count: AtomicUsize::new(0),
@@ -519,7 +520,7 @@ impl<K: Copy + Eq + core::hash::Hash> ShardedSingleflight<K> {
     fn new_in(lock_name: &'static str, sig_name: &'static str, alloc: SharedAlloc<'static>) -> Self {
         let mut shards = SharedVec::with_capacity_in(SHARDS, alloc);
         for _ in 0..SHARDS {
-            let map = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
+            let map = Map::with_hasher_in(FixedState::default(), alloc);
             shards.push_in(CachePadded(SingleflightShard {
                 state: Mutex::new(map),
                 active: AtomicUsize::new(0),
@@ -745,7 +746,7 @@ pub(super) struct SharedMemberIndex {
 impl SharedMemberIndex {
     pub(super) fn new_in(containers: u32, alloc: SharedAlloc<'static>) -> Self {
         Self {
-            rows: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            rows: Map::with_hasher_in(FixedState::default(), alloc),
             names: OwnString::new_in(alloc),
             containers,
         }

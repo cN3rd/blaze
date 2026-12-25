@@ -37,7 +37,7 @@
 
 use blaze_own::cap::VecCompat;
 use super::{Coerced, Global, HashMap, ItemKey, Met, PNode, Records, Shape, Vec, supertrait_closure, tc};
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::{String, Vec as CapVec}};
 use crate::front2::heads::Want;
 use crate::front2::keys::{Origin, checker_of};
@@ -62,16 +62,16 @@ struct Slot {
 pub(super) struct Tables {
     /// Each principal's slot fns, its supertraits' included (in the closure's order; the round
     /// sorts what it asks).
-    slots: Map<ItemKey, CapVec<Slot>>,
+    slots: Map<ItemKey, CapVec<Slot>, foldhash::fast::FixedState>,
     /// Each slot fn's shapes this round: the shapes coerced to a principal whose table holds
     /// it, sorted, each once.
-    shapes: Map<ItemKey, CapVec<Shape>>,
+    shapes: Map<ItemKey, CapVec<Shape>, foldhash::fast::FixedState>,
 }
 
 impl Default for Tables {
     fn default() -> Self {
         let alloc = Alloc::global();
-        Self { slots: Map::empty(), shapes: Map::empty() }
+        Self { slots: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), shapes: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 }
 
@@ -142,7 +142,7 @@ impl Tables {
 /// Files in `named` the principal of every `dyn` a body's types `t` hold: the tables the
 /// program can make from that body ([`Tables::add`] reads them when a coercion could not be
 /// read).
-pub(super) fn name_principals(t: tc::PTys<'_>, named: &mut HashMap<ItemKey, (), Global>) {
+pub(super) fn name_principals(t: tc::PTys<'_>, named: &mut HashMap<ItemKey, (), foldhash::fast::FixedState, Global>) {
     for n in t.nodes() {
         if let PNode::Dynamic(l) = *n {
             if let Some(p) = tc::object_principal(t, l) {

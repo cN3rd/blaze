@@ -31,7 +31,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_expand::seen::SeenRoot;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_manifest::lock::{Lock, LockId};
 use blaze_own::blaze_int::idx;
@@ -96,7 +96,7 @@ pub(super) fn add_macro_side<'a>(
     graph: &'a UnitGraph<'_>,
     macro_crates: &MacroCrates<'_>,
     lock: &'a Lock<'_>,
-    members: &Map<LockId, SeenRoot<'a>>,
+    members: &Map<LockId, SeenRoot<'a>, foldhash::fast::FixedState>,
     view: ToolchainView<'a>,
     at_of: &[usize],
     crates: &mut GuardedVec<'a, UnitCrate<'a>>,

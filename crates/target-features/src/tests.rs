@@ -1,4 +1,6 @@
-use blaze_hash::{FixedState, HashMap, HashSet, MapOpts, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap;
+use hashbrown::HashSet;
 use blaze_own::{Alloc, BTreeSet, FixedVec, String, format_in};
 
 use super::*;
@@ -32,16 +34,16 @@ const ARCH_LIST: [TargetArch; ARCHES + 1] = [
 
 /// rustc's `implied_target_features`' map of `arch`'s table: each name, what its (last) line
 /// says it implies.
-fn rustc_map(arch: TargetArch) -> HashMap<&'static str, &'static [&'static str], Alloc<'static>> {
-    let mut map = HashMap::new(MapOpts { hasher: FixedState, alloc: a(), capacity: None });
+fn rustc_map(arch: TargetArch) -> HashMap<&'static str, &'static [&'static str], foldhash::fast::FixedState, Alloc<'static>> {
+    let mut map = HashMap::with_hasher_in(FixedState::default(), a());
     map.extend(arch.rustc_table());
     map
 }
 
 /// rustc's `implied_target_features` of each feature of `enabled`, added to it.
 fn rustc_expand(
-    map: &HashMap<&'static str, &'static [&'static str], Alloc<'static>>,
-    enabled: &mut HashSet<&'static str, Alloc<'static>>,
+    map: &HashMap<&'static str, &'static [&'static str], foldhash::fast::FixedState, Alloc<'static>>,
+    enabled: &mut HashSet<&'static str, foldhash::fast::FixedState, Alloc<'static>>,
 ) {
     // Each name enters the set once, so no walk needs more than COUNT slots.
     let mut queue: FixedVec<&'static str, COUNT> = FixedVec::new();
@@ -190,7 +192,7 @@ fn implications_are_rustcs_of_each_arch() {
     for arch in ARCH_LIST {
         let map = rustc_map(arch);
         for &name in NAMES {
-            let mut old = HashSet::new(SetOpts { hasher: FixedState, alloc: a(), capacity: None });
+            let mut old = HashSet::with_hasher_in(FixedState::default(), a());
             old.insert(name);
             rustc_expand(&map, &mut old);
             let mut old_sorted = BTreeSet::new_in(a());

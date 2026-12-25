@@ -11,7 +11,7 @@
 
 use core::cell::RefCell;
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_id::ItemKey;
 use blaze_ids::ContentId;
 use blaze_own::Alloc;
@@ -30,12 +30,12 @@ use super::source::{MacroAt, NamesSource};
 /// [`EffectNames::source`] reads no record of its own.
 pub struct SurfaceNames<'n, 's, S> {
     names: S,
-    sources: RefCell<Covariant<'s, Map<ItemKey, MacroSrc<'n>>>>,
+    sources: RefCell<Covariant<'s, Map<ItemKey, MacroSrc<'n>, foldhash::fast::FixedState>>>,
 }
 
 impl<'n, 's, S: NamesSource<'n>> SurfaceNames<'n, 's, S> {
     pub fn new(names: S, alloc: Alloc<'s>) -> SurfaceNames<'n, 's, S> {
-        SurfaceNames { names, sources: RefCell::new(Covariant::new(Map::empty(), alloc)) }
+        SurfaceNames { names, sources: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)) }
     }
 
     /// The definition `at` names, its source kept.

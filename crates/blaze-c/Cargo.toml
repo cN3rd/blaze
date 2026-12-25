@@ -23,12 +23,14 @@ model-front-end = []
 
 # Base crates only (D166).
 [dependencies]
+foldhash.workspace = true
+blaze-fnv.workspace = true
+hashbrown.workspace = true
 # `Vec`, `String`, `Alloc`: every column, every rendered text, in the allocator the caller names.
 blaze-own.workspace = true
 # `ContentId`, `Hasher`: header digests, path digests, the request key and the import key.
 blaze-ids.workspace = true
 # `Map` on `FixedState`: a type's canonical number by its content, while the record is written.
-blaze-hash.workspace = true
 # `record!`, `Writer`, `WriterOpts`, `Own`, `Placed`, `Slice`, `open_as`: the declaration record
 # and the read-list record, written once and read in place.
 blaze-format-core.workspace = true

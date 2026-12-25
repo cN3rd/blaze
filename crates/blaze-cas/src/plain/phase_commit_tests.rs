@@ -3324,7 +3324,8 @@ fn bounded_tier_slices_drain_284_segment_backlog_without_multi_gb_amplification(
 #[test]
 fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_and_faults() {
     use std::alloc::Global;
-    use blaze_hash::{BuildKeyHasher, Set, SetOpts};
+    use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashSet as Set;
     use core::time::Duration;
     use blaze_core::{Driver, Effect, wait::Deadline};
     use blaze_sim::Config as SimConfig;
@@ -3335,7 +3336,7 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
     const TINY_TIERS: Tiers = Tiers::capped(TINY_FLOOR, TINY_CAP, TierPlant::None);
 
     fn local_ids(rows: &[super::format::Segment]) -> Set<u64, BuildKeyHasher, Global> {
-        let mut ids = Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc: Global, capacity: Some(rows.len()) });
+        let mut ids = Set::with_capacity_and_hasher_in(rows.len(), BuildKeyHasher::default(), Global);
         ids.extend(rows.iter().filter(|row| row.local).map(|row| row.id));
         ids
     }
@@ -3577,7 +3578,7 @@ fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_a
                             .filter(|&(seg0_id, _)| !after.contains(&seg0_id))
                         {
                             touched_candidate = true;
-                            let mut before = Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc: Global, capacity: Some(before_segs.len()) });
+                            let mut before = Set::with_capacity_and_hasher_in(before_segs.len(), BuildKeyHasher::default(), Global);
                             before.extend(before_segs.iter().filter_map(|&(id, _, local)| local.then_some(id)));
                             let max_new_touched = after_rows
                                 .iter()

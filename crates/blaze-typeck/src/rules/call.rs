@@ -280,7 +280,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         const MAX_EDGES: u32 = 65_536;
         let mut stack = crate::scratch_vec::<Ty>(self.alloc);
         stack.push(root);
-        let mut seen = blaze_hash::HashSet::new_in(self.alloc);
+        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let mut min_kind: Option<crate::ty::ClosureKind> = None;
         let mut remaining = MAX_EDGES;
         while let Some(ty) = stack.pop() {

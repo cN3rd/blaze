@@ -16,6 +16,8 @@ doctest = false
 # Below every reader (blaze-zir, blaze-scope, blaze-ladder) and the one writer
 # (blaze-expand): it names only the crates that define what a token record holds.
 [dependencies]
+foldhash.workspace = true
+hashbrown.workspace = true
 # `word`, `word_kind`, `token_word`, `JOINT`, `FRAGMENT`, `SyntaxKind`, `Tokens`, `Input`: a token's
 # kind is the parser's word, handed to it as it is.
 parser = { path = "../parser", default-features = false }
@@ -32,7 +34,6 @@ blaze-surface.workspace = true
 blaze-own.workspace = true
 # `FrameMap`, `FixedState`: the builder's table from a lexeme's hash to its number. By path: the
 # workspace entry turns on serde and the shared tables.
-blaze-hash = { path = "../blaze-hash", default-features = false }
 
 [dev-dependencies]
 # `testing::arena()` and `testing::CountingBump`: the tests' arena, and one that counts frees.

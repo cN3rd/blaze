@@ -14,7 +14,7 @@
 //! (`InvocationCollector::take_first_attr`). Which one is the cells' answer, so the item is sent
 //! as calls ([`CallRole`]) and lowered by its keep call when no name took it.
 
-use blaze_hash::Set;
+use hashbrown::HashSet as Set;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 use blaze_surface::{AttrKind, CallRole, CallShape, Item, ItemDetail, ItemIndex, MacroCallDecl};
@@ -118,7 +118,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
         self.derive_calls(idx, item, at, derives, whole);
         let place = self.call_in_text(idx, item, whole);
         let tokens = self.call_tokens(whole, crate::nested_input::InputCut::Whole);
-        let mut takers = guard(Set::<&'t str>::empty(), self.scratch);
+        let mut takers = guard(Set::<&'t str, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.scratch);
         for (&name, &derives_before) in names.iter().zip(before.iter()) {
             let first = { takers.0.insert(name) };
             if !first {
@@ -157,7 +157,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
     /// place. A variant or a field a false `cfg` removes is passed over with what it holds (rustc
     /// strips it before the derive sees the item).
     fn member_checks(&mut self, idx: ItemIndex, item: &Item, sent: &[&'t str], alloc: Alloc<'_>) {
-        let mut seen = guard(Set::empty(), alloc);
+        let mut seen = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         for &name in sent {
             seen.0.insert(name);
         }

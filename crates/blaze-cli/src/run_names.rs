@@ -31,8 +31,9 @@ use blaze_ladder::front2::body_host::Sourced;
 use blaze_ladder::front2::source::{Log, Records};
 use blaze_ladder::run::make_one::NamesRecords;
 use blaze_own::{Alloc, Vec};
-use blaze_hash::{Map, Set};
-use blaze_core::SharedSet;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
+use papaya::HashSet as SharedSet;
 use blaze_scope::items_record::ItemsRecordError;
 use blaze_scope::tests_record::{ShouldPanic, TestRow, TestsRecord, TestsRecordError};
 use blaze_world::crate_list::{CrateGraph, CrateList};
@@ -126,7 +127,7 @@ pub(crate) fn names_records_with_snapshot<'n>(
     read: std::vec::Vec<(&'n str, Option<&'n str>), Global>,
     env: Option<&'n blaze_scope::crate_env::CrateEnv<'n>>,
     snapshot: Option<&'n StoreSnapshot>,
-    expansion_keys: Option<&'n SharedSet<Key, blaze_own::SharedAlloc<'static>>>,
+    expansion_keys: Option<&'n SharedSet<Key, foldhash::fast::FixedState>>,
     frame: &'n Frame,
     g: Alloc<'static>,
 ) -> Result<Opened<'n>, NamesError> {
@@ -204,7 +205,7 @@ pub(crate) fn names_records_over<'n>(
     read: std::vec::Vec<(&'n str, Option<&'n str>), Global>,
     env: Option<&'n blaze_scope::crate_env::CrateEnv<'n>>,
     snapshot: Option<&'n StoreSnapshot>,
-    expansion_keys: Option<&'n SharedSet<Key, blaze_own::SharedAlloc<'static>>>,
+    expansion_keys: Option<&'n SharedSet<Key, foldhash::fast::FixedState>>,
     frame: &'n Frame,
     g: Alloc<'static>,
 ) -> Result<Opened<'n>, NamesError> {
@@ -231,7 +232,7 @@ pub(crate) fn names_records_envs<'n>(
     read: std::vec::Vec<(&'n str, Option<&'n str>), Global>,
     envs: Envs<'n>,
     snapshot: Option<&'n StoreSnapshot>,
-    expansion_keys: Option<&'n SharedSet<Key, blaze_own::SharedAlloc<'static>>>,
+    expansion_keys: Option<&'n SharedSet<Key, foldhash::fast::FixedState>>,
     frame: &'n Frame,
     g: Alloc<'static>,
 ) -> Result<Opened<'n>, NamesError> {
@@ -959,8 +960,8 @@ enum MemberRowSlot {
 /// rows. Any unit or crate-list row that is not uniquely identified returns `None` from
 /// [`MemberUnitIndex::resolve`], falling back cleanly to [`unit_map`].
 pub(crate) struct MemberUnitIndex<'k, 'a> {
-    unit_counts: Guarded<'a, Map<MemberUnitSig<'k>, u32>>,
-    by_sig: Guarded<'a, Map<MemberUnitSig<'k>, MemberRowSlot>>,
+    unit_counts: Guarded<'a, Map<MemberUnitSig<'k>, u32, foldhash::fast::FixedState>>,
+    by_sig: Guarded<'a, Map<MemberUnitSig<'k>, MemberRowSlot, foldhash::fast::FixedState>>,
 }
 
 pub(crate) fn unit_member_sig<'a>(unit: &'a blaze_unit_graph::Unit<'_>) -> Option<MemberUnitSig<'a>> {
@@ -1044,7 +1045,7 @@ impl<'k, 'a> MemberUnitIndex<'k, 'a> {
         rows_cap: usize,
         alloc: Alloc<'a>,
     ) -> Self {
-        let mut unit_counts = { guard(Map::<MemberUnitSig<'k>, u32>::with_capacity(units.len()), alloc) };
+        let mut unit_counts = { guard(Map::<MemberUnitSig<'k>, u32, foldhash::fast::FixedState>::with_capacity_and_hasher(units.len(), foldhash::fast::FixedState::default()), alloc) };
         for unit in units {
             if let Some(sig) = unit_member_sig(unit) {
                 match unit_counts.0.get_mut(&sig) {
@@ -1055,7 +1056,7 @@ impl<'k, 'a> MemberUnitIndex<'k, 'a> {
                 }
             }
         }
-        let mut by_sig = { guard(Map::<MemberUnitSig<'k>, MemberRowSlot>::with_capacity(rows_cap), alloc) };
+        let mut by_sig = { guard(Map::<MemberUnitSig<'k>, MemberRowSlot, foldhash::fast::FixedState>::with_capacity_and_hasher(rows_cap, foldhash::fast::FixedState::default()), alloc) };
         for (r, sig) in rows {
             match by_sig.0.get_mut(&sig) {
                 Some(slot) => *slot = MemberRowSlot::Ambiguous,
@@ -1079,7 +1080,7 @@ impl<'k, 'a> MemberUnitIndex<'k, 'a> {
     }
 
     pub(crate) fn build_scanned(units: &[blaze_unit_graph::record::ScannedUnit<'k>], list: &'k CrateList<'_>, alloc: Alloc<'a>) -> Self {
-        let mut unit_counts = { guard(Map::<MemberUnitSig<'k>, u32>::with_capacity(units.len()), alloc) };
+        let mut unit_counts = { guard(Map::<MemberUnitSig<'k>, u32, foldhash::fast::FixedState>::with_capacity_and_hasher(units.len(), foldhash::fast::FixedState::default()), alloc) };
         for unit in units {
             if let Some(sig) = scanned_unit_member_sig(unit) {
                 match unit_counts.0.get_mut(&sig) {
@@ -1091,7 +1092,7 @@ impl<'k, 'a> MemberUnitIndex<'k, 'a> {
             }
         }
         let rows_cap = CrateGraph::len(list);
-        let mut by_sig = { guard(Map::<MemberUnitSig<'k>, MemberRowSlot>::with_capacity(rows_cap), alloc) };
+        let mut by_sig = { guard(Map::<MemberUnitSig<'k>, MemberRowSlot, foldhash::fast::FixedState>::with_capacity_and_hasher(rows_cap, foldhash::fast::FixedState::default()), alloc) };
         for r in 0..rows_cap {
             if let Some(sig) = list_member_sig(list, r) {
                 match by_sig.0.get_mut(&sig) {
@@ -1353,7 +1354,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
     let alloc = heap.alloc();
     let mut suites = { Scratch::new(alloc) };
     let mut bins = { Scratch::new(alloc) };
-    let mut bin_packages = guard(Set::empty(), alloc);
+    let mut bin_packages = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     for unit in units.iter() {
         let index = unit.index;
         let Some((kind, target_name, harness)) = scanned_test_target(unit) else { continue };

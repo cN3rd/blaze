@@ -44,8 +44,9 @@ use std::boxed::Box;
 use std::format;
 use std::vec::Vec;
 
-use blaze_hash::HashMap;
-use blaze_hash::{Map, Set};
+use hashbrown::HashMap;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, cap::{String, Vec as CapVec}};
 use blaze_typeck::{self as tc, Checked, ItemKey, PNode, PTy, Shape};
 
@@ -95,13 +96,13 @@ enum AtParam {
 /// The unsizing coercions to a `dyn` the walk met: the shapes coerced, and the principals of the
 /// coercions whose source type the site does not know.
 pub(super) struct Coerced {
-    shapes: Covariant<'static, Set<Shape>>,
+    shapes: Covariant<'static, Set<Shape, foldhash::fast::FixedState>>,
     /// Each `(principal, shape)` coerced: a table the program makes, whose every slot is reached
     /// at the shape (slots.rs).
-    tables: Covariant<'static, Set<(ItemKey, Shape)>>,
+    tables: Covariant<'static, Set<(ItemKey, Shape), foldhash::fast::FixedState>>,
     /// The principal of every `dyn` the read bodies' types hold: the tables whose slots are
     /// asked as at an instance when a coercion could not be read (`open_all`).
-    named: HashMap<ItemKey, (), Global>,
+    named: HashMap<ItemKey, (), foldhash::fast::FixedState, Global>,
     open: CapVec<ItemKey>,
     /// A coercion that could not be read (a type the record does not hold, the step bound):
     /// every trait fn met on `dyn` is asked as at an instance.
@@ -112,9 +113,9 @@ impl Default for Coerced {
     fn default() -> Self {
         let alloc = Alloc::global();
         Self {
-            shapes: Covariant::new(Set::empty(), alloc),
-            tables: Covariant::new(Set::empty(), alloc),
-            named: HashMap::new_in(Global),
+            shapes: Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            tables: Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            named: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), Global),
             open: CapVec::new(),
             open_all: false,
         }
@@ -210,12 +211,12 @@ impl Coerced {
 /// The trait fns met at an instance, on `dyn` and by the builder, and the pairs asked of them.
 pub(super) struct Instances {
     /// The `(trait fn, shape)` pairs asked: exactly the pairs met.
-    asked: Covariant<'static, Set<(ItemKey, Shape)>>,
+    asked: Covariant<'static, Set<(ItemKey, Shape), foldhash::fast::FixedState>>,
     /// Each shape a reached body's types hold (and `Param`).
-    shapes: Covariant<'static, Set<Shape>>,
+    shapes: Covariant<'static, Set<Shape, foldhash::fast::FixedState>>,
     /// The trait fns decided at the site ([`Reached::AtInstance`], [`Reached::AtObject`]) and
     /// not walked as a body yet. Remember the source already followed for auto hooks.
-    pub(super) declared: HashMap<ItemKey, Option<ItemKey>, Global>,
+    pub(super) declared: HashMap<ItemKey, Option<ItemKey>, foldhash::fast::FixedState, Global>,
     /// A failed filing can have the same key as an already walked function.
     key_failures: OwnedVec<'static, KeyClash>,
     /// Every trait fn a call site decided at an instance or on `dyn` (bits of [`Met::how`]),
@@ -227,17 +228,17 @@ pub(super) struct Instances {
     /// instances' shapes, and the impls overriding it were never reached (hello's stubs 15 and
     /// 220: `integer_min`/`integer_max` at `usize` reach `<impl PartialOrd for usize>::lt`;
     /// core calls `PartialOrd::lt` as a body through every derived `PartialOrd`).
-    decided: Covariant<'static, Map<ItemKey, u8>>,
+    decided: Covariant<'static, Map<ItemKey, u8, foldhash::fast::FixedState>>,
     /// How many of the census's bodies (and whether `firsts`) were read already.
     bodies_read: usize,
     first_read: bool,
     /// The impl index by trait: the shapes of its filed buckets, sorted; made from
     /// `by_trait_of` filed buckets ([`super::super::buckets::Buckets::trait_buckets`]).
-    by_trait: Map<ItemKey, CapVec<Shape>>,
+    by_trait: Map<ItemKey, CapVec<Shape>, foldhash::fast::FixedState>,
     by_trait_of: Option<usize>,
     /// The shapes holding an impl whose trait path was not read, sorted.
     unread_shapes: CapVec<Shape>,
-    at_param: Covariant<'static, Map<ItemKey, AtParam>>,
+    at_param: Covariant<'static, Map<ItemKey, AtParam, foldhash::fast::FixedState>>,
     coerced: Coerced,
     /// The slots of the tables the coercions make (slots.rs).
     tables: Tables,
@@ -247,17 +248,17 @@ impl Default for Instances {
     fn default() -> Self {
         let alloc = Alloc::global();
         Self {
-            asked: Covariant::new(Set::empty(), alloc),
-            shapes: Covariant::new(Set::empty(), alloc),
-            declared: HashMap::new_in(Global),
+            asked: Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            shapes: Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            declared: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), Global),
             key_failures: Vec::new(),
-            decided: Covariant::new(Map::empty(), alloc),
+            decided: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             bodies_read: 0,
             first_read: false,
-            by_trait: Map::empty(),
+            by_trait: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             by_trait_of: None,
             unread_shapes: CapVec::new(),
-            at_param: Covariant::new(Map::empty(), alloc),
+            at_param: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             coerced: Coerced::default(),
             tables: Tables::default(),
         }
@@ -319,7 +320,7 @@ impl Instances {
     /// dereference, `.await`). `inits` holds the coercions the reached initializers make.
     pub(super) fn round(&mut self, r: &mut Records<'_, '_>, firsts: &[&Checked<'_>], census: &mut Census<'_>, needs: &BackNeeds, inits: &Coerced, queue: &mut Vec<(ItemKey, Option<Reached>), Global>) -> bool {
         let alloc = Alloc::global();
-        let add = |tys: tc::PTys<'_>, shapes: &mut Set<Shape>| {
+        let add = |tys: tc::PTys<'_>, shapes: &mut Set<Shape, foldhash::fast::FixedState>| {
             for i in (0..=u32::MAX).take(tys.len()) {
                 if let Some(s) = shape_of(tys, PTy(i)) {
                     shapes.insert(s);

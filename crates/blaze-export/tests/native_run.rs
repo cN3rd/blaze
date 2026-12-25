@@ -50,7 +50,7 @@ use blaze_pins::CLANG_JSON as PIN;
 use blaze_code::record::{Symbol, Target};
 use blaze_code::unwind::{Action, Frame, Row};
 use blaze_export::{CExport, Entry, Panic, Platform, RecordFunction, RecordsProgramIn, Tier, export_records};
-use blaze_hash::FixedState;
+use foldhash::fast::FixedState;
 use blaze_native::Platform as NativePlatform;
 use blaze_native::image::{Image, Region};
 use blaze_native::layout::{Layout, lay};

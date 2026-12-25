@@ -68,7 +68,7 @@ fn binding_order(callees: &mut Vec<ItemKey, Alloc<'_>>, values: usize, alloc: Al
             true
         });
     } else {
-        let mut seen = Map::new_in(alloc);
+        let mut seen = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         callees.retain(|&k| seen.insert(k, ()).is_none());
     }
 }
@@ -1673,7 +1673,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         if asked.is_empty() {
             return Ok(());
         }
-        let mut objects = core::mem::replace(&mut self.objects, HashMap::new_in(self.alloc));
+        let mut objects = core::mem::replace(&mut self.objects, HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc));
         let made = {
             let mut r = self.records(true);
             object_tables(&mut r, asked, &mut objects, None)

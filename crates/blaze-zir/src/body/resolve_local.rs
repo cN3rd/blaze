@@ -1,6 +1,6 @@
 //! Lookup through the items declared in a body's own block scopes.
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::Alloc;
 use parser::SyntaxKind::{CONST, FN, STATIC, STRUCT, USE};
 
@@ -73,13 +73,13 @@ fn struct_shape(tail: &str) -> Option<ValueName> {
 /// Built lazily once per visited block while settling patterns or replaying their reads.
 /// The second table records whether the indexed block contains imports.
 pub(super) struct Items<'a> {
-    values: Guarded<'a, Map<(u32, u64), ValueName>>,
-    imports: Guarded<'a, Map<u32, bool>>,
+    values: Guarded<'a, Map<(u32, u64), ValueName, foldhash::fast::FixedState>>,
+    imports: Guarded<'a, Map<u32, bool, foldhash::fast::FixedState>>,
 }
 
 impl<'a> Items<'a> {
     pub(super) fn new(alloc: Alloc<'a>) -> Self {
-        Self { values: guard(Map::empty(), alloc), imports: guard(Map::empty(), alloc) }
+        Self { values: guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc), imports: guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc) }
     }
 
     /// Nearest value and whether any strictly inner block can shadow it by import.

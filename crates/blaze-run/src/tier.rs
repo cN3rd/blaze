@@ -29,7 +29,8 @@
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::blaze_int::idx;
 use blaze_own::cap::{BTreeMap, VecDeque};
 use blaze_own::{Alloc, AllocFailure, BrandedAlloc, DropWith, soa};
@@ -257,7 +258,7 @@ impl<'id, 'a> Tier<'id, 'a> {
             running: 0,
             snapshot,
             records: BTreeMap::new(),
-            inlined_into: Map::new(MapOpts { hasher: FixedState, alloc: raw, capacity: None }),
+            inlined_into: Map::with_hasher_in(FixedState::default(), raw),
             making: BTreeMap::new(),
             alloc: raw,
         })

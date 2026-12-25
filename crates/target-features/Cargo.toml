@@ -14,6 +14,8 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+foldhash.workspace = true
+hashbrown.workspace = true
 blaze-ids.workspace = true
 blaze-own.workspace = true
 [dev-dependencies]
@@ -21,7 +23,6 @@ blaze-sim.workspace = true
 # `blaze_own::testing::heap()`: the tests' root allocator (D102).
 blaze-own = { workspace = true, features = ["testing"] }
 # The tests' oracle maps and sets.
-blaze-hash.workspace = true
 
 [lints]
 workspace = true

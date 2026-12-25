@@ -2,7 +2,7 @@
 //! reinterpretation as well as the bound: typed containers also build slices.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::Vec};
 
 use super::discarded_error::callee;
@@ -33,7 +33,7 @@ struct Bounds {
     proven: bool,
 }
 
-type Params<'u> = Map<&'u str, Bounds>;
+type Params<'u> = Map<&'u str, Bounds, foldhash::fast::FixedState>;
 const PARAM_NAMES: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 fn after_group(v: &View<'_, '_>, i: usize) -> Option<usize> {
@@ -113,7 +113,7 @@ pub(crate) fn impl_copy_params(v: &View<'_, '_>, i: usize, body: usize, alloc: A
     if close >= body {
         return 0;
     }
-    let mut params = Params::empty();
+    let mut params = Params::with_hasher(foldhash::fast::FixedState::default());
     predicates(v, i + 2, close, &mut params, true, alloc);
     if let Some(at) = (close + 1..body).find(|&j| v.is_ident(j, "where")) {
         predicates(v, at + 1, body, &mut params, false, alloc);
@@ -138,7 +138,7 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
         return;
     }
     { let alloc = sink.alloc;
-        let mut params = Params::empty();
+        let mut params = Params::with_hasher(foldhash::fast::FixedState::default());
         while inherited != 0 {
             let bit = crate::index(inherited.trailing_zeros());
             let Some(name) = PARAM_NAMES.get(bit..bit + 1) else { break };
@@ -225,7 +225,7 @@ fn untyped_transmute(v: &View<'_, '_>, mut i: usize, mut end: usize) -> Option<u
 /// Inspect the pointer expression only, jumping over argument lists, indexing
 /// and blocks. A cast in the length argument cannot change the element type.
 fn cast_pointer(
-    v: &View<'_, '_>, mut i: usize, end: usize, params: &Params<'_>, locals: &Map<&str, Pointer>,
+    v: &View<'_, '_>, mut i: usize, end: usize, params: &Params<'_>, locals: &Map<&str, Pointer, foldhash::fast::FixedState>,
 ) -> Pointer {
     let mut parens = 0usize;
     while i < end && v.punct(i, b'(') {
@@ -362,7 +362,7 @@ fn scan<'u>(
     v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, params: &Params<'u>, inferred: Destination,
     alloc: Alloc<'_>,
 ) {
-    let mut locals = Map::empty();
+    let mut locals = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut shadows: Vec<(usize, &'u str, Option<Pointer>)> = Vec::new();
     let mut blocks = Vec::new();
     let mut scope_end = end;
@@ -494,7 +494,7 @@ fn scan<'u>(
     drop(locals);
 }
 
-fn suspicious(v: &View<'_, '_>, i: usize, params: &Params<'_>, inferred: bool, locals: &Map<&str, Pointer>) -> bool {
+fn suspicious(v: &View<'_, '_>, i: usize, params: &Params<'_>, inferred: bool, locals: &Map<&str, Pointer, foldhash::fast::FixedState>) -> bool {
     let Some(name) = v.path_ident(i) else { return false };
     if name == "as" && v.punct(i + 1, b'*') && matches!(v.ident(i + 2), Some("const" | "mut")) {
         return slice_type(v, i + 3, params);

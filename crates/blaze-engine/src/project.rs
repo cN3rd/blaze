@@ -18,7 +18,9 @@ use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use blaze_drive::key::{ABSENT, Key, Name};
-use blaze_hash::{DigestState, Map, MapOpts, Set, SetOpts};
+use foldhash::fast::FixedState as DigestState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_id::ContentId;
 use blaze_own::{BTreeMap, SharedAlloc, Vec};
 
@@ -149,30 +151,12 @@ pub fn project_kept_base<'a>(
     kept_sorted.dedup();
     stats.kept_files = PagesError::wire_u32(crate::pages::ROOT_PAGE, "projected files", kept_sorted.len())?;
 
-    let mut visited: Set<NameKey, DigestState, SharedAlloc<'a>> = Set::try_new(SetOpts {
-        hasher: DigestState,
-        alloc,
-        capacity: Some(kept_sorted.len()),
-    }).map_err(allocation)?;
-    let mut kept_rows: Set<NameKey, DigestState, SharedAlloc<'a>> = Set::try_new(SetOpts {
-        hasher: DigestState,
-        alloc,
-        capacity: Some(kept_sorted.len()),
-    }).map_err(allocation)?;
-    let mut gen_reads_rows: Set<NameKey, DigestState, SharedAlloc<'a>> = Set::try_new(SetOpts {
-        hasher: DigestState,
-        alloc,
-        capacity: Some(kept_sorted.len()),
-    }).map_err(allocation)?;
-    let mut checked_external: Set<NameKey, DigestState, SharedAlloc<'a>> = Set::try_new(SetOpts {
-        hasher: DigestState,
-        alloc,
-        capacity: None,
-    }).map_err(allocation)?;
+    let mut visited: Set<NameKey, DigestState, SharedAlloc<'a>> = Set::with_capacity_and_hasher_in(kept_sorted.len(), DigestState::default(), alloc);
+    let mut kept_rows: Set<NameKey, DigestState, SharedAlloc<'a>> = Set::with_capacity_and_hasher_in(kept_sorted.len(), DigestState::default(), alloc);
+    let mut gen_reads_rows: Set<NameKey, DigestState, SharedAlloc<'a>> = Set::with_capacity_and_hasher_in(kept_sorted.len(), DigestState::default(), alloc);
+    let mut checked_external: Set<NameKey, DigestState, SharedAlloc<'a>> = Set::with_hasher_in(DigestState::default(), alloc);
     let mut worklist = try_guarded_column(kept_sorted.len(), alloc.local()).map_err(allocation)?;
-    let mut sparse: Set<CellId, DigestState, SharedAlloc<'a>> = Set::try_new(SetOpts {
-        hasher: DigestState, alloc, capacity: None,
-    }).map_err(allocation)?;
+    let mut sparse: Set<CellId, DigestState, SharedAlloc<'a>> = Set::with_hasher_in(DigestState::default(), alloc);
 
     // Transfer each deduplicated column directly into Answer::by_file.
     let mut claims = try_guarded_column(0, alloc.local()).map_err(allocation)?;
@@ -212,7 +196,7 @@ pub fn project_kept_base<'a>(
         let members = file_members(page, file, tasks)?;
         if !members.is_empty() {
             for &member in members.iter() {
-                if visited.try_replace(NameKey(member)).map_err(|r| allocation(r.why))?.is_none() {
+                if visited.replace(NameKey(member)).is_none() {
                     worklist.push(member);
                 }
             }
@@ -225,7 +209,7 @@ pub fn project_kept_base<'a>(
     for (&name, &planned) in base.owed_tasks.iter() {
         if kept_sorted.binary_search(&planned.file).is_ok() || visited.contains(&NameKey(name)) {
             let _ = answer.owed_tasks.insert(name, planned);
-            if visited.try_replace(NameKey(name)).map_err(|r| allocation(r.why))?.is_none() {
+            if visited.replace(NameKey(name)).is_none() {
                 worklist.push(name);
             }
         }
@@ -294,7 +278,7 @@ pub fn project_kept_base<'a>(
                     Some(at) => at,
                     None if digest == ABSENT => continue,
                     None => {
-                        let _ = sparse.try_replace(cid).map_err(|r| allocation(r.why))?;
+                        let _ = sparse.replace(cid);
                         base.serial
                     }
                 };
@@ -309,7 +293,7 @@ pub fn project_kept_base<'a>(
                 let grown = file_members(page, name, tasks)?;
                 if !grown.is_empty() {
                     for &child in grown.iter() {
-                        if visited.try_replace(NameKey(child)).map_err(|r| allocation(r.why))?.is_none() {
+                        if visited.replace(NameKey(child)).is_none() {
                             stats.grown_tasks = stats.grown_tasks.checked_add(1)
                                 .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "grown_tasks" })?;
                             worklist.push(child);
@@ -319,9 +303,9 @@ pub fn project_kept_base<'a>(
                 }
             }
             if is_gen {
-                let _ = gen_reads_rows.try_replace(NameKey(name)).map_err(|r| allocation(r.why))?;
+                let _ = gen_reads_rows.replace(NameKey(name));
             }
-            let _ = kept_rows.try_replace(NameKey(name)).map_err(|r| allocation(r.why))?;
+            let _ = kept_rows.replace(NameKey(name));
             total_reads = total_reads.checked_add(row.reads.len())
                 .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "projected reads" })?;
             stats.kept_tasks = stats.kept_tasks.checked_add(1)
@@ -343,7 +327,7 @@ pub fn project_kept_base<'a>(
                 }
                 prev_of = Some(cid.of);
                 let def_key = NameKey(cid.of);
-                if visited.contains(&def_key) || checked_external.try_replace(def_key).map_err(|r| allocation(r.why))?.is_some() {
+                if visited.contains(&def_key) || checked_external.replace(def_key).is_some() {
                     continue;
                 }
                 let Some(page) = stored.page_for(cid.of, Ask::Row)? else {
@@ -355,7 +339,7 @@ pub fn project_kept_base<'a>(
                     None
                 };
                 let ext_row = page.try_row(cid.of, tasks)?;
-                if matches!(ext_row, Some(ext) if ext.facts.inline) && visited.try_replace(def_key).map_err(|r| allocation(r.why))?.is_none() {
+                if matches!(ext_row, Some(ext) if ext.facts.inline) && visited.replace(def_key).is_none() {
                     stats.inline_tasks = stats.inline_tasks.checked_add(1)
                         .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "inline_tasks" })?;
                     worklist.push(cid.of);
@@ -397,9 +381,9 @@ pub fn project_kept_base<'a>(
     //    directly from kept rows' reads (ZERO `READERS` pages read!).
     let mut reader_pairs = try_guarded_column(total_reads, alloc.local()).map_err(allocation)?;
     let mut dropped_cell_cache: Map<CellId, Option<(ContentId, Gen)>, DigestState, SharedAlloc<'a>> =
-        Map::try_new(MapOpts { hasher: DigestState, alloc, capacity: None }).map_err(allocation)?;
+        Map::with_hasher_in(DigestState::default(), alloc);
     let mut kept_absent_moved_cache: Map<CellId, Gen, DigestState, SharedAlloc<'a>> =
-        Map::try_new(MapOpts { hasher: DigestState, alloc, capacity: None }).map_err(allocation)?;
+        Map::with_hasher_in(DigestState::default(), alloc);
 
     let mut owe = |id: CellId, at: Gen| -> Result<bool, PagesError> {
         if at > base.serial {
@@ -449,7 +433,7 @@ pub fn project_kept_base<'a>(
                         let stored_at = old.map(|(_, at)| at)
                             .max(base.owed_cells.get(cid).copied())
                             .unwrap_or(Gen(0));
-                        *kept_absent_moved_cache.try_get_or_insert_with(cid, |&key| (key, stored_at)).map_err(allocation)?
+                        *kept_absent_moved_cache.entry(*cid).or_insert(stored_at)
                     };
                     if moved_at > row.serial {
                         let _ = owe(*cid, moved_at)?;
@@ -462,7 +446,7 @@ pub fn project_kept_base<'a>(
                         cached
                     } else {
                         let fetched = stored_cell(stored, cid, base.serial)?;
-                        *dropped_cell_cache.try_get_or_insert_with(cid, |&key| (key, fetched)).map_err(allocation)?
+                        *dropped_cell_cache.entry(*cid).or_insert(fetched)
                     };
                     // A later move invalidated this read before projection. The producer's
                     // current digest cannot stand in for what the older reader observed.

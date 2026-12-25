@@ -1179,7 +1179,7 @@ pub fn closing(
         let mut ids = crate::guarded::Scratch::new(alloc);
         if shown.replay_fixes.is_empty() {
             ids.reserve(shown.fixes.len());
-            let mut seen = crate::guarded::guard(blaze_hash::Set::with_capacity(shown.fixes.len()), alloc);
+            let mut seen = crate::guarded::guard(hashbrown::HashSet::with_capacity_and_hasher(shown.fixes.len(), foldhash::fast::FixedState::default()), alloc);
             for id in shown.fixes.iter() {
                 let name = id.as_str();
                 if seen.0.insert(name) {

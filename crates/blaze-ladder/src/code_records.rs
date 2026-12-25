@@ -58,7 +58,7 @@ use blaze_build::tls;
 use blaze_code::record::{Space, Symbol, Target, TrapSource};
 use blaze_emit::opt::direct_isel::{DirectIselError, DirectIselOpts, DirectIselOut};
 use blaze_emit::{AddressWord, CallMode, EmitError, EmitProfile, Isa, Os, RecordEmitError, no_address_word};
-use blaze_hash::Map as CapMap;
+use hashbrown::HashMap as CapMap;
 use blaze_ids::producer::{CodeBuilder, ProducerId};
 use blaze_ids::{ContentId, Hasher};
 use blaze_lir::{Op, Verified};
@@ -548,13 +548,13 @@ impl Names for Routed<'_> {
 /// each item in scratch, leaving the caller's ordered tables untouched.
 pub(crate) struct IndexedNames<'a, 'n> {
     routed: Routed<'n>,
-    foreign: Guarded<'a, CapMap<ItemKey, usize>>,
+    foreign: Guarded<'a, CapMap<ItemKey, usize, foldhash::fast::FixedState>>,
 }
 
 impl<'n> Routed<'n> {
     pub(crate) fn indexed<'a>(self, scratch: Alloc<'a>) -> IndexedNames<'a, 'n> {
         let foreign = {
-            let mut index = guard(CapMap::with_capacity(self.names.c_statics.len()), scratch);
+            let mut index = guard(CapMap::with_capacity_and_hasher(self.names.c_statics.len(), foldhash::fast::FixedState::default()), scratch);
             for (at, row) in self.names.c_statics.iter().enumerate() {
                 index.0.entry(row.item).or_insert(at);
             }
@@ -693,10 +693,10 @@ pub fn make_entry_reading<'a, 'd>(
 /// Target declarer for sealing `bzcode10` code records emitted by `make_entry_with_vtables`
 /// and `emit_code_record_for_machine_with_abi`.
 struct EntryDeclares<'a, 'd> {
-    funcs: Guarded<'a, CapMap<Symbol, Declare<'d>>>,
-    statics: Guarded<'a, CapMap<Symbol, ItemKey>>,
-    vtables: Guarded<'a, CapMap<Symbol, ()>>,
-    tls: Guarded<'a, CapMap<Symbol, ItemKey>>,
+    funcs: Guarded<'a, CapMap<Symbol, Declare<'d>, foldhash::fast::FixedState>>,
+    statics: Guarded<'a, CapMap<Symbol, ItemKey, foldhash::fast::FixedState>>,
+    vtables: Guarded<'a, CapMap<Symbol, (), foldhash::fast::FixedState>>,
+    tls: Guarded<'a, CapMap<Symbol, ItemKey, foldhash::fast::FixedState>>,
     tls_getter: Symbol,
     tls_desc: Symbol,
 }
@@ -705,10 +705,10 @@ impl<'a, 'd> EntryDeclares<'a, 'd> {
     fn new(declared: &[Declared<'d>], names: &InstanceNames<'_>, scratch: Alloc<'a>) -> Self {
         {
             let mut index = Self {
-                funcs: guard(CapMap::with_capacity(declared.len() + names.funcs.len()), scratch),
-                statics: guard(CapMap::with_capacity(names.statics.len()), scratch),
-                vtables: guard(CapMap::with_capacity(names.vtables.len()), scratch),
-                tls: guard(CapMap::with_capacity(names.tls.len()), scratch),
+                funcs: guard(CapMap::with_capacity_and_hasher(declared.len() + names.funcs.len(), foldhash::fast::FixedState::default()), scratch),
+                statics: guard(CapMap::with_capacity_and_hasher(names.statics.len(), foldhash::fast::FixedState::default()), scratch),
+                vtables: guard(CapMap::with_capacity_and_hasher(names.vtables.len(), foldhash::fast::FixedState::default()), scratch),
+                tls: guard(CapMap::with_capacity_and_hasher(names.tls.len(), foldhash::fast::FixedState::default()), scratch),
                 tls_getter: tls_getter_symbol(),
                 tls_desc: tls_desc_symbol(),
             };
@@ -1328,7 +1328,7 @@ pub(crate) fn local_statics<'a>(
     alloc: Alloc<'a>,
 ) -> CapVec<ItemKey> {
     {
-        let mut excluded = guard(blaze_hash::Set::with_capacity(foreign.len()), alloc);
+        let mut excluded = guard(hashbrown::HashSet::with_capacity_and_hasher(foreign.len(), foldhash::fast::FixedState::default()), alloc);
         for entry in foreign {
             excluded.0.insert(entry.item);
         }

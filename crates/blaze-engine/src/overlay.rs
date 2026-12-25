@@ -88,8 +88,10 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use blaze_answer::{CellDigest, Flags, Serial};
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{ABSENT, Key, Kind, Name};
-use blaze_hash::hash_map::Entry;
-use blaze_hash::{DigestState, Map, MapOpts, Set, SetOpts};
+use hashbrown::hash_map::Entry;
+use foldhash::fast::FixedState as DigestState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_id::ContentId;
 use blaze_own::brand::replace_linear;
 use blaze_own::cap::Vec as CapVec;
@@ -1499,7 +1501,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         if self.plant != Plant::None {
             return Ok(BatchRow::Point);
         }
-        let mut matches = Set::new(SetOpts { hasher: DigestState, alloc: self.work.alloc, capacity: None });
+        let mut matches = Set::with_hasher_in(DigestState::default(), self.work.alloc);
         // Only retired and owed cells can be queried. A wide reader may
         // reference millions of unrelated cells, which must not be retained.
         let target = |id: &CellId| {
@@ -1804,7 +1806,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
             // A compact generation row stores delta-coded reads. Point probing
             // every reversed edge would decode the same prefixes quadratically.
             let alloc = self.work.alloc;
-            let mut original = Map::new(MapOpts { hasher: DigestState, alloc, capacity: None });
+            let mut original = Map::with_hasher_in(DigestState::default(), alloc);
             edits.try_retain(|id, reader, added| -> Result<bool, EngineError> {
                 if replaced_again.contains(&reader) {
                     let had = match (last.task(&reader), last.cell(&id)) {
@@ -1814,7 +1816,7 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
                                 Entry::Vacant(entry) => {
                                     let ids = match last.batch_reads(task)? {
                                         BatchReads::Generation(_, _, reads) => {
-                                            let mut ids = Set::new(SetOpts { hasher: DigestState, alloc, capacity: None });
+                                            let mut ids = Set::with_hasher_in(DigestState::default(), alloc);
                                             for read in reads {
                                                 ids.insert(self.id_of(read, reader)?);
                                             }
@@ -1887,13 +1889,13 @@ impl<'a, L: LastAnswer> Overlay<'a, L> {
         };
         if let Some(members) = members {
             let members = guard_column(members, cap);
-            let mut standing = Map::new(MapOpts { hasher: DigestState, alloc, capacity: None });
+            let mut standing = Map::with_hasher_in(DigestState::default(), alloc);
             let mut names = try_guarded_column(members.len(), cap)?;
             for &(one, key) in members.iter() {
                 let name = self.name_of(one, file)?;
                 {  names.push(name) };
                 if let Some(key) = key {
-                    standing.try_reserve(1)?;
+                    standing.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
                     standing.insert(NameKey(name), key);
                 }
             }

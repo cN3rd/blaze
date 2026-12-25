@@ -8,12 +8,11 @@
 //! the selector includes `changed()`.
 
 use blaze_own::cap::VecCompat;
-use core::hash::BuildHasherDefault;
 
 use blaze_build_script::git::{self, FileKind, FileStat, GitFiles, LinkUnread, Question, Vcs};
 use blaze_build_script::guarded::GuardedString;
-use blaze_hash::FixedHasher;
-use blaze_hash::Map;
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_ladder::Covariant;
 use blaze_own::Alloc;
 use blaze_own::cap::{Box, String, Vec};
@@ -150,7 +149,7 @@ struct WorkspaceGraph {
     packages: Scratch<WorkspacePackage>,
     // Use the same Hash implementation for owned keys and borrowed [u8] probes.
     // FixedState specializes only the latter to a raw byte hash.
-    by_dir: Guarded<'static, Map<Vec<u8>, usize, BuildHasherDefault<FixedHasher>>>,
+    by_dir: Guarded<'static, Map<Vec<u8>, usize, FixedState>>,
     dependents: Scratch<Scratch<usize>>,
 }
 
@@ -509,7 +508,7 @@ fn expand_member_patterns(
     tree: Option<&SourceTree>,
     raw_members: &[Text],
     excludes: &[MemberPattern],
-    indices: &mut Map<Text, usize>,
+    indices: &mut Map<Text, usize, foldhash::fast::FixedState>,
     alloc: Alloc<'static>,
 ) -> Result<Scratch<MemberDir>, CliError> {
     let is_excluded = |dir: &str| excludes.iter().any(|pattern| pattern.excludes(dir));
@@ -575,7 +574,7 @@ fn load_workspace_graph(
 
     let mut graph = WorkspaceGraph {
         packages: Scratch::new(alloc),
-        by_dir: guard(Map::with_hasher(BuildHasherDefault::default()), alloc),
+        by_dir: guard(Map::with_hasher(FixedState::default()), alloc),
         dependents: Scratch::new(alloc),
     };
     let (has_workspace, raw_members, raw_excludes, inherited_paths) = {
@@ -596,7 +595,7 @@ fn load_workspace_graph(
             excludes.push(member_pattern(raw.as_str(), alloc)?);
         }
         let is_excluded = |dir: &str| excludes.iter().any(|pattern| pattern.excludes(dir));
-        let mut indices = guard(Map::empty(), alloc);
+        let mut indices = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut member_dirs = expand_member_patterns(
             cx, root, tree, raw_members.as_slice(), excludes.as_slice(), &mut indices.0,
             alloc,
@@ -724,7 +723,7 @@ fn member_limit() -> CliError {
 
 fn add_member_dir(
     members: &mut Vec<MemberDir>,
-    indices: &mut Map<Text, usize>,
+    indices: &mut Map<Text, usize, foldhash::fast::FixedState>,
     dir: Text,
     required: bool,
     alloc: Alloc<'static>,

@@ -321,9 +321,9 @@ impl MacroNesting {
 /// renamed import carry that demand transitively, including through cycles.
 /// Equal spellings in unrelated scopes can cause a refusal, never a hit.
 pub struct DeferredReads<'a> {
-    callers: blaze_hash::HashMap<ContentId, Vec<ContentId>, Alloc<'a>>,
-    deferred: blaze_hash::HashSet<ContentId, Alloc<'a>>,
-    opaque: blaze_hash::HashSet<ContentId, Alloc<'a>>,
+    callers: hashbrown::HashMap<ContentId, Vec<ContentId>, foldhash::fast::FixedState, Alloc<'a>>,
+    deferred: hashbrown::HashSet<ContentId, foldhash::fast::FixedState, Alloc<'a>>,
+    opaque: hashbrown::HashSet<ContentId, foldhash::fast::FixedState, Alloc<'a>>,
     pending: Vec<ContentId>,
 }
 
@@ -342,9 +342,9 @@ impl Drop for DeferredReads<'_> {
 impl<'a> DeferredReads<'a> {
     pub fn new(alloc: Alloc<'a>) -> Self {
         Self {
-            callers: blaze_hash::HashMap::new_in(alloc),
-            deferred: blaze_hash::HashSet::new_in(alloc),
-            opaque: blaze_hash::HashSet::new_in(alloc),
+            callers: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            deferred: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            opaque: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             pending: Vec::new(),
         }
     }

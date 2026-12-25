@@ -1103,7 +1103,7 @@ impl FlatTree {
             return hash;
         }
         let mut hasher = blaze_ids::Hasher::of(&SUBTREE);
-        self.hash_subtree(at, &mut blaze_hash::Blake3Hasher(&mut hasher));
+        self.hash_subtree(at, &mut blaze_ids::Blake3Hasher(&mut hasher));
         let hash = hasher.finish().fingerprint().0;
         if let Some(slot) = slot {
             slot.set(hash);
@@ -3821,7 +3821,7 @@ mod tests {
     fn fresh_hash(tree: &FlatTree, at: u32) -> u128 {
         static TREE: blaze_ids::Domain = blaze_ids::Domain::new("blaze v2 hir-def body tree 1");
         let mut hasher = blaze_ids::Hasher::of(&TREE);
-        tree.hash_subtree(at, &mut blaze_hash::Blake3Hasher(&mut hasher));
+        tree.hash_subtree(at, &mut blaze_ids::Blake3Hasher(&mut hasher));
         let id = hasher.finish();
         let Some(bytes) = id.0.first_chunk::<16>() else { panic!("short subtree hash") };
         u128::from_le_bytes(*bytes)

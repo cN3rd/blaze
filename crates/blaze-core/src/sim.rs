@@ -99,7 +99,8 @@ pub mod seeds;
 
 use std::{cell::Cell, mem, path::PathBuf, time::Duration};
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_mem::{Slab, Tag as MemTag};
 use blaze_own::{AllocFailure, Erased, Share, cap, replace_linear};
 use std::alloc::Global;
@@ -903,11 +904,11 @@ impl Sim {
             // Drawn below, once the boots' generator is there.
             boot: crate::Boot([0; 16]),
             boots: Rng::new(seed ^ 0xB007_B007_B007_B007),
-            files: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }),
+            files: Map::with_hasher_in(FixedState::default(), Global),
             names: Vec::new_in(Global),
             // alloc: none until a test sets folders above the root.
             above: Vec::new(),
-            access: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }),
+            access: Map::with_hasher_in(FixedState::default(), Global),
             pending: Wheel::new(),
             spawns: Tagged::new(RESERVE),
             ready: Vec::with_capacity(RESERVE),
@@ -916,7 +917,7 @@ impl Sim {
             disk: journal::Disk::default(),
             told: Vec::with_capacity(RESERVE),
             later: Vec::with_capacity(RESERVE),
-            programs: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }),
+            programs: Map::with_hasher_in(FixedState::default(), Global),
             listens: Tagged::new(RESERVE),
             ends: Ends(Slab::new(MAX_ENDS, MemTag::Io)),
             receiving: Vec::with_capacity(RESERVE),
@@ -941,10 +942,10 @@ impl Sim {
             recording: cap::Vec::new(),
             recorded: Vec::new(),
             room: None,
-            locks: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }),
+            locks: Map::with_hasher_in(FixedState::default(), Global),
             // alloc: none until a locked file is removed.
             unlinked: Vec::new(),
-            outside: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }),
+            outside: Map::with_hasher_in(FixedState::default(), Global),
             // alloc: none until memory pressure is watched.
             pressures: Vec::new(),
             stall_holders: None,
@@ -4443,7 +4444,7 @@ mod tests {
     use super::{
         Access, Address, Cache, Command, Completion, Conn, Deadline, Done, Driver, Duration,
         Effect, Exit, Faults, FileName, FixedState, Global, IoError, KILLED, LockMode, Map,
-        MapOpts, Op, PERMISSION_DENIED, Ran, Rng, SCRIBBLE, SECTOR, SIM_USER, Share, Sim, Tag,
+        Op, PERMISSION_DENIED, Ran, Rng, SCRIBBLE, SECTOR, SIM_USER, Share, Sim, Tag,
         host, mem, wide_len,
     };
     use crate::run_until_idle;
@@ -5682,7 +5683,7 @@ mod tests {
     }
 
     /// The ends of connections in their slab, named by handle bits, against the map of
-    /// connections they replace (an `HashMap<Conn, End>` keyed by a counter, an end gone once
+    /// connections they replace (an `HashMap<Conn, End, foldhash::fast::FixedState>` keyed by a counter, an end gone once
     /// hung up and the peer outside hung up too): the same answers to the same random sends,
     /// hang-ups, peer hang-ups and takes on every seed, stale conns included.
     #[test]
@@ -5709,7 +5710,7 @@ mod tests {
         for seed in 0..100 {
             let mut sim = Sim::new(seed, Faults::default());
             sim.submit(&mut vec![Effect::Listen { at: at.clone(), options: crate::sockopt::Tcp::DEFAULT, tag: Tag(1) }]);
-            let mut model: Map<usize, Old, FixedState, Global> = Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None });
+            let mut model: Map<usize, Old, FixedState, Global> = Map::with_hasher_in(FixedState::default(), Global);
             let mut conns: Vec<Conn> = Vec::new();
             let mut rng = Rng::new(seed ^ 0x5eed);
             let mut out = Vec::new();

@@ -33,7 +33,9 @@
 //!   the item requires `Self: Sized`, which `generics_require_sized_self` would drop); the check
 //!   `generics_require_sized_self` itself is not made: `AssocTy` does not carry where-clauses.
 
-use blaze_hash::{FixedState, Map, MapOpts, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, DropWith, Vec};
 
@@ -260,7 +262,7 @@ fn elaborate_supertraits<T: Tys, F: Facts>(
     // Both term arenas intern argument lists. Keep the queue in declaration order and
     // use the complete trait ref for membership (two paths can supply different args).
     let mut seen: Set<(Def, List), FixedState, Alloc<'_>> =
-        Set::new(SetOpts { hasher: FixedState, alloc: cx.alloc, capacity: None });
+        Set::with_hasher_in(FixedState::default(), cx.alloc);
     seen.insert((def, args));
     let base = out.len();
     {  out.push((def, args)) };
@@ -832,7 +834,7 @@ fn assemble_unsize<T: Tys, F: Facts>(
         // Auto bounds do not depend on which instantiation of the target principal
         // succeeds. Discharge them once here, sharing the BFS with principal selection.
         let mut autos: Set<Def, FixedState, Alloc<'_>> =
-            Set::new(SetOpts { hasher: FixedState, alloc: cx.alloc, capacity: None });
+            Set::with_hasher_in(FixedState::default(), cx.alloc);
         for i in 0..a_preds.len {
             if let TyKind::ExAuto(d) = cx.tys.kind(cx.arg(a_preds, i)) {
                 autos.insert(d);
@@ -1015,7 +1017,7 @@ pub(crate) struct ProbeBuckets<'a, K, T> {
 
 impl<'a, K: Eq + core::hash::Hash, T> ProbeBuckets<'a, K, T> {
     fn new_in(alloc: Alloc<'a>) -> Self {
-        Self { table: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }) }
+        Self { table: Map::with_hasher_in(FixedState::default(), alloc) }
     }
 
     fn push(&mut self, key: K, value: T) {
@@ -1434,7 +1436,7 @@ fn portable_adt_all_distinct_params(p: Portable<'_>, hl: List, alloc: Alloc<'_>)
     // Keep ordinary parameter lists allocation-free, even when checking for duplicates.
     let mut low = 0u64;
     let mut high: Set<u32, FixedState, Alloc<'_>> =
-        Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+        Set::with_hasher_in(FixedState::default(), alloc);
     for &t in items {
         let idx = portable_usize(t.0)?;
         let Some(&k) = p.nodes.get(idx) else {

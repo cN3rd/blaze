@@ -2,9 +2,10 @@
 //! of the operations, adjustments or place information of the erased block.
 
 use blaze_own::cap::VecInCompat;
+use blaze_own::hash_tables::ReservedMap as _;
 use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_own::{Alloc, Soa, Vec};
 
 use super::Remap;
@@ -44,7 +45,7 @@ struct Types<'a, 's> {
     src: PTys<'s>,
     dst: PortableTys<'a>,
     // An overlay can share a very large base. Cache only the reachable rows.
-    mapped: HashMap<PTy, PTy, Alloc<'a>>,
+    mapped: HashMap<PTy, PTy, foldhash::fast::FixedState, Alloc<'a>>,
     stack: &'s mut Column<(PTy, bool)>,
     children: &'s mut Column<PTy>,
     args: &'s mut Column<PTy>,
@@ -100,7 +101,7 @@ impl Types<'_, '_> {
                     }
                     let tag = self.src.record_defaults_tag(at);
                     let ty = self.dst.rebuild(node, self.children, tag)?;
-                    self.mapped.try_get_or_insert_with(&at, |&key| (key, ty)).map_err(table_alloc)?;
+                    self.mapped.reserve_or_insert_with(&at, |&key| (key, ty)).map_err(table_alloc)?;
                 }
             }
         }
@@ -148,7 +149,7 @@ pub(super) fn compact<'a>(
         blocks: &mut block_map,
         src: checked.types.view(),
         dst: PortableTys::new_in(alloc),
-        mapped: HashMap::new_in(alloc),
+        mapped: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
         stack: &mut stack,
         children: &mut children,
         args: &mut args,

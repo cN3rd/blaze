@@ -547,12 +547,12 @@ fn linked_code_id_rejects_an_incomplete_extern_prelude() {
     let keys = Keys::new_in(a());
     assert_eq!(linked_code_id(
         solved, None, &keys, checker_of(key), key, producer.text, &[],
-        &mut blaze_hash::HashMap::new_in(a()), a(),
+        &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), a()), a(),
     ), Err(DigestError::Incomplete(IncompleteReason::MissingExterns)));
     let text = crate::must_some(records.text_of(key), "ordinary item text remains available").text;
     assert_eq!(linked_code_id(
         records, None, &keys, checker_of(key), key, text, &[],
-        &mut blaze_hash::HashMap::new_in(a()), a(),
+        &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), a()), a(),
     ), Err(DigestError::Incomplete(IncompleteReason::MissingInventory)));
 }
 

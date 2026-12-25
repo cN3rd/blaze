@@ -13,11 +13,10 @@ repository.workspace = true
 [lib]
 doctest = false
 
-# The bottom crates only: a mistake here cannot stop what everything else sits on. blaze-hash
-# (by path, without the workspace entry's `serde` and `shared` features, as blaze-ids takes it)
-# is for `Dict`'s value-to-code table alone; it sits on blaze-own and hashbrown.
+# The bottom crates only; `Dict` uses hashbrown's fixed-seed value-to-code table.
 [dependencies]
-blaze-hash.workspace = true
+foldhash.workspace = true
+hashbrown.workspace = true
 blaze-int.workspace = true
 # The delta column's numbers (codec.rs): LEB128's one home.
 leb128.workspace = true

@@ -23,7 +23,7 @@
 use core::hash::Hash;
 use std::alloc::Global;
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::Alloc;
 use crate::guarded::SharedVec;
@@ -205,13 +205,13 @@ impl core::fmt::Display for ReadsDiff {
 /// read, kept in the store ([`super::heads::Store::reads`]). About 50 bytes a body, and 16 a
 /// row for a list of at most [`MOST_KEPT_ROWS`] rows (the refusal's evidence).
 pub struct Digests {
-    by_owner: Covariant<'static, Map<ItemKey, FiledReads>>,
+    by_owner: Covariant<'static, Map<ItemKey, FiledReads, foldhash::fast::FixedState>>,
     rows: CapVec<KeptRow>,
 }
 
 impl Digests {
     pub fn new_in(alloc: Alloc<'static>) -> Digests {
-        Digests { by_owner: Covariant::new(Map::empty(), alloc), rows: CapVec::new() }
+        Digests { by_owner: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc), rows: CapVec::new() }
     }
 
     pub fn clear(&mut self) {

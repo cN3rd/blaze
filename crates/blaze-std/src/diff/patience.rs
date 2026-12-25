@@ -6,7 +6,8 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::hash::Hash;
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, DropWith, LinearGuard, Vec, cap};
 
 use super::myers::{common_prefix_len, common_suffix_len, diff_myers, push_op};
@@ -154,7 +155,7 @@ fn unique_lis_anchors<T: Eq + Hash, A: Allocator + Copy>(
     *remaining -= cost;
 
     let mut old_seen: Map<&T, Seen, FixedState, A> =
-        Map::new(MapOpts { hasher: FixedState, alloc: storage, capacity: Some(old.len()) });
+        Map::with_capacity_and_hasher_in(old.len(), FixedState::default(), storage);
     for (idx, item) in old.iter().enumerate() {
         match old_seen.get_mut(&item) {
             Some(slot) => *slot = Seen::Many,
@@ -165,7 +166,7 @@ fn unique_lis_anchors<T: Eq + Hash, A: Allocator + Copy>(
     }
 
     let mut new_seen: Map<&T, Seen, FixedState, A> =
-        Map::new(MapOpts { hasher: FixedState, alloc: storage, capacity: Some(new.len()) });
+        Map::with_capacity_and_hasher_in(new.len(), FixedState::default(), storage);
     for (idx, item) in new.iter().enumerate() {
         match new_seen.get_mut(&item) {
             Some(slot) => *slot = Seen::Many,

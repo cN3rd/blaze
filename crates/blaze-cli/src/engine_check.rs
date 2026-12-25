@@ -5470,7 +5470,7 @@ pub(crate) struct EarlyCall {
 }
 
 pub(crate) struct EarlyCalls {
-    pub(crate) orders: blaze_hash::IndexMap<blaze_typeck::ItemKey, EarlyCall, SharedAlloc<'static>>,
+    pub(crate) orders: indexmap::IndexMap<blaze_typeck::ItemKey, EarlyCall, foldhash::fast::FixedState>,
     pub(crate) next: usize,
 }
 
@@ -8589,7 +8589,7 @@ fn checking<'f, 's: 'f>(
     let mut projected_records: Option<SMap<'_, Name, blaze_drive::Key>> = None;
     let mut projected_causes: Option<SMap<'_, Name, (blaze_engine::Gen, blaze_engine::Cause)>> = None;
     let mut did_project = false;
-    let mut admissions = blaze_hash::HashSet::new_in(heap.alloc());
+    let mut admissions = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), heap.alloc());
     let driving = match chosen {
         crate::engine_ready_edit::Chosen::Phases(why) => {
             phases.mark_cx(cx, "plan (tasks pruned and edit built)", frame);
@@ -8723,7 +8723,7 @@ fn checking<'f, 's: 'f>(
     // die with its call (rule 54; [`Drive`]).
     let mut name_results = NameResults::new(alloc);
     let checked_edges = body_plan.filter(|plan| !plan.roots.is_empty()).map(|_| {
-        crate::engine_bodies::CheckedEdges::new_in(heap.shared())
+        crate::engine_bodies::CheckedEdges::with_hasher(foldhash::fast::FixedState::default())
     });
     trace.chosen = Some(chosen);
     let rq = frame.alloc(Drive {
@@ -10280,7 +10280,7 @@ struct Upstream<'f> {
 struct Drive<'d, 'f, 'r, 's, 'w> {
     trace: &'d CheckTrace,
     /// X2's transitive obligations withheld from the initial Engine edit.
-    admissions: &'d mut blaze_hash::HashSet<Name, blaze_own::Alloc<'static>>,
+    admissions: &'d mut hashbrown::HashSet<Name, foldhash::fast::FixedState, blaze_own::Alloc<'static>>,
     checked_edges: Option<&'d crate::engine_bodies::CheckedEdges>,
     cx: &'d Cx,
     root: &'d Dir<ReadWrite>,
@@ -11072,7 +11072,7 @@ struct ScopeIndex {
     alias_groups: Scratch<Option<core::ops::Range<usize>>>,
     alias_slots: Scratch<Name>,
     member_held_scanned: Scratch<bool>,
-    held_files: blaze_hash::HashSet<Name, blaze_own::Alloc<'static>>,
+    held_files: hashbrown::HashSet<Name, foldhash::fast::FixedState, blaze_own::Alloc<'static>>,
 }
 
 fn scope_overflow() -> CliError {
@@ -11303,7 +11303,7 @@ impl ScopeIndex {
                 alias_groups: Scratch::new(alloc),
                 alias_slots: Scratch::new(alloc),
                 member_held_scanned,
-                held_files: blaze_hash::HashSet::new_in(alloc),
+                held_files: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             })
         }
     }
@@ -15101,19 +15101,19 @@ where
 /// NamesStage appends in merge order. Index every row, including failures that
 /// supersede an earlier success. Only the engine's entered order drives publication.
 struct NameResults<'r> {
-    by_name: blaze_hash::HashMap<Name, usize, SharedAlloc<'r>>,
+    by_name: hashbrown::HashMap<Name, usize, foldhash::fast::FixedState, SharedAlloc<'r>>,
     indexed_len: usize,
     // ScriptsStage::result selects the first row. Keep that order independently
     // of Names replacements and never rescan all script results per task.
-    scripts: blaze_hash::HashMap<Name, usize, SharedAlloc<'r>>,
+    scripts: hashbrown::HashMap<Name, usize, foldhash::fast::FixedState, SharedAlloc<'r>>,
     scripts_indexed: usize,
 }
 
 impl<'r> NameResults<'r> {
     fn new(alloc: SharedAlloc<'r>) -> Self {
         Self {
-            by_name: blaze_hash::HashMap::new_in(alloc), indexed_len: 0,
-            scripts: blaze_hash::HashMap::new_in(alloc), scripts_indexed: 0,
+            by_name: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), indexed_len: 0,
+            scripts: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), scripts_indexed: 0,
         }
     }
 
@@ -15608,7 +15608,7 @@ fn causal_cause(cause: blaze_engine::Cause) -> blaze_causal::CauseKind {
 
 fn causal_task_id(name: Name) -> u64 {
     let kind = u64::try_from(name.kind.index()).unwrap_or(0);
-    blaze_hash::fold_part(blaze_hash::digest_word(&name.subject.0), kind)
+    blaze_ids::fold_part(blaze_ids::digest_word(&name.subject.0), kind)
 }
 
 fn causal_digest_prefix(id: &blaze_ids::ContentId) -> u64 {
@@ -20294,7 +20294,7 @@ mod scope_index_tests {
             alloc,
         );
 
-        let mut unsettled = blaze_hash::HashSet::new_in(alloc);
+        let mut unsettled = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for n in [
             s_core, s_dep_fast, s_mem_fast, s_dep_slow, s_mem_slow,
             i_core, i_dep_fast, i_mem_fast, i_dep_slow, i_mem_slow,
@@ -20386,7 +20386,7 @@ mod scope_index_tests {
         dag.mark_held_for_test(f_lib);
         dag.mark_held_for_test(f_bench);
 
-        let mut unsettled = blaze_hash::HashSet::new_in(alloc);
+        let mut unsettled = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for n in [s_test, i_lib, i_bench, i_test, sig_lib, sig_bench] {
             unsettled.insert(n);
         }
@@ -20899,7 +20899,7 @@ mod scope_index_tests {
         dag.add_aliases(f_sub_phys, [f_sub_slot, sibling].into_iter());
         dag.slot_aliases.sort_unstable();
 
-        let mut unsettled = blaze_hash::HashSet::new_in(alloc);
+        let mut unsettled = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for n in [i_mem, sig_sub, body_lib] {
             unsettled.insert(n);
         }

@@ -7,6 +7,7 @@
 //! the rule says how (docs/plan/design/lints-stage.md lists them all).
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedMap as _;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use memchr::{memchr, memrchr};
 use blaze_own::cap::Vec;
@@ -305,7 +306,7 @@ struct MutBinding {
 }
 
 struct MutBorrows<'u> {
-    names: blaze_hash::Map<&'u str, usize>,
+    names: hashbrown::HashMap<&'u str, usize, foldhash::fast::FixedState>,
     delimiter_depth: u32,
     brace_depth: u32,
     pending: Vec<MutBinding>,
@@ -374,11 +375,11 @@ enum HandleKind {
 /// Clone calls arrive in token order. Fields can be declared after their uses,
 /// but locals can only be resolved from the current function prefix.
 struct HandleIndex<'u> {
-    index_uses: Option<blaze_hash::Map<usize, usize>>,
-    owners: blaze_hash::Map<(usize, &'u str), Option<RenameReceiver>>,
-    fields: blaze_hash::Map<&'u str, usize>,
+    index_uses: Option<hashbrown::HashMap<usize, usize, foldhash::fast::FixedState>>,
+    owners: hashbrown::HashMap<(usize, &'u str), Option<RenameReceiver>, foldhash::fast::FixedState>,
+    fields: hashbrown::HashMap<&'u str, usize, foldhash::fast::FixedState>,
     fields_ready: bool,
-    locals: blaze_hash::Map<&'u str, (usize, usize)>,
+    locals: hashbrown::HashMap<&'u str, (usize, usize), foldhash::fast::FixedState>,
     local_cursor: usize,
 }
 
@@ -433,7 +434,7 @@ const FILE_CALLS: [&str; 4] = ["open", "create", "create_new", "options"];
 pub(crate) const PRINT_MACROS: [&str; 5] = ["print", "println", "eprint", "eprintln", "dbg"];
 /// The lock types `lock-without-reason` starts at ([`Pass::lock_ctor`]): blaze-core's lock.rs
 /// (`Lock`, `ReadLock`), bstd's (`Lock`, `RwLock`, `RankedLock`) and `SharedMap`.
-pub(crate) const LOCK_TYPES: [&str; 5] = ["Lock", "ReadLock", "RwLock", "RankedLock", "SharedMap"];
+pub(crate) const LOCK_TYPES: [&str; 4] = ["Lock", "ReadLock", "RwLock", "RankedLock"];
 /// The values of a `lock_exception`'s `tried`: D179's three shapes, as written.
 const LOCK_SHAPES: [&str; 3] = ["\"published\"", "\"gathered\"", "\"claimed\""];
 
@@ -1709,7 +1710,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         let run_vec_runs = self.vec_count >= 3 && self.rules.runs(Rule::ParallelVecs);
         let run_linear = (self.saw_in_loop & SAW_LINEAR_OP) != 0 && self.rules.runs(Rule::LinearInLoop);
         let mut mut_borrows = MutBorrows {
-            names: blaze_hash::Map::empty(),
+            names: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             delimiter_depth: 0, brace_depth: 0, active: Vec::new(), pending: Vec::new(),
         };
         let mutations = if (self.saw & SAW_MUT) != 0 && self.rules.runs(Rule::UnusedMut) {
@@ -1729,9 +1730,9 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         let mut store_bindings = crate::rules::silent_store_error_drop::Bindings::new();
         let mut handles = HandleIndex {
             index_uses: None,
-            owners: blaze_hash::Map::empty(),
-            fields: blaze_hash::Map::empty(), fields_ready: false,
-            locals: blaze_hash::Map::empty(), local_cursor: 0,
+            owners: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            fields: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), fields_ready: false,
+            locals: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), local_cursor: 0,
         };
         let mut deferred: Vec<Cand> = Vec::new();
         let mut seq_state: u16 = 0;
@@ -3380,7 +3381,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     let Some(name) = self.word(self.tok(k)) else { continue };
                     if let Some(ty) = self.handle_type(k) {
                         if !index.fields.contains_key(name) {
-                            if let Err(blaze_own::Refused { why, .. }) = index.fields.try_insert(name, ty) {
+                            if let Err(blaze_own::Refused { why, .. }) = index.fields.reserve_and_insert(name, ty) {
                                 self.refused.get_or_insert(why);
                                 return None;
                             }
@@ -3397,7 +3398,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             let ty = self.handle_type(k).or_else(|| self.handle_value(k));
             if let Some(ty) = ty {
                 if !index.locals.get(name).is_some_and(|&(decl, _)| decl >= from) {
-                    if let Err(blaze_own::Refused { why, .. }) = index.locals.try_insert(name, (k, ty)) {
+                    if let Err(blaze_own::Refused { why, .. }) = index.locals.reserve_and_insert(name, (k, ty)) {
                         self.refused.get_or_insert(why);
                         return None;
                     }
@@ -4917,7 +4918,6 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             "Lock" => matches!(name, "new" | "unrecorded" | "probed"),
             "ReadLock" => matches!(name, "new" | "unrecorded"),
             "RwLock" | "RankedLock" => name == "new",
-            "SharedMap" => name == "new_in",
             _ => false,
         };
         if !constructs || self.scope.lock_reason || self.reasoned(t.start) {
@@ -5667,7 +5667,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         let Some(root_tok) = self.tok(head) else { return false };
         let root = self.str_of(root_tok);
         if head != first {
-            return matches!(root, "blaze_own" | "bstd" | "blaze_hash")
+            return matches!(root, "blaze_own" | "bstd" | "hashbrown" | "indexmap")
                 || (root == "cap" && first == head + 3
                     && cap_exports(self.cap_types) & parse_collection_bit(self.str_of(self.toks[first])) != 0);
         }
@@ -5919,7 +5919,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             Some(_) => return,
             None => owner,
         };
-        if let Err(blaze_own::Refused { why, .. }) = handles.owners.try_insert(key, agreed) {
+        if let Err(blaze_own::Refused { why, .. }) = handles.owners.reserve_and_insert(key, agreed) {
             self.refused.get_or_insert(why);
         }
     }
@@ -6052,7 +6052,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         if let Some(binding) = state.active.pop() {
                             let name = self.str_of(binding.name);
                             if let Some(previous) = binding.previous {
-                                let _shadow = state.names.try_insert(name, previous)?;
+                                let _shadow = state.names.reserve_and_insert(name, previous)?;
                             } else {
                                 // No shadowed binding to restore. Only absence matters.
                                 let _removed = state.names.remove(name);
@@ -6067,7 +6067,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 while state.pending.last().is_some_and(|b| b.depth == state.delimiter_depth) {
                     if let Some(mut binding) = state.pending.pop() {
                         binding.depth = state.brace_depth;
-                        binding.previous = state.names.try_insert(self.str_of(binding.name), state.active.len())?;
+                        binding.previous = state.names.reserve_and_insert(self.str_of(binding.name), state.active.len())?;
                         state.active.push(binding);
                     }
                 }
@@ -6798,7 +6798,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     /// Flags `for idx in 0..xs.len() { ... xs[idx] ... }` index loops that cause unchecked index
     /// stops and redundant bounds checks.
     fn manual_index_loop(
-        &mut self, i: usize, for_tok: Tok, index_uses: &mut Option<blaze_hash::Map<usize, usize>>,
+        &mut self, i: usize, for_tok: Tok, index_uses: &mut Option<hashbrown::HashMap<usize, usize, foldhash::fast::FixedState>>,
         alloc: Alloc<'_>,
     ) {
         let (Some(idx_tok), Some(in_tok), Some(zero_tok), Some(d1), Some(d2)) =
@@ -6844,14 +6844,14 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         // Index the next xs[idx] at every candidate header once. Nested
         // index loops would otherwise revisit the whole innermost body.
         if index_uses.is_none() {
-            let mut nearest = blaze_hash::Map::empty();
-            let mut uses = blaze_hash::Map::empty();
+            let mut nearest = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
+            let mut uses = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
             for j in (i..self.toks.len()).rev() {
                 let Some(a) = self.tok(j).filter(|t| t.k == K::Ident) else { continue };
                 if a.word() == W_FOR {
                     if let (Some(idx), Some(xs)) = (self.tok(j + 1), self.tok(j + 6)) {
                         if let Some(&at) = nearest.get(&(self.str_of(xs), self.str_of(idx))) {
-                            if let Err(blaze_own::Refused { why, .. }) = uses.try_insert(j, at) {
+                            if let Err(blaze_own::Refused { why, .. }) = uses.reserve_and_insert(j, at) {
                                 self.refused.get_or_insert(why);
                                 break;
                             }
@@ -6862,7 +6862,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     && self.tok(j + 3).is_some_and(|t| t.k == K::P(b']'))
                 {
                     if let Some(b) = self.tok(j + 2).filter(|t| t.k == K::Ident) {
-                        if let Err(blaze_own::Refused { why, .. }) = nearest.try_insert((self.str_of(a), self.str_of(b)), j) {
+                        if let Err(blaze_own::Refused { why, .. }) = nearest.reserve_and_insert((self.str_of(a), self.str_of(b)), j) {
                             self.refused.get_or_insert(why);
                             break;
                         }

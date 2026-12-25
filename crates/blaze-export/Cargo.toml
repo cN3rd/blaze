@@ -18,6 +18,8 @@ default = []
 native = ["dep:blaze-native"]
 
 [dependencies]
+foldhash.workspace = true
+hashbrown.workspace = true
 # The code record (`CodeView`, `Symbol`, `Target`) and the AArch64 site encoders (`a64`).
 blaze-code.workspace = true
 blaze-codesign.workspace = true
@@ -28,7 +30,6 @@ blaze-exttsp.workspace = true
 # `Vec` and `Alloc`: every table in the allocator the caller names.
 blaze-own.workspace = true
 # O(1) symbol, data, and import index tables (`FixedState` SwissTable, `#![no_std]`).
-blaze-hash = { path = "../blaze-hash", default-features = false }
 # The report's profile and identity digits; a pinned dylib's digest checked as lowercase hex.
 const-hex.workspace = true
 # The domain-separated BLAKE3 `Hasher`: fold digests, the file's identity (`LC_UUID`, build id).

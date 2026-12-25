@@ -35,7 +35,9 @@ use blaze_export::{
 };
 use blaze_tier::record::{RecordView, read as read_record};
 use blaze_fetch::{FileBytes, PackView};
-use blaze_hash::{FixedState, Map, MapOpts, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_ids::producer::{CodeBuilder, Producers};
 use blaze_ladder::body_ids::{Begun, BodyId, BodyIds, EntryForm, Make, Pending, Read as BodyRead, RowKind, Scratch as WalkScratch, Stepped, Walk, each_item};
@@ -184,10 +186,10 @@ impl SharedNativeCodeCache {
     fn new_in(shared: SharedAlloc<'static>) -> Self {
         Self {
             inner: Mutex::new(SharedNativeCodeInner {
-                    entries: Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None }),
-                    pointers: Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None }),
+                    entries: Map::with_hasher_in(FixedState::default(), shared),
+                    pointers: Map::with_hasher_in(FixedState::default(), shared),
                     loaded_paths: std::vec::Vec::new(),
-                    dirty_gens: Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None }),
+                    dirty_gens: Map::with_hasher_in(FixedState::default(), shared),
                     saved_path_gens: std::vec::Vec::new(),
                 },
             ),
@@ -367,11 +369,7 @@ impl SharedNativeCodeCache {
         let (target_gen, entries, pointers) = {
             let guard = self.inner.lock();
             let mut pointers = std::vec::Vec::new();
-            let mut needed_contents = Set::new(SetOpts {
-                hasher: FixedState,
-                alloc: self.shared,
-                capacity: None,
-            });
+            let mut needed_contents = Set::with_hasher_in(FixedState::default(), self.shared);
             for (&k, pointer) in guard.pointers.iter() {
                 if pointer.shard == shard && guard.entries.contains_key(&pointer.content) {
                     pointers.push((k, pointer.content));
@@ -1335,7 +1333,7 @@ struct WaveDepScopeCache {
 impl WaveDepScopeCache {
     fn new_in(shared: SharedAlloc<'static>) -> Self {
         Self {
-            inner: Mutex::new(Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None }),
+            inner: Mutex::new(Map::with_hasher_in(FixedState::default(), shared),
             ),
         }
     }
@@ -3849,7 +3847,7 @@ fn ensure_proc_macro_unit(
     );
     // Both identity walks must use the same pin per checkout. Retain only the
     // digests so a warm lookup never buffers the contents of the dependency tree.
-    let mut checkout_digests = HashMap::<LockId, std::string::String>::new();
+    let mut checkout_digests = HashMap::<LockId, std::string::String, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::default());
     let mut path_files = |pkg_id| -> Result<Option<std::string::String>, blaze_world::procs::ProcsError> {
         if let Some(digest) = checkout_digests.get(&pkg_id) {
             return Ok(Some(digest.clone()));
@@ -4225,7 +4223,8 @@ fn order_dep_build_scripts(
     mode: CompileMode,
 ) -> Result<std::vec::Vec<(UnitId, UnitId)>, SelfCompileError> {
     let mut dep_scripts: std::vec::Vec<(UnitId, UnitId)> = std::vec::Vec::new();
-    let mut seen_scripts: std::collections::HashSet<UnitId> = std::collections::HashSet::new();
+    let mut seen_scripts: std::collections::HashSet<UnitId, foldhash::fast::FixedState> =
+        std::collections::HashSet::with_hasher(foldhash::fast::FixedState::default());
     for &uid in unit_order.iter().rev() {
         if uid == root_unit && mode == CompileMode::BuildScript {
             continue;
@@ -4256,7 +4255,8 @@ fn order_dep_build_scripts(
     }
     let topo = script_unit::links_order(graph)
         .map_err(|e| SelfCompileError::Failed(std::format!("dep build-script links order: {e}")))?;
-    let mut rank: HashMap<UnitId, usize> = HashMap::with_capacity(topo.len());
+    let mut rank: HashMap<UnitId, usize, foldhash::fast::FixedState> =
+        HashMap::with_capacity_and_hasher(topo.len(), foldhash::fast::FixedState::default());
     for (pos, bs_id) in topo.into_iter().enumerate() {
         rank.insert(bs_id, pos);
     }
@@ -4760,7 +4760,7 @@ struct NativeUnitKeyInputs<'i, 'g, 'l> {
     members: &'i [(LockId, &'i str, blaze_world::PathKind)],
     unit_order: &'i [UnitId],
     unit_to_pos: &'i blaze_own::cap::BTreeMap<UnitId, usize>,
-    dep_script_bytes: &'i HashMap<UnitId, &'i [u8]>,
+    dep_script_bytes: &'i HashMap<UnitId, &'i [u8], foldhash::fast::FixedState>,
 }
 
 fn compute_native_unit_keys<'a>(
@@ -5018,8 +5018,10 @@ fn compile_unit_in<'a, 'tc: 'a>(
             heap.shared(),
         )
     };
-    let mut dep_script_bytes: HashMap<UnitId, &[u8]> = HashMap::new();
-    let mut ran_by_script: HashMap<UnitId, (&[u8], Tree, ScriptRoot)> = HashMap::new();
+    let mut dep_script_bytes: HashMap<UnitId, &[u8], foldhash::fast::FixedState> =
+        HashMap::with_hasher(foldhash::fast::FixedState::default());
+    let mut ran_by_script: HashMap<UnitId, (&[u8], Tree, ScriptRoot), foldhash::fast::FixedState> =
+        HashMap::with_hasher(foldhash::fast::FixedState::default());
     let ordered_dep_scripts = order_dep_build_scripts(graph, unit_order, root_unit, mode)?;
     for (uid, bs_id) in ordered_dep_scripts {
         if let Some((slice, _, _)) = ran_by_script.get(&bs_id) {
@@ -6416,7 +6418,7 @@ impl<'s, 'a> WaveCodeStore<'s, 'a> {
             toolchain: &wave.toolchain,
             overlay: wave.shared_code_for(ids.mode),
             ids,
-            pinned: RefCell::new(Map::new(MapOpts { hasher: FixedState, alloc, capacity: None })),
+            pinned: RefCell::new(Map::with_hasher_in(FixedState::default(), alloc)),
             frame,
             publication: Publication::Idle,
             owner_name: blaze_own::cap::Vec::new(),
@@ -6783,7 +6785,7 @@ impl SharedNativePosCache {
         Self {
             shared,
             shards: core::array::from_fn(|_| {
-                Mutex::new(Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None }),
+                Mutex::new(Map::with_hasher_in(FixedState::default(), shared),
                 )
             }),
         }
@@ -7129,7 +7131,7 @@ impl<'r, P: NativePosSource> NativeAssembly<'_, 'r, '_, P> {
             NATIVE_ASSEMBLE_ROW_FRAME,
             "failed to reserve native assemble row frame: ",
         )?;
-        let mut local = Map::new(MapOpts { hasher: FixedState, alloc: self.shared, capacity: None });
+        let mut local = Map::with_hasher_in(FixedState::default(), self.shared);
         loop {
             let done = with_worker_frame_batch(worker_frame.as_mut(), |wf| {
                 let mut worker = None;
@@ -7902,7 +7904,7 @@ fn emit_native_from_records<'a, 'p>(
     ({ functions.try_reserve(results.len().saturating_add(2)) })
         .map_err(|why| SelfCompileError::StoreError(std::format!("reserving native functions: {why:?}")))?;
     let mut seen_data: Set<Target, FixedState, Alloc<'a>> =
-        Set::new(SetOpts { hasher: FixedState, alloc, capacity: Some(results.len() / 4 + 8) });
+        Set::with_capacity_and_hasher_in(results.len() / 4 + 8, FixedState::default(), alloc);
 
     for assembled in &ok_rows {
         if assembled.touches_tls {
@@ -9634,17 +9636,13 @@ use crate::own_process::TestValue;
                 Frame::with_reserve(4 << 20, Tag::Other).must("row frame")
             });
             let mut worker_states: [Option<usize>; 4] = [None, None, None, None];
-            let mut local_caches: [blaze_hash::Map<
+            let mut local_caches: [hashbrown::HashMap<
                 (ItemKey, u32),
                 (u32, u32),
-                blaze_hash::FixedState,
+                foldhash::fast::FixedState,
                 blaze_own::SharedAlloc<'static>,
             >; 4] = core::array::from_fn(|_| {
-                blaze_hash::Map::new(blaze_hash::MapOpts {
-                    hasher: blaze_hash::FixedState,
-                    alloc: shared,
-                    capacity: None,
-                })
+                hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), shared)
             });
             let mut locals: [super::NativeRowPart<'_>; 4] = core::array::from_fn(|_| OwnVec::new_in(shared));
 
@@ -10209,7 +10207,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
                 }
                 m
             };
-            let mut scripts = HashMap::new();
+            let mut scripts = HashMap::with_hasher(foldhash::fast::FixedState::default());
             scripts.insert(UnitId(2), output);
             super::compute_native_unit_keys(
                 &super::NativeUnitKeyInputs {

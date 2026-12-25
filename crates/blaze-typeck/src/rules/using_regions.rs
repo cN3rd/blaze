@@ -13,8 +13,9 @@
 //!   ownership into `Machine::local_region_owners` (read by `front2/drop_with.rs`).
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedMap as _;
 use blaze_own::blaze_int::idx;
-use blaze_hash::Map as HashMap;
+use hashbrown::HashMap as HashMap;
 use blaze_own::{DropWith, LinearGuard};
 use crate::error::table_alloc;
 use blaze_own::Alloc;
@@ -330,8 +331,8 @@ struct ActiveRegion {
 /// names and patterns in time proportional to the bindings introduced there.
 struct ActiveRegions {
     stack: blaze_own::cap::Vec<ActiveRegionEntry>,
-    names: HashMap<Name, usize>,
-    patterns: HashMap<PatId, usize>,
+    names: HashMap<Name, usize, foldhash::fast::FixedState>,
+    patterns: HashMap<PatId, usize, foldhash::fast::FixedState>,
 }
 
 struct ActiveRegionEntry {
@@ -345,22 +346,22 @@ impl ActiveRegions {
     fn new(capacity: usize, alloc: Alloc<'_>) -> Result<Self, CheckError> {
         let mut regions = Self {
             stack: blaze_own::cap::Vec::new(),
-            names: HashMap::empty(),
-            patterns: HashMap::empty(),
+            names: HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            patterns: HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         };
         regions.stack.try_reserve(capacity).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-        regions.names.try_reserve(capacity).map_err(table_alloc)?;
-        regions.patterns.try_reserve(capacity).map_err(table_alloc)?;
+        regions.names.try_reserve(capacity).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        regions.patterns.try_reserve(capacity).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         Ok(regions)
     }
 
     fn push(&mut self, region: ActiveRegion, alloc: Alloc<'_>) -> Result<(), CheckError> {
         let i = self.stack.len();
         self.stack.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-        self.names.try_reserve(1).map_err(table_alloc)?;
-        self.patterns.try_reserve(1).map_err(table_alloc)?;
-        let previous_name = self.names.try_insert(region.name, i).map_err(|r| table_alloc(r.why))?;
-        let previous_pattern = self.patterns.try_insert(region.pat, i).map_err(|r| table_alloc(r.why))?;
+        self.names.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        self.patterns.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let previous_name = self.names.reserve_and_insert(region.name, i).map_err(|r| table_alloc(r.why))?;
+        let previous_pattern = self.patterns.reserve_and_insert(region.pat, i).map_err(|r| table_alloc(r.why))?;
         let local = if region.is_caller {
             previous_pattern.and_then(|prev| self.stack.get(prev)?.local)
         } else {
@@ -449,7 +450,7 @@ fn ty_eq<C: TypeCtx>(cx: &mut C, a: Ty, b: Ty, alloc: Alloc<'_>) -> bool {
     if a == b {
         return true;
     }
-    let mut seen = blaze_hash::HashSet::new_in(alloc);
+    let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut stack = [(a, b, 0usize); WORKLIST_CAP];
     let mut sp = 1usize;
     let mut remaining = MAX_STEPS;
@@ -791,7 +792,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let alloc = self.alloc;
         let mut region_env = RegionEnv::new_in(alloc);
         // Keep the last resolution for each expression, including non-constructors.
-        let mut constructors = blaze_hash::HashSet::new_in(alloc);
+        let mut constructors = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for &(at, def) in self.defs.iter() {
             if let At::Expr(e) = at {
                 if matches!(def, Def::Ctor { .. }) {
@@ -2758,7 +2759,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         explicit_empty_using: bool,
         ctx_frames: &[usize],
         ctx_bindings: &[ActiveCap],
-        resolved_here: &mut HashMap<PatId, bool>,
+        resolved_here: &mut HashMap<PatId, bool, foldhash::fast::FixedState>,
         capture: &mut impl FnMut(&mut Self, ActiveCap, FnMode) -> Result<bool, Stop>,
         alloc: Alloc<'a>,
     ) -> Result<(), Stop> {
@@ -2939,7 +2940,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if !capture(self, cap, mode)? {
                 return Ok(());
             }
-            let _previous = { resolved_here.try_insert(cap.pat, req_is_mut) }
+            let _previous = { resolved_here.reserve_and_insert(cap.pat, req_is_mut) }
                 .map_err(|r| table_alloc(r.why))?;
             self.call_using_args.push((call, ord_u32, cap.pat, pass, final_req_ty));
             return Ok(());
@@ -3102,8 +3103,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(());
         }
 
-        let mut resolved_here = HashMap::empty();
-        ({ resolved_here.try_reserve(region_capacity(sig.using_params.len())?) }).map_err(table_alloc)?;
+        let mut resolved_here = HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        ({ resolved_here.try_reserve(region_capacity(sig.using_params.len())?) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         // The receiver binding is fixed for the entire call. Resolve inferred types
         // separately for each parameter, since earlier parameters can unify them.
         let owner_binding = target.receiver_owner.and_then(|pat| {
@@ -3296,7 +3297,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if !capture(self, cap, mode)? {
                 continue;
             }
-            let _previous = { resolved_here.try_insert(cap.pat, req_is_mut) }
+            let _previous = { resolved_here.reserve_and_insert(cap.pat, req_is_mut) }
                 .map_err(|r| table_alloc(r.why))?;
             if let Some((provide_trait, provide_args)) = provide_sel {
                 self.projected.push((call, provide_trait, None, provide_args));

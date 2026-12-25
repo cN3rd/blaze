@@ -19,7 +19,8 @@ use core::convert::Infallible;
 use core::fmt;
 use core::{hash::BuildHasher, hash::Hash, hash::Hasher};
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, Erased, cap};
 use crate::{GuardedVec, guard_filled, guard_vec, index, scratch_vec};
 
@@ -480,7 +481,7 @@ const _: () = assert!(core::mem::size_of::<Node<'static>>() <= 632);
 
 #[inline]
 fn new_map<K, V, A: Allocator + Copy>(alloc: &A) -> Map<K, V, FixedState, A> {
-    Map::new(MapOpts { hasher: FixedState, alloc: *alloc, capacity: None })
+    Map::with_hasher_in(FixedState::default(), *alloc)
 }
 
 fn too_large(table: &'static str) -> InlineError {
@@ -1903,7 +1904,7 @@ struct Cursor {
 
 #[inline]
 fn hash_val(v: impl Hash) -> u64 {
-    let mut h = FixedState.build_hasher();
+    let mut h = FixedState::default().build_hasher();
     v.hash(&mut h);
     h.finish()
 }

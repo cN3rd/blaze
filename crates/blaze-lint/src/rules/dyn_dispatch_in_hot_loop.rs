@@ -12,8 +12,9 @@
 //! `#![allow(blaze::dyn_dispatch_in_hot_loop)]`.
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedMap as _;
 use crate::engine::K;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, DropWith, cap::Vec};
 
 use crate::rules::scope_track::is_locally_allowed;
@@ -62,12 +63,12 @@ pub(crate) struct Stream<'u> {
     frames: Vec<Frame<'u>>,
     // (function, binding) -> (open, close). No scan through every nested
     // loop for each identifier. A nested same-name interval is redundant.
-    loops: Map<(usize, &'u str), (usize, usize)>,
+    loops: Map<(usize, &'u str), (usize, usize), foldhash::fast::FixedState>,
 }
 
 impl<'u> Stream<'u> {
     pub(crate) fn new() -> Self {
-        Self { frames: Vec::new(), loops: Map::empty() }
+        Self { frames: Vec::new(), loops: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 
     pub(crate) fn finish(self, alloc: Alloc<'_>) {
@@ -118,7 +119,7 @@ impl<'u> Stream<'u> {
                                 {
                                     { let alloc = sink.alloc;
                                         let bounds = (open, close.min(frame.close));
-                                        let Some(_previous) = sink.record(self.loops.try_insert(key, bounds)) else { return };
+                                        let Some(_previous) = sink.record(self.loops.reserve_and_insert(key, bounds)) else { return };
                                     }
                                 }
                             }

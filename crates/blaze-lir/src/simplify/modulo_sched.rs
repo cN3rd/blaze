@@ -26,7 +26,9 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Map, MapOpts, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 
 use super::{
     decode::IntMode::Narrow,
@@ -218,7 +220,7 @@ fn estimate_kernel_register_pressure<A: Allocator + Copy>(
     let wave_alloc = wave_allocator.handle();
     let mut inv_gprs = 0u32;
     let mut inv_fprs = 0u32;
-    let mut seen_inv: Set<u32, FixedState, A> = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+    let mut seen_inv: Set<u32, FixedState, A> = Set::with_hasher_in(FixedState::default(), alloc);
 
     let mut count_inv = |v: u32| {
         let vi = to_idx(v);
@@ -278,7 +280,7 @@ fn estimate_kernel_register_pressure<A: Allocator + Copy>(
         if n == 0 {
             return (0, 0);
         }
-        let mut positions = Map::new(MapOpts { hasher: FixedState, alloc, capacity: Some(n) });
+        let mut positions = Map::with_capacity_and_hasher_in(n, FixedState::default(), alloc);
         let mut last_use = crate::simplify::scratch_filled(n, 0usize, wave_alloc);
         for (pos, &inst) in insts.iter().enumerate() {
             let _ = positions.insert(inst, pos);

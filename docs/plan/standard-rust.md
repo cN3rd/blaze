@@ -63,7 +63,7 @@ elaboration, linear checks, `using` inference). Under rustc it is manual memory 
 
 | In-house | Replacement |
 |---|---|
-| blaze-hash, blaze-swiss, blaze-hashcons | `hashbrown`, `foldhash`; `indexmap` for ordered maps (fixed seeds for anything that keys the store) |
+| blaze-hash (replaced); blaze-swiss, blaze-hashcons (pending) | `hashbrown`, `foldhash`, `indexmap`, `papaya` for concurrent maps; fixed seeds for anything that keys the store |
 | blaze-base64, blaze-hex, blaze-url, blaze-bitflags, blaze-phf, blaze-leb128 | `base64`, `hex`, `url`, `bitflags`, `phf`, `leb128` |
 | blaze-rng | `rand_xoshiro::SplitMix64` and `rand`; preserved seeded sampling in `blaze_int::splitmix` |
 | blaze-unicode | `unicode-ident`, `unicode-width`, `unicode-segmentation` |

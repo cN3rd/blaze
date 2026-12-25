@@ -34,7 +34,8 @@ use core::hash::BuildHasher;
 
 use blaze_own::{Alloc, Erased, FixedVec, cap};
 use blaze_format::SpanRef;
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 
 use crate::{
     arith::low_u32,
@@ -843,15 +844,15 @@ impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
             signature: None,
             error,
             usize_ty,
-            compound_rows: Map::new(MapOpts { hasher: FixedState, alloc: alloc.clone(), capacity: None }),
-            sig_rows: Map::new(MapOpts { hasher: FixedState, alloc: alloc.clone(), capacity: None }),
-            fact_rows: Map::new(MapOpts { hasher: FixedState, alloc: alloc.clone(), capacity: None }),
-            attr_rows: Map::new(MapOpts { hasher: FixedState, alloc: alloc.clone(), capacity: None }),
-            range_rows: Map::new(MapOpts { hasher: FixedState, alloc: alloc.clone(), capacity: None }),
-            ref_rows: Map::new(MapOpts { hasher: FixedState, alloc: alloc.clone(), capacity: None }),
-            data_rows: Map::new(MapOpts { hasher: FixedState, alloc: alloc.clone(), capacity: None }),
-            intrinsic_rows: Map::new(MapOpts { hasher: FixedState, alloc: alloc.clone(), capacity: None }),
-            span_rows: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            compound_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
+            sig_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
+            fact_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
+            attr_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
+            range_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
+            ref_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
+            data_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
+            intrinsic_rows: Map::with_hasher_in(FixedState::default(), alloc.clone()),
+            span_rows: Map::with_hasher_in(FixedState::default(), alloc),
             access_cap: None,
         }
     }
@@ -931,7 +932,7 @@ impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
 
     /// The compound type of `members` (each a scalar or a vector).
     pub fn compound(&mut self, members: &[Ty]) -> Ty {
-        let hash = FixedState.hash_one(members);
+        let hash = FixedState::default().hash_one(members);
         let tables = &self.tables;
         // A row whose hash was interned but never pushed (refused as `Full` below) is not `same`.
         let same = |row: u32| {
@@ -1055,7 +1056,7 @@ impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
             let facts = self.facts(param.facts);
             recs.push(ParamRec { facts, ty: param.ty.0, ext: param.ext.to_byte(), kind: param.kind.to_byte() });
         }
-        let hash = FixedState.hash_one((conv.to_byte(), bits, params.len(), rets.len(), recs.as_slice()));
+        let hash = FixedState::default().hash_one((conv.to_byte(), bits, params.len(), rets.len(), recs.as_slice()));
         let tables = &self.tables;
         let same = |row: u32| {
             let Some(have) = tables.sigs.get(crate::index(row)) else { return false };
@@ -1139,7 +1140,7 @@ impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
         relocs: &[DataReloc],
         positions: &[DataPosition],
     ) -> RefId {
-        let hash = FixedState.hash_one((bytes, align, relocs, positions));
+        let hash = FixedState::default().hash_one((bytes, align, relocs, positions));
         let tables = &self.tables;
         let same = |row: u32| {
             let id = DataId(row);
@@ -1210,7 +1211,7 @@ impl<A: Allocator + Clone, S: Sink<A>> Builder<A, S> {
 
     /// A target intrinsic (`llvm.*`) of signature `sig`, made once per name and signature.
     pub fn intrinsic(&mut self, name: &str, sig: SigId) -> IntrinsicId {
-        let hash = FixedState.hash_one((name, sig.0));
+        let hash = FixedState::default().hash_one((name, sig.0));
         let tables = &self.tables;
         let same = |row: u32| {
             let Some(rec) = tables.intrinsics.get(crate::index(row)) else { return false };

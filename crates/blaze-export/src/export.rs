@@ -6,7 +6,7 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_code::record::{PositionPart, PositionRow, Space, Symbol, Target};
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_ids::Hasher;
 #[cfg(feature = "native")]
 use blaze_native::Platform as NativePlatform;
@@ -286,8 +286,9 @@ fn count_macho_custom_sections(
     if sections.is_empty() {
         return Ok((0, 0));
     }
-    let mut writable_by_symbol = Map::<Symbol, bool>::try_new(blaze_hash::MapOpts { hasher: blaze_hash::FixedState, alloc: alloc::alloc::Global, capacity: Some(sections.len()) })
-        .map_err(|cause| ExportError::Allocation { what: "Mach-O section symbols", cause })?;
+    let mut writable_by_symbol = Map::<Symbol, bool, foldhash::fast::FixedState>::with_capacity_and_hasher(
+        sections.len(), foldhash::fast::FixedState::default(),
+    );
     for sec in sections {
         writable_by_symbol.insert(sec.symbol, false);
     }
@@ -1198,12 +1199,9 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
     let text_plan = text_plan;
 
     // Resolve every requested `(c_name, Symbol)` to its placed function or static/vtable address.
-    let mut fn_homes = Map::<Symbol, Option<u64>>::try_new(blaze_hash::MapOpts {
-        hasher: blaze_hash::FixedState,
-        alloc: alloc::alloc::Global,
-        capacity: Some(exported_symbols.len()),
-    })
-        .map_err(|cause| ExportError::Allocation { what: "export addresses", cause })?;
+    let mut fn_homes = Map::<Symbol, Option<u64>, foldhash::fast::FixedState>::with_capacity_and_hasher(
+        exported_symbols.len(), foldhash::fast::FixedState::default(),
+    );
     for &(_, sym) in exported_symbols {
         fn_homes.insert(sym, None);
     }

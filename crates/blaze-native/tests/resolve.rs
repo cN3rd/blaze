@@ -20,7 +20,7 @@ pub mod obj;
 #[path = "support/w2_obj.rs"]
 mod w2_obj;
 
-use blaze_hash::FixedState;
+use foldhash::fast::FixedState;
 use blaze_native::Platform;
 use blaze_native::libraries::{Library, LibraryError, LibraryKind, Source, source};
 use blaze_native::resolve::{Input, InputKind, Origin, Plan, Resolution, ResolveError, Wanted, plan};
@@ -34,7 +34,7 @@ fn origin(package: &'static str) -> Origin<'static> {
 }
 
 fn run<'a>(inputs: &[Input<'a>], roots: &'a [&'a [u8]], rust: &'a [&'a [u8]]) -> Result<Plan<'a>, ResolveError<'a>> {
-    let plan = plan(MAC, inputs, Wanted { roots, rust, libraries: &[] }, FixedState, Alloc::global())?;
+    let plan = plan(MAC, inputs, Wanted { roots, rust, libraries: &[] }, FixedState::default(), Alloc::global())?;
     Ok(plan)
 }
 
@@ -231,7 +231,7 @@ fn install_names() {
     assert_eq!(source(LINUX, foundation), Err(LibraryError::FrameworkOffMac { name: "Foundation" }));
 
     let libraries = [linked];
-    let refused = plan(LINUX, &[], Wanted { roots: &[], rust: &[], libraries: &libraries }, FixedState, blaze_own::testing::heap().alloc()).err();
+    let refused = plan(LINUX, &[], Wanted { roots: &[], rust: &[], libraries: &libraries }, FixedState::default(), blaze_own::testing::heap().alloc()).err();
     assert_eq!(refused, Some(ResolveError::Library { name: "Foundation", resolved_for: MAC }));
     println!("install names ok");
 }
@@ -269,7 +269,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
     // 1. Pure-Rust image (no objects, only libc.so.6, no nonshared roots) AND native image with
     //    extra DT_NEEDED (`libm.so.6`) but no nonshared references: neither synthesizes stubs.
     for libs in [&[libc_so][..], &[libc_so, libm_so][..]] {
-        let p = plan(LINUX, &[], Wanted { roots: &[b"puts"], rust: &[], libraries: libs }, FixedState, alloc)
+        let p = plan(LINUX, &[], Wanted { roots: &[b"puts"], rust: &[], libraries: libs }, FixedState::default(), alloc)
             .expect("plan without nonshared refs");
         let p = p;
         assert!(p.names.is_empty());
@@ -284,7 +284,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
     let weak_obj = make_elf_obj(b"probe_atfork", b"pthread_atfork", 2);
     let weak_inputs = [Input { from: origin("probe@1.0.0"), bytes: &weak_obj, kind: InputKind::Object }];
     let weak_libs = [libc_so];
-    let weak_plan = plan(LINUX, &weak_inputs, Wanted { roots: &[b"probe_atfork"], rust: &[], libraries: &weak_libs }, FixedState, alloc)
+    let weak_plan = plan(LINUX, &weak_inputs, Wanted { roots: &[b"probe_atfork"], rust: &[], libraries: &weak_libs }, FixedState::default(), alloc)
         .expect("weak probe plan");
     let weak_plan = weak_plan;
     assert!(
@@ -296,7 +296,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
     // 3. Strong undefined reference (STB_GLOBAL = 1) in a pulled ELF object synthesizes the stub.
     let strong_obj = make_elf_obj(b"call_atfork", b"pthread_atfork", 1);
     let strong_inputs = [Input { from: origin("caller@1.0.0"), bytes: &strong_obj, kind: InputKind::Object }];
-    let strong_plan = plan(LINUX, &strong_inputs, Wanted { roots: &[b"call_atfork"], rust: &[], libraries: &weak_libs }, FixedState, alloc)
+    let strong_plan = plan(LINUX, &strong_inputs, Wanted { roots: &[b"call_atfork"], rust: &[], libraries: &weak_libs }, FixedState::default(), alloc)
         .expect("strong caller plan");
     let strong_plan = strong_plan;
     assert!(
@@ -311,7 +311,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
     //    stubs with strong backing imports in `libc.so.6`.
     let native_libs = [libc_so, libm_so];
     let all_roots: [&[u8]; 5] = [b"pthread_atfork", b"__pthread_atfork", b"atexit", b"at_quick_exit", b"__stack_chk_fail_local"];
-    let native_plan = plan(LINUX, &[], Wanted { roots: &all_roots, rust: &[], libraries: &native_libs }, FixedState, alloc)
+    let native_plan = plan(LINUX, &[], Wanted { roots: &all_roots, rust: &[], libraries: &native_libs }, FixedState::default(), alloc)
         .expect("native linux plan");
     let native_plan = native_plan;
     for (name, want) in [
@@ -362,7 +362,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
         LINUX,
         &[],
         Wanted { roots: &[b"pthread_atfork", b"atexit"], rust: &[b"pthread_atfork"], libraries: &native_libs },
-        FixedState,
+        FixedState::default(),
         alloc,
     )
     .expect("interposed plan");
@@ -378,7 +378,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
         LINUX,
         &[],
         Wanted { roots: &[b"pthread_atfork"], rust: &[b"__pthread_atfork"], libraries: &native_libs },
-        FixedState,
+        FixedState::default(),
         alloc,
     )
     .expect("partial rust alias override plan");
@@ -399,7 +399,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
         LINUX,
         &[],
         Wanted { roots: &[b"pthread_atfork"], rust: &[], libraries: &weak_libs },
-        FixedState,
+        FixedState::default(),
         alloc,
     )
     .expect("single alias plan");
@@ -418,7 +418,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
         LINUX,
         &[],
         Wanted { roots: &[b"atexit"], rust: &[b"__cxa_atexit"], libraries: &weak_libs },
-        FixedState,
+        FixedState::default(),
         alloc,
     )
     .expect("rust-backed atexit plan");
@@ -446,7 +446,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
         LINUX,
         &c_backing_inputs,
         Wanted { roots: &[b"atexit"], rust: &[], libraries: &weak_libs },
-        FixedState,
+        FixedState::default(),
         alloc,
     )
     .expect("c-backed atexit plan");
@@ -514,7 +514,7 @@ fn elf_custom_link_section_end_to_end_resolve_and_lay() {
         Input { from: origin("a@1.0.0"), bytes: &obj0, kind: InputKind::Object },
         Input { from: origin("b@1.0.0"), bytes: &obj1, kind: InputKind::Object },
     ];
-    let p = plan(LINUX, &inputs, Wanted { roots: &[b"slice_bounds"], rust: &[], libraries: &[] }, FixedState, alloc)
+    let p = plan(LINUX, &inputs, Wanted { roots: &[b"slice_bounds"], rust: &[], libraries: &[] }, FixedState::default(), alloc)
         .expect("ELF plan with __start_/__stop_ resolves");
     let p = p;
     assert!(p.imports.is_empty(), "section boundary symbols must not become external imports: {:?}", p.imports);

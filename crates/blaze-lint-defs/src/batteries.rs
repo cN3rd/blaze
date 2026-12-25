@@ -115,14 +115,6 @@ pub fn format_tab_row(entry: &BatteryReplacement, out: &mut impl fmt::Write) -> 
 /// stack-allocated `u128` bitset with zero heap allocation.
 pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
     BatteryReplacement {
-        external_crate: "ahash",
-        bstd_path: "bstd::hash",
-        leaf_crate: "blaze_hash",
-        category: BatteryCategory::Data,
-        std_drop_in: true,
-        note: "use `bstd::hash::FixedState` for deterministic hashing or a caller-seeded `bstd::hash::SipKey` for untrusted keys",
-    },
-    BatteryReplacement {
         external_crate: "aho_corasick",
         bstd_path: "bstd::automaton",
         leaf_crate: "bstd",
@@ -219,14 +211,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         note: "use `bstd::query` for WHATWG `application/x-www-form-urlencoded` and multipart form codecs",
     },
     BatteryReplacement {
-        external_crate: "fxhash",
-        bstd_path: "bstd::hash",
-        leaf_crate: "blaze_hash",
-        category: BatteryCategory::Data,
-        std_drop_in: true,
-        note: "use `bstd::hash::FixedState` (foldhash) for fast deterministic non-cryptographic hashing",
-    },
-    BatteryReplacement {
         external_crate: "hkdf",
         bstd_path: "bstd::crypto",
         leaf_crate: "bstd",
@@ -257,14 +241,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         category: BatteryCategory::Protocol,
         std_drop_in: true,
         note: "use `bstd::http::h1` (feature `net`) or leaf `blaze_h1` for strict bounded sans-IO HTTP/1.1 parsing",
-    },
-    BatteryReplacement {
-        external_crate: "indexmap",
-        bstd_path: "bstd::cap",
-        leaf_crate: "blaze_hash",
-        category: BatteryCategory::Data,
-        std_drop_in: false,
-        note: "use `bstd::cap::{OrderMap, OrderSet}` with `using alloc: Alloc<'_>` for insertion-ordered maps and sets",
     },
     BatteryReplacement {
         external_crate: "ipnet",
@@ -369,14 +345,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         category: BatteryCategory::Format,
         std_drop_in: true,
         note: "use `bstd::xml` for bounded, iterative, XXE-proof XML 1.0 pull parsing",
-    },
-    BatteryReplacement {
-        external_crate: "rustc_hash",
-        bstd_path: "bstd::hash",
-        leaf_crate: "blaze_hash",
-        category: BatteryCategory::Data,
-        std_drop_in: true,
-        note: "use `bstd::hash::FixedState` (foldhash) for higher-quality fast deterministic hashing",
     },
     BatteryReplacement {
         external_crate: "sha3",
@@ -647,16 +615,6 @@ mod tests {
             assert_eq!(lookup_external_crate_index(entry.external_crate), Some(idx));
             assert_eq!(lookup_external_crate(entry.external_crate), Some(entry));
         }
-    }
-
-    #[test]
-    fn ordered_collections_require_allocator_capability() -> Result<(), &'static str> {
-        let ordered = lookup_external_crate("indexmap").ok_or("indexmap missing")?;
-        assert_eq!(ordered.bstd_path, "bstd::cap");
-        assert_eq!(ordered.leaf_crate, "blaze_hash");
-        assert!(!ordered.std_drop_in);
-        assert!(ordered.note.contains("using alloc"));
-        Ok(())
     }
 
     #[test]

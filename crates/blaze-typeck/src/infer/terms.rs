@@ -454,7 +454,7 @@ impl<'a> Terms<'a> {
         }
         let alloc = self.cx.tys.allocator();
         let mut work = crate::scratch_vec(alloc);
-        let mut seen = blaze_hash::HashSet::new_in(alloc);
+        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         work.push(t);
         while let Some(term) = work.pop() {
             if !seen.insert(term.0) {
@@ -580,7 +580,7 @@ impl<'a> Terms<'a> {
         let mut count = 0;
         if self.cx.tys.node_flags(io.node()).outer_binder() != 0 {
             let alloc = self.cx.tys.allocator();
-            let mut seen = blaze_hash::HashSet::new_in(alloc);
+            let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
             let mut work = crate::scratch_vec(alloc);
             let sig = self.slist(io);
             // Count scheduled edges as well as distinct nodes. Nested binders

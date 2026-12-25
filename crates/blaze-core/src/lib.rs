@@ -224,7 +224,6 @@ pub use crate::descriptors::Opens;
 pub use crate::fs::Advice as MapAdvice;
 pub use crate::spans::{DIRECT_ALIGN, Memory, Registered, Span, SpanRegion, Spans};
 pub use crate::tags::Tags;
-pub use blaze_hash::{SharedByHash, SharedMap, SharedMapBy, SharedSet, SharedSetBy};
 pub use crate::boot::{Boot, NoBoot};
 // The plant seam (D165), for crates that name blaze-core and not blaze-own: one home, in blaze-own.
 pub use blaze_own::planted;

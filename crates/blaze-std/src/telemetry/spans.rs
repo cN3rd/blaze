@@ -10,7 +10,7 @@
 
 use core::{alloc::Allocator, cmp::Ordering};
 
-use blaze_hash::fnv::{FNV64_OFFSET, Fnv1a64};
+use blaze_fnv::{FNV64_OFFSET, Fnv1a64};
 use blaze_own::Vec;
 
 use super::{Brief, TelemetryError};

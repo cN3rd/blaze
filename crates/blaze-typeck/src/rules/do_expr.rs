@@ -877,7 +877,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn ty_may_borrow(&mut self, ty: Ty) -> Result<bool, Stop> {
         let alloc = self.alloc;
         let mut work = crate::scratch_vec::<Ty>(alloc);
-        let mut seen_adts = blaze_hash::HashSet::new_in(alloc);
+        let mut seen_adts = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         work.push(ty);
         let mut steps = 0usize;
         while let Some(cur) = work.pop() {

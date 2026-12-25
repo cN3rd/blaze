@@ -31,7 +31,8 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, Erased, cap::Vec};
 use crate::GuardedVec;
 use super::{scratch_filled, scratch_vec};
@@ -5128,7 +5129,7 @@ struct AlignAttrs<A: Allocator> {
 
 impl<A: Allocator + Copy> AlignAttrs<A> {
     fn new(func: &Func<A>, alloc: A) -> Self {
-        let mut words = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
+        let mut words = Map::with_hasher_in(FixedState::default(), alloc);
         // Reverse insertion preserves the first matching row for duplicate records.
         for (row, rec) in func.mem_attrs.iter().enumerate().rev() {
             if rec.range == 0 && rec.pointee_align == 0 && rec.bits == 0 {

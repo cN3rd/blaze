@@ -4,7 +4,7 @@
 //! blaze-ids' `ContentId` (BLAKE3, 256 bits) once that crate is at zero third-party crates; until
 //! then a collision makes a stale read look fresh with probability about `2^-64` per read.
 
-use blaze_hash::Fnv1a64;
+use blaze_fnv::Fnv1a64;
 
 /// A stable, seedless hasher: equal inputs give equal hashes on every machine and in every
 /// process (rule 25). No state of the machine reaches it.

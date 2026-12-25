@@ -39,7 +39,8 @@ use blaze_drive::key::{ABSENT, Kind, Name};
 use blaze_engine::{CellId, Done, Made, SVec, Task};
 use blaze_id::{ContentId, ItemKey};
 use blaze_own::{Alloc, SharedAlloc, cap::{String as CapString, Vec as CapVec}, replace_linear};
-use blaze_hash::{Map as CapMap, Set as CapSet};
+use hashbrown::HashMap as CapMap;
+use hashbrown::HashSet as CapSet;
 use crate::guarded::{Covariant, SharedVec};
 use blaze_scope::names_cells::NameCell;
 use blaze_surface::ItemKind;
@@ -2214,7 +2215,7 @@ fn collect_body_reads<'v, 'n, 'w>(
     // Deduplicate `facts.rows` by `(row.fact.key, is_impl_or_opaque)` before `fact_read` /
     // `observed.read_once_hint`: `Head`, `Predicates`, `Adt`, `TraitDef`, `Attrs`, `BorrowAdt`,
     // and `BorrowHead` for one item all map to the same `TableRead::Head { item, part: 0 }`.
-    let mut seen_fact_keys = Covariant::new(CapSet::empty(), alloc);
+    let mut seen_fact_keys = Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut local_owners = None;
     for one in reached.iter() {
         recorder.checking(Some("the verdict's dependency facts"));
@@ -2327,7 +2328,7 @@ fn keeps_typed(types: &BodyVerdict<'_>) -> bool {
 /// A local fn's path below the task root. The work list puts every parent before its children.
 fn local_path<'n, 'a, T>(
     reached: &[Reached<'n, T>],
-    owners: &mut Option<Covariant<'a, CapMap<ItemKey, usize>>>,
+    owners: &mut Option<Covariant<'a, CapMap<ItemKey, usize, foldhash::fast::FixedState>>>,
     within: Option<(BodyRef<'n>, &'n str)>,
     alloc: Alloc<'a>,
 ) -> Result<Option<CapString>, TaskError> {
@@ -2339,7 +2340,7 @@ fn local_path<'n, 'a, T>(
     // Only nested diagnostics need an index. Build it once so sibling paths never
     // rescan the reached list looking for the same parent.
     let owners = owners.get_or_insert_with(|| {
-        let mut owners = Covariant::new(CapMap::with_capacity(reached.len() - 1), alloc);
+        let mut owners = Covariant::new(CapMap::with_capacity_and_hasher(reached.len() - 1, foldhash::fast::FixedState::default()), alloc);
         for (i, row) in reached.iter().enumerate().skip(1) {
             if let BodyRef::Free(key) = row.listed.body {
                 owners.insert(key, i);
@@ -2648,13 +2649,13 @@ fn impls_name(view: Tables<'_, '_>, krate: [u8; 16]) -> Result<Name, TaskError> 
 /// Clearing changes only the amount of work: every miss uses the same canonical `cell_id`.
 pub struct ReadIds<'t, 'n, 'a> {
     tables: Tables<'t, 'n>,
-    ids: Covariant<'a, CapMap<TableRead, Option<CellId>>>,
+    ids: Covariant<'a, CapMap<TableRead, Option<CellId>, foldhash::fast::FixedState>>,
     /// Per crate (its key's first sixteen bytes), its impl-tables task's name ([`impls_name`]):
     /// one hash per crate, answered directly without populating or evicting `ids`.
-    impl_names: Covariant<'a, CapMap<[u8; 16], Name>>,
+    impl_names: Covariant<'a, CapMap<[u8; 16], Name, foldhash::fast::FixedState>>,
     /// Per crate (its key's first eight bytes), its `CrateScope` task's name for `NameCell::Root`,
     /// answered directly without populating or evicting `ids`.
-    scope_names: Covariant<'a, CapMap<[u8; 8], Name>>,
+    scope_names: Covariant<'a, CapMap<[u8; 8], Name, foldhash::fast::FixedState>>,
     made: u64,
     hits: u64,
 }
@@ -2665,9 +2666,9 @@ impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
     pub fn new(tables: Tables<'t, 'n>, alloc: Alloc<'a>) -> Self {
         Self {
             tables,
-            ids: Covariant::new(CapMap::empty(), alloc),
-            impl_names: Covariant::new(CapMap::empty(), alloc),
-            scope_names: Covariant::new(CapMap::empty(), alloc),
+            ids: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            impl_names: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            scope_names: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             made: 0,
             hits: 0,
         }

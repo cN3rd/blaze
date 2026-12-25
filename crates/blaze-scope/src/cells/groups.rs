@@ -45,7 +45,7 @@
 
 #![blaze::sans_io]
 
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_id::{ContentId, ItemKey};
 use crate::guarded::{GuardedVec, guard};
 use blaze_own::cap::Vec;
@@ -203,7 +203,7 @@ pub fn textual_cell(module: ItemKey) -> [u8; 16] {
 /// refused calls written in after the solve); `made(call)` is a member call's made text.
 pub fn write_groups<'a, N: crate::Name>(
     shapes: &[GroupShape<'a>],
-    done: &HashMap<ItemKey, Resolved<'a, N>, Alloc<'a>>,
+    done: &HashMap<ItemKey, Resolved<'a, N>, foldhash::fast::FixedState, Alloc<'a>>,
     made: &dyn Fn(ItemKey) -> Option<&'a str>,
     alloc: Alloc<'a>,
 ) -> Result<GuardedVec<'a, NameGroup<'a>>, GroupsError> {
@@ -578,7 +578,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         &mut self,
         written: &dyn Fn(ItemKey) -> bool,
         own: &dyn Fn(ItemKey) -> Result<ContentId, GroupsError>,
-        done: &HashMap<ItemKey, Resolved<'o, N>, Alloc<'o>>,
+        done: &HashMap<ItemKey, Resolved<'o, N>, foldhash::fast::FixedState, Alloc<'o>>,
         out: Alloc<'o>,
     ) -> Result<GuardedVec<'o, GroupShape<'o>>, GroupsError> {
         // The walk's scratch is the core's own allocator; the shapes are in `out`.
@@ -591,7 +591,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             }
         }
         local.sort_unstable_by_key(|&m| self.modules[idx(m)].key);
-        let mut at: HashMap<ModId, u32, Alloc<'a>> = HashMap::new_in(alloc);
+        let mut at: HashMap<ModId, u32, foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for (i, &m) in local.iter().enumerate() {
             at.insert(m, u32::try_from(i).map_err(|_| GroupsError::Layout { what: "module index" })?);
         }
@@ -697,7 +697,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         }
         let components = { strong_components(&edges, alloc) }?;
         // Each expansion's fragment by its call's key: what a textual digest names it by.
-        let mut expansion_of: HashMap<FragId, ItemKey, Alloc<'a>> = HashMap::new_in(alloc);
+        let mut expansion_of: HashMap<FragId, ItemKey, foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for it in self.items.iter() {
             if let (Some(x), Some(at)) = (it.expansion, it.call) {
                 expansion_of.insert(x, at.key);
@@ -711,7 +711,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         for (f, frag) in self.frags.iter().enumerate() {
             frags_of[idx(frag.module)].push(FragId::try_from(f).map_err(|_| GroupsError::Layout { what: "fragment id" })?);
         }
-        let mut textual: HashMap<ModId, ContentId, Alloc<'a>> = HashMap::new_in(alloc);
+        let mut textual: HashMap<ModId, ContentId, foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         // A module outside a one-group solve's members has no fragment here: its textual
         // cell's digest is its record's.
         for (&t, r) in self.recorded_textual.iter() {
@@ -831,9 +831,9 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         &self,
         m: ModId,
         frags_of: &[GuardedVec<'a, FragId>],
-        expansion_of: &HashMap<FragId, ItemKey, Alloc<'a>>,
-        memo: &mut HashMap<ModId, ContentId, Alloc<'a>>,
-        done: &HashMap<ItemKey, Resolved<'o, N>, Alloc<'o>>,
+        expansion_of: &HashMap<FragId, ItemKey, foldhash::fast::FixedState, Alloc<'a>>,
+        memo: &mut HashMap<ModId, ContentId, foldhash::fast::FixedState, Alloc<'a>>,
+        done: &HashMap<ItemKey, Resolved<'o, N>, foldhash::fast::FixedState, Alloc<'o>>,
     ) -> Result<ContentId, GroupsError> {
         if let Some(&d) = memo.get(&m) {
             return Ok(d);
@@ -953,7 +953,7 @@ fn seen_bytes(b: &mut GuardedVec<'_, u8>, seen: GroupSeen) {
 }
 
 /// The record of one group: its members (sorted), its reads (sorted) and each member's scope.
-fn record<'a, N: crate::Name>(members: &[ItemKey], own: &[ContentId], rows: &[GroupRead], done: &HashMap<ItemKey, Resolved<'a, N>, Alloc<'a>>, alloc: Alloc<'a>) -> Result<GuardedVec<'a, u8>, GroupsError> {
+fn record<'a, N: crate::Name>(members: &[ItemKey], own: &[ContentId], rows: &[GroupRead], done: &HashMap<ItemKey, Resolved<'a, N>, foldhash::fast::FixedState, Alloc<'a>>, alloc: Alloc<'a>) -> Result<GuardedVec<'a, u8>, GroupsError> {
     let mut b: GuardedVec<'a, u8> = GuardedVec::new_in(alloc);
     b.extend_from_slice(&MAGIC);
     b.extend_from_slice(&FORM.to_le_bytes());

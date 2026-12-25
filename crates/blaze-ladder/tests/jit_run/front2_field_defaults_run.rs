@@ -19,7 +19,7 @@
 
 
 use crate::test_assert::Must;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_ladder::Covariant;
 use blaze_ladder::body_ids::EntryBuffer;
 use blaze_ladder::front2::program::lazy::typed::{TypedGap, TypedRecords};
@@ -30,7 +30,7 @@ use blaze_typeck::ItemKey;
 
 // Keep the encoder's original buffers and look up each requested body by key.
 struct RefTyped<'r, B> {
-    records: &'r Map<ItemKey, B>,
+    records: &'r Map<ItemKey, B, foldhash::fast::FixedState>,
     alloc: blaze_own::Alloc<'static>,
 }
 
@@ -1789,7 +1789,7 @@ pub extern \"C\" fn main() -> i32 {
 
     // Pre-check every free fn with `ProjectWorld::check_borrows` (the exact path `blaze check`
     // uses to write typed records for `blaze run`).
-    let mut encoded_records = Covariant::new(Map::empty(), alloc);
+    let mut encoded_records = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     {
         let check_frame = Frame::new(blaze_mem::tag::Tag::Infer).must("check frame");
         let mut world = ProjectWorld::new(&names, &check_frame, &files, alloc).must("project world");
@@ -1941,9 +1941,9 @@ fn exec_bzcode10_walk(
     use blaze_mem::align::align_up;
 
     struct Table {
-        homes: HashMap<Target, u64>,
+        homes: HashMap<Target, u64, foldhash::fast::FixedState>,
         got_base: u64,
-        got_slots: HashMap<Target, u64>,
+        got_slots: HashMap<Target, u64, foldhash::fast::FixedState>,
         got_values: Vec<(u64, u64)>,
         got_cap: usize,
     }
@@ -2307,7 +2307,7 @@ pub extern \"C\" fn main() -> i32 {
     };
 
     // Pre-check every body (both free fns and impl methods) with `ProjectWorld::check_borrows`.
-    let mut encoded_records = Covariant::new(Map::empty(), alloc);
+    let mut encoded_records = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     {
         let Ok(check_frame) = Frame::new(blaze_mem::tag::Tag::Infer) else {
             assert!(false, "check frame");
@@ -2739,7 +2739,7 @@ pub extern \"C\" fn main() -> i32 {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("names");
 
-    let mut encoded_records = Covariant::new(Map::empty(), alloc);
+    let mut encoded_records = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     {
         let check_frame = Frame::new(blaze_mem::tag::Tag::Infer).must("check frame");
         let mut world = ProjectWorld::new(&names, &check_frame, &files, alloc).must("project world");
@@ -3294,7 +3294,7 @@ pub extern "C" fn main() -> i32 {
     let crates = inputs.crates();
     let names = inputs.resolve(&crates, blaze_own::testing::bump()).must("names");
 
-    let mut encoded_records = Covariant::new(Map::empty(), alloc);
+    let mut encoded_records = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     {
         let check_frame = Frame::new(blaze_mem::tag::Tag::Infer).must("check frame");
         let mut world = ProjectWorld::new(&names, &check_frame, &files, alloc).must("project world");

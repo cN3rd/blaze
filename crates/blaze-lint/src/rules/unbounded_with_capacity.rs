@@ -3,7 +3,7 @@
 //! a read in its arguments is not itself evidence of an unchecked count.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::Vec};
 
 use super::discarded_error::callee;
@@ -32,7 +32,7 @@ pub(crate) const RULE: Module = Module {
 
 // Keep header.count distinct from a local named count and from wire.count.
 type Place<'u> = (&'u str, &'u str);
-type Counts<'u> = Map<Place<'u>, bool>;
+type Counts<'u> = Map<Place<'u>, bool, foldhash::fast::FixedState>;
 
 fn place<'u>(v: &View<'u, '_>, start: usize, end: usize) -> Option<Place<'u>> {
     let name = v.path_ident(start)?;
@@ -342,7 +342,7 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
 }
 
 fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, alloc: Alloc<'_>) {
-    let mut counts = Counts::empty();
+    let mut counts = Counts::with_hasher(foldhash::fast::FixedState::default());
     let mut shadows: Vec<(usize, Place<'u>, Option<bool>)> = Vec::new();
     // A binding takes effect after its initializer, a guard after the
     // comparison or the rejecting branch. Both can contain allocations.

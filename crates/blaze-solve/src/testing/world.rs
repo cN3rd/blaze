@@ -25,7 +25,7 @@ use crate::tys::Tys;
 use super::tys::TestTys;
 
 fn fnv(s: &str, seed: u64) -> u64 {
-    let h = blaze_hash::Fnv1a64::from_state(blaze_hash::fnv::FNV64_OFFSET ^ seed).str(s).get();
+    let h = blaze_fnv::Fnv1a64::from_state(blaze_fnv::FNV64_OFFSET ^ seed).str(s).get();
     h ^ (h >> 31)
 }
 

@@ -37,7 +37,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_mem::{MemError, Slab, Tag as MemTag};
 use blaze_own::Share;
 use blaze_sys::{
@@ -635,7 +636,7 @@ impl<S: Split, O: Opening> Kqueue<S, O> {
         // program that never watches, spawns or listens dirties none of their pages; measured
         // 2026-11-16, hello's footprint at exit).
         fn tags<V>() -> Map<Tag, V, FixedState, Global> {
-            Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None })
+            Map::with_hasher_in(FixedState::default(), Global)
         }
         let spawn_dirs = root.join(".blaze-spawn"); // alloc: setup, once per driver.
         Ok(Kqueue {
@@ -2039,7 +2040,7 @@ mod tests {
     use super::{
         Address, Arc, Command, Completion, Confine, Conn, ConnId, ConnectId, Connecting, Deadline,
         Done, Driver, Duration, Effect, Errno, FILES, Fd, Filter, FixedState, Global, Id, Instant,
-        JoinHandle, KeventFlags, Kqueue, Lane, ListenId, Lowered, Map, MapOpts, MemError, MemTag,
+        JoinHandle, KeventFlags, Kqueue, Lane, ListenId, Lowered, Map, MemError, MemTag,
         NoteFlags, Opening, Owner, Owners, Path, PathBuf, Qos, Slab, SpawnId, Split, TRIGGER, Tag,
         VecDeque, accept_setup_peer_gone, conn_id, fsevents, io, lanes, net, opening, qos,
         set_nonblocking, sys_io, sys_net,
@@ -3047,7 +3048,7 @@ mod tests {
         for seed in 0..300 {
             let mut rng = Rng::new(seed);
             let mut owners = ok(Owners::new());
-            let mut old = OldOwners { next: TRIGGER + 1, owners: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }) };
+            let mut old = OldOwners { next: TRIGGER + 1, owners: Map::with_hasher_in(FixedState::default(), Global) };
             // Each registration made: its id in each, and whether it is live.
             let mut made: Vec<(u64, u64, bool)> = Vec::new();
             for _ in 0..500 {

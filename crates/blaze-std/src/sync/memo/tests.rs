@@ -24,7 +24,7 @@ pub(super) enum TestLock {}
 #[cfg(not(blaze_check))]
 #[expect(clippy::disallowed_types, reason = "a test's lock: the shipped memo takes blaze-core's named MapLock")]
 // SAFETY: std's mutex: one guard at a time, each lock's writes before its next guard.
-unsafe impl blaze_hash::shared::ShardLock for TestLock {
+unsafe impl super::ShardLock for TestLock {
     type Lock<T> = std::sync::Mutex<T>;
     type Guard<'a, T: 'a> = std::sync::MutexGuard<'a, T>;
 
@@ -39,7 +39,7 @@ unsafe impl blaze_hash::shared::ShardLock for TestLock {
 
 #[cfg(blaze_check)]
 // SAFETY: the model checker's mutex, which it explores as a mutex.
-unsafe impl blaze_hash::shared::ShardLock for TestLock {
+unsafe impl super::ShardLock for TestLock {
     type Lock<T> = blaze_check::sync::Mutex<T>;
     type Guard<'a, T: 'a> = blaze_check::sync::MutexGuard<'a, T>;
 

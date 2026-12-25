@@ -24,7 +24,8 @@
 use blaze_own::cap::VecCompat;
 use blaze_format_core::declared::Reflected;
 use blaze_format_core::{Part, Placed, Record, SchemaHash, Slice, Writer, WriterOpts, schema_of};
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
+use foldhash::fast::FixedState;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::planted::{Planted, Plants};
 use blaze_own::{Alloc, DropWith, LinearGuard};
@@ -343,7 +344,7 @@ struct Canon<'m, 'd, P> {
     enum_map: Vec<u32>,
     typedef_map: Vec<u32>,
     type_memo: Vec<u32>,
-    type_ids: Map<TypeKey, u32>,
+    type_ids: Map<TypeKey, u32, FixedState>,
     /// Old record ids in their new order; the named ones first.
     rec_order: Vec<u32>,
     rec_walked: usize,
@@ -635,7 +636,7 @@ pub fn encode<'b>(model: &DeclsBuilder<'_>, plant: impl Planted<CanonPlant>, all
     let mut c = crate::scoped(Canon {
         model,
         plant,
-        type_ids: Map::with_capacity_in(model.types.len(), alloc::alloc::Global),
+        type_ids: Map::with_capacity_and_hasher(model.types.len(), FixedState::default()),
         name_map: name_map,
         header_map: header_map,
         ns_map: ns_map,

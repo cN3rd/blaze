@@ -10,8 +10,8 @@
 //! - A [`Fingerprint`] is the 128 bits of a result kept for early cutoff (docs/plan/design/bottom.md
 //!   section 3).
 
-// `min_specialization`: implementing `blaze_hash::PlainKey`, a specialization trait, needs it.
-#![feature(min_specialization, portable_simd, register_tool)]
+#![feature(portable_simd, register_tool, random)]
+#![cfg_attr(test, feature(hashmap_internals))]
 #![register_tool(blaze)]
 #![deny(unsafe_code)]
 #![feature(btreemap_alloc)]
@@ -44,6 +44,8 @@ pub mod bits;
     expect(unsafe_code, reason = "CRC32C instructions require the CPU feature checks in crc32c")
 )]
 pub mod crc32c;
+pub mod digest;
+pub use digest::{digest_word, fold_part};
 /// [`ContentId::of_array`] and [`ContentId::of_each`]: many IDs into the caller's slots.
 mod each;
 pub use each::CountMismatch;
@@ -67,6 +69,10 @@ pub mod producer;
 #[cfg(feature = "radix")]
 pub use blaze_radix as radix;
 mod std_hash;
+mod blake3_hash;
+pub use blake3_hash::{Blake3, Blake3Hasher};
+mod sip;
+pub use sip::{LazyKey, SipHasher, SipKey};
 #[cfg(feature = "serde")]
 mod data;
 
@@ -168,7 +174,7 @@ impl fmt::LowerHex for ContentId {
 /// [`Idx`] can't be hashed but by spelling out [`Idx::raw`], which a reviewer sees.
 pub struct Hasher(blake3::Hasher);
 
-/// The [`blaze_hash::SipKey`] an image's index of `values` (in the order the image keeps them)
+/// The [`SipKey`] an image's index of `values` (in the order the image keeps them)
 /// is laid out by: the first 16 bytes of their BLAKE3 in `domain`, each value's length before
 /// it. A function of the values alone, so the same values give the same image (AGENTS.md rule
 /// 22); and unknown until they are all chosen, so none can be chosen to collide under it. Every
@@ -177,13 +183,13 @@ pub struct Hasher(blake3::Hasher);
 pub fn index_key<'a>(
     domain: &'static str,
     values: impl IntoIterator<Item = &'a [u8]>,
-) -> blaze_hash::SipKey {
+) -> SipKey {
     let mut hasher = Hasher::new(domain);
     for value in values {
         hasher.part(value);
     }
     let id = hasher.finish();
-    blaze_hash::SipKey::new(id.first_word(), probe_hash(&id))
+    SipKey::new(id.first_word(), probe_hash(&id))
 }
 
 /// A hash domain whose BLAKE3 context key is derived once, on first use: what a domain hashed
@@ -414,28 +420,6 @@ impl<T> hash::Hash for Idx<T> {
     fn hash<H: hash::Hasher>(&self, state: &mut H) {
         self.raw.hash(state);
     }
-}
-
-// SAFETY: `#[repr(transparent)]` over a `u32` and a zero-sized `PhantomData`, so no padding
-// and no address; equal exactly when `raw` is, so when the four bytes are. Not uniform: an
-// index is small and sequential, so `hash_plain` mixes it.
-#[expect(unsafe_code, reason = "Idx is a transparent u32 key without padding")]
-unsafe impl<T> blaze_hash::PlainKey for Idx<T> {}
-
-// SAFETY: `#[repr(transparent)]` over `[u8; 32]` with derived `Eq`: no padding, no address,
-// equal exactly when the bytes are. Uniform: a BLAKE3 digest, so its first word is its hash,
-// as `ByHash` takes it.
-#[expect(unsafe_code, reason = "ContentId is a transparent BLAKE3 digest with bytewise equality")]
-unsafe impl blaze_hash::PlainKey for ContentId {
-    const UNIFORM: bool = true;
-}
-
-// SAFETY: `#[repr(transparent)]` over a `u128` with derived `Eq`: no padding, no address,
-// equal exactly when the bytes are. Uniform: its bits are a BLAKE3 digest's first 128
-// (`ContentId::fingerprint`).
-#[expect(unsafe_code, reason = "Fingerprint is a transparent u128 digest prefix with bytewise equality")]
-unsafe impl blaze_hash::PlainKey for Fingerprint {
-    const UNIFORM: bool = true;
 }
 
 impl<T> fmt::Debug for Idx<T> {

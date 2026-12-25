@@ -20,7 +20,9 @@
 
 use blaze_build::layout::LayoutFacts;
 use blaze_build::{BuildError, CoroutineOf, coroutine_of};
-use blaze_hash::{FixedState, Map, MapOpts, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_own::Alloc;
 use crate::guarded::OwnedVec;
 use blaze_typeck::{ItemKey, List, PNode, PTy, PortableTys};
@@ -159,9 +161,9 @@ fn collect_coroutines<'a>(
     }
     // Every ground type entered, storing the strongest `Walk` mode already run (O(1) per type).
     let mut seen: Map<PTy, Walk, FixedState, Alloc<'a>> =
-        Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
+        Map::with_hasher_in(FixedState::default(), alloc);
     let mut out_seen: Set<(ItemKey, List, u32), FixedState, Alloc<'a>> =
-        Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+        Set::with_hasher_in(FixedState::default(), alloc);
     let mut args: OwnedVec<'a, PTy> = Vec::new();
     // Batch all missing ADT / askable needs across the reachable frontier in one traversal so
     // lazy front ends materialize the entire level in a single `make_asked` round (`O(depth)`
@@ -393,9 +395,9 @@ pub(crate) fn layout_order<'a>(
 ) -> Result<OwnedVec<'a, CoroutineOf>, OrderError> {
     let mut order: OwnedVec<'a, CoroutineOf> = Vec::new();
     let mut ordered: Set<(ItemKey, List, u32), FixedState, Alloc<'a>> =
-        Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+        Set::with_hasher_in(FixedState::default(), alloc);
     let mut on_stack: Set<(ItemKey, List, u32), FixedState, Alloc<'a>> =
-        Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+        Set::with_hasher_in(FixedState::default(), alloc);
     let mut stack: OwnedVec<'a, Frame> = Vec::new();
     for &root in roots {
         let root_key = coro_key(root);

@@ -12,7 +12,7 @@ use core::alloc::Allocator;
 use core::fmt::{self, Write as _};
 
 use blaze_expand::seen::SeenRoot;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_scope::body_macros::Prepares;
 use blaze_own::{Alloc, DropWith, Erased, LinearGuard, String as OwnString};
@@ -195,10 +195,10 @@ impl std::error::Error for InspectError {}
 /// Mapping from `blaze_typeck::Name` hashes back to identifier text collected from the source
 /// file and body lowering tables.
 pub struct NameTable<'s, A: Allocator> {
-    by_name: (Map<Name, &'s str>, A),
+    by_name: (Map<Name, &'s str, foldhash::fast::FixedState>, A),
 }
 
-fn release_names<A: Allocator>( (names, alloc): (Map<Name, &str>, A)) {
+fn release_names<A: Allocator>( (names, _alloc): (Map<Name, &str, foldhash::fast::FixedState>, A)) {
     drop(names);
 }
 
@@ -223,7 +223,7 @@ impl<'s, A: Allocator + Copy> NameTable<'s, A> {
     /// field names, struct field names, and generic parameter names resolve even when declared in
     /// another item (type aliases, structs, signatures).
     pub fn from_source(source: &'s str, alloc: A) -> Self {
-        let by_name = Map::empty();
+        let by_name = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut table = Self { by_name: (by_name, alloc) };
         let bytes = source.as_bytes();
         let len = bytes.len();

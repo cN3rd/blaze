@@ -17,7 +17,9 @@ use blaze_build::code_hash::{self, FnCode, FnCodeHashError};
 use blaze_build::data::DataRead;
 use blaze_build::vtable::{VtableKey, VtableRef, vtable_key};
 use blaze_build::{Instance, InstanceKey, instance_key};
-use blaze_hash::{HashMap, HashSet, OrderSet};
+use hashbrown::HashMap;
+use hashbrown::HashSet;
+use indexmap::IndexSet as OrderSet;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::{Alloc, AllocFailure, DropWith, LenIdx, LinearGuard, Vec, cap};
 use blaze_ty::unified::{ConstValId, ConstValRef};
@@ -115,6 +117,12 @@ pub(crate) fn scratch_failure<'a>(error: AllocFailure) -> Refusal<'a> {
 impl From<AllocFailure> for Stop<'_> {
     fn from(error: AllocFailure) -> Self {
         Stop::Refused(scratch_failure(error))
+    }
+}
+
+impl From<hashbrown::TryReserveError> for Stop<'_> {
+    fn from(error: hashbrown::TryReserveError) -> Self {
+        AllocFailure::from(error).into()
     }
 }
 
@@ -1091,28 +1099,28 @@ pub(crate) struct Work<K: Allocator + Copy> {
     locals: cap::Vec<Option<AllocId>>,
     temps: cap::Vec<AllocId>,
     /// One immutable referent per (code, pc) for this evaluation.
-    promoted_sites: HashMap<u64, AllocId, K>,
-    decoded: HashMap<RecordKey, AllocId, K>,
+    promoted_sites: HashMap<u64, AllocId, foldhash::fast::FixedState, K>,
+    decoded: HashMap<RecordKey, AllocId, foldhash::fast::FixedState, K>,
     /// Reachability queue for escape walks and final result record indices.
-    order: OrderSet<AllocId>,
-    statics: HashMap<ItemKey, (AllocId, StaticLayout), K>,
+    order: OrderSet<AllocId, foldhash::fast::FixedState>,
+    statics: HashMap<ItemKey, (AllocId, StaticLayout), foldhash::fast::FixedState, K>,
     /// Self-references formed by transmute, including discarded results.
     /// Park these with the initializer across missing dependencies.
-    deferred: OrderSet<(Place, PTy, bool)>,
-    fns: HashMap<InstanceKey, (Instance, AllocId), K>,
-    vtables: HashMap<VtableKey, (ConstVtable, AllocId), K>,
+    deferred: OrderSet<(Place, PTy, bool), foldhash::fast::FixedState>,
+    fns: HashMap<InstanceKey, (Instance, AllocId), foldhash::fast::FixedState, K>,
+    vtables: HashMap<VtableKey, (ConstVtable, AllocId), foldhash::fast::FixedState, K>,
     /// Cached immutable string/byte-string literal allocations by `(code_idx << 32) | pc`.
-    strs: HashMap<u64, AllocId, K>,
+    strs: HashMap<u64, AllocId, foldhash::fast::FixedState, K>,
     /// Cached `type_name::<T>()` allocations by ground `PTy`: `(ty, alloc, len)`.
-    type_names: HashMap<PTy, (AllocId, u64), K>,
+    type_names: HashMap<PTy, (AllocId, u64), foldhash::fast::FixedState, K>,
     /// Map of 128-bit `TypeId` values back to their ground type or field: each made in this
     /// evaluation (`record_type_id`, `type_id_field_representing_type`) or learned from a record
     /// it decoded ([`ConstRecord::type_ids`], `decode`).
-    type_ids: HashMap<u128, TypeIdTarget, K>,
-    reads: HashSet<ContentId, K>,
-    entered: HashSet<u32, K>,
+    type_ids: HashMap<u128, TypeIdTarget, foldhash::fast::FixedState, K>,
+    reads: HashSet<ContentId, foldhash::fast::FixedState, K>,
+    entered: HashSet<u32, foldhash::fast::FixedState, K>,
     /// Count recursive frames by owner from the first reflection onward.
-    active: HashMap<ItemKey, u32, K>,
+    active: HashMap<ItemKey, u32, foldhash::fast::FixedState, K>,
 }
 
 impl<K: Allocator + Copy> Drop for Work<K> {
@@ -1122,8 +1130,8 @@ impl<K: Allocator + Copy> Drop for Work<K> {
         drop(core::mem::replace(&mut self.regs, cap::Vec::new()));
         drop(core::mem::replace(&mut self.locals, cap::Vec::new()));
         drop(core::mem::replace(&mut self.temps, cap::Vec::new()));
-        drop(core::mem::replace(&mut self.order, OrderSet::empty()));
-        drop(core::mem::replace(&mut self.deferred, OrderSet::empty()));
+        drop(core::mem::replace(&mut self.order, OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0))));
+        drop(core::mem::replace(&mut self.deferred, OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0))));
     }
 }
 
@@ -1135,19 +1143,19 @@ impl<K: Allocator + Copy> Work<K> {
             regs: cap::Vec::new(),
             locals: cap::Vec::new(),
             temps: cap::Vec::new(),
-            promoted_sites: HashMap::new_in(alloc),
-            decoded: HashMap::new_in(alloc),
-            order: OrderSet::empty(),
-            statics: HashMap::new_in(alloc),
-            deferred: OrderSet::empty(),
-            fns: HashMap::new_in(alloc),
-            vtables: HashMap::new_in(alloc),
-            strs: HashMap::new_in(alloc),
-            type_names: HashMap::new_in(alloc),
-            type_ids: HashMap::new_in(alloc),
-            reads: HashSet::new_in(alloc),
-            entered: HashSet::new_in(alloc),
-            active: HashMap::new_in(alloc),
+            promoted_sites: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            decoded: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            order: OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            statics: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            deferred: OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            fns: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            vtables: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            strs: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            type_names: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            type_ids: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            reads: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            entered: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            active: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
         }
     }
 
@@ -4463,7 +4471,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         };
 
         let mut work = scratch_vec::<PTy>(self.alloc);
-        let mut seen = HashSet::new_in(self.alloc);
+        let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let mut adts = scratch_vec::<ResolvedSchemaAdt>(self.alloc);
         let mut variants = scratch_vec::<ResolvedSchemaVariant>(self.alloc);
         let mut fields = scratch_vec::<FieldSchemaInfo>(self.alloc);
@@ -5980,7 +5988,7 @@ use super::{
         fn validate_parts(&mut self, root: Pointer, ty: PTy, walk: Walk) -> R<'a, ()> {
             self.ensure_loaded(root.alloc)?;
             let mut todo = scratch_vec::<(Place, PTy, bool)>(self.alloc);
-            let mut seen = HashSet::new_in(self.alloc);
+            let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
             let mut first = Some((Place::of(root), ty, false));
             self.charge_steps(1)?;
             // Charge before expanding the worklist or scanning bytes. The local

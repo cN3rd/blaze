@@ -23,7 +23,9 @@
 use blaze_own::cap::VecCompat;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use blaze_hash::{FixedState, Map, MapOpts, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_own::cap::{Arc, Vec as CapVec};
 use blaze_own::{Alloc, DropWith, Vec, replace_linear, swap_linear, take_option};
 
@@ -723,7 +725,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             env_clauses: CapVec::new(),
             env_rows: CapVec::new(),
             env_properties: CapVec::new(),
-            env_map: Map::new(MapOpts { hasher: FixedState, alloc: alloc, capacity: None }),
+            env_map: Map::with_hasher_in(FixedState::default(), alloc),
             env_next: CapVec::new(),
             env_words: CapVec::new(),
             env_word_rows: CapVec::new(),
@@ -747,7 +749,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             langs: Langs::new(),
             universe: 0,
             limit: RECURSION_LIMIT,
-            marker_reads: Map::new(MapOpts { hasher: FixedState, alloc: alloc, capacity: None }),
+            marker_reads: Map::with_hasher_in(FixedState::default(), alloc),
             marker_pool: CapVec::new(),
             root_keys: None,
             trace: None,
@@ -755,7 +757,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             why_on: false,
             maybe: MaybeLog::new_in(alloc),
             maybe_on: false,
-            plain: Map::new(MapOpts { hasher: FixedState, alloc: alloc, capacity: None }),
+            plain: Map::with_hasher_in(FixedState::default(), alloc),
             sharing: false,
             share_new: CapVec::new(),
             share_refused_pending: [0; 6],
@@ -764,14 +766,14 @@ impl<'a, E: Emit> Solver<'a, E> {
             share_got: Taken::new(),
             share_ids: CapVec::new(),
             share_work: fold::VisitDag::new_in(alloc),
-            share_verified: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            share_verified: Map::with_hasher_in(FixedState::default(), alloc),
             congruence: CongruenceTable::new(),
             congruence_generation: 0,
-            congruence_inputs: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
-            congruence_keys: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            congruence_inputs: Map::with_hasher_in(FixedState::default(), alloc),
+            congruence_keys: Map::with_hasher_in(FixedState::default(), alloc),
             congruence_reads: CapVec::new(),
             congruence_proofs: CapVec::new(),
-            projection_outputs: Set::new(SetOpts { hasher: FixedState, alloc, capacity: None }),
+            projection_outputs: Set::with_hasher_in(FixedState::default(), alloc),
             congruence_plant: CongruencePlant::None,
             dbsp_epoch: None,
             dbsp_revision: None,
@@ -955,15 +957,11 @@ impl<'a, E: Emit> Solver<'a, E> {
         let mut clauses_buf = {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(init_cap).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)? };
         let all = &mut clauses_buf;
         let mut seen = guard(
-            blaze_hash::Set::<Clause>::try_new(blaze_hash::SetOpts {
-                hasher: blaze_hash::FixedState,
-                alloc: alloc::alloc::Global,
-                capacity: Some(init_cap),
-            }).map_err(SolveError::Allocation)?,
+            hashbrown::HashSet::<Clause, foldhash::fast::FixedState>::with_capacity_and_hasher(init_cap, foldhash::fast::FixedState::default()),
             storage,
         );
         let mut enqueue = |tys: &T, all: &mut CapVec<Clause>, c: Clause| -> Result<(), Stop> {
-            let inserted = seen.0.try_insert(c).map_err(|e| SolveError::Allocation(e.why))?;
+            let inserted = seen.0.insert(c);
             if !inserted {
                 return Ok(());
             }
@@ -1047,7 +1045,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let end = crate::error::row(self.env_clauses.len().saturating_add(all.len()))?;
         let words_end = crate::error::row(self.env_words.len().saturating_add(self.words.len()))?;
         { 
-            self.env_map.try_reserve(1).map_err(SolveError::Allocation)?;
+            self.env_map.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.env_rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.env_properties.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.env_words.try_reserve(self.words.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
@@ -1437,7 +1435,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                     // Finish every fallible export before apply_root commits inference.
                     let count = self.reads.seg.from(reads_lo).len();
                     if marker.is_some() {
-                        self.marker_reads.try_reserve(1).map_err(SolveError::Allocation)?;
+                        self.marker_reads.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
                         { 
                             self.marker_pool.try_reserve(count).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
                         }
@@ -1593,7 +1591,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let input = self.inputs.intern(&self.words)?;
         if let Some((k, single_orig)) = key {
             if self.canon.orig.len() == usize::from(single_orig.is_some()) && self.plain.len() < MAX_PLAIN {
-                self.plain.try_reserve(1).map_err(SolveError::Allocation)?;
+                self.plain.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
                 let _previous: Option<_> = self.plain.insert(k, input);
             }
         }

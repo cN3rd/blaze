@@ -1,6 +1,7 @@
 //! Structural Stage A ownership AIR for a checked body.
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedMap as _;
 use blaze_flow::flow::{
     Block, BorrowKind, Flow, FlowBuilder, FlowError, Local, Operand, Place, PlaceMark,
     Proj, Span, StmtKind,
@@ -614,7 +615,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         }
         // The pattern checker unifies same-name bindings in or-patterns.
         // Each alternative initializes that local on its own CFG predecessor.
-        let mut named = Guarded::new(blaze_hash::Map::<crate::Name, Local>::empty(), alloc);
+        let mut named = Guarded::new(hashbrown::HashMap::<crate::Name, Local, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut alternatives = false;
         let mut work = BrandedVec::<Task>::new();
         let incoming = root_source.map_or(self.pat_ty(root)?, |s| s.1);
@@ -653,7 +654,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                                 self.local(Identity::Binding(p), span)?
                             };
                             if alternatives {
-                                let _ = named.value_mut().try_insert(name, local).map_err(|r| BorrowAirError::Allocation(r.why))?;
+                                let _ = named.value_mut().reserve_and_insert(name, local).map_err(|r| BorrowAirError::Allocation(r.why))?;
                             }
                             local
                         }

@@ -98,7 +98,7 @@ enum Found {
 /// The ready path's [`ShelfSource`]: each crate's Heads record found from its stored row, once.
 pub(crate) struct StoredShelf<'p, 'a> {
     stored: &'p Stored<'a>,
-    found: blaze_core::SharedMap<CrateItemKey, Found, SharedAlloc<'static>>,
+    found: papaya::HashMap<CrateItemKey, Found, foldhash::fast::FixedState>,
     /// The crates whose tables were read (the profile's count beside `complete`'s).
     read: AtomicU32,
     fault: bstd::sync::PublishOnce<ShelfFault>,
@@ -108,7 +108,7 @@ impl<'p, 'a: 'p> StoredShelf<'p, 'a> {
     pub(crate) fn new(stored: &'p Stored<'a>, heap: &'static blaze_own::Heap) -> StoredShelf<'p, 'a> {
         StoredShelf {
             stored,
-            found: blaze_core::SharedMap::new_in(heap.shared()),
+            found: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             read: AtomicU32::new(0),
             fault: bstd::sync::PublishOnce::new(),
         }

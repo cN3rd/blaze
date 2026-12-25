@@ -26,7 +26,8 @@
 
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_int::Int;
 use blaze_own::{BTreeMap, BrandedAlloc, LinearGuard, cap::BrandedVec};
 
@@ -107,7 +108,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Keyed<A> {
             // alloc: none until an entry is set, then kept as long as the set
             entries: BTreeMap::new_in(alloc.clone()),
             // alloc: none until two entries are set, then kept as long as the set
-            nodes: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            nodes: Map::with_hasher_in(FixedState::default(), alloc),
             hashed: 0,
             #[cfg(test)]
             plant_keeps_removed: false,

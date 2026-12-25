@@ -331,7 +331,7 @@ pub const R_THRESHOLD: f64 = 0.10;
 /// and fetches every hole in one round, so under `Pull` this is an upper bound on its entries. The questions that run asked (the hints) and the one it
 /// missed are fetched before the next run. Each restart repeats the work before its stop.
 pub fn restarts(log: &AskLog, order: Order, alloc: Alloc<'_>) -> Restarts {
-    let mut have = blaze_hash::HashSet::new_in(alloc);
+    let mut have = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let missable = |a: &Ask| match order {
         Order::Pull => true,
         Order::Kind | Order::KindWithGoals => a.kind == RecordKind::Body,

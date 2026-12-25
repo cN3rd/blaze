@@ -482,7 +482,8 @@ pub(super) fn arena_of(hot: &Hot) -> u8 {
 #[cfg(test)]
 mod tests {
     use blaze_int::splitmix::SplitMixExt;
-    use blaze_hash::{FixedState, Map, MapOpts};
+    use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
     use std::alloc::Global;
 
     use super::{Cold, Hot, Id, Kind, Ops, Paths, TURN, Tag};
@@ -496,7 +497,7 @@ mod tests {
             let mut rng = crate::sim::Rng::new(seed);
             let mut ops = ok(Ops::new(1 << 12));
             let mut model: Map<u64, (Id, u64, Vec<u8>, u64), FixedState, Global> =
-                Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None });
+                Map::with_hasher_in(FixedState::default(), Global);
             for next in 0..2_000u64 {
                 if model.is_empty() || (model.len() < 128 && rng.below(3) != 0) {
                     let bytes = next.to_le_bytes().to_vec();

@@ -15,6 +15,10 @@ doctest = false
 
 # Zero third-party crates.
 [dependencies]
+blaze-fnv.workspace = true
+indexmap.workspace = true
+foldhash.workspace = true
+hashbrown.workspace = true
 # Checked AIR bodies and ownership rows.
 blaze-air.workspace = true
 blaze-flow.workspace = true
@@ -22,7 +26,6 @@ blaze-flow.workspace = true
 blaze-own.workspace = true
 # `HashMap` and `ByHash`: the one hash table (rule 30). By path, not the workspace entry, which
 # turns on the `serde` and `shared` adapters and with them crates from outside the workspace.
-blaze-hash = { path = "../blaze-hash", default-features = false }
 # The real type context (`infer`): blaze-ty's arena and inference tables, blaze-solve's solver
 # over them, and `ItemKey`, the arena's item column.
 blaze-ty.workspace = true

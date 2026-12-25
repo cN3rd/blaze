@@ -1874,7 +1874,7 @@ fn multi_demand_lazy_supports_concurrent_in_flight_pgo_ranking_and_held_speculat
     let mut worker_maker = ToyMaker { calls: &worker_calls, typed: true };
     let mut main_entry = EntryBuffer::new();
     main_job.order.make(&mut worker_maker, &crate::code_pool::PoolGrant::for_tests(main_job.proof), main_job.name.as_slice(), &mut main_entry).expect("make MAIN");
-    let mut pgo: ByHash<[u8; 32], u64, Alloc<'_>> = ByHash::new_in(alloc);
+    let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     pgo.insert(symbol_of(A).0, 50);
     pgo.insert(symbol_of(B).0, 1000);
     let mut callees = CapVec::new();
@@ -2169,7 +2169,7 @@ fn prewarm_pgo_frontier_cold_start_bfs_and_publish_unsolicited() {
     let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     lazy.make_by(Codes::Pooled);
 
-    let mut pgo: ByHash<[u8; 32], u64, Alloc<'_>> = ByHash::new_in(alloc);
+    let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     pgo.insert(symbol_of(MAIN).0, 100);
     pgo.insert(symbol_of(A).0, 900);
     pgo.insert(symbol_of(B).0, 500);
@@ -2386,7 +2386,7 @@ fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
         let mut root_entry = EntryBuffer::new();
         let mut worker = FanMaker;
         root_job.order.make(&mut worker, &crate::code_pool::PoolGrant::for_tests(root_job.proof), root_job.name.as_slice(), &mut root_entry).expect("make root");
-        let mut pgo: ByHash<[u8; 32], u64, Alloc<'_>> = ByHash::new_in(alloc);
+        let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for i in 0..FAN_COUNT {
             pgo.insert(
                 fan_sym(FAN_BASE + bstd::int::Cast::<usize, u128>::widen(i)).0,
@@ -2436,7 +2436,7 @@ fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
         let mut folder = ToyFolder::default();
         let mut lazy = Lazy::new(&cx, FanFront, &mut folder, &mut store, builder(), alloc);
         lazy.make_by(Codes::Pooled);
-        let mut pgo: ByHash<[u8; 32], u64, Alloc<'_>> = ByHash::new_in(alloc);
+        let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         pgo.insert(fan_sym(FAN_ROOT).0, 5000);
         for i in 0..FAN_COUNT {
             pgo.insert(fan_sym(FAN_BASE + bstd::int::Cast::<usize, u128>::widen(i)).0, bstd::int::Cast::<usize, u64>::widen(i) + 10);
@@ -2673,7 +2673,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
         let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
         lazy.make_by(Codes::Pooled);
 
-        let mut pgo: ByHash<[u8; 32], u64, Alloc<'_>> = ByHash::new_in(alloc);
+        let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         pgo.insert(symbol_of(A).0, 100);
         pgo.insert(symbol_of(B).0, 50);
         if leaf_weight > 0 {
@@ -2973,7 +2973,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
         let mut lazy = Lazy::new(&cx, SizedFront, &mut folder, &mut store, builder(), alloc);
         lazy.make_by(Codes::Pooled);
 
-        let mut pgo: ByHash<[u8; 32], u64, Alloc<'_>> = ByHash::new_in(alloc);
+        let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         pgo.insert(symbol_of(BASE).0, 5000);
         pgo.insert(symbol_of(BASE + 1).0, 100);
         for i in 2..TOTAL_CALLEES {
@@ -3153,7 +3153,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     let rows = [a, b, c];
     let head = StartHead { line: EntryLine { form: LineForm::Unit, symbol: CodeSymbol(a.symbol.0) }, personality: None };
     let mut roots = CapVec::new();
-    let mut optimized = ByHash::new_in(alloc);
+    let mut optimized = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     // A retains a recursive edge to inlined B. Both LEAF and SHOUT are cold.
     // D declares SHOUT in its baseline. C's opt-only LEAF edge must fail.
     for (row, target) in [(a, B), (b, A), (c, LEAF), (d, SHOUT), (changed_b, A)] {
@@ -3186,7 +3186,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
         }
         let folder = crate::run_bytes::Chosen::Inline(crate::run_bytes::RunBytes::new(alloc));
         let mut lazy = Lazy::new(&cx, front(producer), folder, &mut store, builder(), alloc);
-        let mut selected = ByHash::new_in(alloc);
+        let mut selected = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         assert!(crate::own_process::scan_exit_image(
             &mut lazy, &mut needs, cx.frame(), &mut roots, &mut selected,
         ).expect("close inline and cold edges"));
@@ -3706,7 +3706,7 @@ fn speculative_prefetch_does_not_snowball_start_list_or_bpg1_across_five_runs() 
         lazy.make_by(Codes::Pooled);
 
         // Load persisted BPG1 weights from previous runs.
-        let pgo: Option<ByHash<[u8; 32], u64, Alloc<'_>>> = match crate::pgo_store::load_pgo(&lent, &pgo_ptr) {
+        let pgo: Option<ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>>> = match crate::pgo_store::load_pgo(&lent, &pgo_ptr) {
             Ok(Some((_, bytes))) => match crate::pgo_store::hot_symbols_in(bytes, alloc) {
                 Ok(m) => Some(m),
                 Err(e) => panic!("decode pgo: {e:?}"),

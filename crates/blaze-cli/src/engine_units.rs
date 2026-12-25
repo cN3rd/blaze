@@ -1047,7 +1047,7 @@ pub(crate) fn discover<'f>(
         let mut inputs: Vec<Input, blaze_own::Alloc<'_>> = Vec::new_in(alloc);
         let mut failed: Vec<Name, blaze_own::Alloc<'_>> = Vec::new_in(alloc);
         // A fetch is accepted at most once, across both successes and failures in all waves.
-        let mut requested = blaze_hash::HashSet::new_in(alloc);
+        let mut requested = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut level = 0u32;
         let erased_frame = blaze_own::Erased::new(frame);
         let frame_alloc = erased_frame.handle();

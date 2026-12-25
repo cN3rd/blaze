@@ -22,7 +22,8 @@ use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::hash::{Hash, Hasher as CoreHasher};
 
-use blaze_hash::{BuildKeyHasher, Map};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
 use blaze_ids::extent::{ExtentGraphManifest, ExtentKind, ExtentRef};
 use blaze_own::{
     Alloc, Brand, BrandedAlloc, DropWith, Erased, LinearGuard,
@@ -551,7 +552,7 @@ impl<'id> GenerationLog<'id> {
             generations: CompactVec::new(),
             nodes: CompactVec::new(),
             leaves: CompactVec::new(),
-            gen_index: Map::with_hasher(BuildKeyHasher::new()),
+            gen_index: Map::with_hasher(BuildKeyHasher::with_seed(0)),
             active_gen: None,
             next_gen_id: 1,
             dir_pins: CompactVec::new(),
@@ -743,7 +744,7 @@ impl<'id> GenerationLog<'id> {
         alloc: Alloc<'_>,
     ) -> Result<(), ProfileError> {
         self.generations.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-        self.gen_index.try_reserve(1)?;
+        self.gen_index.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         let start = self.nodes.len();
         let leaf_start = self.leaves.len();
         let result = (|| {
@@ -767,10 +768,7 @@ impl<'id> GenerationLog<'id> {
             }
             let index = self.generations.len();
             self.generations.push(Snapshot { id, parent, pinned, root });
-            if let Err(refused) = self.gen_index.try_insert(id, index) {
-                let _ = self.generations.pop();
-                return Err(ProfileError::AllocFailed(refused.why));
-            }
+            self.gen_index.insert(id, index);
             Ok(())
         })();
         if result.is_err() {
@@ -1149,14 +1147,14 @@ impl<'id> GenerationLog<'id> {
             }
         }
 
-        let mut dead_set = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(dead_generations.len().min(self.generations.len())) })?;
+        let mut dead_set = Map::with_capacity_and_hasher_in(dead_generations.len().min(self.generations.len()), BuildKeyHasher::default(), alloc::alloc::Global);
         for &id in dead_generations {
-            dead_set.try_insert(id, ())?;
+            dead_set.insert(id, ());
         }
 
         // Stage all fallible work before changing any published root.
         let mut survivors = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.generations.len()).map_err(blaze_own::AllocFailure::from)?;
-        let mut index = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(self.generations.len()) })?;
+        let mut index = Map::with_capacity_and_hasher_in(self.generations.len(), BuildKeyHasher::default(), alloc::alloc::Global);
         let mut nodes = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.nodes.len()).map_err(blaze_own::AllocFailure::from)?;
         let mut leaves = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.leaves.len()).map_err(blaze_own::AllocFailure::from)?;
         for _ in self.nodes.as_slice() {
@@ -1172,7 +1170,7 @@ impl<'id> GenerationLog<'id> {
                 removed += 1;
                 continue;
             }
-            index.try_insert(g.id, survivors.len())?;
+            index.insert(g.id, survivors.len());
             survivors.push(g);
             stack.visit_leaves(
                 g.root,

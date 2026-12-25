@@ -33,7 +33,8 @@
 
 use core::fmt;
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, blaze_int::idx, cap::BTreeSet};
 
 use crate::guarded::{Guard, GuardedVec, guard};
@@ -183,8 +184,8 @@ pub(crate) struct Waiters<'a> {
 impl<'a> Waiters<'a> {
     pub(crate) fn new(alloc: Alloc<'a>) -> Self {
         Self {
-            by_slot: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
-            waiting: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            by_slot: Map::with_hasher_in(FixedState::default(), alloc),
+            waiting: Map::with_hasher_in(FixedState::default(), alloc),
             alloc,
         }
     }
@@ -248,7 +249,7 @@ impl<'a> FirstCall<'a> {
             alloc,
             config,
             rows: GuardedVec::new_in(alloc),
-            by_symbol: Map::new(MapOpts { hasher: FixedState, alloc: alloc, capacity: None }),
+            by_symbol: Map::with_hasher_in(FixedState::default(), alloc),
             waiters: Waiters::new(alloc),
             deadlines: BTreeSet::new(),
             #[cfg(test)]

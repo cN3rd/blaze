@@ -23,7 +23,8 @@
 //! same page always emit bit-identical bytes (Rule 25).
 
 use blaze_drive::key::{Key, Name};
-use blaze_hash::{DigestKey, DigestState, Map, MapOpts, digest_word};
+use foldhash::fast::FixedState as DigestState;
+use hashbrown::HashMap as Map;
 use blaze_id::ContentId;
 use blaze_own::{Alloc, DropWith, LinearGuard, SharedAlloc, cap::Vec};
 use crate::last::{guard_column, guarded_column};
@@ -223,15 +224,8 @@ fn encode_delta_u32(ids: impl Iterator<Item = u32>, out: &mut Vec<u8>) -> Result
     Ok((start, out.len()))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct IdKey(ContentId);
-
-impl DigestKey for IdKey {
-    #[inline(always)]
-    fn digest_word(&self) -> u64 {
-        digest_word(&self.0.0)
-    }
-}
 
 /// Deterministic dictionary builder for `BEP9` pages.
 ///
@@ -255,11 +249,11 @@ impl<'r, 't, 's> DictBuilder<'r, 't, 's> {
         Self {
             tasks,
             names: Vec::new(),
-            name_map: Map::new(MapOpts { hasher: DigestState, alloc, capacity: None }),
+            name_map: Map::with_hasher_in(DigestState::default(), alloc),
             cells: Vec::new(),
-            cell_map: Map::new(MapOpts { hasher: DigestState, alloc, capacity: None }),
+            cell_map: Map::with_hasher_in(DigestState::default(), alloc),
             ids: Vec::new(),
-            id_map: Map::new(MapOpts { hasher: DigestState, alloc, capacity: None }),
+            id_map: Map::with_hasher_in(DigestState::default(), alloc),
         }
     }
 

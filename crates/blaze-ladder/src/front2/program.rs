@@ -39,7 +39,8 @@ use super::spell::Spelling;
 use super::types::Why;
 use super::world_items::BodyWorld;
 use crate::front_words::{At, FnKind, FnLang, HOSTED_START, LitTexts, int_value, string_bytes};
-use blaze_hash::{HashMap, Set};
+use hashbrown::HashMap;
+use hashbrown::HashSet as Set;
 use blaze_own::cap::Vec as CapVec;
 use crate::guarded::{Covariant, OwnedVec, dedup_sorted, format_scratch};
 use blaze_zir::body::head;
@@ -400,17 +401,17 @@ pub struct Front2Program<'n> {
     tys: PortableTys<'static>,
     buckets: Option<Buckets>,
     fns: Vec<Tabled<'n>, Global>,
-    by_key: HashMap<ItemKey, usize, Global>,
+    by_key: HashMap<ItemKey, usize, foldhash::fast::FixedState, Global>,
     /// `Some(0)`, or `None` in a survey whose `main` did not check (never tabled then).
     entry: Option<usize>,
     /// Each trait a type of the program names as a `dyn` principal, and every supertrait under
     /// it, as a trait object sees it ([`object_tables`]): what the seam's `object_trait` lends.
-    objects: HashMap<ItemKey, ObjectTable, Global>,
+    objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState, Global>,
     /// [`SEAM_LANGS`]' answers.
     langs: [(LangItem, Option<ItemKey>); SEAM_LANGS.len()],
     /// In a survey, each fn or ADT left out of the program, by key, with the cause filed in
     /// `left_out` (the seam's `left_out`); empty in a run.
-    left: HashMap<ItemKey, Box<str>, Global>,
+    left: HashMap<ItemKey, Box<str>, foldhash::fast::FixedState, Global>,
     /// Each constant a checked body reads, by key (sorted), as front2's evaluator made it
     /// ([`const_values`]): the seam's `const_record`.
     const_values: Vec<(ItemKey, DataRecord<Global>), Global>,
@@ -557,7 +558,7 @@ fn made_statics(
     r: &mut Records<'_, '_>,
     keys: impl IntoIterator<Item = ItemKey>,
     mut left_out: Option<&mut Vec<(Box<str>, LeftOut), Global>>,
-    left: &mut HashMap<ItemKey, Box<str>, Global>,
+    left: &mut HashMap<ItemKey, Box<str>, foldhash::fast::FixedState, Global>,
 ) -> Result<super::statics::Statics, Front2Refusal> {
     let (statics, refused) = super::statics::static_values_by_key(r, keys);
     for (k, why) in refused {
@@ -704,11 +705,11 @@ pub(super) fn ensure_want<'n, S: super::source::NamesSource<'n>>(
 fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocator, M: core::alloc::Allocator + Clone>(
     r: &mut Records<'_, 'n, S>,
     mut asked: Vec<ItemKey, A>,
-    tables: &mut HashMap<ItemKey, ObjectTable, M>,
+    tables: &mut HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState, M>,
     mut left_out: Option<&mut Vec<(Box<str>, LeftOut), Global>>,
 ) -> Result<(), Front2Refusal> {
     let work_alloc = r.store.work_alloc();
-    let mut refused = Covariant::new(Set::empty(), work_alloc);
+    let mut refused = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), work_alloc);
     let mut steps = 0;
     while let Some(&k) = asked.last() {
         steps += 1;
@@ -836,7 +837,7 @@ type RowPathEntry = (ItemKey, Result<super::row_path::RowPath, super::row_path::
 struct ProgramAssets {
     values: Vec<(ItemKey, DataRecord<Global>), Global>,
     statics: super::statics::Statics,
-    objects: HashMap<ItemKey, ObjectTable, Global>,
+    objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState, Global>,
 }
 
 struct ReloweredBodies<'n> {
@@ -851,7 +852,7 @@ struct ReloweredBodies<'n> {
 
 struct TabledProgram<'n> {
     fns: Vec<Tabled<'n>, Global>,
-    by_key: HashMap<ItemKey, usize, Global>,
+    by_key: HashMap<ItemKey, usize, foldhash::fast::FixedState, Global>,
     entry: Option<usize>,
     inline_for_specs: OwnedVec<'static, super::inline_for::SpecRow>,
     langs: [(LangItem, Option<ItemKey>); SEAM_LANGS.len()],
@@ -876,7 +877,7 @@ struct MakeState<'a, 'n> {
     bodiless: OwnedVec<'static, RowPathEntry>,
     ctors: OwnedVec<'static, RowPathEntry>,
     declared: OwnedVec<'static, RowPathEntry>,
-    left: HashMap<ItemKey, Box<str>, Global>,
+    left: HashMap<ItemKey, Box<str>, foldhash::fast::FixedState, Global>,
 }
 
 impl<'a, 'n> MakeState<'a, 'n> {
@@ -1162,7 +1163,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // A trait's fn called on a concrete type (`?`'s `Try::branch` on a `Result`, a path
         // call `Tr::f(&x)`) is named by the call as the trait's: the back half reads its ABI at
         // the call, then resolves it to the impl's fn the walk reached. Tabled as declared.
-        let mut met = Covariant::new(Set::empty(), self.alloc);
+        let mut met = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc);
         for &(key, _) in census.fns.iter() {
             { met.insert(key); }
         }
@@ -1199,7 +1200,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // body's check needed the row of). Rounds, as a row's fields name more ADTs.
         // In a survey a row that cannot be made is filed in `left_out` and given up on: the
         // builder then refuses each type naming it, by name.
-        let mut given_up = Covariant::new(Set::empty(), self.alloc);
+        let mut given_up = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc);
         for round in 0.. {
             let mut missing = CapVec::new();
             let views = core::iter::once(records.store.tys.view())
@@ -1278,7 +1279,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         let statics = made_statics(records, static_keys, self.left_out.as_deref_mut(), &mut self.left)?;
         let views = core::iter::once(records.store.tys.view()).chain(bodies.map(|c| c.types.view()));
         let asked = dyn_principals(views);
-        let mut objects: HashMap<ItemKey, ObjectTable, Global> = HashMap::new_in(Global);
+        let mut objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState, Global> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), Global);
         object_tables(records, asked, &mut objects, self.left_out.as_deref_mut())?;
         Ok(ProgramAssets { values, statics, objects })
     }
@@ -1370,7 +1371,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         let mut entry = if self.tests { None } else { main.first().map(|_| 0) };
         let g = Global;
         let mut fns = Vec::with_capacity_in(main.len() + bodies.len() + bodiless.len(), g);
-        let mut by_key = HashMap::new_in(g);
+        let mut by_key = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), g);
         let all = main.into_iter().chain(bodies.into_iter());
         let mut inline_for_specs = Vec::with_capacity(spec_lowered.len());
         let bodied = all.map(|(body, checked, path)| (body.owner, Some((body, checked)), Ok(path), false, None));
@@ -1626,7 +1627,7 @@ impl<'n> Front2Program<'n> {
             bodiless: Vec::new(),
             ctors: Vec::new(),
             declared: Vec::new(),
-            left: HashMap::new_in(g),
+            left: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), g),
         };
         state.resolve_start_roots(names, starts, &mut store, &mut front.keys)?;
         let mut buckets = None;

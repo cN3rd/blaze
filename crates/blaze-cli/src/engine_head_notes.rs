@@ -385,7 +385,7 @@ pub(crate) fn root_cause(
     scratch: impl core::alloc::Allocator + Copy,
     g: Alloc<'static>,
 ) -> Cause {
-    let mut seen = blaze_hash::HashSet::new_in(scratch);
+    let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), scratch);
     let mut cell = asked;
     for _ in 0..=MOST_MAKING {
         match step(cell) {

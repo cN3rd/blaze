@@ -67,7 +67,8 @@ use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use crate::guarded::{OwnedVec, SharedVec};
 use blaze_own::{Alloc, SharedAlloc, Soa, cap::Vec as CapVec};
-use blaze_hash::{Map as CapMap, Set as CapSet};
+use hashbrown::HashMap as CapMap;
+use hashbrown::HashSet as CapSet;
 use crate::guarded::Covariant;
 use blaze_surface::{ItemKind, RecordBytes};
 use blaze_typeck::{ItemKey, PortableTys};
@@ -833,7 +834,7 @@ fn freeze_noting<'n, 'a, N: NamesSource<'n>, H: ConstSource<'n>>(
     // the store's value and its temporary a slot each).
     let mut store = store_boxed(sized, pointers, frame, scratch);
     let mut keys = Keys::new_in(scratch);
-    let mut asked = Covariant::new(CapSet::empty(), alloc);
+    let mut asked = Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut last_const = want.key();
     // What the constant evaluator lowered in this store ([`Frozen::eval_lowered`]).
     let mut by_eval = 0u32;
@@ -889,7 +890,7 @@ struct MakingFrame<'n, 'a> {
     const_stack: CapVec<HeadFrame<'n>>,
     in_const: Option<LibKey>,
     pending_seed: Option<Want>,
-    asked: Covariant<'a, CapSet<LibKey>>,
+    asked: Covariant<'a, CapSet<LibKey, foldhash::fast::FixedState>>,
     by_eval: u32,
     noted: CapVec<Want>,
     last_const: LibKey,
@@ -1290,22 +1291,22 @@ struct FrozenImportCacheIn<'n, 'a> {
     // Kept on `#[may_dangle]` `Map`/`Vec` so `FrozenImportCache<'n>` can be borrowed for `'n`
     // inside `BodyFrame<'n>::heads` (`&'n dyn HeadSeed<'n>`) without dropck requiring `'n` to
     // strictly outlive the cache (`MemberText<'n>` is `Copy`).
-    members: core::cell::RefCell<blaze_hash::Map<(ImportScope, (u8, LibKey, ItemKey)), CopyList<'a, MemberText<'n>>, blaze_hash::FixedState, Alloc<'a>>>,
-    verified: core::cell::RefCell<blaze_hash::Map<VerifiedTextKey, &'n str, blaze_hash::FixedState, Alloc<'a>>>,
+    members: core::cell::RefCell<hashbrown::HashMap<(ImportScope, (u8, LibKey, ItemKey)), CopyList<'a, MemberText<'n>>, foldhash::fast::FixedState, Alloc<'a>>>,
+    verified: core::cell::RefCell<hashbrown::HashMap<VerifiedTextKey, &'n str, foldhash::fast::FixedState, Alloc<'a>>>,
     /// Cached `NamesSource::key_beginning` answers across frozen imports in this stretch/batch,
     /// eliminating repeated 3-table binary searches in `file_named_items` while preserving exact
     /// per-owner `NameCell::Beginning` read recording via `owner_beginning_reads` (Rule 21).
-    beginnings: core::cell::RefCell<Covariant<'a, CapMap<(ImportScope, [u8; 16]), Option<LibKey>>>>,
+    beginnings: core::cell::RefCell<Covariant<'a, CapMap<(ImportScope, [u8; 16]), Option<LibKey>, foldhash::fast::FixedState>>>,
     /// Optional stage-wide bounded cache of verified fn-text proofs shared across stretches.
     shared_verified: Option<&'n dyn VerifiedTextCache>,
     /// Tracks which container `LibKey`s have already emitted `NameCell::Members` for the currently
     /// freezing owner in `SeededHeads` (reset whenever the owner changes) so `with_members` hits
     /// record the container's member read at most once per owner (rule 21).
-    owner_member_reads: core::cell::RefCell<Option<(Want, Covariant<'a, CapSet<LibKey>>)>>,
+    owner_member_reads: core::cell::RefCell<Option<(Want, Covariant<'a, CapSet<LibKey, foldhash::fast::FixedState>>)>>,
     /// Tracks which 16-byte prefixes have already emitted `NameCell::Beginning` for the currently
     /// freezing owner in `SeededHeads` (reset whenever the owner changes) so `key_beginning` hits
     /// record each prefix read at most once per owner (rule 21).
-    owner_beginning_reads: core::cell::RefCell<Option<(Want, Covariant<'a, CapSet<[u8; 16]>>)>>,
+    owner_beginning_reads: core::cell::RefCell<Option<(Want, Covariant<'a, CapSet<[u8; 16], foldhash::fast::FixedState>>)>>,
     alloc: Alloc<'a>,
 }
 
@@ -1316,15 +1317,9 @@ impl<'n, 'a> FrozenImportCacheIn<'n, 'a> {
 
     fn with_shared_in(alloc: Alloc<'a>, shared_verified: Option<&'n dyn VerifiedTextCache>) -> Self {
         Self {
-            members: core::cell::RefCell::new(blaze_hash::Map::new(blaze_hash::MapOpts {
-                hasher: blaze_hash::FixedState,
-                alloc,
-                capacity: None,
-            })),
-            verified: core::cell::RefCell::new(blaze_hash::Map::new(blaze_hash::MapOpts {
-                hasher: blaze_hash::FixedState, alloc, capacity: None,
-            })),
-            beginnings: core::cell::RefCell::new(Covariant::new(CapMap::empty(), alloc)),
+            members: core::cell::RefCell::new(hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
+            verified: core::cell::RefCell::new(hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
+            beginnings: core::cell::RefCell::new(Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
             shared_verified,
             owner_member_reads: core::cell::RefCell::new(None),
             owner_beginning_reads: core::cell::RefCell::new(None),
@@ -1337,13 +1332,13 @@ impl<'n, 'a> FrozenImportCacheIn<'n, 'a> {
     /// owner, only the current sink knows which reads it has already seen.
     fn first_use<K: core::hash::Hash + Eq>(
         &self,
-        reads: &core::cell::RefCell<Option<(Want, Covariant<'a, CapSet<K>>)>>,
+        reads: &core::cell::RefCell<Option<(Want, Covariant<'a, CapSet<K, foldhash::fast::FixedState>>)>>,
         owner: Option<Want>,
         key: K,
     ) -> bool {
         let Some(owner) = owner else { return true };
         let mut slot = reads.borrow_mut();
-        let (current, seen) = slot.get_or_insert_with(|| (owner, Covariant::new(CapSet::empty(), self.alloc)));
+        let (current, seen) = slot.get_or_insert_with(|| (owner, Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc)));
         if *current != owner {
             *current = owner;
             seen.clear();
@@ -1764,7 +1759,13 @@ struct MemberIdentity<S>(ItemKey, MemberKind, S);
 
 type OwnedMember = MemberIdentity<blaze_own::String<SharedAlloc<'static>>>;
 
-impl blaze_hash::Equivalent<OwnedMember> for MemberIdentity<&str> {
+impl hashbrown::Equivalent<OwnedMember> for MemberIdentity<&str> {
+    fn equivalent(&self, other: &OwnedMember) -> bool {
+        self.0 == other.0 && self.1 == other.1 && self.2 == other.2.as_str()
+    }
+}
+
+impl papaya::Equivalent<OwnedMember> for MemberIdentity<&str> {
     fn equivalent(&self, other: &OwnedMember) -> bool {
         self.0 == other.0 && self.1 == other.1 && self.2 == other.2.as_str()
     }
@@ -1774,8 +1775,8 @@ impl blaze_hash::Equivalent<OwnedMember> for MemberIdentity<&str> {
 /// file. No plan borrows a worker's records, arena, type table or read recorder.
 pub struct FrozenImportPlans {
     _expansions: blaze_scope::expansions::verification::Request,
-    member_keys: blaze_core::SharedMap<OwnedMember, std::sync::OnceLock<ItemKey>, SharedAlloc<'static>>,
-    entries: blaze_core::SharedMap<Want, std::sync::OnceLock<Result<ImportPlan<SharedAlloc<'static>>, PlanError>>, SharedAlloc<'static>>,
+    member_keys: papaya::HashMap<OwnedMember, std::sync::OnceLock<ItemKey>, foldhash::fast::FixedState>,
+    entries: papaya::HashMap<Want, std::sync::OnceLock<Result<ImportPlan<SharedAlloc<'static>>, PlanError>>, foldhash::fast::FixedState>,
     alloc: SharedAlloc<'static>,
     #[cfg(test)]
     builds: core::sync::atomic::AtomicU32,
@@ -1784,17 +1785,23 @@ pub struct FrozenImportPlans {
 impl FrozenImportPlans {
     fn member_key(&self, container: ItemKey, kind: MemberKind, name: &str) -> ItemKey {
         let keys = self.member_keys.pin();
-        let slot = keys.get_or_insert_with(&MemberIdentity(container, kind, name), |id| {
-            (MemberIdentity(id.0, id.1, blaze_own::String::from_str_in(id.2, self.alloc)), std::sync::OnceLock::new())
-        });
+        let borrowed = MemberIdentity(container, kind, name);
+        let slot = if let Some(slot) = keys.get(&borrowed) {
+            slot
+        } else {
+            keys.get_or_insert_with(
+                MemberIdentity(container, kind, blaze_own::String::from_str_in(name, self.alloc)),
+                std::sync::OnceLock::new,
+            )
+        };
         *slot.get_or_init(|| member_key_of(container, kind, name))
     }
 
     pub fn new(alloc: SharedAlloc<'static>) -> Self {
         Self {
             _expansions: blaze_scope::expansions::verification::Request::new(alloc),
-            member_keys: blaze_core::SharedMap::new_in(alloc),
-            entries: blaze_core::SharedMap::new_in(alloc),
+            member_keys: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            entries: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             alloc,
             #[cfg(test)]
             builds: core::sync::atomic::AtomicU32::new(0),
@@ -2040,7 +2047,7 @@ fn field_defaults_for_plan<A: core::alloc::Allocator + Copy>(
     if field_defaults.is_empty() {
         return Ok(());
     }
-    let mut texts = blaze_hash::Map::new(blaze_hash::MapOpts { hasher: blaze_hash::FixedState, alloc: scratch, capacity: None });
+    let mut texts = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), scratch);
     for (at, h) in heads {
         if let (HeadAt::Fn(k), Head::Fn { head, .. }) = (*at, &**h) {
             texts.entry(k).or_insert(head.text);
@@ -2540,7 +2547,7 @@ pub struct SeededHeads<'n, 'a, N> {
     /// What evaluates a constant a head's type holds ([`ConstSource::eval_const`]).
     consts: Option<&'a mut (dyn ConstValues<'n> + 'a)>,
     /// Anonymous need keys include module, type, expression and hygiene.
-    primitives: Covariant<'a, CapMap<LibKey, u128>>,
+    primitives: Covariant<'a, CapMap<LibKey, u128, foldhash::fast::FixedState>>,
     /// The wants all its freezes made by lowering (heads.rs `Store::lowered`), outside constant
     /// evaluation ([`Frozen::lowered`]).
     pub lowered: u32,
@@ -2558,10 +2565,10 @@ pub struct SeededHeads<'n, 'a, N> {
     /// Each kept cell's index in `kept`, by its bytes ([`want_bytes`]): an ask is one probe, not
     /// a walk of every cell kept so far (a job of a large member keeps tens of thousands, and
     /// each ask walked them: quadratic in the job, lane H8).
-    at: Covariant<'a, CapMap<[u8; WANT_BYTES], usize>>,
+    at: Covariant<'a, CapMap<[u8; WANT_BYTES], usize, foldhash::fast::FixedState>>,
     /// Each failed cell's index in `failed`, by its bytes: the lookup of `failed`, which keeps
     /// the order.
-    failed_at: Covariant<'a, CapMap<[u8; WANT_BYTES], usize>>,
+    failed_at: Covariant<'a, CapMap<[u8; WANT_BYTES], usize, foldhash::fast::FixedState>>,
     alloc: Alloc<'a>,
 }
 
@@ -2783,15 +2790,15 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
             plant: FailPlant::Rule,
             attempts: 0,
             consts: o.consts,
-            primitives: Covariant::new(CapMap::empty(), o.alloc),
+            primitives: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), o.alloc),
             lowered: 0,
             eval_lowered: 0,
             reentered: 0,
             known: o.known,
             taken: 0,
             owners: o.owners,
-            at: Covariant::new(CapMap::empty(), o.alloc),
-            failed_at: Covariant::new(CapMap::empty(), o.alloc),
+            at: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), o.alloc),
+            failed_at: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), o.alloc),
             alloc: o.alloc,
         }
     }
@@ -3043,7 +3050,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
                 const_stack: CapVec::new(),
                 in_const: None,
                 pending_seed: None,
-                asked: Covariant::new(CapSet::empty(), self.alloc),
+                asked: Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc),
                 by_eval: 0,
                 noted: CapVec::new(),
                 last_const: want.key(),

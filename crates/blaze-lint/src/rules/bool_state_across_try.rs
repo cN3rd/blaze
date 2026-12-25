@@ -2,7 +2,8 @@
 //! propagate an error out of the method, but cannot supply its parent's reset.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::Map;
+use blaze_own::hash_tables::ReservedMap as _;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, AllocFailure, cap::Vec};
 
 use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, nested_item_end, scope_track::is_locally_allowed};
@@ -59,7 +60,7 @@ struct Guard {
     value: Option<bool>,
 }
 
-type Guards<'u> = Map<&'u str, Guard>;
+type Guards<'u> = Map<&'u str, Guard, foldhash::fast::FixedState>;
 
 impl Guard {
     fn observe(&mut self, site: usize, handler: usize, value: Option<bool>, unconditional: bool) {
@@ -127,7 +128,8 @@ fn count_handler<'u>(v: &View<'u, '_>, pipe: usize, limit: usize, site: usize, g
         } else if v.is_ident(j, "return") || v.punct(j, b'?') {
             may_exit = true;
         } else if let Some(field) = assigned_field(v, j) {
-            let guard = guards.try_get_or_insert_with(field, |_| (field, Guard::default()))?;
+            guards.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+            let guard = guards.entry(field).or_default();
             let value = literal_value(v, j + 4, end).map(|(value, _)| value);
             let direct = j == start || matches!(v.kind(j - 1), Some(K::P(b';' | b'}') | K::Hole));
             guard.observe(site, pipe, value, !may_exit && depth == 0 && direct);
@@ -185,8 +187,8 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
     { let alloc = sink.alloc;
         let mut blocks = Vec::new();
         let mut writes: Vec<Write> = Vec::new();
-        let mut latest: Map<(usize, &str), usize> = Map::empty();
-        let mut guards = Guards::empty();
+        let mut latest: Map<(usize, &str), usize, foldhash::fast::FixedState> = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut guards = Guards::with_hasher(foldhash::fast::FixedState::default());
         let mut sites = 0usize;
         let mut j = body + 1;
         while j < end {
@@ -230,7 +232,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
                     j += 1;
                     continue;
                 };
-                let Some(mut previous) = sink.record(latest.try_insert((block, field), writes.len())) else { break };
+                let Some(mut previous) = sink.record(latest.reserve_and_insert((block, field), writes.len())) else { break };
                 let unguarded_for = |reset: bool| sites - guards.get(field).map_or(0, |g| g.counts[usize::from(reset)]);
                 if previous.is_some_and(|index| writes[index].value != value) {
                     let now = unguarded_for(value);

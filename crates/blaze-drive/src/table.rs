@@ -39,13 +39,13 @@ pub(crate) fn spread(x: u64) -> u64 {
 
 impl Hashed for Name {
     fn hash(&self) -> u64 {
-        blaze_hash::digest_word(&self.subject.0) ^ spread(u64::from(self.kind.wire_byte()) - 1)
+        blaze_ids::digest_word(&self.subject.0) ^ spread(u64::from(self.kind.wire_byte()) - 1)
     }
 }
 
 impl Hashed for Key {
     fn hash(&self) -> u64 {
-        blaze_hash::digest_word(&self.0.0)
+        blaze_ids::digest_word(&self.0.0)
     }
 }
 

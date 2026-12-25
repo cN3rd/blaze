@@ -24,7 +24,7 @@ use core::alloc::Allocator;
 use core::time::Duration;
 
 use blaze_core::wait::Deadline;
-use blaze_hash::Fnv1a64;
+use blaze_fnv::Fnv1a64;
 
 use super::{
     Exit, Waited,

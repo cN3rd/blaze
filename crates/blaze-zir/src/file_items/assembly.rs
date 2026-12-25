@@ -1,7 +1,8 @@
 //! Putting retained top-level part outlines together.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::{BuildKeyHasher, Map};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, cap::Vec};
 use crate::scratch::{Guarded, guard, vector};

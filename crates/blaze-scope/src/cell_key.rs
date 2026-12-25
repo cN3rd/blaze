@@ -14,7 +14,8 @@
 
 use core::hash::Hasher as _;
 
-use blaze_hash::{FixedHasher, FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_id::ItemKey;
 use blaze_ids::{ContentId, Domain, Hasher};
 use blaze_own::blaze_int::idx;
@@ -119,7 +120,7 @@ impl<'a> BindingKeys<'a> {
     /// An empty memo in `alloc`; it allocates nothing until its first read.
     pub fn new_in(alloc: Alloc<'a>) -> BindingKeys<'a> {
         BindingKeys {
-            heads: Map::new(MapOpts { hasher: FixedState, alloc: alloc, capacity: None }),
+            heads: Map::with_hasher_in(FixedState::default(), alloc),
             rows: GuardedVec::new_in(alloc),
             names: GuardedVec::new_in(alloc),
             derived: 0,
@@ -189,7 +190,7 @@ impl<'a> BindingKeys<'a> {
 /// the namespace byte and the name (the module is fixed-width, so the three cannot run
 /// together). A lookup only; never persisted.
 fn fingerprint(module: ItemKey, ns: Namespace, name: &str) -> u64 {
-    let mut h = FixedHasher::default();
+    let mut h = core::hash::BuildHasher::build_hasher(&foldhash::fast::FixedState::default());
     h.write(&module.0.0);
     h.write_u8(ns.byte());
     h.write(name.as_bytes());

@@ -13,9 +13,11 @@
 //! A new stage: it changes what no existing producer makes, so no key domain is bumped.
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedSet as _;
 use blaze_own::blaze_int::idx as u32_idx;
 use blaze_expand::AttrLiteralError;
-use blaze_hash::{Map, Set};
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_id::{CrateItemKey, ItemKey};
 use blaze_zir::body::{AttrMeta, ZirBody, head};
 use blaze_native::resolve::VERBATIM;
@@ -297,7 +299,7 @@ where
     // When `c.tables.by_place` was skipped during record-only solve (saving ~15-20 MB on `core`'s
     // crate frame), build the reverse map once in the ephemeral scratch `alloc` (freed on return).
     let local_by_place = if c.tables.by_place.is_empty() && !c.tables.texts.is_empty() {
-        let mut map = Covariant::new({ Map::with_capacity(c.tables.texts.len()) }, alloc);
+        let mut map = Covariant::new({ Map::with_capacity_and_hasher(c.tables.texts.len(), foldhash::fast::FixedState::default()) }, alloc);
         for (k, (t, at)) in c.tables.texts.iter() {
             map.insert((*at, t.item), *k);
         }
@@ -322,7 +324,7 @@ where
     for module in c.made.values() {
         if module.origin.is_block() {
             if let (At::Expansion(call), Some(item)) = (module.at, module.item) {
-                ({ gather.blocks.try_insert((call, item)) }).map_err(|_| LinksError::Alloc)?;
+                ({ gather.blocks.reserve_and_insert((call, item)) }).map_err(|_| LinksError::Alloc)?;
             }
         }
     }
@@ -443,7 +445,7 @@ struct Gather<'a, 'c> {
     /// The text being walked ([`Gather::text`]'s `place`), for a refusal's words.
     place: TextOf<'a>,
     /// Headers emitted by the block renderer, as identified by their ModuleOrigin.
-    blocks: Covariant<'a, Set<(ItemKey, ItemIndex)>>,
+    blocks: Covariant<'a, Set<(ItemKey, ItemIndex), foldhash::fast::FixedState>>,
     /// The text being walked is the expansion of a macro call inside an extern block: its
     /// top-level entries are that block's ([`expand_met`]).
     top_foreign: bool,
@@ -678,7 +680,7 @@ impl<'a, 'c> Gather<'a, 'c> {
             scratch: core::cell::RefCell::new(scratch),
             body_scratch: core::cell::RefCell::new(None),
             place: TextOf::File(""),
-            blocks: Covariant::new(Set::empty(), alloc),
+            blocks: Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             top_foreign: false,
             met: Vec::new(),
             crate_key: None,

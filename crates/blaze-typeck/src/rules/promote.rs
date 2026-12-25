@@ -42,8 +42,9 @@
 //! the block is consteval's and its borrows are part of its value.
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedMap as _;
 use blaze_own::blaze_int::idx;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use crate::zir::Guarded;
 
 use crate::body::Expr;
@@ -87,9 +88,9 @@ struct PromoteCtx<'s, 'a> {
     first_adjust: &'s mut [Option<AdjustKind>],
     expr_flags: &'s mut [u8],
     expr_def: &'s mut [Option<Def>],
-    freeze_memo: Guarded<'a, Map<Ty, bool>>,
-    adt_drop: Guarded<'a, Map<ItemKey, bool>>,
-    adt_neg_freeze: Guarded<'a, Map<ItemKey, bool>>,
+    freeze_memo: Guarded<'a, Map<Ty, bool, foldhash::fast::FixedState>>,
+    adt_drop: Guarded<'a, Map<ItemKey, bool, foldhash::fast::FixedState>>,
+    adt_neg_freeze: Guarded<'a, Map<ItemKey, bool, foldhash::fast::FixedState>>,
     freeze: Option<Option<ItemKey>>,
     manually_drop: Option<Option<ItemKey>>,
     drop_trait: Option<Option<ItemKey>>,
@@ -141,9 +142,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             first_adjust: &mut first_adjust,
             expr_flags: &mut expr_flags,
             expr_def: &mut expr_def,
-            freeze_memo: Guarded::new(Map::empty(), self.alloc),
-            adt_drop: Guarded::new(Map::empty(), self.alloc),
-            adt_neg_freeze: Guarded::new(Map::empty(), self.alloc),
+            freeze_memo: Guarded::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc),
+            adt_drop: Guarded::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc),
+            adt_neg_freeze: Guarded::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc),
             freeze: None,
             manually_drop: None,
             drop_trait: None,
@@ -631,7 +632,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         } else {
             false
         };
-        let _ = { ctx.adt_drop.value_mut().try_insert(k, ans) }.map_err(|r| table_alloc(r.why))?;
+        let _ = { ctx.adt_drop.value_mut().reserve_and_insert(k, ans) }.map_err(|r| table_alloc(r.why))?;
         Ok(ans)
     }
 
@@ -647,7 +648,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(cached);
         }
         let found = has_adt_marker(&mut self.reads, k, AdtMarker::NegativeFreeze(freeze), HeaderPolicy::Promotion)?;
-        let _ = { ctx.adt_neg_freeze.value_mut().try_insert(k, found) }.map_err(|r| table_alloc(r.why))?;
+        let _ = { ctx.adt_neg_freeze.value_mut().reserve_and_insert(k, found) }.map_err(|r| table_alloc(r.why))?;
         Ok(found)
     }
 
@@ -664,11 +665,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut work = crate::scratch_vec::<(Ty, bool)>(self.alloc);
         let mut active = crate::scratch_vec::<Ty>(self.alloc);
         let alloc = self.alloc;
-        let remember = |memo: &mut Map<Ty, bool>, ty: Ty, answer: bool| -> Result<(), CheckError> {
-            let _ = { memo.try_insert(ty, answer) }.map_err(|r| table_alloc(r.why))?;
+        let remember = |memo: &mut Map<Ty, bool, foldhash::fast::FixedState>, ty: Ty, answer: bool| -> Result<(), CheckError> {
+            let _ = { memo.reserve_and_insert(ty, answer) }.map_err(|r| table_alloc(r.why))?;
             Ok(())
         };
-        let fail = |memo: &mut Map<Ty, bool>, active: &[Ty], t: Ty| -> Result<bool, Stop> {
+        let fail = |memo: &mut Map<Ty, bool, foldhash::fast::FixedState>, active: &[Ty], t: Ty| -> Result<bool, Stop> {
             remember(memo, t, false)?;
             for &anc in active {
                 remember(memo, anc, false)?;

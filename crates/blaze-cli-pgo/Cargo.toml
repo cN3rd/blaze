@@ -14,13 +14,14 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+foldhash.workspace = true
+hashbrown.workspace = true
 blaze-bpg2.workspace = true
 blaze-cas.workspace = true
 blaze-cli-core.workspace = true
 blaze-cli-ui.workspace = true
 blaze-core.workspace = true
 blaze-emit.workspace = true
-blaze-hash.workspace = true
 const-hex.workspace = true
 blaze-ids.workspace = true
 blaze-keyed.workspace = true

@@ -22,8 +22,9 @@ use core::cmp::Ordering;
 use core::fmt;
 
 use blaze_zir::{file_items::Outline, syntax_kind};
-use blaze_hash::HashMap;
-use blaze_hash::{Map, Set};
+use hashbrown::HashMap;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::Hasher;
 use blaze_own::blaze_int::idx as wide;
@@ -2186,7 +2187,7 @@ impl fmt::Display for WalkNote<'_, '_> {
 pub struct Tree<'t, 'a> {
     pub modules: GuardedVec<'a, Module<'t, 'a>>,
     /// Each module's index in `modules`.
-    pub by_key: HashMap<ItemKey, usize, Alloc<'a>>,
+    pub by_key: HashMap<ItemKey, usize, foldhash::fast::FixedState, Alloc<'a>>,
     pub notes: GuardedVec<'a, WalkNote<'t, 'a>>,
     /// Files a `mod x;` may be that the crate does not have: a caller that reads them and walks
     /// again finds the modules they are.
@@ -2402,7 +2403,7 @@ pub(crate) fn walk_with_dirs<'t, 'a: 't, F: Files<'t> + ?Sized>(
     let alloc = bump.alloc();
     let mut tree = Tree {
         modules: GuardedVec::new_in(alloc),
-        by_key: HashMap::new_in(alloc),
+        by_key: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
         notes: GuardedVec::new_in(alloc),
         missing: GuardedVec::new_in(alloc),
     };
@@ -3270,7 +3271,7 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'o, 's, 'a: 't, W: Walked + ?Sized>(
 ) -> Lowered<'t, 'a, 'o> {
     let alloc = bump.alloc();
     let harness = cx.harness && fragment.items.is_none() && fragment.members_of.is_none();
-    let mut tools = guard(Set::empty(), scratch);
+    let mut tools = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
     { let alloc = scratch;
         for &tool in cx.tools {
             tools.0.insert(tool);
@@ -3303,8 +3304,8 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'o, 's, 'a: 't, W: Walked + ?Sized>(
         scratch,
         bump,
         stack: GuardedVec::new_in(scratch),
-        seen: guard(Map::empty(), scratch),
-        checked: guard(Set::empty(), scratch),
+        seen: guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch),
+        checked: guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch),
         checks_sent: 0,
         out: Lowered {
             decls: guard(DeclsBuilder::new(), alloc),
@@ -3424,7 +3425,7 @@ struct Lower<'c, 'o, 's, 't, 'a, W: ?Sized> {
     harness: bool,
     krate: CrateItemKey,
     /// [`LowerCx::tools`].
-    tools: Guarded<'s, Set<&'c str>>,
+    tools: Guarded<'s, Set<&'c str, foldhash::fast::FixedState>>,
     edition: Edition,
     cfg: &'c Cfg<'c, 'c>,
     walked: &'c W,
@@ -3456,9 +3457,9 @@ struct Lower<'c, 'o, 's, 't, 'a, W: ?Sized> {
     /// `cfg_attr`'s attributes not yet read, for [`Cfg::attr`].
     stack: GuardedVec<'s, &'t str>,
     /// How many entries of each owner, kind and name this fragment has keyed: [`Lower::key`].
-    seen: Guarded<'s, Map<(ItemKey, &'t str, &'t str), u32>>,
+    seen: Guarded<'s, Map<(ItemKey, &'t str, &'t str), u32, foldhash::fast::FixedState>>,
     /// The attribute checks sent, by path and textual span: [`Lower::attr_checks`].
-    checked: Guarded<'s, Set<(&'t str, usize)>>,
+    checked: Guarded<'s, Set<(&'t str, usize), foldhash::fast::FixedState>>,
     /// How many of `out.decls.calls` are attribute checks.
     checks_sent: usize,
     out: Lowered<'t, 'a, 'o>,
@@ -4497,7 +4498,7 @@ pub fn crate_root<'t, 'a>(
             }
         }
         {
-            let mut seen = guard(Set::<&'t str>::empty(), alloc);
+            let mut seen = guard(Set::<&'t str, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
             for &(name, def, shapes) in input.macro_exports {
                 if seen.0.insert(name) {
                     cr.macro_exports.push((name, def, shapes));

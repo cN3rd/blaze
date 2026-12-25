@@ -93,7 +93,7 @@ pub fn file_body_left_reads(sources: &dyn BodySources, krate: usize, body: Optio
 /// nothing to tell.
 pub fn file_body_left_includes<'p>(
     sources: &dyn BodySources, krate: usize, body: Option<BodyPlace<'_>>, calling: impl Fn() -> Option<&'p str>,
-    included: &blaze_hash::Map<u32, (&str, u32)>, calls: &[CallReads], reads: &Reads,
+    included: &hashbrown::HashMap<u32, (&str, u32), foldhash::fast::FixedState>, calls: &[CallReads], reads: &Reads,
     alloc: Alloc<'_>,
 ) -> u32 {
     use blaze_expand::ReadKind;

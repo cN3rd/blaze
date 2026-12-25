@@ -41,10 +41,10 @@ const NEUTRAL_CONTAINERS: &[&str] = &[
     "blaze_own::cap::FlatSet",
     "blaze_own::cap::Packed",
     "blaze_own::cap::SharedSegs",
-    "blaze_hash::Map",
-    "blaze_hash::Set",
-    "blaze_hash::OrderMap",
-    "blaze_hash::OrderSet",
+    "hashbrown::HashMap",
+    "hashbrown::HashSet",
+    "indexmap::IndexMap",
+    "indexmap::IndexSet",
 ];
 
 // Consume one balanced argument list, including turbofish syntax. Keep
@@ -687,8 +687,8 @@ mod tests {
         ] {
             assert_eq!(neutral_constructor_type(path), Some("blaze_own::cap::VecIdx"), "{path}");
         }
-        assert_eq!(neutral_constructor_type("blaze_hash::Map::new::<u8, i32>"),
-            Some("blaze_hash::Map"));
+        assert_eq!(neutral_constructor_type("hashbrown::HashMap::new::<u8, i32>"),
+            Some("hashbrown::HashMap"));
         for (path, owner) in [
             ("blaze_own::cap::RawBuf::new", "blaze_own::cap::RawBuf"),
             ("blaze_own::cap::Heap4::new", "blaze_own::cap::Heap4"),

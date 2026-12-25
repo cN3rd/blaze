@@ -35,8 +35,9 @@
 use blaze_own::cap::VecCompat;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{KINDS, Key, Kind, Name, content_key};
-use blaze_hash::{DigestKey, DigestState, Map, MapOpts};
-use blaze_hash::hash_map::Entry;
+use foldhash::fast::FixedState as DigestState;
+use hashbrown::HashMap as Map;
+use hashbrown::hash_map::Entry;
 use blaze_id::ContentId;
 use blaze_own::brand::{replace_linear, swap_linear, take_option};
 use blaze_own::cap::Vec as CapVec;
@@ -136,17 +137,10 @@ pub enum TaskTablePlant {
     StaleTaskIdReuse,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct CompactCellKey {
     of: u32,
     cell: Cell,
-}
-
-impl DigestKey for CompactCellKey {
-    #[inline(always)]
-    fn digest_word(&self) -> u64 {
-        crate::cell_table::fold_words(u64::from(self.of), &self.cell.0)
-    }
 }
 
 /// One chunk of a [`TaskTable`] (`BEX2`): holds up to 4,096 task `Name`s AND up to 8,192
@@ -800,8 +794,8 @@ impl<'a> TaskTable<'a> {
             name_buckets: CapVec::new(),
             sorted_cells: 0,
             cell_offsets: CapVec::new(),
-            name_to_id: Map::new(MapOpts { hasher: DigestState, alloc, capacity: None }),
-            cell_to_no: Map::new(MapOpts { hasher: DigestState, alloc, capacity: None }),
+            name_to_id: Map::with_hasher_in(DigestState::default(), alloc),
+            cell_to_no: Map::with_hasher_in(DigestState::default(), alloc),
             base: None,
             alloc,
             plant,
@@ -834,11 +828,11 @@ impl<'a> TaskTable<'a> {
     pub fn reserve(&mut self, extra_tasks: usize, extra_cells: usize) -> Result<(), PagesError> {
         if extra_tasks > 0 {
             self.name_to_id.try_reserve(extra_tasks.min(TASK_CHUNK_SIZE))
-                .map_err(|why| PagesError::allocation(ROOT_PAGE, "task index", why))?;
+                .map_err(|why| PagesError::allocation(ROOT_PAGE, "task index", why.into()))?;
         }
         if extra_cells > 0 {
             self.cell_to_no.try_reserve(extra_cells.min(CELL_CHUNK_SIZE))
-                .map_err(|why| PagesError::allocation(ROOT_PAGE, "cell index", why))?;
+                .map_err(|why| PagesError::allocation(ROOT_PAGE, "cell index", why.into()))?;
         }
         Ok(())
     }
@@ -1371,7 +1365,7 @@ impl<'a> TaskTable<'a> {
                     0
                 };
                 self.name_to_id.try_reserve(demoted.saturating_add(1))
-                    .map_err(|why| PagesError::allocation(ROOT_PAGE, "reused task index", why))?;
+                    .map_err(|why| PagesError::allocation(ROOT_PAGE, "reused task index", why.into()))?;
                 if let Some(base) = self.base.as_mut() {
                     let chunk = self.chunks.get(c_idx).ok_or(PagesError::Count { page: ROOT_PAGE, count: id.0 })?;
                     base.save_slot(id, chunk)?;
@@ -1848,9 +1842,9 @@ impl<'a> TaskTable<'a> {
         table.sorted_tasks_live = sorted_tasks_live;
         table.sorted_cells = sorted_cells;
         table.name_to_id.try_reserve(tail_live_est)
-            .map_err(|why| PagesError::allocation(ROOT_PAGE, "decoded task index", why))?;
+            .map_err(|why| PagesError::allocation(ROOT_PAGE, "decoded task index", why.into()))?;
         table.cell_to_no.try_reserve(tail_cells_est)
-            .map_err(|why| PagesError::allocation(ROOT_PAGE, "decoded cell index", why))?;
+            .map_err(|why| PagesError::allocation(ROOT_PAGE, "decoded cell index", why.into()))?;
 
         // 3. Populate and duplicate-check any post-prefix delta tasks (`id >= sorted_tasks`).
         let mut skip_tasks = crate::pages::bep7::sat_usize(table.sorted_tasks);
@@ -1930,8 +1924,8 @@ impl<'a> TaskTable<'a> {
             demoted: None,
             tails: CapVec::new(),
             slots: CapVec::new(),
-            names: Map::new(MapOpts { hasher: DigestState, alloc, capacity: None }),
-            cells: Map::new(MapOpts { hasher: DigestState, alloc, capacity: None }),
+            names: Map::with_hasher_in(DigestState::default(), alloc),
+            cells: Map::with_hasher_in(DigestState::default(), alloc),
             retired: CapVec::new(),
         }, alloc).map_err(|r| PagesError::allocation(ROOT_PAGE, "task edit journal", r.why))?;
         core::mem::swap(&mut self.name_to_id, &mut base.names);
@@ -2028,9 +2022,9 @@ impl<'a> TaskEdit<'_, 'a> {
         })?;
         // Complete both potentially allocating reserves while rollback is armed.
         base.names.try_reserve(table.name_to_id.len())
-            .map_err(|why| PagesError::allocation(ROOT_PAGE, "committed task index", why))?;
+            .map_err(|why| PagesError::allocation(ROOT_PAGE, "committed task index", why.into()))?;
         base.cells.try_reserve(table.cell_to_no.len())
-            .map_err(|why| PagesError::allocation(ROOT_PAGE, "committed cell index", why))?;
+            .map_err(|why| PagesError::allocation(ROOT_PAGE, "committed cell index", why.into()))?;
         for key in base.retired.iter() {
             let _old = base.names.remove(key);
         }
@@ -2708,12 +2702,8 @@ use super::{
         let (inc_keys, _) = inc.encode_all(alloc).require("encode task chunks");
         assert_eq!(keys, inc_keys, "bulk BEX2 chunk keys must match incremental byte-for-byte");
 
-        let mut put_map: blaze_hash::Map<Key, &[u8], blaze_hash::FixedState, SharedAlloc<'_>> =
-            blaze_hash::Map::new(blaze_hash::MapOpts {
-                hasher: blaze_hash::FixedState,
-                alloc,
-                capacity: Some(puts.len()),
-            });
+        let mut put_map: hashbrown::HashMap<Key, &[u8], foldhash::fast::FixedState, SharedAlloc<'_>> =
+            hashbrown::HashMap::with_capacity_and_hasher_in(puts.len(), foldhash::fast::FixedState::default(), alloc);
         for (k, b) in puts.iter() {
             let _prev = put_map.insert(*k, b.as_slice());
         }

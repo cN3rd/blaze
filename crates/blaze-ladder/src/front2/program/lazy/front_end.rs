@@ -43,8 +43,8 @@ fn shared_in_body_const_key(key: ItemKey) -> ItemKey {
 /// Program-local function bindings. Internal declarations share the same search graph and
 /// covering reads, which we remember for each caller even on a cached binding or refusal.
 pub(super) struct InternalBindings<'n> {
-    definitions: Covariant<'n, CapMap<ItemKey, ItemKey>>,
-    callers: Covariant<'n, CapSet<ItemKey>>,
+    definitions: Covariant<'n, CapMap<ItemKey, ItemKey, foldhash::fast::FixedState>>,
+    callers: Covariant<'n, CapSet<ItemKey, foldhash::fast::FixedState>>,
     reads: CapVec<TableRead>,
     // Specialization rows outlive their bodies.
     inline_for_rows: InlineForRows<'n>,
@@ -56,7 +56,7 @@ pub(super) struct InternalBindings<'n> {
 
 impl<'n> InternalBindings<'n> {
     pub(super) fn new_in(alloc: Alloc<'n>) -> Self {
-        Self { definitions: Covariant::new(CapMap::empty(), alloc), callers: Covariant::new(CapSet::empty(), alloc), reads: CapVec::new(), inline_for_rows: InlineForRows::new_in(alloc), inline_for_spellings: InlineForSpellings::new(), refused: None }
+        Self { definitions: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc), callers: Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc), reads: CapVec::new(), inline_for_rows: InlineForRows::new_in(alloc), inline_for_spellings: InlineForSpellings::new(), refused: None }
     }
 
     fn read<S: NamesSource<'n>>(&mut self, owner: ItemKey, names: S) -> Result<(), Front2Refusal> {
@@ -66,7 +66,7 @@ impl<'n> InternalBindings<'n> {
 
 fn binding_reads<'n, S: NamesSource<'n>>(
     reads: &mut CapVec<TableRead>,
-    callers: &mut Covariant<'n, CapSet<ItemKey>>,
+    callers: &mut Covariant<'n, CapSet<ItemKey, foldhash::fast::FixedState>>,
     owner: Option<ItemKey>,
     names: S,
     search: fn(blaze_id::CrateItemKey) -> TableRead,
@@ -89,10 +89,10 @@ fn binding_reads<'n, S: NamesSource<'n>>(
 }
 
 type InlineArgs<'n> = CapVec<tc::PNode>;
-type ArgsToRow<'n> = Map<InlineArgs<'n>, usize, Alloc<'n>>;
+type ArgsToRow<'n> = Map<InlineArgs<'n>, usize, foldhash::fast::FixedState, Alloc<'n>>;
 
 struct InlineForRows<'n> {
-    by_item: Map<ItemKey, ArgsToRow<'n>, Alloc<'n>>,
+    by_item: Map<ItemKey, ArgsToRow<'n>, foldhash::fast::FixedState, Alloc<'n>>,
     #[cfg(test)]
     comparisons: core::cell::Cell<usize>,
 }
@@ -100,7 +100,7 @@ struct InlineForRows<'n> {
 impl<'n> InlineForRows<'n> {
     fn new_in(alloc: Alloc<'n>) -> Self {
         Self {
-            by_item: Map::new_in(alloc),
+            by_item: Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             #[cfg(test)]
             comparisons: core::cell::Cell::new(0),
         }
@@ -121,7 +121,7 @@ impl<'n> InlineForRows<'n> {
             return;
         };
         let alloc = *self.by_item.allocator();
-        let rows = self.by_item.entry(item).or_insert_with(|| Map::new_in(alloc));
+        let rows = self.by_item.entry(item).or_insert_with(|| Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc));
         let stored = { <[_]>::to_vec(&key) };
         rows.entry(stored).or_insert(row);
     }
@@ -168,7 +168,7 @@ impl core::hash::Hash for CountedArgs<'_> {
 }
 
 #[cfg(test)]
-impl blaze_hash::Equivalent<InlineArgs<'_>> for CountedArgs<'_> {
+impl hashbrown::Equivalent<InlineArgs<'_>> for CountedArgs<'_> {
     fn equivalent(&self, key: &InlineArgs<'_>) -> bool {
         self.comparisons.set(self.comparisons.get() + 1);
         self.nodes == key.as_slice()
@@ -211,8 +211,8 @@ fn inline_for_specialized_row_index_compares_only_hash_candidates() {
 /// and keep the covering `NameCell::Exports` reads once for callers.
 pub(super) struct ExportBindings<'n> {
     linked: Option<CapVec<usize>>,
-    resolved: Covariant<'n, CapMap<ItemKey, Option<ItemKey>>>,
-    callers: Covariant<'n, CapSet<ItemKey>>,
+    resolved: Covariant<'n, CapMap<ItemKey, Option<ItemKey>, foldhash::fast::FixedState>>,
+    callers: Covariant<'n, CapSet<ItemKey, foldhash::fast::FixedState>>,
     reads: CapVec<TableRead>,
     refused: Option<Front2Refusal>,
 }
@@ -221,8 +221,8 @@ impl<'n> ExportBindings<'n> {
     pub(super) fn new_in(alloc: Alloc<'n>) -> Self {
         Self {
             linked: None,
-            resolved: Covariant::new(CapMap::empty(), alloc),
-            callers: Covariant::new(CapSet::empty(), alloc),
+            resolved: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            callers: Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             reads: CapVec::new(),
             refused: None,
         }

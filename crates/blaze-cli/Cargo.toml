@@ -16,6 +16,10 @@ path = "src/main.rs"
 doctest = false
 
 [dependencies]
+papaya.workspace = true
+indexmap.workspace = true
+foldhash.workspace = true
+hashbrown.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 blaze-json-check.workspace = true
@@ -37,7 +41,6 @@ blaze-build.workspace = true
 # vocabulary (blaze-keyed's `Namespace`, `Tag`, `StoreError`), and the arena's index by key.
 blaze-cas.workspace = true
 blaze-keyed.workspace = true
-blaze-hash.workspace = true
 # Hex, its one home: record and root names, digests in findings and errors, the JIT manifest.
 const-hex.workspace = true
 # Safe POSIX syscalls (`openat`, `fchmod`, `stat_at`, `kill`).

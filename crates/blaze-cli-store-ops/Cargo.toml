@@ -20,6 +20,8 @@ publish = []
 test-support = []
 
 [dependencies]
+foldhash.workspace = true
+hashbrown.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 blaze-json-check.workspace = true
@@ -32,7 +34,6 @@ blaze-cli-ui.workspace = true
 blaze-core.workspace = true
 blaze-drive.workspace = true
 blaze-fetch.workspace = true
-blaze-hash.workspace = true
 const-hex.workspace = true
 blaze-ids.workspace = true
 blaze-keyed.workspace = true

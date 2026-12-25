@@ -699,11 +699,11 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         if rest.is_empty() {
             return Ok(());
         }
-        let mut first_binds = blaze_hash::IndexMap::new_in(self.alloc);
+        let mut first_binds = indexmap::IndexMap::with_hasher(foldhash::fast::FixedState::default());
         self.or_alt_bindings(first, &mut first_binds)?;
-        let mut alt_binds = blaze_hash::IndexMap::new_in(self.alloc);
+        let mut alt_binds = indexmap::IndexMap::with_hasher(foldhash::fast::FixedState::default());
         // The names reported missing from the first alternative, each once.
-        let mut missing_first = blaze_hash::HashSet::new_in(self.alloc);
+        let mut missing_first = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         for &alt in rest {
             alt_binds.clear();
             self.or_alt_bindings(alt, &mut alt_binds)?;
@@ -804,7 +804,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
     fn or_alt_bindings(
         &mut self,
         alt: PatId,
-        out: &mut blaze_hash::IndexMap<Name, OrBinding, Alloc<'a>>,
+        out: &mut indexmap::IndexMap<Name, OrBinding, foldhash::fast::FixedState>,
     ) -> Result<(), Stop> {
         self.fold_pattern(alt, |_, pat, node| {
             if let Pat::Bind { ann, name, .. } = node {

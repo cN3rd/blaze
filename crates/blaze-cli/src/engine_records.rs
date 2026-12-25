@@ -29,7 +29,8 @@
 
 use blaze_cas::plain::{Aligned16, Misaligned, NotInPlace};
 use blaze_drive::{Input, Key, Name};
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_id::CrateItemKey;
 use blaze_own::Alloc;
 use bstd::int::Int as _;
@@ -220,8 +221,8 @@ pub(crate) struct EngineRecords<'r> {
 impl<'r> EngineRecords<'r> {
     pub(crate) fn new(alloc: Alloc<'r>) -> EngineRecords<'r> {
         EngineRecords {
-            read: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
-            exports_cache: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            read: Map::with_hasher_in(FixedState::default(), alloc),
+            exports_cache: Map::with_hasher_in(FixedState::default(), alloc),
             counts: ReadCounts::default(),
             unreadable: None,
         }

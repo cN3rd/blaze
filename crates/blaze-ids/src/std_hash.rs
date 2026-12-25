@@ -1,11 +1,9 @@
 //! A value's derived [`core::hash::Hash`] fed to a [`Hasher`] through
-//! [`blaze_hash::Blake3Hasher`], integers at a fixed width: [`Hasher::std`].
+//! [`crate::Blake3Hasher`], integers at a fixed width: [`Hasher::std`].
 
 use core::hash::Hash;
 
-use blaze_hash::{Blake3, Blake3Hasher};
-
-use crate::Hasher;
+use crate::{Blake3, Blake3Hasher, Hasher};
 
 impl Blake3 for Hasher {
     #[inline]
@@ -33,7 +31,7 @@ mod tests {
 
     use blaze_sim::Config;
 
-    use crate::Hasher;
+    use crate::{Blake3Hasher, Hasher};
 
     const DOMAIN: &str = "blaze v2 ids test std 1";
 
@@ -54,7 +52,7 @@ mod tests {
     #[test]
     fn every_width() {
         let mut fed = Hasher::new(DOMAIN);
-        let mut out = blaze_hash::Blake3Hasher(&mut fed);
+        let mut out = Blake3Hasher(&mut fed);
         out.write_u8(1);
         out.write_i8(-1);
         out.write_u16(0x0302);

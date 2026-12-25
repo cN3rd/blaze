@@ -14,7 +14,8 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashSet as Set;
 use blaze_own::Alloc;
 
 use super::{
@@ -721,7 +722,7 @@ fn analyze_invariant_br<'a, A: Allocator + Copy>(
     let reach_out_false = collect_outside_reach(view, in_loop, &exit_from_false, wave_alloc);
 
     let mut shared_escaped_vals: GuardedVec<'_, u32> = scratch_vec(0, wave_alloc);
-    let mut seen_shared_escaped_vals = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+    let mut seen_shared_escaped_vals = Set::with_hasher_in(FixedState::default(), alloc);
     let mut shared_user_blocks: GuardedVec<'_, u32> = scratch_vec(0, wave_alloc);
     let mut uses_ok = true;
 
@@ -994,7 +995,7 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
 
         // Collect all external exit targets of edges leaving `loop_blocks`.
         let mut exit_blocks: GuardedVec<'_, u32> = scratch_vec(0, wave_alloc);
-        let mut seen_exit_blocks = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+        let mut seen_exit_blocks = Set::with_hasher_in(FixedState::default(), alloc);
         for &bb in loop_blocks.iter() {
             let term = view.terminator(Block(bb));
             each(view, term, |item| {

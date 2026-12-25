@@ -5,7 +5,8 @@ use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, Erased, cap};
 use crate::{GuardedVec, guard_filled, guard_vec};
 
@@ -1006,8 +1007,7 @@ pub fn split_leaf_fastpaths<A: Allocator + Copy>(
     let arena = Erased::new(&alloc);
     let scratch = arena.handle();
     let orig_len = bodies.len();
-    let mut ids = Set::try_new(SetOpts { hasher: FixedState, alloc, capacity: Some(orig_len) })
-        .map_err(|cause| SimplifyError::allocation(0, "LTO body identities", cause))?;
+    let mut ids = Set::with_capacity_and_hasher_in(orig_len, FixedState::default(), alloc);
     for body in bodies.iter() {
         if !ids.insert(body.id) {
             return Err(SimplifyError::Refused { inst: 0, what: "duplicate LTO body identity" });
@@ -1047,7 +1047,7 @@ pub fn split_leaf_fastpaths<A: Allocator + Copy>(
         let Some(split) = split_leaf_fastpath(v, sym, opts, alloc)? else { continue };
         let parent_id = parent.id;
         ids.try_reserve(1)
-            .map_err(|cause| SimplifyError::allocation(i, "slow path body identity", cause))?;
+            .map_err(|cause| SimplifyError::allocation(i, "slow path body identity", cause.into()))?;
         let slow_id = slow_identity(parent_id, &mut ids);
         let slow_ref = split.slow_ref;
         let mut imported_refs = Vec::new_in(alloc);

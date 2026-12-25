@@ -3,7 +3,8 @@
 //! A fingerprint is never evidence for a semantic verdict.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::Map;
+use blaze_own::hash_tables::ReservedMap as _;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, DropWith, LinearGuard};
 use blaze_own::cap::Vec;
 use crate::error::table_alloc;
@@ -204,7 +205,7 @@ impl Masks {
 /// scope. Do not reuse across scope changes or with local assumptions.
 /// Rows are sorted by exact head, impl keys packed by row then slot.
 pub struct TraitBitMatrix {
-    slots: Map<ItemKey, usize>,
+    slots: Map<ItemKey, usize, foldhash::fast::FixedState>,
     heads: Vec<Shape>,
     rows: Vec<Masks>,
     bases: Vec<u32>,
@@ -246,7 +247,7 @@ impl TraitBitMatrix {
                 bucket.push((key, !builtin && ordinary(&def)));
             }
         }
-        let mut slots = Map::<ItemKey, usize>::empty();
+        let mut slots = Map::<ItemKey, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut columns = crate::scratch_vec::<Column>(alloc);
         let mut tracked = [0; 2];
         let mut blanket_or_wildcard_mask = [0; 2];
@@ -264,7 +265,7 @@ impl TraitBitMatrix {
             if !eligible {
                 *blanket_or_wildcard_mask.get_mut(word).ok_or(crate::CheckError::Limit(crate::Limit::Table))? |= flag;
             }
-            let _previous = { slots.try_insert(key, slot) }.map_err(|r| table_alloc(r.why))?;
+            let _previous = { slots.reserve_and_insert(key, slot) }.map_err(|r| table_alloc(r.why))?;
             columns.push(Column { key, eligible });
         }
         let mut rows = crate::scratch_vec(alloc);

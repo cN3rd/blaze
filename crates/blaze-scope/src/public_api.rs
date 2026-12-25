@@ -4,7 +4,7 @@
 
 #![blaze::sans_io]
 
-use blaze_hash::HashSet;
+use hashbrown::HashSet;
 use blaze_id::{ContentId, ItemKey};
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
@@ -292,7 +292,7 @@ fn members<'a>(
 pub(crate) fn project<'a, 'b>(
     names: &CrateNames<'a>,
     built: &Built<'_, 'a>,
-    public: &HashSet<ItemKey, Alloc<'b>>,
+    public: &HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'b>>,
     traits: &[ItemKey],
     mut reach: impl FnMut(ItemKey),
     alloc: Alloc<'b>,

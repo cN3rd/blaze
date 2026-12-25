@@ -24,7 +24,8 @@
 
 use core::fmt;
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, AllocFailure, cap};
 use crate::{GuardedVec, guard_vec};
 
@@ -311,7 +312,7 @@ impl<'v, 'r, 'a> Out<'v, 'r, 'a> {
             map,
             parts: guard_vec(cap::Vec::new(), alloc),
             lanes: guard_vec(cap::Vec::new(), alloc),
-            mask_lanes: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            mask_lanes: Map::with_hasher_in(FixedState::default(), alloc),
             pending: guard_vec(cap::Vec::new(), alloc),
             holes: guard_vec(cap::Vec::new(), alloc),
             loc: 0,

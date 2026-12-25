@@ -42,7 +42,8 @@ use core::{
 };
 use std::{boxed::Box, sync::Arc, vec::Vec};
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_mem::Kept;
 
 use crate::{
@@ -66,7 +67,7 @@ impl FlatRoot {
     /// until a cursor enters a part.
     fn parts_of(tree: &FlatTree) -> RefCell<Map<u32, ptr::NonNull<FlatRoot>, FixedState, Kept>> {
         let alloc = Kept(tree.tag());
-        RefCell::new(Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }))
+        RefCell::new(Map::with_hasher_in(FixedState::default(), alloc))
     }
 }
 

@@ -886,12 +886,12 @@ pub(crate) struct Cells<'a, N> {
     root: ModId,
     modules: GuardedVec<'a, Module<'a, N>>,
     /// Lookup-only module index by key (O(1) hash lookup; sorted on demand only by `tables()`).
-    by_key: blaze_hash::HashMap<ItemKey, ModId, Alloc<'a>>,
+    by_key: hashbrown::HashMap<ItemKey, ModId, foldhash::fast::FixedState, Alloc<'a>>,
     /// Local declarations indexed independently of the aliases that lead to them.
-    enum_vis: blaze_hash::HashMap<ItemKey, Visibility, Alloc<'a>>,
+    enum_vis: hashbrown::HashMap<ItemKey, Visibility, foldhash::fast::FixedState, Alloc<'a>>,
     cells: GuardedVec<'a, Cell<'a, N>>,
     /// Lookup only, never iterated: a hash map keeps the order-free outcome.
-    cell_ids: blaze_hash::HashMap<(ModId, u8, N), CellId, Alloc<'a>>,
+    cell_ids: hashbrown::HashMap<(ModId, u8, N), CellId, foldhash::fast::FixedState, Alloc<'a>>,
     items: GuardedVec<'a, Item<'a, N>>,
     frags: GuardedVec<'a, Frag<'a, N>>,
     /// Reusable traversal stack for [`Cells::textual`], avoiding per-call bump allocations.
@@ -918,7 +918,7 @@ pub(crate) struct Cells<'a, N> {
     expand_queue: ABTreeSet<'a, ItemId>,
     /// Inputs a group's fixed point met outside the group (a node reads the second): edges the
     /// quiet point adds to the wait graph, indexed by reader in O(1) (never iterated).
-    extra: blaze_hash::HashMap<Node, GuardedVec<'a, Node>, Alloc<'a>>,
+    extra: hashbrown::HashMap<Node, GuardedVec<'a, Node>, foldhash::fast::FixedState, Alloc<'a>>,
     outer: Outer<'a, N>,
     /// The crate's tool namespaces (`rustfmt`, `clippy`, `blaze`, the root's `register_tool`s),
     /// from its root record: an attribute whose path starts with one is inert.
@@ -932,22 +932,22 @@ pub(crate) struct Cells<'a, N> {
     /// The crate's effective macro expansion recursion limit (`#![recursion_limit = "N"]`).
     recursion_limit: u32,
     /// The derive calls on each item of each fragment, in text order (lookup-only, O(1)).
-    derives_on: blaze_hash::HashMap<(FragId, u32), GuardedVec<'a, ItemId>, Alloc<'a>>,
+    derives_on: hashbrown::HashMap<(FragId, u32), GuardedVec<'a, ItemId>, foldhash::fast::FixedState, Alloc<'a>>,
     /// The calls written after a derive on each item of each fragment ([`CallRole`]): what
     /// [`Cells::item_fate`] reads (lookup-only, O(1)).
-    after_derive_on: blaze_hash::HashMap<(FragId, u32), AfterDeriveCalls<'a>, Alloc<'a>>,
+    after_derive_on: hashbrown::HashMap<(FragId, u32), AfterDeriveCalls<'a>, foldhash::fast::FixedState, Alloc<'a>>,
     /// The last place of a one-segment attribute call on each item of each fragment: a derive
     /// before it has its helpers read when it expands ([`Cells::expand_call`]) (lookup-only, O(1)).
-    attr_after: blaze_hash::HashMap<(FragId, u32), u32, Alloc<'a>>,
+    attr_after: hashbrown::HashMap<(FragId, u32), u32, foldhash::fast::FixedState, Alloc<'a>>,
     /// Each derive's helper attributes, sorted, by the derive's key.
     helpers: ABTreeMap<'a, ItemKey, GuardedVec<'a, N>>,
     /// R6's watches: a use whose plain first segment took an outer binding while its module could
     /// still grow, by module and name (lookup-only, O(1)).
     /// Each with the definition taken and the ambiguity a later write makes of it.
-    watches: blaze_hash::HashMap<(ModId, Namespace, N), GuardedVec<'a, (ItemId, Def, AmbiguityKind)>, Alloc<'a>>,
+    watches: hashbrown::HashMap<(ModId, Namespace, N), GuardedVec<'a, (ItemId, Def, AmbiguityKind)>, foldhash::fast::FixedState, Alloc<'a>>,
     /// Names an expansion wrote into a module as items or `mod`s: the fragment that wrote each
     /// (lookup-only, O(1)).
-    written: blaze_hash::HashMap<(ModId, Namespace, N), FragId, Alloc<'a>>,
+    written: hashbrown::HashMap<(ModId, Namespace, N), FragId, foldhash::fast::FixedState, Alloc<'a>>,
     /// The uses and calls an R6 error is reported for, each with its error (the least, when
     /// one item meets two: `EarlyAmbiguity`'s order), written by `scope` at the item.
     pub(crate) r6: ABTreeMap<'a, ItemId, EarlyAmbiguity<N>>,
@@ -995,7 +995,7 @@ pub(crate) struct Cells<'a, N> {
     macro_use_watches: GuardedVec<'a, (ItemId, N, Def, Option<CallShape>)>,
     /// Every macro call by its key: a block's body written by an expansion is found by it
     /// (lookup-only, O(1)).
-    call_ids: blaze_hash::HashMap<ItemKey, ItemId, Alloc<'a>>,
+    call_ids: hashbrown::HashMap<ItemKey, ItemId, foldhash::fast::FixedState, Alloc<'a>>,
     /// What stalled calls took while their module's globs were weakly undecided
     /// ([`Hold::NamedImport`]): the call, its module's `Globs` cell of the name, the definition
     /// taken and whether the globs brought it; validated when the run ends.
@@ -1028,7 +1028,7 @@ pub(crate) struct Cells<'a, N> {
     /// module's textual sequence at the body's place: a `macro_rules!` walk out of the block
     /// reads that module's finished sequence cut there ([`Cells::textual`]). Empty otherwise
     /// (lookup-only, O(1)).
-    body_cuts: blaze_hash::HashMap<ItemKey, u32, Alloc<'a>>,
+    body_cuts: hashbrown::HashMap<ItemKey, u32, foldhash::fast::FixedState, Alloc<'a>>,
 }
 
 /// A read of a cell by an item: decided, or the item now waits on it.
@@ -1446,10 +1446,10 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             krate: info.krate,
             root: 0,
             modules: GuardedVec::new_in(alloc),
-            by_key: blaze_hash::HashMap::new_in(alloc),
-            enum_vis: blaze_hash::HashMap::new_in(alloc),
+            by_key: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            enum_vis: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             cells: GuardedVec::new_in(alloc),
-            cell_ids: blaze_hash::HashMap::new_in(alloc),
+            cell_ids: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             items: GuardedVec::new_in(alloc),
             frags: GuardedVec::new_in(alloc),
             textual_stack: GuardedVec::new_in(alloc),
@@ -1461,7 +1461,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             item_queue: ABTreeSet::new_in(alloc),
             call_queue: ABTreeSet::new_in(alloc),
             expand_queue: ABTreeSet::new_in(alloc),
-            extra: blaze_hash::HashMap::new_in(alloc),
+            extra: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             outer: Outer {
                 externs: GuardedVec::new_in(alloc),
                 added: ABTreeMap::new_in(alloc),
@@ -1475,12 +1475,12 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             builtin_attrs: GuardedVec::new_in(alloc),
             arbitrary_ints: false,
             recursion_limit: u32::from(crate::RECURSION_LIMIT),
-            derives_on: blaze_hash::HashMap::new_in(alloc),
-            after_derive_on: blaze_hash::HashMap::new_in(alloc),
-            attr_after: blaze_hash::HashMap::new_in(alloc),
+            derives_on: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            after_derive_on: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            attr_after: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             helpers: ABTreeMap::new_in(alloc),
-            watches: blaze_hash::HashMap::new_in(alloc),
-            written: blaze_hash::HashMap::new_in(alloc),
+            watches: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            written: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             r6: ABTreeMap::new_in(alloc),
             expanded_uses: ABTreeMap::new_in(alloc),
             glob_vs_expanded: ABTreeMap::new_in(alloc),
@@ -1499,7 +1499,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             unread: GuardedVec::new_in(alloc),
             extern_watches: ABTreeMap::new_in(alloc),
             macro_use_watches: GuardedVec::new_in(alloc),
-            call_ids: blaze_hash::HashMap::new_in(alloc),
+            call_ids: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             speculated: GuardedVec::new_in(alloc),
             taken: GuardedVec::new_in(alloc),
             weak_error: None,
@@ -1510,7 +1510,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             recorded_textual: ABTreeMap::new_in(alloc),
             outside: None,
             member_refusal: None,
-            body_cuts: blaze_hash::HashMap::new_in(alloc),
+            body_cuts: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
         };
         // The dependencies by name before any text is read: an `extern crate` of any module
         // names one.
@@ -5084,7 +5084,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// the passed clock in nanoseconds.
     pub(crate) fn probe_cost(&self, now: &dyn Fn() -> u64) -> u64 {
         const ROUNDS: usize = 50;
-        let mut map: blaze_hash::HashMap<(ModId, u8, N), CellId, Alloc<'a>> = blaze_hash::HashMap::new_in(self.alloc);
+        let mut map: hashbrown::HashMap<(ModId, u8, N), CellId, foldhash::fast::FixedState, Alloc<'a>> = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let mut keys: GuardedVec<'a, (ModId, u8, N)> = GuardedVec::new_in(self.alloc);
         for (id, c) in self.cells.iter().enumerate() {
             let k = (c.module, cell_slot(c.ns, c.layer), c.name);

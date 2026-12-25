@@ -38,7 +38,8 @@
 //!   variable gives the forced ambiguity that function falls back to.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::{FixedState, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashSet as Set;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::Alloc;
 
@@ -871,12 +872,12 @@ fn eq_revealing<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, term: Ty, alias: Ty
     let alloc = cx.alloc;
     let mut work = { CapVec::with_capacity(16) };
     let mut assumed: Set<(Ty, Ty), FixedState, Alloc<'_>> =
-        Set::new(SetOpts { hasher: FixedState, alloc: cx.alloc, capacity: Some(8) });
+        Set::with_capacity_and_hasher_in(8, FixedState::default(), cx.alloc);
     let mut unfolding = { CapVec::with_capacity(8) };
     let mut seen_a: Set<Ty, FixedState, Alloc<'_>> =
-        Set::new(SetOpts { hasher: FixedState, alloc: cx.alloc, capacity: Some(4) });
+        Set::with_capacity_and_hasher_in(4, FixedState::default(), cx.alloc);
     let mut seen_b: Set<Ty, FixedState, Alloc<'_>> =
-        Set::new(SetOpts { hasher: FixedState, alloc: cx.alloc, capacity: Some(4) });
+        Set::with_capacity_and_hasher_in(4, FixedState::default(), cx.alloc);
     work.push((term, value));
     let mut pairs = 0u32;
     while let Some((mut a, mut b)) = work.pop() {

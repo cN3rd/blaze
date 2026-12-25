@@ -4,7 +4,7 @@
 //! normalized key type (e.g. `[u8; 32]`, `ItemKey`, `SymbolId`).
 //!
 //! Parallel hash tables keyed by the same key multiply hash probes, cache misses, allocator
-//! bookkeeping, and invariant drift. Consolidate into 1 `blaze_hash::Map<K, u32>` index +
+//! bookkeeping, and invariant drift. Consolidate into 1 `hashbrown::HashMap<K, u32, foldhash::fast::FixedState>` index +
 //! 1 `blaze_own::cap::Soa<Cols>` (and `bstd::bitflags` for boolean sets).
 //!
 //! Also exports the shared zero-alloc struct-field scanning and type-normalization helpers used by
@@ -12,7 +12,7 @@
 //!
 //! Exempt in test code (`TestBits::ANY`).
 
-use blaze_hash::fnv::{FNV64_OFFSET, Fnv1a64};
+use blaze_fnv::{FNV64_OFFSET, Fnv1a64};
 
 use crate::engine::K;
 use crate::rules::scope_track::matching_angle_close;
@@ -29,11 +29,11 @@ pub(crate) const RULE: Module = Module {
     kinds: &[
         Kind {
             name: "struct-fields",
-            message: "3 or more map/set fields share the same key type: consolidate into 1 `blaze_hash::Map<K, u32>` index + 1 `blaze_own::cap::Soa<Cols>` (and `bstd::bitflags` for boolean sets)",
+            message: "3 or more map/set fields share the same key type: consolidate into 1 `hashbrown::HashMap<K, u32, foldhash::fast::FixedState>` index + 1 `blaze_own::cap::Soa<Cols>` (and `bstd::bitflags` for boolean sets)",
         },
         Kind {
             name: "fn-params",
-            message: "3 or more map/set parameters share the same key type: consolidate into 1 `blaze_hash::Map<K, u32>` index + 1 `blaze_own::cap::Soa<Cols>` (and `bstd::bitflags` for boolean sets)",
+            message: "3 or more map/set parameters share the same key type: consolidate into 1 `hashbrown::HashMap<K, u32, foldhash::fast::FixedState>` index + 1 `blaze_own::cap::Soa<Cols>` (and `bstd::bitflags` for boolean sets)",
         },
     ],
 };
@@ -601,17 +601,17 @@ mod tests {
 
     #[test]
     fn flags_own_process_six_by_hash_pattern_and_struct_maps() {
-        let cap = "struct Index { ids: bstd::cap::Map<K, u32>, flags: blaze_hash::Set<K>, names: OrderMap<K, Name> }";
+        let cap = "struct Index { ids: bstd::cap::Map<K, u32>, flags: hashbrown::HashSet<K, foldhash::fast::FixedState>, names: OrderMap<K, Name> }";
         assert_eq!(found(R, cap, FILE), [("struct-fields", "struct Index")]);
         // Exact `own_process.rs` 6x ByHash<[u8; 32], ...> struct pattern (including RefCell wrappers).
         let own_process_struct = r#"
 pub struct OwnTierState<'a, 'l> {
-    blzlir_keys: RefCell<ByHash<[u8; 32], [u8; 32], Alloc<'a>>>,
-    loaded_opt_records: RefCell<ByHash<[u8; 32], &'l [u8], Alloc<'a>>>,
-    loaded_opt_symbols: RefCell<ByHash<[u8; 32], (), Alloc<'a>>>,
-    loaded_no_tierup: RefCell<ByHash<[u8; 32], (), Alloc<'a>>>,
-    pre_opt: ByHash<[u8; 32], OptOverride<'a>, Alloc<'a>>,
-    observed_heat: ByHash<[u8 ; 32], u32, Alloc<'a>>,
+    blzlir_keys: RefCell<ByHash<[u8; 32], [u8; 32], foldhash::fast::FixedState, Alloc<'a>>>,
+    loaded_opt_records: RefCell<ByHash<[u8; 32], &'l [u8], foldhash::fast::FixedState, Alloc<'a>>>,
+    loaded_opt_symbols: RefCell<ByHash<[u8; 32], (), foldhash::fast::FixedState, Alloc<'a>>>,
+    loaded_no_tierup: RefCell<ByHash<[u8; 32], (), foldhash::fast::FixedState, Alloc<'a>>>,
+    pre_opt: ByHash<[u8; 32], OptOverride<'a>, foldhash::fast::FixedState, Alloc<'a>>,
+    observed_heat: ByHash<[u8 ; 32], u32, foldhash::fast::FixedState, Alloc<'a>>,
 }
 "#;
         assert_eq!(found(R, own_process_struct, FILE), [("struct-fields", "struct OwnTierState")]);
@@ -637,9 +637,9 @@ struct Triple(HashMap<SymbolId, u32>, BTreeMap<SymbolId, u64>, HashSet<SymbolId>
     fn flags_fn_params_sharing_key_type() {
         let bad_fn = r#"
 fn apply_tierup<'a>(
-    loaded_opt: &mut ByHash<[u8; 32], (), Alloc<'a>>,
-    loaded_no_tierup: &mut ByHash<[u8; 32], (), Alloc<'a>>,
-    observed_heat: &uniq ByHash<[u8; 32], u32, Alloc<'a>>,
+    loaded_opt: &mut ByHash<[u8; 32], (), foldhash::fast::FixedState, Alloc<'a>>,
+    loaded_no_tierup: &mut ByHash<[u8; 32], (), foldhash::fast::FixedState, Alloc<'a>>,
+    observed_heat: &uniq ByHash<[u8; 32], u32, foldhash::fast::FixedState, Alloc<'a>>,
 ) {}
 "#;
         assert_eq!(found(R, bad_fn, FILE), [("fn-params", "fn apply_tierup")]);
@@ -663,7 +663,7 @@ fn merge<'a, 'b>(
                 // Disjoint key types: 3+ maps, all distinct keys.
                 r#"
 struct Disjoint<'id, 'a> {
-    by_hash: ByHash<[u8; 32], u64, Alloc<'a>>,
+    by_hash: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'a>>,
     by_item: UnmanagedMap<'id, ItemKey, u32>,
     by_sym: FrameMap<'a, SymbolId, Meta>,
     by_name: HashSet<&'a str>,
@@ -672,8 +672,8 @@ struct Disjoint<'id, 'a> {
                 // Only 2 maps with the same key (below threshold 3).
                 r#"
 struct TwoSame<'a> {
-    a: ByHash<[u8; 32], u32, Alloc<'a>>,
-    b: ByHash<[u8; 32], (), Alloc<'a>>,
+    a: ByHash<[u8; 32], u32, foldhash::fast::FixedState, Alloc<'a>>,
+    b: ByHash<[u8; 32], (), foldhash::fast::FixedState, Alloc<'a>>,
 }
 "#,
                 // Function with disjoint key maps.

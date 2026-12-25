@@ -51,8 +51,8 @@ pub use members::Members;
 
 use core::cell::{Cell, OnceCell, Ref, RefCell};
 
-use blaze_hash::HashMap;
-use blaze_hash::Map;
+use hashbrown::HashMap;
+use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx;
 use blaze_own::cap::{Soa, Vec};
@@ -1003,7 +1003,7 @@ fn linkage_flags(
 }
 
 type ForeignBlock<'a> = (&'a str, bool);
-type ForeignBlocks<'t, 'b> = HashMap<(At, ItemIndex), ForeignBlock<'t>, Alloc<'b>>;
+type ForeignBlocks<'t, 'b> = HashMap<(At, ItemIndex), ForeignBlock<'t>, foldhash::fast::FixedState, Alloc<'b>>;
 
 /// The block's ABI node is relative to its start. An omitted ABI defaults to C,
 /// while a malformed or unsupported spelling yields a typed error.
@@ -1742,7 +1742,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     }
     let mut foreign_items = Vec::new();
     {
-        let mut foreign_blocks = HashMap::new_in(alloc);
+        let mut foreign_blocks = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for (row, key) in items.iter().enumerate() {
             let (it, at) = tables.texts.get(key).ok_or(ItemsRecordError::NoOutline { item: *key })?;
             let foreign = foreign_block_with(names, *at, it.item, *key, Some(&mut foreign_blocks))?;
@@ -1918,7 +1918,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
         )?
     };
     let mut impl_rows = RecordBytes::with_capacity_in(impl_rows_cap, alloc);
-    let mut impl_row_of = guard(Map::with_capacity(impls.len()), alloc);
+    let mut impl_row_of = guard(Map::with_capacity_and_hasher(impls.len(), foldhash::fast::FixedState::default()), alloc);
     if !impls.is_empty() {
         let dir_at = impl_rows.len();
         for _ in 0..9 {
@@ -2647,7 +2647,7 @@ enum Snapshot<'a> {
     Solved { source: &'a SourceFile<'a>, digest: FileItemsId, surface: ContentId, bump: Bump<'a> },
 }
 
-type FileMemo<'a> = HashMap<u32, Result<Snapshot<'a>, ItemsRecordError>, Alloc<'a>>;
+type FileMemo<'a> = HashMap<u32, Result<Snapshot<'a>, ItemsRecordError>, foldhash::fast::FixedState, Alloc<'a>>;
 
 /// Borrow cached failures and box only transient refusals to keep the hot result small.
 enum SnapshotError<'r, 'a> {
@@ -3421,10 +3421,10 @@ pub struct ItemsRecord<'a> {
     strings: StringsMode<'a>,
     atoms: OnceCell<GuardedVec<'a, (&'a str, Option<&'a str>)>>,
     /// Checked expansion texts by call. Loader misses leave the entry vacant.
-    seen: RefCell<HashMap<ItemKey, Seen<'a>, Alloc<'a>>>,
+    seen: RefCell<HashMap<ItemKey, Seen<'a>, foldhash::fast::FixedState, Alloc<'a>>>,
     // Different calls can share one expansion record. Retain the verified bytes
     // so a loader serving different text for the same expected id is still checked.
-    verified_expansions: RefCell<Guarded<'a, Map<ContentId, &'a str>>>,
+    verified_expansions: RefCell<Guarded<'a, Map<ContentId, &'a str, foldhash::fast::FixedState>>>,
     source: Option<Box<FileSource<'a>, Alloc<'a>>>,
     current: RefCell<FileMemo<'a>>,
     decoded: Cell<ItemsDecoded>,
@@ -3465,10 +3465,10 @@ impl<'a> ItemsRecord<'a> {
             variants: proof.variants,
             strings: proof.strings,
             atoms: OnceCell::new(),
-            seen: RefCell::new(HashMap::new_in(alloc)),
-            verified_expansions: RefCell::new(guard(Map::empty(), alloc)),
+            seen: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
+            verified_expansions: RefCell::new(guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
             source: None,
-            current: RefCell::new(HashMap::new_in(alloc)),
+            current: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
             decoded: Cell::new(ItemsDecoded { crates: 1, bytes: proof.bytes.len(), string_checks, ..ItemsDecoded::default() }),
             alloc,
         }

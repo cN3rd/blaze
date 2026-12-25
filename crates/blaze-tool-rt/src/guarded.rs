@@ -1,5 +1,5 @@
 //! Shared lifetime-covariant, `#![forbid(unsafe_code)]` RAII guards and formatting helpers for
-//! `blaze_own::cap::*` and `blaze_hash::*` linear containers across `blaze-cli` and sibling
+//! `blaze_own::cap::*` and `hashbrown` containers across `blaze-cli` and sibling
 //! tool binaries.
 
 use core::fmt;

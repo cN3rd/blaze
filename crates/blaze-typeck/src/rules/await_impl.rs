@@ -78,7 +78,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                         return Err(malformed.into());
                     };
                     let mut indexed = self.projected.len();
-                    let mut seen = blaze_hash::HashSet::new_in(self.alloc);
+                    let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
                     // An impl that does not define `into_future` runs the trait's provided one
                     // (`resolve_instance`'s rule): the trait's callee stays.
                     let assoc = self.reads.assoc_item(imp, Name::of("into_future"))?;

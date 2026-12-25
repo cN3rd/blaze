@@ -5,11 +5,14 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use blaze_build::l1_tile::L1TileArena;
 use blaze_code::record::{Symbol as CodeSymbol, TrapSource};
-use blaze_core::{SharedMap, SharedSet};
+use papaya::HashMap as SharedMap;
+use papaya::HashSet as SharedSet;
 use parking_lot::Mutex;
 use blaze_tier::record::read as read_record;
-use blaze_hash::{FixedState, Map, MapOpts};
-use blaze_hash::{Map as CapMap, Set as CapSet};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashMap as CapMap;
+use hashbrown::HashSet as CapSet;
 use crate::guarded::{Guarded, Scratch, dedup_sorted, guard};
 use blaze_ladder::body_ids::{DeclaredList, Grant};
 use blaze_ladder::code_records::{
@@ -147,14 +150,14 @@ fn try_reserve_budget(counter: &AtomicUsize, delta: usize, limit: usize) -> bool
 
 /// Per-build encoding claims for dependency and toolchain AIR records.
 pub(crate) struct DepBodyIrPool {
-    attempted: SharedSet<ItemKey, SharedAlloc<'static>>,
+    attempted: SharedSet<ItemKey, foldhash::fast::FixedState>,
     attempted_count: CachePadded<AtomicUsize>,
 }
 
 impl DepBodyIrPool {
     pub(crate) fn new_in(shared: SharedAlloc<'static>) -> Self {
         Self {
-            attempted: SharedSet::new_in(shared),
+            attempted: SharedSet::with_hasher(foldhash::fast::FixedState::default()),
             attempted_count: CachePadded::new(AtomicUsize::new(0)),
         }
     }
@@ -325,7 +328,7 @@ pub(crate) struct CachedBlzlirEntry {
 pub(crate) struct BlzlirBodyCache {
     /// One cache per live run, shared by the cached-only and full JIT pools.
     pub(super) admission: Arc<super::sched::TierBudget, SharedAlloc<'static>>,
-    entries: SharedMap<[u8; 32], CachedBlzlirEntry, SharedAlloc<'static>>,
+    entries: SharedMap<[u8; 32], CachedBlzlirEntry, foldhash::fast::FixedState>,
     /// Serialize each symbol's budget check and publication without locking readers.
     writers: [CachePadded<Mutex<()>>; 64],
     entry_count: CachePadded<AtomicUsize>,
@@ -347,7 +350,7 @@ impl BlzlirBodyCache {
     ) -> Self {
         Self {
             admission: Arc::new_in(super::sched::TierBudget::default(), shared),
-            entries: SharedMap::new_in(shared),
+            entries: SharedMap::with_hasher(foldhash::fast::FixedState::default()),
             writers: core::array::from_fn(|_| {
                 CachePadded::new(Mutex::new(()))
             }),
@@ -479,7 +482,7 @@ struct BlzlirBodies<'r, 'a> {
     root_id: BodyId,
     root: &'r BuiltLir<Alloc<'a>>,
     callees: Scratch<DecodedBlzlirCallee<'a>>,
-    by_id: Guarded<'a, CapMap<BodyId, usize>>,
+    by_id: Guarded<'a, CapMap<BodyId, usize, foldhash::fast::FixedState>>,
 }
 
 impl<'r, 'a> BlzlirBodies<'r, 'a> {
@@ -494,8 +497,8 @@ impl<'r, 'a> BlzlirBodies<'r, 'a> {
         { let alloc = scratch;
             let root_id = BodyId(root_sym.0);
             let mut callees = Scratch::new(alloc);
-            let mut by_id = guard(CapMap::with_capacity(16), alloc);
-            let mut visited = guard(CapSet::with_capacity(32), alloc);
+            let mut by_id = guard(CapMap::with_capacity_and_hasher(16, foldhash::fast::FixedState::default()), alloc);
+            let mut visited = guard(CapSet::with_capacity_and_hasher(32, foldhash::fast::FixedState::default()), alloc);
             visited.0.insert(root_sym.0);
 
             // Bounded BFS over direct `BuiltCallee::Symbol` edges up to `TIER1_INLINE_POLICY.max_depth`.
@@ -715,11 +718,8 @@ fn emit_opt_code_record_with_cache_in<'a>(
         let mut inlined_func: Option<blaze_lir::Func<Alloc<'a>>> = None;
 
         if let Some(ref bodies) = bodies_opt {
-            let mut summaries: Map<BodyId, FnSummary, FixedState, Alloc<'a>> = Map::new(MapOpts {
-                hasher: FixedState,
-                alloc: scratch,
-                capacity: Some(bodies.callees.len().saturating_add(1)),
-            });
+            let mut summaries: Map<BodyId, FnSummary, FixedState, Alloc<'a>> =
+                Map::with_capacity_and_hasher_in(bodies.callees.len().saturating_add(1), FixedState::default(), scratch);
             if is_stopped() {
                 return None;
             }

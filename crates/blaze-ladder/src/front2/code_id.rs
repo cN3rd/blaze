@@ -31,9 +31,10 @@
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedSet as _;
 use core::fmt;
 
-use blaze_hash::Set;
+use hashbrown::HashSet as Set;
 use blaze_consteval::code_id::DeferredReads;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::fixed::FixedString;
@@ -43,7 +44,7 @@ use crate::guarded::{dedup_sorted, guard};
 
 pub(crate) use crate::code_records::PanicStrategy;
 
-pub(super) type CodeInputs = blaze_hash::HashMap<usize, UnitInputs, Alloc<'static>>;
+pub(super) type CodeInputs = hashbrown::HashMap<usize, UnitInputs, foldhash::fast::FixedState, Alloc<'static>>;
 
 /// Keep the edges too. A second reflected function in this evaluation should
 /// not decode the crate's aliases and expansion inventory again.
@@ -532,7 +533,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
     max_nodes: usize,
     alloc: Alloc<'_>,
 ) -> Result<[u8; 32], CodeIdError> {
-    let mut visited = guard(Set::empty(), alloc);
+    let mut visited = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut worklist = Vec::new();
     let mut reached = Vec::new();
 
@@ -662,7 +663,7 @@ fn compute_closure_id<P: CodeGraphProvider>(
 fn enqueue_symbol(
     symbol: [u8; 32],
     max_nodes: usize,
-    visited: &mut Set<[u8; 32]>,
+    visited: &mut Set<[u8; 32], foldhash::fast::FixedState>,
     worklist: &mut Vec<[u8; 32]>,
     alloc: Alloc<'_>,
 ) -> Result<(), CodeIdError> {
@@ -677,7 +678,7 @@ fn enqueue_symbol(
     }
     visited.try_reserve(1).map_err(|_| CodeIdError::Alloc)?;
     worklist.push(symbol);
-    visited.try_insert(symbol).map_err(|_| CodeIdError::Alloc)?;
+    visited.reserve_and_insert(symbol).map_err(|_| CodeIdError::Alloc)?;
     Ok(())
 }
 
@@ -716,7 +717,8 @@ fn fixed_symbol_name(name: &str) -> FixedString<96> {
 #[cfg(test)]
 mod tests {
     use blaze_own::BoxCompat;
-use blaze_hash::{Map, Set};
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
     use blaze_own::{Alloc, Erased};
 
     use crate::guarded::Covariant;
@@ -745,15 +747,15 @@ use blaze_hash::{Map, Set};
     }
 
     struct MockGraph<'a> {
-        nodes: Covariant<'a, Map<[u8; 32], Result<CodeNode<'a>, CodeIdError>>>,
-        active_consts: Covariant<'a, Set<[u8; 32]>>,
+        nodes: Covariant<'a, Map<[u8; 32], Result<CodeNode<'a>, CodeIdError>, foldhash::fast::FixedState>>,
+        active_consts: Covariant<'a, Set<[u8; 32], foldhash::fast::FixedState>>,
     }
 
     impl<'a> MockGraph<'a> {
         fn new(alloc: Alloc<'a>) -> Self {
             MockGraph {
-                nodes: Covariant::new(Map::empty(), alloc),
-                active_consts: Covariant::new(Set::empty(), alloc),
+                nodes: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+                active_consts: Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             }
         }
 
@@ -959,7 +961,7 @@ use blaze_hash::{Map, Set};
             let item = checker_of(root.key);
             let symbol = item_code_id(names, item, Some(root.text));
             let keys = Keys::new_in(alloc);
-            let mut inputs = blaze_hash::HashMap::new_in(alloc);
+            let mut inputs = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
             let mut code = |deps: &[blaze_typeck::ItemKey]| {
                 super::linked_code_id(names, None, &keys, item, root.key, root.text, deps, &mut inputs, alloc)
             };

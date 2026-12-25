@@ -64,7 +64,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_mem::Tag as MemTag;
 use blaze_own::{blaze_int::{Cast, idx}};
 use blaze_sys::{
@@ -218,7 +219,7 @@ struct Entry<V> {
 const NONE: u32 = u32::MAX;
 
 fn hash(key: &[u8]) -> u64 {
-    let mut hasher = blaze_hash::FixedHasher::default();
+    let mut hasher = core::hash::BuildHasher::build_hasher(&FixedState::default());
     hasher.write(key);
     hasher.finish()
 }
@@ -231,7 +232,7 @@ impl<V: Copy> Dirs<V> {
         let strings = Strings::new()?;
         Ok(Dirs {
             // alloc: setup, once per room, reused by every watch after.
-            heads: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: Some(heads) }),
+            heads: Map::with_capacity_and_hasher_in(heads, FixedState::default(), Global),
             entries,
             free: NONE,
             len: 0,

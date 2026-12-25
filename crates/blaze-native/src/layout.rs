@@ -654,7 +654,8 @@ impl<'p, 'a> Lay<'p, 'a> {
 
     /// Each section's class (NATIVE.md W3's region order; `Other` and term functions refused).
     fn classify(&mut self, alloc: Alloc<'_>) -> Result<(), LayoutError<'a>> {
-        use blaze_hash::{FixedState, Map, MapOpts};
+        use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 
         let plan = self.plan;
         // Bound object, section and flattened indices before subsequent passes narrow them.
@@ -741,12 +742,12 @@ impl<'p, 'a> Lay<'p, 'a> {
         // `Abs64` function-pointer relocations), promote its `Const` pieces to `Data` so the
         // entire named section stays one contiguous run for `__start_`/`__stop_` and
         // `section$start$`/`section$end$`.
-        let mut data_names = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
+        let mut data_names = Map::with_hasher_in(FixedState::default(), alloc);
         for (o, pulled) in plan.objects.iter().enumerate() {
             for (s, sec) in pulled.object.sections.iter().enumerate() {
                 if self.sec(index32(o)?, index32(s)?).map(|x| x.class) == Some(Class::Lay(Region::Data)) {
                     let key = (sec.segment, sec.name);
-                    data_names.try_get_or_insert_with(&key, |k| (*k, ()))?;
+                    data_names.entry(key).or_insert(());
                 }
             }
         }
@@ -888,12 +889,13 @@ impl<'p, 'a> Lay<'p, 'a> {
     /// Merges every laid `__eh_frame`/`.eh_frame` by record: CIEs deduplicated, FDEs whose
     /// function is in a dropped section left out, each FDE's CIE pointer rewritten.
     fn merge_eh(&mut self, alloc: Alloc<'_>) -> Result<(), LayoutError<'a>> {
-        use blaze_hash::{FixedState, Map, MapOpts};
+        use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 
         // Intern ordered relocation prefixes, with zero for the empty sequence. The final
         // prefix and the original bytes identify a CIE exactly, even on hash collisions.
-        let mut prefixes = Map::new(MapOpts { hasher: FixedState, alloc: alloc, capacity: None });
-        let mut cies = Map::new(MapOpts { hasher: FixedState, alloc: alloc, capacity: None });
+        let mut prefixes = Map::with_hasher_in(FixedState::default(), alloc);
+        let mut cies = Map::with_hasher_in(FixedState::default(), alloc);
         let plan = self.plan;
         for (o, pulled) in plan.objects.iter().enumerate() {
             let o = index32(o)?;
@@ -951,9 +953,9 @@ impl<'p, 'a> Lay<'p, 'a> {
                                 let target = self.target_raw(o, r.to, r.addend)?.0;
                                 let key = (prefix, r.offset - at, r.kind, target);
                                 let fresh = prefixes.len().checked_add(1).ok_or(LayoutError::Overflow)?;
-                                prefix = *prefixes.try_get_or_insert_with(&key, |k| (*k, fresh))?;
+                                prefix = *prefixes.entry(key).or_insert(fresh);
                             }
-                            *cies.try_get_or_insert_with(&(record, prefix), |k| (*k, next))?
+                            *cies.entry((record, prefix)).or_insert(next)
                         };
                         // Every record is nonempty, so earlier outputs are strictly below next.
                         if out == next {
@@ -1215,7 +1217,8 @@ impl<'p, 'a> Lay<'p, 'a> {
                 }
             }
         } else {
-            use blaze_hash::{FixedState, Map, MapOpts};
+            use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 
             struct Group {
                 first: usize,
@@ -1224,7 +1227,7 @@ impl<'p, 'a> Lay<'p, 'a> {
             }
 
             // Only look up indices by hash. The vector and each chain keep encounter order.
-            let mut index = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
+            let mut index = Map::with_hasher_in(FixedState::default(), alloc);
             let mut groups = Vec::<Group>::new();
             let mut members = Vec::<(u32, u32, Option<usize>)>::new();
             for (o, pulled) in plan.objects.iter().enumerate() {
@@ -1233,7 +1236,7 @@ impl<'p, 'a> Lay<'p, 'a> {
                     let s = index32(s)?;
                     if self.sec(o, s).map(|x| x.class) == Some(Class::Lay(region)) {
                         let key = (sec.segment, sec.name);
-                        let id = *index.try_get_or_insert_with(&key, |k| (*k, groups.len()))?;
+                        let id = *index.entry(key).or_insert(groups.len());
                         let i = members.len();
                         push(&mut members, (o, s, None))?;
                         if id == groups.len() {
@@ -1399,10 +1402,10 @@ impl<'p, 'a> Lay<'p, 'a> {
         }
         // At a shared address a zero-sized endpoint precedes any bytes starting there.
         placed.sort_unstable();
-        let mut index = blaze_hash::Map::new(blaze_hash::MapOpts { hasher: blaze_hash::FixedState, alloc, capacity: None });
+        let mut index = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut previous = None;
         for &(lo, hi, key) in placed.iter() {
-            let i = *index.try_get_or_insert_with(&key, |k| (*k, self.section_runs.len()))?;
+            let i = *index.entry(key).or_insert(self.section_runs.len());
             if i == self.section_runs.len() {
                 push(&mut self.section_runs, SectionRun { key, lo, hi, split: None })?;
             } else {
@@ -2462,7 +2465,7 @@ mod x86_64_tests {
     use super::*;
     use crate::object::{self, ReadError};
     use crate::resolve::{Input, InputKind, Origin, plan};
-    use blaze_hash::FixedState;
+    use foldhash::fast::FixedState;
 
     const EM_X86_64: u16 = 62;
     const EM_AARCH64: u16 = 183;
@@ -2681,7 +2684,7 @@ mod x86_64_tests {
             };
             let inputs = ["first.o", "second.o"].map(|file| Input { from: Origin { package: "test", file }, kind: InputKind::Object, bytes: &bytes });
             let wanted = crate::resolve::Wanted { roots: &[], rust: &[], libraries: &[] };
-            let resolved = plan(Platform::LinuxArm64, &inputs, wanted, FixedState, alloc).expect("resolve");
+            let resolved = plan(Platform::LinuxArm64, &inputs, wanted, FixedState::default(), alloc).expect("resolve");
             let mut resolved = resolved;
             for pulled in resolved.objects.iter_mut() {
                 let data = pulled.object.sections.get_mut(3).expect("data");
@@ -2710,7 +2713,7 @@ mod x86_64_tests {
         let from = Origin { package: "test", file: "collision.o" };
         let inputs = [Input { from, kind: InputKind::Object, bytes: &bytes }];
         let wanted = crate::resolve::Wanted { roots: &[], rust: &[], libraries: &[] };
-        match plan(Platform::LinuxX86_64, &inputs, wanted, FixedState, alloc) {
+        match plan(Platform::LinuxX86_64, &inputs, wanted, FixedState::default(), alloc) {
             Err(crate::resolve::ResolveError::Duplicate { name, second, .. }) => {
                 assert_eq!(name, b"__blaze_native_v1");
                 assert_eq!(second, from);
@@ -2733,7 +2736,7 @@ mod x86_64_tests {
         };
         let inputs = [Input { from: Origin { package: "test", file: "padding.o" }, kind: InputKind::Object, bytes: &bytes }];
         let wanted = crate::resolve::Wanted { roots: &[], rust: &[], libraries: &[] };
-        let resolved = plan(Platform::LinuxX86_64, &inputs, wanted, FixedState, alloc).expect("resolve");
+        let resolved = plan(Platform::LinuxX86_64, &inputs, wanted, FixedState::default(), alloc).expect("resolve");
         let mut resolved = resolved;
         resolved.objects.get_mut(0).expect("object").object.sections.get_mut(1).expect("text").align_log2 = 25;
         match lay(&resolved, &inputs, Layout::LINUX_X86_64, alloc) {
@@ -2774,7 +2777,7 @@ mod x86_64_tests {
             };
             let inputs = [Input { from: Origin { package: "test", file: "branch.o" }, kind: InputKind::Object, bytes: &bytes }];
             let wanted = crate::resolve::Wanted { roots: &[], rust: &[], libraries: &[] };
-            let resolved = plan(Platform::LinuxArm64, &inputs, wanted, FixedState, alloc).expect("resolve");
+            let resolved = plan(Platform::LinuxArm64, &inputs, wanted, FixedState::default(), alloc).expect("resolve");
             let resolved = resolved;
             let result = lay(&resolved, &inputs, Layout::LINUX_ARM64, alloc);
             match result {
@@ -2846,7 +2849,7 @@ mod x86_64_tests {
             Input { from: Origin { package: "test", file: "b.o" }, kind: InputKind::Object, bytes: &b },
         ];
         let wanted = crate::resolve::Wanted { roots: &[], rust: &[], libraries: &[] };
-        let resolved = plan(Platform::LinuxX86_64, &inputs, wanted, FixedState, alloc).expect("resolve");
+        let resolved = plan(Platform::LinuxX86_64, &inputs, wanted, FixedState::default(), alloc).expect("resolve");
         let resolved = resolved;
         let img = lay(&resolved, &inputs, Layout::LINUX_X86_64, alloc).expect("lay");
         let img = img;
@@ -2934,7 +2937,7 @@ mod x86_64_tests {
         }];
         let exports: [&[u8]; 1] = [b"rust_cb"];
         let wanted = crate::resolve::Wanted { roots: &[], rust: &exports, libraries: &[] };
-        let resolved = plan(Platform::LinuxX86_64, &inputs, wanted, FixedState, alloc).expect("x86_64 resolve");
+        let resolved = plan(Platform::LinuxX86_64, &inputs, wanted, FixedState::default(), alloc).expect("x86_64 resolve");
         let resolved = resolved;
         let img = lay(&resolved, &inputs, Layout::LINUX_X86_64, alloc).expect("x86_64 lay");
         let img = img;
@@ -2996,7 +2999,7 @@ mod x86_64_tests {
         };
         let le_inputs = [Input { from: Origin { package: "test", file: "le.o" }, kind: InputKind::Object, bytes: &le_bytes }];
         let le_wanted = crate::resolve::Wanted { roots: &[], rust: &[], libraries: &[] };
-        let le_plan = plan(Platform::LinuxX86_64, &le_inputs, le_wanted, FixedState, alloc).expect("le resolve");
+        let le_plan = plan(Platform::LinuxX86_64, &le_inputs, le_wanted, FixedState::default(), alloc).expect("le resolve");
         let le_plan = le_plan;
         assert!(matches!(
             lay(&le_plan, &le_inputs, Layout::LINUX_X86_64, alloc).map(|image| drop(image)),

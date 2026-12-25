@@ -26,7 +26,8 @@ use core::cmp::Ordering;
 use core::hash::{Hash, Hasher};
 use core::mem::{self, size_of};
 
-use blaze_hash::FixedHasher;
+use foldhash::fast::FixedState;
+use core::hash::BuildHasher;
 use blaze_own::{Alloc, Vec};
 
 /// Native Blaze `using ord: &O` / `with ord = ...` surface and dogfooding tests (compiled under
@@ -117,7 +118,7 @@ pub trait HashStrategy<T: ?Sized, Canonical = DefaultHash>: EqStrategy<T, Canoni
     /// Deterministic 64-bit hash of `value` using [`FixedHasher`] (zero ambient randomness).
     #[inline]
     fn hash_u64(&self, value: &T) -> u64 {
-        let mut h = FixedHasher::default();
+        let mut h = FixedState::default().build_hasher();
         self.hash_with(value, &mut h);
         h.finish()
     }

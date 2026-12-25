@@ -1717,7 +1717,7 @@ impl<'a> Stored<'a> {
         } else {
             None
         };
-        let mut seen_pages = blaze_hash::HashSet::new_in(alloc);
+        let mut seen_pages = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut cas_buf: blaze_own::Vec<blaze_cas::Key, SharedAlloc<'_>> = blaze_own::Vec::new_in(alloc);
         for name in dirty_tasks {
             let Ok(page_idx) = usize::try_from(pages::content_page_of(name, self.root.bits)) else {
@@ -2862,7 +2862,7 @@ fn put_local_answer_one<'m, D: Driver, S: Sharing>(
 /// Shared signature groups have one closure regardless of which member came first.
 struct VerifiedRecords<'a> {
     generation: Option<u64>,
-    held: blaze_hash::Map<(blaze_drive::Kind, Key), (core::ops::Range<usize>, usize, Option<Name>), blaze_hash::FixedState, SharedAlloc<'a>>,
+    held: hashbrown::HashMap<(blaze_drive::Kind, Key), (core::ops::Range<usize>, usize, Option<Name>), foldhash::fast::FixedState, SharedAlloc<'a>>,
     children: blaze_own::Vec<blaze_cas::Key, SharedAlloc<'a>>,
 }
 
@@ -2870,7 +2870,7 @@ impl<'a> VerifiedRecords<'a> {
     fn new(alloc: SharedAlloc<'a>) -> Self {
         Self {
             generation: None,
-            held: blaze_hash::Map::new(blaze_hash::MapOpts { hasher: blaze_hash::FixedState, alloc, capacity: None }),
+            held: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             children: blaze_own::Vec::new_in(alloc),
         }
     }
@@ -2964,8 +2964,8 @@ fn publish_page_reach_par<'a, 'm, D: Driver, S: Sharing>(
 
     let mut all_recs = blaze_own::Vec::with_capacity_in(usize::try_from(encoded.task_puts).unwrap_or(0), alloc);
     let mut indirect = blaze_own::Vec::new_in(alloc);
-    let mut groups = blaze_hash::HashSet::new_in(alloc);
-    let mut toolchain_groups = blaze_hash::HashSet::new_in(alloc);
+    let mut groups = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut toolchain_groups = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     for (page, rows) in encoded.page_records() {
         let start = indirect.len();
         groups.clear();
@@ -3036,11 +3036,7 @@ fn publish_page_reach_par<'a, 'm, D: Driver, S: Sharing>(
     })?;
 
     let total_pages = u32::try_from(all_recs.len()).unwrap_or(u32::MAX);
-    let mut indexed_beside: BesideCache<'a> = blaze_hash::Map::new(blaze_hash::MapOpts {
-        hasher: blaze_hash::BuildKeyHasher::default(),
-        alloc,
-        capacity: Some(all_recs.len()),
-    });
+    let mut indexed_beside: BesideCache<'a> = hashbrown::HashMap::with_capacity_and_hasher_in(all_recs.len(), foldhash::fast::FixedState::default(), alloc);
     let mut presorted: blaze_own::Vec<(blaze_cas::Key, &[u8], u32), SharedAlloc<'a>> =
         blaze_own::Vec::with_capacity_in(prepared.len(), alloc);
     for item in &mut prepared {
@@ -4571,11 +4567,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
             // Compact cells only carry a prefix. Index full pairs once for large rows
             // so a prefix match never requires a fresh scan of every definition.
             let pairs = (new_row.defines.len() >= 16).then(|| {
-                let mut pairs = blaze_hash::Set::new(blaze_hash::SetOpts {
-                    hasher: blaze_hash::FixedState,
-                    alloc,
-                    capacity: Some(old_row.defines().len()),
-                });
+                let mut pairs = hashbrown::HashSet::with_capacity_and_hasher_in(old_row.defines().len(), foldhash::fast::FixedState::default(), alloc);
                 for pair in old_row.defines() {
                     pairs.insert(pair);
                 }
@@ -4892,7 +4884,7 @@ fn cas_key_at(bytes: &[u8], at: usize) -> blaze_cas::Key {
 
 /// Cache of newly indexed pages' `beside_key` digests so reach-root construction avoids
 /// recomputing BLAKE3 over pages just indexed in the same `save()` call.
-type BesideCache<'a> = blaze_hash::Map<[u8; 32], blaze_cas::Key, blaze_hash::BuildKeyHasher, SharedAlloc<'a>>;
+type BesideCache<'a> = hashbrown::HashMap<[u8; 32], blaze_cas::Key, foldhash::fast::FixedState, SharedAlloc<'a>>;
 
 /// Decodes one radix leaf shard already stored (in arena or committed segment) in `lent` without
 /// lending its bytes (never pins an uncommitted shared arena) or re-hashing store-proved bytes.
@@ -6317,11 +6309,7 @@ mod reach_shard_tests {
         for (k, b) in enc.puts.iter() {
             store.put(&cx, *k, b).expect("put radix record");
         }
-        let mut indexed_beside: BesideCache<'_> = blaze_hash::Map::new(blaze_hash::MapOpts {
-            hasher: blaze_hash::BuildKeyHasher::default(),
-            alloc,
-            capacity: Some(usize::try_from(enc.task_puts).unwrap_or(0)),
-        });
+        let mut indexed_beside: BesideCache<'_> = hashbrown::HashMap::with_capacity_and_hasher_in(usize::try_from(enc.task_puts).unwrap_or(0), foldhash::fast::FixedState::default(), alloc);
         for (page, rows) in enc.page_records() {
             let mut recs = blaze_own::Vec::with_capacity_in(rows.len() + 1, alloc);
             recs.push(blaze_cas::Key(page.0));

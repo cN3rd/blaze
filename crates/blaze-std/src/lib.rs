@@ -564,7 +564,7 @@ pub mod soa {
 ///
 /// | form | reach for it instead of | cost |
 /// |---|---|---|
-/// | [`bits::ChunkedBitSet`] | a bit set copied per block, a `HashSet<u32>` over a large domain | 8 bytes a uniform chunk of 2,048 ids, 264 a mixed one shared by its copies; `contains` reads one or two lines; a copy costs a word a chunk |
+/// | [`bits::ChunkedBitSet`] | a bit set copied per block, a `HashSet<u32, foldhash::fast::FixedState>` over a large domain | 8 bytes a uniform chunk of 2,048 ids, 264 a mixed one shared by its copies; `contains` reads one or two lines; a copy costs a word a chunk |
 /// | [`bits::SparseSet`] | a worklist as a `Vec<u32>` beside a `Vec<bool>` of marks | insert, remove and contains O(1), a clear costs its members; a bit and 4 bytes an id of the domain, plus 4 a member |
 pub mod bits {
     pub use blaze_kit::{ChunkedBitSet, SparseSet};
@@ -577,79 +577,43 @@ pub mod paths {
     pub use blaze_own::{DirId, PathId, PathsView};
 }
 
-/// The maps, one per need (docs/plan/design/std.md, "Collections"); none has a `new()` that
-/// takes nothing.
-///
-/// A hash table names its hasher, in its type and as a value when it is made, as it names its
-/// allocator (decision D125), and it is made by one constructor taking one options struct whose
-/// every field is written (D126): `Map<K, V, FixedState, A>` made by
-/// `Map::new(MapOpts { hasher: FixedState, alloc: frame, capacity: None })` (`Some(n)` to
-/// reserve room for `n`), [`map::OrderMap`] by `OrderMap::new(OrderMapOpts { .. })` the same
-/// way, and a shared one by `SharedMap::new(SharedMapOpts { hasher, alloc, capacity })`.
-/// A map of an iterator's pairs is `new` then `extend`. The hashers are in [`hash`]
-/// (`FixedState` for ordinary keys, `SipKey` from [`crate::io::Io::sip_key`] for keys an
-/// outsider picks, `BuildKeyHasher` for keys that are hashes already). The aliases below that
-/// hide the hasher (`HashMap`, `IndexMap`, `ByHash`, `KeyedMap`) and the older constructors
-/// (`new_in`, `with_capacity_in`, `from_iter_in`, `with_hasher_in`) go at D125's sweep.
-///
-/// | need | type |
-/// |---|---|
-/// | ordinary keys | [`map::Map`] on [`hash::FixedState`] (was [`map::HashMap`]) |
-/// | keys that are hashes already | [`map::Map`] on [`hash::BuildKeyHasher`] (was [`map::ByHash`]) |
-/// | values stored once, found by their content | `map::ContentMap` (one owner, `batteries`), [`id::Sharded`] (shared, dense indices) |
-/// | iteration in insertion order, lookup by position | [`map::OrderMap`] on [`hash::FixedState`] (was [`map::IndexMap`]) |
-/// | sorted keys, compact flat sorted map | [`cap::FlatMap`] |
-/// | sorted keys, changed after the build, ranges | [`map::BTreeMap`] |
-/// | dense ids as keys | [`id::TableMap`] |
-/// | dense ids with a generation | [`mem::Slab`] and [`mem::Handle`] |
-/// | keys an attacker may pick | [`map::Map`] on a [`hash::SipKey`] (was [`map::KeyedMap`]) |
-/// | shared between threads | [`map::SharedMap`], [`map::SharedByHash`] |
-///
-/// The ordered ones and their costs (blaze-own), against what code writes without them:
-///
-/// | form | reach for it instead of | cost |
-/// |---|---|---|
-/// | [`map::BTreeMap`] | `alloc`'s `BTreeMap`, a sorted `Vec` with inserts after the build | a B-tree of up to 15 entries a node, keys and values in separate columns, a node on a cache line: lookup, insert and remove O(log n), ranges |
-/// | a [`map::HashMap`] keyed by an [`id::Sharded`] id | a `HashMap<String, V>` | the key text stored once, the key a 4-byte id: a hit allocates nothing and compares an integer |
+/// Hash maps are `hashbrown::HashMap`; use `foldhash::fast::FixedState` explicitly for
+/// reproducible lookups. `with_hasher_in` takes a caller allocator, while ordered
+/// output uses `indexmap::IndexMap` with the same fixed state. Shared, read-heavy
+/// maps use `papaya::HashMap`: call `pin()` before accessing entries.
+/// For attacker-chosen keys, pass a [`hash::SipKey`] drawn from
+/// [`crate::io::Io::sip_key`]. Sort ordinary map entries before writing output.
 pub mod map {
     /// Borrow a hash map's entries in ascending key order.
     pub use crate::safety::sorted_entries;
     /// Sorted by key, changed after it is built, with ranges: blaze-own's B-tree.
     pub use blaze_own::BTreeMap;
     pub use blaze_own::sorted::NotSorted;
-    pub use blaze_core::{SharedByHash, SharedMap};
-    pub use blaze_hash::{ByHash, Equivalent, HashMap, IndexMap, KeyedMap, OrderMap, hash_map::Entry};
+    pub use papaya::HashMap as SharedMap;
+    pub use hashbrown::{Equivalent, HashMap, hash_map::Entry};
+    pub use indexmap::IndexMap;
     /// The single-owner hash map, its hasher named in the type and at construction (D125), and
-    /// what it is made from: `Map::new(MapOpts { hasher, alloc, capacity: None })` (D126).
-    pub use blaze_hash::{Map, MapOpts, OrderMapOpts};
-    /// The shared tables' options: `SharedMap::new(SharedMapOpts { hasher, alloc,
-    /// capacity: None })` (D126).
-    pub use blaze_hash::SharedMapOpts;
+    /// what it is made from: `Map::with_hasher_in(hasher, alloc)` (D126).
+    pub use hashbrown::HashMap as Map;
     /// The hashers, here too so that a map's whole explicit form is under one path.
-    pub use blaze_hash::{BuildKeyHasher, FixedState, SipKey};
+    pub use foldhash::fast::FixedState;
+    pub use blaze_ids::SipKey;
 }
 
-/// The sets, as [`map`]; a set of dense ids is [`id::TableSet`] or one of [`bits`]. A hash set
-/// names its hasher as a map does (D125): `Set<T, FixedState, A>` made by
-/// `Set::new(SetOpts { hasher: FixedState, alloc, capacity: None })` (D126), and the same on
-/// [`set::OrderSet`] (`OrderSetOpts`) and a shared set (`SharedSetOpts`, with its locks' name);
-/// the aliases that hide it (`HashSet`, `IndexSet`, `ByHashSet`, `KeyedSet`) and the older
-/// constructors go at the sweep.
-///
-/// | form | reach for it instead of | cost |
-/// |---|---|---|
-/// | [`cap::FlatSet`] | a sorted, deduplicated `Vec<T>` | one sorted array: `contains` O(log n) compares, 0 stored allocator |
-/// | [`set::BTreeSet`] | `alloc`'s `BTreeSet` | a [`map::BTreeMap`] of the values to `()`: insert, remove and `contains` O(log n), ranges |
+/// Hash sets follow [`map`]: fixed-seed `hashbrown::HashSet` for membership,
+/// `indexmap::IndexSet` for insertion order, and `papaya::HashSet` for sharing.
 pub mod set {
     /// Sorted, changed after it is built, with ranges: blaze-own's B-tree set.
     pub use blaze_own::BTreeSet;
-    pub use blaze_core::SharedSet;
-    pub use blaze_hash::{ByHashSet, HashSet, IndexSet, KeyedSet, OrderSet};
+    pub use papaya::HashSet as SharedSet;
+    pub use hashbrown::HashSet;
+    pub use indexmap::IndexSet;
     /// The single-owner hash set, its hasher named in the type and at construction (D125), and
     /// what the sets are made from (D126).
-    pub use blaze_hash::{OrderSetOpts, Set, SetOpts, SharedSetOpts};
+    pub use hashbrown::HashSet as Set;
     /// The hashers, as in [`super::map`].
-    pub use blaze_hash::{BuildKeyHasher, FixedState, SipKey};
+    pub use foldhash::fast::FixedState;
+    pub use blaze_ids::SipKey;
 }
 
 /// Capability-threaded (`using alloc: Alloc<'_>`) zero-stored-allocator canonical containers,
@@ -664,11 +628,13 @@ pub mod cap {
     };
     pub use crate::mem::{Arena, Frame, FrameArena, Heap};
     pub use crate::soa_reflect::Soa as StructSoa;
-    pub use blaze_hash::{
-        Entry as MapEntry, Map, OccupiedEntry as OccupiedMapEntry, OrderMap, OrderSet, Set,
-        VacantEntry as VacantMapEntry,
+    pub use hashbrown::{HashMap as Map, HashSet as Set};
+    pub use hashbrown::hash_map::{
+        Entry as MapEntry, OccupiedEntry as OccupiedMapEntry, VacantEntry as VacantMapEntry,
     };
-    pub use blaze_hash::{BuildKeyHasher, FixedState, SipKey};
+    pub use indexmap::{IndexMap as OrderMap, IndexSet as OrderSet};
+    pub use foldhash::fast::FixedState;
+    pub use blaze_ids::SipKey;
     pub use blaze_own::cap::{
         Appender, Arc, BTreeMap, BTreeSet, BitCol, Box, BucketWriter, Buckets, ByteCursor,
         CompactString, CompactVec, FlatMap, FlatSet, Heap4, Lists, OpenRow, Packed, Rc, SharedSegs,
@@ -701,15 +667,11 @@ pub mod brand {
     };
 }
 
-/// The hashers behind [`map`] and [`set`]: the fixed seed, the identity hasher for keys that are
-/// hashes already, SipHash under a key for keys an attacker picks, and a value's `Hash` fed to
-/// BLAKE3 for what is persisted (blaze-hash). A `SipKey` comes from [`crate::io::Io::sip_key`].
-/// `LazyKey`, a key drawn for a table in a `static`, is left out: bstd has no statics with
-/// interior mutability.
+/// Fixed-seed table hashing from foldhash, keyed SipHash-1-3 from blaze-ids,
+/// and byte-stable BLAKE3 `Hash` encoding for persisted IDs.
 pub mod hash {
-    pub use blaze_hash::{
-        Blake3Hasher, BuildKeyHasher, FixedHasher, FixedState, KeyHasher, SipHasher, SipKey,
-    };
+    pub use blaze_ids::{Blake3Hasher, SipHasher, SipKey};
+    pub use foldhash::fast::FixedState;
     pub use crate::order::{
         AsciiCaseInsensitiveHash, DefaultHash, HashStrategy, StrategyMap, StrategySet,
     };
@@ -728,8 +690,8 @@ pub mod hash {
 /// |---|---|---|
 /// | [`id::Id`], [`id!`](id::id!), [`id::NonMax`] | a `usize` or `u32` index into anything | 4 bytes, and an `Option` of an [`id!`](id::id!) type is 4 bytes too |
 /// | [`id::Table`] | a `Vec<T>` indexed by `usize` | one block; a push gives the new id, a read by id is O(1) and indexes only its own table |
-/// | [`id::TableSet`] | a `Vec<bool>` of marks, a `HashSet<u32>` of dense ids | one bit an id, up to the largest inserted |
-/// | [`id::TableMap`] | a `HashMap<u32, V>` (or `usize`, `u64`) of dense ids | a slot an id up to the largest inserted: a read is one index, no hash |
+/// | [`id::TableSet`] | a `Vec<bool>` of marks, a `HashSet<u32, foldhash::fast::FixedState>` of dense ids | one bit an id, up to the largest inserted |
+/// | [`id::TableMap`] | a `HashMap<u32, V, foldhash::fast::FixedState>` (or `usize`, `u64`) of dense ids | a slot an id up to the largest inserted: a read is one index, no hash |
 pub mod id {
     pub use blaze_ids::{
         ContentId, Domain, Fingerprint, Hasher as ContentHasher, Idx, Interner, Sharded, index_key,

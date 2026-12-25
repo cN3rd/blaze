@@ -100,12 +100,8 @@ fn interning_agrees_with_a_map_model() {
     for seed in 0..3 {
         let mut rng = SplitMix64::new(0x5eed + seed);
         let table = Table::new(shape());
-        let mut model: blaze_hash::Map<Vec<u8>, u32, blaze_hash::FixedState, TestHeap> =
-            blaze_hash::Map::new(blaze_hash::MapOpts {
-                hasher: blaze_hash::FixedState,
-                alloc: TestHeap,
-                capacity: None,
-            }); // alloc: a test's model
+        let mut model: hashbrown::HashMap<Vec<u8>, u32, foldhash::fast::FixedState, TestHeap> =
+            hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), TestHeap); // alloc: a test's model
         let mut next = table.end();
         // Short names, numbered ones, long runs, digits.
         let value = |rng: &mut SplitMix64| -> Vec<u8> {
@@ -120,7 +116,7 @@ fn interning_agrees_with_a_map_model() {
             }
         };
         let check = |table: &Table,
-                     model: &mut blaze_hash::Map<Vec<u8>, u32, blaze_hash::FixedState, TestHeap>,
+                     model: &mut hashbrown::HashMap<Vec<u8>, u32, foldhash::fast::FixedState, TestHeap>,
                      next: &mut u32,
                      bytes: Vec<u8>| {
             // alloc: a test's model

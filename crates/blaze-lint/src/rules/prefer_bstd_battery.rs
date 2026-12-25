@@ -548,12 +548,10 @@ impl ScopeImports {
         match root {
             // Only the capability variants have inherent share(). An explicit
             // allocator-generic pointer import also shadows a cap glob.
-            "blaze_own" | "bstd" | "blaze_hash" if module != "cap"
+            "blaze_own" | "bstd" if module != "cap"
                 && (matches!(name, "Rc" | "Arc") || bits & HASH_TYPES != 0) => self.other |= bits,
             "blaze_own" if name == "cap" => self.cap |= OWN_MODULE,
-            "blaze_hash" if name == "cap" => self.cap |= HASH_MODULE,
             "blaze_own" | "bstd" => self.cap |= bits,
-            "blaze_hash" => self.cap |= bits & (HASH_TYPES | parse_collection_bit("HashMap") | parse_collection_bit("HashSet")),
             "cap" => self.via_cap |= bits,
             "super" => self.parent |= bits,
             _ => self.other |= bits,
@@ -563,10 +561,8 @@ impl ScopeImports {
     fn parse_glob(&mut self, root: &str, module: &str) {
         let bits = match module {
             "blaze_own" => 0x3f | OWN_MODULE,
-            "blaze_hash" => HASH_MODULE | parse_collection_bit("HashMap") | parse_collection_bit("HashSet"),
             "bstd" => parse_collection_bit("cap"),
             "cap" if root == "blaze_own" => OWN_TYPES,
-            "cap" if root == "blaze_hash" => HASH_TYPES,
             "cap" => OWN_TYPES | HASH_TYPES,
             "map" if root == "bstd" => parse_collection_bit("BTreeMap") | parse_collection_bit("HashMap"),
             "set" if root == "bstd" => parse_collection_bit("BTreeSet") | parse_collection_bit("HashSet"),
@@ -583,7 +579,7 @@ impl ScopeImports {
             _ => 0,
         };
         match root {
-            "blaze_own" | "bstd" | "blaze_hash" => self.cap_glob |= bits,
+            "blaze_own" | "bstd" => self.cap_glob |= bits,
             "cap" => self.via_cap_glob |= bits,
             "super" => self.parent |= bits,
             "std" | "alloc" => self.other_glob |= bits,
@@ -1006,6 +1002,14 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
     };
 
     const R: Rule = Rule::PreferBstdBattery;
+
+    #[test]
+    fn upstream_hash_tables_and_hashers_are_allowed() {
+        none(R, &[
+            "use hashbrown::HashMap; use indexmap::IndexSet;",
+            "use foldhash::fast::FixedState; use rustc_hash::FxBuildHasher;",
+        ]);
+    }
 
     #[test]
     fn malformed_imports_stop_at_the_next_keyword_even_inside_groups() {

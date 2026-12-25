@@ -23,7 +23,7 @@
 //! An unknown fact is `None`, never a guess (rule 3); what each answer was read from is in the
 //! ADT's frozen head and the reads made while freezing it (rule 21).
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_typeck::borrow_air::FieldRegion;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
 use blaze_own::Alloc;
@@ -1700,12 +1700,12 @@ pub(super) struct InstDropEval<'a, 'f> {
     /// Per-impl Rule 21 read digests: `(is_full, digest)` where `false` covers header-match
     /// inputs (`generics`, `polarity`, `self_ty`, `trait_args`) for rejected candidates and `true`
     /// upgrades matched candidates to cover `default`, `assoc`, regions, and `where`-clauses.
-    read_impls: Covariant<'a, Map<u128, (bool, u64)>>,
+    read_impls: Covariant<'a, Map<u128, (bool, u64), foldhash::fast::FixedState>>,
     read_queries: Vec<(u128, u64, u64)>,
     /// Cached `(imp, has_no_default)` results from structural lowering (`blaze_zir::body::machine::sig::DEFAULT`).
-    impl_no_default: Covariant<'a, Map<tc::ItemKey, bool>>,
+    impl_no_default: Covariant<'a, Map<tc::ItemKey, bool, foldhash::fast::FixedState>>,
     /// Memoized positive alias normalizations `(strict_outlives, trait_, name, norm_args) -> PTy`.
-    alias_memo: Covariant<'a, Map<(bool, tc::ItemKey, tc::Name, tc::List), tc::PTy>>,
+    alias_memo: Covariant<'a, Map<(bool, tc::ItemKey, tc::Name, tc::List), tc::PTy, foldhash::fast::FixedState>>,
     /// The first fact the evaluation could not read (a head not made, a `Copy`/`Drop` answer
     /// not given, a type table's node or list not read, an intern past its limit): the body's
     /// refusal ([`InstDropEval::unread`]). An `Unknown` from a stated bound, a cycle or an
@@ -1773,10 +1773,10 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             owner_traits: Vec::new(),
             owner_projs: Vec::new(),
             read_adts: Vec::new(),
-            read_impls: Covariant::new(Map::empty(), alloc),
+            read_impls: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             read_queries: Vec::new(),
-            impl_no_default: Covariant::new(Map::empty(), alloc),
-            alias_memo: Covariant::new(Map::empty(), alloc),
+            impl_no_default: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            alias_memo: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             unread: None,
             alloc,
         }

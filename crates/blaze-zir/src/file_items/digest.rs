@@ -26,7 +26,8 @@
 
 use crate::scratch::{Guarded, guard, vector};
 use crate::{Compress, RangeU32};
-use blaze_hash::{BuildKeyHasher, Map};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
 use blaze_ids::{ContentId, Domain, Hasher};
 use blaze_own::{Alloc, cap::Vec};
 use blaze_surface::{Item, ItemFlags, ItemIndex, Range};

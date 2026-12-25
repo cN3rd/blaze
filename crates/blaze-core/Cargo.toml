@@ -14,7 +14,10 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-blaze-hash.workspace = true
+papaya.workspace = true
+blaze-fnv.workspace = true
+foldhash.workspace = true
+hashbrown.workspace = true
 # A boot id's UUID digits read (`boot`).
 const-hex.workspace = true
 # blaze's one `#![no_std]` lock home (`Lock`, `ReadLock`, `Signal`, wait-for graph, stall analysis).

@@ -57,7 +57,9 @@ use core::fmt;
 
 use blaze_code::record::{Space, Symbol as CodeSymbol};
 use blaze_emit::{Isa, Os};
-use blaze_hash::{BuildKeyHasher, ByHash, Set, SetOpts};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as ByHash;
+use hashbrown::HashSet as Set;
 use blaze_ids::producer::{CodeBuilder, ProducerId};
 use blaze_ladder::body_ids::{self, BodyIds, DeclaredList, Form, How, Make, RowKind, Scratch, Unkeyed, Walk, WalkError};
 use blaze_ladder::code_records::{Builder, CodeKey, CodeRecordError, CodeStore, EntryError, NotEmitting, Settings, StoreError, TierName, content_key};
@@ -1914,7 +1916,7 @@ pub(crate) struct ExecutedSym(pub(crate) Symbol);
 pub(crate) struct SpeculatedSym(pub(crate) Symbol);
 
 /// Zero-overhead read-only lookup of decayed `BPG1` PGO weights per function symbol,
-/// implemented for both `SymbolTierTable` (`own_process.rs`) and `ByHash<[u8; 32], u64, A>`
+/// implemented for both `SymbolTierTable` (`own_process.rs`) and `ByHash<[u8; 32], u64, foldhash::fast::FixedState, A>`
 /// (unit tests).
 pub(crate) trait PgoWeights {
     fn is_empty(&self) -> bool;
@@ -1922,7 +1924,7 @@ pub(crate) trait PgoWeights {
     fn for_each(&self, f: &mut dyn FnMut([u8; 32], u64));
 }
 
-impl<A: Allocator> PgoWeights for ByHash<[u8; 32], u64, A> {
+impl<A: Allocator> PgoWeights for ByHash<[u8; 32], u64, foldhash::fast::FixedState, A> {
     fn is_empty(&self) -> bool {
         ByHash::is_empty(self)
     }
@@ -2445,7 +2447,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
             placed: CapVec::new(),
             declares: CapVec::new(),
             ahead: CapVec::new(),
-            told: Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
+            told: Set::with_hasher_in(BuildKeyHasher::default(), alloc),
             data: CapVec::new(),
             statics: CapVec::new(),
             named: CapVec::new(),
@@ -3111,11 +3113,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
             return 0;
         }
         let alloc = self.alloc;
-        let mut placed_set: Set<[u8; 32], BuildKeyHasher, Alloc<'_>> = Set::new(SetOpts {
-            hasher: BuildKeyHasher::default(),
-            alloc,
-            capacity: Some(placed.len().saturating_add(self.placed.len())),
-        });
+        let mut placed_set: Set<[u8; 32], BuildKeyHasher, Alloc<'_>> = Set::with_capacity_and_hasher_in(placed.len().saturating_add(self.placed.len()), BuildKeyHasher::default(), alloc);
         for g in placed {
             placed_set.insert(g.code().symbol.0);
         }
@@ -3123,7 +3121,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
             placed_set.insert(p.0);
         }
 
-        let mut planned_weights: ByHash<[u8; 32], u64, Alloc<'_>> = ByHash::new_in(alloc);
+        let mut planned_weights: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         if let Some(weights) = pgo_weights {
             let mut raw = { CapScratch::new(alloc) };
             weights.for_each(&mut |sym, weight| {
@@ -3147,7 +3145,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         }
 
         let mut prior_set: Set<[u8; 32], BuildKeyHasher, Alloc<'_>> =
-            Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None });
+            Set::with_hasher_in(BuildKeyHasher::default(), alloc);
         if let Some(symbols) = prior_symbols {
             for sym in symbols.iter() {
                 if !placed_set.contains(&sym.0) {
@@ -3209,7 +3207,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         };
 
         // 2. Seed initial frontier from all visible waiting Instance rows in `pgo_weights` or `prior_symbols`.
-        let mut seen_rows: ByHash<usize, (), Alloc<'_>> = ByHash::new_in(alloc);
+        let mut seen_rows: ByHash<usize, (), foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut frontier = { CapScratch::new(alloc) };
         if let Some(started) = self.started.as_ref() {
             for row in 0..started.walk.len() {
@@ -3763,7 +3761,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         let builder = *builder;
 
         let mut placed_set: Set<[u8; 32], BuildKeyHasher, Alloc<'g>> =
-            Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: Some(already_placed.len()) });
+            Set::with_capacity_and_hasher_in(already_placed.len(), BuildKeyHasher::default(), alloc);
         let mut placed_sorted: CapVec<([u8; 32], Runnable, CodeKey)> = { CapVec::with_capacity(already_placed.len()) };
         for &(sym, proof, key) in already_placed {
             placed_set.insert(sym);
@@ -3772,7 +3770,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         placed_sorted.sort_unstable_by_key(|p| p.0);
 
         let mut avail_statics: Set<[u8; 32], BuildKeyHasher, Alloc<'g>> =
-            Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: Some(available_statics_in.len().saturating_add(16)) });
+            Set::with_capacity_and_hasher_in(available_statics_in.len().saturating_add(16), BuildKeyHasher::default(), alloc);
         avail_statics.insert(blaze_ladder::symbols::tls_desc_symbol().0);
         for &st in available_statics_in {
             avail_statics.insert(st);
@@ -3814,7 +3812,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         // reveal unchanged workspace callees in pass k + 1. Edited functions miss CAS and stay stubbed.
         const OVERLAY_PASSES_MOST: usize = 8;
         let mut attempted: Set<[u8; 32], BuildKeyHasher, Alloc<'g>> =
-            Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: Some(symbols.len()) });
+            Set::with_capacity_and_hasher_in(symbols.len(), BuildKeyHasher::default(), alloc);
         for _ in 0..OVERLAY_PASSES_MOST {
             let mut progressed = false;
             for &sym in symbols {
@@ -3896,7 +3894,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                 let mut named: CapVec<Symbol> = CapVec::new();
                 decoded.statics_named(front, &mut named).map_err(unread)?;
                 let mut data: CapVec<Datum> = CapVec::new();
-                let mut new_statics = Covariant::new(blaze_hash::Set::with_hasher(BuildKeyHasher::default()), alloc);
+                let mut new_statics = Covariant::new(hashbrown::HashSet::with_hasher(BuildKeyHasher::default()), alloc);
                 decoded.each_vtable(front, sym.0, &mut |vtable, vbytes| {
                     if !avail_statics.contains(&vtable.0) {
                         let vrec = RecordId(*blake3::hash(vbytes).as_bytes());
@@ -5343,8 +5341,8 @@ fn place_groups<'b, F: Front, D: Folder, A: Allocator>(
 ) -> Result<(), ParentError> {
     let descriptor = blaze_ladder::symbols::tls_desc_symbol().0;
     let alloc = lazy.alloc;
-    let mut admitted: ByHash<[u8; 32], CodeKey, Alloc<'_>> = ByHash::new_in(alloc);
-    let mut data_at: ByHash<[u8; 32], usize, Alloc<'_>> = ByHash::new_in(alloc);
+    let mut admitted: ByHash<[u8; 32], CodeKey, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut data_at: ByHash<[u8; 32], usize, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let first = kept.len();
     let mut baselines = CapVec::new();
     let mut vtables = VtableCache::new(alloc);
@@ -5504,14 +5502,14 @@ pub(crate) const DEMAND_LIMIT: usize = 20_000;
 /// Only the live walk can supply a row, proof and CodeKey. Index each appended
 /// row once, including descendants exposed by later worker completions.
 pub(crate) struct DemandReplay<'a> {
-    ranks: ByHash<[u8; 32], usize, Alloc<'a>>,
+    ranks: ByHash<[u8; 32], usize, foldhash::fast::FixedState, Alloc<'a>>,
     scanned: usize,
     ready: blaze_own::Heap4<(usize, usize), Alloc<'a>>,
 }
 
 impl<'a> DemandReplay<'a> {
     pub(crate) fn new(symbols: &[[u8; 32]], alloc: Alloc<'a>) -> Self {
-        let mut ranks = ByHash::new_in(alloc);
+        let mut ranks = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for (rank, &symbol) in symbols.iter().take(DEMAND_LIMIT).enumerate() {
             ranks.entry(symbol).or_insert(rank);
         }
@@ -5568,9 +5566,9 @@ impl<'a> DemandReplay<'a> {
 pub(crate) struct Needs<'a> {
     pub(crate) replay: Option<DemandReplay<'a>>,
     demand_order: CapVec<[u8; 32]>,
-    demand_seen: ByHash<[u8; 32], (), Alloc<'a>>,
+    demand_seen: ByHash<[u8; 32], (), foldhash::fast::FixedState, Alloc<'a>>,
     /// Each symbol met, by its bytes; at most [`MOST_SLOTS`] (rule 18, checked at each insert).
-    met: ByHash<[u8; 32], Met, Alloc<'a>>,
+    met: ByHash<[u8; 32], Met, foldhash::fast::FixedState, Alloc<'a>>,
     /// Each declared slot's symbol, by slot: slots are dense, in the order they were numbered.
     slots: CapVec<Symbol>,
     /// Pairs numbered and not yet told: one `Declare` before the next `Publish`.
@@ -5586,15 +5584,15 @@ pub(crate) struct Needs<'a> {
     /// Wire datum batches sent for speculative publishes, indexed by wire order.
     spec_batches: CapVec<SpecBatch>,
     /// Maps each static symbol sent in a speculative batch to its `spec_batches` index.
-    spec_datum_batch: ByHash<[u8; 32], usize, Alloc<'a>>,
+    spec_datum_batch: ByHash<[u8; 32], usize, foldhash::fast::FixedState, Alloc<'a>>,
     /// Unsolicited speculative publishes not yet proven executed by the child.
-    speculated: ByHash<[u8; 32], SpecGroup, Alloc<'a>>,
+    speculated: ByHash<[u8; 32], SpecGroup, foldhash::fast::FixedState, Alloc<'a>>,
     /// The records published, by id: every static each names was on the child before
     /// it, so publishing one again needs nothing more.
     cleared: Set<[u8; 32], BuildKeyHasher, Alloc<'a>>,
     /// The current run's values for records carrying source positions, kept until its last
     /// need so a repeat publication sends the same values. These groups cannot be replayed.
-    positioned: ByHash<[u8; 32], CapVec<u8>, Alloc<'a>>,
+    positioned: ByHash<[u8; 32], CapVec<u8>, foldhash::fast::FixedState, Alloc<'a>>,
     /// The data of the `Data` at hand (those not sent before), reused.
     batch: CapVec<Datum>,
     /// The next message's id.
@@ -5665,18 +5663,18 @@ impl<'a> Needs<'a> {
         Needs {
             replay: None,
             demand_order: CapVec::new(),
-            demand_seen: ByHash::new_in(alloc),
-            met: ByHash::new_in(alloc),
+            demand_seen: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            met: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             slots: CapVec::new(),
             pairs: CapVec::new(),
             first: start_list::Rows::new_in(alloc),
-            sent: Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
-            first_sent: Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
+            sent: Set::with_hasher_in(BuildKeyHasher::default(), alloc),
+            first_sent: Set::with_hasher_in(BuildKeyHasher::default(), alloc),
             spec_batches: CapVec::new(),
-            spec_datum_batch: ByHash::new_in(alloc),
-            speculated: ByHash::new_in(alloc),
-            cleared: Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
-            positioned: ByHash::new_in(alloc),
+            spec_datum_batch: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            speculated: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            cleared: Set::with_hasher_in(BuildKeyHasher::default(), alloc),
+            positioned: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             batch: CapVec::new(),
             next_id: 0,
             published: false,
@@ -6061,7 +6059,7 @@ impl<'a> Needs<'a> {
         }
         let mut pull_batches: CapVec<usize> = CapVec::new();
         if !self.spec_datum_batch.is_empty() {
-            let mut visited = Set::new(SetOpts { hasher: blaze_hash::FixedState, alloc: self.alloc, capacity: None });
+            let mut visited = Set::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
             let mut work: CapVec<Symbol> = {  CapVec::with_capacity(direct_named.len()) };
             {  work.extend_from_slice(direct_named) };
             let mut wi = 0usize;
@@ -6109,7 +6107,7 @@ impl<'a> Needs<'a> {
         }
         let mut combined_data: CapVec<Datum> = CapVec::new();
         let mut seen_in_batch: Set<[u8; 32], BuildKeyHasher, Alloc<'_>> =
-            Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc: self.alloc, capacity: None });
+            Set::with_hasher_in(BuildKeyHasher::default(), self.alloc);
         let mut combined_named: CapVec<Symbol> = {  CapVec::with_capacity(direct_named.len()) };
         {  combined_named.extend_from_slice(direct_named) };
         for &batch_idx in pull_batches.iter() {

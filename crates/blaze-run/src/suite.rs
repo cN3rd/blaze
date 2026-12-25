@@ -13,7 +13,10 @@
 
 #![blaze::sans_io]
 
-use blaze_hash::{FixedState, Map, MapOpts, OrderSet, OrderSetOpts, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use indexmap::IndexSet as OrderSet;
+use hashbrown::HashSet as Set;
 use blaze_own::cap::Vec;
 use blaze_own::Alloc;
 
@@ -36,7 +39,7 @@ pub fn entered<'a>(
 ) {
     let first = out.len();
     // Expand each inlining list once, even when all threads entered the same slot.
-    let mut seen = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+    let mut seen = Set::with_hasher_in(FixedState::default(), alloc);
     for slot in marked {
         if !seen.insert(*slot) {
             continue;
@@ -78,11 +81,11 @@ pub enum Verdict {
 pub struct Tests<'a> {
     /// Each known test is in exactly one of these. Dense iteration visits only unrecorded
     /// tests even after a large suite has run all but one test.
-    unrecorded: OrderSet<TestId, FixedState, Alloc<'a>>,
+    unrecorded: OrderSet<TestId, FixedState>,
     recorded: Map<TestId, (Verdict, GuardedVec<CodeId>), FixedState, Alloc<'a>>,
     /// From each identity to the unique tests that entered it. Hashed: every record adds a
     /// posting for each body it entered, thousands in no order, which a sorted vector would shift for.
-    postings: Map<CodeId, OrderSet<TestId, FixedState, Alloc<'a>>, FixedState, Alloc<'a>>,
+    postings: Map<CodeId, OrderSet<TestId, FixedState>, FixedState, Alloc<'a>>,
     dispatches: Map<TestId, UnifiedDispatch, FixedState, Alloc<'a>>,
     #[cfg(test)]
     pub(crate) plant: Plant,
@@ -91,10 +94,10 @@ pub struct Tests<'a> {
 impl<'a> Tests<'a> {
     pub fn new(alloc: Alloc<'a>) -> Self {
         Tests {
-            unrecorded: OrderSet::new(OrderSetOpts { hasher: FixedState, alloc, capacity: None }),
-            recorded: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
-            postings: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
-            dispatches: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            unrecorded: OrderSet::with_hasher(FixedState::default()),
+            recorded: Map::with_hasher_in(FixedState::default(), alloc),
+            postings: Map::with_hasher_in(FixedState::default(), alloc),
+            dispatches: Map::with_hasher_in(FixedState::default(), alloc),
             #[cfg(test)]
             plant: Plant::None,
         }
@@ -203,7 +206,7 @@ impl<'a> Tests<'a> {
         }
         for id in entered {
             self.postings.entry(*id).or_insert_with(|| {
-                OrderSet::new(OrderSetOpts { hasher: FixedState, alloc, capacity: None })
+                OrderSet::with_hasher(FixedState::default())
             }).insert(test);
         }
     }
@@ -216,7 +219,7 @@ impl<'a> Tests<'a> {
     /// entered one of them, and each that has no record yet.
     pub fn affected(&self, changed: &[CodeId], out: &mut Vec<TestId>, alloc: Alloc<'_>) {
         let first = out.len();
-        let mut seen = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+        let mut seen = Set::with_hasher_in(FixedState::default(), alloc);
         for id in changed {
             if changed.len() > 1 && !seen.insert(*id) {
                 continue;

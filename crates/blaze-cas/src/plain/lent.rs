@@ -22,7 +22,8 @@ use core::fmt;
 use core::alloc::Allocator;
 
 use blaze_core::Driver;
-use blaze_hash::{BuildKeyHasher, Map, MapOpts};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
 use blaze_ids::{ContentId, crc32c};
 use blaze_int::Int;
 use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
@@ -625,7 +626,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A> {
     pub(crate) fn planted_in(store: Driven<D, A>, alloc: A, plant: LentPlant, visibility: Visibility) -> Lent<D, A> {
         let inner = Inner {
             store,
-            puts: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: alloc.clone(), capacity: None }),
+            puts: Map::with_hasher_in(BuildKeyHasher::default(), alloc.clone()),
             committed: 0,
             uncommitted_bytes: 0,
             counts: LentCounts::default(),
@@ -1001,7 +1002,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A> {
             } else {
                 CapVec::new()
             };
-            inner.puts.try_reserve(items.len()).map_err(|why| (0, allocation(why)))?;
+            inner.puts.try_reserve(items.len()).map_err(|why| (0, allocation(why.into())))?;
             ({  inner.buffers.order.try_reserve(items.len()) })
                 .map_err(|why| (0, allocation(why.into())))?;
             for (idx, &(key, tag, bytes, crc)) in items.iter().enumerate() {
@@ -1098,7 +1099,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A> {
                 Some(crc) => crc,
                 None => parts.iter().fold(record_crc(&key.0, tag, &[]), |crc, part| crc32c::extend(crc, part)),
             };
-            inner.puts.try_reserve(1).map_err(allocation)?;
+            inner.puts.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
             ({ inner.buffers.order.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
             let fits = inner.buffers.shared.last().zip(inner.buffers.shared_pending.last())
                 .is_some_and(|(arena, pending)| arena.can_fit_put(need, *pending));
@@ -1186,7 +1187,7 @@ impl<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> Lent<D, A> {
             }
             inner.buffers.chunks.len().checked_sub(1).ok_or_else(|| missing("locating a private chunk"))?
         };
-        inner.puts.try_reserve(1).map_err(allocation)?;
+        inner.puts.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
         ({ inner.buffers.order.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
         let index = arena_index("private arena chunks", chunk_at)?;
         let chunk = inner.buffers.chunks.get_mut(chunk_at).ok_or_else(|| missing("opening a private chunk"))?;

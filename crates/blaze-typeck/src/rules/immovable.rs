@@ -106,9 +106,9 @@ enum AstTask {
 
 /// Memoized immovability queries for one checked body.
 struct ImmovableCache<'a> {
-    ty_memo: blaze_hash::HashMap<Ty, bool, Alloc<'a>>,
-    adt_no_args_memo: blaze_hash::HashMap<ItemKey, bool, Alloc<'a>>,
-    checked_copy_adts: blaze_hash::IndexSet<ItemKey, Alloc<'a>>,
+    ty_memo: hashbrown::HashMap<Ty, bool, foldhash::fast::FixedState, Alloc<'a>>,
+    adt_no_args_memo: hashbrown::HashMap<ItemKey, bool, foldhash::fast::FixedState, Alloc<'a>>,
+    checked_copy_adts: indexmap::IndexSet<ItemKey, foldhash::fast::FixedState>,
     phantom_data: Option<ItemKey>,
     owned_box: Option<ItemKey>,
     copy_trait: Option<ItemKey>,
@@ -118,9 +118,9 @@ struct ImmovableCache<'a> {
 impl<'a> ImmovableCache<'a> {
     fn new_in(alloc: Alloc<'a>) -> Self {
         Self {
-            ty_memo: blaze_hash::HashMap::new_in(alloc),
-            adt_no_args_memo: blaze_hash::HashMap::new_in(alloc),
-            checked_copy_adts: blaze_hash::IndexSet::new_in(alloc),
+            ty_memo: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            adt_no_args_memo: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            checked_copy_adts: indexmap::IndexSet::with_hasher(foldhash::fast::FixedState::default()),
             phantom_data: None,
             owned_box: None,
             copy_trait: None,
@@ -140,7 +140,7 @@ impl<'a> ImmovableCache<'a> {
         &mut self,
         root_ty: Ty,
         no_args: Option<ItemKey>,
-        visited_no_args: &blaze_hash::HashSet<ItemKey, Alloc<'a>>,
+        visited_no_args: &hashbrown::HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'a>>,
         _: ExhaustedWorklist,
     ) {
         if let Some(root_k) = no_args {
@@ -187,8 +187,8 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         // Fast gate: check whether ANY type in this body could mention an ADT. Bodies that only
         // touch primitives / references / pointers pay one linear scan and zero `World` queries.
         let mut any_adt_candidate = false;
-        let mut seen_adts = blaze_hash::IndexSet::new_in(self.alloc);
-        let is_candidate = |ty: &mut C, raw: Ty, seen_adts: &mut blaze_hash::IndexSet<ItemKey, Alloc<'a>>| -> bool {
+        let mut seen_adts = indexmap::IndexSet::with_hasher(foldhash::fast::FixedState::default());
+        let is_candidate = |ty: &mut C, raw: Ty, seen_adts: &mut indexmap::IndexSet<ItemKey, foldhash::fast::FixedState>| -> bool {
             let t = ty.shallow_resolve(raw);
             let view = ty.view(t);
             if let TyView::Adt(k, _) = view {
@@ -651,7 +651,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                 if self.reads.impl_header(imp)?.is_some_and(|h| matches!(h.polarity, ImplPolarity::Positive)) {
                     // Build once on the diagnostic path, keeping the first expression for each ADT.
                     if anchors.is_none() {
-                        let mut index = blaze_hash::HashMap::new_in(self.alloc);
+                        let mut index = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
                         for (ix, &raw) in self.expr_ty.iter().enumerate() {
                             let t = self.ty.shallow_resolve(raw);
                             if let TyView::Adt(k, _) = self.ty.view(t) {
@@ -747,10 +747,10 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
 
         let mut envs = crate::scratch_vec::<EnvEntry<'w>>(self.alloc);
         let mut env_ranges = crate::scratch_vec::<(u32, u32)>(self.alloc);
-        let mut visited_no_args: blaze_hash::HashSet<ItemKey, Alloc<'a>> = blaze_hash::HashSet::new_in(self.alloc);
-        let mut visited_live: blaze_hash::HashSet<Ty, Alloc<'a>> = blaze_hash::HashSet::new_in(self.alloc);
-        let mut visited_portable: blaze_hash::HashSet<(ItemKey, PTy, Option<u32>), Alloc<'a>> =
-            blaze_hash::HashSet::new_in(self.alloc);
+        let mut visited_no_args: hashbrown::HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'a>> = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut visited_live: hashbrown::HashSet<Ty, foldhash::fast::FixedState, Alloc<'a>> = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut visited_portable: hashbrown::HashSet<(ItemKey, PTy, Option<u32>), foldhash::fast::FixedState, Alloc<'a>> =
+            hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
 
         let mut steps = 0usize;
 

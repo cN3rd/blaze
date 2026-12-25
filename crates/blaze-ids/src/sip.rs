@@ -27,25 +27,10 @@
 
 use core::hash::{BuildHasher, Hash, Hasher};
 
-use spin::Once;
+use std::sync::OnceLock as Once;
 
 /// [`LazyKey::get_or`]: a lazy key filled from a key its caller drew.
 mod drawn;
-
-// SAFETY: libc declares getentropy(void *, size_t) returning int under the C ABI.
-// The caller supplies writable storage for at most 256 bytes.
-#[cfg(not(windows))]
-unsafe extern "C" {
-    fn getentropy(buf: *mut u8, len: usize) -> i32;
-}
-
-// SAFETY: bcryptprimitives.dll exports ProcessPrng(PBYTE, SIZE_T) returning
-// a 32-bit BOOL with the Windows system calling convention.
-#[cfg(windows)]
-#[link(name = "bcryptprimitives", kind = "raw-dylib")]
-unsafe extern "system" {
-    fn ProcessPrng(pbdata: *mut u8, cbdata: usize) -> i32;
-}
 
 /// A SipHash key: what [`SipKey::hash`] is keyed by.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -60,8 +45,7 @@ impl SipKey {
     }
 
     /// A key from the operating system's randomness, unknown outside this process: for a
-    /// table nothing persists the layout of. Sixteen bytes of libc's `getentropy` (the
-    /// kernel's `getrandom` on Linux, `getentropy` on macOS, `random_get` on WASI), drawn
+    /// table nothing persists the layout of. Sixteen bytes of `std::random::SystemRng`, drawn
     /// afresh for each key, so no two calls give related keys. A refusal is a panic naming it
     /// (rule no-fallback): there is no weaker source to fall back to.
     ///
@@ -74,21 +58,8 @@ impl SipKey {
     /// [`LazyKey::get_or`]). Callers: intern/src/table.rs:48, and through [`LazyKey::get`]
     /// intern/src/intern.rs:62 and intern/src/intern_slice.rs:60.
     pub fn random() -> SipKey {
-        let mut bytes = [0_u8; 16];
-        #[cfg(not(windows))]
-        {
-            // SAFETY: `bytes` is 16 writable bytes, within `getentropy`'s limit of 256, and it
-            // writes no more than `len`.
-            let refused = unsafe { getentropy(bytes.as_mut_ptr(), bytes.len()) };
-            assert!(refused == 0, "getentropy refused 16 bytes for a SipHash key ({refused})");
-        }
-        #[cfg(windows)]
-        {
-            // SAFETY: `bytes` is 16 writable bytes; `ProcessPrng` writes at most `cbdata` bytes
-            // and retains no pointer past the call.
-            let ok = unsafe { ProcessPrng(bytes.as_mut_ptr(), bytes.len()) };
-            assert!(ok != 0, "ProcessPrng refused 16 bytes for a SipHash key ({ok})");
-        }
+        let mut bytes = [0; 16];
+        std::random::Rng::fill_bytes(&mut std::random::SystemRng, &mut bytes);
         let [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = bytes;
         SipKey::new(
             u64::from_le_bytes([a, b, c, d, e, f, g, h]),
@@ -203,8 +174,8 @@ impl Hasher for SipHasher {
             compress::<1>(&mut self.v, self.tail);
             rest = suffix;
         }
-        while let Some((chunk, tail)) = crate::fold::take_block::<8>(rest) {
-            compress::<1>(&mut self.v, u64::from_le_bytes(chunk));
+        while let Some((chunk, tail)) = rest.split_first_chunk::<8>() {
+            compress::<1>(&mut self.v, u64::from_le_bytes(*chunk));
             rest = tail;
         }
         self.tail = load(rest);
@@ -213,7 +184,7 @@ impl Hasher for SipHasher {
 
     #[inline]
     fn finish(&self) -> u64 {
-        finish::<1, 3>(self.v, (crate::word64(self.length) << 56) | self.tail)
+        finish::<1, 3>(self.v, ((self.length as u64) << 56) | self.tail)
     }
 
     #[inline]
@@ -238,14 +209,14 @@ impl Hasher for SipHasher {
 
     #[inline]
     fn write_u128(&mut self, it: u128) {
-        let (lo, hi) = crate::fold::halves(it);
+        let (lo, hi) = (it as u64, (it >> 64) as u64);
         self.short_write(lo, 8);
         self.short_write(hi, 8);
     }
 
     #[inline]
     fn write_usize(&mut self, it: usize) {
-        self.short_write(crate::word64(it), 8);
+        self.short_write(it as u64, 8);
     }
 
     #[inline]
@@ -346,9 +317,43 @@ fn finish<const C: usize, const D: usize>(mut v: [u64; 4], last: u64) -> u64 {
 pub(crate) fn sip<const C: usize, const D: usize>(key: SipKey, bytes: &[u8]) -> u64 {
     let mut v = init(key);
     let mut rest = bytes;
-    while let Some((chunk, tail)) = crate::fold::take_block::<8>(rest) {
-        compress::<C>(&mut v, u64::from_le_bytes(chunk));
+    while let Some((chunk, tail)) = rest.split_first_chunk::<8>() {
+        compress::<C>(&mut v, u64::from_le_bytes(*chunk));
         rest = tail;
     }
-    finish::<C, D>(v, (crate::word64(bytes.len()) << 56) | load(rest))
+
+    finish::<C, D>(v, ((bytes.len() as u64) << 56) | load(rest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SipKey, sip};
+    use core::hash::Hasher as _;
+
+    #[test]
+    fn persisted_siphash_layout_matches_reference() {
+        let key = SipKey::new(0x0706_0504_0302_0100, 0x0f0e_0d0c_0b0a_0908);
+        let message: Vec<u8> = (0..64).collect();
+        let sip24 = [
+            0x726f_db47_dd0e_0e31,
+            0x74f8_39c5_93dc_67fd,
+            0x0d6c_8009_d9a9_4f5a,
+            0x8567_6696_d7fb_7e2d,
+        ];
+        for (len, expected) in sip24.into_iter().enumerate() {
+            assert_eq!(sip::<2, 4>(key, &message[..len]), expected);
+        }
+        for [k0, k1] in [[0, 0], key.words(), [u64::MAX, 0x1234_5678_9abc_def0]] {
+            let key = SipKey::new(k0, k1);
+            for len in 0..=message.len() {
+                let mut reference = core::hash::SipHasher13::new_with_keys(k0, k1);
+                reference.write(&message[..len]);
+                assert_eq!(
+                    key.hash(&message[..len]),
+                    reference.finish(),
+                    "SipHash-1-3 of {len} bytes"
+                );
+            }
+        }
+    }
 }

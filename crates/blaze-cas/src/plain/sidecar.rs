@@ -18,7 +18,8 @@ use blaze_own::cap::VecCompat;
 use core::sync::atomic::{AtomicU8, Ordering};
 
 use blaze_core::Mapping;
-use blaze_hash::{BuildKeyHasher, Map, MapOpts};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
 use blaze_ids::{ContentId, crc32c};
 use blaze_int::Int;
 use blaze_keyed::store::ENTRY;
@@ -630,7 +631,7 @@ pub(super) fn probe_segment(accel: Option<SealedAccel<'_>>, run: &[u8], key: &Ke
 type DigestMap<T> = Map<[u8; 32], T, BuildKeyHasher, Kept>;
 
 fn digest_map<T>() -> DigestMap<T> {
-    Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: SIDECAR_ALLOC, capacity: None })
+    Map::with_hasher_in(BuildKeyHasher::default(), SIDECAR_ALLOC)
 }
 
 // The file id is derived from the digest. Generation, touch and lease changes

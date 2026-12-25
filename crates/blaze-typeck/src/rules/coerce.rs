@@ -31,7 +31,7 @@ const MAX_DYN_WALK: usize = 256;
 /// one queue slot, while distinct children cannot grow it past the walk limit.
 fn queue_dyn_node<T: Copy + Eq + core::hash::Hash>(
     work: &mut blaze_own::cap::Vec<T>,
-    visited: &mut blaze_hash::HashSet<T, blaze_own::Alloc<'_>>,
+    visited: &mut hashbrown::HashSet<T, foldhash::fast::FixedState, blaze_own::Alloc<'_>>,
     node: T
 ) -> Result<bool, Stop> {
     if !visited.insert(node) {
@@ -482,9 +482,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         if candidates.is_empty() {
             return Ok(false);
         }
-        let mut facing_dyn = blaze_hash::HashSet::new_in(self.alloc);
+        let mut facing_dyn = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let mut work = crate::scratch_vec(self.alloc);
-        let mut visited = blaze_hash::HashSet::new_in(self.alloc);
+        let mut visited = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let mut i = 0;
         while let Some(&(a, b)) = self.deferred.dyn_unsizes.get(i) {
             i += 1;
@@ -525,7 +525,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         pair: (TyView, TyView),
         tuples: bool,
         work: &mut blaze_own::cap::Vec<(Ty, Ty)>,
-        visited: &mut blaze_hash::HashSet<(Ty, Ty), blaze_own::Alloc<'_>>,
+        visited: &mut hashbrown::HashSet<(Ty, Ty), foldhash::fast::FixedState, blaze_own::Alloc<'_>>,
     ) -> Result<bool, Stop> {
         let (lx, ly) = if let (TyView::Adt(kx, lx), TyView::Adt(ky, ly)) = pair {
             if kx != ky {
@@ -559,7 +559,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     /// bound, returns `true` conservatively so callers do not miss a nested `dyn` target.
     fn ty_reaches_dyn(&mut self, t: Ty) -> Result<bool, Stop> {
         let mut work = crate::scratch_vec(self.alloc);
-        let mut visited = blaze_hash::HashSet::new_in(self.alloc);
+        let mut visited = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let t = self.ty.shallow_resolve(t);
         work.push(t);
         visited.insert(t);
@@ -639,7 +639,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             return Ok(false);
         }
         let mut work = crate::scratch_vec(self.alloc);
-        let mut visited = blaze_hash::HashSet::new_in(self.alloc);
+        let mut visited = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         work.push((a, b));
         visited.insert((a, b));
         let mut head = 0usize;
@@ -871,7 +871,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                 // Error unions usually have distinct nominal heads. Index those once
                 // instead of speculatively unifying every source with every target.
                 // An open head or repeated constructor still needs ambiguity probes.
-                let mut nominal = blaze_hash::HashMap::new_in(m.alloc);
+                let mut nominal = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), m.alloc);
                 for j in 0..nb {
                     let member = m.ty.list_get(lb, j);
                     let TyView::Adt(key, _) = m.view(member) else { break };
@@ -879,7 +879,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                         break;
                     }
                 }
-                let mut claimed = blaze_hash::HashSet::new_in(m.alloc);
+                let mut claimed = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), m.alloc);
                 for i in 0..na {
                     let ma = m.ty.list_get(la, i);
                     let candidates = if u32::try_from(nominal.len()) == Ok(nb) {

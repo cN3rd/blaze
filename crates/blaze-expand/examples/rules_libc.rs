@@ -201,7 +201,7 @@ fn main() {
     let mut queue: std::collections::VecDeque<CallAt> = calls.into_iter().collect();
     let top_calls = queue.len();
     let (mut pairs, mut expanded, mut diagnosed, mut refused, mut unresolved, mut cut) = (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
-    let mut digest = blaze_hash::Fnv1a64::new();
+    let mut digest = blaze_fnv::Fnv1a64::new();
     while let Some(call) = queue.pop_front() {
         let Some(&idx) = by_name.get(call.name.as_str()) else {
             unresolved += 1;

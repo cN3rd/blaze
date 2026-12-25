@@ -15,7 +15,8 @@ use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 
 use blaze_format::rows;
-use blaze_hash::{BuildKeyHasher, Map, MapOpts};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
 use blaze_ids::{ContentId, crc32c};
 use blaze_int::{Cast, Int};
 use blaze_own::{AllocFailure, Erased, cap::Vec as CapVec};
@@ -1876,11 +1877,8 @@ impl Manifest {
                 return Err(short());
             }
             let mut manifest = Manifest { generation, segments: Vec::with_capacity_in(s, Global), ..Manifest::default() };
-            let mut local: Map<u64, (), BuildKeyHasher, Global> = Map::new(MapOpts {
-                hasher: BuildKeyHasher::default(),
-                alloc: Global,
-                capacity: (r > 0).then_some(s),
-            });
+            let mut local: Map<u64, (), BuildKeyHasher, Global> =
+                Map::with_capacity_and_hasher_in(if r > 0 { s } else { 0 }, BuildKeyHasher::default(), Global);
             for i in 0..s {
                 let at = MANIFEST_HEADER + SEGMENT_ROW * i;
                 let fields = RowFields::read(bytes, at);
@@ -1911,11 +1909,8 @@ impl Manifest {
                 retired.push(Retired { id, log, since_ns: u64_at(bytes, at + 16), lost });
             }
             let mut leases = Vec::with_capacity_in(l, Global);
-            let mut lease_holders: Map<u64, (), BuildKeyHasher, Global> = Map::new(MapOpts {
-                hasher: BuildKeyHasher::default(),
-                alloc: Global,
-                capacity: if l > 1 { Some(l) } else { None },
-            });
+            let mut lease_holders: Map<u64, (), BuildKeyHasher, Global> =
+                Map::with_capacity_and_hasher_in(if l > 1 { l } else { 0 }, BuildKeyHasher::default(), Global);
             for i in 0..l {
                 let at = rows + LEASE_ROW * i;
                 if u32_at(bytes, at + 44) != 0 {

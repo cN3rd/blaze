@@ -3903,7 +3903,7 @@ fn analyze_witness_free_pure_layout<'a>(
     // Index each spelling once, keeping the first matching input for tuple checks.
     // The full body matters for shadowing, but only its stripped tokens are value uses.
     let inner = strip_unsafe_and_semi(body);
-    let mut names = Covariant::new(blaze_hash::Map::empty(), scratch);
+    let mut names = Covariant::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
     let mut next_use = CapVec::new();
     { let alloc = scratch;
         for (i, &pat) in param_pats.iter().enumerate() {
@@ -4187,7 +4187,7 @@ fn analyze_witness_free_impl_and_adts<'a>(
     let fn_where = witness_where(header_after_params);
     let mut usage = { CapVec::with_capacity(param_count.min(4096)) };
     let mut param_names = {  CapVec::with_capacity(param_count.min(4096)) };
-    let mut by_name = Covariant::new(blaze_hash::Map::empty(), scratch);
+    let mut by_name = Covariant::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
     for p in 0..param_count {
         let (param, span, toks, impl_where) = if p < parent_count {
             (parent_params.get(p), impl_gen_span, impl_toks, impl_where_toks)
@@ -4340,7 +4340,7 @@ struct WitnessWalk<'f, 's> {
     facts: Option<&'f dyn AnalysisFacts>,
     phantom_data: Option<ItemKey>,
     stack: CapVec<(PTy, WalkCtx, bool)>,
-    seen: Covariant<'s, blaze_hash::Set<u128>>,
+    seen: Covariant<'s, hashbrown::HashSet<u128, foldhash::fast::FixedState>>,
     adt_deps: CapVec<ItemKey>,
 }
 
@@ -4350,7 +4350,7 @@ impl<'f, 's, 'a> WitnessWalk<'f, 's> {
             facts,
             phantom_data,
             stack: CapVec::new(),
-            seen: Covariant::new(blaze_hash::Set::empty(), scratch),
+            seen: Covariant::new(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch),
             adt_deps: CapVec::new(),
         }
     }
@@ -5090,7 +5090,7 @@ struct LayoutName {
 
 fn is_direct_tuple_return(
     inner: &[(&str, parser::SyntaxKind)],
-    names: &blaze_hash::Map<&str, LayoutName>,
+    names: &hashbrown::HashMap<&str, LayoutName, foldhash::fast::FixedState>,
     sig: &blaze_typeck::FnSig<'_>,
 ) -> bool {
     let Ok(PNode::Tuple(out_list)) = sig.types.node(sig.output) else {
@@ -5835,7 +5835,7 @@ struct CheckedWalkCx<'r, 'f, 's> {
 
 impl<'e> CheckedWalkCx<'_, '_, '_> {
     fn pack_edges(&mut self, alloc: Alloc<'_>) -> Result<(), PolyError> {
-        let mut seen = Covariant::new(blaze_hash::Set::empty(), alloc);
+        let mut seen = Covariant::new(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut unique = 0;
         for i in 0..self.call_edges.len() {
             let mut edge = *self.call_edges.as_slice().get(i).ok_or(PolyError::TableFull)?;
@@ -6843,8 +6843,8 @@ pub fn analyze_witness_plan<'a>(
 
         // Index by the checked table's immutable argument slices. Keep output
         // rows in encounter order, including traits consulted for discarded bounds.
-        let mut seen_traits = Covariant::new(blaze_hash::Set::empty(), alloc);
-        let mut bound_index = Covariant::new(blaze_hash::Map::<(u32, ItemKey, &[PTy]), usize>::empty(), alloc);
+        let mut seen_traits = Covariant::new(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut bound_index = Covariant::new(hashbrown::HashMap::<(u32, ItemKey, &[PTy]), usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut visit_witness_callee = |cx: &mut CheckedWalkCx<'_, '_, '_>,
                                         call_expr: blaze_typeck::ExprId,
                                         overloaded_call: bool,
@@ -7171,8 +7171,8 @@ fn encode_ground_forest(
     let base = out.len();
 
     let mut spans = CapVec::new();
-    let mut by_bytes = Covariant::new(blaze_hash::Map::empty(), alloc);
-    let mut memo = Covariant::new(blaze_hash::Map::<PTy, u32>::empty(), alloc);
+    let mut by_bytes = Covariant::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut memo = Covariant::new(hashbrown::HashMap::<PTy, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     // Pending heads stack in the same buffer. Closing a child restores its parent's bytes.
     let mut node_buf = CapVec::new();
     let mut frames = CapVec::new();
@@ -7345,7 +7345,7 @@ fn encode_pnode_head(node: PNode, out: &mut CapVec<u8>, ground: bool) -> Result<
 
 fn write_forest_node(
     spans: &mut CapVec<(u32, u32, u32)>,
-    by_bytes: &mut blaze_hash::Map<u64, u32>,
+    by_bytes: &mut hashbrown::HashMap<u64, u32, foldhash::fast::FixedState>,
     node_bytes: &[u8],
     out: &mut CapVec<u8>,
     base: usize,
@@ -7354,7 +7354,7 @@ fn write_forest_node(
     use blaze_format::WriteBuffer;
     // Hashes only index collision chains. Compare the complete encoded bytes for identity.
     // Links are one-based so zero terminates a chain, while IDs on the wire start at zero.
-    let head = by_bytes.entry(blaze_hash::fnv1a_64(node_bytes)).or_insert(0);
+    let head = by_bytes.entry(blaze_fnv::fnv1a_64(node_bytes)).or_insert(0);
     let mut link = *head;
     while link != 0 {
         let &(start, len, next) = spans.as_slice().get(u32_idx(link) - 1).ok_or(PolyError::TableFull)?;

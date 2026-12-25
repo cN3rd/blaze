@@ -17,7 +17,7 @@
 //!
 //! # Measured
 //!
-//! `examples/codec.rs` compares a push against `blaze_hash::HashMap` (the same FixedState hash,
+//! `examples/codec.rs` compares a push against `hashbrown::HashMap` (the same FixedState hash,
 //! hashbrown's layout) and std's SipHash map, each building the codes and values too. Against
 //! blaze-hash's map: not yet measured.
 
@@ -30,7 +30,7 @@ use core::{
     marker::PhantomData,
 };
 
-use blaze_hash::FixedState;
+use foldhash::fast::FixedState;
 use blaze_int::Int;
 use blaze_own::{AllocFailure, Erased, Refused, Vec, cap};
 
@@ -59,7 +59,7 @@ pub struct Dict<C: Id, K: Hash + Eq, A: Allocator + Clone> {
 #[inline]
 fn hash32<K: Hash + ?Sized>(value: &K) -> u32 {
     // The low half: the slot index is its low bits.
-    FixedState.hash_one(value).truncate_to::<u32>()
+    FixedState::default().hash_one(value).truncate_to::<u32>()
 }
 
 /// Visit each slot at most once, including when the table has no empty slot.

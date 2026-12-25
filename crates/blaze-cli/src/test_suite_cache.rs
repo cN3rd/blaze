@@ -27,7 +27,10 @@ use blaze_code::datum::DatumView;
 use blaze_code::record::{Space, Symbol as CodeSymbol};
 use blaze_tier::record::read as read_record;
 use blaze_engine::SVec;
-use blaze_hash::{BuildKeyHasher, FixedState, Map, MapOpts, Set, SetOpts};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_ladder::body_ids::{
     Begun, BodyIds as _, DeclaredList, EntryBuffer, EntryForm, Form as _, How, Make, Order, Pending, RowKind, Scratch, Stepped, Unkeyed, Walk, WalkError, each_item,
     instance_key,
@@ -427,8 +430,8 @@ impl bstd::error::Why for Ignore {
 impl<'a> ChildSent<'a> {
     pub(crate) fn new(alloc: Alloc<'a>) -> ChildSent<'a> {
         ChildSent {
-            told: Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
-            sent_records: Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
+            told: Set::with_hasher_in(BuildKeyHasher::default(), alloc),
+            sent_records: Set::with_hasher_in(BuildKeyHasher::default(), alloc),
             warm_cursor: 0,
         }
     }
@@ -505,18 +508,18 @@ impl<'h> SuiteCache<'h> {
             scratch: Scratch::new_in(tables),
             list: DeclaredList::new_in(tables),
             maker: None,
-            verified_closed: Set::new(SetOpts { hasher: FixedState, alloc: tables, capacity: None }),
-            verified_workspace: Set::new(SetOpts { hasher: FixedState, alloc: tables, capacity: None }),
+            verified_closed: Set::with_hasher_in(FixedState::default(), tables),
+            verified_workspace: Set::with_hasher_in(FixedState::default(), tables),
             verified_dirty: false,
-            code_keys: Set::new(SetOpts { hasher: FixedState, alloc: tables, capacity: None }),
-            toolchain_keys: Set::new(SetOpts { hasher: FixedState, alloc: tables, capacity: None }),
+            code_keys: Set::with_hasher_in(FixedState::default(), tables),
+            toolchain_keys: Set::with_hasher_in(FixedState::default(), tables),
             code_keys_dirty: false,
-            pubs: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: tables, capacity: None }),
-            datums: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: tables, capacity: None }),
-            by_record: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: tables, capacity: None }),
+            pubs: Map::with_hasher_in(BuildKeyHasher::default(), tables),
+            datums: Map::with_hasher_in(BuildKeyHasher::default(), tables),
+            by_record: Map::with_hasher_in(BuildKeyHasher::default(), tables),
             warm_order: { let alloc = tables; CapScratch::new(alloc) },
-            in_flight: Map::new(MapOpts { hasher: FixedState, alloc: tables, capacity: None }),
-            unkeyed_entries: Map::new(MapOpts { hasher: FixedState, alloc: tables, capacity: None }),
+            in_flight: Map::with_hasher_in(FixedState::default(), tables),
+            unkeyed_entries: Map::with_hasher_in(FixedState::default(), tables),
             next_epoch: 1,
         }
     }
@@ -756,7 +759,7 @@ impl<'h> SuiteCache<'h> {
             entry: CapScratch<u8>,
         }
         let mut staged = { CapScratch::new(alloc) };
-        let mut seen_statics: Set<[u8; 32], FixedState, Alloc<'_>> = Set::new_in(alloc);
+        let mut seen_statics: Set<[u8; 32], FixedState, Alloc<'_>> = Set::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut next = 0usize;
         while let Some(&at) = static_work.get(next) {
             next += 1;
@@ -1407,7 +1410,7 @@ impl<'h> SuiteCache<'h> {
     /// Releases one child's waiter count on `(row, epoch)` (e.g. on child drop, timeout, or late
     /// wake). Abandons the underlying `Walk` row only when the last waiter leaves.
     pub(crate) fn release_in_flight(&mut self, row: usize, epoch: u64, private_retry: bool) {
-        let blaze_hash::hash_map::Entry::Occupied(mut entry) = self.in_flight.entry(row) else { return };
+        let hashbrown::hash_map::Entry::Occupied(mut entry) = self.in_flight.entry(row) else { return };
         let flight = entry.get_mut();
         if flight.epoch != epoch {
             return;
@@ -1755,7 +1758,7 @@ impl<'h> SuiteCache<'h> {
         let mut flat_datums = { let alloc = scratch; CapScratch::new(alloc) };
         let mut group_meta = { let alloc = scratch; CapScratch::with_capacity(syms.len(), alloc) };
         let mut queue = { let alloc = scratch; CapScratch::new(alloc) };
-        let mut seen_statics = guard(blaze_hash::Set::with_hasher(BuildKeyHasher::default()), scratch);
+        let mut seen_statics = guard(hashbrown::HashSet::with_hasher(BuildKeyHasher::default()), scratch);
 
         for &sym in syms.iter() {
             let Some(entry) = self.pubs.get(&sym) else {
@@ -1936,7 +1939,7 @@ fn encode_boot_frontier(
     out: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) {
-    let mut row_to_idx = guard(blaze_hash::Map::empty(), alloc);
+    let mut row_to_idx = guard(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut ordered = CapScratch::new(alloc);
     let mut chain = CapScratch::new(alloc);
 
@@ -2314,9 +2317,9 @@ fn preflight_entry_wire_bytes(
     };
 
     let mut seen_told: Set<[u8; 32], BuildKeyHasher, Alloc<'_>> =
-        Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc: scratch_alloc, capacity: None });
+        Set::with_hasher_in(BuildKeyHasher::default(), scratch_alloc);
     let mut seen_records: Set<[u8; 32], BuildKeyHasher, Alloc<'_>> =
-        Set::new(SetOpts { hasher: BuildKeyHasher::default(), alloc: scratch_alloc, capacity: None });
+        Set::with_hasher_in(BuildKeyHasher::default(), scratch_alloc);
     let mut work_named: CapScratch<Symbol> = { let alloc = scratch_alloc; CapScratch::with_capacity(entry.named.len(), alloc) };
     {  work_named.extend_from_slice(entry.named.as_slice()); }
 
@@ -2424,7 +2427,7 @@ mod purity_module_tests {
 mod preflight_tests {
     use super::{
         Alloc, BuildKeyHasher, CachedDatum, CachedPub, CapScratch, ChildSent, CodeKey, Covariant, Datum, Map,
-        MapOpts, Needs, RecordId, Symbol, Vec, preflight_entry_wire_bytes,
+        Needs, RecordId, Symbol, Vec, preflight_entry_wire_bytes,
     };
     use crate::run_parent::wire_out;
 
@@ -2449,7 +2452,7 @@ mod preflight_tests {
         let mut d1_named = { CapScratch::new(alloc) };
         d1_named.push(d2_sym);
         let mut datums: Map<[u8; 32], CachedDatum, BuildKeyHasher, Alloc<'static>> =
-            Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None });
+            Map::with_hasher_in(BuildKeyHasher::default(), alloc);
         datums.insert(
             d1_sym.0,
             CachedDatum {

@@ -1,6 +1,6 @@
 //! Drive macro expansion as the cells resolve each call, then write the module scopes.
 
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_id::ItemKey;
 use crate::guarded::{Guarded, GuardedVec, guard};
 use blaze_own::{Alloc, Bump};
@@ -60,7 +60,7 @@ impl core::fmt::Display for Unwritten {
 /// `names.preludes.extern.decl`: an `extern crate` at the root adds its name to the extern
 /// prelude), sorted by name: none of them is a name the prelude had before.
 pub(crate) struct Solved<'a> {
-    pub done: HashMap<ItemKey, Resolved<'a, &'a str>, Alloc<'a>>,
+    pub done: HashMap<ItemKey, Resolved<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>>,
     pub added_externs: GuardedVec<'a, (&'a str, ItemKey)>,
     /// Final `#[macro_use]` prelude in canonical expanded source order, when a macro-expanded
     /// crate-root `#[macro_use] extern crate` modified it.
@@ -193,7 +193,7 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
         keys.extend(c.modules.iter().filter(|m| !m.foreign && !m.unread && m.text != FragId::MAX).map(|m| m.key));
         keys.sort_unstable();
         let extra_recorded = records.as_ref().map_or(0, |r| r.recorded.borrow().len());
-        let mut done: HashMap<ItemKey, Resolved<'a, &'a str>, Alloc<'a>> = HashMap::with_capacity_in(keys.len() + extra_recorded, out_alloc);
+        let mut done: HashMap<ItemKey, Resolved<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_capacity_and_hasher_in(keys.len() + extra_recorded, foldhash::fast::FixedState::default(), out_alloc);
         let batch_scopes = par_workers > 1 && keys.len() >= 16;
         if let Some(shared_alloc) = par_alloc.filter(|_| batch_scopes) {
             // `&Cells` and `&WriteIndex` are read-only during `Cells::scope`; swapping `c.alloc`

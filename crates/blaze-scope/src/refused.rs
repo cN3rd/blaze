@@ -17,7 +17,7 @@ use blaze_own::cap::VecCompat;
 use core::cell::Cell;
 
 use blaze_expand::{ExpandCx, HostAsk, HostError, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_id::{CrateItemKey, ItemKey};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, Bump};
@@ -142,8 +142,8 @@ impl<C: ExpandCx> ExpandCx for Watched<'_, '_, C> {
 /// reaches the scope). A call whose module has no scope here (no call the lowering knows) is
 /// written nowhere: its `NamesNote::Expand` names it.
 pub(crate) fn write_refused<'a>(
-    done: &mut HashMap<ItemKey, Resolved<'a, &'a str>, Alloc<'a>>,
-    expansions: &HashMap<ItemKey, Expansion<'a>, Alloc<'a>>,
+    done: &mut HashMap<ItemKey, Resolved<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>>,
+    expansions: &HashMap<ItemKey, Expansion<'a>, foldhash::fast::FixedState, Alloc<'a>>,
     alloc: Alloc<'a>,
 ) {
     let mut refused = Vec::new();

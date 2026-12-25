@@ -17,7 +17,8 @@
 //! evaluation alone (rule 25); a writer that wants another order sorts once where it writes.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::cap::{CompactVec, Vec as CapVec};
 use blaze_own::{Alloc, DropWith};
 
@@ -141,7 +142,7 @@ pub struct ReadLog<'a> {
 impl<'a> ReadLog<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> ReadLog<'a> {
         ReadLog {
-            ids: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            ids: Map::with_hasher_in(FixedState::default(), alloc),
             rows: CapVec::new(),
             seg: SegLog::new_in(alloc),
             lo: 0,
@@ -159,7 +160,7 @@ impl<'a> ReadLog<'a> {
             return Ok(id);
         }
         let id = crate::error::row(self.rows.len())?;
-        self.ids.try_reserve(1).map_err(SolveError::Allocation)?;
+        self.ids.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
         { 
             self.rows.push(r);
         }

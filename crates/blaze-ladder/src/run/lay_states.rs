@@ -500,8 +500,8 @@ fn order_and_lay<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
     let mut all = CapVec::new();
     // Keep first-seen order in the vectors, with constant-time membership across rounds.
     let key = |c: CoroutineOf| (c.owner, c.owner_args, c.ordinal);
-    let mut ordered = Covariant::new(Set::empty(), alloc);
-    let mut queued = Covariant::new(Set::empty(), alloc);
+    let mut ordered = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut queued = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut pending = { <[_]>::to_vec(roots) };
     let mut rounds = 0usize;
     while !pending.is_empty() {
@@ -630,7 +630,7 @@ fn build_laid<'a, P: FrontEnd>(
     // its body: a callee coroutine laid and built ahead of its own owner fn has not been pulled
     // by the caller's own `pull_constants`.
     if program.evaluates_at_args() {
-        let mut seen = Covariant::new(Set::empty(), alloc);
+        let mut seen = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut missing = CapVec::new();
         let mut needs = crate::front2::const_at::Needs::new_in(alloc);
         for &c in all.iter() {
@@ -847,7 +847,7 @@ fn lay_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
             .map_err(|_| BuildError::Malformed { what: "a coroutine environment past the ground table" })?;
         {
             let env_tys = { <[_]>::to_vec(env_slice) };
-            let mut named = Covariant::new(Set::empty(), alloc);
+            let mut named = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
             for (f, &ty) in done.env_fields_by::<blaze_build::layout::BuildEnv>(block).zip(env_tys.iter()) {
                 if !f.is_whole() || f.how != blaze_typeck::CaptureKind::ByValue {
                     continue;

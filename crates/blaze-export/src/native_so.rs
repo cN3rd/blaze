@@ -71,7 +71,7 @@
 //! but the sonames, every table in a fixed order, no time, no build id of the machine.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Image, Region, TlsReloc};
 use blaze_native::layout::Layout;
@@ -383,13 +383,13 @@ pub fn write<'a>(image: &Image<'a>, soname: &str, out: &mut Vec<u8>, alloc: Allo
     // `dlsym(handle, ...)` on RTLD_LOCAL guest libraries able to resolve `log2`/`sin`/`fmod` etc.),
     // then each distinct soname in the image's order.
     let mut needed = <[_]>::to_vec(&[elf::LIBC, elf::LIBM]);
-    let mut seen = Map::<&str, ()>::empty();
+    let mut seen = Map::<&str, (), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for library in image.libraries.iter() {
         if library.platform() != image.platform {
             return Err(SoError::Library { name: library.library().name });
         }
         let soname = library.install();
-        if soname != elf::LIBC && soname != elf::LIBM && seen.try_insert(soname, ()).map_err(|e| SoError::Alloc(e.why))?.is_none() {
+        if soname != elf::LIBC && soname != elf::LIBM && seen.insert(soname, ()).is_none() {
             needed.push(soname);
         }
     }

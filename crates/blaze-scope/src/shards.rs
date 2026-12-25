@@ -4,7 +4,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::guarded::GuardedVec;
 use parking_lot::RwLock;
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_id::ItemKey;
 use blaze_own::Alloc;
 
@@ -28,7 +28,7 @@ pub(crate) fn shard_of_item_key(key: ItemKey) -> usize {
 }
 
 struct ReadMapShard<'a, K, V> {
-    map: RwLock<HashMap<K, V, Alloc<'a>>>,
+    map: RwLock<HashMap<K, V, foldhash::fast::FixedState, Alloc<'a>>>,
     count: AtomicUsize,
 }
 
@@ -42,7 +42,7 @@ impl<'a, K: Eq + core::hash::Hash, V> ShardedReadMap<'a, K, V> {
         let mut shards = GuardedVec::with_capacity_in(SHARDS, alloc);
         for _ in 0..SHARDS {
             shards.push(CachePadded::new(ReadMapShard {
-                map: RwLock::new(HashMap::new_in(alloc)),
+                map: RwLock::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
                 count: AtomicUsize::new(0),
             }));
         }
@@ -140,7 +140,7 @@ impl<'a, K: Eq + core::hash::Hash, V> ShardedReadMap<'a, K, V> {
         false
     }
 
-    pub(crate) fn drain_into(self, dst: &mut HashMap<K, V, Alloc<'a>>) {
+    pub(crate) fn drain_into(self, dst: &mut HashMap<K, V, foldhash::fast::FixedState, Alloc<'a>>) {
         let extra = self.len();
         if extra > 0 {
             dst.reserve(extra);
@@ -155,9 +155,9 @@ impl<'a, K: Eq + core::hash::Hash, V> ShardedReadMap<'a, K, V> {
         }
     }
 
-    pub(crate) fn into_map(self, alloc: Alloc<'a>) -> HashMap<K, V, Alloc<'a>> {
+    pub(crate) fn into_map(self, alloc: Alloc<'a>) -> HashMap<K, V, foldhash::fast::FixedState, Alloc<'a>> {
         let total = self.len();
-        let mut out = HashMap::with_capacity_in(total, alloc);
+        let mut out = HashMap::with_capacity_and_hasher_in(total, foldhash::fast::FixedState::default(), alloc);
         self.drain_into(&mut out);
         out
     }

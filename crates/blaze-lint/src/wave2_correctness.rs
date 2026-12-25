@@ -4,7 +4,8 @@ use blaze_own::cap::VecCompat;
 use super::Anchor;
 use crate::engine::{K, NO_MATCH_POS};
 use crate::wave1::{CheckSpec, Tokens, check_spec};
-use blaze_hash::{FixedState, Map};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::Vec};
 use crate::{LintError, Span, SyntaxFinding};
 
@@ -240,7 +241,7 @@ struct ImplBody {
 pub(crate) struct State<'a> {
     active: u128,
     attrs: PendingAttrs,
-    types: crate::LintOutput<'a, Map<(usize, u64), TypeFacts>>,
+    types: crate::LintOutput<'a, Map<(usize, u64), TypeFacts, foldhash::fast::FixedState>>,
     enumeration: Option<(usize, usize, Repr)>,
     implementation: Option<ImplBody>,
 }
@@ -251,7 +252,7 @@ impl<'a> State<'a> {
         (active != 0).then(|| Self {
             active,
             attrs: PendingAttrs::default(),
-            types: crate::LintOutput::keep(Map::with_hasher(FixedState), alloc),
+            types: crate::LintOutput::keep(Map::with_hasher(FixedState::default()), alloc),
             enumeration: None,
             implementation: None,
         })
@@ -354,9 +355,9 @@ impl<'a> State<'a> {
         out: &mut Vec<SyntaxFinding>
     ) -> Result<(), LintError> {
         let spelling = v.at(name);
-        let key = (parent, blaze_hash::fnv1a_64(spelling.as_bytes()));
+        let key = (parent, blaze_fnv::fnv1a_64(spelling.as_bytes()));
         let facts = { let alloc = self.types.allocator();
-            self.types.columns_mut().try_entry(key)?.or_insert(TypeFacts { name: v.span(name, name), seen: 0 })
+            self.types.columns_mut().entry(key).or_insert(TypeFacts { name: v.span(name, name), seen: 0 })
         };
         if facts.name.of(v.text) != spelling {
             return Ok(());

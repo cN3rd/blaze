@@ -55,7 +55,7 @@ use blaze_driver::source_scan::scan_stage2_unsafe_tokens;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::ABSENT;
 use blaze_drive::{Input, Key, Kind, Locate, Name};
-use blaze_core::SharedSet;
+use papaya::HashSet as SharedSet;
 use blaze_engine::{Buffer, CellDigests, CellId, Done, Phase, Planned, SVec, Stage, Stands, Task, View};
 use blaze_id::ItemKey;
 use blaze_ids::{ContentId, Hasher};
@@ -2286,7 +2286,7 @@ struct MemberSetupCtx<'s, 'f, 'r, 'snap> {
     setup_records: &'s LazyScopeRecords<'snap>,
     setup_dep_files: &'s DependencyFiles,
     snapshot: &'snap StoreSnapshot,
-    expansion_keys: &'s SharedSet<Key, SharedAlloc<'static>>,
+    expansion_keys: &'s SharedSet<Key, foldhash::fast::FixedState>,
     board: &'s crate::engine_status::Board<'s>,
     clock: &'s Clock,
     heap: &'static blaze_own::Heap,
@@ -2635,10 +2635,13 @@ fn execute_member_job<'f, 'r, 'snap>(
                                 for &(_, alias) in block_locals[from..].iter().take_while(|(exp, _)| *exp == block) {
                                     // Most entries never see a block alias. Build the two indexes
                                     // only at the first one and keep the queue's source order.
-                                    let (queued_blocks, called_keys) = alias_indexes.get_or_insert_with(|| (
-                                        blaze_hash::HashSet::from_iter_in(keys.iter().copied(), worker_g),
-                                        blaze_hash::HashSet::from_iter_in(entry_called.iter().copied(), worker_g),
-                                    ));
+                                    let (queued_blocks, called_keys) = alias_indexes.get_or_insert_with(|| {
+                                        let mut queued = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), worker_g);
+                                        queued.extend(keys.iter().copied());
+                                        let mut called = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), worker_g);
+                                        called.extend(entry_called.iter().copied());
+                                        (queued, called)
+                                    });
                                     let asked_alias = blaze_ladder::front2::keys::asked_key(records, alias);
                                     if called_keys.insert(asked_alias) {
                                         {  entry_called.push(asked_alias); }
@@ -3560,7 +3563,7 @@ fn queue_or_complete_stage1_member<'f, 'r, 'h, 'snap>(
     let mut held_kept = CapVec::new();
     let mut not_held_kept = { let alloc = g; Scratch::new(alloc) };
     if slot.again.is_none() {
-        let mut held_slots = blaze_hash::HashSet::new_in(g);
+        let mut held_slots = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), g);
         for &(file, at) in files.iter() {
             let one = ctx.handles.outlined.get(bstd::int::idx(at)).ok_or_else(|| CliError::Text { what: "held member outline missing" })?;
             held_slots.insert(one.name);
@@ -3693,7 +3696,7 @@ fn visit_stage1_member<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
         .and_then(|view| view.member(slot.place))
         .and_then(|kept| {
             let rec::MemberState::Held(held) = &kept.state else { return None };
-            let mut known = blaze_hash::HashSet::new_in(g);
+            let mut known = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), g);
             if !found.is_empty() {
                 for file in crate::engine_body_plan::member_files(kept) {
                     known.insert(file);
@@ -5286,7 +5289,7 @@ struct StandingFileEntry {
 enum StandingFileState {
     Missing,
     NoMultiHolder,
-    Multi(blaze_hash::Map<Name, StandingFileEntry, blaze_hash::BuildKeyHasher, blaze_own::Alloc<'static>>),
+    Multi(hashbrown::HashMap<Name, StandingFileEntry, foldhash::fast::FixedState, blaze_own::Alloc<'static>>),
 }
 
 /// Coordinator-only lazy per-file cache for [`BodiesStage::standing_view`], turning O(F * N)
@@ -5294,7 +5297,7 @@ enum StandingFileState {
 struct StandingViewCache {
     alloc: blaze_own::Alloc<'static>,
     outlined_tag: (usize, usize),
-    files: blaze_hash::Map<Name, StandingFileState, blaze_hash::BuildKeyHasher, blaze_own::Alloc<'static>>,
+    files: hashbrown::HashMap<Name, StandingFileState, foldhash::fast::FixedState, blaze_own::Alloc<'static>>,
 }
 
 impl StandingViewCache {
@@ -5302,11 +5305,7 @@ impl StandingViewCache {
         StandingViewCache {
             alloc,
             outlined_tag: (0, 0),
-            files: blaze_hash::Map::new(blaze_hash::MapOpts {
-                hasher: blaze_hash::BuildKeyHasher::default(),
-                alloc,
-                capacity: None,
-            }),
+            files: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
         }
     }
 }
@@ -6260,7 +6259,7 @@ fn open_stretch_records<'n>(
     procs: Option<&'n crate::proc_runner::ProcRunner<'static>>,
     env: Option<&'n blaze_scope::crate_env::CrateEnv<'n>>,
     snapshot: &'n StoreSnapshot,
-    expansion_keys: &'n SharedSet<Key, SharedAlloc<'static>>,
+    expansion_keys: &'n SharedSet<Key, foldhash::fast::FixedState>,
     expansion_cache: Option<&'n crate::front_load::SharedExpansionCache>,
     clock: &'n Clock,
     frame: &'n Frame,
@@ -6341,14 +6340,14 @@ const MOST_SHARED_VERIFIED: usize = 1 << 18;
 /// proofs shared across stretches so repeated imports of unchanged frozen heads skip BLAKE3
 /// fn-text re-hashing (rule 74).
 struct SharedVerifiedTexts {
-    set: SharedSet<blaze_ladder::front2::tables::head::VerifiedTextKey, SharedAlloc<'static>>,
+    set: SharedSet<blaze_ladder::front2::tables::head::VerifiedTextKey, foldhash::fast::FixedState>,
     count: CachePadded<AtomicUsize>,
 }
 
 impl SharedVerifiedTexts {
     fn new(heap: &'static blaze_own::Heap) -> Self {
         Self {
-            set: SharedSet::new_in(heap.shared()),
+            set: SharedSet::with_hasher(foldhash::fast::FixedState::default()),
             count: CachePadded::new(AtomicUsize::new(0)),
         }
     }
@@ -6584,7 +6583,7 @@ impl BodyDepFlights {
 pub(crate) struct Prepared<'s, 'f, 'r> {
     /// The store's committed snapshot, for lazy expansion texts.
     snapshot: crate::store::SharedSnapshot,
-    expansion_keys: SharedSet<Key, SharedAlloc<'static>>,
+    expansion_keys: SharedSet<Key, foldhash::fast::FixedState>,
     /// Admitted payloads are shared across Heads and Bodies. Each stretch retains only
     /// distinct compressed payloads it actually needs beyond the shared cache's limits.
     expansion_cache: blaze_own::Arc<crate::front_load::SharedExpansionCache, SharedAlloc<'static>>,
@@ -6771,7 +6770,7 @@ pub(crate) struct BodyRunner<'v, 'f, 'r> {
     procs: Option<&'static crate::proc_runner::ProcRunner<'static>>,
     groups: &'v [Group<'f, 'r>],
     snapshot: &'v StoreSnapshot,
-    expansion_keys: &'v SharedSet<Key, SharedAlloc<'static>>,
+    expansion_keys: &'v SharedSet<Key, foldhash::fast::FixedState>,
     expansion_cache: &'v crate::front_load::SharedExpansionCache,
     verified_texts: &'v SharedVerifiedTexts,
     dep_flights: &'v BodyDepFlights,
@@ -7604,7 +7603,7 @@ impl<'f> BodiesStage<'f> {
         let snapshot: &StoreSnapshot = snapshot_owner.as_ref();
         // In the request's heap through its handle that crosses threads: the body workers insert
         // (a frame is one thread's, and the set's `insert` takes a `'static` allocator).
-        let expansion_keys: SharedSet<Key, SharedAlloc<'static>> = SharedSet::new_in(heap.shared());
+        let expansion_keys: SharedSet<Key, foldhash::fast::FixedState> = SharedSet::with_hasher(foldhash::fast::FixedState::default());
         let stopped_out = |stage: &mut BodiesStage<'f>, reach, snapshot_owner, expansion_keys| {
             stage.reach = reach;
             let procs = handles.names.and_then(|inputs| inputs.stage().names.as_ref()).and_then(|names| names.procs());
@@ -7721,7 +7720,7 @@ impl<'f> BodiesStage<'f> {
         let unit_cells = found.as_ref().map(|f| f.holders.unit_cells(&f.grains, heap.alloc()));
         // Each reach rank's unit among the found units (by its `CrateScope` name), once a phase.
         let mut by_rank: Scratch<Option<u32>> = { let alloc = heap.alloc(); Scratch::new(alloc) };
-        let mut outside_seen = blaze_hash::HashSet::new_in(heap.alloc());
+        let mut outside_seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), heap.alloc());
         if let (Some(found), Some(reach)) = (found.as_ref(), reach.as_ref()) {
             {  by_rank.extend((0..reach.len()).map(|rank| reach.unit(rank).and_then(|one| found.holders.unit_named(one.unit)))); }
         }
@@ -8463,7 +8462,7 @@ impl<'f> BodiesStage<'f> {
     /// the files it reaches and does not hold, row key and uncovered bodies), unvisited: no names
     /// record asked, no environment made, no items record opened, no module tree walked. Every
     /// member visited ([`EveryMember`]) gives the same outputs; both write the record.
-    fn groups<'r, O: OpenWorld, S: SetupInputs>(&mut self, cx: &Cx, store: &mut dyn crate::store::Store<'r>, read: &mut EngineRecords<'r>, handles: &Handles<'_, '_, '_, '_>, view: &(impl CellDigests + ?Sized), _plants: RowPlants, frame: &'f Frame, snapshot: &StoreSnapshot, expansion_keys: &SharedSet<Key, SharedAlloc<'static>>, owed: &[u32], asked: Entered<'_>) -> Result<Result<Found<'f, 'r>, Stop<'f>>, CliError> {
+    fn groups<'r, O: OpenWorld, S: SetupInputs>(&mut self, cx: &Cx, store: &mut dyn crate::store::Store<'r>, read: &mut EngineRecords<'r>, handles: &Handles<'_, '_, '_, '_>, view: &(impl CellDigests + ?Sized), _plants: RowPlants, frame: &'f Frame, snapshot: &StoreSnapshot, expansion_keys: &SharedSet<Key, foldhash::fast::FixedState>, owed: &[u32], asked: Entered<'_>) -> Result<Result<Found<'f, 'r>, Stop<'f>>, CliError> {
         let Entered { tasks, rows, reach: plan_reach } = asked;
         let heap = handles.env.heap;
         let g = heap.alloc();
@@ -8859,12 +8858,8 @@ impl<'f> BodiesStage<'f> {
                             let erased = blaze_own::Erased::new(frame);
                             let cuts = crate::engine_plan_cfg::file_cuts(one, erased.handle())?;
                             let mut views = { let alloc = erased.handle(); Scratch::new(alloc) };
-                            let mut map: blaze_hash::Map<Name, StandingFileEntry, blaze_hash::BuildKeyHasher, blaze_own::Alloc<'static>> =
-                                blaze_hash::Map::new(blaze_hash::MapOpts {
-                                    hasher: blaze_hash::BuildKeyHasher::default(),
-                                    alloc: cache.alloc,
-                                    capacity: None,
-                                });
+                            let mut map: hashbrown::HashMap<Name, StandingFileEntry, foldhash::fast::FixedState, blaze_own::Alloc<'static>> =
+                                hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), cache.alloc);
                             for part in record.parts.iter().filter(|part| matches!((part.name.kind, part.locate), (Kind::BodyCheck, Locate::Source(_)))) {
                                 let cut = crate::engine_plan_cfg::part_cut(cuts.as_ref(), part);
                                 {  reach.views_into(file, cut, &mut views); }
@@ -9537,7 +9532,7 @@ struct FrozenScope<'a> {
     /// Owners resolve even ambiguous prefixes to the first crate in reader order.
     /// Certification below instead excludes all ambiguous prefixes.
     first_by_prefix: crate::engine_heads::FirstByPrefix,
-    by_prefix: blaze_hash::Map<u64, CertifiedCrate, blaze_hash::BuildKeyHasher, SharedAlloc<'a>>,
+    by_prefix: hashbrown::HashMap<u64, CertifiedCrate, foldhash::fast::FixedState, SharedAlloc<'a>>,
     targets: Vec<CertifiedTarget, SharedAlloc<'a>>,
     target_count: u32,
 }
@@ -9562,7 +9557,7 @@ impl<'a> FrozenScope<'a> {
     ) -> Result<Self, &'static str> {
         let crate_count = records.crate_count();
         let shared = SharedAlloc::global();
-        let mut first_by_prefix = blaze_hash::Map::with_capacity_and_hasher_in(crate_count, blaze_hash::BuildKeyHasher::default(), shared);
+        let mut first_by_prefix = hashbrown::HashMap::with_capacity_and_hasher_in(crate_count, foldhash::fast::FixedState::default(), shared);
         let mut keys = {
             let mut keys = crate::guarded::Scratch::with_capacity(crate_count, alloc);
             keys.extend((0..crate_count).filter_map(|k| {
@@ -9575,9 +9570,11 @@ impl<'a> FrozenScope<'a> {
         };
         keys.sort_unstable_by_key(|&(prefix, _)| prefix);
         let capacity = crate_count.min(usize::try_from(grains.frozen_count()).unwrap_or(crate_count));
-        let mut by_prefix = blaze_hash::Map::with_capacity_and_hasher_in(capacity, blaze_hash::BuildKeyHasher::default(), shared);
+        let mut by_prefix = hashbrown::HashMap::with_capacity_and_hasher_in(capacity, foldhash::fast::FixedState::default(), shared);
         let mut targets = Vec::with_capacity_in(capacity, shared);
-        let mut ordinals = blaze_hash::HashMap::<CellId, u32, _>::with_capacity_in(capacity, alloc);
+        let mut ordinals = hashbrown::HashMap::<CellId, u32, foldhash::fast::FixedState, _>::with_capacity_and_hasher_in(
+            capacity, foldhash::fast::FixedState::default(), alloc,
+        );
         let mut target_count = 0u32;
         let mut intern = |target: CertifiedTarget| -> Result<u32, &'static str> {
             let id = target.cell();
@@ -9724,7 +9721,7 @@ struct ImplBucketWidener<'w> {
     own_tables: Option<Name>,
     own_widened: bool,
     own_buckets: crate::guarded::Scratch<[u8; 16]>,
-    foreign: crate::guarded::Guarded<'w, blaze_hash::Map<Name, ForeignImplState, blaze_hash::BuildKeyHasher>>,
+    foreign: crate::guarded::Guarded<'w, hashbrown::HashMap<Name, ForeignImplState, foldhash::fast::FixedState>>,
     last_widened: Option<Name>,
     collapsed: u64,
 }
@@ -9735,7 +9732,7 @@ impl<'w> ImplBucketWidener<'w> {
             own_tables,
             own_widened: false,
             own_buckets: { crate::guarded::Scratch::new(alloc) },
-            foreign: crate::guarded::guard(blaze_hash::Map::with_hasher(blaze_hash::BuildKeyHasher::default()), alloc),
+            foreign: crate::guarded::guard(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()), alloc),
             last_widened: None,
             collapsed: 0,
         }
@@ -10228,7 +10225,7 @@ struct RunQueues<'p> {
 /// need not have a callee column. Keep those obligations in priority order
 /// behind the checked frontier. Each index and each alias chain is consumed once.
 struct BodyDemand<'p> {
-    by_item: blaze_hash::HashMap<blaze_typeck::ItemKey, usize, SharedAlloc<'p>>,
+    by_item: hashbrown::HashMap<blaze_typeck::ItemKey, usize, foldhash::fast::FixedState, SharedAlloc<'p>>,
     aliases: SVec<'p, (usize, Option<usize>)>,
     admitted: SVec<'p, bool>,
     ready: SVec<'p, (u32, usize)>,
@@ -10238,12 +10235,12 @@ struct BodyDemand<'p> {
 
 /// The inline entry batch has no stealing queue. Preserve its typed calls
 /// across Engine admission, indexed by checker identity rather than file rank.
-pub(crate) type CheckedEdges = SharedSet<blaze_typeck::ItemKey, SharedAlloc<'static>>;
+pub(crate) type CheckedEdges = SharedSet<blaze_typeck::ItemKey, foldhash::fast::FixedState>;
 
 impl<'p> BodyDemand<'p> {
     fn new(count: usize, alloc: SharedAlloc<'p>) -> Self {
         Self {
-            by_item: blaze_hash::HashMap::with_capacity_in(count, alloc),
+            by_item: hashbrown::HashMap::with_capacity_and_hasher_in(count, foldhash::fast::FixedState::default(), alloc),
             aliases: SVec::with_capacity_in(count, alloc),
             admitted: SVec::from_elem_in(false, count, alloc),
             ready: SVec::with_capacity_in(count, alloc),
@@ -11167,7 +11164,7 @@ struct LazyBodySeed<'k, 'ht, 'hs, 'r, 'm, 'n, 't> {
     index_reads: core::cell::Cell<u64>,
     lang_refused: core::cell::Cell<Option<&'static str>>,
     inner: core::cell::OnceCell<Result<LazyFreezer<'n>, LangIndexRefused>>,
-    failures: core::cell::RefCell<blaze_hash::Map<[u8; blaze_ladder::front2::tables::head::WANT_BYTES], blaze_ladder::front2::tables::head::OwnedCellFailure, blaze_hash::FixedState, blaze_own::Alloc<'static>>>,
+    failures: core::cell::RefCell<hashbrown::HashMap<[u8; blaze_ladder::front2::tables::head::WANT_BYTES], blaze_ladder::front2::tables::head::OwnedCellFailure, foldhash::fast::FixedState, blaze_own::Alloc<'static>>>,
 }
 
 impl<'k, 'ht, 'hs: 'n, 'r, 'm, 'n, 't> LazyBodySeed<'k, 'ht, 'hs, 'r, 'm, 'n, 't> {
@@ -11629,11 +11626,7 @@ where
             index_reads: core::cell::Cell::new(0),
             lang_refused: core::cell::Cell::new(None),
             inner: core::cell::OnceCell::new(),
-            failures: core::cell::RefCell::new(blaze_hash::Map::new(blaze_hash::MapOpts {
-                hasher: blaze_hash::FixedState,
-                alloc: g,
-                capacity: None,
-            })),
+            failures: core::cell::RefCell::new(hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), g)),
         }),
     };
     let seed = seed_owner.as_ref();
@@ -11810,7 +11803,7 @@ where
             let mut reads = { let alloc = w; Scratch::new(alloc) };
             // Sibling items often share constant sources and coarse targets. Deduplicate
             // these by their complete retained identities across the entry.
-            let mut entry_shared = (one.items.len() > 1).then(|| DistinctIds::new_in(w));
+            let mut entry_shared = (one.items.len() > 1).then(|| DistinctIds::with_hasher_in(foldhash::fast::FixedState::default(), w));
             let mut raw_blooms = Vec::new_in(sc);
             let mut semantic_deps = Vec::new_in(sc);
             let offered_before = evaluated.tally().offered;
@@ -13151,7 +13144,7 @@ impl EvalReads {
     }
 }
 
-type DistinctIds<'w> = blaze_hash::HashSet<CellId, blaze_own::Alloc<'w>>;
+type DistinctIds<'w> = hashbrown::HashSet<CellId, foldhash::fast::FixedState, blaze_own::Alloc<'w>>;
 
 /// Place each raw read according to the command's scope strategy. Only row_of asks the view
 /// for a digest, after the evaluator, the plan and the data-file reads have all joined.
@@ -13192,7 +13185,7 @@ fn widen<'w, 'n, 's: 'n, S: crate::engine_scope_reads::ScopeReads, R: ?Sized + C
     mem: &mut BodyMem,
 ) -> (DistinctIds<'w>, Option<(Name, Cell)>) {
     let mut unfrozen = None;
-    let mut wide = DistinctIds::new_in(work);
+    let mut wide = DistinctIds::with_hasher_in(foldhash::fast::FixedState::default(), work);
     #[cfg(test)]
     let own_key = group.crates.own().map(|own| own.records.key);
     #[cfg(test)]
@@ -13425,11 +13418,7 @@ pub(crate) struct RecordBodyScopes<'a, S> {
     prepares: &'a blaze_scope::prepares::Prepares<'a>,
     stretch: StretchBump<'a>,
     memo: core::cell::RefCell<
-        blaze_hash::HashMap<
-            ItemKey,
-            Result<&'a blaze_scope::body_scope::BodyScopeView<'a>, blaze_ladder::front2::locals::NoBodyScope>,
-            blaze_own::Alloc<'a>,
-        >,
+        hashbrown::HashMap<ItemKey, Result<&'a blaze_scope::body_scope::BodyScopeView<'a>, blaze_ladder::front2::locals::NoBodyScope>, foldhash::fast::FixedState, blaze_own::Alloc<'a>>,
     >,
     refusals: core::cell::RefCell<Scratch<blaze_scope::body_scope::BodyScopeRefusal<'a>>>,
 }
@@ -13456,7 +13445,7 @@ impl<'a, S: blaze_scope::resolve::SourceTexts<'a>> RecordBodyScopes<'a, S> {
             sources,
             prepares,
             stretch,
-            memo: core::cell::RefCell::new(blaze_hash::HashMap::new_in(alloc)),
+            memo: core::cell::RefCell::new(hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
             refusals: core::cell::RefCell::new({ Scratch::new(alloc) }),
         }
     }
@@ -15507,7 +15496,7 @@ use super::{
                 let _ = final_widener.observe(id.of, id.cell.0);
             }
         }
-        let mut wide = DistinctIds::new_in(w);
+        let mut wide = DistinctIds::with_hasher_in(foldhash::fast::FixedState::default(), w);
         let mut mem = BodyMem::default();
         final_widener.emit_into(&mut wide, &mut mem);
 
@@ -15622,7 +15611,7 @@ use super::{
                 let _ = final_widener.observe(id.of, id.cell.0);
             }
         }
-        let mut wide = DistinctIds::new_in(alloc);
+        let mut wide = DistinctIds::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut mem = BodyMem::default();
         final_widener.emit_into(&mut wide, &mut mem);
         assert_eq!(wide.len(), CRATES);
@@ -15745,7 +15734,7 @@ use super::{
                     let _ = final_widener.observe(id.of, id.cell.0);
                 }
             }
-            let mut wide = DistinctIds::new_in(alloc);
+            let mut wide = DistinctIds::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
             let mut mem = BodyMem::default();
             final_widener.emit_into(&mut wide, &mut mem);
             let mut out: Scratch<CellId> = { Scratch::with_capacity(wide.len(), alloc) };

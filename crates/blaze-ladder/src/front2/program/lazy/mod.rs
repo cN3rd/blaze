@@ -62,7 +62,9 @@ use super::{
     checker_of, tc,
 };
 
-use blaze_hash::{HashMap as Map, Map as CapMap, Set as CapSet};
+use hashbrown::HashMap as Map;
+use hashbrown::HashMap as CapMap;
+use hashbrown::HashSet as CapSet;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
 use crate::guarded::{Covariant, dedup_sorted};
 
@@ -218,7 +220,7 @@ struct Rows<'n> {
     cols: FnRows<Alloc<'n>>,
     /// Every row's path, symbol and export, end to end.
     text: CapString,
-    by_key: Covariant<'n, CapMap<ItemKey, u32>>,
+    by_key: Covariant<'n, CapMap<ItemKey, u32, foldhash::fast::FixedState>>,
 }
 
 impl<'n> Rows<'n> {
@@ -226,7 +228,7 @@ impl<'n> Rows<'n> {
         Rows {
             cols: FnRows::new_in(alloc),
             text: CapString::new(),
-            by_key: Covariant::new(CapMap::empty(), alloc),
+            by_key: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
         }
     }
 
@@ -407,7 +409,7 @@ struct LazyConsts<'n, S> {
     bucket_index: RefCell<Option<crate::front2::buckets::BucketIndex>>,
     /// Evaluated constant bit patterns (and primitive types when known) reused across frozen heads
     /// in this program.
-    cached_bits: RefCell<Covariant<'static, CapMap<blaze_id::ItemKey, (u128, Option<blaze_typeck::PNode>)>>>,
+    cached_bits: RefCell<Covariant<'static, CapMap<blaze_id::ItemKey, (u128, Option<blaze_typeck::PNode>), foldhash::fast::FixedState>>>,
     /// Optional shared front-end cache attached to the owning [`LazyProgram`].
     shared: &'n SharedFrontSlot,
     /// The program's allocator (`LazyProgram::over`'s): the lazily built `index` and the kept
@@ -508,7 +510,7 @@ struct DirectSeedState<'n> {
     enc_scratch: crate::front2::head_record::EncodeScratch<'static>,
     buf: blaze_surface::RecordBytes<'static>,
     import_cache: crate::front2::tables::head::FrozenImportCache<'n>,
-    failed: Covariant<'static, CapSet<[u8; crate::front2::tables::head::WANT_BYTES]>>,
+    failed: Covariant<'static, CapSet<[u8; crate::front2::tables::head::WANT_BYTES], foldhash::fast::FixedState>>,
     transfers: u32,
 }
 
@@ -793,7 +795,7 @@ impl<'n, S: NamesSource<'n>> crate::front2::tables::seeds::HeadSeed<'n> for Lazy
                 enc_scratch: crate::front2::head_record::EncodeScratch::new_in(self.alloc),
                 buf: blaze_surface::RecordBytes::new_in(self.alloc),
                 import_cache: crate::front2::tables::head::FrozenImportCache::with_shared_verified(self.alloc, self.verified_bridge),
-                failed: Covariant::new(CapSet::empty(), self.alloc),
+                failed: Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc),
                 transfers: 0,
             }
         });
@@ -857,7 +859,7 @@ pub struct LazyProgram<'n, S: NamesSource<'n> = &'n Names<'n>> {
     /// The object table of each `dyn` principal a checked body's types name, and of every
     /// supertrait under it, made once per trait: the seam's `object_trait` (fill.rs
     /// `body_objects`).
-    objects: HashMap<ItemKey, ObjectTable, Alloc<'n>>,
+    objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState, Alloc<'n>>,
     /// Each async block's state recipe, made with its owner body's check (front2
     /// coroutine_recipes.rs `recipes_of`, as `Front2Program` makes them), sorted by (owner,
     /// ordinal): the seam's `coroutine_recipe`. Kept past `done` (a later instance's state of the
@@ -896,23 +898,23 @@ pub struct LazyProgram<'n, S: NamesSource<'n> = &'n Names<'n>> {
     /// Each crate's members keyed as their containers' heads key them, made the first time a
     /// key of the crate is asked that the key map and targeted container probes do not know
     /// (lazy/locate.rs).
-    member_rows: RefCell<Map<usize, locate::MemberIndex<'n>, Alloc<'n>>>,
+    member_rows: RefCell<Map<usize, locate::MemberIndex<'n>, foldhash::fast::FixedState, Alloc<'n>>>,
     /// Retain the immutable complete index after the first shared lookup. Subsequent
     /// member resolutions need no shard lock, even after shared cache saturation.
-    shared_members: RefCell<Map<usize, locate::SharedIndex, Alloc<'n>>>,
+    shared_members: RefCell<Map<usize, locate::SharedIndex, foldhash::fast::FixedState, Alloc<'n>>>,
     opaque_owners: opaque::Owners<'n>,
     /// Inactive inference caches. The current crate's cache lives in Store so
     /// check::RoundCx can replay reads and roll back incomplete rounds.
-    facts_by_crate: Map<usize, tc::infer::FactCache<'static>, Alloc<'n>>,
+    facts_by_crate: Map<usize, tc::infer::FactCache<'static>, foldhash::fast::FixedState, Alloc<'n>>,
     free_live: CapVec<u32>,
     /// Per-crate targeted member index over `#[lang]` containers alone, built lazily before
     /// falling back to a full crate-wide `member_rows` scan so `core`/`std` lang trait methods
     /// (e.g. `PartialEq::eq` in `assert_eq!`) resolve in O(lang items) with zero `each_item` scan.
-    lang_member_rows: RefCell<Map<usize, locate::MemberIndex<'n>, Alloc<'n>>>,
+    lang_member_rows: RefCell<Map<usize, locate::MemberIndex<'n>, foldhash::fast::FixedState, Alloc<'n>>>,
     /// Per-crate cache of body-local item derivation chains built once on the first unhinted
     /// `locate_local` miss in a crate (lazy/locate.rs), turning repeated O(crate_fns) lex-scans
     /// into O(1) lookups.
-    local_rows: Map<usize, locate::LocalIndex<'n>, Alloc<'n>>,
+    local_rows: Map<usize, locate::LocalIndex<'n>, foldhash::fast::FixedState, Alloc<'n>>,
     /// Monomorphized specializations of generic `inline for` functions (`FrontEnd::specialized_row`,
     /// `FrontEnd::specialize_inline_for`), created on demand per `(orig, concrete_args)`.
     inline_for_specs: CapVec<crate::front2::inline_for::SpecRow>,
@@ -1049,7 +1051,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                 index: RefCell::new(None),
                 prepared,
                 bucket_index: RefCell::new(None),
-                cached_bits: RefCell::new(Covariant::new(CapMap::empty(), alloc)),
+                cached_bits: RefCell::new(Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
                 shared: shared_slot,
                 alloc,
             })));
@@ -1092,7 +1094,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             live: CapVec::new(),
             const_values: CapVec::new(),
             statics: crate::front2::statics::Statics { values: Vec::new_in(Global), kinds: Vec::new_in(Global), foreign: Vec::new_in(Global) },
-            objects: HashMap::new_in(alloc),
+            objects: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             recipes: Vec::new_in(Global),
             start: None,
             langs,
@@ -1106,13 +1108,13 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             export_override_crates: CapVec::new(),
             export_bindings: RefCell::new(front_end::ExportBindings::new_in(alloc)),
             site_cache: RefCell::new(seam_rules::SiteCache::new_in(alloc)),
-            member_rows: RefCell::new(Map::new_in(alloc)),
-            shared_members: RefCell::new(Map::new_in(alloc)),
+            member_rows: RefCell::new(Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
+            shared_members: RefCell::new(Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
             opaque_owners: opaque::Owners::new_in(alloc),
-            facts_by_crate: Map::new_in(alloc),
+            facts_by_crate: Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             free_live: CapVec::new(),
-            lang_member_rows: RefCell::new(Map::new_in(alloc)),
-            local_rows: Map::new_in(alloc),
+            lang_member_rows: RefCell::new(Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
+            local_rows: Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             inline_for_specs: CapVec::new(),
             fixed_spell: Spelling::fixed(),
             adt_scanned_tys: 0,

@@ -2503,12 +2503,12 @@ fn entry_roots<'a>(harness: bool, names: NamesRecords<'_>, test: LibKey, exports
 /// test and avoiding a per-test `Frame::new` allocation in `EntryCheck`. Borrowed strictly
 /// synchronously, never across `.await` (rule 27).
 pub(crate) struct RootsCache<'a, T = Roots> {
-    rows: blaze_hash::Map<u32, T, blaze_hash::FixedState, Alloc<'a>>,
+    rows: hashbrown::HashMap<u32, T, foldhash::fast::FixedState, Alloc<'a>>,
 }
 
 impl<'a, T> RootsCache<'a, T> {
     pub(crate) fn new(alloc: Alloc<'a>) -> Self {
-        Self { rows: blaze_hash::Map::new(blaze_hash::MapOpts { hasher: blaze_hash::FixedState, alloc, capacity: None }) }
+        Self { rows: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc) }
     }
 
     pub(crate) fn contains(&self, row: u32) -> bool {

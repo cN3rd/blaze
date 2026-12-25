@@ -25,7 +25,8 @@ use core::mem::size_of;
 
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{Kind, Name};
-use blaze_hash::{DigestKey, DigestState, Map, MapOpts, fold_part};
+use foldhash::fast::FixedState as DigestState;
+use hashbrown::HashMap as Map;
 use blaze_own::brand::replace_linear;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, BTreeMap, DropWith, LinearGuard, SharedAlloc};
@@ -97,12 +98,12 @@ fn rank_of(map: &[u32], id: u32) -> Result<u32, ReaderIndexOverflow> {
 /// allocator so a heavy phase does not pin idle scratch for the rest of the request.
 const TAIL_RETAIN_BYTES: usize = 64 * 1024;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct NameKey(pub(crate) Name);
 
-impl DigestKey for NameKey {
+impl NameKey {
     #[inline(always)]
-    fn digest_word(&self) -> u64 {
+    pub(crate) fn digest_word(&self) -> u64 {
         // A crate prefix can be shared. Mix each word before the next XOR
         // so even identical adjacent words cannot cancel each other.
         crate::cell_table::fold_words(u64::from(self.0.kind.wire_byte()), &self.0.subject.0)
@@ -167,18 +168,10 @@ pub(crate) fn merge_readers(
     Ok(())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct CompactCell {
     of: u32,
     cell: Cell,
-}
-
-impl DigestKey for CompactCell {
-    #[inline(always)]
-    fn digest_word(&self) -> u64 {
-        let owner = fold_part(0, u64::from(self.of));
-        crate::cell_table::fold_words(owner, &self.cell.0)
-    }
 }
 
 /// One sealed compact edge: 8 bytes packed as `u64` = `(cell_u32 << 32) | (reader_u31 << 1) | reads_bit`.
@@ -1146,7 +1139,7 @@ impl<'a> Paired<'a> {
         let had_map = self.name_map.capacity();
         let had_vec = self.names.capacity();
         ({  self.names.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
-        self.name_map.try_get_or_insert_with(&key, |&key| (key, id))?;
+        self.name_map.entry(key).or_insert(id);
         {  self.names.push(name) };
         self.allocations = self.allocations.saturating_add(u64::from(self.names.capacity() != had_vec))
             .saturating_add(u64::from(self.name_map.capacity() != had_map));
@@ -1161,7 +1154,7 @@ impl<'a> Paired<'a> {
         let had_map = self.cell_map.capacity();
         let had_vec = self.cells.capacity();
         ({  self.cells.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
-        self.cell_map.try_get_or_insert_with(&key, |&key| (key, cid))?;
+        self.cell_map.entry(key).or_insert(cid);
         {  self.cells.push(key) };
         self.allocations = self.allocations.saturating_add(u64::from(self.cells.capacity() != had_vec))
             .saturating_add(u64::from(self.cell_map.capacity() != had_map));
@@ -1438,9 +1431,9 @@ impl<'a> ReaderIndex<'a> for Paired<'a> {
         Paired {
             alloc,
             names: CapVec::new(),
-            name_map: Map::new(MapOpts { hasher: DigestState, alloc, capacity: None }),
+            name_map: Map::with_hasher_in(DigestState::default(), alloc),
             cells: CapVec::new(),
-            cell_map: Map::new(MapOpts { hasher: DigestState, alloc, capacity: None }),
+            cell_map: Map::with_hasher_in(DigestState::default(), alloc),
             runs: CapVec::new(),
             tail: CapVec::new(),
             scratch: CapVec::new(),
@@ -1461,13 +1454,13 @@ impl<'a> ReaderIndex<'a> for Paired<'a> {
             ({  self.names.try_reserve(est_names) }).map_err(blaze_own::AllocFailure::from)?;
             self.allocations = self.allocations.saturating_add(u64::from(self.names.capacity() != h1));
             let h2 = self.name_map.capacity();
-            self.name_map.try_reserve(est_names)?;
+            self.name_map.try_reserve(est_names).map_err(blaze_own::AllocFailure::from)?;
             self.allocations = self.allocations.saturating_add(u64::from(self.name_map.capacity() != h2));
             let h3 = self.cells.capacity();
             ({  self.cells.try_reserve(est_cells) }).map_err(blaze_own::AllocFailure::from)?;
             self.allocations = self.allocations.saturating_add(u64::from(self.cells.capacity() != h3));
             let h4 = self.cell_map.capacity();
-            self.cell_map.try_reserve(est_cells)?;
+            self.cell_map.try_reserve(est_cells).map_err(blaze_own::AllocFailure::from)?;
             self.allocations = self.allocations.saturating_add(u64::from(self.cell_map.capacity() != h4));
         }
         Ok(())
@@ -1658,7 +1651,7 @@ impl<'a> ReaderIndex<'a> for Mapped<'a> {
 mod compact_reader_edits_tests {
     use blaze_own::cap::VecCompat;
 use super::{
-        Alloc, CapVec, Cell, CellId, CompactEdge, CompactParts, DigestKey, EDGE_PAGE, EdgeRun, EditsRepr,
+        Alloc, CapVec, Cell, CellId, CompactEdge, CompactParts, EDGE_PAGE, EdgeRun, EditsRepr,
         Kind, MAX_READER_ID, Mapped, Name, NameKey, Paired, Plant, ReaderEdits, ReaderIndex,
         ReaderIndexOverflow, SMap, TailEdge, canonicalize, cell_index, edge_cell, edge_pages,
         edge_pair_key, edge_reader, edge_reads, guard_column, merge_compact_runs, merge_readers,

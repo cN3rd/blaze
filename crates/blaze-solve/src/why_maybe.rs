@@ -23,7 +23,8 @@
 //! that needs a row not kept ends at [`Leaf::NotKept`], named, never a guess.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::cap::SmallVec;
 use blaze_own::{Alloc, DropWith, LenIdx, Vec};
 
@@ -195,7 +196,7 @@ const _: () = assert!(core::mem::size_of::<MaybeColumns>() == 72);
 impl<'a> MaybeLog<'a> {
     pub(crate) fn new_in(alloc: Alloc<'a>) -> MaybeLog<'a> {
         MaybeLog {
-            index: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            index: Map::with_hasher_in(FixedState::default(), alloc),
             columns: guard(MaybeColumns { rows: SmallVec::new(), cands: SmallVec::new(), notes: SmallVec::new() }, alloc),
         }
     }

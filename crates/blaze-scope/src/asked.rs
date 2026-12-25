@@ -17,7 +17,7 @@
 //! prints is no stable form, and the text cost a buffer per question.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::{Domain, Hasher};
 use blaze_own::blaze_int::idx;
@@ -146,14 +146,14 @@ pub(crate) mod plant {
 /// ([`encode`]) sorts and deduplicates questions independently of worker order.
 pub(crate) struct Asked<'a> {
     questions: Mutex<GuardedVec<'a, Question<'a>>>,
-    macros: RwLock<HashMap<ItemKey, ContentId, Alloc<'a>>>,
+    macros: RwLock<HashMap<ItemKey, ContentId, foldhash::fast::FixedState, Alloc<'a>>>,
 }
 
 impl<'a> Asked<'a> {
     pub(crate) fn new_in(alloc: Bump<'a>) -> Asked<'a> {
         Asked {
             questions: Mutex::new(GuardedVec::new_in(alloc.alloc())),
-            macros: RwLock::new(HashMap::new_in(alloc.alloc())),
+            macros: RwLock::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc.alloc())),
         }
     }
 
@@ -508,7 +508,7 @@ pub(crate) fn check<'a>(bytes: &'a [u8], now: &dyn Fn(CrateItemKey) -> Option<Op
     }
     let mut slots: GuardedVec<'a, Option<Dep<'a>>> = GuardedVec::with_capacity_in(n, alloc);
     let mut index = GuardedVec::with_capacity_in(n, alloc);
-    let mut by_prefix = HashMap::new_in(alloc);
+    let mut by_prefix = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut moved = GuardedVec::new_in(alloc);
     for _ in 0..n {
         let key = CrateItemKey(r.id("a handed crate's key")?);

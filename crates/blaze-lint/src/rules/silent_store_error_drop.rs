@@ -4,7 +4,7 @@
 
 use blaze_own::cap::VecCompat;
 use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, path_end};
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::Vec};
 use crate::engine::K;
 use crate::loop_tokens::is_map_or_set_type_name;
@@ -37,20 +37,20 @@ fn error_type(v: &View<'_, '_>, at: usize) -> bool {
 /// including receivers in earlier assignments, before later shadowing.
 pub(crate) struct Bindings<'u> {
     next: usize,
-    active: Map<&'u str, usize>,
+    active: Map<&'u str, usize, foldhash::fast::FixedState>,
     restore: Vec<(usize, &'u str, Option<usize>)>,
     scopes: Vec<(usize, usize)>,
     functions: Vec<(usize, bool)>,
-    last_use: Map<&'u str, usize>,
-    declarations: Map<usize, usize>,
+    last_use: Map<&'u str, usize, foldhash::fast::FixedState>,
+    declarations: Map<usize, usize, foldhash::fast::FixedState>,
 }
 
 impl<'u> Bindings<'u> {
     pub(crate) fn new() -> Self {
         Self {
-            next: 0, active: Map::empty(), restore: Vec::new(),
-            scopes: Vec::new(), functions: Vec::new(), last_use: Map::empty(),
-            declarations: Map::empty(),
+            next: 0, active: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), restore: Vec::new(),
+            scopes: Vec::new(), functions: Vec::new(), last_use: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            declarations: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         }
     }
 
@@ -470,7 +470,7 @@ mod tests {
             "fn f() { let r#x = r#store.get(k); x.ok() }",
             "fn f(x: Result<T, StoreError>) { x.ok() }",
             "fn f() { { let store = HashMap::new(); } store.get(k).ok() }",
-            "fn f() { { let snap = Map::empty(); } let _ = snap.read(k); }",
+            "fn f() { { let snap = Map::with_hasher(foldhash::fast::FixedState::with_seed(0)); } let _ = snap.read(k); }",
             "fn f() { self.keyed.get_hinted(k, h).ok() }",
         ] {
             assert_eq!(kinds(R, src), ["discard"], "{src}");
@@ -486,8 +486,8 @@ mod tests {
             "fn f() { convert(snapshot.get(k)?).ok() }",
             "fn f() { env.get(k).ok(); json.get(k).ok(); map.get(k).ok(); }",
             "fn f() { let _ = HashMap::get(m, k); let _ = tree.get(k); }",
-            "fn f(store: &HashMap<K, V>) { let _ = store.get(k); }",
-            "fn f(r#store: &HashMap<K, V>) { let _ = store.get(k); }",
+            "fn f(store: &HashMap<K, V, foldhash::fast::FixedState>) { let _ = store.get(k); }",
+            "fn f(r#store: &HashMap<K, V, foldhash::fast::FixedState>) { let _ = store.get(k); }",
             "fn f() { let x = store.get(k)?; x.ok() }",
             "fn f() { let x = store.get(k); self.x.ok(); other::x.ok() }",
             "fn f() { let x = store.get(k); let x = read(); x.ok() }",

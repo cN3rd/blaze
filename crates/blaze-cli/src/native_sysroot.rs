@@ -34,7 +34,8 @@ use blaze_core::Mapping;
 use parking_lot::{Mutex, Condvar};
 use blaze_core::wait::{Clock as WaitClockTrait, Deadline, Parker, Waited};
 use blaze_fetch::{FileBytes, PackView};
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_ids::producer::Producers;
 use blaze_ladder::crates::{DirShelf, ShelfFile};
@@ -1496,7 +1497,7 @@ const _: fn() = || {
 impl HostSysrootSingleflight {
     pub(crate) fn new_in(shared: SharedAlloc<'static>) -> Self {
         Self {
-            slots: Mutex::new(Map::new(MapOpts { hasher: FixedState, alloc: shared, capacity: None }),
+            slots: Mutex::new(Map::with_hasher_in(FixedState::default(), shared),
             ),
             shared,
         }

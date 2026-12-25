@@ -205,8 +205,9 @@ fn alloc_container(path: &str) -> bool {
             | "blaze_own::cap::Arc" | "blaze_own::cap::Rc" | "blaze_own::cap::ThinArc"
             | "blaze_own::cap::ThinStr" | "blaze_own::cap::Heap4" | "blaze_own::cap::BucketWriter"
             | "blaze_own::cap::FlatMap" | "blaze_own::cap::FlatSet" | "blaze_own::cap::Packed"
-            | "blaze_own::cap::SharedSegs" | "blaze_hash::OrderMap" | "blaze_hash::OrderSet"
-            | "blaze_hash::shared::Map" | "blaze_hash::shared::Set"
+            | "blaze_own::cap::SharedSegs" | "indexmap::IndexMap" | "indexmap::IndexSet"
+            | "hashbrown::HashMap" | "hashbrown::HashSet"
+            | "papaya::HashMap" | "papaya::HashSet"
         ),
     }
 }

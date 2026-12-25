@@ -129,7 +129,7 @@ impl<'a, K: Copy + Eq + Hash> DenseReadIndex<K> {
     #[inline]
     fn probe(&self, key: &K) -> Result<usize, usize> {
         let mask = self.slots.len().saturating_sub(1);
-        let hash = blaze_hash::FixedState.hash_one(key);
+        let hash = foldhash::fast::FixedState::default().hash_one(key);
         let mut at = usize::try_from(hash & u64::try_from(mask).unwrap_or(u64::MAX)).unwrap_or(0);
         loop {
             let Some(&slot) = self.slots.as_slice().get(at) else { return Err(at) };

@@ -27,6 +27,7 @@
 //! known would close it).
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedSet as _;
 use blaze_own::cap::Vec;
 use crate::error::{Stop, table_alloc};
 use crate::ids::ItemKey;
@@ -53,12 +54,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     ) -> Result<Ty, Stop> {
         let alloc = self.alloc;
         let mut rows = Vec::new();
-        let mut opaques = Guarded::new(blaze_hash::Set::<ItemKey>::empty(), alloc);
+        let mut opaques = Guarded::new(hashbrown::HashSet::<ItemKey, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut work = crate::selected::TypeStack::new(&[output], alloc)?;
         while let Some(t) = work.pop() {
             let node = types.node(t)?;
             if let PNode::Opaque(o, _) = node {
-                let _ = { opaques.value_mut().try_insert(o) }.map_err(|r| table_alloc(r.why))?;
+                let _ = { opaques.value_mut().reserve_and_insert(o) }.map_err(|r| table_alloc(r.why))?;
             }
             work.children(types, t, node)?;
         }

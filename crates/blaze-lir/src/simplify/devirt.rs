@@ -18,7 +18,7 @@
 
 use core::alloc::Allocator;
 
-use blaze_hash::Fnv1a64;
+use blaze_fnv::Fnv1a64;
 
 use super::{
     SimplifyError,

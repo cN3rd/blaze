@@ -15,11 +15,14 @@ doctest = false
 
 # blaze's own crates only (bottom.md section 13: zero third-party crates).
 [dependencies]
+indexmap.workspace = true
+foldhash.workspace = true
+hashbrown.workspace = true
+blaze-fnv.workspace = true
 # `Vec` and `Alloc`: every column, pool and stack, in the allocator the caller names.
 blaze-own.workspace = true
 # `HashMap`: the task cache's index from a canonical input's hash to its row. By path, not the
 # workspace entry, which turns on the `serde` and `shared` adapters and crates from outside.
-blaze-hash = { path = "../blaze-hash", default-features = false }
 
 [features]
 # The test language, its arena and its in-memory world (src/testing/), on `std`: for this crate's

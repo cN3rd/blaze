@@ -351,17 +351,6 @@ impl core::fmt::Display for Name {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Default)]
 pub struct Key(pub ContentId);
 
-/// A store key's table hash: its digest's first word, as is (blaze-hash `DigestKey`). Its one
-/// field is the digest, so equal keys have equal words; a table of keys on
-/// `blaze_hash::DigestState` hashes nothing. The safe form of `PlainKey { UNIFORM }`, which is
-/// an `unsafe impl` and this crate forbids unsafe code.
-impl blaze_hash::DigestKey for Key {
-    #[inline(always)]
-    fn digest_word(&self) -> u64 {
-        blaze_hash::digest_word(&self.0.0)
-    }
-}
-
 impl core::fmt::Display for Key {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let prefix = self.0.0.get(..8).ok_or(core::fmt::Error)?;

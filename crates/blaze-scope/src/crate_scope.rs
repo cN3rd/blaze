@@ -19,8 +19,9 @@ use core::time::Duration;
 
 use parking_lot::{Mutex, MutexGuard, Condvar};
 use blaze_format::FormatError;
-use blaze_hash::{HashMap, HashSet};
-use blaze_hash::Map;
+use hashbrown::HashMap;
+use hashbrown::HashSet;
+use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::producer::{Expander, ProducerId};
 use blaze_own::cap::Vec;
@@ -197,11 +198,11 @@ pub struct DepScope<'a> {
     pub proc_key: Option<CrateItemKey>,
     /// Every other crate its scopes name an item of, near or far, sorted.
     pub reaches: GuardedVec<'a, CrateItemKey>,
-    pub scopes: HashMap<ItemKey, Guarded<'a, ScopeBuilder<'a, &'a str>>, Alloc<'a>>,
-    pub chains: HashMap<ItemKey, GuardedVec<'a, ItemKey>, Alloc<'a>>,
-    pub enums: HashMap<ItemKey, GuardedVec<'a, Variant<&'a str>>, Alloc<'a>>,
-    pub macros: HashMap<ItemKey, MacroSrc<'a>, Alloc<'a>>,
-    pub macro_effects: HashMap<ItemKey, blaze_zir::nested::MacroEffect, Alloc<'a>>,
+    pub scopes: HashMap<ItemKey, Guarded<'a, ScopeBuilder<'a, &'a str>>, foldhash::fast::FixedState, Alloc<'a>>,
+    pub chains: HashMap<ItemKey, GuardedVec<'a, ItemKey>, foldhash::fast::FixedState, Alloc<'a>>,
+    pub enums: HashMap<ItemKey, GuardedVec<'a, Variant<&'a str>>, foldhash::fast::FixedState, Alloc<'a>>,
+    pub macros: HashMap<ItemKey, MacroSrc<'a>, foldhash::fast::FixedState, Alloc<'a>>,
+    pub macro_effects: HashMap<ItemKey, blaze_zir::nested::MacroEffect, foldhash::fast::FixedState, Alloc<'a>>,
     /// An error crate's record ([`error_record`]): the crate failed (its build script, its own
     /// names), and every name read in it is unknown.
     pub errored: bool,
@@ -338,7 +339,7 @@ pub fn unmet_reaches<'a>(deps: &[&[u8]], alloc: Alloc<'a>) -> Result<GuardedVec<
 
 /// A reach names a full crate key. A slot routed by prefix must agree with it.
 fn has_crate<'a>(
-    slots: &HashMap<[u8; 8], usize, Alloc<'a>>,
+    slots: &HashMap<[u8; 8], usize, foldhash::fast::FixedState, Alloc<'a>>,
     second: CrateItemKey,
     key: impl Fn(usize) -> CrateItemKey,
 ) -> Result<bool, CrateScopeError<'a>> {
@@ -357,8 +358,8 @@ pub fn read_record<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<DepScope<'a>
     let record = DepRecord::open(Verified::check(bytes)?);
     let mut reaches = GuardedVec::with_capacity_in(record.reaches().len(), alloc);
     reaches.extend(record.reaches().iter());
-    let mut scopes = HashMap::new_in(alloc);
-    let mut chains = HashMap::new_in(alloc);
+    let mut scopes = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut chains = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     for module in record.modules() {
         if let Some(scope) = record.scope(module) {
             let builder = { guard(ScopeBuilder::from(&scope.view(), alloc), alloc) };
@@ -368,14 +369,14 @@ pub fn read_record<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<DepScope<'a>
             chains.insert(module, GuardedVec::from_slice_in(chain, alloc));
         }
     }
-    let mut enums = HashMap::new_in(alloc);
+    let mut enums = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     for owner in record.enums() {
         if let Some(variants) = record.variants(owner) {
             enums.insert(owner, GuardedVec::from_iter_in(variants.iter(), alloc));
         }
     }
-    let mut macros = HashMap::new_in(alloc);
-    let mut macro_effects = HashMap::new_in(alloc);
+    let mut macros = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut macro_effects = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     for def in record.macros() {
         if let Some(m) = record.macro_of(def) {
             macros.insert(def, m);
@@ -469,9 +470,9 @@ pub fn why_reported<'a>(why: Unresolved, inner: &[u8], module: ItemKey, name: &s
 /// crate's own: its inner record, which no dependent reads or keys on.
 struct Outside<'b> {
     /// Visible definition sites and their ancestors. Only these lift privacy.
-    def_site: HashSet<ItemKey, Alloc<'b>>,
+    def_site: HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'b>>,
     /// Modules with restricted rows, indexed by the site that can unlock them.
-    waiting: HashMap<ItemKey, GuardedVec<'b, ItemKey>, Alloc<'b>>,
+    waiting: HashMap<ItemKey, GuardedVec<'b, ItemKey>, foldhash::fast::FixedState, Alloc<'b>>,
 }
 
 impl<'b> Outside<'b> {
@@ -494,7 +495,7 @@ impl<'b> Outside<'b> {
 }
 
 /// Only local enums are cached. A dependency lookup can itself record a lazy read.
-type VariantNames<'a, 'b> = HashMap<(ItemKey, Namespace), HashSet<&'a str, Alloc<'b>>, Alloc<'b>>;
+type VariantNames<'a, 'b> = HashMap<(ItemKey, Namespace), HashSet<&'a str, foldhash::fast::FixedState, Alloc<'b>>, foldhash::fast::FixedState, Alloc<'b>>;
 
 /// Keep a blocker only where a visible glob can supply that name. An ambiguous
 /// or incomplete walk must still be blocked by the module's own binding.
@@ -533,7 +534,7 @@ fn may_shadow<'a>(
             }
             let alloc = *variants.allocator();
             let index = variants.entry((key, ns)).or_insert_with(|| {
-                let mut index = HashSet::with_capacity_in(rows.len(), alloc);
+                let mut index = HashSet::with_capacity_and_hasher_in(rows.len(), foldhash::fast::FixedState::default(), alloc);
                 for row in rows.iter() {
                     if ns == Namespace::Types || !row.record {
                         index.insert(row.name);
@@ -576,14 +577,14 @@ fn public_targets<'a, 'b>(
     built: &Built<'_, 'a>,
     scratch: &mut blaze_surface::ThroughScratch<'_>,
     alloc: Alloc<'b>,
-) -> (HashSet<ItemKey, Alloc<'b>>, GuardedVec<'b, ItemKey>) {
-    let mut public = HashSet::new_in(alloc);
+) -> (HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'b>>, GuardedVec<'b, ItemKey>) {
+    let mut public = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut traits = GuardedVec::new_in(alloc);
     let mut modules = Vec::new();
     let mut sources = Vec::new();
     // A module enters the outer worklist once. Stamp each source with that
     // module instead of clearing the largest glob walk's entire table per leaf.
-    let mut seen = HashMap::new_in(alloc);
+    let mut seen = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     public.insert(names.root);
     modules.push(names.root);
     while let Some(module) = modules.pop() {
@@ -667,12 +668,12 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
 ) -> Result<Records<'b>, BuildError> {
     let write_inner = opts.write_inner;
     let own = names.key.prefix();
-    let mut outside = Outside { def_site: HashSet::new_in(alloc), waiting: HashMap::new_in(alloc) };
+    let mut outside = Outside { def_site: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc), waiting: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc) };
     let mut sites = Vec::new();
-    let mut variants = HashMap::new_in(alloc);
+    let mut variants = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut scratch = blaze_surface::ThroughScratch::new_in(alloc);
-    let mut split = guard(Map::empty(), alloc);
-    let mut named = HashSet::new_in(alloc);
+    let mut split = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut named = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let (public, traits) = public_targets(names, built, &mut scratch, alloc);
     let mut targets = Vec::new();
     let mut work = Vec::new();
@@ -844,13 +845,13 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
 /// Direct dependencies expanded once per half. A transitive key alone must not prevent
 /// expansion if that crate is also named directly. The writer sorts and deduplicates the union.
 struct ReachList<'b> {
-    expanded: HashSet<CrateItemKey, Alloc<'b>>,
+    expanded: HashSet<CrateItemKey, foldhash::fast::FixedState, Alloc<'b>>,
     keys: GuardedVec<'b, CrateItemKey>,
 }
 
 impl<'b> ReachList<'b> {
     fn new(alloc: Alloc<'b>) -> Self {
-        Self { expanded: HashSet::new_in(alloc), keys: GuardedVec::new_in(alloc) }
+        Self { expanded: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc), keys: GuardedVec::new_in(alloc) }
     }
 
     fn add(&mut self, key: ItemKey, own: [u8; 8], built: &Built<'_, '_>) {
@@ -1227,8 +1228,8 @@ fn resolve_queue<'a, S: SourceTexts<'a>, P: Par>(
     for (p, id) in graph.order().iter().enumerate() {
         pos[id.index()] = p;
     }
-    let by_key: HashMap<CrateItemKey, usize, Alloc<'a>> = {
-        let mut m = HashMap::new_in(alloc);
+    let by_key: HashMap<CrateItemKey, usize, foldhash::fast::FixedState, Alloc<'a>> = {
+        let mut m = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         m.extend(crates.iter().enumerate().map(|(i, c)| (c.key, i)));
         m
     };
@@ -1314,7 +1315,7 @@ fn resolve_queue<'a, S: SourceTexts<'a>, P: Par>(
             // Local order: the direct dependencies, then the sysroot crates before it, then
             // each crate a `Need` names.
             let mut local: GuardedVec<'a, usize> = GuardedVec::new_in(alloc);
-            let mut positions = HashMap::new_in(alloc);
+            let mut positions = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
             let mut place = |global: usize, local: &mut GuardedVec<'a, usize>| {
                 *positions.entry(global).or_insert_with(|| {
                     local.push(global);

@@ -24,7 +24,8 @@
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_hash::{HashMap, HashSet};
+use hashbrown::HashMap;
+use hashbrown::HashSet;
 use blaze_own::{Alloc, DropWith, Vec, cap};
 use blaze_ty::view_ty::{FieldSet, FieldView, PlaceViewTy, ViewError, ViewMut};
 
@@ -412,14 +413,14 @@ fn adt_field_name<W: World, C: TypeCtx>(
 fn machine_callee<'a, W: World, C: TypeCtx>(
     machine: &Machine<'_, '_, '_, 'a, W, C>,
     call: ExprId,
-    defs: &mut Option<HashMap<ExprId, Def, Alloc<'a>>>,
+    defs: &mut Option<HashMap<ExprId, Def, foldhash::fast::FixedState, Alloc<'a>>>,
 ) -> Option<ItemKey> {
     if let Some((k, _)) = machine.last_callee(call) {
         return Some(k);
     }
     let Expr::Call { callee, .. } = machine.body.exprs.get(call.ix()).copied()? else { return None };
     let index = defs.get_or_insert_with(|| {
-        let mut index = HashMap::new_in(machine.alloc);
+        let mut index = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), machine.alloc);
         for &(at, def) in &machine.defs {
             if let At::Expr(e) = at {
                 index.insert(e, def);
@@ -445,7 +446,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         };
 
         // Build active `(PatId, FieldView, Option<ItemKey>, Ty)` bindings for view-typed parameters.
-        let mut bindings = HashMap::with_capacity_in(param_views.len().min(super::MAX_INITIAL_CAPACITY), self.alloc);
+        let mut bindings = HashMap::with_capacity_and_hasher_in(param_views.len().min(super::MAX_INITIAL_CAPACITY), foldhash::fast::FixedState::default(), self.alloc);
         for &(param_idx, view) in param_views {
             if view.is_whole() {
                 continue;
@@ -495,7 +496,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         // Track simple local alias roots `(lhs_pat, root_pat)` across `let y = x;` / `let y = &*x;`
         // so pairwise call-site conflict checks see through local reborrows/aliases.
-        let mut alias_roots = HashMap::new_in(self.alloc);
+        let mut alias_roots = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         for stmt in self.body.stmts {
             if let Some((lhs_pat, src_pat, _, forced_shared)) = local_alias(&self.body, stmt, None) {
                 let root = alias_roots.get(&src_pat).copied().unwrap_or(src_pat);
@@ -578,7 +579,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
 
             // Pass 1: keep the last projection per expression.
-            let mut field_indices = HashMap::with_capacity_in(self.fields.len().min(super::MAX_INITIAL_CAPACITY), self.alloc);
+            let mut field_indices = HashMap::with_capacity_and_hasher_in(self.fields.len().min(super::MAX_INITIAL_CAPACITY), foldhash::fast::FixedState::default(), self.alloc);
             for &(e, _, index) in &self.fields {
                 field_indices.insert(e, index);
             }
@@ -657,7 +658,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             };
 
             // Copy callee's param views & formal mutabilities before mutating `self`.
-            let mut want_views = HashMap::new_in(self.alloc);
+            let mut want_views = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
             let mut formal_mut = crate::scratch_vec::<bool>(self.alloc);
             if let Some(sig) = callee_sig {
                 for &(idx, view) in sig.param_views {
@@ -852,7 +853,7 @@ pub fn infer_private_method_view_with_bindings<'a>(
 
     // Track `self_pat` and simple local aliases (`let s = self;`).
     let mut escapes_whole = false;
-    let mut self_pats = HashSet::new_in(alloc);
+    let mut self_pats = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     self_pats.insert(self_pat);
     for stmt in body.stmts {
         let Some((lhs, src, _, _)) = local_alias(body, stmt, Some(&mut escapes_whole)) else { continue };
@@ -888,7 +889,7 @@ pub fn infer_private_method_view_with_bindings<'a>(
     for _ in 0..n {
         consumed.push(false);
     }
-    let mut seen_lhs = HashSet::new_in(alloc);
+    let mut seen_lhs = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     while let Some((l, leaving)) = lhs_work.pop() {
         let Some(active) = consumed.get_mut(l.ix()) else {
             return InferredMethodView { direct: FieldView::EMPTY, callee_uses, escapes_whole: true };
@@ -1041,7 +1042,7 @@ pub fn infer_private_method_view_with_bindings<'a>(
     }
 
     // 2. Method calls and free calls passing `self`.
-    let mut seen_uses: HashSet<(ItemKey, u16), Alloc<'a>> = HashSet::new_in(alloc);
+    let mut seen_uses: HashSet<(ItemKey, u16), foldhash::fast::FixedState, Alloc<'a>> = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     for (ix, &node) in body.exprs.iter().enumerate() {
         let Ok(index) = u32::try_from(ix) else {
             return InferredMethodView { direct: FieldView::EMPTY, callee_uses, escapes_whole: true };

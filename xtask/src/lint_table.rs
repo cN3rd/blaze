@@ -776,7 +776,7 @@ fn table(rustc: &Rustc, commit: &str) -> String {
 
 /// The digest of the file's own text: 64-bit FNV-1a of its bytes (blaze-hash's).
 fn fnv(text: &str) -> u64 {
-    blaze_hash::fnv1a_64(text.as_bytes())
+    blaze_fnv::fnv1a_64(text.as_bytes())
 }
 
 /// toolchain/UPSTREAM's `commit` line.

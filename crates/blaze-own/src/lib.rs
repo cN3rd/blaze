@@ -266,3 +266,4 @@ pub use xxhash::{Xxh64, xxh64, xxhash64_slice, xxhash64_stripes};
 
 #[cfg(test)]
 mod tests;
+pub mod hash_tables;

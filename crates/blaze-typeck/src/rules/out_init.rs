@@ -1016,13 +1016,13 @@ fn strip_parens(body: &crate::body::BodyView<'_>, mut expr: ExprId) -> ExprId {
     expr
 }
 
-fn lookup_out_param(map: &blaze_hash::HashMap<PatId, OutParamId, Alloc<'_>>, pat: PatId) -> Option<OutParamId> {
+fn lookup_out_param(map: &hashbrown::HashMap<PatId, OutParamId, foldhash::fast::FixedState, Alloc<'_>>, pat: PatId) -> Option<OutParamId> {
     map.get(&pat).copied()
 }
 
 fn direct_out_param(
     body: &crate::body::BodyView<'_>,
-    map: &blaze_hash::HashMap<PatId, OutParamId, Alloc<'_>>,
+    map: &hashbrown::HashMap<PatId, OutParamId, foldhash::fast::FixedState, Alloc<'_>>,
     expr: ExprId,
 ) -> Option<OutParamId> {
     let e = strip_parens(body, expr);
@@ -1034,7 +1034,7 @@ fn direct_out_param(
 
 fn deref_out_param(
     body: &crate::body::BodyView<'_>,
-    map: &blaze_hash::HashMap<PatId, OutParamId, Alloc<'_>>,
+    map: &hashbrown::HashMap<PatId, OutParamId, foldhash::fast::FixedState, Alloc<'_>>,
     expr: ExprId,
 ) -> Option<OutParamId> {
     let e = strip_parens(body, expr);
@@ -1048,8 +1048,8 @@ fn deref_out_param(
 /// struct/tuple/record `&out` parameter, returning `(param, field_idx, total_field_count)`.
 fn field_of_out_param(
     body: &crate::body::BodyView<'_>,
-    resolved_fields: &blaze_hash::HashMap<ExprId, u32, Alloc<'_>>,
-    map: &blaze_hash::HashMap<PatId, OutParamId, Alloc<'_>>,
+    resolved_fields: &hashbrown::HashMap<ExprId, u32, foldhash::fast::FixedState, Alloc<'_>>,
+    map: &hashbrown::HashMap<PatId, OutParamId, foldhash::fast::FixedState, Alloc<'_>>,
     field_counts: &[Option<u8>],
     expr: ExprId,
 ) -> Option<(OutParamId, u8, u8)> {
@@ -1083,14 +1083,14 @@ enum LowerTask {
 /// `EscapesUninit`.
 fn collect_out_params_in_subtree(
     body: &crate::body::BodyView<'_>,
-    pat_map: &blaze_hash::HashMap<PatId, OutParamId, Alloc<'_>>,
+    pat_map: &hashbrown::HashMap<PatId, OutParamId, foldhash::fast::FixedState, Alloc<'_>>,
     root: ExprId,
     out: &mut Vec<OutParamId>,
     alloc: Alloc<'_>,
 ) -> Result<(), CheckError> {
     let mut stack = crate::scratch_vec::<ExprId>(alloc);
     stack.push(root);
-    let mut captured: blaze_hash::HashSet<OutParamId, Alloc<'_>> = blaze_hash::HashSet::new_in(alloc);
+    let mut captured: hashbrown::HashSet<OutParamId, foldhash::fast::FixedState, Alloc<'_>> = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut steps = 0usize;
     while let Some(e) = stack.pop() {
         steps += 1;
@@ -1114,7 +1114,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// by lowering its checked AST into an [`OutFlowBody`] and running [`check_out_ref_flow`].
     pub(crate) fn check_out_refs(&mut self) -> Result<(), Stop> {
         let mut params = crate::scratch_vec::<OutParam>(self.alloc);
-        let mut pat_map = blaze_hash::HashMap::new_in(self.alloc);
+        let mut pat_map = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let mut param_field_counts = crate::scratch_vec::<Option<u8>>(self.alloc);
 
         for &pat in self.body.params {
@@ -1172,7 +1172,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         // Preserve the first resolution for each field expression without rescanning
         // every field of the body for each access or forwarded argument.
-        let mut resolved_fields = blaze_hash::HashMap::new_in(self.alloc);
+        let mut resolved_fields = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         for &(expr, _, index) in self.fields.iter() {
             resolved_fields.entry(expr).or_insert(index);
         }
@@ -1183,14 +1183,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let entry = OutBlockId(0);
 
         // Pre-scan break targets via the body's `ExprArchetype::Break` bucket (zero full-body scan).
-        let mut break_targets = blaze_hash::HashSet::new_in(self.alloc);
+        let mut break_targets = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         for &e in self.expr_buckets.of(crate::expr_buckets::ExprArchetype::Break) {
             if let Expr::Break { target, .. } = self.body.expr(e)? {
                 break_targets.insert(target);
             }
         }
         let mut active_scopes = crate::scratch_vec::<(ExprId, Option<usize>)>(self.alloc);
-        let mut levels = blaze_hash::HashMap::new_in(self.alloc);
+        let mut levels = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
 
         let mut tasks = crate::scratch_vec::<LowerTask>(self.alloc);
         tasks.push(LowerTask::Expr { block: entry, expr: self.body.root });
@@ -1804,7 +1804,7 @@ mod tests {
         let alloc = heap().alloc();
         let mut b = Bb::new();
         let dst = b.param("dst");
-        let mut map = blaze_hash::HashMap::new_in(alloc);
+        let mut map = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         map.insert(dst, OutParamId(0));
         let mut captured = crate::scratch_vec(alloc);
         let mut e = b.local(dst);

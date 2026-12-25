@@ -771,7 +771,7 @@ pub fn written_types(v: &ZirBodyView<'_>, preds: &Preds, out: &mut OwnedVec<'sta
 /// pre-laying local parameter bounds before laying the item's other types (e.g. `M::Visitor`
 /// under `where M: MakeOutput<Writer<'writer>, Out>`).
 pub fn param_bound_types(v: &ZirBodyView<'_>, tys: PTys<'_>, preds: &Preds, out: &mut OwnedVec<'static, lf::TypeId>) -> Result<(), RegionsRefusal> {
-    let mut seen = blaze_hash::HashSet::new_in(*out.allocator());
+    let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), *out.allocator());
     for &t in out.iter() {
         seen.insert(t);
     }

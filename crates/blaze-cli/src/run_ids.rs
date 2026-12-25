@@ -108,8 +108,9 @@ use blaze_id::CrateItemKey;
 use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::body_ids::{BodyId, BodyIds, Read};
 use blaze_ladder::code_records::CodeClass;
-use blaze_hash::BuildKeyHasher;
-use blaze_hash::{Map, Set};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_ladder::Covariant;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, Bump, LinearGuard, Vec};
@@ -607,7 +608,7 @@ struct ProofSlots<'a> {
     bump: Bump<'a>,
     // Keys and references are drop-free and both maps live entirely in the same bump.
     by_check: core::cell::RefCell<Guarded<'a, Map<Name, &'a Slot, BuildKeyHasher>>>,
-    by_fact: core::cell::RefCell<Guarded<'a, Map<[u8; 32], &'a Slot>>>,
+    by_fact: core::cell::RefCell<Guarded<'a, Map<[u8; 32], &'a Slot, foldhash::fast::FixedState>>>,
     all: core::cell::OnceCell<&'a [&'a Slot]>,
 }
 
@@ -616,7 +617,7 @@ impl<'a> ProofSlots<'a> {
         bump.alloc_val(ProofSlots {
             bump,
             by_check: core::cell::RefCell::new(guard(Map::with_hasher(BuildKeyHasher::default()), bump.alloc())),
-            by_fact: core::cell::RefCell::new(guard(Map::empty(), bump.alloc())),
+            by_fact: core::cell::RefCell::new(guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), bump.alloc())),
             all: core::cell::OnceCell::new(),
         })
     }
@@ -1004,12 +1005,12 @@ pub(crate) fn unit_roots<'n, 'a>(list: &CrateList<'n>, alloc: Alloc<'a>) -> Resu
 
 /// Index the active units once instead of scanning all units per covered item.
 /// The workspace walk accepts every prefix and needs no allocation.
-fn scoped_prefixes<'a>(from: WalkFrom, units: &[UnitRoot], alloc: Alloc<'a>) -> Guarded<'a, Set<[u8; 8]>> {
+fn scoped_prefixes<'a>(from: WalkFrom, units: &[UnitRoot], alloc: Alloc<'a>) -> Guarded<'a, Set<[u8; 8], foldhash::fast::FixedState>> {
     if from == WalkFrom::Workspace {
-        return guard(Set::empty(), alloc);
+        return guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     }
     {
-        let mut prefixes = guard(Set::with_capacity(units.len()), alloc);
+        let mut prefixes = guard(Set::with_capacity_and_hasher(units.len(), foldhash::fast::FixedState::default()), alloc);
         for unit in units {
             prefixes.0.insert(unit.prefix);
         }

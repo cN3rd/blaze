@@ -13,7 +13,9 @@ use blaze_effects::{CapSet, EffectCapBridge, EffectSet};
 use blaze_id::ItemKey as LibKey;
 use blaze_ids::ContentId;
 use blaze_scope::body_macros::Prepares;
-use blaze_hash::{Map, OrderMap, Set};
+use hashbrown::HashMap as Map;
+use indexmap::IndexMap as OrderMap;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, cap::{Box as CapBox, String, Vec}};
 use crate::guarded::{Covariant, ExtendScratch, format_covariant, guard};
 use blaze_scope::resolve::Names;
@@ -1625,13 +1627,13 @@ struct ProjectEffectProvider<'p, 'r, 'n, S: NamesSource<'n>> {
     maybe_uninit: Option<blaze_typeck::ItemKey>,
     manually_drop: Option<blaze_typeck::ItemKey>,
     fn_trait_methods: [Option<blaze_typeck::ItemKey>; 3],
-    failed_heads: &'p Set<blaze_typeck::ItemKey>,
-    failed_adts: &'p Set<blaze_typeck::ItemKey>,
-    failed_statics: &'p Set<blaze_typeck::ItemKey>,
-    failed_bodies: &'p Map<EffectInst, EffectBodyRefusal>,
-    const_scalars: &'p Map<blaze_typeck::ItemKey, Option<u128>>,
-    resolved_calls: &'p Map<ResolvedCallKey, ResolvedCallEntry>,
-    resolved_store_calls: &'p Map<(blaze_typeck::ItemKey, blaze_typeck::List), ResolvedCallEntry>,
+    failed_heads: &'p Set<blaze_typeck::ItemKey, foldhash::fast::FixedState>,
+    failed_adts: &'p Set<blaze_typeck::ItemKey, foldhash::fast::FixedState>,
+    failed_statics: &'p Set<blaze_typeck::ItemKey, foldhash::fast::FixedState>,
+    failed_bodies: &'p Map<EffectInst, EffectBodyRefusal, foldhash::fast::FixedState>,
+    const_scalars: &'p Map<blaze_typeck::ItemKey, Option<u128>, foldhash::fast::FixedState>,
+    resolved_calls: &'p Map<ResolvedCallKey, ResolvedCallEntry, foldhash::fast::FixedState>,
+    resolved_store_calls: &'p Map<(blaze_typeck::ItemKey, blaze_typeck::List), ResolvedCallEntry, foldhash::fast::FixedState>,
 }
 
 impl<'n, S: NamesSource<'n>> ProjectEffectProvider<'_, '_, 'n, S> {
@@ -2305,9 +2307,9 @@ impl<'n, S: NamesSource<'n>> super::effects_driver::EffectProvider for ProjectEf
 
 struct ProjectEffectBodies<'b, 'n, 'a> {
     root_inst: super::effects_driver::EffectInst,
-    closure_rows: &'b OrderMap<EffectInst, blaze_effects::ItemRow>,
-    cached: &'b Map<super::effects_driver::EffectInst, EffectAir<'a>>,
-    failed_bodies: &'b Map<EffectInst, EffectBodyRefusal>,
+    closure_rows: &'b OrderMap<EffectInst, blaze_effects::ItemRow, foldhash::fast::FixedState>,
+    cached: &'b Map<super::effects_driver::EffectInst, EffectAir<'a>, foldhash::fast::FixedState>,
+    failed_bodies: &'b Map<EffectInst, EffectBodyRefusal, foldhash::fast::FixedState>,
     store: &'b Store<'n>,
 }
 
@@ -3292,8 +3294,8 @@ fn resolve_effect_call<'n, 'a, S: NamesSource<'n>>(
     crates: EffectCrates,
     callee: blaze_typeck::ItemKey,
     store_args: &[blaze_typeck::PTy],
-    inst_args_cache: &mut Map<Vec<blaze_typeck::PTy>, blaze_typeck::List>,
-    inst_counts: &mut Map<blaze_typeck::ItemKey, usize>,
+    inst_args_cache: &mut Map<Vec<blaze_typeck::PTy>, blaze_typeck::List, foldhash::fast::FixedState>,
+    inst_counts: &mut Map<blaze_typeck::ItemKey, usize, foldhash::fast::FixedState>,
     alloc: Alloc<'a>,
     scratch: Alloc<'_>,
 ) -> ResolvedCallEntry {
@@ -3492,7 +3494,7 @@ fn collect_closure_rows<'n, S: NamesSource<'n>>(
     names: S,
     body: &Body<'n>,
     done: &blaze_typeck::Checked<'_>,
-    rows: &mut OrderMap<EffectInst, blaze_effects::ItemRow>,
+    rows: &mut OrderMap<EffectInst, blaze_effects::ItemRow, foldhash::fast::FixedState>,
     alloc: Alloc<'_>,
 ) -> Result<(), Why> {
     use blaze_zir::body::form::{Closure, Expr};
@@ -3541,7 +3543,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
         declared,
         blaze_effects::ItemRow::Trusted { bound, trusted } if bound.union(trusted).contains(blaze_effects::EffectSet::HOST_ALL)
     );
-    let mut closure_rows = Covariant::new(OrderMap::empty(), alloc);
+    let mut closure_rows = Covariant::new(OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     if let Err(error) = collect_closure_rows(r.names, body, done, &mut closure_rows, alloc) {
         diagnostics.push(BodyDiagnostic {
             code: EFFECT_CODE,
@@ -3577,16 +3579,16 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
     ];
     let mut solver = Covariant::new(blaze_effects::Solver::new(), alloc);
     let mut last_need: Option<EffectNeed> = None;
-    let mut cached_bodies = Covariant::new(Map::empty(), alloc);
-    let mut failed_heads = Covariant::new(Set::empty(), alloc);
-    let mut failed_adts = Covariant::new(Set::empty(), alloc);
-    let mut failed_statics = Covariant::new(Set::empty(), alloc);
-    let mut failed_bodies = Covariant::new(Map::empty(), alloc);
-    let mut const_scalars = Covariant::new(Map::empty(), alloc);
-    let mut resolved_calls = Covariant::new(Map::empty(), alloc);
-    let mut resolved_store_calls = Covariant::new(Map::empty(), alloc);
-    let mut inst_args_cache = Covariant::new(Map::empty(), alloc);
-    let mut inst_counts = Covariant::new(Map::empty(), alloc);
+    let mut cached_bodies = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut failed_heads = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut failed_adts = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut failed_statics = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut failed_bodies = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut const_scalars = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut resolved_calls = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut resolved_store_calls = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut inst_args_cache = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut inst_counts = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
 
     for _ in 0..MAX_EFFECT_ROUNDS {
         let outcome = {

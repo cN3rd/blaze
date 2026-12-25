@@ -104,7 +104,7 @@ use crate::{
     Plant, Stopped,
     cx::Cx,
     id::{ContentHasher, ContentId},
-    map::{FixedState, Map, MapOpts},
+    map::{FixedState, Map},
     mem::{Arena, Mem},
     sync::{LocalLock, LocalShared},
 };
@@ -1027,7 +1027,7 @@ impl Generation {
     fn new(arena: Arena) -> Generation {
         // alloc: once per generation of an evaluator, the owner of its arena's frame.
         let alloc = LocalShared::new(arena.into_frame());
-        Generation { entries: Some(Map::new(MapOpts { hasher: FixedState, alloc: LocalShared::clone(&alloc), capacity: None })), alloc }
+        Generation { entries: Some(Map::with_hasher_in(FixedState::default(), LocalShared::clone(&alloc))), alloc }
     }
 
     fn get(&self, slot: &Called) -> Option<&Kept> {
@@ -1052,7 +1052,7 @@ impl Generation {
                  which were dropped",
             )
             .reset();
-        self.entries = Some(Map::new(MapOpts { hasher: FixedState, alloc: LocalShared::clone(&self.alloc), capacity: None }));
+        self.entries = Some(Map::with_hasher_in(FixedState::default(), LocalShared::clone(&self.alloc)));
         dropped
     }
 
@@ -1169,7 +1169,7 @@ impl<'m> Graph<'m> {
     pub fn new_in(arena: &'m Arena) -> Graph<'m> {
         Graph {
             arena,
-            edges: LocalLock::new(Map::new(MapOpts { hasher: FixedState, alloc: arena.alloc(), capacity: None })),
+            edges: LocalLock::new(Map::with_hasher_in(FixedState::default(), arena.alloc())),
             roots: LocalLock::new(Vec::new_in(arena.alloc())),
             failed: LocalLock::new(None),
         }

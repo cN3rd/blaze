@@ -57,7 +57,7 @@ use blaze_cas::Key as CasKey;
 use blaze_cas::plain::{INDEX_KEYS_MOST, IndexedRootUnion, Lent, LentError, ROOT_LIFE_NS, Sliced, beside_key};
 use blaze_keyed::kind::{ReservedTag, Tag, TagReach, reach_of};
 use blaze_core::Driver;
-use blaze_hash::Set;
+use hashbrown::HashSet as Set;
 use blaze_toolchain::ToolchainId;
 
 use crate::guarded::{Scratch, guard};
@@ -478,7 +478,7 @@ pub(crate) fn register_toolchain_targets<D: Driver>(lent: &Lent<D, StoreAlloc>) 
             };
             lists.push(keys);
         }
-        let mut missing = guard(Set::empty(), alloc);
+        let mut missing = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         for list in lists.as_slice() {
             for &raw in *list {
                 let key = CasKey(blaze_ids::ContentId(raw));

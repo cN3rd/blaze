@@ -61,7 +61,7 @@ use blaze_build_script::instr::{LinkTo, SearchKind};
 use blaze_build_script::outputs::OutputsRef;
 use blaze_export::native_dylib::{self, DylibError};
 use blaze_export::native_so::{self, SoError};
-use blaze_hash::FixedState;
+use foldhash::fast::FixedState;
 use blaze_ids::producer::{Native, ProducerId};
 use blaze_ids::{ContentId, Hasher};
 use blaze_native::Platform;

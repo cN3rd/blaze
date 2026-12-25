@@ -37,7 +37,7 @@ use blaze_expand::{
     Call, CallKind, CallSite, Delim, Eager, ExpandCx, ExpandError, Expanded, Failed, Inside, LexError, LitKind, NestedKind, ReadAnswer,
     ReadKind, StreamError, TokenKind, TokenStream, attr_literal, call_key, expand, lex, write_token, write_tokens,
 };
-use blaze_hash::HashSet;
+use hashbrown::HashSet;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx;
 use blaze_own::cap::String;
@@ -297,7 +297,7 @@ fn value_of<'a, C: ExpandCx>(own: &CrateNames<'a>, built: &Built<'_, 'a>, cuts: 
         item: site.item,
         attr: site.attr,
         reads: GuardedVec::new_in(alloc.alloc()),
-        seen: HashSet::new_in(alloc.alloc()),
+        seen: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc.alloc()),
         form: site.value,
     };
     let value = driver.value(site);
@@ -595,7 +595,7 @@ struct Driver<'q, 'r, 'a, C> {
     item: ItemKey,
     attr: &'static str,
     reads: GuardedVec<'a, ValueRead<'a>>,
-    seen: HashSet<ValueRead<'a>, Alloc<'a>>,
+    seen: HashSet<ValueRead<'a>, foldhash::fast::FixedState, Alloc<'a>>,
     /// The last form reached, rendered.
     form: &'a str,
 }

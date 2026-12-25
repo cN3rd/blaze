@@ -8,7 +8,6 @@ aarch64 layout patching	crates/blaze-code	blaze_code::a64
 aarch64 machine SSA and register allocation	crates/blaze-ra	blaze_ra
 affine dependence and bounds proofs	crates/blaze-lir	blaze_lir::polyhedral
 arena collections (no stored allocator)	crates/blaze-own	blaze_own::cap::Vec
-hashbrown-backed maps and sets	crates/blaze-hash	blaze_hash::Map
 blaze home and checkout paths	crates/blaze-paths	blaze_paths
 borrow flow rows and builder	crates/blaze-flow	blaze_flow::flow
 calling conventions and argument placement	crates/blaze-abi	blaze_abi
@@ -20,8 +19,9 @@ cpu LIR optimization and verified rewrites	crates/blaze-lir	blaze_lir::simplify
 diff and patch	crates/blaze-std	bstd::diff
 dwarf 4 line tables	crates/blaze-dwarf	blaze_dwarf
 engine answer indirect store keys	crates/blaze-cli	crate::engine_answer_rows::verify_page_record
-fnv-1a	crates/blaze-hash	blaze_hash::fnv
+fnv-1a	crates/blaze-fnv	blaze_fnv
 gpu IR and compute graphs	crates/blaze-gpu-emit	blaze_gpu_emit::gpu
+hashbrown reserved insertion	crates/blaze-own	blaze_own::hash_tables
 identical code folding and read-only data deduplication	crates/blaze-icf	blaze_icf
 integer casts	crates/blaze-int	blaze_int::Int
 isolated LIR execution	crates/blaze-lir	blaze_lir::interp

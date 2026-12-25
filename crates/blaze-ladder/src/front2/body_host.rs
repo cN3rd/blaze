@@ -320,7 +320,7 @@ impl<'a> IncludeFiles<'a> {
         Self { bump, current: Cell::new(None), supplied: Cell::new(None) }
     }
 
-    pub(super) fn track<'s, E: Expand>(&'s self, inner: &'s mut E, sites: &'s mut blaze_hash::Map<u32, (&'a str, u32)>) -> impl Expand + 's {
+    pub(super) fn track<'s, E: Expand>(&'s self, inner: &'s mut E, sites: &'s mut hashbrown::HashMap<u32, (&'a str, u32), foldhash::fast::FixedState>) -> impl Expand + 's {
         Tracking { files: self, inner, sites, origins: blaze_scope::GuardedVec::new_in(self.bump.alloc()) }
     }
 }
@@ -328,7 +328,7 @@ impl<'a> IncludeFiles<'a> {
 struct Tracking<'s, 'a, E> {
     files: &'s IncludeFiles<'a>,
     inner: &'s mut E,
-    sites: &'s mut blaze_hash::Map<u32, (&'a str, u32)>,
+    sites: &'s mut hashbrown::HashMap<u32, (&'a str, u32), foldhash::fast::FixedState>,
     // Only expansions inside an include have rows. A direct include maps
     // ZIR's space-separated words back to the original lexer positions.
     origins: blaze_scope::GuardedVec<'a, (u32, IncludedSite<'a>, &'a [(u32, u32)])>,

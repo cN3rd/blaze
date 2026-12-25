@@ -24,7 +24,8 @@
 
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, Erased};
 use crate::{GuardedVec, guard_filled, scratch_vec};
 
@@ -188,7 +189,7 @@ pub fn defunctionalize<A: Allocator + Copy>(
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
     let mut by_inst = guard_filled(view.len(), usize::MAX, grant);
-    let mut invalid = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+    let mut invalid = Set::with_hasher_in(FixedState::default(), alloc);
     for (index, site) in sites.iter().enumerate() {
         // The first occurrence wins even if its proof is invalid.
         if let Some(slot) = by_inst.get_mut(to_idx(site.call_inst)) {

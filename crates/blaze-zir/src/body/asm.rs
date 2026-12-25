@@ -21,7 +21,7 @@
 //! `ASM_OPTIONS`) are each packed into one value by [`Machine::asm_part`] when they close; the
 //! nodes inside those read through (their tokens and lowered children are the part's).
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::Vec};
 use blaze_surface::Range;
 use parser::LexedStr;
@@ -470,7 +470,7 @@ fn is_ident(s: &str) -> bool {
 fn placeholder(
     inner: &str,
     at: Range,
-    named: &Map<u64, u32>,
+    named: &Map<u64, u32, foldhash::fast::FixedState>,
     npos: u32,
     next: &mut u32,
 ) -> Result<(u32, Option<char>), Refusal> {
@@ -529,7 +529,7 @@ fn template_pieces(
     at: u32,
     cooked: bool,
     raw: bool,
-    named: &Map<u64, u32>,
+    named: &Map<u64, u32, foldhash::fast::FixedState>,
     npos: u32,
     next: &mut u32,
     used: &mut [bool],
@@ -913,7 +913,7 @@ impl Machine<'_, '_, '_, '_> {
             }
             options |= AsmForm::NAKED | AsmForm::NORETURN;
         }
-        let mut named = crate::scratch::guard(Map::<u64, u32>::empty(), alloc);
+        let mut named = crate::scratch::guard(Map::<u64, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut used = crate::scratch::vector::<bool>(alloc);
         let mut npos = 0u32;
         let mut past_positional = false;
@@ -1080,7 +1080,7 @@ mod tests {
     fn continuations_after_placeholders_and_between_doubled_braces_stay_out_of_spans() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let named = crate::scratch::guard(Map::<u64, u32>::empty(), alloc);
+            let named = crate::scratch::guard(Map::<u64, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
             let mut pieces = crate::scratch::vector(alloc);
             let s = "{0}\\\n  \\x7b\\\n  {\\u{7d}\\\n  }";
             template_pieces(s, 0, true, false, &named, 1, &mut 0, &mut [false], &mut pieces, alloc)
@@ -1097,7 +1097,7 @@ mod tests {
     fn doubled_escaped_braces_and_raw_options_keep_cooked_text() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let named = crate::scratch::guard(Map::<u64, u32>::empty(), alloc);
+            let named = crate::scratch::guard(Map::<u64, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
             let mut pieces = crate::scratch::vector(alloc);
             let s = r"\x7b{\u{7d}}";
             template_pieces(s, 0, true, false, &named, 0, &mut 0, &mut [], &mut pieces, alloc)

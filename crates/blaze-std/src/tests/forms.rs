@@ -271,10 +271,10 @@ fn canonical_containers_round_trip_with_an_allocator_capability() {
         drop(vec);
         drop(string);
 
-        let mut map = Map::empty();
-        let mut set = Set::empty();
-        let mut order_map = OrderMap::empty();
-        let mut order_set = OrderSet::empty();
+        let mut map = Map::with_hasher(foldhash::fast::FixedState::default());
+        let mut set = Set::with_hasher(foldhash::fast::FixedState::default());
+        let mut order_map = OrderMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut order_set = OrderSet::with_hasher(foldhash::fast::FixedState::default());
         assert_eq!(map.insert(7u32, "seven"), None);
         assert!(set.insert(3u32));
         assert_eq!(order_map.insert(7u32, "seven"), None);

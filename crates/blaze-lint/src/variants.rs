@@ -184,7 +184,7 @@ enum Pending {
 
 /// One step of the module hash: FNV-1a over the parent's hash and the name, a separator after.
 fn mix(parent: u64, name: &[u8]) -> u64 {
-    use blaze_hash::fnv::{FNV64_OFFSET, Fnv1a64};
+    use blaze_fnv::{FNV64_OFFSET, Fnv1a64};
     Fnv1a64::from_state(parent ^ FNV64_OFFSET).bytes(name).byte(0xff).get()
 }
 

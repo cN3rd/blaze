@@ -583,7 +583,7 @@ impl Log for blaze_own::Vec<Read, blaze_own::Alloc<'_>> {
 pub(crate) fn lang_digest(d: Option<Def>) -> u64 {
     match d {
         // FNV-1a over the key's bytes: a digest only has to tell answers apart.
-        Some(Def(k)) => blaze_hash::fnv1a_64(&k.to_le_bytes()),
+        Some(Def(k)) => blaze_fnv::fnv1a_64(&k.to_le_bytes()),
         None => 0,
     }
 }

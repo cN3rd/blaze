@@ -22,7 +22,7 @@
 //! Pure, deterministic, `#![no_std]`, `#![forbid(unsafe_code)]`, explicit allocator only.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use blaze_own::{Alloc, cap::{BTreeMap, BTreeSet, Vec}, replace_linear, swap_linear};
 use bstd::int::Int as _;
@@ -518,7 +518,7 @@ impl LocalVar {
 struct Locals<'t> {
     text: &'t str,
     stack: Vec<LocalVar>,
-    active: Map<&'t str, usize>,
+    active: Map<&'t str, usize, foldhash::fast::FixedState>,
 }
 
 impl Locals<'_> {
@@ -1209,7 +1209,7 @@ fn analyze_function(
     let body_open = item.body_open.widen_to::<usize>();
     let body_close = item.body_close.widen_to::<usize>();
 
-    let mut locals = Locals { text, stack: Vec::with_capacity(32), active: Map::empty() };
+    let mut locals = Locals { text, stack: Vec::with_capacity(32), active: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) };
     let mut using_stack = Vec::<UsingAllocFrame>::with_capacity(4);
     let mut loops = Vec::<LoopFrame>::with_capacity(8);
     let mut pushes = PushWalk::new();
@@ -3485,7 +3485,7 @@ use bstd::int::Int as _;
         let src = "fn f(xs: &[u32]) using alloc: Bump<'_> {
             let mut a = Vec::new(); let mut b = Vec::new();
             let mut s = String::new(); let mut p = PathBuf::new();
-            let mut m = Map::empty(); let mut log = Log::new();
+            let mut m = Map::with_hasher(foldhash::fast::FixedState::with_seed(0)); let mut log = Log::new();
             for &x in xs { a.push(x); a.push(x); }
             for &x in xs {
                 a.push(x); s.push('x'); s.push_str(\"abc\"); p.push(\"dir\");
@@ -3576,8 +3576,8 @@ use bstd::int::Int as _;
     fn quadratic_requires_a_linear_receiver_even_for_iterator_adapters() {
         let src = "fn f(xs: &[u32], sink: &impl LocalCasRecordSink, bits: &BitSet,
                         opt: Option<u32>, cursor: Cursor, text: &str, obj: Obj,
-                        ids: &mut Map<u32, u32>, log: &[u32]) {
-            let mut keys = Set::empty();
+                        ids: &mut Map<u32, u32, foldhash::fast::FixedState>, log: &[u32]) {
+            let mut keys = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
             for &x in xs {
                 sink.contains(&x); bits.contains(x); keys.contains(&x); keys.insert(x);
                 ids.insert(0, x); ids.remove(0); opt.iter().find(pred);
@@ -3874,10 +3874,10 @@ use bstd::int::Int as _;
             ("fn f() { loop { ys.iter().position(); ys.iter().rposition(); } }", 0),
             ("fn f() { loop { ys.iter().rev(x).find(pred); ys.iter(x).any(pred); } }", 0),
             ("fn f() { loop { [0; 64].iter().all(pred); [0; N].iter().all(pred); } }", 1),
-            ("fn f(lookup: &Map<K, V>) { loop { lookup.insert(0, v); } }", 0),
+            ("fn f(lookup: &Map<K, V, foldhash::fast::FixedState>) { loop { lookup.insert(0, v); } }", 0),
             ("fn f(xs: &SmallVec<T>) { loop { xs.contains(x); } }", 1),
-            ("fn f(xs: &[u8]) { fn g(xs: &Map<K, V>) {} loop { xs.contains(x); } }", 1),
-            ("fn f(xs: &[u8]) {} fn g(xs: &Map<K,V>, a: &[u8], b: &[u8], c: &[u8], d: &[u8]) {
+            ("fn f(xs: &[u8]) { fn g(xs: &Map<K, V, foldhash::fast::FixedState>) {} loop { xs.contains(x); } }", 1),
+            ("fn f(xs: &[u8]) {} fn g(xs: &Map<K, V, foldhash::fast::FixedState>, a: &[u8], b: &[u8], c: &[u8], d: &[u8]) {
                 loop { xs.insert(0, x); }
             }", 0),
         ] {

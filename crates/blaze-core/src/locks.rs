@@ -15,7 +15,8 @@ use std::{
     path::Path,
 };
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 
 use crate::{Done, FileName, IoError, LockMode, Tag, fs};
 
@@ -44,7 +45,7 @@ impl Drop for Locks {
 impl Locks {
     pub(crate) fn new() -> Locks {
         // alloc: none until the first lock; then a few entries, for the driver's life.
-        Locks { held: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }) }
+        Locks { held: Map::with_hasher_in(FixedState::default(), Global) }
     }
 
     /// The lock of `file` under `root` taken in `mode` without waiting, kept under `tag`:

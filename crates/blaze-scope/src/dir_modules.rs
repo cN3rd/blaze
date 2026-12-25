@@ -2,7 +2,8 @@
 
 #![blaze::sans_io]
 
-use blaze_hash::{HashMap, HashSet};
+use hashbrown::HashMap;
+use hashbrown::HashSet;
 use blaze_id::{CrateItemKey, ItemKey};
 use blaze_own::{Alloc, Bump};
 use blaze_surface::{ChildModDecl, DirModule, DirModuleError, WrittenVis};
@@ -153,14 +154,14 @@ fn canonical<'a>(text: &str, bump: Bump<'a>) -> &'a str {
 /// stay intact for surface diagnostics and are never normalized into valid paths.
 struct Claims<'a> {
     root: &'a str,
-    paths: HashSet<&'a str, Alloc<'a>>,
-    slots: HashMap<&'a str, HashSet<&'a str, Alloc<'a>>, Alloc<'a>>,
+    paths: HashSet<&'a str, foldhash::fast::FixedState, Alloc<'a>>,
+    slots: HashMap<&'a str, HashSet<&'a str, foldhash::fast::FixedState, Alloc<'a>>, foldhash::fast::FixedState, Alloc<'a>>,
     bump: Bump<'a>,
 }
 
 impl<'a> Claims<'a> {
     fn new(root: &'a str, bump: Bump<'a>) -> Self {
-        Self { root, paths: HashSet::new_in(bump.alloc()), slots: HashMap::new_in(bump.alloc()), bump }
+        Self { root, paths: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc()), slots: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), bump.alloc()), bump }
     }
 
     fn file<'f>(&self, target: &'f str) -> Option<&'f str> {
@@ -207,36 +208,36 @@ struct ClaimOwner<'a> {
 /// Only children queued by the final walk get declarations, so a file
 /// disabled by inner cfg cannot leave a dangling key.
 pub(crate) struct DirWalk<'t, 'a> {
-    inventory: HashMap<&'t str, GuardedVec<'a, (&'t str, usize, &'t str)>, Alloc<'a>>,
+    inventory: HashMap<&'t str, GuardedVec<'a, (&'t str, usize, &'t str)>, foldhash::fast::FixedState, Alloc<'a>>,
     claims: Claims<'a>,
     owners: GuardedVec<'a, ClaimOwner<'a>>,
-    current: HashMap<usize, usize, Alloc<'a>>,
+    current: HashMap<usize, usize, foldhash::fast::FixedState, Alloc<'a>>,
     previous: GuardedVec<'a, Claims<'a>>,
-    implicit: HashMap<&'t str, usize, Alloc<'a>>,
-    directories: HashMap<&'t str, usize, Alloc<'a>>,
-    pub(crate) synthetic: HashMap<&'a str, u32, Alloc<'a>>,
+    implicit: HashMap<&'t str, usize, foldhash::fast::FixedState, Alloc<'a>>,
+    directories: HashMap<&'t str, usize, foldhash::fast::FixedState, Alloc<'a>>,
+    pub(crate) synthetic: HashMap<&'a str, u32, foldhash::fast::FixedState, Alloc<'a>>,
     alloc: Alloc<'a>,
-    pending_seen: HashSet<(&'t str, bool), Alloc<'a>>,
+    pending_seen: HashSet<(&'t str, bool), foldhash::fast::FixedState, Alloc<'a>>,
     pub(crate) pending: GuardedVec<'a, (GuardedString<'a>, Option<&'t str>)>,
-    pub(crate) children: HashMap<usize, GuardedVec<'a, (&'t str, ItemKey, bool)>, Alloc<'a>>,
+    pub(crate) children: HashMap<usize, GuardedVec<'a, (&'t str, ItemKey, bool)>, foldhash::fast::FixedState, Alloc<'a>>,
 }
 
 impl<'t, 'a: 't> DirWalk<'t, 'a> {
     pub(crate) fn new(root: &'a str, paths: &[&'t str], bump: Bump<'a>) -> Self {
         let alloc = bump.alloc();
         let mut walk = Self {
-            inventory: HashMap::new_in(alloc),
+            inventory: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             claims: Claims::new(root, bump),
             owners: GuardedVec::new_in(alloc),
-            current: HashMap::new_in(alloc),
+            current: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             previous: GuardedVec::new_in(alloc),
-            implicit: HashMap::new_in(alloc),
-            directories: HashMap::new_in(alloc),
-            synthetic: HashMap::new_in(alloc),
+            implicit: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            directories: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            synthetic: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             alloc,
-            pending_seen: HashSet::new_in(alloc),
+            pending_seen: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             pending: GuardedVec::new_in(alloc),
-            children: HashMap::new_in(alloc),
+            children: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
         };
         walk.owners.push(ClaimOwner {
             parent: None, next_parent: None, targets: GuardedVec::new_in(alloc),
@@ -344,7 +345,7 @@ impl<'t, 'a: 't> DirWalk<'t, 'a> {
         }
         let alloc = self.alloc;
         let mut remaining = GuardedVec::new_in(alloc);
-        let mut edges = HashMap::new_in(alloc);
+        let mut edges = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut ready = GuardedVec::new_in(alloc);
         for (at, module) in self.owners.iter().enumerate() {
             remaining.push(usize::from(module.parent.is_some()));
@@ -373,7 +374,7 @@ impl<'t, 'a: 't> DirWalk<'t, 'a> {
         while let Some((at, reachable)) = ready.pop() {
             if let Some(owner) = self.owners.get(at).filter(|_| reachable) {
                 for &(dir, name) in owner.slots.iter() {
-                    fresh.slots.entry(dir).or_insert_with(|| HashSet::new_in(alloc)).insert(name);
+                    fresh.slots.entry(dir).or_insert_with(|| HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc)).insert(name);
                 }
             }
             let Some(outgoing) = edges.get(&at) else { continue };

@@ -666,7 +666,7 @@ fn send_of<'w>(cx: &Cx, key: Key, payload: &[u8], crates: &[CrateIn<'_>], platfo
         let alloc = erased.handle();
         // Index only requested spellings, preserving the first matching export in link order.
         let mut exports = {
-            let mut requested = crate::guarded::guard(blaze_hash::Map::with_capacity(names.len()), alloc);
+            let mut requested = crate::guarded::guard(hashbrown::HashMap::with_capacity_and_hasher(names.len(), foldhash::fast::FixedState::default()), alloc);
             for i in 0..names.len() {
                 let Some(name) = names.get(i) else { return Err(refused("a word's name is past its table")) };
                 requested.0.insert(name, None::<blaze_id::ItemKey>);
@@ -1200,7 +1200,7 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
         Err(error) => return Err(NativeError::Link { what: "the program's libraries", words: held(blaze_own::text::format(out_frame, core::format_args!("{error:?}")).as_str(), ask) }),
     };
     let installs: &'s [Linked<'s>] = installs.into_bump_slice();
-    let image = match native_links::program_layout(linked, installs, prepared.platform, producer, blaze_hash::FixedState, out_bump) {
+    let image = match native_links::program_layout(linked, installs, prepared.platform, producer, foldhash::fast::FixedState::default(), out_bump) {
         Ok(image) => image,
         Err(error) => return Err(NativeError::Link { what: "the program's native image", words: held(blaze_own::text::format(out_frame, core::format_args!("{error:?}")).as_str(), ask) }),
     };
@@ -1232,9 +1232,9 @@ fn referenced_exports<'s>(
     if !image.words.is_empty() {
         let strip_underscore = image.platform == Platform::MacosArm64;
         let mut needed = {
-            crate::guarded::guard(blaze_hash::Set::with_capacity(image.words.len()), alloc)
+            crate::guarded::guard(hashbrown::HashSet::with_capacity_and_hasher(image.words.len(), foldhash::fast::FixedState::default()), alloc)
         };
-        let mut seen = crate::guarded::guard(blaze_hash::Set::empty(), alloc);
+        let mut seen = crate::guarded::guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         for &word in image.words.iter() {
             let name = if strip_underscore { word.strip_prefix(b"_").unwrap_or(word) } else { word };
             needed.0.insert(name);
@@ -1402,7 +1402,7 @@ pub(crate) fn layout_native_module_crates<'s>(
         installs.push(linked_stub);
     }
     let installs: &'s [Linked<'s>] = installs.into_bump_slice();
-    let image = native_links::program_layout(linked, installs, platform, producer_ref, blaze_hash::FixedState, out_bump)
+    let image = native_links::program_layout(linked, installs, platform, producer_ref, foldhash::fast::FixedState::default(), out_bump)
         .map_err(|error| {
             blaze_own::text::format(out_frame, core::format_args!("laying out native module C archives: {error:?}"))
                 .as_str()
@@ -1548,7 +1548,7 @@ fn image_in_with_payload<'s, 'w>(
         Err(error) => return Err(NativeError::Link { what: "the program's native key", words: held(blaze_own::text::format(scratch, core::format_args!("{error:?}")).as_str(), ask) }),
     };
     let mut image = CapVec::new();
-    if let Err(error) = native_links::program_image(&linked, &installs, platform, &ask.producer, blaze_hash::FixedState, &mut image, erased.bump()) {
+    if let Err(error) = native_links::program_image(&linked, &installs, platform, &ask.producer, foldhash::fast::FixedState::default(), &mut image, erased.bump()) {
         return Err(NativeError::Link { what: "the program's native image", words: held(blaze_own::text::format(scratch, core::format_args!("{error:?}")).as_str(), ask) });
     }
     // What it read, in link order: each native-contributing crate's table (by its digest) and

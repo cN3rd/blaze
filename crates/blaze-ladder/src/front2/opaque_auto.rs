@@ -45,7 +45,7 @@ use std::boxed::Box;
 use std::format;
 
 use blaze_borrow::lower::InteriorPart;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_own::Alloc;
 use crate::guarded::OwnedVec;
@@ -125,11 +125,11 @@ pub struct HiddenTable<'a> {
     /// Every filed type, copied out of its defining record's table (only what the rows reach).
     tys: PortableTys<'a>,
     /// By the defining fn's checker key.
-    rows: Covariant<'a, Map<ItemKey, Row>>,
+    rows: Covariant<'a, Map<ItemKey, Row, foldhash::fast::FixedState>>,
     /// Reverse index from each filed opaque's key to the defining fn's checker key in `rows`
     /// (needed for TAIT opaques whose owner in `Store::opaques` is the type alias, not the
     /// `#[define_opaque(..)]` defining fn).
-    opaque_owner: Covariant<'a, Map<ItemKey, ItemKey>>,
+    opaque_owner: Covariant<'a, Map<ItemKey, ItemKey, foldhash::fast::FixedState>>,
     /// Memo of each crate's `#[define_opaque(..)]` defining fns for TAIT reveal.
     pub(super) definers: super::tait::Definers<'a>,
     /// The opaques the running check reads the hidden type of (its own leak list, sorted).
@@ -172,8 +172,8 @@ impl<'a> HiddenTable<'a> {
         HiddenTable {
             alloc,
             tys: PortableTys::new_in(alloc),
-            rows: Covariant::new(Map::empty(), alloc),
-            opaque_owner: Covariant::new(Map::empty(), alloc),
+            rows: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            opaque_owner: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             definers: super::tait::Definers::new_in(alloc),
             leaking: CapVec::new(),
             defining: CapVec::new(),

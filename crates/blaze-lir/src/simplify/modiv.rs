@@ -6,7 +6,8 @@
 
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::{BrandedAlloc, LinearGuard};
 
 use super::{
@@ -270,7 +271,7 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
         let pos = to_idx(iv).checked_sub(view.block(Block(header)).start)?;
         let rem = plan.insert(*self.param_ends.get(h)?, len, Insert::Param);
         let mut steps: Map<u32, u32, FixedState, A> =
-            Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
+            Map::with_hasher_in(FixedState::default(), alloc);
         let mut entry = false;
         let mut back = false;
         for &(source, edge) in self.incoming_for(h)? {

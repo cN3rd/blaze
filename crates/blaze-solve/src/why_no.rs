@@ -19,7 +19,8 @@
 //! that needs a row not kept ends at [`Leaf::NotKept`], named, never a guess.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, Vec};
 
@@ -215,7 +216,7 @@ impl<'a> NoLog<'a> {
     pub(crate) fn new_in(alloc: Alloc<'a>) -> NoLog<'a> {
         NoLog {
             rows: CapVec::new(),
-            index: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            index: Map::with_hasher_in(FixedState::default(), alloc),
         }
     }
 

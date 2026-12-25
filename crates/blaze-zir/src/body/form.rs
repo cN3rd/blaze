@@ -41,7 +41,7 @@ impl Name {
     }
 
     const fn of_bytes(bytes: &[u8]) -> Name {
-        Name(blaze_hash::Fnv1a64::new().str("name").byte(0xff).bytes(bytes).get())
+        Name(blaze_fnv::Fnv1a64::new().str("name").byte(0xff).bytes(bytes).get())
     }
 }
 

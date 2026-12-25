@@ -323,12 +323,15 @@ fn a_missing_expander_refuses_the_whole_pending_set() {
 #[cfg(all(feature = "records", feature = "parallel"))]
 pub mod verification {
     use super::{ContentId, Mutex};
-    use blaze_hash::shared::InsertCapped;
+    use core::sync::atomic::{AtomicUsize, Ordering};
     use parking_lot::RwLock;
     use blaze_own::{Arc, SharedAlloc, String};
 
     type Heap = SharedAlloc<'static>;
-    type Proofs = blaze_hash::SharedMap<ContentId, Mutex<Option<String<Heap>>>, Heap>;
+    struct Proofs {
+        entries: papaya::HashMap<ContentId, Mutex<Option<String<Heap>>>, foldhash::fast::FixedState>,
+        slots: AtomicUsize,
+    }
 
     // Consecutive builds can overlap indefinitely. Bound both metadata (including
     // unsuccessful checks) and retained text (at most 64 MiB across all shards).
@@ -351,7 +354,10 @@ pub mod verification {
         pub fn new(alloc: Heap) -> Self {
             let mut active = ACTIVE.write();
             let entry = active.get_or_insert_with(|| {
-                let proofs = Proofs::new_in(alloc);
+                let proofs = Proofs {
+                    entries: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
+                    slots: AtomicUsize::new(0),
+                };
                 (0, Arc::new_in(proofs, alloc))
             });
             entry.0 += 1;
@@ -385,11 +391,32 @@ pub mod verification {
         }
         let current = ACTIVE.read().as_ref().map(|(_, proofs)| Arc::clone(proofs));
         let Some(proofs) = current else { return hash() };
-        let entries = proofs.pin();
-        let slot = match entries.insert_if_under_cap(saw, Mutex::new(None), MAX_PROOFS) {
-            Ok(slot) => slot,
-            Err(InsertCapped::Occupied(entry)) => entry.current,
-            Err(InsertCapped::Full(_)) => return hash(),
+        let entries = proofs.entries.pin();
+        let slot = if let Some(slot) = entries.get(&saw) {
+            slot
+        } else {
+            let mut count = proofs.slots.load(Ordering::Acquire);
+            loop {
+                if count >= MAX_PROOFS {
+                    if let Some(slot) = entries.get(&saw) {
+                        break slot;
+                    }
+                    return hash();
+                }
+                match proofs.slots.compare_exchange_weak(count, count + 1, Ordering::AcqRel, Ordering::Acquire) {
+                    Ok(_) => {
+                        let inserted = entries.try_insert(saw, Mutex::new(None));
+                        break match inserted {
+                            Ok(slot) => slot,
+                            Err(occupied) => {
+                                proofs.slots.fetch_sub(1, Ordering::AcqRel);
+                                occupied.current
+                            }
+                        };
+                    }
+                    Err(updated) => count = updated,
+                }
+            }
         };
         let mut held = slot.lock();
         // Neither the directory id nor a recycled loader address proves these bytes.

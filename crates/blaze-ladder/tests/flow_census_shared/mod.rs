@@ -38,7 +38,7 @@ use super::must_ok;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_ladder::{Covariant, format_covariant};
 use blaze_ladder::front2::borrows::{BorrowRefused, BorrowVerdict};
 use blaze_ladder::front2::keys::MemberKind;
@@ -151,12 +151,12 @@ impl Gauge for Clock {
 
 /// Counts by name, each with its first [`EXAMPLES`] examples; printed largest first.
 struct Groups {
-    by: Covariant<'static, Map<Text, (usize, Vec<Text>)>>,
+    by: Covariant<'static, Map<Text, (usize, Vec<Text>), foldhash::fast::FixedState>>,
 }
 
 impl Groups {
     fn new_in(a: Alloc<'static>) -> Groups {
-        Groups { by: Covariant::new(Map::empty(), a) }
+        Groups { by: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), a) }
     }
 
     fn file(&mut self, name: Text, example: impl FnOnce() -> Text, alloc: Alloc<'static>) {

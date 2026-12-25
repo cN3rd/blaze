@@ -16,7 +16,8 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::Alloc;
 
 use super::{
@@ -460,7 +461,7 @@ fn find_unrollable_loop<'a, A: Allocator + Copy>(view: &View<'_>, alloc: A, wave
         // new block parameter on `exit`!
         let mut bad_escape = false;
         let mut promoted_exits: GuardedVec<'_, usize> = scratch_vec(0, wave_alloc);
-        let mut update_index = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
+        let mut update_index = Map::with_hasher_in(FixedState::default(), alloc);
         for (idx, red) in reductions.iter().enumerate().rev() {
             update_index.insert(red.update_inst, idx);
         }
@@ -1796,7 +1797,7 @@ fn plan_rotation<'a, A: Allocator + Copy>(
     // The natural loop: backward reachability from the latches, stopping at `header`.
     // Keep the discovered blocks for subsequent checks. Rejected small loops
     // should not allocate or scan a whole-function membership array each.
-    let mut in_loop = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
+    let mut in_loop = Map::with_hasher_in(FixedState::default(), alloc);
     in_loop.insert(header, ());
     let mut members = scratch_vec(0, wave_alloc);
     for &(lb, _) in latches.iter() {

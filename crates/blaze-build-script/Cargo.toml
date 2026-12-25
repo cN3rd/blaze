@@ -55,6 +55,7 @@ flate2.workspace = true
 leb128.workspace = true
 
 [dev-dependencies]
+blaze-fnv.workspace = true
 # Self dev-dep enables `runner` so `blaze test -p blaze-build-script` runs the full suite.
 blaze-build-script.workspace = true
 # `Alloc::global()` in the tests and the census; `testing::heap()`, a test's root allocator (D102).
@@ -69,7 +70,6 @@ blaze-manifest = { workspace = true, default-features = false }
 blaze-fetch.workspace = true
 # git_tests.rs and its neighbours: the object ids and index trailers of the packs they build.
 # git_tests.rs: a path's stable inode, 32-bit FNV-1a (its one home).
-blaze-hash.workspace = true
 # Tests: canonical `.blaze/` checkout and home paths (`blaze_paths`).
 blaze-paths.workspace = true
 

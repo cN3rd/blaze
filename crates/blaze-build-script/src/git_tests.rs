@@ -34,7 +34,7 @@ impl Mem {
         }
         // Stable per-path inode (a real filesystem does not renumber unrelated files when another
         // file is created or deleted).
-        u64::from(blaze_hash::fnv1a_32(rel.as_bytes()).max(1))
+        u64::from(blaze_fnv::fnv1a_32(rel.as_bytes()).max(1))
     }
 }
 

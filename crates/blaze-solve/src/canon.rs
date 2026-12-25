@@ -9,7 +9,8 @@
 //! region slot has its own canonical variable whenever the arena can bind regions.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, DropWith, Vec, cap, replace_linear};
 use crate::fold::WorkBuffer;
 use crate::guarded::{Guarded, guard};
@@ -283,7 +284,7 @@ pub struct Canon<'a> {
 impl<'a> Canon<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> Canon<'a> {
         Canon {
-            vars: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            vars: Map::with_hasher_in(FixedState::default(), alloc),
             orig: Vec::new_in(alloc),
             work: cap::Vec::new(),
             max_universe: 0,
@@ -303,7 +304,7 @@ impl<'a> Canon<'a> {
             return Ok(c);
         }
         let c = crate::error::row(self.orig.len())?;
-        self.vars.try_reserve(1).map_err(SolveError::Allocation)?;
+        self.vars.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
         self.orig.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
         let _previous: Option<_> = self.vars.insert(v.index, c);
         self.orig.push(t);

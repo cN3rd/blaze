@@ -17,7 +17,7 @@
 
 use core::fmt;
 
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_own::{Alloc, Bump};
 
 use crate::crate_scope::Dep;
@@ -83,7 +83,7 @@ pub struct Apart<'a> {
     /// By crate index; `None` at `apart` only.
     finished: GuardedVec<'a, Option<Dep<'a>>>,
     whole: GuardedVec<'a, Option<&'a CrateNames<'a>>>,
-    by_prefix: HashMap<[u8; 8], usize, Alloc<'a>>,
+    by_prefix: HashMap<[u8; 8], usize, foldhash::fast::FixedState, Alloc<'a>>,
     prepares: &'a Prepares<'a>,
     alloc: Bump<'a>,
 }
@@ -120,7 +120,7 @@ impl<'a> Apart<'a> {
         finished.extend(crates.iter().map(|_| None));
         let mut whole: GuardedVec<'a, Option<&'a CrateNames<'a>>> = GuardedVec::with_capacity_in(crates.len(), alloc);
         whole.extend(crates.iter().map(|_| None));
-        let mut by_prefix = HashMap::new_in(alloc);
+        let mut by_prefix = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let prepares = Prepares::new_in(bump);
         for wave in graph.waves() {
             for &id in wave {

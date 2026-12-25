@@ -10,7 +10,7 @@ pub(crate) const RULE: Module = Module {
     kinds: &[
         Kind {
             name: "legacy-container",
-            message: "use `blaze_own::cap::{Vec, String, Box}` and `blaze_hash::{Map, Set}` (also in `bstd::cap`) with `using alloc: Alloc<'_>` and `DropWith<Alloc<'_>>`",
+            message: "use standard `Vec`, `String`, `Box`, and fixed-seed `hashbrown::HashMap`/`HashSet` or `indexmap::IndexMap`/`IndexSet`",
         },
         Kind {
             name: "cap-alias",

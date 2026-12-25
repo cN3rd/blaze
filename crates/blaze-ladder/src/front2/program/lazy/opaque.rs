@@ -5,7 +5,7 @@
 use core::alloc::Allocator;
 use std::sync::{Arc, OnceLock};
 
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_id::ItemKey as LibKey;
 use blaze_own::{Alloc, SharedAlloc};
 use crate::guarded::SharedVec;
@@ -27,7 +27,7 @@ struct Reverse<A: Allocator + Copy> {
     rows: SharedVec<Owner, A>,
     // The high 64 bits selected this crate. Both opaque_key and default_key
     // preserve that prefix, so all remaining identity bits fit in one word.
-    by_key: HashMap<u64, usize, A>,
+    by_key: HashMap<u64, usize, foldhash::fast::FixedState, A>,
 }
 
 fn low_word(key: ItemKey) -> u64 {
@@ -41,7 +41,7 @@ impl<A: Allocator + Copy> Reverse<A> {
         // allocated rows already occupy at least four bytes per Owner (ItemKey
         // alone is 128 bits), so this count fits in the slice's byte length.
         let capacity = rows.len() * 4;
-        let mut index = Self { by_key: HashMap::with_capacity_in(capacity, alloc), rows };
+        let mut index = Self { by_key: HashMap::with_capacity_and_hasher_in(capacity, foldhash::fast::FixedState::default(), alloc), rows };
         for (at, &owner) in index.rows.iter().enumerate() {
             let key = match owner {
                 Owner::Free(lib) | Owner::Alias(lib) => checker_of(lib),
@@ -150,14 +150,14 @@ enum Index<'n> {
 }
 
 pub(super) struct Owners<'n> {
-    crates: HashMap<usize, Index<'n>, Alloc<'n>>,
-    seen: HashMap<ItemKey, (), Alloc<'n>>,
-    twins: HashMap<ItemKey, ItemKey, Alloc<'n>>,
+    crates: HashMap<usize, Index<'n>, foldhash::fast::FixedState, Alloc<'n>>,
+    seen: HashMap<ItemKey, (), foldhash::fast::FixedState, Alloc<'n>>,
+    twins: HashMap<ItemKey, ItemKey, foldhash::fast::FixedState, Alloc<'n>>,
 }
 
 impl<'n> Owners<'n> {
     pub(super) fn new_in(alloc: Alloc<'n>) -> Self {
-        Self { crates: HashMap::new_in(alloc), seen: HashMap::new_in(alloc), twins: HashMap::new_in(alloc) }
+        Self { crates: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), seen: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), twins: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc) }
     }
 
     pub(super) fn loaded_twin(&mut self, store: &super::Store<'_>, opaque: ItemKey) -> Option<ItemKey> {

@@ -462,7 +462,7 @@ fn scope_crates_labels<'n>(crates: crate::run_names::ScopeCrates<'_, 'n>, frame:
 /// -> `tests/rungs/mod.rs`; D191, matching [`crate::engine_body_plan::outline_at_path`]).
 struct OutlinedByPath<'p> {
     /// Physical path -> `(head, tail)` indices into `outlined` / `next` (preserving `outlined` order).
-    map: blaze_hash::Map<SVec<'p, u8>, (u32, u32), blaze_hash::FixedState, SharedAlloc<'p>>,
+    map: hashbrown::HashMap<SVec<'p, u8>, (u32, u32), foldhash::fast::FixedState, SharedAlloc<'p>>,
     /// Intrusive next-index chain for paths with >1 non-data outline (`u32::MAX` = end).
     next: SVec<'p, u32>,
     /// Sorted `(alias_slot, canonical_slot)` for non-first outlines sharing a physical path with
@@ -472,8 +472,8 @@ struct OutlinedByPath<'p> {
 
 impl<'p> OutlinedByPath<'p> {
     fn build(outlined: &[Outlined<'_>], at_phase: SharedAlloc<'p>) -> Self {
-        let mut map: blaze_hash::Map<SVec<'p, u8>, (u32, u32), blaze_hash::FixedState, SharedAlloc<'p>> =
-            blaze_hash::Map::new(blaze_hash::MapOpts { hasher: blaze_hash::FixedState, alloc: at_phase, capacity: Some(outlined.len()) });
+        let mut map: hashbrown::HashMap<SVec<'p, u8>, (u32, u32), foldhash::fast::FixedState, SharedAlloc<'p>> =
+            hashbrown::HashMap::with_capacity_and_hasher_in(outlined.len(), foldhash::fast::FixedState::default(), at_phase);
         let mut next: SVec<'p, u32> = SVec::with_capacity_in(outlined.len(), at_phase);
         next.resize(outlined.len(), u32::MAX);
         let mut aliases: SVec<'p, (Name, Name)> = SVec::new_in(at_phase);
@@ -1393,7 +1393,7 @@ impl HeadsStage {
         // 3. Each result as the engine's row, its tables on the shelf, in task order.
         // Build a lazy Name -> first Done index map so `one.heads` lookups are O(1) instead of
         // scanning all of `buffer.done` per head read.
-        let mut done_index: Option<blaze_hash::HashMap<Name, usize, SharedAlloc<'p>>> = None;
+        let mut done_index: Option<hashbrown::HashMap<Name, usize, foldhash::fast::FixedState, SharedAlloc<'p>>> = None;
         let mut closed_iter = closed_jobs.iter().zip(closed_worked.into_iter()).peekable();
         let mut rem_iter = job_indices.iter().copied().zip(jobs.iter().zip(worked.into_iter())).peekable();
         loop {
@@ -1472,7 +1472,7 @@ impl HeadsStage {
             // head it saw (as a head's read of a sibling head, `job_cells`).
             if !one.heads.is_empty() {
                 let index = done_index.get_or_insert_with(|| {
-                    let mut m = blaze_hash::HashMap::with_capacity_in(buffer.done.len(), at_phase);
+                    let mut m = hashbrown::HashMap::with_capacity_and_hasher_in(buffer.done.len(), foldhash::fast::FixedState::default(), at_phase);
                     for (i, d) in buffer.done.iter().enumerate() {
                         m.entry(d.name).or_insert(i);
                     }
@@ -1524,14 +1524,14 @@ impl HeadsStage {
         // `ImplBucket` tasks (including member crates built after `run_items`) so the engine merge
         // never triggers a spurious wave-1 re-entry.
         if done_after_items > done_before_items && buffer.done.len() > done_after_items {
-            let mut impl_dones: Option<blaze_hash::HashMap<Name, usize, SharedAlloc<'p>>> = None;
+            let mut impl_dones: Option<hashbrown::HashMap<Name, usize, foldhash::fast::FixedState, SharedAlloc<'p>>> = None;
             let (sig_slice, impl_slice) = buffer.done.split_at_mut(done_after_items);
             for done in sig_slice[done_before_items..].iter_mut() {
                 if done.failed || !done.reads.iter().any(|(id, _)| id.of.kind == Kind::ImplBucket) {
                     continue;
                 }
                 let index = impl_dones.get_or_insert_with(|| {
-                    let mut m = blaze_hash::HashMap::with_capacity_in(impl_slice.len(), at_phase);
+                    let mut m = hashbrown::HashMap::with_capacity_and_hasher_in(impl_slice.len(), foldhash::fast::FixedState::default(), at_phase);
                     for (i, d) in impl_slice.iter().enumerate() {
                         if !d.failed && d.name.kind == Kind::ImplBucket {
                             m.entry(d.name).or_insert(i);
@@ -2415,7 +2415,7 @@ fn plan_head_shards<'a, 'p>(
     let mut files = SVec::new_in(alloc);
     let mut total = 0usize;
     let mut most_splits = 0usize;
-    let mut split_files = blaze_hash::HashSet::new_in(alloc);
+    let mut split_files = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let ordinal = |n| u32::try_from(n).map_err(|_| CliError::Text { what: "head shard or task index exceeds u32 (engine_heads.rs `plan_head_shards`)" });
     for HeadWork { job, tasks, weights, api_end } in work {
         let len = tasks.len();
@@ -2956,18 +2956,18 @@ struct ListingKey {
     subjects: [u8; 32],
 }
 
-pub(crate) type FirstByPrefix = blaze_hash::Map<u64, usize, blaze_hash::BuildKeyHasher, SharedAlloc<'static>>;
+pub(crate) type FirstByPrefix = hashbrown::HashMap<u64, usize, foldhash::fast::FixedState, SharedAlloc<'static>>;
 
 /// Bound to one immutable Bodies inventory. Heads and subsequent requests can
 /// have different rows for the same prefix and must compute their own digest.
 pub(crate) struct SubjectDigests<'s> {
     rows: &'s Subjects,
-    slots: blaze_core::SharedMap<[u8; 8], std::sync::OnceLock<ContentId>, SharedAlloc<'static>>,
+    slots: papaya::HashMap<[u8; 8], std::sync::OnceLock<ContentId>, foldhash::fast::FixedState>,
 }
 
 impl<'s> SubjectDigests<'s> {
     pub(crate) fn new(rows: &'s Subjects, alloc: SharedAlloc<'static>) -> Self {
-        Self { rows, slots: blaze_core::SharedMap::new_in(alloc) }
+        Self { rows, slots: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
 
     fn digest(&self, prefix: [u8; 8]) -> ContentId {
@@ -3107,11 +3107,11 @@ pub(crate) struct Listings {
     snapshot: Option<crate::store::SharedSnapshot>,
     /// The tool every stored listing's key holds (rule 52).
     tool: blaze_drive::Tool,
-    lists: blaze_core::SharedMap<ListingKey, &'static Listing, SharedAlloc<'static>>,
+    lists: papaya::HashMap<ListingKey, &'static Listing, foldhash::fast::FixedState>,
     /// Each listing record this request read or made (`HeldKey::Record`) and each crate's
     /// `CrateScope` CAS key (`HeldKey::Scope`, avoiding O(bytes) BLAKE3 re-hashing of `over.items`
     /// and `over.names` in `join_key`).
-    held: blaze_core::SharedMap<HeldKey, HeldVal, SharedAlloc<'static>>,
+    held: papaya::HashMap<HeldKey, HeldVal, foldhash::fast::FixedState>,
     /// Hot atomic counters isolated onto separate 128-byte cache lines ([`CachePadded`], rule 86)
     /// so 128 workers querying crate listings never false-share `asks` with adjacent fields.
     made: CachePadded<AtomicU32>,
@@ -3216,8 +3216,8 @@ impl Listings {
             plant,
             snapshot,
             tool,
-            lists: blaze_core::SharedMap::new_in(heap.shared()),
-            held: blaze_core::SharedMap::new_in(heap.shared()),
+            lists: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            held: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             made: CachePadded::new(AtomicU32::new(0)),
             read: CachePadded::new(AtomicU32::new(0)),
             parts_made: CachePadded::new(AtomicU32::new(0)),
@@ -4670,7 +4670,7 @@ impl HeadsStage {
         // A `Signature` task is named by physical file (`SignatureFile`), so if one physical file
         // is planned under multiple module slots (`tests/rungs.rs` and `tests/rungs/mod.rs`),
         // every sibling slot reaches the task and must be included in `task_files`.
-        let mut visited = blaze_hash::HashSet::new_in(frame);
+        let mut visited = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), frame);
         for task in tasks.iter() {
             let file = by_path.canonical_of(task.planned.file);
             if visited.insert(file) {
@@ -4701,8 +4701,8 @@ impl HeadsStage {
         // twin) while keeping unchanged in-scope `BodyCheck` cells standing.
         let mut scoped_members: Vec<(usize, usize), &Frame> = Vec::with_capacity_in(member_count, frame);
         let mut unique_roots: Vec<(Name, Option<crate::engine_body_plan::OutlineReachMode>), &Frame> = Vec::with_capacity_in(member_count, frame);
-        let mut reached_root_index: blaze_hash::Map<Name, usize, blaze_hash::FixedState, &Frame> =
-            blaze_hash::Map::new(blaze_hash::MapOpts { hasher: blaze_hash::FixedState, alloc: frame, capacity: None });
+        let mut reached_root_index: hashbrown::HashMap<Name, usize, foldhash::fast::FixedState, &Frame> =
+            hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame);
         for member in (0..CrateGraph::len(&list)).filter(|at| list.member(*at) && handles.scoped.map_or(true, |s| s.allows(*at))) {
             let root = list.root(member);
             let root_name = Name::file(root.strip_prefix("/0/").unwrap_or(root).as_bytes());
@@ -6535,7 +6535,7 @@ fn heads_of<'e, 'a, 'p, 'r, 'h>(
                     #[cfg(test)]
                     let mut own_block_reads: Vec<CellId, Alloc<'_>> = Vec::new_in(fa);
                     if mine.iter().any(|head| head.body_holds_items) {
-                        let mut containers = blaze_hash::HashSet::new_in(scratch_alloc);
+                        let mut containers = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), scratch_alloc);
                         let mut pushed_any = false;
                         let mut push_block = |body: blaze_id::ItemKey| {
                             let call = crate::body_types::covered::block_key(crate_key, body);

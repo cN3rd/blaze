@@ -157,8 +157,10 @@ use core::fmt;
 use blaze_answer::CellDigest;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{self, ABSENT, Key, Name, Tool};
-use blaze_hash::hash_map::Entry;
-use blaze_hash::{DigestState, Map, MapOpts, Set, SetOpts};
+use hashbrown::hash_map::Entry;
+use foldhash::fast::FixedState as DigestState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_id::ContentId;
 use blaze_own::brand::{replace_linear, swap_linear};
 use blaze_own::cap::Vec as CapVec;
@@ -390,9 +392,9 @@ pub struct CellId {
 }
 
 /// Fold the task hash and both selector words. Probes still compare the full id.
-impl blaze_hash::DigestKey for CellId {
+impl CellId {
     fn digest_word(&self) -> u64 {
-        let word = blaze_hash::DigestKey::digest_word(&NameKey(self.of));
+        let word = NameKey(self.of).digest_word();
         crate::cell_table::fold_words(word, &self.cell.0)
     }
 }
@@ -770,7 +772,7 @@ impl<'a> Readers<'a> {
     fn home(id: &CellId, size: usize) -> usize {
         // Only the low log2(size) bits select a slot, including on 32-bit hosts.
         let mask = u64::try_from(size.saturating_sub(1)).unwrap_or(u64::MAX);
-        usize::try_from(blaze_hash::DigestKey::digest_word(id) & mask).unwrap_or(0)
+        usize::try_from(id.digest_word() & mask).unwrap_or(0)
     }
 
     #[inline]
@@ -1714,7 +1716,7 @@ impl<'a> ReaderBatch<'a> {
         Self {
             detached: None,
             owed: None,
-            rows: Map::new(MapOpts { hasher: DigestState, alloc, capacity: None }),
+            rows: Map::with_hasher_in(DigestState::default(), alloc),
         }
     }
 }
@@ -1884,12 +1886,12 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             ready: false,
             has_prior_rows: had_serial,
             had_stale_cell: false,
-            bloom_skipped_by_reader: Map::new(MapOpts { hasher: DigestState, alloc, capacity: None }),
+            bloom_skipped_by_reader: Map::with_hasher_in(DigestState::default(), alloc),
             bloom_skipped_by_cell: CellTable::new_in(alloc),
         };
         // Both paths must see one complete plan per file. Overwriting a task here
         // would key it from the last entry but retire it through either owner.
-        let mut files = Set::new(SetOpts { hasher: DigestState, alloc, capacity: None });
+        let mut files = Set::with_hasher_in(DigestState::default(), alloc);
         for &(file, plan) in edit.files {
             if !files.insert(NameKey(file)) {
                 return Err(EngineError::FiledTwice { file });
@@ -1907,7 +1909,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         }
         drop(files);
         // Owed tasks arrive by name. Append to each file in that same order.
-        let mut owed_before = Map::new(MapOpts { hasher: DigestState, alloc, capacity: None });
+        let mut owed_before = Map::with_hasher_in(DigestState::default(), alloc);
         let cap = alloc.local();
         let prior_tasks = guard_column({ let alloc = cap; engine.view.owed_tasks(alloc)? }, cap);
         for planned in prior_tasks.iter() {
@@ -1956,7 +1958,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 }
                 {  file_entries.push((*file, old.standing.take(), names, *plan)) }
             }
-            batch.detached = Some(Set::new(SetOpts { hasher: DigestState, alloc, capacity: None }));
+            batch.detached = Some(Set::with_hasher_in(DigestState::default(), alloc));
             engine.retire_batch(&mut retire_stack, None, Some((&mut batch, &cells)))?;
             // An owed cell retired above already visited the final reader set.
             // Publishing file membership below changes neither rows nor edges.
@@ -3593,7 +3595,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             if !is_woken {
                 if saw == Some(false) {
                     skipped_stale.get_or_insert_with(|| {
-                        Set::new(SetOpts { hasher: DigestState, alloc, capacity: None })
+                        Set::with_hasher_in(DigestState::default(), alloc)
                     }).insert(NameKey(*reader));
                 }
                 continue;
@@ -3631,7 +3633,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         if let Some(skipped_stale) = skipped_stale {
             for &reader in skipped_stale.iter() {
                 self.bloom_skipped_by_reader.entry(reader).or_insert_with(|| {
-                    Set::new(SetOpts { hasher: DigestState, alloc, capacity: None })
+                    Set::with_hasher_in(DigestState::default(), alloc)
                 }).insert(id);
             }
             self.bloom_skipped_by_cell.insert(id, skipped_stale);
@@ -3681,7 +3683,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         let mut local = ReaderBatch::new_in(alloc);
         let (batch, owed) = opening.unwrap_or((&mut local, &[]));
         let detached = &mut batch.detached;
-        let mut orphan_candidates = Set::new(SetOpts { hasher: DigestState, alloc, capacity: None });
+        let mut orphan_candidates = Set::with_hasher_in(DigestState::default(), alloc);
         let mut retired_cells = guarded_column(0, alloc.local());
         while let Some(name) = stack.pop() {
             if detached.as_ref().is_some_and(|rows| rows.contains(&NameKey(name))) {

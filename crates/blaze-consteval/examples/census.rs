@@ -30,7 +30,8 @@ use blaze_expand::{
     DefAt, DefSite, ExpandCx, Export, HostAsk, HostError, HostWhy, IncludeAs, Included, LocalInner, MacroDefinition,
     NestedKind, Place, PlaceOf, Prepared, ProcCall, Produced, TokenStream, find_calls, lex, prepare,
 };
-use blaze_hash::{HashMap, HashSet};
+use hashbrown::HashMap;
+use hashbrown::HashSet;
 use blaze_id::CrateItemKey;
 use blaze_ids::ContentId;
 use blaze_zir::body::by_name::ByName;
@@ -555,14 +556,16 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
                 render(format_args!("{shown} (in an expansion)  `{snippet}`"), alloc)
             }
         };
-        let details: HashMap<(usize, u32), ItemDetail, Alloc<'static>> = HashMap::from_iter_in(recs.iter().map(|r| (r.id, r.detail)), alloc);
+        let mut details: HashMap<(usize, u32), ItemDetail, foldhash::fast::FixedState, Alloc<'static>> =
+            HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        details.extend(recs.iter().map(|r| (r.id, r.detail)));
         // An item inside an impl or a trait is associated: no impl selection here.
         let associated = |r: &Rec| {
             r.parent.and_then(|p| details.get(&p)).is_some_and(|d| matches!(d, ItemDetail::Impl | ItemDetail::Trait))
         };
         let mut w = World::new();
-        let mut declared: HashMap<(usize, u32), Result<ItemKey, Skip>, Alloc<'static>> = HashMap::new_in(alloc);
-        let mut discs: HashMap<((usize, u32), Range), ItemKey, Alloc<'static>> = HashMap::new_in(alloc);
+        let mut declared: HashMap<(usize, u32), Result<ItemKey, Skip>, foldhash::fast::FixedState, Alloc<'static>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut discs: HashMap<((usize, u32), Range), ItemKey, foldhash::fast::FixedState, Alloc<'static>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         // Types first, then values and fns, which name them.
         for pass in 0..2 {
             for r in recs.iter().filter(|r| r.what == What::Signature) {
@@ -602,7 +605,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
         }
         // The sites, each with its key or its verdict already.
         let mut todo = Vec::new();
-        let mut attached = HashSet::new_in(alloc);
+        let mut attached = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for r in recs {
             if r.what == What::Body && matches!(r.detail, ItemDetail::Fn { .. }) && r.unhandled.is_none() {
                 if let (Some(Ok(key)), Some(body)) = (declared.get(&r.id), &r.lowered) {
@@ -714,7 +717,9 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
             todo.reserve(1);
             todo.push((kind, key, at));
         }
-        let failed: HashMap<ItemKey, Skip, Alloc<'static>> = HashMap::from_iter_in(w.try_build(), alloc);
+        let mut failed: HashMap<ItemKey, Skip, foldhash::fast::FixedState, Alloc<'static>> =
+            HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        failed.extend(w.try_build());
         todo.reverse();
         while let Some((kind, key, at)) = todo.pop() {
             let at = at;

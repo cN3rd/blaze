@@ -6,7 +6,7 @@
 
 use std::boxed::Box;
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::{TextAt, ZirBodyView};
 use blaze_zir::body::form::NameIdx;
@@ -41,7 +41,7 @@ enum Entries<'b> {
         entries: [(Name, &'b str); INLINE_CAP],
         len: usize,
     },
-    Map(Covariant<'static, Map<Name, &'b str>>),
+    Map(Covariant<'static, Map<Name, &'b str, foldhash::fast::FixedState>>),
 }
 
 /// Each name of one body by its hash.
@@ -90,7 +90,7 @@ impl<'b> Spelling<'b> {
             return Ok(Spelling { entries: Entries::Inline { entries, len } });
         }
         let mut by_name = {
-            Covariant::new(Map::with_capacity(view.names.len()), alloc)
+            Covariant::new(Map::with_capacity_and_hasher(view.names.len(), foldhash::fast::FixedState::default()), alloc)
         };
         for (i, &hash) in view.names.iter().enumerate() {
             let Some(text) = written(i)? else { continue };

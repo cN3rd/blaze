@@ -27,7 +27,7 @@
 //! [`error_record`]: crate::crate_scope::error_record
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_id::{CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx;
 use blaze_own::Alloc;
@@ -60,15 +60,15 @@ pub struct WaitsOn<'c, 'a> {
     names: &'c CrateNames<'a>,
     failed: &'c [FailedDep<'c>],
     /// A module every name of which waits (a glob of it failed so), and on which crate.
-    whole: HashMap<ItemKey, &'c str, Alloc<'c>>,
+    whole: HashMap<ItemKey, &'c str, foldhash::fast::FixedState, Alloc<'c>>,
     /// One name of a module that waits (a named import of it failed so).
-    named: HashMap<(ItemKey, &'a str), &'c str, Alloc<'c>>,
+    named: HashMap<(ItemKey, &'a str), &'c str, foldhash::fast::FixedState, Alloc<'c>>,
     /// Macro calls that belong to an item (`decl.item == Some(idx)`): maps `call -> (fragment, shape, role, item)`.
-    call_items: HashMap<ItemKey, (ItemKey, CallShape, CallRole, u32), Alloc<'c>>,
+    call_items: HashMap<ItemKey, (ItemKey, CallShape, CallRole, u32), foldhash::fast::FixedState, Alloc<'c>>,
     /// Items `(fragment, item)` on which a `#[derive(...)]` macro failed on a waited crate:
     /// single-segment helper / after-derive attributes on those items wait on that crate too
     /// (since the derive never resolved to register its `attributes(...)` helpers).
-    waited_derive_items: HashMap<(ItemKey, u32), &'c str, Alloc<'c>>,
+    waited_derive_items: HashMap<(ItemKey, u32), &'c str, foldhash::fast::FixedState, Alloc<'c>>,
     alloc: Alloc<'c>,
 }
 
@@ -81,10 +81,10 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
         let mut w = WaitsOn {
             names,
             failed,
-            whole: HashMap::new_in(alloc),
-            named: HashMap::new_in(alloc),
-            call_items: HashMap::new_in(alloc),
-            waited_derive_items: HashMap::new_in(alloc),
+            whole: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            named: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            call_items: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            waited_derive_items: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             alloc,
         };
         if failed.is_empty() {
@@ -122,7 +122,7 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
         // Index item-attached macro calls (`derive`, `AfterDerive`, `Keep`, and variant/field
         // helper checks) so an unresolved single-segment helper attribute on an item with a
         // waited derive is attributed to that failed dependency instead of a fake `not found`.
-        let mut keep_calls: HashMap<(ItemKey, u32), ItemKey, Alloc<'c>> = HashMap::new_in(alloc);
+        let mut keep_calls: HashMap<(ItemKey, u32), ItemKey, foldhash::fast::FixedState, Alloc<'c>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for (&module, (_, decls)) in names.decls.iter() {
             for decl in decls.0.calls.iter() {
                 if let Some(item) = decl.item {
@@ -295,7 +295,7 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
 }
 
 /// `krate` as what `key` waits on, unless a lesser name is kept already; whether it changed.
-fn keep_least<'s, K: Eq + core::hash::Hash>(marks: &mut HashMap<K, &'s str, Alloc<'_>>, key: K, krate: &'s str) -> bool {
+fn keep_least<'s, K: Eq + core::hash::Hash>(marks: &mut HashMap<K, &'s str, foldhash::fast::FixedState, Alloc<'_>>, key: K, krate: &'s str) -> bool {
     match marks.get(&key) {
         Some(kept) if *kept <= krate => false,
         Some(_) | None => {

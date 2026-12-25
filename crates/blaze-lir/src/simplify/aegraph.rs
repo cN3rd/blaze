@@ -23,7 +23,8 @@
 //!      liveness through chosen `best_node`s (integrated DCE), and one linear SSA emission pass
 //!      with forward-operand fixups for non-RPO dominating blocks, verified with `verify_in`.
 
-use blaze_hash::{FixedState, OrderSet, OrderSetOpts};
+use foldhash::fast::FixedState;
+use indexmap::IndexSet as OrderSet;
 use blaze_own::Alloc;
 use crate::GuardedVec;
 
@@ -1074,7 +1075,7 @@ struct AeGraph<'a> {
     class_owner: GuardedVec<'a, u32>,
     // Byte keys keep the ordered set's hash + payload at 24 bytes without
     // u128 alignment padding. The type remains part of the node, not the key.
-    constants: OrderSet<[u8; 16], FixedState, Alloc<'a>>,
+    constants: OrderSet<[u8; 16], FixedState>,
     divisions: GuardedVec<'a, (u64, MagicUdiv64)>,
     class_const: GuardedVec<'a, ConstId>,
     class_shape: GuardedVec<'a, ClassShape>,
@@ -1092,7 +1093,7 @@ impl<'a> AeGraph<'a> {
             class_head: scratch_vec(cap, alloc),
             class_ty: scratch_vec(cap, alloc),
             class_owner: scratch_vec(cap, alloc),
-            constants: OrderSet::new(OrderSetOpts { hasher: FixedState, alloc, capacity: None }),
+            constants: OrderSet::with_hasher(FixedState::default()),
             divisions: scratch_vec(0, alloc),
             class_const: scratch_vec(cap, alloc),
             class_shape: scratch_vec(cap, alloc),
@@ -1580,7 +1581,7 @@ fn pure_call_key(
     inst_class: &[u32],
     inst: usize,
     ordered_pair: Option<[u32; 2]>,
-    prefixes: &mut OrderSet<(u32, u32), FixedState, Alloc<'_>>,
+    prefixes: &mut OrderSet<(u32, u32), FixedState>,
 ) -> Result<Option<GvnKey>, SimplifyError> {
     let invalid = SimplifyError::Refused { inst, what: "malformed aegraph call operands" };
     // Intrinsic IDs bind both name and signature. Keep the opcode in the key
@@ -1829,7 +1830,7 @@ pub fn aegraph_optimize_with_laws<'a>(
         scratch_vec(0, alloc)
     };
 
-    let mut prefixes = OrderSet::new(OrderSetOpts { hasher: FixedState, alloc, capacity: None });
+    let mut prefixes = OrderSet::with_hasher(FixedState::default());
     let mut reorder_calls = false;
 
     // Phase 1: Single linear dominator-tree preorder DFS with scoped GVN + contextual eq/diseq + inline rewrites.

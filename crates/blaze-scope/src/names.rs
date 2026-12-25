@@ -16,7 +16,7 @@
 
 use core::fmt;
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_id::{CrateItemKey, ItemKey};
 use blaze_own::{Alloc, Heap4};
 use blaze_surface::{
@@ -450,7 +450,7 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
     let prelude = if include_prelude && !world.no_implicit_prelude(caller) { head.prelude } else { None };
     // Process narrower routes later. The buckets are indexed by the first
     // caller ancestor shared by every importer. A hop can only increase it.
-    let mut positions = guard(Map::empty(), alloc);
+    let mut positions = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     for (i, &key) in chain.iter().enumerate() {
         positions.0.insert(key, i);
     }
@@ -478,17 +478,17 @@ fn traits_from<'a, 'w, N: Name, W: World<N>>(
             });
             continue;
         }
-        let mut bindings = guard(Map::<(ItemKey, &'w str), Option<(ItemKey, Visibility)>>::empty(), alloc);
-        let mut blockers = guard(Map::<&'w str, Option<ItemKey>>::empty(), alloc);
+        let mut bindings = guard(Map::<(ItemKey, &'w str), Option<(ItemKey, Visibility)>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut blockers = guard(Map::<&'w str, Option<ItemKey>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut named = GuardedVec::new_in(alloc);
         // Walk once for all traits. Only spellings with a possible shadow need
         // a separate reachability query. Stop at the first direct binding on
         // each route, so a blocker on one arm cannot hide a diamond's other arm.
         // Each module's edges and ancestry are read once. Cache the widest
         // outgoing cut and only narrow it on a shadow-sensitive replay.
-        let mut routes = guard(Map::<ItemKey, (usize, usize, usize)>::empty(), alloc);
+        let mut routes = guard(Map::<ItemKey, (usize, usize, usize), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut edges = GuardedVec::new_in(alloc);
-        let mut seen = guard(Map::<ItemKey, Option<&'w str>>::empty(), alloc);
+        let mut seen = guard(Map::<ItemKey, Option<&'w str>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let unbounded = PathError { module: caller, at: 0, why: Why::Unbounded };
         // Each distinct disputed spelling earns a small walk. Larger walks
         // share one overflow budget per layer, so even a cyclic graph costs

@@ -7,7 +7,8 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_hash::{BuildKeyHasher, Map, MapOpts};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
 use blaze_ids::ContentId;
 use blaze_own::Vec;
 
@@ -39,11 +40,10 @@ pub(crate) struct ExtentDirectory<A: Allocator + Clone> {
 
 impl<A: Allocator + Clone> ExtentDirectory<A> {
     pub(super) fn new(alloc: A) -> Self {
-        let opts = |alloc| MapOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None };
         Self {
-            by_key: Map::new(opts(alloc.clone())),
-            by_segment: Map::new(opts(alloc.clone())),
-            positions: Map::new(opts(alloc)),
+            by_key: Map::with_hasher_in(BuildKeyHasher::default(), alloc.clone()),
+            by_segment: Map::with_hasher_in(BuildKeyHasher::default(), alloc.clone()),
+            positions: Map::with_hasher_in(BuildKeyHasher::default(), alloc),
             complete_positions: true,
             bytes: 0,
             synced_head: None,

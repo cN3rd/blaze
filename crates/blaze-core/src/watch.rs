@@ -49,7 +49,8 @@ use std::{
     path::Path,
 };
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_mem::Tag as MemTag;
 use blaze_own::{blaze_int::idx};
 use blaze_sys::{
@@ -1002,7 +1003,7 @@ pub(crate) struct Room {
 impl Room {
     fn new() -> io::Result<Room> {
         Ok(Room {
-            dirs: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }),
+            dirs: Map::with_hasher_in(FixedState::default(), Global),
             names: Strings::new()?,
             root: Vec::new_in(Global),
             top: String::new(),
@@ -1303,7 +1304,7 @@ mod tests {
     use std::os::unix::ffi::OsStrExt as _;
 
     use super::{
-        Batch, Begun, Done, FileName, FixedState, Global, Map, MapOpts, Room, Span, Spare, Strings, Tree,
+        Batch, Begun, Done, FileName, FixedState, Global, Map, Room, Span, Spare, Strings, Tree,
         Visit, Walker,
     };
     use crate::{ok, some};
@@ -1315,8 +1316,8 @@ mod tests {
         for seed in 0..32 {
             let mut rng = crate::sim::Rng::new(seed);
             let mut strings = ok(Strings::new());
-            let mut ours: Map<u32, Span, FixedState, Global> = Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None });
-            let mut theirs: Map<u32, String, FixedState, Global> = Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None });
+            let mut ours: Map<u32, Span, FixedState, Global> = Map::with_hasher_in(FixedState::default(), Global);
+            let mut theirs: Map<u32, String, FixedState, Global> = Map::with_hasher_in(FixedState::default(), Global);
             for step in 0..4_000u32 {
                 let key = ok(u32::try_from(rng.below(64)));
                 if rng.below(3) == 0 {

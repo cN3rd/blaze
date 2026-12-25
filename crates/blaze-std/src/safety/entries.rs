@@ -24,13 +24,13 @@ pub fn sorted_entries<K: Ord, V, S, A: Allocator, B: Allocator>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::map::{FixedState, MapOpts};
+    use crate::map::FixedState;
 
     #[test]
     fn entries_have_the_same_key_order_after_different_insertions() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut left = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
-        let mut right = Map::new(MapOpts { hasher: FixedState, alloc, capacity: Some(16) });
+        let mut left = Map::with_hasher_in(FixedState::default(), alloc);
+        let mut right = Map::with_capacity_and_hasher_in(16, FixedState::default(), alloc);
         assert!(sorted_entries(&left, alloc).expect("empty map").is_empty());
         for key in [3u32, 1, 2] {
             assert_eq!(left.insert(key, 10 - key), None);

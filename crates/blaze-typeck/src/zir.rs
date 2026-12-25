@@ -3772,10 +3772,12 @@ fn lower_record_type_in(
     alloc: Alloc<'_>,
 ) -> Result<PTy, Refused> {
     let rows = view.rows(fields)?;
-    use blaze_hash::Map;
+    use hashbrown::HashMap as Map;
 
     // Override and omit by name in expected O(1). Canonical order is set after merging.
-    let mut merged = Map::<Name, (Option<&str>, PTy)>::with_capacity(rows.len().min(INITIAL_ROWS));
+    let mut merged = Map::<Name, (Option<&str>, PTy), foldhash::fast::FixedState>::with_capacity_and_hasher(
+        rows.len().min(INITIAL_ROWS), foldhash::fast::FixedState::default(),
+    );
     let mut row_tail: Option<PTy> = None;
 
     for &row in rows {

@@ -48,8 +48,9 @@
 use core::hash::{Hash, Hasher};
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use blaze_hash::Fnv1a64;
-use blaze_hash::{OrderMap, Set};
+use blaze_fnv::Fnv1a64;
+use indexmap::IndexMap as OrderMap;
+use hashbrown::HashSet as Set;
 use blaze_own::cap::{Arc, CompactVec, Vec as CapVec};
 use blaze_own::{Alloc, DropWith, SharedAlloc, Vec, replace_linear};
 
@@ -320,7 +321,7 @@ impl<'a> DbspSolverState<'a> {
     pub fn new_in(storage: SharedAlloc<'a>) -> Self {
         let cache = DbspCache {
             index: DbspImplIndex::new(),
-            goals: DbspGoalTable { entries: OrderMap::empty() },
+            goals: DbspGoalTable { entries: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)) },
         };
         Self { cache: guard(cache, storage.local()), epoch: None, stats: DbspSolveStats::default() }
     }
@@ -335,7 +336,7 @@ impl<'a> DbspSolverState<'a> {
 
     /// Integrate one batch and evict every shared answer reached through the changed buckets.
     /// Release the returned set with the allocator passed to [`Self::new_in`].
-    pub fn apply_impl_delta(&mut self, delta: &[ImplChange]) -> Result<Set<u128>, ZSetError> {
+    pub fn apply_impl_delta(&mut self, delta: &[ImplChange]) -> Result<Set<u128, foldhash::fast::FixedState>, ZSetError> {
         self.apply_impl_delta_with_plant(delta, DbspPlant::None)
     }
 
@@ -344,7 +345,7 @@ impl<'a> DbspSolverState<'a> {
         &mut self,
         delta: &[ImplChange],
         plant: DbspPlant,
-    ) -> Result<Set<u128>, ZSetError> {
+    ) -> Result<Set<u128, foldhash::fast::FixedState>, ZSetError> {
         let storage = self.cache.1;
         let before = self.stats.delta_impls_applied;
         let cache = &mut self.cache.0;
@@ -449,7 +450,7 @@ impl OwnedGoal {
 }
 
 struct DbspGoalTable {
-    entries: OrderMap<u128, OwnedGoal>,
+    entries: OrderMap<u128, OwnedGoal, foldhash::fast::FixedState>,
 }
 
 impl DbspGoalTable {

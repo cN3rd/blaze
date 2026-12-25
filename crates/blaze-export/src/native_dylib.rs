@@ -63,7 +63,7 @@
 //! UUID a digest of the content, the signature's identifier the record's hex id.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_ids::Hasher;
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Image, Placed, Region};
@@ -376,13 +376,13 @@ pub fn write<'a>(image: &Image<'a>, identifier: &str, out: &mut Vec<u8>, alloc: 
 
     // The libraries: libSystem first, then each distinct install name in the image's order.
     let mut paths = <[_]>::to_vec(&[macho::LIB_SYSTEM]);
-    let mut seen = Map::<&str, ()>::empty();
+    let mut seen = Map::<&str, (), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for library in image.libraries.iter() {
         if library.platform() != Platform::MacosArm64 {
             return Err(DylibError::Library { name: library.library().name });
         }
         let install = library.install();
-        if install != macho::LIB_SYSTEM && seen.try_insert(install, ()).map_err(|e| DylibError::Alloc(e.why))?.is_none() {
+        if install != macho::LIB_SYSTEM && seen.insert(install, ()).is_none() {
             paths.push(install);
         }
     }

@@ -7,7 +7,7 @@
 //! What stays for the checker: unused arguments, an index past the arguments, and the
 //! format specs' meaning (kept as ranges).
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_lex::SkipOptions;
 use blaze_own::{Alloc, cap};
 use blaze_surface::Range;
@@ -327,7 +327,7 @@ impl Machine<'_, '_, '_, '_> {
         let mut pieces = vector::<(Node, Range)>(alloc);
         let mut args = vector::<(Node, Range)>(alloc);
         let mut captured = vector::<(Node, Range)>(alloc);
-        let mut names = guard(Map::<u64, u32>::empty(), alloc);
+        let mut names = guard(Map::<u64, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut i = 0usize;
         let mut run = 0usize;
         while let Some(&byte) = bytes.get(i) {
@@ -467,7 +467,7 @@ impl Machine<'_, '_, '_, '_> {
         // Position the written arguments first. The first spelling wins, and new captures
         // append in template order, so the map never determines the order of the rows.
         let mut args = vector::<(Node, Range)>(alloc);
-        let mut names = guard(Map::<u64, u32>::empty(), alloc);
+        let mut names = guard(Map::<u64, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         for &(node, range) in written {
             let Ok(arg) = FmtArg::decode(node) else { return Err(Why::NonStringTemplate) };
             if let Some(name) = arg.name {
@@ -596,7 +596,7 @@ impl Machine<'_, '_, '_, '_> {
     /// where an escape spells the name (`{\x61}` is `{a}`).
     fn fmt_named(
         &mut self,
-        names: &mut Map<u64, u32>,
+        names: &mut Map<u64, u32, foldhash::fast::FixedState>,
         args: &mut cap::Vec<(Node, Range)>,
         text: &str,
         wr: Range,

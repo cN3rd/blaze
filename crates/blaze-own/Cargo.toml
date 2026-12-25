@@ -16,6 +16,7 @@ repository.workspace = true
 
 # A dependency here is a dependency of every crate's collections: only crates on `core` alone.
 [dependencies]
+hashbrown.workspace = true
 # Shared core-only primitives (`FixedVec`, `Full`, `Brand`, `Planted`): zero dependencies.
 blaze-fixed.workspace = true
 blaze-int.workspace = true
@@ -36,6 +37,7 @@ testing = ["std"]
 blaze-check.workspace = true
 
 [dev-dependencies]
+foldhash.workspace = true
 # The tree's property engine uses rand_xoshiro via blaze-int, with no cycle back here.
 blaze-sim.workspace = true
 

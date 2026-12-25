@@ -4,7 +4,10 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_hash::{Entry, Map, Set};
+use hashbrown::hash_map::Entry;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
+use foldhash::fast::FixedState;
 
 use crate::{ContentId, Hasher, hashed};
 
@@ -107,13 +110,13 @@ impl LtHash16 {
 
 /// A set of content IDs. Re-expand a removed ID to keep storage at one ID per member.
 pub struct LtHashSet {
-    members: Set<ContentId>,
+    members: Set<ContentId, FixedState>,
     state: LtHash16,
 }
 
 impl LtHashSet {
     pub const fn new() -> Self {
-        Self { members: Set::empty(), state: LtHash16::ZERO }
+        Self { members: Set::with_hasher(FixedState::with_seed(0)), state: LtHash16::ZERO }
     }
 
     fn item(id: &ContentId) -> LtHash16 {
@@ -164,13 +167,13 @@ impl LtHashSet {
 
 /// A content-ID map that caches each binding's contribution for replacement and removal.
 pub struct LtHashMap {
-    entries: Map<ContentId, (ContentId, LtHash16)>,
+    entries: Map<ContentId, (ContentId, LtHash16), FixedState>,
     state: LtHash16,
 }
 
 impl LtHashMap {
     pub const fn new() -> Self {
-        Self { entries: Map::empty(), state: LtHash16::ZERO }
+        Self { entries: Map::with_hasher(FixedState::with_seed(0)), state: LtHash16::ZERO }
     }
 
     /// Returns whether the binding changed. Both IDs belong to the same framed item.

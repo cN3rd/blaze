@@ -40,8 +40,10 @@ use blaze_core::{Driver, Mapping};
 use blaze_emit::Isa;
 use blaze_export::exttsp::{CallEdge, order_functions};
 use blaze_export::layout::for_each_direct_call;
-use blaze_hash::{BuildKeyHasher, ByHash};
-use blaze_hash::{Map, Set};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as ByHash;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_ids::extent::{
     ExtentEntry, ExtentManifestMode, ExtentRef, MANIFEST_HEADER_LEN, MANIFEST_MAGIC,
     ManifestHeader, ManifestRole, UnifiedExtentManifest,
@@ -669,8 +671,8 @@ impl<'b> ImageView<'b> {
     }
 
     /// Stub slots are callable on demand but carry no start-list proof.
-    pub(crate) fn bound_symbols<'a>(&self, alloc: Alloc<'a>) -> ByHash<[u8; 32], (), Alloc<'a>> {
-        let mut bound = ByHash::with_capacity_in(self.slot_count(), alloc);
+    pub(crate) fn bound_symbols<'a>(&self, alloc: Alloc<'a>) -> ByHash<[u8; 32], (), foldhash::fast::FixedState, Alloc<'a>> {
+        let mut bound = ByHash::with_capacity_and_hasher_in(self.slot_count(), foldhash::fast::FixedState::default(), alloc);
         for index in 0..self.slot_count() {
             let slot = self.slot(index);
             if slot.code_off != NONE_U32 {
@@ -2008,8 +2010,8 @@ pub(crate) fn build_from_groups_with_opt<'g, 'a, F: Front, I: Iterator<Item = Gr
     groups: I,
     front: &F,
     store: &dyn CodeStore,
-    opt: Option<&ByHash<[u8; 32], OptOverride<'_>, Alloc<'_>>>,
-    no_tierup: Option<&ByHash<[u8; 32], (), Alloc<'_>>>,
+    opt: Option<&ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, Alloc<'_>>>,
+    no_tierup: Option<&ByHash<[u8; 32], (), foldhash::fast::FixedState, Alloc<'_>>>,
     geometry: Geometry,
     closed_prefix: bool,
     alloc: Alloc<'a>,
@@ -2025,8 +2027,8 @@ pub(crate) fn build_from_today_groups_with_opt<F: Front>(
     groups: &[TodayGroup<'_>],
     front: &F,
     store: &dyn CodeStore,
-    opt: Option<&ByHash<[u8; 32], OptOverride<'_>, Alloc<'_>>>,
-    no_tierup: Option<&ByHash<[u8; 32], (), Alloc<'_>>>,
+    opt: Option<&ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, Alloc<'_>>>,
+    no_tierup: Option<&ByHash<[u8; 32], (), foldhash::fast::FixedState, Alloc<'_>>>,
     geometry: Geometry,
     closed_prefix: bool,
     alloc: Alloc<'_>,
@@ -2045,8 +2047,8 @@ fn build_admitted<'g, 'a, F: Front, D, N, V>(
     groups: impl Iterator<Item = (Row, D, N, V)>,
     front: &F,
     store: &dyn CodeStore,
-    opt: Option<&ByHash<[u8; 32], OptOverride<'_>, Alloc<'_>>>,
-    no_tierup: Option<&ByHash<[u8; 32], (), Alloc<'_>>>,
+    opt: Option<&ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, Alloc<'_>>>,
+    no_tierup: Option<&ByHash<[u8; 32], (), foldhash::fast::FixedState, Alloc<'_>>>,
     geometry: Geometry,
     closed_prefix: bool,
     alloc: Alloc<'a>,
@@ -2058,7 +2060,7 @@ where
     V: Iterator<Item = &'g [u8]>,
 {
     let descriptor = blaze_ladder::symbols::tls_desc_symbol().0;
-    let mut available = ByHash::new_in(alloc);
+    let mut available = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut symbols = guard(Map::with_hasher(BuildKeyHasher::default()), alloc);
     let mut staged = { Scratch::new(alloc) };
     let mut result = BootImageBuild::default();
@@ -2194,7 +2196,7 @@ pub(crate) fn admitted_opt(
     promoted: &OptOverride<'_>,
     has_personality: bool,
     function_known: impl FnMut(CodeSymbol) -> bool,
-    available: &ByHash<[u8; 32], (), Alloc<'_>>,
+    available: &ByHash<[u8; 32], (), foldhash::fast::FixedState, Alloc<'_>>,
 ) -> Result<Option<bool>, BootImageError> {
     let descriptor = blaze_ladder::symbols::tls_desc_symbol().0;
     let mut names_tls_desc = false;
@@ -3297,7 +3299,7 @@ mod tests {
         };
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
 
-        let mut opt_map: ByHash<[u8; 32], OptOverride<'_>, Alloc<'_>> = ByHash::new_in(alloc);
+        let mut opt_map: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         opt_map.insert(
             hot_sym,
             OptOverride::new(
@@ -3395,7 +3397,7 @@ mod tests {
             (live.symbol.0, descriptor, true),
         ] {
             let promoted = make_test_code_record(alloc, callee, data, "getpid", lands, false);
-            let mut overrides = ByHash::new_in(alloc);
+            let mut overrides = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
             overrides.insert(live.symbol.0, OptOverride::new(
                 live, &[], read_record(promoted.as_slice()).expect("promoted code").verified_bytes(), &[],
             ));

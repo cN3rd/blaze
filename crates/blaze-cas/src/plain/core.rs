@@ -39,7 +39,10 @@ type PieceVec<A> = Vec<(u64, Vec<u8>), A>;
 type SegDoneVec<A> = Vec<ReadySegment, A>;
 type RootEditVec<A> = Vec<RootEdit, A>;
 type RootName = String;
-use blaze_hash::{BuildKeyHasher, FixedState, Map, MapOpts, hash_map::Entry as HashEntry};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::hash_map::Entry as HashEntry;
 use blaze_ids::{ContentId, crc32c};
 use blaze_ids::extent::STORE_EXTENT_ALIGNMENT;
 use blaze_int::Int;
@@ -1868,7 +1871,7 @@ enum RootEdit {
 type LiveRoots<'a, A> = Map<&'a str, Key, FixedState, A>;
 
 fn live_root_keys<A: Allocator>(m: &Manifest, now_ns: u64, alloc: A) -> LiveRoots<'_, A> {
-    let mut live = Map::new(MapOpts { hasher: FixedState, alloc, capacity: Some(m.roots.len()) });
+    let mut live = Map::with_capacity_and_hasher_in(m.roots.len(), FixedState::default(), alloc);
     for root in &m.roots {
         if root.live_at(now_ns) {
             live.entry(root.name.as_str()).or_insert(Key(root.key));
@@ -3472,8 +3475,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> RootPositions<A> {
         Self {
             live: Vec::new_in(alloc.clone()),
             retired_total: 0,
-            names: Map::new(MapOpts { hasher: FixedState, alloc: alloc.clone(), capacity: None }),
-            filters: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: alloc.clone(), capacity: None }),
+            names: Map::with_hasher_in(FixedState::default(), alloc.clone()),
+            filters: Map::with_hasher_in(BuildKeyHasher::default(), alloc.clone()),
             dotted: blaze_own::BTreeMap::new_in(alloc.clone()),
             expiries: blaze_own::BTreeSet::new_in(alloc),
             earliest: NEVER,
@@ -4321,7 +4324,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             extents: ExtentDirectory::new(a()),
             pending_extents: CapVec::new(),
             direct_extent: None,
-            direct_checks: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: a(), capacity: None }),
+            direct_checks: Map::with_hasher_in(BuildKeyHasher::default(), a()),
             extent_reload: None,
             sidecar_file,
             sidecar: SidecarIndex::new(),
@@ -4329,7 +4332,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             sidecar_loading: false,
             open_parked: None,
             pending_sidecar: CapVec::new(),
-            pending_sidecar_slots: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: SIDECAR_ALLOC, capacity: None }),
+            pending_sidecar_slots: Map::with_hasher_in(BuildKeyHasher::default(), SIDECAR_ALLOC),
             replaced_index_hints: CapVec::new(),
             last_hit: None,
             hint_gen: None,
@@ -4372,7 +4375,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             root_positions: RootPositions::new(a()),
             maps: CapVec::new(),
             staged_segments: CapVec::new(),
-            by_id: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: a(), capacity: None }),
+            by_id: Map::with_hasher_in(BuildKeyHasher::default(), a()),
             pending_map_files: CapVec::new(),
             reach_epoch: 0,
             reach_cache: None,
@@ -4409,11 +4412,11 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             flip_base: 0,
             map_requests: MapRequests {
                 next: 0,
-                live: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: a(), capacity: None }),
+                live: Map::with_hasher_in(BuildKeyHasher::default(), a()),
             },
             segment_requests: SegmentRequests {
                 next: 0,
-                live: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: a(), capacity: None }),
+                live: Map::with_hasher_in(BuildKeyHasher::default(), a()),
             },
             draining_segment: None,
             // Keep open-time head, manifest and listing replies out of the first flip.
@@ -4431,14 +4434,14 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             external_reader_since: None,
             session_scan_ns: None,
             session_pinned: false,
-            reclaimed_leases: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: a(), capacity: None }),
+            reclaimed_leases: Map::with_hasher_in(BuildKeyHasher::default(), a()),
             folding: None,
             fold_asked: false,
             touches: CapVec::new(),
             reused_now_ns: 0,
             carrying: CapVec::new(),
             committed_in_commit: CapVec::new(),
-            relied_reads: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: a(), capacity: None }),
+            relied_reads: Map::with_hasher_in(BuildKeyHasher::default(), a()),
             relied_segs: CapVec::new(),
             carry_rounds: 0,
             carry_probe_rounds: 0,
@@ -4449,7 +4452,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             retry_commit: None,
             written_here: 0,
             segments_here: 0,
-            indexes_made: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: a(), capacity: None }),
+            indexes_made: Map::with_hasher_in(BuildKeyHasher::default(), a()),
             named: Named::default(),
             put_path: PutPath::default(),
             alloc,
@@ -4577,7 +4580,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         if self.reclaimed_leases.is_empty() {
             return;
         }
-        let mut retained = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: self.alloc.clone(), capacity: None });
+        let mut retained = Map::with_hasher_in(BuildKeyHasher::default(), self.alloc.clone());
         for lease in &self.manifest.leases {
             if self.reclaimed_leases.get(&lease.holder) == Some(lease) {
                 retained.insert(lease.holder, *lease);
@@ -5163,9 +5166,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     }
 
     fn staged_digests(segments: &[StagedSegment]) -> Map<[u8; 32], (), BuildKeyHasher, Kept> {
-        let mut digests = Map::new(MapOpts {
-            hasher: BuildKeyHasher::default(), alloc: SIDECAR_ALLOC, capacity: Some(segments.len()),
-        });
+        let mut digests = Map::with_capacity_and_hasher_in(segments.len(), BuildKeyHasher::default(), SIDECAR_ALLOC);
         for item in segments {
             digests.insert(item.seg.digest.0, ());
         }
@@ -5210,11 +5211,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
 
         // A dropped id excludes the old segment but can be supplied anew by
         // this commit. Track both states in one table, preserving first writer.
-        let mut projected: Map<u64, bool, BuildKeyHasher, Kept> = Map::new(MapOpts {
-            hasher: BuildKeyHasher::default(),
-            alloc: SIDECAR_ALLOC,
-            capacity: Some(if rewrite { self.manifest.segments.len() } else { drop_candidates.len() }),
-        });
+        let mut projected: Map<u64, bool, BuildKeyHasher, Kept> = Map::with_capacity_and_hasher_in(if rewrite { self.manifest.segments.len() } else { drop_candidates.len() }, BuildKeyHasher::default(), SIDECAR_ALLOC);
         for &id in drop_candidates {
             projected.insert(id, false);
         }
@@ -5988,11 +5985,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             return;
         }
         let mut first_id: Option<u64> = None;
-        let mut seen: Map<u64, (), BuildKeyHasher, &A> = Map::new(MapOpts {
-            hasher: BuildKeyHasher::default(),
-            alloc: &self.alloc,
-            capacity: None,
-        });
+        let mut seen: Map<u64, (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
         for &seg_id in self.relied_reads.values() {
             match first_id {
                 None => first_id = Some(seg_id),
@@ -6245,11 +6238,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             // Check `TwoValues` and insert into `self.held[local_at]` in deterministic batch order.
             let mut to_write = CapVec::with_capacity(items.len());
             let mut skipped = CapVec::new();
-            let mut first: Map<[u8; 32], usize, BuildKeyHasher, &A> = Map::new(MapOpts {
-                hasher: BuildKeyHasher::default(),
-                alloc: &self.alloc,
-                capacity: Some(items.len()),
-            });
+            let mut first: Map<[u8; 32], usize, BuildKeyHasher, &A> = Map::with_capacity_and_hasher_in(items.len(), BuildKeyHasher::default(), &self.alloc);
             let mut end = self.held.get(local_at).ok_or(StoreError::Other { what: "missing LOCAL batch" })?.batch.bytes().saturating_add(self.sealed.get(local_at).map_or(0, |h| h.batch.bytes()));
             for (i, &(key, bytes, crc)) in items.iter().enumerate() {
                 let same = |entry: &Entry| entry.tag == index && entry.len.widen_to::<usize>() == bytes.len() && entry.crc == crc;
@@ -6637,11 +6626,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         let tiers = self.tiers();
         let segs = &self.manifest.segments;
         let blind = tiers.plant == TierPlant::PastCap;
-        let mut per_ns: Map<u64, [usize; TIERS_MOST], BuildKeyHasher, &A> = Map::new(MapOpts {
-            hasher: BuildKeyHasher::default(),
-            alloc: &self.alloc,
-            capacity: None,
-        });
+        let mut per_ns: Map<u64, [usize; TIERS_MOST], BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
         for seg in segs.iter() {
             if !seg.local || seg.published || (!blind && tiers.closed(seg.file_len())) {
                 continue;
@@ -6721,11 +6706,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         }
         let tiers = self.tiers();
         let blind = tiers.plant == TierPlant::PastCap;
-        let mut per_ns: Map<u64, usize, BuildKeyHasher, &A> = Map::new(MapOpts {
-            hasher: BuildKeyHasher::default(),
-            alloc: &self.alloc,
-            capacity: None,
-        });
+        let mut per_ns: Map<u64, usize, BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
         for seg in self.manifest.segments.iter() {
             if !seg.local || seg.published || (!blind && tiers.closed(seg.file_len())) {
                 continue;
@@ -7008,7 +6989,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         mut prior: impl FnMut(usize, ContentId),
         mut other: impl FnMut(usize),
     ) {
-        let mut edited = Map::new(MapOpts { hasher: FixedState, alloc: &self.alloc, capacity: Some(edited_names.len()) });
+        let mut edited = Map::with_capacity_and_hasher_in(edited_names.len(), FixedState::default(), &self.alloc);
         let skip_first = self.plant() == Plant::ReachSkipsRoot;
         for &name in edited_names {
             self.count_reach_work();
@@ -7037,7 +7018,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         edits: impl Iterator<Item = &'e RootEdit>,
         now_ns: u64,
     ) -> Map<usize, Option<usize>, FixedState, &A> {
-        let mut excluded = Map::new(MapOpts { hasher: FixedState, alloc: &self.alloc, capacity: None });
+        let mut excluded = Map::with_hasher_in(FixedState::default(), &self.alloc);
         let displaced = edits.filter_map(|edit| {
             self.count_reach_work();
             match edit {
@@ -7052,7 +7033,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             self.count_reach_units(2);
             excluded.insert(idx, ());
         }
-        let mut replacements = Map::new(MapOpts { hasher: FixedState, alloc: &self.alloc, capacity: None });
+        let mut replacements = Map::with_hasher_in(FixedState::default(), &self.alloc);
         for &idx in excluded.keys() {
             self.count_reach_work();
             let Some(root) = self.root_row(idx).and_then(|row| self.manifest.roots.get(row)) else { continue };
@@ -7223,7 +7204,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             let mut changed_indexes = CapVec::<[u8; 32]>::new();
             let subtract_replaced;
             {
-                let mut prior_followed: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
+                let mut prior_followed: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
                 if follow_indexes {
                     for &i in prior_roots.iter() {
                         self.count_reach_work();
@@ -7242,7 +7223,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         }
                     }
                 }
-                let mut sets_indexes: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
+                let mut sets_indexes: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
                 for root in sets.iter() {
                     self.count_reach_work();
                     let Some(got) = self.get_mapped_in(&[Namespace::LOCAL], root) else { continue };
@@ -7280,8 +7261,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
 
             round_keys.clear();
             {
-                let mut prior_followed: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
-                let mut prior_direct: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
+                let mut prior_followed: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
+                let mut prior_direct: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
                 for &i in prior_roots.iter() {
                     self.count_reach_work();
                     let Some(root) = self.manifest.roots.get(i) else { continue };
@@ -7310,7 +7291,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         }
                     }
                 }
-                let mut sets_indexes: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
+                let mut sets_indexes: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
                 for root in sets.iter() {
                     self.count_reach_work();
                     let Some(got) = self.get_mapped_in(&[Namespace::LOCAL], root) else { continue };
@@ -7324,7 +7305,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         }
                     }
                 }
-                let mut prior_diff_keys: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
+                let mut prior_diff_keys: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
                 if subtract_replaced {
                     for raw in prior_followed.keys() {
                         self.count_reach_work();
@@ -7345,7 +7326,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         }
                     }
                 }
-                let mut checked_idx: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
+                let mut checked_idx: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
                 for root in sets.iter() {
                     self.count_reach_work();
                     let Some(got) = self.get_mapped_in(&[Namespace::LOCAL], root) else { continue };
@@ -7396,7 +7377,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             // an empty `pending` set without ever probing `other_roots` or unmapped segments.
             let mut still_pending = CapVec::<[u8; 32]>::new();
             {
-                let mut prior_keys: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
+                let mut prior_keys: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
                 for &i in prior_roots.iter() {
                     self.count_reach_work();
                     if let Some(root) = self.manifest.roots.get(i) {
@@ -7436,7 +7417,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 // by those authoritative records.
                 let mut witnesses = CapVec::new();
                 {
-                    let mut seen = Map::new(MapOpts { hasher: FixedState, alloc: &self.alloc, capacity: None });
+                    let mut seen = Map::with_hasher_in(FixedState::default(), &self.alloc);
                     let replacements = self.witness_replacements(
                         self.roots_pending.iter().chain(self.roots_relied.iter()), now_ns,
                     );
@@ -7530,11 +7511,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             // bounded index sets of small matching `other_roots` via `map_matching_keys_par`.
             round_keys.clear();
             {
-                let mut uncovered: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts {
-                    hasher: BuildKeyHasher::default(),
-                    alloc: &self.alloc,
-                    capacity: Some(still_pending.len()),
-                });
+                let mut uncovered: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_capacity_and_hasher_in(still_pending.len(), BuildKeyHasher::default(), &self.alloc);
                 for &raw in still_pending.iter() {
                     self.count_reach_units(2); // Visit and insert.
                     uncovered.insert(raw, ());
@@ -9456,7 +9433,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 let check_foreign = self.plant() != Plant::GcIgnoresForeignRoot;
                 let poison_dangling = self.plant() == Plant::PoisonOnDanglingRoot;
                 let follow_indexes = self.plant() != Plant::IndexNotFollowed;
-                let mut idx_ok: Map<[u8; 32], bool, BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
+                let mut idx_ok: Map<[u8; 32], bool, BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
                 for (idx, root) in self.manifest.roots.iter().enumerate() {
                     if !root.live_at(now_ns) || (idx == 0 && skip_first) {
                         continue;
@@ -9538,8 +9515,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 let mut fifo_ghosts = CapVec::new();
                 self.fate_order(&mut order, &mut fates, &mut fifo_moves, &mut fifo_ghosts);
                 let entry_overhead = ENTRY.widen_to::<u64>();
-                let mut owner: Map<[u8; 32], u32, BuildKeyHasher, Kept> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: SIDECAR_ALLOC, capacity: None });
-                let mut followed: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
+                let mut owner: Map<[u8; 32], u32, BuildKeyHasher, Kept> = Map::with_hasher_in(BuildKeyHasher::default(), SIDECAR_ALLOC);
+                let mut followed: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
                 let mut total_live = 0u64;
                 let mut uncounted = 0usize;
                 for (pos, slot) in order.iter_mut().enumerate() {
@@ -10330,8 +10307,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         { 
             let mut built = CapVec::new();
             {
-                let mut built_slots = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
-                let mut incoming = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
+                let mut built_slots = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
+                let mut incoming = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
                 // Opaque records may themselves be roots. Index by key without
                 // interpreting their payload as a list of children.
                 for record in records.iter().filter(|r| r.namespace == Namespace::LOCAL) {
@@ -10865,7 +10842,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             // a readable committed segment and are not already reached by `prior_roots` (unchanged
             // followed page indexes, replaced prior page indexes, or prior direct roots). This avoids
             // both eager foreground Sidecar builds and segment-wide `find_in` over unchanged keys.
-            let mut pending: Map<[u8; 32], u64, BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
+            let mut pending: Map<[u8; 32], u64, BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
             // Private maps resolve keys during validation. Their segment rows belong to this flip.
             let mut staged_ids = CapVec::<u64>::new();
             staged_ids.extend(self.staged_segments.iter().map(|item| item.seg.id));
@@ -10874,12 +10851,12 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 let id = self.maps.get(at)?.seg().id;
                 staged_ids.binary_search(&id).is_err().then_some(id)
             };
-            let mut followed: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
-            let mut sets_indexes: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
-            let mut checked_indexes: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
-            let mut visited_indexes: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
-            let mut prior_direct: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
-            let mut prior_diff_keys: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
+            let mut followed: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
+            let mut sets_indexes: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
+            let mut checked_indexes: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
+            let mut visited_indexes: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
+            let mut prior_direct: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
+            let mut prior_diff_keys: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
             let certified = self.certified_roots();
             let mut other_followed_loaded = false;
             let follow_indexes = self.plant() != Plant::IndexNotFollowed;
@@ -11081,9 +11058,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             }
             if certified {
                 let replacements = self.witness_replacements(edits.iter(), now_ns);
-                let mut claims = Map::<usize, Vec<[u8; 32], &A>, FixedState, &A>::new(MapOpts {
-                    hasher: FixedState, alloc: &self.alloc, capacity: None,
-                });
+                let mut claims = Map::<usize, Vec<[u8; 32], &A>, FixedState, &A>::with_hasher_in(FixedState::default(), &self.alloc);
                 for key in pending.keys() {
                     self.count_reach_work();
                     #[cfg(test)]
@@ -11100,8 +11075,8 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                     self.count_reach_work();
                     // Isolate each witness. Another root proving a key must
                     // not mask a forged posting in this frame.
-                    let mut unchecked = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: Some(keys.len()) });
-                    let mut visited = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
+                    let mut unchecked = Map::with_capacity_and_hasher_in(keys.len(), BuildKeyHasher::default(), &self.alloc);
+                    let mut visited = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
                     for key in keys.iter() {
                         self.count_reach_work();
                         unchecked.insert(*key, 0);
@@ -11233,19 +11208,15 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             present.extend(segs.iter().map(|it| (it.seg.id, it.seg.digest)));
             present.sort_unstable();
             present.dedup();
-            let mut seen_indexes: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None });
+            let mut seen_indexes: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
             let reads: &[Namespace] = &self.cfg.reads;
             // Only the planted missed-commit control consults pending records here.
             // Index readable held, sealed and staged keys once for all edited roots.
             #[cfg(test)]
-            let mut pending: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::new(MapOpts {
-                hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None,
-            });
+            let mut pending: Map<[u8; 32], (), BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
             #[cfg(test)]
             if self.plant() == Plant::RecheckIgnoresCommitKeys {
-                let mut readable: Map<u64, (), BuildKeyHasher, &A> = Map::new(MapOpts {
-                    hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: Some(reads.len()),
-                });
+                let mut readable: Map<u64, (), BuildKeyHasher, &A> = Map::with_capacity_and_hasher_in(reads.len(), BuildKeyHasher::default(), &self.alloc);
                 for space in reads {
                     readable.insert(space.0, ());
                 }
@@ -11984,11 +11955,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             // shifts while preserving exact order and staged-inode preference for repeated segment IDs.
             { 
                 let mut pool = CapVec::<Option<ReadySegment>>::with_capacity(staged_len.saturating_add(segs_len));
-                let mut slot_by_id: Map<u64, usize, BuildKeyHasher, &A> = Map::new(MapOpts {
-                    hasher: BuildKeyHasher::default(),
-                    alloc: &self.alloc,
-                    capacity: Some(staged_len.saturating_add(segs_len)),
-                });
+                let mut slot_by_id: Map<u64, usize, BuildKeyHasher, &A> = Map::with_capacity_and_hasher_in(staged_len.saturating_add(segs_len), BuildKeyHasher::default(), &self.alloc);
                 for item in self.staged_segments.iter() {
                     let idx = pool.len();
                     pool.push(Some(ReadySegment {
@@ -12135,9 +12102,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
 
     /// A private rename must never replace a different digest sharing its short name.
     fn check_staged_names<'s>(&self, mut named: impl Iterator<Item = &'s Segment>, segs: impl Iterator<Item = &'s Segment>) -> Result<(), StoreError> {
-        let mut staged: Map<u64, ContentId, BuildKeyHasher, &A> = Map::new(MapOpts {
-            hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None,
-        });
+        let mut staged: Map<u64, ContentId, BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
         for seg in segs {
             self.checked_mapping(seg)?;
             if staged.insert(seg.id, seg.digest).is_some_and(|old| old != seg.digest) {
@@ -12293,9 +12258,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         };
         // The locked name check proved that each incoming ID has one digest.
         // Fill positions after dropping lost rows, which can move the survivors.
-        let mut adopting: Map<u64, Option<usize>, BuildKeyHasher, A> = Map::new(MapOpts {
-            hasher: BuildKeyHasher::default(), alloc: self.alloc.clone(), capacity: None,
-        });
+        let mut adopting: Map<u64, Option<usize>, BuildKeyHasher, A> = Map::with_hasher_in(BuildKeyHasher::default(), self.alloc.clone());
         if let Change::Adopt { segs } = &flip.change {
             for (seg, _) in segs.iter() {
                 adopting.insert(seg.id, None);
@@ -12658,7 +12621,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         // renewals and union dependencies.
                         live_root_keys(&*draft, now_ns, self.alloc.clone())
                     } else {
-                        Map::new(MapOpts { hasher: FixedState, alloc: self.alloc.clone(), capacity: None })
+                        Map::with_hasher_in(FixedState::default(), self.alloc.clone())
                     };
                     let renew_drops_plant = self.plant() == Plant::RenewDropsEvictedRoot;
                     let missing_relied = !renew_drops_plant
@@ -12844,9 +12807,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                             (Some(first), Some(second)) => {
                                 // Index just this write's names. A name still retired
                                 // under the lock cannot have been unlinked by a flip.
-                                let mut absent: Map<u64, (), BuildKeyHasher, &A> = Map::new(MapOpts {
-                                    hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: Some(segs.len()),
-                                });
+                                let mut absent: Map<u64, (), BuildKeyHasher, &A> = Map::with_capacity_and_hasher_in(segs.len(), BuildKeyHasher::default(), &self.alloc);
                                 for id in [first, second].into_iter().chain(exposed) {
                                     absent.insert(id, ());
                                 }
@@ -12900,13 +12861,9 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                                 self.by_id.get(&id).and_then(|&at| self.maps.get(at)).map(|map| map.seg().namespace)
                             };
                             let mut missing_by_ns: Map<Namespace, Map<[u8; 32], (), BuildKeyHasher, &A>, BuildKeyHasher, &A> =
-                                Map::new(MapOpts {
-                                    hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: Some(reads.len()),
-                                });
+                                Map::with_capacity_and_hasher_in(reads.len(), BuildKeyHasher::default(), &self.alloc);
                             for &ns in reads.iter() {
-                                missing_by_ns.insert(ns, Map::new(MapOpts {
-                                    hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None,
-                                }));
+                                missing_by_ns.insert(ns, Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc));
                             }
                             for &(original, key) in still_missing.iter() {
                                 let Some(ns) = namespace_of(original) else { continue };
@@ -12915,9 +12872,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                                 }
                             }
                             missing_by_ns.retain(|_, missing| !missing.is_empty());
-                            let mut copies: Map<(Namespace, [u8; 32]), u64, BuildKeyHasher, &A> = Map::new(MapOpts {
-                                hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: None,
-                            });
+                            let mut copies: Map<(Namespace, [u8; 32]), u64, BuildKeyHasher, &A> = Map::with_hasher_in(BuildKeyHasher::default(), &self.alloc);
                             for seg in m.segments.iter().rev() {
                                 if missing_by_ns.is_empty() {
                                     break;
@@ -13055,9 +13010,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         if !segs.is_empty() {
                             // Remove old positions in one pass. Repeated digests move to
                             // their last occurrence so pointer reads see commit order.
-                            let mut moved: Map<u64, (usize, Option<Segment>), BuildKeyHasher, &A> = Map::new(MapOpts {
-                                hasher: BuildKeyHasher::default(), alloc: &self.alloc, capacity: Some(segs.len()),
-                            });
+                            let mut moved: Map<u64, (usize, Option<Segment>), BuildKeyHasher, &A> = Map::with_capacity_and_hasher_in(segs.len(), BuildKeyHasher::default(), &self.alloc);
                             for (i, item) in segs.iter().enumerate() {
                                 moved.insert(item.seg.id, (i, None));
                             }
@@ -14107,11 +14060,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
     /// [`Plain::carried`].
     fn carry(&mut self, scope: CommitScope, segs: SegDoneVec<A>, started_ns: u64, mut roots: Vec<RootEdit, A>, effects: &mut Vec<Effect>) {
         self.carry_rounds += 1;
-        let mut stream_idx: Map<(u64, u8), usize, BuildKeyHasher, A> = Map::new(MapOpts {
-            hasher: BuildKeyHasher::default(),
-            alloc: self.alloc.clone(),
-            capacity: None,
-        });
+        let mut stream_idx: Map<(u64, u8), usize, BuildKeyHasher, A> = Map::with_hasher_in(BuildKeyHasher::default(), self.alloc.clone());
         { 
             let mut streams = CapVec::<Batch>::new();
             let mut extents = CapVec::<Batch>::new();
@@ -16791,7 +16740,7 @@ struct RootRows<'a, A: Allocator> {
 
 impl<'a, A: Allocator + Clone> RootRows<'a, A> {
     fn new(edits: &'a [RootEdit], manifest: &Manifest, alloc: A) -> Self {
-        let mut slots = Map::new(MapOpts { hasher: FixedState, alloc: alloc.clone(), capacity: Some(edits.len()) });
+        let mut slots = Map::with_capacity_and_hasher_in(edits.len(), FixedState::default(), alloc.clone());
         for edit in edits {
             let name = match edit {
                 RootEdit::Set { name, .. } | RootEdit::EnsureFresh { name, .. }
@@ -16809,7 +16758,7 @@ impl<'a, A: Allocator + Clone> RootRows<'a, A> {
         }
         Self {
             slots,
-            ghosts: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
+            ghosts: Map::with_hasher_in(BuildKeyHasher::default(), alloc),
             removed: 0,
         }
     }

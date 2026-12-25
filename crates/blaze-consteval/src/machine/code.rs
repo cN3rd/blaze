@@ -16,7 +16,7 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cell::Cell;
 
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_ids::ContentId;
 use blaze_own::{DropWith, Erased, LenIdx, LinearGuard, cap, replace_linear};
 use blaze_ty::unified::{ConstValId, InternPool, MonoKeyId};
@@ -455,7 +455,7 @@ impl EnumFacts {
 /// and `&mut CodeTable` simultaneously with zero moves.
 pub(super) struct CodeTable<A: Allocator + Copy> {
     pub(super) list: cap::Vec<Code<A>>,
-    pub(super) by: HashMap<MonoKeyId, u32, A>,
+    pub(super) by: HashMap<MonoKeyId, u32, foldhash::fast::FixedState, A>,
     pub(super) pool: InternPool<A>,
     imports: Imports<A>,
     pub(super) alloc: A,
@@ -487,9 +487,9 @@ impl<A: Allocator + Copy> Codes<A> {
         Codes {
             table: CodeTable {
                 list: cap::Vec::new(),
-                by: HashMap::new_in(alloc),
+                by: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
                 pool: InternPool::new_in(alloc),
-                imports: Imports::new_in(alloc),
+                imports: Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
                 alloc: alloc.clone(),
                 target: None,
                 evaluation: 0,

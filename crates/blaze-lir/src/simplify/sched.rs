@@ -20,7 +20,8 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashSet as Set;
 use blaze_own::{BrandedAlloc, LinearGuard, soa, with_brand};
 
 use super::{
@@ -712,7 +713,7 @@ struct Replacements<'a, A: Allocator> {
 impl<'a, A: Allocator + Copy> Replacements<'a, A> {
     fn new(alloc: A, wave_alloc: blaze_own::Alloc<'a>) -> Self {
         Self {
-            seen: Set::new(SetOpts { hasher: FixedState, alloc, capacity: None }),
+            seen: Set::with_hasher_in(FixedState::default(), alloc),
             edges: super::scratch_vec(0, wave_alloc),
         }
     }
@@ -820,7 +821,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     let (_, _, _, _, _, _, head, _, _, _, _, func_flags) = func_inst.columns_mut();
     let mut reps = Replacements::new(alloc, wave_alloc);
     let mut pending = { blaze_own::cap::Vec::new() };
-    let mut seen_pairs = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+    let mut seen_pairs = Set::with_hasher_in(FixedState::default(), alloc);
 
     for bb in 0..blocks {
         let bb_rpo = at_u32(rpo_pos, bb);

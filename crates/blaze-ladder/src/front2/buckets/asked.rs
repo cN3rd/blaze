@@ -119,13 +119,13 @@ pub(super) struct InherentReads {
 pub(super) struct Indexed {
     pub(super) alloc: blaze_own::Alloc<'static>,
     /// Each (crate, bucket) filed, with its digest.
-    filed: Covariant<'static, Map<(usize, BucketKey), u64>>,
+    filed: Covariant<'static, Map<(usize, BucketKey), u64, foldhash::fast::FixedState>>,
     /// Each crate whose unfiled list is filed, with the list's digest.
-    pub(super) unfiled: HashMap<usize, u64, blaze_own::Alloc<'static>>,
+    pub(super) unfiled: HashMap<usize, u64, foldhash::fast::FixedState, blaze_own::Alloc<'static>>,
     /// The incoherent fact's digest, once `BucketIndex::crate_state` holds it.
     pub(super) incoherent: Option<u64>,
-    pub(super) trait_reads: HashMap<(ItemKey, Shape), TraitReads, blaze_own::Alloc<'static>>,
-    pub(super) inherent_reads: HashMap<Shape, InherentReads, blaze_own::Alloc<'static>>,
+    pub(super) trait_reads: HashMap<(ItemKey, Shape), TraitReads, foldhash::fast::FixedState, blaze_own::Alloc<'static>>,
+    pub(super) inherent_reads: HashMap<Shape, InherentReads, foldhash::fast::FixedState, blaze_own::Alloc<'static>>,
     /// How many impls were filed from a bucket: no impl row decoded, no text opened.
     pub(super) from_index: u32,
     /// How many (crate, bucket) were looked up in a crate's record ([`Buckets::bucket_lookups`]).
@@ -140,11 +140,11 @@ impl Indexed {
     pub(super) fn new(alloc: blaze_own::Alloc<'static>) -> Indexed {
         Indexed {
             alloc,
-            filed: Covariant::new(Map::empty(), alloc),
-            unfiled: HashMap::new_in(alloc),
+            filed: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            unfiled: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             incoherent: None,
-            trait_reads: HashMap::new_in(alloc),
-            inherent_reads: HashMap::new_in(alloc),
+            trait_reads: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            inherent_reads: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             from_index: 0,
             lookups: 0,
             asks: 0,

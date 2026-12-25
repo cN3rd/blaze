@@ -44,7 +44,8 @@ use blaze_build::BuildError;
 use blaze_build::data::{DataAlloc, DataRecord};
 use blaze_build::layout::LayoutFacts;
 use blaze_consteval::ConstRecord;
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_ids::Hasher;
 use blaze_own::Alloc;
 use crate::guarded::OwnedVec;
@@ -139,7 +140,7 @@ pub struct Needs<'a> {
 }
 
 fn hash_need(need: ConstNeed, args: &[PTy]) -> u64 {
-    let mut h = FixedState.build_hasher();
+    let mut h = FixedState::default().build_hasher();
     need.hash(&mut h);
     args.hash(&mut h);
     h.finish()
@@ -150,7 +151,7 @@ impl<'a> Needs<'a> {
         Needs {
             rows: Vec::new(),
             args: Vec::new(),
-            by_hash: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            by_hash: Map::with_hasher_in(FixedState::default(), alloc),
             next: Vec::new(),
         }
     }
@@ -343,7 +344,7 @@ pub struct ConstTable<'a> {
 impl<'a> ConstTable<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> ConstTable<'a> {
         ConstTable {
-            rows: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            rows: Map::with_hasher_in(FixedState::default(), alloc),
             alloc,
         }
     }
@@ -478,7 +479,7 @@ pub fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'_>, scr
         return into.intern_list(&[]).map_err(|_| CopyFail::Full);
     }
     let mut mapped: Map<PTy, PTy, FixedState, Alloc<'_>> =
-        Map::new(MapOpts { hasher: FixedState, alloc: scratch, capacity: Some(args.len()) });
+        Map::with_capacity_and_hasher_in(args.len(), FixedState::default(), scratch);
     let mut stack: OwnedVec<'_, PTy> = Vec::with_capacity(args.len());
     let mut order: OwnedVec<'_, PTy> = Vec::with_capacity(args.len());
     // blaze-build each_child requires a stored-allocator output.

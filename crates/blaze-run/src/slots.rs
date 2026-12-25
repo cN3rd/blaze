@@ -48,7 +48,7 @@
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_hash::Set;
+use hashbrown::HashSet as Set;
 use blaze_own::blaze_int::{Cast, idx};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure, BrandedAlloc, DropWith, soa};
@@ -224,7 +224,7 @@ struct Batch {
     /// The epoch the publish that unlinked it published, after its stores.
     stamp: u64,
     body: Body,
-    waiting: Set<ThreadId>,
+    waiting: Set<ThreadId, foldhash::fast::FixedState>,
 }
 
 /// A body as the core knows it: what a program counter in the area names.
@@ -254,7 +254,7 @@ pub struct Slots<'id> {
     bodies: Vec<Placed>,
     batches: Vec<Batch>,
     /// Every thread alive, as told.
-    threads: Set<ThreadId>,
+    threads: Set<ThreadId, foldhash::fast::FixedState>,
     epoch: u64,
     /// The newest stamp of a body freed: no thread may begin on an older epoch.
     freed_through: u64,
@@ -291,7 +291,7 @@ impl<'id> Slots<'id> {
             table,
             bodies: Vec::new(),
             batches: Vec::new(),
-            threads: Set::empty(),
+            threads: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             epoch: 0,
             freed_through: 0,
             most_bodies,

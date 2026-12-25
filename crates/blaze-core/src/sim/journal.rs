@@ -5,7 +5,8 @@
 //! resets, truncates or loses parts of it to check that a watcher names each loss and looks
 //! again only where it was.
 
-use blaze_hash::{FixedState, Map};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::Share;
 use std::alloc::Global;
 

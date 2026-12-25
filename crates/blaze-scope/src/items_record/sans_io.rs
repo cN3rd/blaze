@@ -71,7 +71,7 @@ fn set_coverage(
 /// Memoized attribute bracket matching. A malformed attribute may reach EOF, so retain
 /// the result for inner brackets too. A later leading-attribute check skips their bodies.
 struct AttrBrackets<'a> {
-    ends: Guarded<'a, super::Map<usize, Option<usize>>>,
+    ends: Guarded<'a, super::Map<usize, Option<usize>, foldhash::fast::FixedState>>,
     opens: Vec<usize>,
 }
 
@@ -126,7 +126,7 @@ fn scan_file(
     alloc: Alloc<'_>,
 ) -> bool {
     let mut brackets = AttrBrackets {
-        ends: guard(super::Map::empty(), alloc),
+        ends: guard(super::Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
         opens: Vec::new(),
     };
     let bytes = text.as_bytes();

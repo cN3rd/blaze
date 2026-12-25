@@ -34,7 +34,8 @@
 
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashSet as Set;
 use blaze_own::Alloc;
 
 use super::{
@@ -1638,7 +1639,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
         }
         let mut outer_latch_insts = scratch_vec::<u32>(ol_term - ol_start, wave_alloc);
         let mut inner_direct_uses = scratch_vec::<u32>(0, wave_alloc);
-        let mut seen_inner_direct_uses = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+        let mut seen_inner_direct_uses = Set::with_hasher_in(FixedState::default(), alloc);
         let mut store_bases = scratch_vec::<u32>(0, wave_alloc);
         let mut ol_ok = true;
         for inst in ol_start..ol_term {
@@ -1830,7 +1831,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
         let mut extra_latched = scratch_vec::<u32>(0, wave_alloc);
         let mut latch_types_ok = true;
         if matches!(inner_shape, InnerShape::SingleBlock { .. }) && !inner_is_uniform {
-            let mut latched = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+            let mut latched = Set::with_hasher_in(FixedState::default(), alloc);
             for p in 0..n_ip {
                 if !at_bool(&inner_param_uniform, p) {
                     latched.insert(at_u32(inner_next_args, p));
@@ -1864,7 +1865,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
         // Count per-lane live registers inside the inner loop to enforce `opts.max_state_regs`:
         // `uniform_params + K * (non_uniform_params + extra_latched + per_query_live_in_inner)`.
         let mut per_query_live: Set<u32, FixedState, A> =
-            Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+            Set::with_hasher_in(FixedState::default(), alloc);
         let mut note_live = |v: u32| {
             let vb = at_u32(&inst_block, to_idx(v));
             if (vb == outer_body && !at_bool(&is_ob_inv_val, to_idx(v))) || v == iv_inst {

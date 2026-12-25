@@ -25,7 +25,7 @@ use crate::int::Int;
 use core::cmp::Ordering;
 use core::fmt::{self, Write as _};
 
-use blaze_hash::Fnv1a64;
+use blaze_fnv::Fnv1a64;
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith};
 

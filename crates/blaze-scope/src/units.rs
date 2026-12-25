@@ -41,7 +41,7 @@ use core::fmt::Write as _;
 #[cfg(feature = "build-script")]
 use blaze_build_script::OutputsRef;
 use blaze_expand::seen::{MemberDirError, SeenRoot};
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_manifest::lock::{Lock, LockId};
 use blaze_own::blaze_int::idx;
@@ -363,7 +363,7 @@ fn unit_crates_in<'a>(
 ) -> Result<UnitCrates<'a>, UnitsError<'a>> {
     let units = graph.units.as_slice();
     // Both sides of the graph share the first directory declared for each package.
-    let mut member_roots = guard(Map::empty(), alloc);
+    let mut member_roots = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     for member in members {
         member_roots.0.entry(member.id).or_insert(member.seen);
     }

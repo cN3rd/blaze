@@ -15,6 +15,7 @@ doctest = false
 
 # core and blaze-own only beside the crates it joins; the allocator is a value the caller passes.
 [dependencies]
+hashbrown.workspace = true
 blaze-flow.workspace = true
 blaze-typeck = { path = "../blaze-typeck", default-features = false }
 blaze-own.workspace = true

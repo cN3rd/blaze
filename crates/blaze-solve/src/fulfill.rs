@@ -9,7 +9,8 @@
 //! evaluates every pending obligation on every pass, the reference's loop.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, DropWith, Vec, replace_linear};
 
@@ -105,7 +106,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
             ready: CapVec::new(),
             next_ready: 0,
             queued: CapVec::new(),
-            wait_head: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            wait_head: Map::with_hasher_in(FixedState::default(), alloc),
             wait_entries: CapVec::new(),
             cursor: 0,
             work: CapVec::new(),
@@ -220,7 +221,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
     fn wait(&mut self, ob: u32) -> Result<(), SolveError> {
         let stamp = *self.stamp.get(crate::index(ob)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         crate::error::row(self.wait_entries.len().saturating_add(self.vars.len()))?;
-        self.wait_head.try_reserve(self.vars.len()).map_err(SolveError::Allocation)?;
+        self.wait_head.try_reserve(self.vars.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
         { 
             self.wait_entries.try_reserve(self.vars.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
         }

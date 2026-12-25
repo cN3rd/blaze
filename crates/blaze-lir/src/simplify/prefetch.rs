@@ -22,7 +22,8 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashSet as Set;
 
 use super::{
     scratch_filled, scratch_vec,
@@ -389,7 +390,7 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
         // Deduplicate during planning, preserving the first occurrence in body order.
         let mut strided = scratch_vec(0, wave_alloc);
         let mut seen: Set<StridedLoad, FixedState, A> =
-            Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+            Set::with_hasher_in(FixedState::default(), alloc);
         let mut links = scratch_vec(0, wave_alloc);
 
         let is_invariant_base = |base: u32| -> bool {

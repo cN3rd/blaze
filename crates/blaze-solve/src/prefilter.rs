@@ -26,7 +26,8 @@ use blaze_own::cap::VecCompat;
 use core::simd::cmp::SimdPartialEq;
 use core::simd::Simd;
 
-use blaze_hash::{Fnv1a64, Set};
+use blaze_fnv::Fnv1a64;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, Vec, cap};
 
 use crate::error::{Limit, Malformed, SolveError};
@@ -435,12 +436,12 @@ pub fn header_may_match<T: Tys>(
     // A shared tuple DAG can have exponentially many paths. The result of
     // comparing a resolved pair is independent of the path to that pair.
     // Keep the usual tiny header allocation-free.
-    let mut seen = crate::guarded::guard(Set::<(Ty, Ty)>::empty(), alloc);
+    let mut seen = crate::guarded::guard(Set::<(Ty, Ty), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::default()), alloc);
     let mut visited = 0usize;
     while let Some((g, h)) = work.pop() {
         visited += 1;
         let g = tys.shallow_resolve(g);
-        if visited > 16 && !seen.0.try_insert((g, h)).map_err(|e| SolveError::Allocation(e.why))? {
+        if visited > 16 && !seen.0.insert((g, h)) {
             continue;
         }
         let hk = *p.nodes.get(crate::index(h.0)).ok_or(SolveError::Malformed(Malformed::PortableIndex {

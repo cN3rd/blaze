@@ -779,7 +779,7 @@ pub(crate) struct HeadsOnce<R = CommandRecords> {
     /// Independent of the capped lookup cache, so saturation cannot hide a malformed record.
     read_fault: OnceLock<&'static str>,
     /// A lookup is valid for the full dependency key, including the names record.
-    looked: blaze_core::SharedMap<Key, OnceLock<Looked>, SharedAlloc<'static>>,
+    looked: papaya::HashMap<Key, OnceLock<Looked>, foldhash::fast::FixedState>,
     /// O(1) entry count for `looked` (avoids scanning all 256 `SharedMap` shards per insert).
     looked_count: CachePadded<AtomicUsize>,
     /// Closed dependency heads found under their keys (each once), and frozen here (128B padded, rule 86).
@@ -788,11 +788,11 @@ pub(crate) struct HeadsOnce<R = CommandRecords> {
     /// Closed dependency cells handed to the immutable shard builder.
     deps_sealed: u32,
     /// The cells the planted [`OncePlant::ForgetAtPut`] stopped answering.
-    forgot: blaze_core::SharedSet<[u8; WANT_BYTES], SharedAlloc<'static>>,
+    forgot: papaya::HashSet<[u8; WANT_BYTES], foldhash::fast::FixedState>,
     sources: Sources,
     /// Frozen and failed head cells (lane HF1), by their bytes: mutual exclusion is enforced by
     /// one map entry per cell (rule 21).
-    cells: blaze_core::SharedMap<[u8; WANT_BYTES], CellOutcome, blaze_own::SharedAlloc<'static>>,
+    cells: papaya::HashMap<[u8; WANT_BYTES], CellOutcome, foldhash::fast::FixedState>,
     /// O(1) entry count for frozen `cells` (avoids scanning all 256 `SharedMap` shards on every head put).
     cells_count: CachePadded<AtomicUsize>,
     /// O(1) entry count for failed `cells`.
@@ -802,7 +802,7 @@ pub(crate) struct HeadsOnce<R = CommandRecords> {
     failed: CachePadded<AtomicU32>,
     failed_twice: CachePadded<AtomicU32>,
     /// Each constant evaluated, by its key and the unit it was evaluated for.
-    consts: blaze_core::SharedSet<([u8; 8], LibKey), blaze_own::SharedAlloc<'static>>,
+    consts: papaya::HashSet<([u8; 8], LibKey), foldhash::fast::FixedState>,
     heap: &'static blaze_own::Heap,
     /// Owned slice slabs backing all entries, failures, and covers; freed completely on drop.
     bytes_slab: SliceSlab<u8>,
@@ -832,7 +832,7 @@ pub(crate) struct HeadsOnce<R = CommandRecords> {
     read_cells: CachePadded<AtomicU64>,
     read_most: CachePadded<AtomicU32>,
     /// Each dependency head's [`Cover`], made on its first read by a head task ([`cover`]).
-    covers: blaze_core::SharedMap<[u8; WANT_BYTES], StoredCover, blaze_own::SharedAlloc<'static>>,
+    covers: papaya::HashMap<[u8; WANT_BYTES], StoredCover, foldhash::fast::FixedState>,
     /// O(1) entry count for `covers` (avoids scanning all 256 `SharedMap` shards per cover put).
     covers_count: CachePadded<AtomicUsize>,
     /// Published cell counts and retained frozen payload bytes, including decoded records.
@@ -852,7 +852,7 @@ pub(crate) struct HeadsOnce<R = CommandRecords> {
     /// Unified auxiliary request caches: per-unit evaluated constants (`AuxKey::Const`), cross-unit
     /// closed-dep constant bits (`AuxKey::ClosedConst`), and on-demand framed member impl tables
     /// (`AuxKey::MemberImpl`, stored 16-byte aligned in `aligned_impl_slab`).
-    aux: blaze_core::SharedMap<AuxKey, AuxVal, SharedAlloc<'static>>,
+    aux: papaya::HashMap<AuxKey, AuxVal, foldhash::fast::FixedState>,
     const_cache_count: CachePadded<AtomicUsize>,
     const_reads_slab: SliceSlab<TableRead>,
     closed_const_count: CachePadded<AtomicUsize>,
@@ -1009,19 +1009,19 @@ impl<R: HeadRecords> HeadsOnce<R> {
             globals: None,
             mount_epoch: 0,
             read_fault: OnceLock::new(),
-            looked: blaze_core::SharedMap::new_in(shared),
+            looked: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             looked_count: CachePadded::new(AtomicUsize::new(0)),
             deps_found: CachePadded::new(AtomicU32::new(0)),
             deps_frozen: CachePadded::new(AtomicU32::new(0)),
             deps_sealed: 0,
-            forgot: blaze_core::SharedSet::new_in(shared),
+            forgot: papaya::HashSet::with_hasher(foldhash::fast::FixedState::default()),
             sources,
-            cells: blaze_core::SharedMap::new_in(shared),
+            cells: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             cells_count: CachePadded::new(AtomicUsize::new(0)),
             failures_count: CachePadded::new(AtomicUsize::new(0)),
             failed: CachePadded::new(AtomicU32::new(0)),
             failed_twice: CachePadded::new(AtomicU32::new(0)),
-            consts: blaze_core::SharedSet::new_in(shared),
+            consts: papaya::HashSet::with_hasher(foldhash::fast::FixedState::default()),
             heap,
             bytes_slab: SliceSlab::new(shared),
             reads_slab: SliceSlab::new(shared),
@@ -1040,7 +1040,7 @@ impl<R: HeadRecords> HeadsOnce<R> {
             read_lists: CachePadded::new(AtomicU32::new(0)),
             read_cells: CachePadded::new(AtomicU64::new(0)),
             read_most: CachePadded::new(AtomicU32::new(0)),
-            covers: blaze_core::SharedMap::new_in(shared),
+            covers: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             covers_count: CachePadded::new(AtomicUsize::new(0)),
             members: CachePadded::new(AtomicU32::new(0)),
             dependencies: CachePadded::new(AtomicU32::new(0)),
@@ -1051,7 +1051,7 @@ impl<R: HeadRecords> HeadsOnce<R> {
             next_flight_token: CachePadded::new(AtomicU64::new(0)),
             flight_waits: CachePadded::new(AtomicU32::new(0)),
             flight_timeouts: CachePadded::new(AtomicU32::new(0)),
-            aux: blaze_core::SharedMap::new_in(shared),
+            aux: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             const_cache_count: CachePadded::new(AtomicUsize::new(0)),
             const_reads_slab: SliceSlab::new(shared),
             closed_const_count: CachePadded::new(AtomicUsize::new(0)),
@@ -2351,9 +2351,9 @@ impl<'p> ShardOutcomes<'p> {
         Ok(ShardMemo {
             output: self,
             writer: RefCell::new(self.rows.appender().ok_or("head shard already has a writer")?),
-            index: RefCell::new(blaze_hash::HashMap::new_in(self.alloc)),
+            index: RefCell::new(hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc)),
             cover_writer: RefCell::new(self.covers.appender().ok_or("head shard already has a cover writer")?),
-            cover_index: RefCell::new(blaze_hash::HashMap::new_in(self.alloc)),
+            cover_index: RefCell::new(hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc)),
         })
     }
 
@@ -2394,9 +2394,9 @@ impl<'p> ShardOutcomes<'p> {
 pub(crate) struct ShardMemo<'m, 'p> {
     output: &'m ShardOutcomes<'p>,
     writer: RefCell<blaze_own::Appender<'m, ShardRow<'p>, SharedAlloc<'p>>>,
-    index: RefCell<blaze_hash::HashMap<[u8; WANT_BYTES], &'m ShardRow<'p>, SharedAlloc<'p>>>,
+    index: RefCell<hashbrown::HashMap<[u8; WANT_BYTES], &'m ShardRow<'p>, foldhash::fast::FixedState, SharedAlloc<'p>>>,
     cover_writer: RefCell<blaze_own::Appender<'m, ShardCover<'p>, SharedAlloc<'p>>>,
-    cover_index: RefCell<blaze_hash::HashMap<[u8; WANT_BYTES], &'m ShardCover<'p>, SharedAlloc<'p>>>,
+    cover_index: RefCell<hashbrown::HashMap<[u8; WANT_BYTES], &'m ShardCover<'p>, foldhash::fast::FixedState, SharedAlloc<'p>>>,
 }
 
 impl ShardMemo<'_, '_> {
@@ -3034,7 +3034,7 @@ fn reads_from<'n, 's: 'n>(
     if heads.is_empty() {
         return Ok(());
     }
-    let mut seen: blaze_hash::HashSet<[u8; WANT_BYTES], Alloc<'static>> = blaze_hash::HashSet::with_capacity_in(heads.len() + 1, g);
+    let mut seen: hashbrown::HashSet<[u8; WANT_BYTES], foldhash::fast::FixedState, Alloc<'static>> = hashbrown::HashSet::with_capacity_and_hasher_in(heads.len() + 1, foldhash::fast::FixedState::default(), g);
     seen.insert(want_bytes(want));
     let mut next: Scratch<Want> = { let alloc = g; Scratch::with_capacity(heads.len(), alloc) };
     {  next.extend_from_slice(heads); }
@@ -3102,7 +3102,7 @@ fn cover<'j, 'n, 's: 'n>(job: &JobCx<'j, '_, 'n, '_, '_>, owners: &mut Owners<'s
     let g = job.g;
     let mut cells: Scratch<CellId> = { let alloc = g; Scratch::new(alloc) };
     let mut members: Scratch<Want> = { let alloc = g; Scratch::new(alloc) };
-    let mut seen: blaze_hash::HashSet<[u8; WANT_BYTES], Alloc<'static>> = blaze_hash::HashSet::new_in(g);
+    let mut seen: hashbrown::HashSet<[u8; WANT_BYTES], foldhash::fast::FixedState, Alloc<'static>> = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), g);
     let mut next: Scratch<Want> = { let alloc = g; Scratch::new(alloc) };
     {  next.push(w); }
     while let Some(x) = next.pop() {

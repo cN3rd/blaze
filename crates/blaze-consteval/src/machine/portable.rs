@@ -4,7 +4,7 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_own::{Alloc, AllocFailure, Erased, cap};
 
 use super::{scratch_failure, scratch_vec};
@@ -17,7 +17,7 @@ use crate::error::Refusal;
 
 type Result<T> = core::result::Result<T, Refusal<'static>>;
 
-pub(super) type Imports<A> = HashMap<PTy, PoolTyId, A>;
+pub(super) type Imports<A> = HashMap<PTy, PoolTyId, foldhash::fast::FixedState, A>;
 
 pub(super) fn node(tys: PTys<'_>, t: PTy) -> Result<PNode> {
     node_and_cost(tys, t).map(|(n, _)| n)
@@ -314,7 +314,7 @@ mod tests {
     fn malformed_arbitrary_widths_cannot_alias_standard_integers() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut pool = InternPool::new_in(alloc);
-        let mut imports = Imports::new_in(alloc);
+        let mut imports = Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for bits in [8, 16, 32, 64, 128, 129, 255] {
             let Some(w) = core::num::NonZeroU8::new(bits) else { panic!("zero fixture width") };
             let nodes = [PNode::Int(IntTy::Bits(w)), PNode::Uint(UintTy::Bits(w))];
@@ -330,7 +330,7 @@ mod tests {
     fn malformed_spans_and_forward_const_edges_are_refused_before_interning() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut pool = InternPool::new_in(alloc);
-        let mut imports = Imports::new_in(alloc);
+        let mut imports = Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let overflow = List { start: u32::MAX, len: 1 };
         let nodes = [
             PNode::Tuple(overflow),
@@ -351,7 +351,7 @@ mod tests {
     fn mono_keys_ignore_offsets_and_retain_order_and_high_bits() -> Result<()> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut pool = InternPool::new_in(alloc);
-        let mut imports = Imports::new_in(alloc);
+        let mut imports = Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let nodes = [
             PNode::Uint(UintTy::U128),
             PNode::ConstValue { ty: PTy(0), bits: 1 },
@@ -377,7 +377,7 @@ mod tests {
     fn nested_types_distinguish_defaults_and_owner_kinds() -> core::result::Result<(), alloc::string::String> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut pool = InternPool::new_in(alloc);
-        let mut imports = Imports::new_in(alloc);
+        let mut imports = Imports::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut tys = PortableTys::new_in(alloc);
         let setup = |err: blaze_typeck::CheckError| alloc::format!("{err:?}");
         let a = tys.intern_record_with_defaults(RecordSchema::EMPTY, List::EMPTY, 1).map_err(setup)?;

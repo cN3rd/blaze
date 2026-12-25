@@ -2,31 +2,28 @@
 
 use core::{alloc::Allocator, fmt};
 
-use blaze_hash::{FixedState, OrderMap, OrderMapOpts};
+use foldhash::fast::FixedState;
+use indexmap::IndexMap as OrderMap;
 use blaze_own::{String, Vec};
 use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Serialize, Serializer};
 
 /// A TAB map retains the input's column order and indexes its sorted wire order once.
 pub struct Map<A: Allocator + Clone> {
-    entries: OrderMap<String<A>, Value<A>, FixedState, A>,
+    entries: OrderMap<String<A>, Value<A>, FixedState>,
     sorted: Vec<usize, A>,
 }
 
 impl<A: Allocator + Clone> Map<A> {
     pub fn new_in(alloc: A) -> Self {
         Self {
-            entries: OrderMap::new(OrderMapOpts {
-                hasher: FixedState, alloc: alloc.clone(), capacity: None,
-            }),
+            entries: OrderMap::with_hasher(FixedState::default()),
             sorted: Vec::new_in(alloc),
         }
     }
     pub fn with_capacity_in(capacity: usize, alloc: A) -> Self {
         Self {
-            entries: OrderMap::new(OrderMapOpts {
-                hasher: FixedState, alloc: alloc.clone(), capacity: Some(capacity),
-            }),
+            entries: OrderMap::with_capacity_and_hasher(capacity, FixedState::default()),
             sorted: Vec::with_capacity_in(capacity, alloc),
         }
     }

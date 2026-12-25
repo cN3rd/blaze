@@ -611,7 +611,7 @@ mod tests {
         assert_eq!(hasher_in("type S = rustc_stable_hash::StableSipHasher128;"), Some("SipHasher"));
         assert_eq!(hasher_in("let mut hash = 0xCBF2_9CE4_8422_2325u64;"), Some("FNV-1a"));
         assert_eq!(hasher_in("const B: u64 = 0xcbf29ce484222325;"), Some("FNV-1a"));
-        assert_eq!(hasher_in("code.hash(&mut blaze_hash::Blake3Hasher(&mut hasher));"), None);
+        assert_eq!(hasher_in("code.hash(&mut blaze_ids::Blake3Hasher(&mut hasher));"), None);
     }
 
     /// The domains with no version number at their end, which the rule did not see until

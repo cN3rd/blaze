@@ -62,7 +62,8 @@ use super::{
 use blaze_build::compiled_world::FnEmitView;
 use blaze_build::shape_mono::{QuotientKey, ShapeDeduper, TargetAbi};
 use blaze_build::vtable::{MAX_WITNESS_BOUNDS, PolyWitnessBound};
-use blaze_hash::{Map as CapMap, Set as CapSet};
+use hashbrown::HashMap as CapMap;
+use hashbrown::HashSet as CapSet;
 use blaze_own::cap::{CompactVec, String as CapString, Vec as CapVec};
 use blaze_build::synthetic_item::{OPAQUE_THIN_FOREIGN_KEY, is_synthetic_item_key};
 use crate::guarded::{Covariant, OwnedVec, SharedVec, dedup_sorted, format_into, guard};
@@ -331,7 +332,8 @@ use super::{
 use super::CompileSession;
         use blaze_code::record::{Space, Symbol, Target as CodeTarget, TrapSource};
         use blaze_emit::{CallMode, EmitProfile, OptRecordAbiOpts, Optimizer};
-        use blaze_hash::{Map as CapMap, Set as CapSet};
+        use hashbrown::HashMap as CapMap;
+use hashbrown::HashSet as CapSet;
         use blaze_own::{Alloc, SharedAlloc, Vec};
         use crate::code_records::EncodedRecord;
         use blaze_tier::{Arch, CallClobbers, Tier as _};
@@ -350,14 +352,14 @@ use super::CompileSession;
         use crate::symbols::{fn_symbol_of_name, static_symbol, tls_symbol};
 
         type SharedRows = Vec<(ItemKey, Vec<u8, SharedAlloc<'static>>), SharedAlloc<'static>>;
-        type Items<'a> = Guarded<'a, CapMap<Symbol, ItemKey>>;
+        type Items<'a> = Guarded<'a, CapMap<Symbol, ItemKey, foldhash::fast::FixedState>>;
 
         /// Target declarer for sealing native `bzcode10` records emitted by `Optimizer::for_export()`
         /// inside all-crate LTO (e.g. `Arch::X86_64` direct `Pc32` AOT export).
         pub(in crate::run::make_one) struct MachineDeclarations<'m, 'd> {
-            pub(in crate::run::make_one) decl_map: &'m mut CapMap<Symbol, (ItemKey, &'d [u8])>,
-            pub(in crate::run::make_one) static_by_sym: &'m CapMap<Symbol, ItemKey>,
-            pub(in crate::run::make_one) tls_by_sym: &'m CapMap<Symbol, ItemKey>,
+            pub(in crate::run::make_one) decl_map: &'m mut CapMap<Symbol, (ItemKey, &'d [u8]), foldhash::fast::FixedState>,
+            pub(in crate::run::make_one) static_by_sym: &'m CapMap<Symbol, ItemKey, foldhash::fast::FixedState>,
+            pub(in crate::run::make_one) tls_by_sym: &'m CapMap<Symbol, ItemKey, foldhash::fast::FixedState>,
             pub(in crate::run::make_one) names: &'m InstanceNames<'m>,
             pub(in crate::run::make_one) tls_getter: Symbol,
             pub(in crate::run::make_one) tls_desc: Symbol,
@@ -403,11 +405,11 @@ use super::CompileSession;
             ) -> (Items<'a>, Items<'a>) {
                 { let alloc = scratch;
                     let own = crate::code_records::local_statics(names.statics, names.c_statics, scratch);
-                    let mut statics = guard(CapMap::with_capacity(own.len()), alloc);
+                    let mut statics = guard(CapMap::with_capacity_and_hasher(own.len(), foldhash::fast::FixedState::default()), alloc);
                     for &item in own.iter() {
                         statics.0.entry(static_symbol(item)).or_insert(item);
                     }
-                    let mut tls = guard(CapMap::with_capacity(names.tls.len()), alloc);
+                    let mut tls = guard(CapMap::with_capacity_and_hasher(names.tls.len(), foldhash::fast::FixedState::default()), alloc);
                     for &item in names.tls {
                         tls.0.entry(tls_symbol(item)).or_insert(item);
                     }
@@ -480,9 +482,9 @@ use super::CompileSession;
                 shared: SharedAlloc<'static>,
                 scratch: Alloc<'a>,
                 mut record_live: Option<&mut dyn FnMut(Symbol)>,
-            ) -> (SharedRows, Guarded<'a, CapSet<Symbol>>) {
+            ) -> (SharedRows, Guarded<'a, CapSet<Symbol, foldhash::fast::FixedState>>) {
                 let mut rows = Vec::with_capacity_in(called.len(), shared);
-                let mut symbols = { let alloc = scratch; guard(CapSet::with_capacity(4), alloc) };
+                let mut symbols = { let alloc = scratch; guard(CapSet::with_capacity_and_hasher(4, foldhash::fast::FixedState::default()), alloc) };
                 for d in called {
                     let name = Vec::from_slice_in(d.name, shared);
                     let symbol = fn_symbol_of_name(d.name);
@@ -1518,16 +1520,16 @@ struct Work {
     query_cache: core::cell::RefCell<QueryCache>,
     /// Per-`MakerState` cache of propagated polymorphization [`ParamUse`] summaries per generic
     /// callee, backed by [`SharedLazyFront`] across parallel workers when available.
-    poly_cache: Covariant<'static, CapMap<ItemKey, PolyCached>>,
+    poly_cache: Covariant<'static, CapMap<ItemKey, PolyCached, foldhash::fast::FixedState>>,
     /// Canonical layout-erased code-entry cache keyed by sink, item, shape and tier so
     /// identical-layout generic instantiations skip MIR -> LIR lowering and emission.
-    poly_entries: Covariant<'static, CapMap<PolyEntryKey, CachedPolyEntry>>,
+    poly_entries: Covariant<'static, CapMap<PolyEntryKey, CachedPolyEntry, foldhash::fast::FixedState>>,
     // One interner per sink. A shape shares compilation work, never a walk
     // row, symbol or JIT slot, even when a later caller takes its address.
     shapes: [ShapeDeduper<'static, Alloc<'static>>; 4],
-    shape_lir: Covariant<'static, CapMap<(usize, OptTier, bool), blaze_lir::VerifiedFunc<Alloc<'static>>>>,
+    shape_lir: Covariant<'static, CapMap<(usize, OptTier, bool), blaze_lir::VerifiedFunc<Alloc<'static>>, foldhash::fast::FixedState>>,
     /// Worker-local, fixed-ISA entries. Only the machine prefix survives the tile.
-    post_lir: CapMap<usize, (ContentId, EntryBuffer<'static>)>,
+    post_lir: CapMap<usize, (ContentId, EntryBuffer<'static>), foldhash::fast::FixedState>,
     builder_meta: Option<Builder>,
     checked_body_digest: Option<ContentId>,
     last_poly_artifact: Option<PolyCanonicalArtifact>,
@@ -1644,44 +1646,44 @@ struct CachedAdtParamUse {
 /// be reached by several bodies and by every retry of one body. Only the
 /// context-free encoding is invariant. Witness names also include the caller.
 struct RefIndex {
-    names: Covariant<'static, CapMap<(ItemKey, List), (blaze_code::record::Symbol, usize, usize)>>,
+    names: Covariant<'static, CapMap<(ItemKey, List), (blaze_code::record::Symbol, usize, usize), foldhash::fast::FixedState>>,
     bytes: CapVec<u8>,
-    vtables: Covariant<'static, CapMap<VtableRef, blaze_code::record::Symbol>>,
+    vtables: Covariant<'static, CapMap<VtableRef, blaze_code::record::Symbol, foldhash::fast::FixedState>>,
 }
 
 /// Memoization cache for pure ground-type front-end queries over `Work::ground`.
 pub(super) struct QueryCache {
     alloc: Alloc<'static>,
-    normalize: Covariant<'static, CapMap<(ItemKey, blaze_typeck::Name, SmallArgs), blaze_build::NormStep>>,
-    opaque_hidden: Covariant<'static, CapMap<(ItemKey, SmallArgs), PTy>>,
-    drop_impl: Covariant<'static, CapMap<ItemKey, Option<ItemKey>>>,
-    resolve: Covariant<'static, CapMap<(ItemKey, List), ((ItemKey, List), Option<usize>)>>,
+    normalize: Covariant<'static, CapMap<(ItemKey, blaze_typeck::Name, SmallArgs), blaze_build::NormStep, foldhash::fast::FixedState>>,
+    opaque_hidden: Covariant<'static, CapMap<(ItemKey, SmallArgs), PTy, foldhash::fast::FixedState>>,
+    drop_impl: Covariant<'static, CapMap<ItemKey, Option<ItemKey>, foldhash::fast::FixedState>>,
+    resolve: Covariant<'static, CapMap<(ItemKey, List), ((ItemKey, List), Option<usize>), foldhash::fast::FixedState>>,
     resolve_reads: CapVec<ReadLog<'static>>,
     refs: RefIndex,
-    track_caller: Covariant<'static, CapMap<ItemKey, bool>>,
-    poly_body_text: Covariant<'static, CapMap<ItemKey, Option<ContentId>>>,
-    poly_walk_plan: Covariant<'static, CapMap<ItemKey, crate::front2::poly_canon::WitnessFreePlan>>,
-    adt_param_use: Covariant<'static, CapMap<ItemKey, CachedAdtParamUse>>,
+    track_caller: Covariant<'static, CapMap<ItemKey, bool, foldhash::fast::FixedState>>,
+    poly_body_text: Covariant<'static, CapMap<ItemKey, Option<ContentId>, foldhash::fast::FixedState>>,
+    poly_walk_plan: Covariant<'static, CapMap<ItemKey, crate::front2::poly_canon::WitnessFreePlan, foldhash::fast::FixedState>>,
+    adt_param_use: Covariant<'static, CapMap<ItemKey, CachedAdtParamUse, foldhash::fast::FixedState>>,
 }
 
 impl QueryCache {
     pub(super) fn new_in(alloc: Alloc<'static>) -> Self {
         Self {
             alloc,
-            normalize: Covariant::new(CapMap::empty(), alloc),
-            opaque_hidden: Covariant::new(CapMap::empty(), alloc),
-            drop_impl: Covariant::new(CapMap::empty(), alloc),
-            resolve: Covariant::new(CapMap::empty(), alloc),
+            normalize: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            opaque_hidden: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            drop_impl: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            resolve: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             resolve_reads: CapVec::new(),
             refs: RefIndex {
-                names: Covariant::new(CapMap::empty(), alloc),
+                names: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
                 bytes: CapVec::new(),
-                vtables: Covariant::new(CapMap::empty(), alloc),
+                vtables: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             },
-            track_caller: Covariant::new(CapMap::empty(), alloc),
-            poly_body_text: Covariant::new(CapMap::empty(), alloc),
-            poly_walk_plan: Covariant::new(CapMap::empty(), alloc),
-            adt_param_use: Covariant::new(CapMap::empty(), alloc),
+            track_caller: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            poly_body_text: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            poly_walk_plan: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            adt_param_use: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
         }
     }
 
@@ -1760,9 +1762,9 @@ struct BodyScans {
 /// stored in `MakerCore` borrows from `fn_frame`.
 struct MakerCore {
     /// Each fn key asked of `check_one`: the fn's index, `None` when it had no body.
-    asked: Covariant<'static, CapMap<ItemKey, Option<usize>>>,
+    asked: Covariant<'static, CapMap<ItemKey, Option<usize>, foldhash::fast::FixedState>>,
     /// First refusal of `ensure_one` per failing key, never retried.
-    failed: Covariant<'static, CapMap<ItemKey, FailedEnsure>>,
+    failed: Covariant<'static, CapMap<ItemKey, FailedEnsure, foldhash::fast::FixedState>>,
     /// Fn `i`'s checked body, `None` until asked (or with none): what [`Bodies`] reads.
     checked: CapVec<Option<Checked<'static>>>,
     body_scans: CapVec<BodyScans>,
@@ -1824,7 +1826,7 @@ impl MissingHead {
 
 /// Missing facts collected in a single Phase 2 sweep across all `built.refs` and `built.vtables`.
 struct RefGaps<'f> {
-    seen: Covariant<'f, CapSet<RefGapKey>>,
+    seen: Covariant<'f, CapSet<RefGapKey, foldhash::fast::FixedState>>,
     first_ask: Option<RunError>,
     missing_objects: CapVec<(ItemKey, RunError)>,
     untabled: CapVec<MissingHead>,
@@ -1866,7 +1868,7 @@ impl<'f> RefGaps<'f> {
 
     fn new_in(alloc: Alloc<'f>) -> Self {
         Self {
-            seen: Covariant::new(CapSet::empty(), alloc),
+            seen: Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             first_ask: None,
             missing_objects: CapVec::new(),
             untabled: CapVec::new(),
@@ -1960,11 +1962,11 @@ impl MakerState {
             ref_reads: ReadLog::new(ReadPlant::None, alloc),
             answers: Answers::new_in(alloc),
             query_cache: core::cell::RefCell::new(QueryCache::new_in(alloc)),
-            poly_cache: Covariant::new(CapMap::empty(), alloc),
-            poly_entries: Covariant::new(CapMap::empty(), alloc),
+            poly_cache: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            poly_entries: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             shapes: core::array::from_fn(|_| ShapeDeduper::new_in(alloc)),
-            shape_lir: Covariant::new(CapMap::empty(), alloc),
-            post_lir: CapMap::empty(),
+            shape_lir: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            post_lir: CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             builder_meta: None,
             checked_body_digest: None,
             last_poly_artifact: None,
@@ -1975,8 +1977,8 @@ impl MakerState {
             interproc_poly: true,
         };
         let core = MakerCore {
-            asked: Covariant::new(CapMap::empty(), alloc),
-            failed: Covariant::new(CapMap::empty(), alloc),
+            asked: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            failed: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             checked: CapVec::new(),
             body_scans: CapVec::new(),
             tables: Some(tables),
@@ -2173,7 +2175,7 @@ impl MakerCore {
         // A speculative walk A -> B -> C can leave B checked when C refuses.
         // Break cycles locally. A checked row need not have a complete walk,
         // and replacing B must not leave a cached transitive answer on A.
-        let mut seen = guard(CapSet::empty(), scratch);
+        let mut seen = guard(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
         let mut steps = 0;
         while let Some(owner) = todo.pop() {
             if owner == key || !({ seen.0.insert(owner) }) {
@@ -3259,8 +3261,8 @@ fn run_resolve_and_emit_phase2<'a, 'f, P: FrontEnd, T: Typing<P>, A: core::alloc
     sink: &mut BuildSink<'_, A>,
 ) -> Result<(), RunError> {
     let mut ref_asked = AskProgress::new_in(fn_alloc);
-    let mut tried_table = guard(CapSet::empty(), fn_alloc);
-    let mut tried_poly = guard(CapSet::empty(), fn_alloc);
+    let mut tried_table = guard(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), fn_alloc);
+    let mut tried_poly = guard(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), fn_alloc);
     let mut built_phase = Some(built_phase);
     // A missing fact changes the answers, never the already verified LIR.
     let mut address_taken = None;
@@ -3430,12 +3432,12 @@ const MOST_ASK_STALLED: u32 = 64;
 struct AskProgress<'a> {
     rounds: u32,
     stalled: u32,
-    seen: Covariant<'a, CapSet<AskKey>>,
+    seen: Covariant<'a, CapSet<AskKey, foldhash::fast::FixedState>>,
 }
 
 impl<'a> AskProgress<'a> {
     fn new_in(alloc: Alloc<'a>) -> Self {
-        Self { rounds: 0, stalled: 0, seen: Covariant::new(CapSet::empty(), alloc) }
+        Self { rounds: 0, stalled: 0, seen: Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc) }
     }
 
     fn allow(&mut self, e: &RunError) -> bool {
@@ -3517,11 +3519,11 @@ fn held_owners_slice<'a, P: FrontEnd>(
     let mut items = CapVec::new();
     let mut objects = CapVec::new();
     let mut missing_opaques = CapVec::new();
-    let mut seen = Covariant::new(CapSet::empty(), alloc);
-    let mut seen_owners = Covariant::new(CapSet::empty(), alloc);
-    let mut seen_items = Covariant::new(CapSet::empty(), alloc);
-    let mut seen_objects = Covariant::new(CapSet::empty(), alloc);
-    let mut seen_missing_opaques = Covariant::new(CapSet::empty(), alloc);
+    let mut seen = Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut seen_owners = Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut seen_items = Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut seen_objects = Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut seen_missing_opaques = Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut todo = { <[_]>::to_vec(roots) };
     while let Some(t) = todo.pop() {
         let fresh = { seen.insert(t) };
@@ -4413,11 +4415,11 @@ fn verify_instance_in<P: FrontEnd, T: Typing<P>>(
     };
     let refused = |program: &P, error| with_name(program, i, |function| RunError::CodeRecord { function, error });
     let rows = parsed.map_err(|e| refused(&*program, CodeRecordError::Entry(e)))?;
-    let mut owners = Covariant::new(blaze_hash::OrderSet::empty(), fn_alloc);
+    let mut owners = Covariant::new(indexmap::IndexSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), fn_alloc);
     // The coroutines whose states the rows read: laid again below, as the build's lay laid
     // them, before any row is asked.
     let mut roots = CapVec::new();
-    let mut root_keys = Covariant::new(CapSet::empty(), fn_alloc);
+    let mut root_keys = Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), fn_alloc);
     let mut held_tys = CapVec::new();
     let mut held_kind: Option<ReadKind> = None;
     core.work.needs.clear();
@@ -5979,14 +5981,14 @@ pub(super) fn build_refusal<P: FrontEnd>(program: &P, function: Named, body: Opt
 /// The instances one made entry declares: (tabled fn, name) rows over one arena, each once.
 struct Reach<'a> {
     rows: CapVec<(ItemKey, usize, usize)>,
-    seen: Covariant<'a, CapSet<(ItemKey, [u8; 32])>>,
+    seen: Covariant<'a, CapSet<(ItemKey, [u8; 32]), foldhash::fast::FixedState>>,
     text: CapVec<u8>,
-    tables: Covariant<'a, blaze_hash::OrderMap<VtableRef, ()>>,
-    shapes: Covariant<'a, CapMap<ItemKey, Shape<'a>>>,
+    tables: Covariant<'a, indexmap::IndexMap<VtableRef, (), foldhash::fast::FixedState>>,
+    shapes: Covariant<'a, CapMap<ItemKey, Shape<'a>, foldhash::fast::FixedState>>,
     // Supertraits, witness masks and canonical drop glue can repeat a word
     // across distinct tables. Its declaration and reads live in this attempt.
-    words: Covariant<'a, CapMap<(Instance, bool), blaze_code::record::Symbol>>,
-    carried_symbols: Covariant<'a, CapSet<[u8; 32]>>,
+    words: Covariant<'a, CapMap<(Instance, bool), blaze_code::record::Symbol, foldhash::fast::FixedState>>,
+    carried_symbols: Covariant<'a, CapSet<[u8; 32], foldhash::fast::FixedState>>,
     scratch: EntryBuffer<'a>,
 }
 
@@ -5994,12 +5996,12 @@ impl<'a> Reach<'a> {
     fn new_in(alloc: Alloc<'a>) -> Reach<'a> {
         Reach {
             rows: CapVec::new(),
-            seen: Covariant::new(CapSet::empty(), alloc),
+            seen: Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             text: CapVec::new(),
-            tables: Covariant::new(blaze_hash::OrderMap::empty(), alloc),
-            shapes: Covariant::new(CapMap::empty(), alloc),
-            words: Covariant::new(CapMap::empty(), alloc),
-            carried_symbols: Covariant::new(CapSet::empty(), alloc),
+            tables: Covariant::new(indexmap::IndexMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            shapes: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            words: Covariant::new(CapMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            carried_symbols: Covariant::new(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             scratch: EntryBuffer::new(),
         }
     }
@@ -6018,7 +6020,7 @@ impl<'a> Reach<'a> {
     fn visit_table<'w>(
         &mut self, table: VtableRef, facts: impl Fn(ItemKey) -> Option<blaze_build::vtable::ObjectTrait<'w>>,
     ) -> Result<Option<&Shape<'a>>, blaze_build::vtable::VtableError> {
-        use blaze_hash::Entry;
+        use hashbrown::hash_map::Entry;
         let alloc = self.shapes.get().1;
         let repeated = { self.tables.insert(table, ()).is_some() };
         if repeated {
@@ -6101,7 +6103,7 @@ fn name_ref<'p, 'f, P: FrontEnd>(
     asking: &Asking<'_, P>,
     ground: &mut PortableTys<'static>,
     layouts: &mut Layouts<Alloc<'f>>,
-    poly_cache: &CapMap<ItemKey, PolyCached>,
+    poly_cache: &CapMap<ItemKey, PolyCached, foldhash::fast::FixedState>,
     poly_stats: &mut PolyCanonStats,
     interproc_poly: InterprocPolyMode,
     alloc: Alloc<'f>,
@@ -6365,7 +6367,7 @@ fn walk_ty_roots<'a>(
     for &ty in roots.iter().rev() {
         stack.push(ty);
     }
-    let mut seen = guard(CapSet::empty(), alloc);
+    let mut seen = guard(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut children = CapVec::new();
     {
         while let Some(ty) = stack.pop() {
@@ -6526,7 +6528,7 @@ impl LangFacts {
         })
     }
 
-    fn collect_witness_adt(&self, node: PNode, keys: &mut CapVec<ItemKey>, seen: &mut CapSet<ItemKey>, alloc: Alloc<'_>)
+    fn collect_witness_adt(&self, node: PNode, keys: &mut CapVec<ItemKey>, seen: &mut CapSet<ItemKey, foldhash::fast::FixedState>)
 {
         if let PNode::Adt(key, args) = node {
             if args != List::EMPTY
@@ -6619,7 +6621,7 @@ fn cached_witness_free_adt_summary<P: FrontEnd>(
 
     // BFS over transitive generic ADTs reachable from `root_adt`'s fields (capped at `MAX_POLY_ADTS`).
     let mut adt_keys = CapVec::new();
-    let mut adt_seen = guard(CapSet::empty(), scratch);
+    let mut adt_seen = guard(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), scratch);
     { let alloc = scratch;
         adt_keys.push(root_adt);
         adt_seen.0.insert(root_adt);
@@ -6699,7 +6701,7 @@ struct WitnessFreeFacts<'p, 'a, P> {
     phantom_data: Option<ItemKey>,
     manually_drop: Option<ItemKey>,
     own_box: Option<ItemKey>,
-    adts: &'a CapMap<ItemKey, (CapVec<AdtParamUse>, bool, CapVec<ItemKey>)>,
+    adts: &'a CapMap<ItemKey, (CapVec<AdtParamUse>, bool, CapVec<ItemKey>), foldhash::fast::FixedState>,
 }
 impl<P: FrontEnd> AnalysisFacts for WitnessFreeFacts<'_, '_, P> {
     fn phantom_data(&self) -> Option<ItemKey> { self.phantom_data }
@@ -6788,7 +6790,7 @@ fn cached_witness_free_poly_plan<'f, P: FrontEnd>(
         // Collect distinct generic ADTs referenced in `sig.inputs` / `sig.output` and populate
         // their immutable `AdtParamUse` summaries via `SharedLazyFront::adt_param_use`.
         let mut sig_adts = CapVec::new();
-        let mut seen = guard(CapSet::empty(), alloc);
+        let mut seen = guard(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let sig_roots = {
             let mut roots = CapVec::with_capacity(sig.inputs.len().saturating_add(1));
             roots.extend_from_slice(sig.inputs);
@@ -6796,7 +6798,7 @@ fn cached_witness_free_poly_plan<'f, P: FrontEnd>(
             roots
         };
         walk_ty_roots(sig.types, sig_roots.as_slice(), &[], alloc, |node| {
-            lang.collect_witness_adt(node, &mut sig_adts, &mut seen.0, alloc);
+            lang.collect_witness_adt(node, &mut sig_adts, &mut seen.0);
         });
         if !sig_adts.is_empty() {
             let drop_trait = poly_drop_trait(program)?;
@@ -6816,7 +6818,7 @@ fn cached_witness_free_poly_plan<'f, P: FrontEnd>(
 
         // Snapshot resolved ADT summaries into `alloc` so `cache` is not borrowed during analysis.
         let adt_entries = {
-            let mut entries = guard(CapMap::with_capacity(sig_adts.len()), alloc);
+            let mut entries = guard(CapMap::with_capacity_and_hasher(sig_adts.len(), foldhash::fast::FixedState::default()), alloc);
             let c = cache.borrow();
             for &adt_k in sig_adts.iter() {
                 if let Some(entry) = c.adt_param_use.get().0.get(&adt_k) {
@@ -6854,7 +6856,7 @@ fn cached_witness_free_poly_plan<'f, P: FrontEnd>(
             if !adt_deps.is_empty() {
                 // Moved into WitnessFreePlan::Usage.adt_deps below.
                 let mut expanded = { CapVec::with_capacity(adt_deps.len()) };
-                let mut seen_expanded = { guard(CapSet::with_capacity(adt_deps.len()), alloc) };
+                let mut seen_expanded = { guard(CapSet::with_capacity_and_hasher(adt_deps.len(), foldhash::fast::FixedState::default()), alloc) };
                 for &root_k in adt_deps.iter() {
                     if let Some((_, _, deps)) = adt_entries.0.get(&root_k) {
                         for &d in deps.iter() {
@@ -7056,7 +7058,7 @@ fn compute_poly_summary<P: FrontEnd, T: Typing<P>>(
     //    speculatively crossing into unchecked transitive dep/toolchain crates).
     let root_crate_prefix = root_key.0 >> 64;
     let mut queue = CapVec::new();
-    let mut visited = guard(CapSet::empty(), fn_alloc);
+    let mut visited = guard(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), fn_alloc);
     let mut analyzed_rows = CapVec::new();
     let mut body_roots = CapVec::new();
     let mut body_lists = CapVec::new();
@@ -7221,7 +7223,7 @@ fn finish_poly_summary<P: FrontEnd>(
     let mut adt_keys = CapVec::new();
     let mut adt_fields_walked = CapVec::new();
     let mut adt_drop_state = CapVec::new();
-    let mut adt_seen = guard(CapSet::empty(), fn_alloc);
+    let mut adt_seen = guard(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), fn_alloc);
     let mut sig_roots = CapVec::new();
     let mut body_roots = CapVec::new();
     let mut body_lists = CapVec::new();
@@ -7477,7 +7479,7 @@ struct WitnessFacts<'p, 'a, P> {
     own_box: Option<ItemKey>,
     non_null: Option<ItemKey>,
     drop_trait: Option<ItemKey>,
-    adts: &'a CapMap<ItemKey, (CapVec<AdtParamUse>, bool)>,
+    adts: &'a CapMap<ItemKey, (CapVec<AdtParamUse>, bool), foldhash::fast::FixedState>,
 }
 
 impl<P: FrontEnd> crate::front2::poly_canon::AnalysisFacts for WitnessFacts<'_, '_, P> {
@@ -7605,7 +7607,7 @@ fn prepare_witness_trampoline_plan<'f, P: FrontEnd>(
     // (head-only D194 ask, zero extra body checks), so `analyze_witness_plan` can verify slots
     // even when the program never constructed `dyn Trait`.
     let mut traits_to_load = CapVec::new();
-    let mut seen_traits = guard(CapSet::empty(), fn_alloc);
+    let mut seen_traits = guard(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), fn_alloc);
     if let (Some((body, _)), Some(done)) = (
         program.function(i).ok_or_else(|| missing_row(i))?.body,
         core.checked.as_slice().get(i).and_then(Option::as_ref),
@@ -7639,9 +7641,9 @@ fn prepare_witness_trampoline_plan<'f, P: FrontEnd>(
     let mut adt_keys = CapVec::new();
     {
         let sig = program.sig(i).ok_or_else(|| missing_row(i))?;
-        let mut seen = guard(CapSet::empty(), fn_alloc);
+        let mut seen = guard(CapSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), fn_alloc);
         let mut collect = |node| {
-            { let alloc = fn_alloc; lang.collect_witness_adt(node, &mut adt_keys, &mut seen.0, alloc); }
+            lang.collect_witness_adt(node, &mut adt_keys, &mut seen.0);
         };
         walk_ty_roots(sig.types, sig.inputs, &[], fn_alloc, &mut collect);
         walk_ty_roots(sig.types, &[sig.output], &[], fn_alloc, &mut collect);
@@ -7671,7 +7673,7 @@ fn prepare_witness_trampoline_plan<'f, P: FrontEnd>(
         }
     }
     let adts = { let alloc = fn_alloc;
-        let mut entries = guard(CapMap::with_capacity(adt_keys.len()), fn_alloc);
+        let mut entries = guard(CapMap::with_capacity_and_hasher(adt_keys.len(), foldhash::fast::FixedState::default()), fn_alloc);
         let c = cache.borrow();
         for &k in adt_keys.iter() {
             let Some(entry) = c.adt_param_use.get().0.get(&k) else { continue };
@@ -8909,7 +8911,7 @@ fn canonicalize_callee<'f, P: FrontEnd>(
     world: &Recorded<'_, '_>,
     ground: &mut PortableTys<'static>,
     layouts: &mut Layouts<Alloc<'f>>,
-    poly_cache: &CapMap<ItemKey, PolyCached>,
+    poly_cache: &CapMap<ItemKey, PolyCached, foldhash::fast::FixedState>,
     poly_stats: &mut PolyCanonStats,
     interproc_poly: InterprocPolyMode,
     alloc: Alloc<'f>,
@@ -9836,7 +9838,7 @@ impl<'n, G: Grant, T: Typing<RecordsProgram<'n>>> Maker<'n, G, T> {
         &self,
         tabled: ItemKey,
         name: &[u8],
-        item_paths: &mut blaze_hash::Map<ItemKey, Option<&'a str>, blaze_hash::FixedState, Alloc<'_>>,
+        item_paths: &mut hashbrown::HashMap<ItemKey, Option<&'a str>, foldhash::fast::FixedState, Alloc<'_>>,
         buf: &mut blaze_own::String<Alloc<'_>>,
         scratch: Alloc<'_>,
         bump: blaze_own::Bump<'a>,
@@ -13261,7 +13263,7 @@ pub extern "C" fn main() -> i32 {
 
             let mut walk = walk_main(main_key, 256, alloc);
 
-            let mut counts_by_path = Covariant::new(CapMap::<std::string::String, usize>::empty(), alloc);
+            let mut counts_by_path = Covariant::new(CapMap::<std::string::String, usize, foldhash::fast::FixedState>::empty(), alloc);
             let mut main_entry_bytes = CapVec::new();
             let mut row = 0usize;
             while row < walk.len() {

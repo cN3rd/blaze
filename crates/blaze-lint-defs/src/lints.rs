@@ -94,7 +94,7 @@ pub(super) const BLAZE: &[Lint] = &[
     // D179: state shared between workers is published, gathered or claimed; a lock is the named
     // exception, `#[blaze::lock_exception(tried = "..", why = "..")]` on what constructs it.
     // blaze-lint's `lock-without-reason` rule finds a construction without one.
-    l("blaze::lock_without_reason", Allow, "detects a lock constructed in shipped code (`Lock::new`, `Lock::unrecorded`, `Lock::probed`, `ReadLock::new`, `ReadLock::unrecorded`, `RwLock::new`, `RankedLock::new`, `SharedMap::new_in`) where no `#[blaze::lock_exception(tried = \"published\"|\"gathered\"|\"claimed\", why = \"..\")]` says which D179 shape it could not be, and a `lock_exception` that does not say both")
+    l("blaze::lock_without_reason", Allow, "detects a lock constructed in shipped code (`Lock::new`, `Lock::unrecorded`, `Lock::probed`, `ReadLock::new`, `ReadLock::unrecorded`, `RwLock::new`, `RankedLock::new`) where no `#[blaze::lock_exception(tried = \"published\"|\"gathered\"|\"claimed\", why = \"..\")]` says which D179 shape it could not be, and a `lock_exception` that does not say both")
         .externally_loaded(),
     l("blaze::key_ignores_field", Allow, "detects a hand-written key (`Hash`, `PartialEq`, `Ord` or a key builder) that leaves a field out unnamed")
         .externally_loaded(),
@@ -630,7 +630,7 @@ pub(super) const BLAZE: &[Lint] = &[
         .externally_loaded(),
     l("blaze::string_dispatch", Warn, "detects a `match` with 5 or more string-literal arms outside parser functions and `#![blaze::spelling_table]` files, where an enum using `bstd::reflect::{EnumMeta, FromKebabStr, FromSnakeStr}` or `bstd::vocab!` belongs")
         .externally_loaded(),
-    l("blaze::parallel_same_key_maps", Warn, "detects 3 or more map or set fields or parameters in non-test code with the same normalized key type that could share one `blaze_hash::Map<K, u32>` index into `blaze_own::cap::Soa<Cols>` (with `bstd::bitflags` for boolean sets)")
+    l("blaze::parallel_same_key_maps", Warn, "detects 3 or more map or set fields or parameters in non-test code with the same normalized key type that could share one `hashbrown::HashMap<K, u32, foldhash::fast::FixedState>` index into `blaze_own::cap::Soa<Cols>` (with `bstd::bitflags` for boolean sets)")
         .externally_loaded(),
     l("blaze::parallel_buckets", Warn, "detects a non-test struct holding 3 or more vector fields with the same normalized element type that could use `blaze_own::cap::Buckets<T, K>` or, for equal lengths, `blaze_own::cap::Soa<Cols>`")
         .externally_loaded(),

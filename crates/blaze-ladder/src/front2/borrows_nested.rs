@@ -1036,7 +1036,7 @@ fn non_local_bound(
 
     // Intern only edge endpoints and the root. Prepending in reverse preserves the original
     // edge order even for sparse origin numbers, parallel edges and cycles.
-    let mut ids = guard(blaze_hash::OrderSet::empty(), alloc);
+    let mut ids = guard(indexmap::IndexSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut vertices = Vec::new();
     let mut edges = Vec::new();
     let root = ids.0.insert_full(late).0;

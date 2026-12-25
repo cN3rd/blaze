@@ -51,6 +51,7 @@
 //! A new stage: no existing producer's output changes, no key domain is bumped.
 
 use blaze_own::cap::VecCompat;
+
 use std::boxed::Box;
 use std::vec::Vec;
 
@@ -514,9 +515,9 @@ impl<'a, 'c> Walker<'a, 'c> {
         }
         order.sort_unstable_by_key(|&i| usize::try_from(i).ok().and_then(|index| nested.items.as_slice().get(index)).map(|it| (it.block, it.range.start)));
         // One counter per local key prefix, shared by Rust items and foreign declarations.
-        let mut counts = Covariant::new(blaze_hash::Map::empty(), alloc);
+        let mut counts = Covariant::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut next_ordinal = |kind: LocalKind, name: &'a str| -> Result<u32, NestedRefusal> {
-            let entry = { counts.try_entry((kind.tag(), name)) }.map_err(|_| NestedRefusal::Alloc)?;
+            let entry = { counts.entry((kind.tag(), name)) };
             let count = entry.or_insert(0u32);
             let ordinal = *count;
             *count = ordinal.checked_add(1).ok_or(NestedRefusal::Alloc)?;

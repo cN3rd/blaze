@@ -2,7 +2,7 @@
 //! Only direct scans classify a helper. Calling another helper never does.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::Vec};
 
 use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, find_loop_body_open, func_scan, path_end, scope_track};
@@ -66,9 +66,9 @@ pub(crate) struct Stream<'u> {
     pending: Vec<Iteration>,
     calls: Vec<Call<'u>>,
     fields: Vec<(usize, Option<&'u str>, &'u str)>,
-    field_types: Map<(&'u str, &'u str), &'u str>,
+    field_types: Map<(&'u str, &'u str), &'u str, foldhash::fast::FixedState>,
     struct_body: Option<(&'u str, usize)>,
-    types: Map<(usize, &'u str), &'u str>,
+    types: Map<(usize, &'u str), &'u str, foldhash::fast::FixedState>,
     shadowed: Vec<(usize, (usize, &'u str), Option<&'u str>)>,
     implementation: Option<(&'u str, usize)>,
 }
@@ -78,7 +78,7 @@ impl<'u> Stream<'u> {
         Self {
             bodies: Vec::new(), active: Vec::new(), blocks: Vec::new(),
             pending: Vec::new(), loops: Vec::new(), calls: Vec::new(), fields: Vec::new(),
-            field_types: Map::empty(), struct_body: None, types: Map::empty(), shadowed: Vec::new(), implementation: None,
+            field_types: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), struct_body: None, types: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), shadowed: Vec::new(), implementation: None,
         }
     }
 
@@ -374,7 +374,7 @@ impl<'u> Stream<'u> {
             }
         }
         starts.sort_unstable_by_key(|&(start, end, id, _)| (start, end, id));
-        let mut names = Map::empty();
+        let mut names = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut next = 0;
         for call in self.calls.iter() {
             if call.ufcs {

@@ -39,8 +39,9 @@ use blaze_expand::{
     TokenStream, expand, lex, CallKind, Inside, NestedCall, NestedKind, call_key,
 };
 use blaze_format::FormatError;
-use blaze_hash::HashMap;
-use blaze_hash::{Map, Set};
+use hashbrown::HashMap;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx as u32_to_usize;
 use blaze_own::cap::Vec;
@@ -420,23 +421,23 @@ pub struct Place {
 /// The lowered tables of a crate: of its files' texts and of every expansion made.
 #[derive(Debug)]
 pub struct Tables<'a> {
-    pub macros: HashMap<ItemKey, MacroSrc<'a>, Alloc<'a>>,
-    pub calls: HashMap<ItemKey, CallSrc<'a>, Alloc<'a>>,
-    pub enums: HashMap<ItemKey, GuardedVec<'a, Variant<&'a str>>, Alloc<'a>>,
+    pub macros: HashMap<ItemKey, MacroSrc<'a>, foldhash::fast::FixedState, Alloc<'a>>,
+    pub calls: HashMap<ItemKey, CallSrc<'a>, foldhash::fast::FixedState, Alloc<'a>>,
+    pub enums: HashMap<ItemKey, GuardedVec<'a, Variant<&'a str>>, foldhash::fast::FixedState, Alloc<'a>>,
     pub impls: GuardedVec<'a, ImplSrc<'a>>,
     pub langs: GuardedVec<'a, LangSrc<'a>>,
     /// Each fragment's `use` items' places, by the fragment's key (a module's, a call's).
-    pub use_locs: HashMap<ItemKey, GuardedVec<'a, Loc>, Alloc<'a>>,
+    pub use_locs: HashMap<ItemKey, GuardedVec<'a, Loc>, foldhash::fast::FixedState, Alloc<'a>>,
     /// Each item's text, and which text it is in.
-    pub texts: HashMap<ItemKey, (ItemText<'a>, At), Alloc<'a>>,
+    pub texts: HashMap<ItemKey, (ItemText<'a>, At), foldhash::fast::FixedState, Alloc<'a>>,
     /// The other way: the item at an entry of a text's outline.
-    pub by_place: HashMap<(At, ItemIndex), ItemKey, Alloc<'a>>,
+    pub by_place: HashMap<(At, ItemIndex), ItemKey, foldhash::fast::FixedState, Alloc<'a>>,
     /// Whether `by_place` is populated (false for record-only CLI solves, true for in-memory `Names`).
     track_by_place: bool,
     /// Each trait's and impl's members on under the cfg, in declaration order.
-    pub members: HashMap<ItemKey, GuardedVec<'a, Member<'a>>, Alloc<'a>>,
+    pub members: HashMap<ItemKey, GuardedVec<'a, Member<'a>>, foldhash::fast::FixedState, Alloc<'a>>,
     /// The tuple and unit structs, each its own constructor.
-    pub ctors: HashMap<ItemKey, (), Alloc<'a>>,
+    pub ctors: HashMap<ItemKey, (), foldhash::fast::FixedState, Alloc<'a>>,
     /// The `link_name`/`export_name` values written as macro calls, each at its item's place:
     /// expanded once the names are solved ([`crate::attr_values::value_rows`]).
     pub values: GuardedVec<'a, crate::attr_values::ValueSite<'a>>,
@@ -454,17 +455,17 @@ impl<'a> Tables<'a> {
         Tables {
             values: GuardedVec::new_in(alloc),
             proc_harness: GuardedVec::new_in(alloc),
-            macros: HashMap::new_in(alloc),
-            calls: HashMap::new_in(alloc),
-            enums: HashMap::new_in(alloc),
+            macros: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            calls: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            enums: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             impls: GuardedVec::new_in(alloc),
             langs: GuardedVec::new_in(alloc),
-            use_locs: HashMap::new_in(alloc),
-            texts: HashMap::new_in(alloc),
-            by_place: HashMap::new_in(alloc),
+            use_locs: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            texts: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            by_place: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             track_by_place,
-            members: HashMap::new_in(alloc),
-            ctors: HashMap::new_in(alloc),
+            members: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            ctors: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
         }
     }
 
@@ -527,8 +528,8 @@ impl<'a> Tables<'a> {
         // key collision) so merging large expansion tables into small file tables avoids repeated
         // bump-abandoned rehashes during Stage::Publish (~60-70 MB saved on `core`).
         fn merge_map<'a, K: Eq + core::hash::Hash, V>(
-            dst: &mut HashMap<K, V, Alloc<'a>>,
-            mut src: HashMap<K, V, Alloc<'a>>,
+            dst: &mut HashMap<K, V, foldhash::fast::FixedState, Alloc<'a>>,
+            mut src: HashMap<K, V, foldhash::fast::FixedState, Alloc<'a>>,
         ) {
             if src.len() > dst.len() {
                 let prev = core::mem::replace(dst, src);
@@ -939,10 +940,10 @@ impl core::ops::Deref for ModuleChain<'_> {
 /// Each key has one parent. Only construction can assign chains, so the
 /// record writer may reuse any suffix starting with the requested key.
 #[derive(Debug)]
-pub struct ModuleChains<'a>(HashMap<ItemKey, ModuleChain<'a>, Alloc<'a>>);
+pub struct ModuleChains<'a>(HashMap<ItemKey, ModuleChain<'a>, foldhash::fast::FixedState, Alloc<'a>>);
 
 impl<'a> core::ops::Deref for ModuleChains<'a> {
-    type Target = HashMap<ItemKey, ModuleChain<'a>, Alloc<'a>>;
+    type Target = HashMap<ItemKey, ModuleChain<'a>, foldhash::fast::FixedState, Alloc<'a>>;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -951,7 +952,7 @@ impl<'a> core::ops::Deref for ModuleChains<'a> {
 
 /// Visit a map in key order before emitting rows or selecting the first error.
 pub(crate) fn by_item_key<'s, 'b, V>(
-    map: &'s HashMap<ItemKey, V, Alloc<'_>>,
+    map: &'s HashMap<ItemKey, V, foldhash::fast::FixedState, Alloc<'_>>,
     alloc: Alloc<'b>,
 ) -> GuardedVec<'b, (&'s ItemKey, &'s V)> {
     let mut rows = GuardedVec::from_iter_in(map.iter(), alloc);
@@ -969,7 +970,7 @@ fn module_chains<'a, 'r>(
         module,
         error: SurfaceError::NotBuilt(blaze_surface::NotBuilt { method, item: module }),
     });
-    let mut parents = HashMap::with_capacity_in(modules.size_hint().0, alloc);
+    let mut parents = HashMap::with_capacity_and_hasher_in(modules.size_hint().0, foldhash::fast::FixedState::default(), alloc);
     let mut non_leaves = GuardedVec::with_capacity_in(modules.size_hint().0, alloc);
     let mut duplicate = None;
     for (key, parent) in modules {
@@ -983,7 +984,7 @@ fn module_chains<'a, 'r>(
     if let Some(key) = duplicate {
         return Err(invalid(key, "duplicate module in ancestry"));
     }
-    let mut chains: HashMap<ItemKey, ModuleChain<'a>, Alloc<'a>> = HashMap::with_capacity_in(parents.len(), alloc);
+    let mut chains: HashMap<ItemKey, ModuleChain<'a>, foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_capacity_and_hasher_in(parents.len(), foldhash::fast::FixedState::default(), alloc);
     let mut path = GuardedVec::new_in(alloc);
     // Each leaf must have a contiguous slice. Write no other paths.
     for p in non_leaves {
@@ -1059,16 +1060,16 @@ pub struct CrateNames<'a> {
     /// The root module.
     pub root: ItemKey,
     /// Each walked module's place and declarations, read back from its record.
-    pub decls: HashMap<ItemKey, (ModuleInfo<&'a str>, Guarded<'a, DeclsBuilder<'a, &'a str>>), Alloc<'a>>,
+    pub decls: HashMap<ItemKey, (ModuleInfo<&'a str>, Guarded<'a, DeclsBuilder<'a, &'a str>>), foldhash::fast::FixedState, Alloc<'a>>,
     /// The `CrateRoot` record, read back.
     pub crate_root: Guarded<'a, CrateRootBuilder<'a, &'a str>>,
     /// Each module's chain up to the root, itself first (walked and made).
     pub chains: ModuleChains<'a>,
     pub tables: Tables<'a>,
-    pub made: HashMap<ItemKey, MadeModule<'a>, Alloc<'a>>,
-    pub expansions: HashMap<ItemKey, Expansion<'a>, Alloc<'a>>,
+    pub made: HashMap<ItemKey, MadeModule<'a>, foldhash::fast::FixedState, Alloc<'a>>,
+    pub expansions: HashMap<ItemKey, Expansion<'a>, foldhash::fast::FixedState, Alloc<'a>>,
     /// Each module's finished scope.
-    pub done: HashMap<ItemKey, Resolved<'a, &'a str>, Alloc<'a>>,
+    pub done: HashMap<ItemKey, Resolved<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>>,
     /// The written modules by group (E4, cells/groups.rs): one record per strongly connected
     /// component of their reads, sorted by first member. Empty unless the caller asked
     /// ([`crate::task::Par::names_groups`]).
@@ -1173,25 +1174,25 @@ pub struct Names<'a> {
     /// The same, as the resolution held them while it ran (every one `Some`): what a lookup
     /// reads.
     slots: GuardedVec<'a, Option<Dep<'a>>>,
-    by_prefix: HashMap<[u8; 8], usize, Alloc<'a>>,
+    by_prefix: HashMap<[u8; 8], usize, foldhash::fast::FixedState, Alloc<'a>>,
     /// Each item with text, by its key's first 16 bytes (a checker key's: front2 keys.rs
     /// `checker_of`); two keys beginning alike refuse the names at construction
     /// ([`NamesError::KeyBeginning`]). What [`Names::key_beginning`] answers, so a reader
     /// holding a checker key finds the item's own facts (its declared lifetimes, D155) without
     /// a map filed in a fixed order.
-    by_beginning: HashMap<[u8; 16], ItemKey, Alloc<'a>>,
+    by_beginning: HashMap<[u8; 16], ItemKey, foldhash::fast::FixedState, Alloc<'a>>,
     alloc: Alloc<'a>,
 }
 
 /// [`Names::by_beginning`] over every crate's items, or the least pair of items whose keys
 /// begin alike (rule 21). Every clash is seen before one is reported, so which pair is named
 /// does not depend on the maps' order (rule 25).
-fn beginnings<'a>(all: &[&'a CrateNames<'a>], alloc: Alloc<'a>) -> Result<HashMap<[u8; 16], ItemKey, Alloc<'a>>, NamesError<'a>> {
+fn beginnings<'a>(all: &[&'a CrateNames<'a>], alloc: Alloc<'a>) -> Result<HashMap<[u8; 16], ItemKey, foldhash::fast::FixedState, Alloc<'a>>, NamesError<'a>> {
     index_beginnings(all.iter().flat_map(|c| c.tables.texts.keys().copied()), alloc)
 }
 
-fn index_beginnings<'a>(keys: impl Iterator<Item = ItemKey>, alloc: Alloc<'a>) -> Result<HashMap<[u8; 16], ItemKey, Alloc<'a>>, NamesError<'a>> {
-    let mut by: HashMap<[u8; 16], ItemKey, Alloc<'a>> = HashMap::new_in(alloc);
+fn index_beginnings<'a>(keys: impl Iterator<Item = ItemKey>, alloc: Alloc<'a>) -> Result<HashMap<[u8; 16], ItemKey, foldhash::fast::FixedState, Alloc<'a>>, NamesError<'a>> {
+    let mut by: HashMap<[u8; 16], ItemKey, foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut clash: Option<(ItemKey, ItemKey)> = None;
     for key in keys {
         let mut first = [0u8; 16];
@@ -1557,7 +1558,7 @@ pub fn resolve_crates<'a, S: SourceTexts<'a>, P: Par>(
     finished.extend(crates.iter().map(|_| None));
     let mut whole: GuardedVec<'a, Option<&'a CrateNames<'a>>> = GuardedVec::with_capacity_in(crates.len(), alloc);
     whole.extend(crates.iter().map(|_| None));
-    let mut by_prefix = HashMap::new_in(alloc);
+    let mut by_prefix = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let prepares = Prepares::new_in(bump);
     for wave in graph.waves() {
         for &id in wave {
@@ -1594,8 +1595,8 @@ pub(crate) fn crate_slots<'a>(
     len: usize,
     key: impl Fn(usize) -> CrateItemKey,
     alloc: Alloc<'a>,
-) -> Result<HashMap<[u8; 8], usize, Alloc<'a>>, NamesError<'a>> {
-    let mut slots = HashMap::with_capacity_in(len, alloc);
+) -> Result<HashMap<[u8; 8], usize, foldhash::fast::FixedState, Alloc<'a>>, NamesError<'a>> {
+    let mut slots = HashMap::with_capacity_and_hasher_in(len, foldhash::fast::FixedState::default(), alloc);
     for at in 0..len {
         let second = key(at);
         if let Some(previous) = slots.insert(second.prefix(), at) {
@@ -1640,7 +1641,7 @@ pub(crate) fn graph_of<'a>(crates: &[CrateInput<'a>], sysroot: Sysroot, alloc: A
 /// begins with.
 pub struct Built<'r, 'a> {
     pub(crate) crates: &'r [Option<Dep<'a>>],
-    pub(crate) by_prefix: &'r HashMap<[u8; 8], usize, Alloc<'a>>,
+    pub(crate) by_prefix: &'r HashMap<[u8; 8], usize, foldhash::fast::FixedState, Alloc<'a>>,
     /// Where each question asked of these crates is noted ([`crate::asked`]): a per-crate
     /// solve's read list; `None` where nothing is kept.
     pub(crate) asked: Option<&'r crate::asked::Asked<'a>>,
@@ -1790,7 +1791,7 @@ fn variant_answer<'v>(variants: impl IntoIterator<Item = Variant<&'v str>>, ns: 
 
 /// A crate's files by path, each with its index in `CrateNames::files`: made once per crate
 /// ([`ReadTree::of`]) for every held body's solve to find the crate's files in place.
-type FileIndex<'a> = HashMap<&'a str, u32, Alloc<'a>>;
+type FileIndex<'a> = HashMap<&'a str, u32, foldhash::fast::FixedState, Alloc<'a>>;
 
 impl<'a> SourceFile<'a> {
     /// Directory outlines have IDs for lowering, but no physical lookup key.
@@ -1816,12 +1817,12 @@ struct FileSet<'a> {
 
 impl<'a> FileSet<'a> {
     fn new_in(alloc: Alloc<'a>) -> FileSet<'a> {
-        FileSet { base: &[], base_index: None, files: GuardedVec::new_in(alloc), index: HashMap::new_in(alloc), alloc }
+        FileSet { base: &[], base_index: None, files: GuardedVec::new_in(alloc), index: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), alloc }
     }
 
     /// A body solve's set: its crate's finished files `base`, found by `base_index`.
     fn over(base: &'a [&'a SourceFile<'a>], base_index: &'a FileIndex<'a>, alloc: Alloc<'a>) -> FileSet<'a> {
-        FileSet { base, base_index: Some(base_index), files: GuardedVec::new_in(alloc), index: HashMap::new_in(alloc), alloc }
+        FileSet { base, base_index: Some(base_index), files: GuardedVec::new_in(alloc), index: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), alloc }
     }
 
     fn add(&mut self, file: &'a SourceFile<'a>) -> Result<u32, TreeRecordError> {
@@ -1907,7 +1908,7 @@ pub fn record_files_from_text<'a, 's>(
 ) -> Result<&'a [&'a SourceFile<'a>], &'static str> {
     let end = u32::try_from(count).map_err(|_| "held scope file count exceeds u32")?;
     let Some(last) = end.checked_sub(1) else { return Ok(&[]) };
-    let mut index = FileIndex::with_capacity_in(count, alloc.alloc());
+    let mut index = FileIndex::with_capacity_and_hasher_in(count, foldhash::fast::FixedState::default(), alloc.alloc());
     let mut load = |i| {
         let (path, text) = read(i)?;
         let path: &'a str = alloc.alloc_str(path);
@@ -1946,7 +1947,7 @@ fn record_paths<'a>(files: &'a [&'a SourceFile<'a>], bump: Bump<'a>) -> Result<&
         return Ok(&paths.index);
     }
     // Standalone hosts built from CrateNames have no shared snapshot.
-    let mut paths = FileIndex::with_capacity_in(files.len(), bump.alloc());
+    let mut paths = FileIndex::with_capacity_and_hasher_in(files.len(), foldhash::fast::FixedState::default(), bump.alloc());
     for (file, i) in files.iter().zip(0u32..) {
         file.index_physical(&mut paths, i);
     }
@@ -2143,7 +2144,7 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
         })
     };
     // Preserve every refusal in module order, including the first one, as in serial.
-    let mut decls: HashMap<ItemKey, (ModuleInfo<&'a str>, Guarded<'a, DeclsBuilder<'a, &'a str>>), Alloc<'a>> = HashMap::new_in(alloc);
+    let mut decls: HashMap<ItemKey, (ModuleInfo<&'a str>, Guarded<'a, DeclsBuilder<'a, &'a str>>), foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut commit = |i: usize, d: Guarded<'a, DeclsBuilder<'a, &'a str>>, result: Result<ModuleInfo<&'a str>, RecordError>| {
         let module = tree.modules.get(i).ok_or(NamesError::TreeRecord {
             krate: input.name,
@@ -2555,14 +2556,14 @@ pub struct BodySolved<'a> {
     /// made for body solves". Bounded by what the body reads, not by its crate's modules.
     pub made_outside: usize,
     /// The same modules' places and declarations.
-    pub made: HashMap<ItemKey, MadeModule<'a>, Alloc<'a>>,
+    pub made: HashMap<ItemKey, MadeModule<'a>, foldhash::fast::FixedState, Alloc<'a>>,
     /// Chains of the body's made modules, including their outer crate ancestry.
     pub chains: ModuleChains<'a>,
     /// The body's outermost block modules (each keyed by [`make_blocks`] from the body), sorted.
     pub outermost: GuardedVec<'a, ItemKey>,
     /// What the blocks' items add: their impls (`impls`), macros, calls, item texts, members.
     pub tables: Tables<'a>,
-    pub expansions: HashMap<ItemKey, Expansion<'a>, Alloc<'a>>,
+    pub expansions: HashMap<ItemKey, Expansion<'a>, foldhash::fast::FixedState, Alloc<'a>>,
     pub notes: GuardedVec<'a, NamesNote<'a>>,
     pub reads: BodyReads<'a>,
 }
@@ -2632,7 +2633,7 @@ pub struct BodyDeps<'r, 'a> {
     // A record-backed body can still have dependencies supplied by a solved graph.
     library_keys: Option<[Option<CrateItemKey>; 3]>,
     // The infallible record constructor retains a refusal until the first solve.
-    by_prefix: Result<&'r HashMap<[u8; 8], usize, Alloc<'a>>, &'static str>,
+    by_prefix: Result<&'r HashMap<[u8; 8], usize, foldhash::fast::FixedState, Alloc<'a>>, &'static str>,
 }
 
 impl<'r, 'a> BodyDeps<'r, 'a> {
@@ -2661,7 +2662,7 @@ impl<'r, 'a> BodyDeps<'r, 'a> {
         let alloc = bump.alloc();
         let mut slots: GuardedVec<'a, Option<Dep<'a>>> = GuardedVec::with_capacity_in(count, alloc);
         slots.resize(count, None);
-        let mut by_prefix: HashMap<[u8; 8], usize, Alloc<'a>> = HashMap::with_capacity_in(records.len(), alloc);
+        let mut by_prefix: HashMap<[u8; 8], usize, foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_capacity_and_hasher_in(records.len(), foldhash::fast::FixedState::default(), alloc);
         for &(idx, dep_rec) in records {
             let Some(slot) = slots.get_mut(idx) else {
                 return BodyDeps { slots, library_keys: None, by_prefix: Err("crate index past the slot count") };
@@ -2674,7 +2675,7 @@ impl<'r, 'a> BodyDeps<'r, 'a> {
             }
             *slot = Some(Dep::InPlace(bump.alloc_val(dep_rec)));
         }
-        let by_prefix: &'a HashMap<[u8; 8], usize, Alloc<'a>> = bump.alloc_val(by_prefix);
+        let by_prefix: &'a HashMap<[u8; 8], usize, foldhash::fast::FixedState, Alloc<'a>> = bump.alloc_val(by_prefix);
         BodyDeps { slots, library_keys: None, by_prefix: Ok(by_prefix) }
     }
 
@@ -2727,7 +2728,7 @@ impl<'a> ReadTree<'a> {
     /// index by path.
     pub fn of(c: &'a CrateNames<'a>, bump: Bump<'a>) -> Result<ReadTree<'a>, crate::tree_record::TreeRecordError> {
         let alloc = bump.alloc();
-        let mut files: FileIndex<'a> = HashMap::new_in(alloc);
+        let mut files: FileIndex<'a> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         u32::try_from(c.files.len()).map_err(|_| TreeRecordError::TooLong { what: "crate files" })?;
         for (f, i) in c.files.iter().zip(0u32..) {
             f.index_physical(&mut files, i);
@@ -2780,7 +2781,7 @@ pub fn solve_held_body_scratch<'a, S: SourceTexts<'a>>(
     let asked = crate::asked::Asked::new_in(bump);
     let built = deps.built(at, &asked)?;
     let kept = crate::expansions::KeptExpansions::none(alloc);
-    let no_decls: HashMap<ItemKey, (ModuleInfo<&'a str>, Guarded<'a, DeclsBuilder<'a, &'a str>>), Alloc<'a>> = HashMap::new_in(alloc);
+    let no_decls: HashMap<ItemKey, (ModuleInfo<&'a str>, Guarded<'a, DeclsBuilder<'a, &'a str>>), foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     // The crate's files in place, indexed once per crate (`ReadTree::files`); the planted
     // control (`ReachPlant::WholeTree`) copies and indexes every one for each body, as before.
     let whole_tree = sources.reach_plant() == ReachPlant::WholeTree;
@@ -3023,7 +3024,7 @@ pub struct RecordHost<'a> {
     pub items: crate::items_record::ItemsRecord<'a>,
     pub tree: TreeRecord<'a>,
     expansions: &'a dyn ExpansionSlices<'a>,
-    expansion_reads: core::cell::RefCell<HashMap<ItemKey, ExpansionSlice<'a>, Alloc<'a>>>,
+    expansion_reads: core::cell::RefCell<HashMap<ItemKey, ExpansionSlice<'a>, foldhash::fast::FixedState, Alloc<'a>>>,
     pub(crate) files: &'a [&'a SourceFile<'a>],
     file_index: &'a FileIndex<'a>,
 }
@@ -3063,7 +3064,7 @@ impl<'a> RecordHost<'a> {
             return Err(TreeRecordError::Malformed { what: "held body recursion limit mismatch" });
         }
         let file_index = record_paths(files, bump)?;
-        let expansion_reads = core::cell::RefCell::new(HashMap::new_in(alloc));
+        let expansion_reads = core::cell::RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc));
         Ok(RecordHost { names, items, tree: record, expansions, expansion_reads, files, file_index })
     }
 
@@ -3254,7 +3255,7 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
     let n_mods = host.tree.modules.len();
     let mut tree = Tree {
         modules: GuardedVec::with_capacity_in(n_mods, alloc),
-        by_key: HashMap::with_capacity_in(n_mods, alloc),
+        by_key: HashMap::with_capacity_and_hasher_in(n_mods, foldhash::fast::FixedState::default(), alloc),
         notes: GuardedVec::new_in(alloc),
         missing: GuardedVec::new_in(alloc),
     };
@@ -3283,7 +3284,7 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
     let base_tables = Tables::with_by_place_in(alloc, false);
     let record_macros = RecordMacros { host, body: at, error: core::cell::RefCell::new(None) };
 
-    let mut made_before: HashMap<ItemKey, MadeModule<'a>, Alloc<'a>> = HashMap::new_in(alloc);
+    let mut made_before: HashMap<ItemKey, MadeModule<'a>, foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut chain_made: GuardedVec<'a, ItemKey> = GuardedVec::new_in(alloc);
     if let Some(up) = host.names.chain(row.module) {
         let mut in_body = false;
@@ -3327,7 +3328,7 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
     let asked = crate::asked::Asked::new_in(bump);
     let built = deps.built(at, &asked)?;
     let kept = crate::expansions::KeptExpansions::none(alloc);
-    let no_decls: HashMap<ItemKey, (ModuleInfo<&'a str>, Guarded<'a, DeclsBuilder<'a, &'a str>>), Alloc<'a>> = HashMap::new_in(alloc);
+    let no_decls: HashMap<ItemKey, (ModuleInfo<&'a str>, Guarded<'a, DeclsBuilder<'a, &'a str>>), foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let whole_tree = sources.reach_plant() == ReachPlant::WholeTree;
     let files = if whole_tree {
         let mut files = FileSet::new_in(alloc);
@@ -3534,7 +3535,7 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
     let cfg = cfg_with_version.as_ref().unwrap_or(cfg);
     let root_dir = containing_dir(input.root);
     let mut dirs = inventory.map(|paths| crate::dir_modules::DirWalk::new(root_dir, paths, bump));
-    let mut tried = guard(Set::<&'a str>::empty(), alloc);
+    let mut tried = guard(Set::<&'a str, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut walked = None;
     for _ in 0..MOST_WALKS {
         par.names_part(crate::task::NamesPart::Walk);
@@ -3749,7 +3750,7 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
     {
         return Ok(None);
     }
-    let mut tree = Tree { modules: GuardedVec::with_capacity_in(n, alloc), by_key: HashMap::with_capacity_in(n, alloc), notes: GuardedVec::new_in(alloc), missing: GuardedVec::new_in(alloc) };
+    let mut tree = Tree { modules: GuardedVec::with_capacity_in(n, alloc), by_key: HashMap::with_capacity_and_hasher_in(n, foldhash::fast::FixedState::default(), alloc), notes: GuardedVec::new_in(alloc), missing: GuardedVec::new_in(alloc) };
     for (i, m) in record.modules.iter().enumerate() {
         if tree.by_key.insert(m.key, i).is_some() {
             return Ok(None);
@@ -3803,7 +3804,7 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
     }
     let cfg_with_version = cfg_version.then(|| cfg.clone().with_cfg_version(true));
     let cfg = cfg_with_version.as_ref().unwrap_or(cfg);
-    let mut inline: HashMap<(u32, &'a str), ItemIndex, Alloc<'a>> = HashMap::new_in(alloc);
+    let mut inline: HashMap<(u32, &'a str), ItemIndex, foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut indexed = GuardedVec::new_in(alloc);
     indexed.resize(n, false);
     for m in record.modules.iter() {
@@ -4002,8 +4003,8 @@ fn members_moved<'a>(krate: CrateItemKey, tree: &Tree<'a, 'a>, low: &Lowering<'a
 }
 
 /// How many macros each module's own text defines, by the lowered macro table.
-fn macros_by_module<'a, 'b>(macros: &HashMap<ItemKey, MacroSrc<'a>, Alloc<'a>>, alloc: Alloc<'b>) -> Guarded<'b, Map<ItemKey, usize>> {
-    let mut defined = guard(Map::empty(), alloc);
+fn macros_by_module<'a, 'b>(macros: &HashMap<ItemKey, MacroSrc<'a>, foldhash::fast::FixedState, Alloc<'a>>, alloc: Alloc<'b>) -> Guarded<'b, Map<ItemKey, usize, foldhash::fast::FixedState>> {
+    let mut defined = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     for m in macros.values() {
         *defined.0.entry(m.module).or_insert(0) += 1;
     }
@@ -4015,9 +4016,9 @@ fn macros_by_module<'a, 'b>(macros: &HashMap<ItemKey, MacroSrc<'a>, Alloc<'a>>, 
 fn tree_record_of<'a>(
     set: &FileSet<'a>,
     tree: &Tree<'a, 'a>,
-    decls: &HashMap<ItemKey, (ModuleInfo<&'a str>, Guarded<'a, DeclsBuilder<'a, &'a str>>), Alloc<'a>>,
-    macros: &HashMap<ItemKey, MacroSrc<'a>, Alloc<'a>>,
-    enums: &HashMap<ItemKey, GuardedVec<'a, Variant<&'a str>>, Alloc<'a>>,
+    decls: &HashMap<ItemKey, (ModuleInfo<&'a str>, Guarded<'a, DeclsBuilder<'a, &'a str>>), foldhash::fast::FixedState, Alloc<'a>>,
+    macros: &HashMap<ItemKey, MacroSrc<'a>, foldhash::fast::FixedState, Alloc<'a>>,
+    enums: &HashMap<ItemKey, GuardedVec<'a, Variant<&'a str>>, foldhash::fast::FixedState, Alloc<'a>>,
     cfg: &Cfg<'a, 'a>,
     edition: Edition,
     tools: &[&'a str],
@@ -4084,7 +4085,7 @@ fn tree_record_of<'a>(
 /// The enums module `d`'s own text declares (its `ModuleDecls` read back), in declaration
 /// order, with their variants as the lowering made them (`enums`, the lowered table). The
 /// callers sort them by key and keep each once, the tree record's form.
-fn module_enums<'d, 'a>(d: &'d DeclsBuilder<'a, &'a str>, enums: &'d HashMap<ItemKey, GuardedVec<'a, Variant<&'a str>>, Alloc<'a>>) -> impl Iterator<Item = (ItemKey, &'d [Variant<&'a str>])> + 'd {
+fn module_enums<'d, 'a>(d: &'d DeclsBuilder<'a, &'a str>, enums: &'d HashMap<ItemKey, GuardedVec<'a, Variant<&'a str>>, foldhash::fast::FixedState, Alloc<'a>>) -> impl Iterator<Item = (ItemKey, &'d [Variant<&'a str>])> + 'd {
     d.items.iter().filter(|it| it.def.kind == DefKind::Enum).filter_map(move |it| enums.get(&it.def.key).map(|v| (it.def.key, v.as_slice())))
 }
 
@@ -4357,7 +4358,7 @@ struct Base<'r, 'a, S> {
     /// Crate-level definitions read on demand by the serial record-backed body solve.
     #[cfg(feature = "records")]
     record_macros: Option<&'r RecordMacros<'r, 'a>>,
-    decls: &'r HashMap<ItemKey, (ModuleInfo<&'a str>, Guarded<'a, DeclsBuilder<'a, &'a str>>), Alloc<'a>>,
+    decls: &'r HashMap<ItemKey, (ModuleInfo<&'a str>, Guarded<'a, DeclsBuilder<'a, &'a str>>), foldhash::fast::FixedState, Alloc<'a>>,
     root: &'r CrateRootBuilder<'a, &'a str>,
     /// A one-group solve's module tree record: the place and `mod` lines of every module
     /// whose text it does not lower.
@@ -4378,7 +4379,7 @@ struct Base<'r, 'a, S> {
     /// crate solve finished them: a place, `mod` lines and a parent for a made module the body
     /// is written in (its blocks' parent), read where the run's own made modules are.
     /// `None` in a crate solve.
-    made_before: Option<&'r HashMap<ItemKey, MadeModule<'a>, Alloc<'a>>>,
+    made_before: Option<&'r HashMap<ItemKey, MadeModule<'a>, foldhash::fast::FixedState, Alloc<'a>>>,
     alloc: Alloc<'a>,
     bump: Bump<'a>,
 }
@@ -5462,7 +5463,7 @@ impl<'r, 'a, 'rp, 'p: 'a, S: SourceTexts<'a>> FillCx<'r, 'a, 'rp, 'p, S> {
             let mut proc_warmed = false;
             // Prepares retains both successes and compile failures. Lex failures precede
             // that cache, so share those within this wave and report them per call at commit.
-            let mut lex_failures: HashMap<ItemKey, &'a ExpandNote<'a>, _> = HashMap::new_in(home);
+            let mut lex_failures: HashMap<ItemKey, &'a ExpandNote<'a>, foldhash::fast::FixedState, _> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), home);
             for &(call, def) in requests {
                 if def == crate::cells::KEEP_ITEM || def == crate::cells::PROC_MACRO_HARNESS {
                     prepared.push(PrepCall::Serial);
@@ -5600,7 +5601,7 @@ impl<'r, 'a, 'rp, 'p: 'a, S: SourceTexts<'a>> FillCx<'r, 'a, 'rp, 'p, S> {
         let script_missing = true;
         let out_dir_unknown = script_missing
             && crate_env.map_or(false, |e| e.get("OUT_DIR") == Err(crate::crate_env::EnvUnknown));
-        let mut new_macros = guard(Set::<&'a str>::empty(), home);
+        let mut new_macros = guard(Set::<&'a str, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), home);
         let mut any_extra_macro = false;
         for ((&(call, def), prep), res) in requests.iter().zip(prepared.iter()).zip(results) {
             let shadowed_conflict = match &res {
@@ -9674,7 +9675,7 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
                 let prepares = Prepares::new_in(if workers > 1 { parallel_bump } else { bump });
                 let kept = crate::expansions::KeptExpansions::open(producer, earlier.map(|bytes| aligned(bytes, bump)), alloc).expect("kept set");
                 let graph = graph_of(core::slice::from_ref(&input), Sysroot::default(), alloc).expect("graph");
-                let by_prefix = HashMap::new_in(alloc);
+                let by_prefix = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
                 let built = Built { crates: &[None], by_prefix: &by_prefix, asked: None };
                 let par = ThreadPar::new(workers);
                 let names = resolve_one_with(

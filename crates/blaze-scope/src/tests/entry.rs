@@ -528,7 +528,7 @@ fn a_dependency_not_finished_is_refused_by_name() {
     let graph = crate::resolve::graph_of(&crates, Sysroot::default(), alloc).unwrap_or_else(|e| panic!("the graph: {e}"));
     // Nothing finished: `dep` is not resolved before `user`.
     let finished: [Option<crate::crate_scope::Dep<'_>>; 2] = [None, None];
-    let by_prefix = blaze_hash::HashMap::new_in(alloc);
+    let by_prefix = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let built = crate::resolve::Built { crates: &finished, by_prefix: &by_prefix, asked: None };
     let got = crate::resolve::resolve_one(
         &graph,

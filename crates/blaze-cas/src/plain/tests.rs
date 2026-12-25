@@ -38,7 +38,8 @@ use blaze_core::{
     sim::{Faults, Sim},
     wait::Deadline,
 };
-use blaze_hash::{BuildKeyHasher, Map, MapOpts};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
 use blaze_ids::ContentId;
 use blaze_keyed::{
     exec::RecordRef,
@@ -331,7 +332,7 @@ fn run(sim: &mut Sim, actors: &mut [Actor<'_>], budget: &mut Option<u32>) -> boo
 /// The trace only observes: every statement of the untraced run is the same, in the same
 /// order, and the trace reads (never takes) what the run holds.
 fn run_traced(sim: &mut Sim, actors: &mut [Actor<'_>], budget: &mut Option<u32>, taken: &mut u32, trace: &mut Option<Trace>) -> bool {
-    let mut owners = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: Global, capacity: Some(actors.len()) });
+    let mut owners = Map::with_capacity_and_hasher_in(actors.len(), BuildKeyHasher::default(), Global);
     for (i, actor) in actors.iter().enumerate() {
         assert_eq!(actor.tags % TAGS, 0);
         assert!(owners.insert(actor.tags / TAGS, i).is_none());
@@ -2940,7 +2941,7 @@ struct TierLog {
 /// The commit of `keys` landed: in the ledger, and its segments' bytes in the log.
 fn tier_landed(ledger: &mut Ledger, log: &mut TierLog, store: &Plain<&Frame>, keys: &[u32], committed: &Committed<&Frame>) -> Result<(), String> {
     ledger.land(keys, committed)?;
-    let mut rows = Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: Global, capacity: Some(store.named_rows().len()) });
+    let mut rows = Map::with_capacity_and_hasher_in(store.named_rows().len(), BuildKeyHasher::default(), Global);
     rows.extend(store.named_rows().iter().map(|row| (row.id, row)));
     for id in committed.segments.iter() {
         let row = rows.get(id).ok_or_else(|| format!("committed segment {id:016x} is not named"))?;

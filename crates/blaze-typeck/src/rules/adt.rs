@@ -1025,7 +1025,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     // `explicit_fields`, assemble and return the extended open record type.
                     if let Some((_, Some(tail_ty))) = self.record_arity_and_tail(schema, field_tys) {
                         let mut extended = false;
-                        let mut declared = blaze_hash::HashSet::new_in(self.alloc);
+                        let mut declared = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
                         for &(nm, _) in explicit_fields.iter() {
                             declared.insert(nm);
                         }
@@ -1167,8 +1167,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         let mut merged = crate::scratch_vec::<(Name, Ty)>(self.alloc);
         let mut row_tail: Option<Ty> = None;
-        let mut open_spread_names = blaze_hash::HashSet::new_in(self.alloc);
-        let mut positions: blaze_hash::HashMap<Name, usize, Alloc<'a>> = blaze_hash::HashMap::new_in(self.alloc);
+        let mut open_spread_names = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut positions: hashbrown::HashMap<Name, usize, foldhash::fast::FixedState, Alloc<'a>> = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let mut had_error = false;
         // A written field may override a spread, but two written fields cannot share a name.
         if let (_, Some(name)) = FieldNameSet::with_duplicate(inits, self.alloc) {

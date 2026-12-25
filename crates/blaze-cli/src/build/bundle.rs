@@ -2,7 +2,8 @@
 
 use blaze_cas::plain::Par as _;
 use blaze_code::record::{Space, Symbol};
-use blaze_hash::{FixedState, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashSet as Set;
 use blaze_ladder::body_ids::RowKind;
 use blaze_ladder::code_records::{Builder, CodeKey, CodeStore, EntryError, EntryView, entry_under, statics};
 use blaze_ladder::native_links::Platform;
@@ -101,7 +102,7 @@ fn validate_native_exports(
     if words.is_empty() {
         return Ok(());
     }
-    let mut missing = Set::new(SetOpts { hasher: FixedState, alloc, capacity: Some(words.len()) });
+    let mut missing = Set::with_capacity_and_hasher_in(words.len(), FixedState::default(), alloc);
     for word in words {
         missing.insert(word.0);
     }

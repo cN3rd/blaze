@@ -160,7 +160,7 @@ pub fn merged_rows<'o>(module_rows: &[ImplRow], bodies: &[&[ImplRow]], alloc: Al
     let capacity = match count {
         Some(n) if n <= limit => n,
         Some(_) | None => {
-            let mut seen = blaze_hash::HashSet::new_in(alloc);
+            let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
             for row in module_rows.iter().chain(bodies.iter().flat_map(|b| b.iter())) {
                 if !seen.insert(row.key) {
                     return Err(MergeError::TwoRows { key: row.key });

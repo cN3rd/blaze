@@ -20,7 +20,7 @@ use core::{
     ptr,
 };
 
-use blaze_hash::LazyKey;
+use blaze_ids::LazyKey;
 
 use crate::{
     sync::OnceLock,
@@ -387,12 +387,8 @@ mod tests {
     #[test]
     fn interning_agrees_with_a_map_model() {
         let mut rng = rand_xoshiro::SplitMix64::new(0x1a7e);
-        let mut model: blaze_hash::Map<Vec<u8>, *const Keyed, blaze_hash::FixedState, TestHeap> =
-            blaze_hash::Map::new(blaze_hash::MapOpts {
-                hasher: blaze_hash::FixedState,
-                alloc: TestHeap,
-                capacity: None,
-            }); // alloc: a test's model
+        let mut model: hashbrown::HashMap<Vec<u8>, *const Keyed, foldhash::fast::FixedState, TestHeap> =
+            hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), TestHeap); // alloc: a test's model
         for _ in 0..20_000 {
             let len = rng.index(24);
             let bytes: Vec<u8> = (0..len).map(|_| b"ab\0"[rng.index(3)]).collect();

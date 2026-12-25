@@ -169,7 +169,7 @@ fn a_mapping_is_the_file_read() {
         let huge = tape.bool("huge");
         let advice: usize = tape.int_in(0..=3, "advice");
         let dir = dir("prop");
-        let path = dir.join(format!("{:016x}", blaze_hash::fnv1a_64(&bytes)));
+        let path = dir.join(format!("{:016x}", blaze_fnv::fnv1a_64(&bytes)));
         ok(std::fs::write(&path, &bytes));
         let options = MapOptions::new().populate(populate).huge_pages(huge).advise(ADVICE[advice]);
         // SAFETY: the case's own file; cases run one at a time, and each drops its mapping

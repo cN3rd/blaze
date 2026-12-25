@@ -293,8 +293,8 @@ pub(crate) fn explain(
                 let editions = crate::engine_units::stored_editions(cx, &mut store, &kept.records, frame)?;
                 let mut names = Names {
                     cx, root, leaves: &pointer.leaves, kept: &kept, editions, frame,
-                    paths: blaze_hash::HashMap::new_in(frame), next_leaf: 0,
-                    outlined: blaze_hash::HashSet::new_in(frame), chains: blaze_hash::HashMap::new_in(frame),
+                    paths: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame), next_leaf: 0,
+                    outlined: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), frame), chains: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame),
                 };
                 walk(&mut names, target, &mut text, || crate::engine_answer::load_lines(cx, &mut store, pointer.lines, opts.heap.shared()))?
             }
@@ -319,10 +319,10 @@ struct Names<'n, 'm, 'a> {
     cx: &'n Cx,
     root: &'n Dir<ReadWrite>,
     leaves: &'n Leaves<'m>,
-    paths: blaze_hash::HashMap<Name, &'m str, &'n Frame>,
+    paths: hashbrown::HashMap<Name, &'m str, foldhash::fast::FixedState, &'n Frame>,
     next_leaf: usize,
-    outlined: blaze_hash::HashSet<Name, &'n Frame>,
-    chains: blaze_hash::HashMap<Name, blaze_own::String<&'n Frame>, &'n Frame>,
+    outlined: hashbrown::HashSet<Name, foldhash::fast::FixedState, &'n Frame>,
+    chains: hashbrown::HashMap<Name, blaze_own::String<&'n Frame>, foldhash::fast::FixedState, &'n Frame>,
     kept: &'n Kept<'a>,
     /// Each member crate's edition, from the stored unit graph, or why that graph did not read.
     editions: Result<crate::engine_units::Editions<'n>, crate::engine_units::BackRefused>,
@@ -520,7 +520,7 @@ fn walk<'m, 'a>(
     }
     // One step a task, each task once: the chain ends at the edit, or at a task seen already.
     let mut at = start;
-    let mut seen = blaze_hash::HashSet::new_in(names.frame);
+    let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), names.frame);
     loop {
         let label = names.label(at)?;
         let Some(&(request, cause)) = kept.causes.get(&at) else {

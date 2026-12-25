@@ -21,7 +21,7 @@
 //! Every question is a row of the record's read list (`value_reads`, flagged [`BY_USES`]):
 //! [`reads_hold`] asks each again.
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::Vec};
 use parser::SyntaxKind::USE;
 
@@ -169,14 +169,14 @@ fn ask_found(
 /// block declaring the value. Share it across names, including during replay.
 pub(super) struct Lookup<'a, 'b> {
     items: resolve_local::Items<'a>,
-    lists: crate::scratch::Guarded<'a, Map<(u32, Option<u32>), InScope<'b>>>,
+    lists: crate::scratch::Guarded<'a, Map<(u32, Option<u32>), InScope<'b>, foldhash::fast::FixedState>>,
 }
 
 impl<'a, 'b> Lookup<'a, 'b> {
     pub(super) fn new(alloc: Alloc<'a>) -> Self {
         Self {
             items: resolve_local::Items::new(alloc),
-            lists: crate::scratch::guard(Map::empty(), alloc),
+            lists: crate::scratch::guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
         }
     }
 

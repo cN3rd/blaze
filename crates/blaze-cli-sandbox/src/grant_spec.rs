@@ -21,7 +21,7 @@
 use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 
-use blaze_hash::OrderSet;
+use indexmap::IndexSet as OrderSet;
 use blaze_own::cap::String;
 use blaze_own::fixed::FixedString;
 use blaze_own::{Alloc, DropWith};
@@ -851,7 +851,7 @@ pub struct GrantList<'a>(Guarded<'a, GrantEntries>);
 
 #[derive(PartialEq, Eq)]
 struct GrantEntries {
-    values: OrderSet<String>,
+    values: OrderSet<String, foldhash::fast::FixedState>,
 }
 
 impl fmt::Debug for GrantList<'_> {
@@ -862,7 +862,7 @@ impl fmt::Debug for GrantList<'_> {
 
 impl<'a> GrantList<'a> {
     fn new_in(alloc: Alloc<'a>) -> Self {
-        Self(guard(GrantEntries { values: OrderSet::empty() }, alloc))
+        Self(guard(GrantEntries { values: OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)) }, alloc))
     }
 
     pub fn len(&self) -> usize {

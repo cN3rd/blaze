@@ -5,7 +5,8 @@
 
 use blaze_own::cap::VecInCompat;
 use blaze_own::cap::VecCompat;
-use blaze_hash::{FixedState, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashSet as Set;
 use blaze_ladder::body_ids::{EntryBuffer, RowKind, Scratch, Stepped};
 use blaze_ladder::front2::program::WorldImage;
 use blaze_ladder::front2::program::lazy::SharedLazyFrontHandle;
@@ -219,7 +220,7 @@ impl crate::engine_check::EarlyJit {
             ThinStr::from_str_in(blaze_own::text::format(names.frame, core::format_args!("{args}")).as_str(), heap.shared())
         };
         let mut symbol = None;
-        let mut calls = EarlyCalls { orders: blaze_hash::IndexMap::new_in(heap.shared()), next: 0 };
+        let mut calls = EarlyCalls { orders: indexmap::IndexMap::with_hasher(foldhash::fast::FixedState::default()), next: 0 };
         let mut pending = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
         let result = (|| {
             let roots = blaze_ladder::run::special::roots(names.records, names.frame, heap.alloc(), heap.alloc())
@@ -962,7 +963,7 @@ fn run_bounded_pgo_prewarm<'f, 'm, 'i>(
         return Ok((summary, budget.committed_via_checkpoint()));
     }
     let mut wanted: Set<[u8; 32], FixedState, Alloc<'static>> =
-        Set::new(SetOpts { hasher: FixedState, alloc: heap.alloc(), capacity: Some(candidates.len()) });
+        Set::with_capacity_and_hasher_in(candidates.len(), FixedState::default(), heap.alloc());
     for cand in candidates {
         wanted.insert(cand.symbol);
     }

@@ -264,7 +264,7 @@ fn main() {
     let mut queue: std::collections::VecDeque<CallAt> = calls.into_iter().collect();
     let top_calls = queue.len();
     let mut unresolved = 0usize;
-    let mut digests = vec![blaze_hash::Fnv1a64::new(); defs.len()];
+    let mut digests = vec![blaze_fnv::Fnv1a64::new(); defs.len()];
     const MAX_PAIRS: usize = 400_000;
     while let Some(call) = queue.pop_front() {
         let targets = resolve(call.krate, &call.name);

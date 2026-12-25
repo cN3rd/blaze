@@ -44,14 +44,14 @@ pub(super) const USE_MOVE: u8 = 2;
 /// Generation-stamped `PatId` set with `O(1)` clear across closures/owners (eliminating
 /// `O(C * P)` per-closure `Vec<bool>` resets in closure capture analysis and coroutine witnesses).
 pub(crate) struct PatEpochSet<'a> {
-    epochs: blaze_hash::HashMap<PatId, u32, Alloc<'a>>,
+    epochs: hashbrown::HashMap<PatId, u32, foldhash::fast::FixedState, Alloc<'a>>,
     len: usize,
     epoch: u32,
 }
 
 impl<'a> PatEpochSet<'a> {
     pub(crate) fn new_in(len: usize, alloc: Alloc<'a>) -> Self {
-        Self { epochs: blaze_hash::HashMap::new_in(alloc), len, epoch: 1 }
+        Self { epochs: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), len, epoch: 1 }
     }
 
     #[inline]
@@ -380,7 +380,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     ) -> Result<(), Stop> {
         const MAX_NODES: usize = 256;
         let mut stack = crate::scratch_vec::<PTy>(self.alloc);
-        let mut visited: blaze_hash::HashSet<PTy, Alloc<'a>> = blaze_hash::HashSet::new_in(self.alloc);
+        let mut visited: hashbrown::HashSet<PTy, foldhash::fast::FixedState, Alloc<'a>> = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         stack.push(root);
         let mut steps = 0usize;
         while let Some(pt) = stack.pop() {
@@ -517,7 +517,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let sized = self.lang(LangItem::Sized)?;
         let [_, _, once_trait] = fn_traits;
         let mut work = crate::scratch_vec::<(ItemKey, TyList, SupertraitOrigin)>(self.alloc);
-        let mut seen = blaze_hash::HashSet::new_in(self.alloc);
+        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         for &(tr, args, origin) in seeds {
             if sized == Some(tr) || fn_traits.contains(&tr) {
                 continue;
@@ -947,7 +947,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     /// Reverse preorder puts every nested owner before its enclosing owner.
     fn capture_order(&self, order: &mut Vec<ExprId>) -> Result<(), Stop> {
-        let mut pending = blaze_hash::HashSet::new_in(self.alloc);
+        let mut pending = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         pending.extend(self.closures.iter().map(|c| c.expr));
         pending.extend(self.futures.iter().map(|f| f.expr));
         let mut places = crate::scratch_vec::<ExprId>(self.alloc);
@@ -998,7 +998,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut pats = crate::scratch_vec::<PatId>(self.alloc);
         let mut bound = self.take_capture_bound();
         let mut exprs = crate::scratch_vec::<(ExprId, u8)>(self.alloc);
-        let mut children: blaze_hash::HashMap<ExprId, InnerCaptures, Alloc<'a>> = blaze_hash::HashMap::new_in(self.alloc);
+        let mut children: hashbrown::HashMap<ExprId, InnerCaptures, foldhash::fast::FixedState, Alloc<'a>> = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         let mut inherited = crate::scratch_vec(self.alloc);
         let mut fields = crate::scratch_vec(self.alloc);
         // Also sorts call_using_args for capture_using_args_at_call below.

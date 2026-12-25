@@ -62,7 +62,8 @@ use blaze_code::record::Symbol as CodeSymbol;
 use blaze_tier::record::{VerifiedRecordBytes, read as read_record, read_preverified};
 use blaze_core::Driver;
 use blaze_emit::{Isa, Os};
-use blaze_hash::{BuildKeyHasher, ByHash};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as ByHash;
 use blaze_ids::{ContentId, Hasher, LtHash16, LtHashMap};
 use blaze_keyed::kind::ReservedTag;
 use blaze_ladder::Covariant;
@@ -377,7 +378,7 @@ fn load_pgo_weights_in<'a, D: Driver>(
     lent: &Lent<D, StoreAlloc>,
     pgo_key: Option<&CasKey>,
     alloc: Alloc<'a>,
-) -> Result<Option<ByHash<[u8; 32], u64, Alloc<'a>>>, OwnError> {
+) -> Result<Option<ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'a>>>, OwnError> {
     let Some(key) = pgo_key else {
         return Ok(None);
     };
@@ -1506,7 +1507,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                     boot_build.first_omission = checkpoint.and_then(|meta| meta.first_omission);
                     let mut probes = CapVec::new();
                     let mut previous = GuardedVec::new_in(alloc);
-                    let mut base_keys = ByHash::new_in(alloc);
+                    let mut base_keys = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
                     let direct = checkpoint.filter(|meta| {
                         existing.as_ref().map_or(false, |(keys, _)| {
                             decide_today_warm_launch(Some(*meta), img_key, keys.record, current_identity)
@@ -1535,7 +1536,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         current_identity,
                         brand_alloc,
                     )? {
-                        let mut pre_opt: ByHash<[u8; 32], OptOverride<'_>, Alloc<'_>> = ByHash::new_in(alloc);
+                        let mut pre_opt: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
                         let mut val_scratch = CapVec::new();
                         let scan_complete = resolve_image_opt_override(
                             &mut lazy, probes.iter().map(|p| p.symbol_digest),
@@ -1557,7 +1558,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             // The image key fixes the baseline, machine and producer.
                             // A different slot's promotion must not restart lowering
                             // on every previously completed non-tierable slot.
-                            let mut settled = ByHash::new_in(alloc);
+                            let mut settled = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
                             if let Some((_, view)) = existing.as_ref() {
                                 for i in 0..view.slot_count() {
                                     let slot = view.slot(i);
@@ -1784,13 +1785,13 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                 native_library,
                             ));
                             let mut base_keys =
-                                ByHash::with_capacity_in(combined_owned.len() + unchanged_ws.len(), alloc);
+                                ByHash::with_capacity_and_hasher_in(combined_owned.len() + unchanged_ws.len(), foldhash::fast::FixedState::default(), alloc);
                             for code in combined_owned.iter().map(|og| og.code)
                                 .chain(unchanged_ws.iter().map(|(og, _)| og.code))
                             {
                                 base_keys.insert(code.symbol.0, code);
                             }
-                            let mut pre_opt: ByHash<[u8; 32], OptOverride<'_>, Alloc<'_>> = ByHash::new_in(alloc);
+                            let mut pre_opt: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
                             let mut val_scratch = CapVec::new();
                             // Only the verified overlay can supply code. Project the index
                             // onto that frontier to schedule changed and hot overrides.
@@ -2392,7 +2393,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     }
     // Close the list over the selected opt dependencies before deriving its
     // image key. The unchanged path allocates no probe or image buffers.
-    let mut opt_overrides = ByHash::new_in(alloc);
+    let mut opt_overrides = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut scan_complete = true;
     let skip_images = reuse_list || line.form == EntryForm::Comptime;
     if !skip_images && ran.is_ok() && boot_geom.is_some() {
@@ -2445,7 +2446,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             break 'images Ok(completed);
         }
         let (img_front, img_store) = lazy.image_sources();
-        let mut all_no_tierup: ByHash<[u8; 32], (), Alloc<'_>> = ByHash::new_in(alloc);
+        let mut all_no_tierup: ByHash<[u8; 32], (), foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         tier_table.for_each_no_tierup(|sym| {
             all_no_tierup.insert(sym, ());
         });
@@ -2458,7 +2459,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         }
         let mut persist_image = |key: crate::boot_image::ImageKey,
                                  source: ImageGroups<'_, '_>,
-                                 image_opts: &ByHash<[u8; 32], OptOverride<'_>, Alloc<'_>>| -> Result<(), OwnError> {
+                                 image_opts: &ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, Alloc<'_>>| -> Result<(), OwnError> {
             let closed = matches!(&source, ImageGroups::Closed { .. });
             let extent = crate::boot_image::find_and_materialize(cx, &extent_dir, lent, key)
                 .map_err(OwnError::BootImage)?;
@@ -2564,12 +2565,12 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         builder.isa,
                         native_library,
                     ));
-                    let mut closed_symbols: ByHash<[u8; 32], [u8; 32], Alloc<'_>> =
-                        ByHash::with_capacity_in(closed_groups.len(), alloc);
+                    let mut closed_symbols: ByHash<[u8; 32], [u8; 32], foldhash::fast::FixedState, Alloc<'_>> =
+                        ByHash::with_capacity_and_hasher_in(closed_groups.len(), foldhash::fast::FixedState::default(), alloc);
                     for group in closed_groups.iter() {
                         closed_symbols.insert(group.code().symbol.0, group.code().key.0.0);
                     }
-                    let mut closed_overrides: ByHash<[u8; 32], OptOverride<'_>, Alloc<'_>> = ByHash::new_in(alloc);
+                    let mut closed_overrides: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
                     for group in closed_groups.iter() {
                         let sym = group.code().symbol.0;
                         let Some(ov) = opt_overrides.get(&sym) else { continue };
@@ -3158,13 +3159,13 @@ pub(crate) struct TierUpFront<'a, 'l, F, D: Driver> {
     isa: Isa,
     machine: ExportLtoMachine,
     producer: LtoProducerId,
-    blzlir_keys: RefCell<ByHash<[u8; 32], [u8; 32], Alloc<'a>>>,
+    blzlir_keys: RefCell<ByHash<[u8; 32], [u8; 32], foldhash::fast::FixedState, Alloc<'a>>>,
     captured_blzlir_keys: RefCell<CapVec<CasKey>>,
     deferred_error: RefCell<Option<ParentError>>,
     has_personality: Cell<bool>,
-    loaded_opt_records: RefCell<ByHash<[u8; 32], &'l [u8], Alloc<'a>>>,
+    loaded_opt_records: RefCell<ByHash<[u8; 32], &'l [u8], foldhash::fast::FixedState, Alloc<'a>>>,
     loaded_opt_keys: RefCell<CapVec<(CasKey, CasKey)>>,
-    loaded_opt_symbols: RefCell<ByHash<[u8; 32], (), Alloc<'a>>>,
+    loaded_opt_symbols: RefCell<ByHash<[u8; 32], (), foldhash::fast::FixedState, Alloc<'a>>>,
     opt_rejected_dependency: Cell<u32>,
     opt_rejected_target: Cell<u32>,
     opt_malformed: Cell<u32>,
@@ -3186,13 +3187,13 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
             isa,
             machine,
             producer,
-            blzlir_keys: RefCell::new(ByHash::new_in(alloc)),
+            blzlir_keys: RefCell::new(ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
             captured_blzlir_keys: RefCell::new(CapVec::new()),
             deferred_error: RefCell::default(),
             has_personality: Cell::new(false),
-            loaded_opt_records: RefCell::new(ByHash::new_in(alloc)),
+            loaded_opt_records: RefCell::new(ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
             loaded_opt_keys: RefCell::new(CapVec::new()),
-            loaded_opt_symbols: RefCell::new(ByHash::new_in(alloc)),
+            loaded_opt_symbols: RefCell::new(ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
             opt_rejected_dependency: Cell::new(0),
             opt_rejected_target: Cell::new(0),
             opt_malformed: Cell::new(0),
@@ -3997,9 +3998,9 @@ fn mapped_image(
 /// static or callee, even if the complete start list names all of them.
 fn image_matches_opt<'a>(
     view: &crate::boot_image::ImageView<'_>,
-    overrides: &ByHash<[u8; 32], OptOverride<'_>, Alloc<'_>>,
+    overrides: &ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState, Alloc<'_>>,
     alloc: Alloc<'a>,
-    mut declarations: impl FnMut(start_list::Row) -> Result<Option<blaze_hash::ByHashSet<[u8; 32], Alloc<'a>>>, ParentError>,
+    mut declarations: impl FnMut(start_list::Row) -> Result<Option<hashbrown::HashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'a>>>, ParentError>,
 ) -> Result<bool, OwnError> {
     // The image seal authenticates the header and slots, but does not prove
     // that the sorted opt digest describes the admitted slot records.
@@ -4009,7 +4010,7 @@ fn image_matches_opt<'a>(
         // Re-evaluate cold edges against the same baseline as the builder.
         // An old stub neither proves a declaration nor limits new targets.
         let bound = view.bound_symbols(alloc);
-        let mut available = ByHash::with_capacity_in(view.static_count(), alloc);
+        let mut available = ByHash::with_capacity_and_hasher_in(view.static_count(), foldhash::fast::FixedState::default(), alloc);
         for index in 0..view.static_count() {
             let datum = view.static_entry(index).map_err(OwnError::BootImage)?;
             available.insert(datum.symbol, ());
@@ -5802,7 +5803,7 @@ fn request_tier_up<'r, 'a, 'm, 't, 'id, F: Front, StoreD: Driver>(
     brand_alloc: &BrandedAlloc<'id, Alloc<'_>>,
     opt_cas_keys: &mut CapVec<(CasKey, CasKey)>,
     blzlir_cas_keys: &mut CapVec<CasKey>,
-    pending_tier_up_jobs: &mut ByHash<[u8; 32], TierUpDispatch<'t>, Alloc<'a>>,
+    pending_tier_up_jobs: &mut ByHash<[u8; 32], TierUpDispatch<'t>, foldhash::fast::FixedState, Alloc<'a>>,
     sched: &mut JitScheduler<'a>,
     out_flush: &mut OutFlush,
     out: &mut WireOut<Alloc<'a>>,
@@ -5942,7 +5943,7 @@ where
     Ok(())
 }
 
-type PendingCompiles<'a> = ByHash<[u8; 32], run_parent::PooledJob, Alloc<'a>>;
+type PendingCompiles<'a> = ByHash<[u8; 32], run_parent::PooledJob, foldhash::fast::FixedState, Alloc<'a>>;
 
 fn compile_affinity(job: &run_parent::PooledJob) -> u64 {
     bstd::int::Cast::<u128, u64>::truncate(job.order.tabled.0)
@@ -6063,9 +6064,9 @@ struct TieredState<'a, 't> {
     wave: Option<ReachableWave<'a>>,
     replay: Option<run_parent::DemandReplay<'a>>,
     pending_compile_jobs: PendingCompiles<'a>,
-    pending_tier_up_jobs: ByHash<[u8; 32], TierUpDispatch<'t>, Alloc<'a>>,
-    pending_osr_ready: ByHash<([u8; 32], u32), PendingOsrReady<'a>, Alloc<'a>>,
-    settle_blocked: ByHash<[u8; 32], [u8; 32], Alloc<'a>>,
+    pending_tier_up_jobs: ByHash<[u8; 32], TierUpDispatch<'t>, foldhash::fast::FixedState, Alloc<'a>>,
+    pending_osr_ready: ByHash<([u8; 32], u32), PendingOsrReady<'a>, foldhash::fast::FixedState, Alloc<'a>>,
+    settle_blocked: ByHash<[u8; 32], [u8; 32], foldhash::fast::FixedState, Alloc<'a>>,
     effects: GuardedVec<JitEffect>,
     follow_effects: GuardedVec<JitEffect>,
     new_spec_jobs: CapVec<(run_parent::PooledJob, u64)>,
@@ -6558,10 +6559,10 @@ where
         tier_up_seq: 1,
         wave,
         replay: needs.replay.take(),
-        pending_compile_jobs: ByHash::new_in(alloc),
-        pending_tier_up_jobs: ByHash::new_in(alloc),
-        pending_osr_ready: ByHash::new_in(alloc),
-        settle_blocked: ByHash::new_in(alloc),
+        pending_compile_jobs: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+        pending_tier_up_jobs: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+        pending_osr_ready: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+        settle_blocked: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
         effects: GuardedVec::new_in(alloc),
         follow_effects: GuardedVec::new_in(alloc),
         new_spec_jobs: CapVec::new(),
@@ -8701,7 +8702,7 @@ use core::num::NonZeroUsize;
             refuse_main: bool,
             shared: SharedAlloc<'static>,
             in_flight: CapVec<(JitWorkerId, run_parent::PooledJob, u8)>,
-            compile_counts: ByHash<[u8; 32], usize, Alloc<'a>>,
+            compile_counts: ByHash<[u8; 32], usize, foldhash::fast::FixedState, Alloc<'a>>,
             peak_in_flight: usize,
         }
 
@@ -8830,7 +8831,7 @@ use core::num::NonZeroUsize;
                 refuse_main: seed == 8,
                 shared,
                 in_flight: CapVec::new(),
-                compile_counts: ByHash::new_in(alloc),
+                compile_counts: ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
                 peak_in_flight: 0,
             };
 
@@ -9758,7 +9759,7 @@ use core::num::NonZeroUsize;
             let extent = (keys, blaze_core::Mapping::copy(image));
             let (_, view) = mapped_image(Some(&extent), sym, geom, false, Some(meta.image)).must("map").must("hit");
             assert_eq!(view.header.opt_digest, opt_digest_of(&mut [(sym, record_id)]));
-            let mut candidates = ByHash::new_in(alloc);
+            let mut candidates = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
             assert!(!image_matches_opt(&view, &candidates, alloc, |_| unreachable!()).must("missing promotion"));
             for symbol in [sym, [0xee; 32]] {
                 candidates.insert(symbol, OptOverride::new(
@@ -9810,7 +9811,7 @@ use core::num::NonZeroUsize;
                 let mut replacement = Vec::new_in(alloc);
                 blaze_tier::record::encode(&blaze_tier::record::seal(body).must("replacement"), &mut replacement);
                 let proof = read_record(&replacement).must("replacement").verified_bytes();
-                let mut changed = ByHash::new_in(alloc);
+                let mut changed = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
                 changed.insert(sym, OptOverride::new(row, &[], proof, &[]));
                 assert!(!image_matches_opt(&view, &changed, alloc, |_| unreachable!()).must("same count, new record"));
                 let mut fresh = SymbolTierTable::new();
@@ -9947,7 +9948,7 @@ use core::num::NonZeroUsize;
         let config = JitConfig { max_speculative_queued: 1, ..JitConfig::new(4, 0, DEMAND_BOUND) };
         let mut sched = JitScheduler::new(config, alloc).must("scheduler");
         let mut effects = GuardedVec::new_in(alloc);
-        let mut pending = ByHash::new_in(alloc);
+        let mut pending = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for id in [6, 4, 3, 1, 5] {
             if id == 4 {
                 assert!(replay.next(&mut lazy, &needs, 1, shared, &mut cached).is_none());

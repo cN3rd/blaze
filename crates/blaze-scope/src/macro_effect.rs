@@ -20,7 +20,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_zir::nested::{MacroEffect, effect_through};
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_id::ItemKey;
 use blaze_own::cap::Vec;
 use blaze_own::Alloc;
@@ -83,12 +83,12 @@ pub fn builtin_effect(name: &str) -> MacroEffect {
 
 /// The effects answered for one asker, by definition.
 pub struct Effects<'k> {
-    known: HashMap<ItemKey, MacroEffect, Alloc<'k>>,
+    known: HashMap<ItemKey, MacroEffect, foldhash::fast::FixedState, Alloc<'k>>,
 }
 
 impl<'k> Effects<'k> {
     pub fn new_in(alloc: Alloc<'k>) -> Effects<'k> {
-        Effects { known: HashMap::new_in(alloc) }
+        Effects { known: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc) }
     }
 
     /// How many definitions have an answer kept.

@@ -62,8 +62,9 @@ use blaze_build_script::dep_paths::DEPS_ROOT;
 use blaze_build_script::outputs::OutputsRef;
 use blaze_drive::Key;
 use blaze_expand::seen::SeenRoot;
-use blaze_hash::BuildKeyHasher;
-use blaze_hash::{Map, OrderMap};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
+use indexmap::IndexMap as OrderMap;
 use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::Covariant;
 use blaze_own::Alloc;
@@ -1083,8 +1084,8 @@ enum DepOut {
 struct ProducerIndex<'a, 'p> {
     scripts: core::slice::Iter<'p, (usize, ScriptIn<'p>)>,
     done: core::slice::Iter<'p, (usize, ScriptIn<'p>)>,
-    by_out: Guarded<'a, Map<&'p str, usize>>,
-    by_crate: Guarded<'a, Map<usize, ScriptIn<'p>>>,
+    by_out: Guarded<'a, Map<&'p str, usize, foldhash::fast::FixedState>>,
+    by_crate: Guarded<'a, Map<usize, ScriptIn<'p>, foldhash::fast::FixedState>>,
 }
 
 impl<'a, 'p> ProducerIndex<'a, 'p> {
@@ -1092,8 +1093,8 @@ impl<'a, 'p> ProducerIndex<'a, 'p> {
         Self {
             scripts: producers.scripts.iter(),
             done: producers.done.iter(),
-            by_out: guard(Map::empty(), alloc),
-            by_crate: guard(Map::empty(), alloc),
+            by_out: guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            by_crate: guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
         }
     }
 }
@@ -1135,7 +1136,7 @@ fn dep_out<'p>(index: &mut ProducerIndex<'_, 'p>, guest: &str) -> Result<(Script
 }
 
 /// First producer per links name, or the name/version absent from the crate list.
-type GraphLinks<'a, 's> = Guarded<'a, Map<&'s str, Result<usize, (&'s str, &'s str)>>>;
+type GraphLinks<'a, 's> = Guarded<'a, Map<&'s str, Result<usize, (&'s str, &'s str)>, foldhash::fast::FixedState>>;
 
 /// The producer of `guest` (c_tasks.rs `dep_roots`), keyed: an `OUT_DIR` by the script record
 /// whose `OUT_DIR` it is (one per package and config), a `/deps/<links>` tree by the package
@@ -1167,10 +1168,10 @@ fn dep_tree<'d, 's, 'a>(
     };
     if graph_links.is_none() {
         let decoded = blaze_unit_graph::record::decode(graph, alloc).map_err(|why| lay(format_args!("the unit graph, for `{guest}`: {why:?}")))?;
-        let mut rows: GraphLinks<'a, 's> = guard(Map::empty(), alloc);
+        let mut rows: GraphLinks<'a, 's> = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         {
             // Preserve the first match even for repeated units.
-            let mut packages = guard(Map::with_capacity(list.len()), alloc);
+            let mut packages = guard(Map::with_capacity_and_hasher(list.len(), foldhash::fast::FixedState::default()), alloc);
             for at in 0..list.len() {
                 packages.0.entry((list.package(at), list.version(at))).or_insert(at);
             }

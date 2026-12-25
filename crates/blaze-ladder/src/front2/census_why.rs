@@ -255,7 +255,7 @@ fn segment_scratch<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Vec<&'t str> {
 pub fn key_tokens<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Vec<&'t str> {
     {
         let mut out = Vec::with_capacity(4);
-        let mut seen = Covariant::new(blaze_hash::Set::empty(), alloc);
+        let mut seen = Covariant::new(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         for token in key_parts(text) {
             if seen.insert(token) {
                 out.push(token);

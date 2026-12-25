@@ -32,7 +32,8 @@
 //! Iteration only: the worklist is a vector read from a cursor.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
 
@@ -202,11 +203,11 @@ pub fn plan<'a>(
         platform,
         inputs,
         slots: &mut slots,
-        lazy: Map::new(MapOpts { hasher: seed, alloc: alloc, capacity: None }),
-        rust: Map::new(MapOpts { hasher: seed, alloc: alloc, capacity: None }),
-        names: Map::new(MapOpts { hasher: seed, alloc: alloc, capacity: None }),
+        lazy: Map::with_hasher_in(seed.clone(), alloc),
+        rust: Map::with_hasher_in(seed.clone(), alloc),
+        names: Map::with_hasher_in(seed.clone(), alloc),
         name_order: &mut name_order,
-        groups: Map::new(MapOpts { hasher: seed, alloc: alloc, capacity: None }),
+        groups: Map::with_hasher_in(seed, alloc),
         queue: &mut queue,
         plan: &mut plan,
     };
@@ -288,10 +289,10 @@ fn name_state<'m, 'a>(
     name: &'a [u8]
 ) -> Result<&'m mut NameState<'a>, ResolveError<'a>> {
     let mut fresh = false;
-    let state = names.try_get_or_insert_with(&name, |n| {
+    let state = names.entry(name).or_insert_with(|| {
         fresh = true;
-        (*n, UNKNOWN)
-    }).map_err(ResolveError::Alloc)?;
+        UNKNOWN
+    });
     if fresh {
         order.push(name);
     }
@@ -321,7 +322,7 @@ fn merge<'a>(platform: Platform, name: &'a [u8], old: Definition<'a>, new: Defin
 impl<'i, 'a> Resolver<'i, 'a> {
     fn resolve(mut self, wanted: Wanted<'a>, alloc: Alloc<'a>) -> Result<(), ResolveError<'a>> {
         for &name in wanted.rust {
-            self.rust.try_get_or_insert_with(&name, |n| (*n, ())).map_err(ResolveError::Alloc)?;
+            self.rust.entry(name).or_insert(());
         }
         let mut eager = Vec::new();
         self.read_inputs(&mut eager, alloc)?;
@@ -377,9 +378,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                                 let defines = matches!(symbol.def, Def::In { .. } | Def::Absolute(_));
                                 if defines && matches!(symbol.bind, Bind::Global | Bind::Weak) {
                                     // First archive in link order wins: an existing entry is kept.
-                                    self.lazy
-                                        .try_get_or_insert_with(&symbol.name, |n| (*n, slot))
-                                        .map_err(ResolveError::Alloc)?;
+                                    self.lazy.entry(symbol.name).or_insert(slot);
                                 }
                             }
                         }
@@ -441,12 +440,9 @@ impl<'i, 'a> Resolver<'i, 'a> {
         let start = dropped.len();
         for group in object.groups.iter() {
             let mut fresh = false;
-            groups
-                .try_get_or_insert_with(&group.signature, |signature| {
+            groups.entry(group.signature).or_insert_with(|| {
                     fresh = true;
-                    (*signature, ())
-                })
-                .map_err(ResolveError::Alloc)?;
+                });
             if !fresh {
                 for &section in group.sections.iter() {
                     dropped.push((index, section));
@@ -584,7 +580,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
         active_stubs.sort_unstable();
         active_stubs.dedup();
         let Plan { names, words, imports, objects, dropped, .. } = self.plan;
-        let mut sections = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
+        let mut sections = Map::with_hasher_in(FixedState::default(), alloc);
         let mut indexed = false;
         for &name in self.name_order.iter() {
             let state = self.names.get(&name).ok_or(ResolveError::Inconsistent { table: "names" })?;
@@ -630,7 +626,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                                 let s = u32::try_from(s).map_err(|cause| ResolveError::Integer { what: "section index", cause })?;
                                 if dropped.binary_search(&(o, s)).is_err() {
                                     let key = (sec.segment, sec.name);
-                                    sections.try_get_or_insert_with(&key, |k| (*k, ())).map_err(ResolveError::Alloc)?;
+                                    sections.entry(key).or_insert(());
                                 }
                             }
                         }

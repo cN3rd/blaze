@@ -27,7 +27,7 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::{Range, RowIdx, ScopeId, ZirBodyView};
 use blaze_mem::Frame;
@@ -538,23 +538,23 @@ enum Copies<'n> {
 /// Local-item maps are disposable. Their borrowed contents live in the command frame.
 pub struct Locals<'n> {
     pub(super) frame: &'n Frame,
-    bodies: Covariant<'static, Map<ItemKey, BodyLocals<'n>>>,
-    heads: Covariant<'static, Map<ItemKey, LocalHead<'n>>>,
+    bodies: Covariant<'static, Map<ItemKey, BodyLocals<'n>, foldhash::fast::FixedState>>,
+    heads: Covariant<'static, Map<ItemKey, LocalHead<'n>, foldhash::fast::FixedState>>,
     /// The fns and statics of `extern` blocks declared in bodies, by checker key: each one's
     /// block's ABI and its safety ([`super::foreign_locals`]). Each is in `heads` too.
-    foreign: Covariant<'static, Map<ItemKey, LocalForeign<'n>>>,
+    foreign: Covariant<'static, Map<ItemKey, LocalForeign<'n>, foldhash::fast::FixedState>>,
     /// The anonymous constants written in a body that name its items ([`super::anon::Ask::in_body`]),
     /// by checker key: the body and the block the expression is written in. A name in the
     /// constant's own body continues there ([`Locals::find`]), as a local item's does; the
     /// constant is no item, so it is not in `heads`.
-    anons: Covariant<'static, Map<ItemKey, (ItemKey, u32)>>,
+    anons: Covariant<'static, Map<ItemKey, (ItemKey, u32), foldhash::fast::FixedState>>,
     /// Head-level anonymous constants that may declare items or invoke macros inside a block,
     /// mapped back to the enclosing library item whose `blaze-scope` block modules hold them.
-    head_anons: Covariant<'static, Map<ItemKey, HeadAnon<'n>>>,
+    head_anons: Covariant<'static, Map<ItemKey, HeadAnon<'n>, foldhash::fast::FixedState>>,
     /// Each block module (`__blaze_block_*`) owned by a lowered body, mapping the block module's
     /// library key back to its enclosing body's checker key: what `type_name` prints items
     /// declared in that block (`struct LocalStruct;` in `fn outer`) under (`crate::outer::LocalStruct`).
-    block_owners: Covariant<'static, Map<LibKey, ItemKey>>,
+    block_owners: Covariant<'static, Map<LibKey, ItemKey, foldhash::fast::FixedState>>,
     copies: Copies<'n>,
     /// The scope table's planted bug, for the test that must catch it; `Planted::None` else.
     planted: super::scope_table::Planted,
@@ -574,12 +574,12 @@ impl<'n> Locals<'n> {
     pub fn new(frame: &'n Frame, alloc: Alloc<'static>) -> Locals<'n> {
         Locals {
             frame,
-            bodies: Covariant::new(Map::empty(), alloc),
-            heads: Covariant::new(Map::empty(), alloc),
-            foreign: Covariant::new(Map::empty(), alloc),
-            anons: Covariant::new(Map::empty(), alloc),
-            head_anons: Covariant::new(Map::empty(), alloc),
-            block_owners: Covariant::new(Map::empty(), alloc),
+            bodies: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            heads: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            foreign: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            anons: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            head_anons: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
+            block_owners: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             copies: Copies::Direct,
             planted: super::scope_table::Planted::None,
             body_scopes: None,
@@ -600,12 +600,12 @@ impl<'n> Locals<'n> {
 
     /// Keep map capacity in body scratch. Only data exposed for 'n goes in the frame.
     pub(super) fn begin_body_reuse(&mut self, work: Alloc<'static>) {
-        self.bodies = Covariant::new(Map::empty(), work);
-        self.heads = Covariant::new(Map::empty(), work);
-        self.foreign = Covariant::new(Map::empty(), work);
-        self.anons = Covariant::new(Map::empty(), work);
-        self.head_anons = Covariant::new(Map::empty(), work);
-        self.block_owners = Covariant::new(Map::empty(), work);
+        self.bodies = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), work);
+        self.heads = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), work);
+        self.foreign = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), work);
+        self.anons = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), work);
+        self.head_anons = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), work);
+        self.block_owners = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), work);
         if let Copies::Direct = self.copies {
             self.copies = Copies::Paged(None);
         }
@@ -615,12 +615,12 @@ impl<'n> Locals<'n> {
 
     /// Detach scratch maps before the body allocator resets.
     pub(super) fn end_body_reuse(&mut self, heads_alloc: Alloc<'static>) {
-        self.bodies = Covariant::new(Map::empty(), heads_alloc);
-        self.heads = Covariant::new(Map::empty(), heads_alloc);
-        self.foreign = Covariant::new(Map::empty(), heads_alloc);
-        self.anons = Covariant::new(Map::empty(), heads_alloc);
-        self.head_anons = Covariant::new(Map::empty(), heads_alloc);
-        self.block_owners = Covariant::new(Map::empty(), heads_alloc);
+        self.bodies = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), heads_alloc);
+        self.heads = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), heads_alloc);
+        self.foreign = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), heads_alloc);
+        self.anons = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), heads_alloc);
+        self.head_anons = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), heads_alloc);
+        self.block_owners = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), heads_alloc);
         self.planted = super::scope_table::Planted::None;
         self.body_scopes = None;
     }

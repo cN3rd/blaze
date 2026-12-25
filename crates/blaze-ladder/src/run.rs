@@ -26,7 +26,8 @@ use blaze_build::{Abi, Adts, BuildError, Instance, InstanceKey, Intrinsic, Stati
 pub use blaze_build::OverflowChecks;
 pub use blaze_build::Panic;
 use blaze_emit::{Code, EmitError, Isa, Os, Via};
-use blaze_hash::{Map, Set};
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
 use blaze_own::{Alloc, LinearGuard};
 use blaze_typeck::{
@@ -984,8 +985,8 @@ fn eval_consts<P: FrontEnd>(
     target: blaze_build::layout::TargetLayout,
     checked: &[Option<Checked<'static>>],
     ground: &mut PortableTys<'_>,
-    static_instances: &mut Map<InstanceKey, Instance>,
-    static_vtables: &mut Map<VtableKey, VtableRef>,
+    static_instances: &mut Map<InstanceKey, Instance, foldhash::fast::FixedState>,
+    static_vtables: &mut Map<VtableKey, VtableRef, foldhash::fast::FixedState>,
     alloc: Alloc<'static>,
 ) -> Result<Vec<(ItemKey, DataRecord<Global>), Global>, RunError> {
     let mut world = FrontConsts { program, checked, missing: core::cell::Cell::new(None), store: Vec::new_in(Global) };
@@ -2387,7 +2388,7 @@ fn build_vtable_in_tables<P: FrontEnd>(
 struct Reached {
     instances: Vec<Instance, Global>,
     tabled: Vec<usize, Global>,
-    by_key: Covariant<'static, Map<InstanceKey, u32>>,
+    by_key: Covariant<'static, Map<InstanceKey, u32, foldhash::fast::FixedState>>,
     /// The stub build's unresolved references ([`Reached::unresolved`]): each one's slot and
     /// refusal, in slot order; the walk takes a slot's refusal when it comes to that slot.
     pre: Vec<(usize, Option<RunError>), Global>,
@@ -2405,7 +2406,7 @@ impl Reached {
         Self {
             instances: Vec::with_capacity_in(fn_count, Global),
             tabled: Vec::with_capacity_in(fn_count, Global),
-            by_key: Covariant::new(Map::empty(), alloc),
+            by_key: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             pre: Vec::new_in(Global),
             pre_taken: 0,
         }
@@ -2750,7 +2751,7 @@ struct BuildState<'a, 'c, P: FrontEnd> {
     image: Option<StaticImage<Global>>,
     tls_vars: Option<TlsVars>,
     tls_rows: u32,
-    foreign_static_fns: Map<InstanceKey, CapString>,
+    foreign_static_fns: Map<InstanceKey, CapString, foldhash::fast::FixedState>,
     static_vtables: GlobalSlots<(VtableKey, u32)>,
     bodies: Vec<Body, Global>,
     args: Vec<PTy, Global>,
@@ -2899,7 +2900,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
     }
 
     #[inline(never)]
-    fn seed_static_fns(&mut self, static_instances: &Map<InstanceKey, Instance>) -> Result<(), RunError> {
+    fn seed_static_fns(&mut self, static_instances: &Map<InstanceKey, Instance, foldhash::fast::FixedState>) -> Result<(), RunError> {
         // A build that runs: each fn a static points at is reached as the entry is (a static's fn
         // pointer is called through the static, which no walk step sees). The transient image's key
         // is the evaluator's key, so resolve it to the instance and normalize it exactly as the
@@ -2908,7 +2909,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         let Some(image) = self.image.as_mut() else {
             return Ok(());
         };
-        let mut canonical = guard(Map::empty(), self.alloc);
+        let mut canonical = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc);
         for reloc in &mut image.relocs {
             let ImageTarget::Fn(key) = reloc.target else { continue };
             let reached_key = match canonical.0.get(&key) {
@@ -2973,7 +2974,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
     fn seed_static_vtables(
         &mut self,
         caller_i: usize,
-        eval_vtables: &Map<VtableKey, VtableRef>,
+        eval_vtables: &Map<VtableKey, VtableRef, foldhash::fast::FixedState>,
     ) -> Result<(), RunError> {
         // Each vtable a static points at (`ImageTarget::Vtable`): built into `tables` (reaching its
         // method and drop-glue instances into `reached`) so placement can write its address into the
@@ -3813,7 +3814,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         // The methods and drop glue of each vtable the body names, and of the tables above
         // it, by a work list.
         let mut todo = { <[_]>::to_vec(&out.table_of) };
-        let mut seen = guard(Set::empty(), alloc);
+        let mut seen = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         while let Some(t) = todo.pop() {
             if !({ seen.0.insert(t) }) {
                 continue;
@@ -4013,7 +4014,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         if let Some(counts) = counts.as_deref_mut() {
             counts.built = self.bodies.len();
             counts.tried = self.reached.instances.len();
-            let mut met = guard(Set::empty(), self.alloc);
+            let mut met = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc);
             { let alloc = self.alloc;
                 for instance in &self.reached.instances {
                     met.0.insert(instance.item);
@@ -4088,8 +4089,8 @@ fn build_from<P: FrontEnd>(
         let program_mut = &mut *program;
         let program_ref = &*program_mut;
         let mut ground = PortableTys::new_in(alloc);
-        let mut static_instances = guard(Map::empty(), alloc);
-        let mut eval_vtables = guard(Map::empty(), alloc);
+        let mut static_instances = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut eval_vtables = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         // Validate every published pair before constant evaluation or coroutine
         // discovery can consume the same checked rows.
         let closures = ClosureTable::of(program_ref, &checked, alloc)?;
@@ -4141,7 +4142,7 @@ fn build_from<P: FrontEnd>(
             image,
             tls_vars,
             tls_rows,
-            foreign_static_fns: Map::empty(),
+            foreign_static_fns: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             static_vtables: global_slots(),
             bodies: Vec::with_capacity_in(fn_count, g),
             args: Vec::new_in(g),
@@ -4349,14 +4350,14 @@ fn build_from<P: FrontEnd>(
 /// walk cannot build it: it stops the program only if called through the static).
 fn static_fn_slots(
     image: &StaticImage<Global>,
-    by_key: &Map<InstanceKey, u32>,
-    foreign_fns: &Map<InstanceKey, CapString>,
+    by_key: &Map<InstanceKey, u32, foldhash::fast::FixedState>,
+    foreign_fns: &Map<InstanceKey, CapString, foldhash::fast::FixedState>,
     stubs: &mut Stubs,
     bodies: &mut Vec<Body, Global>,
 ) -> Result<GlobalSlots<(InstanceKey, place::StaticFnPlace)>, RunError> {
     let mut out: GlobalSlots<(InstanceKey, place::StaticFnPlace)> = global_slots();
     let alloc = Alloc::global();
-    let mut seen = guard(Set::empty(), alloc);
+    let mut seen = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     for r in image.relocs.iter() {
         let ImageTarget::Fn(key) = r.target else { continue };
         if !({ seen.0.insert(key) }) {
@@ -4403,8 +4404,8 @@ fn static_fn_slots_sort_unique_keys_after_assigning_stubs_in_relocation_order() 
         statics: [(ItemKey(1), 0), (ItemKey(2), 16), (ItemKey(3), 16)].to_vec_in(Global),
     };
     let alloc = Alloc::global();
-    let reached = guard(Map::empty(), alloc);
-    let mut foreign = guard(Map::empty(), alloc);
+    let reached = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut foreign = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let name = { str::to_owned("external") };
     foreign.0.insert(key(2), name);
     let mut stubs = Stubs { refused: Vec::new_in(Global), slot: 0, last: None };

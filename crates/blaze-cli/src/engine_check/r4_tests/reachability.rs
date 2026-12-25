@@ -443,7 +443,7 @@ fn custom_derive_and_required_signatures_keep_their_dependencies() {
 
 fn assert_outline_demand(text: &str, roots: &[&str], transitive: &[&str], cold: &[&str]) {
     use super::super::{Name, ReachableSourceFile, compute_reachable_body_names};
-    use blaze_hash::HashSet;
+    use hashbrown::HashSet;
     use blaze_surface::{Edition, FileItemsView, ItemIndex};
 
     let frame = Frame::new(bstd::mem::Tag::Query).expect("frame");
@@ -471,9 +471,9 @@ fn assert_outline_demand(text: &str, roots: &[&str], transitive: &[&str], cold: 
     let file = ReachableSourceFile { name, path, view, text, body_parts: parts.as_slice() };
     let plan = compute_reachable_body_names(&[file], path, &["main"], &frame).expect("demand plan");
     assert_eq!(plan.mapped_bases.len(), roots.len() + transitive.len() + cold.len());
-    let root_names = HashSet::from_iter_in(roots.iter().copied(), &frame);
-    let transitive_names = HashSet::from_iter_in(transitive.iter().copied(), &frame);
-    let cold_names = HashSet::from_iter_in(cold.iter().copied(), &frame);
+    let root_names: HashSet<_, foldhash::fast::FixedState> = roots.iter().copied().collect();
+    let transitive_names: HashSet<_, foldhash::fast::FixedState> = transitive.iter().copied().collect();
+    let cold_names: HashSet<_, foldhash::fast::FixedState> = cold.iter().copied().collect();
     for &(item, part) in &bodies {
         let root = root_names.contains(&item);
         assert_eq!(plan.root_bases.binary_search(&part).is_ok(), root, "{item}");
@@ -670,7 +670,7 @@ pub(in crate::engine_check) fn observe_plan(
     assert_eq!(slots.len(), chain.len());
     assert!(plan.reachable.windows(2).all(|pair| pair[0] < pair[1]));
     assert!(slots.windows(2).all(|pair| pair[0].name < pair[1].name));
-    let mut originals = blaze_hash::HashMap::with_capacity_in(chain.len(), *plan.catalog.slots.allocator());
+    let mut originals = hashbrown::HashMap::with_capacity_and_hasher_in(chain.len(), foldhash::fast::FixedState::default(), *plan.catalog.slots.allocator());
     for task in planned.iter().filter(|p| p.name.kind == blaze_drive::Kind::BodyCheck) {
         assert!(originals.insert(task.name, task).is_none(), "duplicate planned body");
     }

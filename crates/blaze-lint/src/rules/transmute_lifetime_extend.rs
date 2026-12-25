@@ -1,6 +1,6 @@
 //! A transmute cannot make the storage behind a borrow live for the whole program.
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, DropWith, cap::Vec};
 use super::scope_track::{is_locally_allowed, matching_angle_close};
 use super::{K, Kind, Module, Sink, View, func_scan};
@@ -248,14 +248,14 @@ struct Binding<'u> {
 
 pub(crate) struct Stream<'u> {
     names: Vec<Binding<'u>>,
-    active: Map<&'u str, usize>,
+    active: Map<&'u str, usize, foldhash::fast::FixedState>,
     functions: Vec<Function>,
     indexed_root: bool,
 }
 
 impl<'u> Stream<'u> {
     pub(crate) const fn new() -> Self {
-        Self { names: Vec::new(), active: Map::empty(), functions: Vec::new(), indexed_root: false }
+        Self { names: Vec::new(), active: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), functions: Vec::new(), indexed_root: false }
     }
 
     pub(crate) fn finish(self, alloc: Alloc<'_>) {
@@ -476,7 +476,7 @@ mod tests {
             "fn f() { fn transmute() {} core::mem::transmute::<_, &'static T>(x); }",
             "fn f() { transmute::<usize, fn() -> &'static T>(addr); }",
             "fn f() { transmute::<(&'a u8, &'static u8), (&'static u8, &'a u8)>(pair); }",
-            "fn f() { transmute::<Map<K, V>, Result<(&'static T, U), E>>(x); }",
+            "fn f() { transmute::<Map<K, V, foldhash::fast::FixedState>, Result<(&'static T, U), E>>(x); }",
             "fn f() { transmute::<fn(T, U) -> V, fn(T, U) -> &'static V>(f); }",
             "fn f() { let x: Alloc<'static> = core::mem::transmute(alloc); }",
             "fn f() { let mut x: &'static str = mem::transmute(s); }",

@@ -35,7 +35,7 @@
 use core::cell::{Cell, RefCell};
 
 use blaze_format::FormatError;
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_id::{CrateItemKey, ItemKey};
 use crate::guarded::GuardedVec;
 use blaze_own::{Alloc, Arena, Bump, Int, blaze_int::idx};
@@ -72,7 +72,7 @@ pub struct LazyDep<'a> {
     /// The modules of the crate's tree record, sorted ([`Held::modules`]).
     modules: &'a [ItemKey],
     /// Each solved group's members' scopes, read from the group's record.
-    scopes: &'a HashMap<ItemKey, &'a ScopeBuilder<'a, &'a str>, Alloc<'a>>,
+    scopes: &'a HashMap<ItemKey, &'a ScopeBuilder<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>>,
     wants: &'a (dyn WantSink + 'a),
 }
 
@@ -140,7 +140,7 @@ struct Held<'a> {
     edition: Edition,
     proc_key: Option<CrateItemKey>,
     solves: GuardedVec<'a, &'a CrateNames<'a>>,
-    scopes: HashMap<ItemKey, &'a ScopeBuilder<'a, &'a str>, Alloc<'a>>,
+    scopes: HashMap<ItemKey, &'a ScopeBuilder<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>>,
     /// The groups of the crate's [`Demanded`] whose scopes are in `scopes`.
     groups_held: usize,
     /// The crate's module tree record, from its walk (or a solve that walked again): handed
@@ -191,7 +191,7 @@ impl<'a> Held<'a> {
 
 /// The wants of one solve, by crate.
 struct Sink<'a> {
-    wants: RefCell<HashMap<u32, Want<'a>, Alloc<'a>>>,
+    wants: RefCell<HashMap<u32, Want<'a>, foldhash::fast::FixedState, Alloc<'a>>>,
     alloc: Alloc<'a>,
 }
 
@@ -372,7 +372,7 @@ struct Ctx<'c, 'a, S> {
     sources: &'c S,
     held: GuardedVec<'a, RefCell<Held<'a>>>,
     roots: RefCell<GuardedVec<'a, Option<&'a CrateNames<'a>>>>,
-    by_prefix: HashMap<[u8; 8], usize, Alloc<'a>>,
+    by_prefix: HashMap<[u8; 8], usize, foldhash::fast::FixedState, Alloc<'a>>,
     prepares: &'a Prepares<'a>,
     counts: RefCell<OnDemandCounts<'a>>,
     alloc: Alloc<'a>,
@@ -389,7 +389,7 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
         let par = &par;
         let alloc = self.alloc;
         let bump = self.bump;
-        let sink: &'a Sink<'a> = bump.alloc_val(Sink { wants: RefCell::new(HashMap::new_in(alloc)), alloc });
+        let sink: &'a Sink<'a> = bump.alloc_val(Sink { wants: RefCell::new(HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc)), alloc });
         let roots = self.roots.borrow();
         let mut slots: GuardedVec<'a, Option<Dep<'a>>> = GuardedVec::with_capacity_in(self.crates.len(), alloc);
         // graph_of checked the crate count against MAX_GRAPH_CRATES.
@@ -402,9 +402,9 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
                 // This solve's frozen view of crate `i`.
                 let h = self.held[i].borrow();
                 let solves: &'a [&'a CrateNames<'a>] = bump.alloc_slice_copy(&h.solves[..]);
-                let mut scopes = HashMap::new_in(alloc);
+                let mut scopes = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
                 scopes.extend(h.scopes.iter().map(|(&m, &s)| (m, s)));
-                let scopes: &'a HashMap<ItemKey, &'a ScopeBuilder<'a, &'a str>, Alloc<'a>> = bump.alloc_val(scopes);
+                let scopes: &'a HashMap<ItemKey, &'a ScopeBuilder<'a, &'a str>, foldhash::fast::FixedState, Alloc<'a>> = bump.alloc_val(scopes);
                 let root = crate::task::root_key(h.key);
                 let l = LazyDep { name: h.name, key: h.key, root, edition: h.edition, proc_key: h.proc_key, krate, solves, modules: h.modules, scopes, wants: sink };
                 Some(Dep::Lazy(bump.alloc_val(l)))
@@ -423,7 +423,7 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
             None => Err(NamesError::NotResolved { krate: "" }),
         };
         let mut wants: GuardedVec<'a, Want<'a>> = GuardedVec::new_in(alloc);
-        let taken = core::mem::replace(&mut *sink.wants.borrow_mut(), HashMap::new_in(alloc));
+        let taken = core::mem::replace(&mut *sink.wants.borrow_mut(), HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc));
         for (_, mut w) in taken {
             w.modules.sort_unstable();
             w.modules.dedup();
@@ -581,7 +581,7 @@ pub fn names_on_demand<'a, S: SourceTexts<'a>>(crates: &[CrateInput<'a>], sysroo
     let alloc = bump.alloc();
     let graph = graph_of(crates, sysroot, alloc).map_err(OnDemandError::Graph)?;
     let mut held = GuardedVec::with_capacity_in(crates.len(), alloc);
-    let mut by_prefix = HashMap::new_in(alloc);
+    let mut by_prefix = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut demanded = GuardedVec::with_capacity_in(crates.len(), alloc);
     let mut none = GuardedVec::with_capacity_in(crates.len(), alloc);
     let mut names: GuardedVec<'a, &'a str> = GuardedVec::with_capacity_in(crates.len(), alloc);
@@ -594,7 +594,7 @@ pub fn names_on_demand<'a, S: SourceTexts<'a>>(crates: &[CrateInput<'a>], sysroo
             edition: c.edition,
             proc_key,
             solves: GuardedVec::new_in(alloc),
-            scopes: HashMap::new_in(alloc),
+            scopes: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             groups_held: 0,
             tree: None,
             modules: &[],

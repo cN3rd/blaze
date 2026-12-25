@@ -16,7 +16,8 @@ use core::fmt;
 
 use blaze_code::record::{Subject, Symbol, Target as CodeTarget, TrapKind, TrapSource};
 use blaze_emit::Isa;
-use blaze_hash::{FixedState, Map};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_lir::{
     Block, BlockKind, Flags, Layout, Op, Ty, VerifyError,
     func::{FnAttrs, Inline, ParamKind, SigId, SigRec},

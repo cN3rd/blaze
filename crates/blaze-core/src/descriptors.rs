@@ -80,13 +80,15 @@ use std::{
     },
 };
 
-use blaze_hash::{FixedState, Map, MapOpts, SharedMapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::{
     Share,
     planted::{NoPlant, Planted, Plants},
 };
 
-use crate::{Cache, FileName, SharedMap, fs};
+use crate::{Cache, FileName, fs};
+use papaya::HashMap as SharedMap;
 use parking_lot::Mutex;
 
 #[cfg(test)]
@@ -177,7 +179,7 @@ pub(crate) struct Opening {
 /// The bounded table of kept descriptors `H` (a [`File`] where it ships; the DST's own handle in
 /// its test), read with no lock: the module's docs say how and what it promises.
 pub(crate) struct Table<H> {
-    found: SharedMap<Key, Found<H>, Global>,
+    found: SharedMap<Key, Found<H>, foldhash::fast::FixedState>,
     owned: Mutex<Owned<H>>,
     bound: usize,
     /// Moves once per descriptor kept: what a read stamps its entry with.
@@ -191,11 +193,11 @@ impl<H: Send + Sync + 'static> Table<H> {
     /// on its ring) allocates no shard's table for it.
     pub(crate) fn new(bound: usize) -> Table<H> {
         Table {
-            found: SharedMap::new(SharedMapOpts { hasher: FixedState, alloc: Global, capacity: None }),
+            found: SharedMap::with_hasher(FixedState::default()),
             owned: Mutex::new(
                 Owned {
                     opened: 0,
-                    files: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }),
+                    files: Map::with_hasher_in(FixedState::default(), Global),
                     lingering: std::vec::Vec::new_in(Global),
                 },
             ),

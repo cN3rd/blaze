@@ -36,7 +36,6 @@ debug = 1
 
 [profile.dev.package]
 syntax-tree.opt-level = 3
-blaze-hash.opt-level = 3
 blake3.opt-level = 3
 blaze-script.opt-level = 3
 blaze-lex.opt-level = 3
@@ -145,7 +144,7 @@ crc32fast = "1.5.6"
 adler2 = { version = "2.0.1", default-features = false }
 glob = "0.3.4"
 globset = "0.4.22"
-blaze-hash = { path = "../crates/blaze-hash", features = ["shared"] }
+foldhash = "0.2.0"
 blaze-ids = { path = "../crates/blaze-ids" }
 blaze-int = { path = "../crates/blaze-int" }
 blaze-lex = { path = "../crates/blaze-lex" }

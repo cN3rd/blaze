@@ -13,7 +13,8 @@ use core::hash::BuildHasher;
 use core::mem::size_of_val;
 
 use blaze_format_core::{Own, Placed, Slice, Unfit, Writer, WriterOpts};
-use blaze_hash::{FixedState, Map};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use core::marker::PhantomData;
 use blaze_own::cap::CompactVec;
 use blaze_own::{Alloc, Arena, LinearGuard, replace_linear};
@@ -94,10 +95,10 @@ pub struct TokensBuilder<'b> {
     lexeme_bytes: CompactVec<u8>,
     /// A lexeme's hash to the last lexeme of that hash; `chain[k]` the one before `k`. Only
     /// looked up and inserted, never walked: its order reaches no byte of the record.
-    lexeme_heads: Map<u64, u32>,
+    lexeme_heads: Map<u64, u32, foldhash::fast::FixedState>,
     chain: CompactVec<u32>,
     nodes: CompactVec<NodeRow>,
-    node_indexes: Map<CtxNode, u32>,
+    node_indexes: Map<CtxNode, u32, foldhash::fast::FixedState>,
     groups: CompactVec<TokenRange>,
     _brand: PhantomData<&'b ()>,
 }
@@ -152,10 +153,10 @@ impl<'b> TokensBuilder<'b> {
             joined: CompactVec::new(),
             lexeme_ends: CompactVec::new(),
             lexeme_bytes: CompactVec::new(),
-            lexeme_heads: Map::empty(),
+            lexeme_heads: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             chain: CompactVec::new(),
             nodes: CompactVec::new(),
-            node_indexes: Map::empty(),
+            node_indexes: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             groups: CompactVec::new(),
             _brand: PhantomData,
         }
@@ -353,7 +354,7 @@ impl<'b> TokensBuilder<'b> {
 
     /// The number of lexeme `text`: the one it was given when first seen, else the next.
     fn lexeme(&mut self, arena: Arena<'b>, text: &str) -> Result<u32, BuildError> {
-        let hash = FixedState.hash_one(text.as_bytes());
+        let hash = FixedState::default().hash_one(text.as_bytes());
         let mut seen = self.lexeme_heads.get(&hash).copied();
         while let Some(index) = seen {
             let k = crate::form::at(index);

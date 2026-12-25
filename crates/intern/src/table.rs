@@ -8,7 +8,7 @@
 //!   [`Records`]' lock-free index, and a column from ID to record.
 //!
 //! A lookup probes the overlay's index, placed by SipHash-1-3 of the bytes under a key of the
-//! table's own ([`blaze_hash::SipKey`]), never by a fixed hash: the values are names a source
+//! table's own ([`blaze_ids::SipKey`]), never by a fixed hash: the values are names a source
 //! file or a macro picks, and a hash anyone can compute lets them pick thousands with one hash,
 //! each insert then probing past all the others under the shard's lock (review finding S5:
 //! `blaze_ids::names::name_hash` inverts step by step). The key is drawn at random when the table is
@@ -20,7 +20,7 @@
 //!
 //! Safe code: the overlay's records and ID column are [`crate::typed`]'s.
 
-use blaze_hash::SipKey;
+use blaze_ids::SipKey;
 
 use crate::{
     sync::atomic::{AtomicU32, Ordering},

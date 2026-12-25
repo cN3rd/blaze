@@ -69,7 +69,8 @@ use blaze_build::data::DataRecord;
 use blaze_build::layout::{ClosureFacts, IntRepr, LayoutFacts, Missing, ReprAttrs, ValidRange};
 use blaze_build::coroutine_state::{LaidState, StateName};
 use blaze_build::{Abi, Adts, BuildError, Instance, InstanceKey, Intrinsic, StateNiche, StateShape, StaticItem};
-use blaze_hash::{Map, OrderSet};
+use hashbrown::HashMap as Map;
+use indexmap::IndexSet as OrderSet;
 use blaze_ids::key::{Field, KeyPart, KeyWriter, PartWriter, Read, Refusal, RefusalTag, Seq, kinds};
 use blaze_ids::{ContentId, Domain, Hasher};
 use blaze_own::Alloc;
@@ -771,9 +772,9 @@ fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: 
     // child ordinal and sequence insertion consumes an already charged edge.
     let mut frames = CapVec::new();
     let mut ordinals = CapVec::<u32>::new();
-    let mut seen = guard(Map::<PTy, Option<u32>>::empty(), alloc);
-    let mut sequences = guard(OrderSet::empty(), alloc);
-    let mut definitions = guard(OrderSet::empty(), alloc);
+    let mut seen = guard(Map::<PTy, Option<u32>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut sequences = guard(OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut definitions = guard(OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     seen.0.insert(root, None);
     frames.push((root, children, 0usize));
     while let Some(&(t, children, first_id)) = frames.last() {
@@ -1617,13 +1618,13 @@ impl Eq for AnswerQuestion {}
 /// ask (one ADT every instance over it lays out) is asked of the front end once a run. Only
 /// an answer equal to a stored row's is kept: a run's facts do not move under it.
 pub struct Answers<'a> {
-    rows: Covariant<'a, blaze_hash::Map<AnswerQuestion, ContentId>>,
+    rows: Covariant<'a, hashbrown::HashMap<AnswerQuestion, ContentId, foldhash::fast::FixedState>>,
 }
 
 impl<'a> Answers<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> Answers<'a> {
         Answers {
-            rows: Covariant::new(blaze_hash::Map::empty(), alloc),
+            rows: Covariant::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
         }
     }
 

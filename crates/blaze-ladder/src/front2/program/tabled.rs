@@ -206,7 +206,7 @@ pub(super) fn left_out_or_stop(
     key: ItemKey,
     path: Box<str>,
     refusal: Front2Refusal,
-    left: &mut HashMap<ItemKey, Box<str>, Global>,
+    left: &mut HashMap<ItemKey, Box<str>, foldhash::fast::FixedState, Global>,
     left_out: Option<&mut Vec<(Box<str>, LeftOut), Global>>,
 ) -> Result<(), Front2Refusal> {
     let Some(out) = left_out else { return Err(refusal) };
@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn a_survey_files_one_fns_refusal_and_goes_on() {
         let key = ItemKey(7);
-        let mut left = HashMap::new_in(Global);
+        let mut left = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), Global);
         let mut out = Vec::new_in(Global);
         let went_on = left_out_or_stop(key, Box::from("core::default::default"), literal(), &mut left, Some(&mut out));
         assert!(went_on.is_ok(), "a survey goes on after one fn's refusal");
@@ -323,7 +323,7 @@ mod tests {
         let no = crate::must_err(made.clone(), "no names source here holds the census's key");
         assert_eq!(no.why, "the key map and the names source hold no item under its key");
         // A survey: one row, by the item's whole key, under the class; `left` holds the cause.
-        let mut left = HashMap::new_in(Global);
+        let mut left = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), Global);
         let mut out = Vec::new_in(Global);
         let went_on = left_out_or_stop(ghost, no.item.boxed(), Front2Refusal::NoRowPath(no.clone()), &mut left, Some(&mut out));
         assert!(went_on.is_ok(), "a survey goes on past an item with no row path");

@@ -11,7 +11,7 @@
 
 use core::alloc::Allocator;
 
-use blaze_hash::shared::InsertCapped;
+use core::sync::atomic::{AtomicUsize, Ordering};
 use crate::guarded::SharedVec;
 use blaze_solve::{Certainty, Def};
 use blaze_solve::assembly::Via;
@@ -91,13 +91,14 @@ struct Row<A: Allocator + Copy> {
     reads_digest: u64,
 }
 
-/// The request's table (module docs), backed directly by one [`blaze_core::SharedMap`]
+/// The request's table (module docs), backed directly by one [`papaya::HashMap`]
 /// (internally 256 cache-line-isolated shards) in the allocator its maker hands it
 /// (`SharedAlloc<'static>` in `engine_bodies.rs`; a test's `blaze_own::testing::heap().shared()`)
 /// and dropped when `Bodies` ends (rule 70).
 pub struct GoalTable<A: Allocator + Copy> {
     opts: GoalTableOpts,
-    rows: blaze_core::SharedMap<u128, Row<A>, A>,
+    rows: papaya::HashMap<u128, Row<A>, foldhash::fast::FixedState>,
+    slots: AtomicUsize,
     alloc: A,
 }
 
@@ -105,7 +106,8 @@ impl<A: Allocator + Copy + Send + Sync + 'static> GoalTable<A> {
     pub fn new_in(opts: GoalTableOpts, alloc: A) -> GoalTable<A> {
         GoalTable {
             opts,
-            rows: blaze_core::SharedMap::new_in(alloc),
+            rows: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            slots: AtomicUsize::new(0),
             alloc,
         }
     }
@@ -154,8 +156,22 @@ impl<A: Allocator + Copy + Send + Sync + 'static> GoalShare for GoalTable<A> {
             return if r.words.as_slice() == key.words { Ok(false) } else { Err(ShareRefused::Collision { digest: key.digest }) };
         }
         let most = self.opts.most;
-        if rows.is_at_cap(&key.digest, most) {
-            return Err(ShareRefused::Full { most });
+        let mut count = self.slots.load(Ordering::Acquire);
+        loop {
+            if count >= most {
+                if let Some(r) = rows.get(&key.digest) {
+                    return if r.words.as_slice() == key.words {
+                        Ok(false)
+                    } else {
+                        Err(ShareRefused::Collision { digest: key.digest })
+                    };
+                }
+                return Err(ShareRefused::Full { most });
+            }
+            match self.slots.compare_exchange_weak(count, count + 1, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => break,
+                Err(updated) => count = updated,
+            }
         }
         let words = SharedVec::from_slice_in(key.words, self.alloc);
         let ans_words = SharedVec::from_slice_in(goal.ans.map_or(&[][..], |a| a.words), self.alloc);
@@ -169,13 +185,12 @@ impl<A: Allocator + Copy + Send + Sync + 'static> GoalShare for GoalTable<A> {
             reads,
             reads_digest: goal.reads_digest,
         };
-        match rows.insert_if_under_cap(key.digest, row, most) {
+        match rows.try_insert(key.digest, row) {
             Ok(_) => Ok(true),
-            // Another worker put it first: its row stays (equal by the key, rule 25).
-            Err(InsertCapped::Occupied(lost)) => {
+            Err(lost) => {
+                self.slots.fetch_sub(1, Ordering::AcqRel);
                 if lost.current.words.as_slice() == key.words { Ok(false) } else { Err(ShareRefused::Collision { digest: key.digest }) }
             }
-            Err(InsertCapped::Full(_)) => Err(ShareRefused::Full { most }),
         }
     }
 }
@@ -289,5 +304,32 @@ mod tests {
         assert!(inserted > 0 && inserted <= 512, "expected 0 < inserted <= 512, got {inserted}");
         assert!(refused > 0, "expected per-shard cap refusals after 2048 distinct keys");
         assert_eq!(sharded.len(), inserted);
+    }
+
+    #[test]
+    fn concurrent_goal_inserts_never_exceed_cap() {
+        let alloc = blaze_own::testing::heap().shared();
+        let table = GoalTable::new_in(GoalTableOpts { share: share_opts_same_scope(), most: 31 }, alloc);
+        std::thread::scope(|threads| {
+            for worker in 0u32..8 {
+                let table = &table;
+                threads.spawn(move || {
+                    for row in 0u32..64 {
+                        let digest = u128::from(worker * 64 + row);
+                        let words = [worker, row];
+                        let goal = SharedGoal {
+                            ans: None,
+                            required_depth: 1,
+                            overflow: false,
+                            reads: &[],
+                            reads_digest: 0,
+                        };
+                        let result = table.put(GoalKey { digest, words: &words }, goal);
+                        assert!(matches!(result, Ok(true) | Err(ShareRefused::Full { most: 31 })));
+                    }
+                });
+            }
+        });
+        assert_eq!(table.len(), 31);
     }
 }

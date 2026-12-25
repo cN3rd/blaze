@@ -28,7 +28,9 @@
 
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Map, MapOpts, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, BrandedAlloc, DropWith, Erased, LinearGuard};
 
 use super::{
@@ -2163,7 +2165,7 @@ fn find_vectorizable_loop<'a, 'id, A: Allocator + Copy>(
             stack.push(st.stored_value(view));
         }
         let mut inv_scalars: GuardedVec<'_, u32> = scratch_vec(0, scratch);
-        let mut seen_inv_scalars = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+        let mut seen_inv_scalars = Set::with_hasher_in(FixedState::default(), alloc);
         for iv in sec_ptr_ivs.iter() {
             set_at(&mut secondary, to_idx(iv.param_inst), true);
             let step = at(view.extra, back_args_start + to_idx(iv.param_pos));
@@ -3992,9 +3994,7 @@ pub fn auto_vectorize_loops_with_width<A: Allocator + Copy>(
             let stream_count = plan.loads.len().checked_add(plan.stores.len())
                 .filter(|&n| core::alloc::Layout::array::<PtrStream>(n).is_ok())
                 .ok_or(SimplifyError::Refused { inst: pre_term_inst, what: "vector stream count overflow" })?;
-            let mut stream_index = Map::new(MapOpts {
-                hasher: FixedState, alloc, capacity: Some(stream_count),
-            });
+            let mut stream_index = Map::with_capacity_and_hasher_in(stream_count, FixedState::default(), alloc);
             let mut streams: GuardedVec<'_, PtrStream> =
                 scratch_vec(stream_count, scratch);
             let mut load_stream_idx: GuardedVec<'_, usize> = scratch_vec(plan.loads.len(), scratch);
@@ -4748,9 +4748,7 @@ pub fn auto_vectorize_loops_with_width<A: Allocator + Copy>(
             }
 
             let build_exit_args = |accs: &[u32]| {
-                let mut by_update = Map::new(MapOpts {
-                    hasher: FixedState, alloc, capacity: Some(plan.reductions.len()),
-                });
+                let mut by_update = Map::with_capacity_and_hasher_in(plan.reductions.len(), FixedState::default(), alloc);
                 for (red, &acc) in plan.reductions.iter().zip(accs.iter()) {
                     by_update.insert(red.update_inst, acc);
                 }
@@ -5514,9 +5512,7 @@ pub fn vectorize_iv_div_loops<A: Allocator + Copy>(
                 let k_sh32 = push_iconst(&mut func, Ty::I64, 32);
                 let v_sh32 = push_inst(&mut func, Op::Splat, Flags::NONE, vec_ty, k_sh32, 0);
 
-                let mut div_splats = Map::new(MapOpts {
-                    hasher: FixedState, alloc, capacity: Some(plan.div_sites.len()),
-                });
+                let mut div_splats = Map::with_capacity_and_hasher_in(plan.div_sites.len(), FixedState::default(), alloc);
                 for ds in plan.div_sites.iter() {
                     let km = push_iconst(&mut func, Ty::I32, u64::from(ds.magic32));
                     let vm = push_inst(&mut func, Op::Splat, Flags::NONE, vec32_ty, km, 0);
@@ -5704,9 +5700,7 @@ pub fn vectorize_iv_div_loops<A: Allocator + Copy>(
                 let v_off2 = push_inst(&mut func, Op::Splat, Flags::NONE, vec_ty, k2, 0);
                 let v_mask32 = push_inst(&mut func, Op::Splat, Flags::NONE, vec_ty, k_lim, 0);
 
-                let mut div_splats = Map::new(MapOpts {
-                    hasher: FixedState, alloc, capacity: Some(plan.div_sites.len()),
-                });
+                let mut div_splats = Map::with_capacity_and_hasher_in(plan.div_sites.len(), FixedState::default(), alloc);
                 for ds in plan.div_sites.iter() {
                     let km = push_iconst(&mut func, Ty::I64, u64::from(ds.magic32));
                     let vm = push_inst(&mut func, Op::Splat, Flags::NONE, vec_ty, km, 0);

@@ -21,7 +21,10 @@
 use core::cmp::Reverse;
 use core::fmt;
 
-use blaze_hash::{FixedState, Map, MapOpts, Set, SetOpts, hash_map::Entry};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
+use hashbrown::hash_map::Entry;
 use blaze_own::{Alloc, cap::{BTreeSet, Heap4}};
 
 use crate::guarded::{Guard, GuardedVec, guard};
@@ -452,7 +455,7 @@ impl<'a, 'r> Plan<'a, 'r> {
             plan_id: NEXT_PLAN_ID.fetch_add(1, core::sync::atomic::Ordering::Relaxed),
             config,
             rows: GuardedVec::new_in(alloc),
-            by_test: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            by_test: Map::with_hasher_in(FixedState::default(), alloc),
             queue: Heap4::new(),
             looking: 0,
             deadlines: BTreeSet::new(),
@@ -529,13 +532,13 @@ impl<'a, 'r> Plan<'a, 'r> {
         }
         // Expand each changed ask once, keeping only the least one per affected test for Missed.
         let alloc = self.alloc;
-        let mut candidates = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
+        let mut candidates = Map::with_hasher_in(FixedState::default(), alloc);
         #[cfg(test)]
         let looked_up = if self.plant == Plant::FirstMovedOnly { moved.len().min(1) } else { moved.len() };
         #[cfg(not(test))]
         let looked_up = moved.len();
         if !postings.is_empty() {
-            let mut seen = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+            let mut seen = Set::with_hasher_in(FixedState::default(), alloc);
             for &ask in moved.iter().take(looked_up) {
                 if seen.insert(ask) {
                     postings.for_each_test(ask, |test| {

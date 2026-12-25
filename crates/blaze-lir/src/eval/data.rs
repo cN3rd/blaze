@@ -38,7 +38,8 @@
 //! depends on a number (different allocations are unordered: memory.rs `ptr_compare`).
 //! The placement map is only an index. Its iteration order never determines an id.
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use core::alloc::Allocator;
 
 use super::{
@@ -102,7 +103,7 @@ impl<'s, A: Allocator + Clone> Data<'s, A> {
     pub(super) fn new_in(alloc: A, grant: blaze_own::Alloc<'s>) -> Data<'s, A> {
         Data {
             fixed: crate::guard_vec(blaze_own::cap::Vec::new(), grant),
-            placed: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            placed: Map::with_hasher_in(FixedState::default(), alloc),
             funcs: crate::guard_vec(blaze_own::cap::Vec::new(), grant),
         }
     }

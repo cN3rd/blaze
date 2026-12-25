@@ -212,7 +212,7 @@ pub(crate) fn capability_param_mask_in<'a, W: World>(
     alloc: Alloc<'a>,
 ) -> Result<u64, Stop> {
     let preds = reads.predicates(adt)?;
-    let mut known = blaze_hash::HashSet::new_in(alloc);
+    let mut known = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     for &key in capability_traits {
         known.insert(key);
     }
@@ -253,10 +253,10 @@ fn trait_self_node(types: PTys<'_>, args: crate::ids::List) -> Result<PNode, Che
 fn is_capability_trait_in<'a, W: World>(
     reads: &mut Reads<'_, 'a, W>,
     root_trait: ItemKey,
-    capability_traits: &blaze_hash::HashSet<ItemKey, Alloc<'a>>,
+    capability_traits: &hashbrown::HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'a>>,
     alloc: Alloc<'a>,
 ) -> Result<bool, Stop> {
-    let mut visited = blaze_hash::HashSet::new_in(alloc);
+    let mut visited = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut work = crate::scratch_vec::<ItemKey>(alloc);
     work.push(root_trait);
     let mut steps: usize = 0;
@@ -559,7 +559,7 @@ fn walk_adt_fields_capabilities_in<'a, W: World>(
     };
     let is_enum = def.kind == AdtKind::Enum;
     let phantom_data = reads.lang_item(crate::ids::LangItem::PhantomData)?;
-    let mut visited = blaze_hash::HashSet::new_in(alloc);
+    let mut visited = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut path_buf = crate::scratch_vec::<Name>(alloc);
 
     for variant in def.variants {
@@ -661,7 +661,7 @@ pub(crate) fn check_item_query_params_in<'a, W: World>(
     let Some(sig) = reads.fn_sig(func)? else {
         return Ok(out);
     };
-    let mut visited = blaze_hash::HashSet::new_in(alloc);
+    let mut visited = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut path_buf = crate::scratch_vec::<Name>(alloc);
 
     for (idx, &param_ty) in sig.inputs.iter().enumerate() {
@@ -752,13 +752,13 @@ fn walk_pty<'a, 't, W: World>(
     root_types: PTys<'t>,
     root_ty: PTy,
     target: WalkTarget<'_>,
-    visited: &mut blaze_hash::HashSet<ItemKey, Alloc<'a>>,
+    visited: &mut hashbrown::HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'a>>,
     path_buf: &mut Vec<Name>,
     hit: &mut Option<Hit>,
     alloc: Alloc<'a>,
 ) -> Result<(), Stop> {
     let mut substs = crate::scratch_vec::<SubstNode<'t>>(alloc);
-    let mut clean_mono = blaze_hash::HashSet::new_in(alloc);
+    let mut clean_mono = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     // Each skipped edge invalidates every active frame's completeness proof, but
     // not later siblings. At most one skip per visit, bounded by MAX_WALK_STEPS.
     let mut skipped = 0usize;
@@ -995,7 +995,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 Ok(())
             },
         )?;
-        let mut checked = blaze_hash::HashSet::new_in(alloc);
+        let mut checked = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for &e in targets.iter() {
             let &t = self.expr_ty.get(e.ix()).ok_or(CheckError::Malformed(crate::Malformed::Expr(e)))?;
             let TyView::Adt(adt, _) = self.view(t) else {
@@ -2470,7 +2470,7 @@ mod tests {
         fx.finish();
         let alloc = blaze_own::testing::heap().alloc();
         let mut reads = Reads::new_in(&fx, alloc);
-        let known = blaze_hash::HashSet::new_in(alloc);
+        let known = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         assert_eq!(
             is_capability_trait_in(&mut reads, root, &known, alloc),
             Err(Stop::Error(CheckError::Limit(Limit::Supertraits))),

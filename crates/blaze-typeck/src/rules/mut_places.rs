@@ -276,7 +276,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // The left of an assignment: a place, or a destructuring one's places (the Reference,
         // "Destructuring assignments": tuples, slices, tuple structs, structs, `_`).
         // A shared or cyclic destructuring graph must not expand the same place twice.
-        let mut visited = blaze_hash::HashSet::new_in(self.alloc);
+        let mut visited = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
         while let Some(l) = lhs.pop() {
             if !visited.insert(l) {
                 continue;

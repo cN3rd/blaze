@@ -12,7 +12,7 @@
 //! other draw and fill all 128 bits of SipHash's key.
 
 use blaze_core::{Done, Effect, wait::Deadline};
-use blaze_hash::SipKey;
+use blaze_ids::SipKey;
 
 use super::{Io, Missing};
 

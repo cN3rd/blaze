@@ -203,10 +203,10 @@ pub(crate) struct StoreSnapshot {
 
 pub(crate) type SharedSnapshot = Arc<StoreSnapshot, blaze_mem::Kept>;
 
-type PackChecks = blaze_hash::Map<
+type PackChecks = hashbrown::HashMap<
     (usize, usize),
     Arc<crate::front_load::FileItemsCheck, blaze_mem::Kept>,
-    blaze_hash::FixedState,
+    foldhash::fast::FixedState,
     blaze_mem::Kept,
 >;
 
@@ -257,9 +257,7 @@ impl<'a> SnapshotPack<'a> {
 impl StoreSnapshot {
     fn new(inner: Snapshot<blaze_mem::Kept>) -> Self {
         Self {
-            pack_checks: core::array::from_fn(|_| bstd::sync::RwLock::new(blaze_hash::Map::new(blaze_hash::MapOpts {
-                hasher: blaze_hash::FixedState, alloc: CAS_PAR_ALLOC, capacity: None,
-            }))),
+            pack_checks: core::array::from_fn(|_| bstd::sync::RwLock::new(hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), CAS_PAR_ALLOC))),
             inner,
             expansion_demands: bstd::sync::CachePadded::new(AtomicU64::new(0)),
         }

@@ -37,7 +37,7 @@ use core::marker::PhantomData;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_format::FormatError;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx as wide;
 use blaze_own::cap::Vec;
@@ -365,7 +365,7 @@ fn encode_in<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>) -> 
     let mut emitted = Vec::with_capacity(chain_order.len());
     let mut module_chain_at = Vec::from_iter(core::iter::repeat_n(NONE, modules.len()));
     // Only looked up, never iterated: its hash order reaches no byte of the record.
-    let mut chain_places = guard(Map::with_capacity(chain_order.len()), alloc);
+    let mut chain_places = guard(Map::with_capacity_and_hasher(chain_order.len(), foldhash::fast::FixedState::default()), alloc);
     for &(idx, _) in chain_order.iter() {
         chain_places.0.insert(modules[idx], idx);
     }
@@ -1320,12 +1320,12 @@ pub struct Decoded {
 /// distinct crates cannot identify either, even if a key is listed again later.
 pub(crate) struct RecordCrates<'a> {
     keys: Vec<CrateItemKey>,
-    by_prefix: Guarded<'a, Map<[u8; 8], Option<usize>>>,
+    by_prefix: Guarded<'a, Map<[u8; 8], Option<usize>, foldhash::fast::FixedState>>,
 }
 
 impl<'a> RecordCrates<'a> {
     pub(crate) fn new(keys: &[CrateItemKey], alloc: Alloc<'a>) -> Self {
-        let mut by_prefix = guard(Map::with_capacity(keys.len()), alloc);
+        let mut by_prefix = guard(Map::with_capacity_and_hasher(keys.len(), foldhash::fast::FixedState::default()), alloc);
         for (i, k) in keys.iter().enumerate() {
             let slot = by_prefix.0.entry(k.prefix()).or_insert(Some(i));
             if let Some(prev) = *slot {

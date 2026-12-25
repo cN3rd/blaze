@@ -22,7 +22,8 @@ use blaze_comptime::{
 };
 use blaze_own::cap::Vec;
 use crate::{host_count, host_index};
-use blaze_hash::{Entry, Map};
+use hashbrown::hash_map::Entry;
+use hashbrown::HashMap as Map;
 use blaze_ids::Hasher;
 use blaze_own::{Alloc, DropWith, LinearGuard};
 use blaze_ty::{ComptimeArg, ComptimeValue, IntTy, LinearConstExpr, TargetLayout, Ty, UintTy};
@@ -373,8 +374,8 @@ struct Invocation<'a> {
 /// [`RecordKey`]-level memoization.
 pub struct ComptimeTypeEvaluator {
     pub arena: ComptimeTypeArena,
-    records: Map<RecordKey, CachedStruct>,
-    enum_records: Map<RecordKey, CachedEnum>,
+    records: Map<RecordKey, CachedStruct, foldhash::fast::FixedState>,
+    enum_records: Map<RecordKey, CachedEnum, foldhash::fast::FixedState>,
     record_cache_hits: u64,
 }
 
@@ -384,8 +385,8 @@ impl ComptimeTypeEvaluator {
     pub const fn new() -> Self {
         Self {
             arena: ComptimeTypeArena::new(),
-            records: Map::empty(),
-            enum_records: Map::empty(),
+            records: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            enum_records: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             record_cache_hits: 0,
         }
     }
@@ -633,7 +634,7 @@ impl ComptimeTypeEvaluator {
         }
         let key = RecordKey(h.finish());
         let record = CachedEnum { key: entry.key, ty, variants: entry.variants_len };
-        match self.enum_records.try_entry(key).map_err(|r| TypeSynthesisError::from(r.why))? {
+        match self.enum_records.entry(key) {
             Entry::Vacant(slot) => {
                 slot.insert(record);
                 Ok(record.result(key, false))
@@ -858,7 +859,7 @@ impl ComptimeTypeEvaluator {
             .get_synthesized_by_ty(synth_ty)
             .ok_or(TypeSynthesisError::NotAStruct { ty: synth_ty })?;
         let record = CachedStruct { key: entry.key, ty: synth_ty, fields: entry.fields_len };
-        match self.records.try_entry(record_key).map_err(|r| TypeSynthesisError::from(r.why))? {
+        match self.records.entry(record_key) {
             Entry::Vacant(slot) => {
                 slot.insert(record);
             }

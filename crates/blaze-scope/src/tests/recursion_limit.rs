@@ -383,7 +383,7 @@ fn lowering_depth_propagates_u32_past_u16_max() {
     let cfg = Cfg::from_atoms(&[], alloc);
     let tree = Tree {
         modules: crate::guarded::GuardedVec::new_in(alloc),
-        by_key: blaze_hash::HashMap::new_in(alloc),
+        by_key: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
         notes: crate::guarded::GuardedVec::new_in(alloc),
         missing: crate::guarded::GuardedVec::new_in(alloc),
     };

@@ -5,7 +5,7 @@
 //!    Lexing, parsing, and raw ZIR `Outline` extraction have zero crate-dependency edges. At
 //!    $t = 0$ of `Stage::Names` on cold/multi-crate builds, all uncached crates' packs are opened
 //!    in parallel, their `.rs` files are discovered and sorted LPT heaviest-first, and every
-//!    core reads and outlines them concurrently into a lock-free-read [`blaze_core::SharedMap`]
+//!    core reads and outlines them concurrently into a lock-free-read [`papaya::HashMap`]
 //!    keyed by `(ContentId(text), Edition, Extensions)` (Rule 21 content-addressed, item-relative,
 //!    and worker-order invariant). When each crate's `Names` task later wakes, its source texts
 //!    and parsed ZIR outlines are already warm in memory.
@@ -22,7 +22,7 @@ use core::convert::Infallible;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::alloc::Global;
 
-use blaze_core::SharedMap;
+use papaya::HashMap as SharedMap;
 use blaze_fetch::Mode;
 use blaze_own::{Alloc, Arc, SharedAlloc, Vec};
 use blaze_scope::resolve::SharedOutline;
@@ -52,7 +52,8 @@ const MAX_PREPARSE_SOURCE_BYTES: u64 = 256 << 20;
 const MAX_SINGLE_PREPARSE_BYTES: u64 = 16 << 20;
 
 struct PreparsedOutlinesInner {
-    entries: SharedMap<OutlineCacheKey, SharedOutline, SharedAlloc<'static>>,
+    entries: SharedMap<OutlineCacheKey, SharedOutline, foldhash::fast::FixedState>,
+    slots: AtomicUsize,
     preparsed_files: AtomicU64,
     preparsed_bytes: AtomicU64,
     preparse_ns: AtomicU64,
@@ -73,7 +74,8 @@ impl PreparsedOutlines {
     pub(crate) fn new(heap: SharedAlloc<'static>) -> Self {
         Self(Arc::new_in(
             PreparsedOutlinesInner {
-                entries: SharedMap::new_in(heap),
+                entries: SharedMap::with_hasher(foldhash::fast::FixedState::default()),
+                slots: AtomicUsize::new(0),
                 preparsed_files: AtomicU64::new(0),
                 preparsed_bytes: AtomicU64::new(0),
                 preparse_ns: AtomicU64::new(0),
@@ -126,7 +128,26 @@ impl PreparsedOutlines {
     /// concurrent races over identical content).
     pub(crate) fn insert_key(&self, key: OutlineCacheKey, outline: SharedOutline) -> bool {
         let pin = self.0.entries.pin();
-        pin.insert_if_under_cap(key, outline, MAX_PREPARSE_FILES).is_ok()
+        if pin.contains_key(&key) {
+            return false;
+        }
+        let mut count = self.0.slots.load(Ordering::Acquire);
+        loop {
+            if count >= MAX_PREPARSE_FILES {
+                return false;
+            }
+            match self.0.slots.compare_exchange_weak(count, count + 1, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => break,
+                Err(updated) => count = updated,
+            }
+        }
+        match pin.try_insert(key, outline) {
+            Ok(_) => true,
+            Err(_) => {
+                self.0.slots.fetch_sub(1, Ordering::AcqRel);
+                false
+            }
+        }
     }
 
     /// True if `key` is already cached.

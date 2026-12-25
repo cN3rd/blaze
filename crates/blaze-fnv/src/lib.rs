@@ -1,10 +1,10 @@
 //! FNV-1a (Fowler, Noll, Vo; draft-eastlake-fnv), the one home of it: a seedless, stable hash of
 //! bytes that a `const fn` can compute, for a fingerprint that must be equal on every machine
-//! and in every process (rule 25) where a table's [`FixedState`](crate::FixedState) is not
+//! and in every process where a table's fixed-seed hasher is not
 //! reachable (a `const` item, a build script, a name in a file path).
 //!
 //! It is not a hasher for tables (each byte is a dependent multiply, and it is weak on short
-//! keys: [`FixedState`](crate::FixedState) is the table hasher) and it is no content id
+//! keys: `foldhash::fast::FixedState` is the table hasher) and it is no content id
 //! (64 bits collide where content ids must not: blaze-ids' `ContentId`).
 //!
 //! - One shot: [`fnv1a_64`], [`fnv1a_32`].
@@ -17,7 +17,7 @@
 //!   little-endian at its own width (`usize` and `isize` as 64 bits), so the hash of a value is
 //!   the same on every target, which `Hasher`'s defaults (native order, native `usize`) are not.
 
-#![blaze::sans_io]
+#![no_std]
 
 use core::fmt;
 use core::hash::Hasher;
@@ -330,11 +330,17 @@ mod tests {
     #[test]
     fn a_word_is_one_step() {
         let h = Fnv1a64::new();
-        assert_eq!(h.word(0x0102_0304_0506_0708).get(), (FNV64_OFFSET ^ 0x0102_0304_0506_0708).wrapping_mul(FNV64_PRIME));
+        assert_eq!(
+            h.word(0x0102_0304_0506_0708).get(),
+            (FNV64_OFFSET ^ 0x0102_0304_0506_0708).wrapping_mul(FNV64_PRIME)
+        );
         assert_eq!(h.word(u64::from(b'a')).get(), fnv1a_64(b"a"));
         assert_ne!(h.word(0x0102_0304_0506_0708).get(), h.u64_le(0x0102_0304_0506_0708).get());
         const WORDS: u64 = Fnv1a64::new().word(1).word(2).get();
-        assert_eq!(WORDS, ((FNV64_OFFSET ^ 1).wrapping_mul(FNV64_PRIME) ^ 2).wrapping_mul(FNV64_PRIME));
+        assert_eq!(
+            WORDS,
+            ((FNV64_OFFSET ^ 1).wrapping_mul(FNV64_PRIME) ^ 2).wrapping_mul(FNV64_PRIME)
+        );
     }
 
     #[test]

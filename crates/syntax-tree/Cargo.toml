@@ -13,9 +13,10 @@ edition = "2021"
 publish = false
 
 [dependencies]
+foldhash.workspace = true
+hashbrown.workspace = true
 blaze-core.workspace = true
 blaze-bytes.workspace = true
-blaze-hash.workspace = true
 blaze-ids.workspace = true
 blaze-mem.workspace = true
 text-size.workspace = true

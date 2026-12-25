@@ -47,7 +47,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_build::layout::{IntRepr, ReprAttrs};
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, ItemKey as LibKey};
 use blaze_zir::body::form as lf;
 use crate::guarded::OwnedVec;
@@ -1163,7 +1163,7 @@ fn fn_record_text(text: &str, prefix: Option<u32>) -> Option<&[u8]> {
 pub struct EncodeScratch<'b> {
     terms: RecordBytes<'b>,
     body: RecordBytes<'b>,
-    seen: Guarded<'b, Map<PTy, u32>>,
+    seen: Guarded<'b, Map<PTy, u32, foldhash::fast::FixedState>>,
     stack: CapVec<(PTy, bool)>,
     kids: CapVec<PTy>,
     zero_ranges: CapVec<(usize, usize)>,
@@ -1175,7 +1175,7 @@ impl<'b> EncodeScratch<'b> {
         EncodeScratch {
             terms: RecordBytes::new_in(alloc),
             body: RecordBytes::new_in(alloc),
-            seen: guard(Map::empty(), alloc),
+            seen: guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             stack: CapVec::new(),
             kids: CapVec::new(),
             zero_ranges: CapVec::new(),
@@ -2067,7 +2067,7 @@ struct Out<'s, 'b: 's, 't, 'o> {
     body: &'s mut RecordBytes<'b>,
     /// Each term written, by its index in `tys`, to its index in the record's table.
     alloc: Alloc<'b>,
-    seen: &'s mut Map<PTy, u32>,
+    seen: &'s mut Map<PTy, u32, foldhash::fast::FixedState>,
     count: u32,
     /// The walk's work list: a term, and whether its children are already pushed.
     stack: &'s mut CapVec<(PTy, bool)>,

@@ -29,7 +29,7 @@
 //! of the made table; the preludes, `$crate`, a `use` of an extern crate and an enum's variants
 //! (each an [`Unfollowed`] kind the core keeps).
 
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_id::{CrateItemKey, ItemKey};
 use blaze_own::Alloc;
 use blaze_surface::{
@@ -303,7 +303,7 @@ pub fn lookup<'b>(
     log: &mut GuardedVec<'_, CellRead>,
     stack: &mut GuardedVec<'_, (ItemKey, CellKey)>,
 ) -> Result<Hop, LookupError> {
-    let done = HashMap::new_in(stack.allocator());
+    let done = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), stack.allocator());
     let mut state = Lookup { path: stack, done, cyclic: false, peak: 0 };
     Ok(lookup_name(tables, module, ns, cell_key(ns, name), log, &mut state)?.0)
 }
@@ -312,7 +312,7 @@ pub fn lookup<'b>(
 /// in this lookup's log. Keep its height so reuse cannot bypass MAX_HOPS.
 struct Lookup<'s, 'a> {
     path: &'s mut GuardedVec<'a, (ItemKey, CellKey)>,
-    done: HashMap<(ItemKey, Namespace, CellKey), (Hop, Via, usize), Alloc<'a>>,
+    done: HashMap<(ItemKey, Namespace, CellKey), (Hop, Via, usize), foldhash::fast::FixedState, Alloc<'a>>,
     cyclic: bool,
     peak: usize,
 }

@@ -269,7 +269,7 @@ impl core::fmt::Debug for Marked {
 
 /// The synthetic members whose expressions contain marked tokens. Both the synthetic text
 /// and the opened column live in the command frame.
-pub(super) type Columns<'n> = blaze_hash::HashMap<ItemKey, TextMarks<'n>, &'n blaze_mem::Frame>;
+pub(super) type Columns<'n> = hashbrown::HashMap<ItemKey, TextMarks<'n>, foldhash::fast::FixedState, &'n blaze_mem::Frame>;
 
 /// Why an asked anonymous constant could not be filed.
 #[derive(Debug)]

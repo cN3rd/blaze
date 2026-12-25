@@ -18,7 +18,8 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::Alloc;
 
 use super::{
@@ -195,7 +196,7 @@ impl<'a, A: Allocator + Copy> EGraph<'a, A> {
         Self {
             uf: UnionFind::new(64, scratch),
             classes: scratch_vec(64, scratch),
-            owners: Map::new(MapOpts { hasher: FixedState, alloc, capacity: Some(64) }),
+            owners: Map::with_capacity_and_hasher_in(64, FixedState::default(), alloc),
             total_nodes: 0,
             max_nodes,
         }

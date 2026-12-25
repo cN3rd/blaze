@@ -15,7 +15,8 @@
 use blaze_own::cap::VecCompat;
 use core::{fmt::{self, Write}, num::{NonZeroU32, NonZeroUsize}};
 
-use blaze_hash::{Map, Set};
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_lint::{
     Findings, ModuleBindings, Rule, RuleSet, Run, Scope, Span, TestBits, Unit, UnitPlan, Units, Variants,
     holes_in, lex_floor, lint_file_imports, lint_in, module_bindings_zir,
@@ -362,15 +363,15 @@ fn main(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadW
 }
 
 fn mark_test_modules(files: &mut [File], none: &RuleSet, alloc: Alloc<'_>) -> Result<(), Error> {
-    let mut index = Map::with_capacity(files.len());
+    let mut index = Map::with_capacity_and_hasher(files.len(), foldhash::fast::FixedState::default());
     let mut tests = Vec::with_capacity(files.len());
     for (i, file) in files.iter().enumerate() {
         index.insert(file.path.as_str(), i);
         tests.push(file.test);
     }
 
-    let mut marked = Set::empty();
-    let mut test_mods = Set::empty();
+    let mut marked = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut test_mods = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut found = Findings::new_in(alloc);
     // Every non-final round marks at least one previously unmarked file.
     for _round in 0..=files.len() {
@@ -442,7 +443,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
     let dump_to = args.get(2);
     let mut dump = dump_to.map(|_| String::new());
     let mut per_kind: BTreeMap<(u16, &str, &str), (usize, usize)> = BTreeMap::new();
-    let mut seen_lines = Set::empty();
+    let mut seen_lines = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let (mut units, mut fixes, mut bytes) = (0usize, 0usize, 0usize);
     for file in files.iter() {
         seen_lines.clear();
@@ -485,7 +486,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
     }
     out.line(cx, format_args!("files {}  items (units) {}  bytes {}", files.len(), units, bytes))?;
     out.line(cx, "findings per rule and kind (all, and distinct lines):")?;
-    let mut per_rule = Map::empty();
+    let mut per_rule = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for ((_, rule, kind), (all, lines)) in per_kind.iter() {
         out.line(cx, format_args!("  {rule:<15} {kind:<18} {all:>6} {lines:>6}"))?;
         *per_rule.entry(*rule).or_insert(0) += all;

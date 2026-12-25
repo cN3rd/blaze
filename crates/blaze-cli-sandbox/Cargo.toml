@@ -14,9 +14,10 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
+foldhash.workspace = true
+indexmap.workspace = true
 blake3.workspace = true
 blaze-cap.workspace = true
-blaze-hash.workspace = true
 const-hex.workspace = true
 blaze-own.workspace = true
 blaze-paths.workspace = true

@@ -5,7 +5,7 @@
 #![deny(blaze::sans_io_core)]
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::HashSet;
+use hashbrown::HashSet;
 use blaze_own::{Alloc, Vec};
 
 use crate::{CheckError, Name, PNode, PTy, PTys, Range};
@@ -216,7 +216,7 @@ pub fn argument_params<'a>(
 ) -> Result<Vec<usize, Alloc<'a>>, ParametricViolation> {
     let mut params = Vec::new_in(alloc);
     let mut stack = crate::selected::TypeStack::new(&[root], alloc).map_err(ParametricViolation::InvalidArgument)?;
-    let mut seen = HashSet::new_in(alloc);
+    let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     while let Some(ty) = stack.pop() {
         if !seen.insert(ty) {
             continue;

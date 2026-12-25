@@ -10,7 +10,8 @@ use core::borrow::Borrow;
 use core::hash::{Hash, Hasher};
 use std::sync::OnceLock;
 
-use blaze_hash::{Entry, Map};
+use hashbrown::hash_map::Entry;
+use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_mem::Frame;
 use blaze_own::{Alloc, SharedAlloc};
@@ -49,10 +50,10 @@ impl core::fmt::Display for LangTwice {
 }
 
 /// The lang items by name, and the deterministic reverse map by key (for O(1) `lang_name_of`).
-fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize)>, scope: Vec<usize>, solved: Option<&'n Names<'n>>, alloc: Alloc<'n>) -> IndexOwned<'n>
+fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>, scope: Vec<usize>, solved: Option<&'n Names<'n>>, alloc: Alloc<'n>) -> IndexOwned<'n>
 {
-    let mut langs = Covariant::new(Map::with_capacity(found.len()), alloc);
-    let mut lang_by_key = Covariant::new(Map::with_capacity(found.len()), alloc);
+    let mut langs = Covariant::new(Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default()), alloc);
+    let mut lang_by_key = Covariant::new(Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default()), alloc);
     for (&name, &(key, _)) in found.iter() {
         langs.insert(name, key);
         // Aliases use the lexicographically smallest name, regardless of iteration order.
@@ -77,9 +78,9 @@ fn collect_source_langs<'n, 'a, S: super::source::NamesSource<'n>>(
     names: S,
     lang_crates: &[usize],
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, Map<&'n str, (LibKey, usize)>>, LangTwice>
+) -> Result<Covariant<'a, Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>>, LangTwice>
 {
-    let mut langs = Covariant::new(Map::empty(), alloc);
+    let mut langs = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut twice: Option<LangTwice> = None;
     // A source of names by records holds no crate's name: its crate key and index name it.
     let named = |krate: usize| (std::format!("{:?}", names.crate_key(krate)), std::format!("crate {krate} of the records"));
@@ -133,8 +134,8 @@ impl Hash for IndexName {
 pub struct IndexIn {
     obligations: Obligations,
     shared: SharedAlloc<'static>,
-    langs: Covariant<'static, Map<IndexName, LibKey>>,
-    lang_by_key: Covariant<'static, Map<LibKey, IndexName>>,
+    langs: Covariant<'static, Map<IndexName, LibKey, foldhash::fast::FixedState>>,
+    lang_by_key: Covariant<'static, Map<LibKey, IndexName, foldhash::fast::FixedState>>,
     scope: Vec<usize>,
 }
 
@@ -166,8 +167,8 @@ impl IndexIn {
         {
             let found = collect_source_langs(names, lang_crates, alloc)?;
             let scope = copy_scope(lang_crates, alloc);
-            let mut langs = Covariant::new(Map::with_capacity(found.len()), alloc);
-            let mut lang_by_key = Covariant::new(Map::<LibKey, IndexName>::with_capacity(found.len()), alloc);
+            let mut langs = Covariant::new(Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default()), alloc);
+            let mut lang_by_key = Covariant::new(Map::<LibKey, IndexName, foldhash::fast::FixedState>::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default()), alloc);
             for (&name, &(key, _)) in found.iter() {
                 langs.insert(IndexName(String::from(name)), key);
                 // Aliases use the lexicographically smallest name, regardless of iteration order.
@@ -199,8 +200,8 @@ struct IndexOwned<'n> {
     // The graph owns this nonempty allocation for the index's lifetime.
     // Use it only to reject a different solve, never as fingerprint bytes.
     graph_order: Option<&'n [blaze_scope::graph::CrateId]>,
-    langs: Covariant<'n, Map<&'n str, LibKey>>,
-    lang_by_key: Covariant<'n, Map<LibKey, &'n str>>,
+    langs: Covariant<'n, Map<&'n str, LibKey, foldhash::fast::FixedState>>,
+    lang_by_key: Covariant<'n, Map<LibKey, &'n str, foldhash::fast::FixedState>>,
     /// What the lang rows are a function of (with the names; rule 21): the roots of the
     /// program they were filed for ([`Linked::roots`]), or, from records, the lang crates
     /// given, sorted. Two indexes of different scope are two programs' and never shared.
@@ -362,7 +363,7 @@ impl<'n> Index<'n> {
     pub fn new(names: &'n Names<'n>, linked: &Linked, frame: &'n Frame) -> Result<Index<'n>, LangTwice> {
         let alloc: Alloc<'n> = frame.alloc(blaze_own::Erased::new(frame)).handle();
         let mut impls = Vec::new();
-        let mut langs = Covariant::new(Map::empty(), alloc);
+        let mut langs = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let named = |krate: usize| {
             let Some(c) = names.crates().get(krate) else {
                 return (std::format!("missing crate {krate}"), std::string::String::from("no file"));

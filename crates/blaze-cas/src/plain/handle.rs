@@ -23,7 +23,8 @@ use core::{
 };
 use std::{alloc::Global, sync::Arc, thread::ThreadId};
 
-use blaze_core::{Driver, Mapping, Native, SharedMap};
+use blaze_core::{Driver, Mapping, Native};
+use papaya::HashMap as SharedMap;
 use parking_lot::Mutex;
 use blaze_int::Int;
 use blaze_own::{CachePadded, Erased, Share, cap};
@@ -116,7 +117,7 @@ impl Lane {
 pub struct PlainStore<D: Driver, A: Allocator + Clone + core::alloc::AllocatorClone> {
     writer: CachePadded<Mutex<Driven<D, A>>>,
     /// Index `i` is the `i`th segment mapped; written under the writer's lock, read without it.
-    table: SharedMap<usize, Mapped, Global>,
+    table: SharedMap<usize, Mapped, foldhash::fast::FixedState>,
     /// Shared mapped `ribbon` sidecar handle (immutable after open; zero-lock reads).
     sidecars: Option<SidecarMapped>,
     /// How many of `table`'s indexes are in: published with `Release` after their inserts.
@@ -132,11 +133,11 @@ pub struct PlainStore<D: Driver, A: Allocator + Clone + core::alloc::AllocatorCl
     /// which [`Driven::machine`] may have grown since.
     needles: MachineNeedles<A>,
     /// The lanes, by index; insert-only, each a lock its worker and the commit take.
-    lanes: SharedMap<usize, CachePadded<Mutex<Lane>>, Global>,
+    lanes: SharedMap<usize, CachePadded<Mutex<Lane>>, foldhash::fast::FixedState>,
     /// The next lane's index.
     next_lane: CachePadded<AtomicUsize>,
     /// The lane of each thread that put through [`Store::put`].
-    by_thread: SharedMap<ThreadId, usize, Global>,
+    by_thread: SharedMap<ThreadId, usize, foldhash::fast::FixedState>,
     /// The generation the table holds, for the proof of a record read from a lane.
     generation: CachePadded<AtomicU64>,
     /// Successful commits published before any flushed batch is let go. A reader or putter
@@ -166,16 +167,16 @@ impl<D: Driver, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<D
         let sidecars = driven.core().sidecar_shared_mapped();
         let it = PlainStore {
             writer: CachePadded::new(Mutex::new(driven)),
-            table: SharedMap::new_in(Global),
+            table: SharedMap::with_hasher(foldhash::fast::FixedState::default()),
             sidecars,
             len: CachePadded::new(AtomicUsize::new(0)),
             table_epoch: CachePadded::new(AtomicU64::new(0)),
             reads,
             writes,
             needles,
-            lanes: SharedMap::new_in(Global),
+            lanes: SharedMap::with_hasher(foldhash::fast::FixedState::default()),
             next_lane: CachePadded::new(AtomicUsize::new(0)),
-            by_thread: SharedMap::new_in(Global),
+            by_thread: SharedMap::with_hasher(foldhash::fast::FixedState::default()),
             generation: CachePadded::new(AtomicU64::new(0)),
             released: CachePadded::new(AtomicU64::new(0)),
         };

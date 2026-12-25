@@ -68,7 +68,7 @@ impl MemberRow<'_> {
 /// What a crate's member rows were keyed to: each member's checker key, `None` where two
 /// members' keys are one (rule 21: refused when asked), and how many containers were read.
 pub(super) struct MemberIndex<'n> {
-    pub rows: Map<ItemKey, Option<MemberRow<'n>>, Alloc<'n>>,
+    pub rows: Map<ItemKey, Option<MemberRow<'n>>, foldhash::fast::FixedState, Alloc<'n>>,
     pub containers: u32,
 }
 
@@ -83,7 +83,7 @@ pub(super) struct LocalEntry<'n> {
 /// Per-crate cache of body-local item derivation chains built once on the first unhinted
 /// `locate_local` miss in a crate, eliminating repeated O(crate_fns) lex scans.
 pub(super) struct LocalIndex<'n> {
-    pub by_key: Map<ItemKey, LocalEntry<'n>, Alloc<'n>>,
+    pub by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState, Alloc<'n>>,
     pub after_call: Vec<LocalEntry<'n>, Alloc<'n>>,
     pub after_call_next: usize,
     pub nested_queue: Vec<Chain<'n>, Alloc<'n>>,
@@ -215,7 +215,7 @@ fn member_index<'n, C: MemberCatalog<'n>>(
     alloc: Alloc<'n>,
 ) -> MemberIndex<'n> {
     let count = u32::try_from(containers.len()).unwrap_or(u32::MAX);
-    let mut rows = Map::new_in(alloc);
+    let mut rows = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     index_members(catalog, containers, |key, row| match rows.get(&key) {
         Some(Some(first)) if *first != row => { rows.insert(key, None); }
         Some(_) => {}
@@ -247,7 +247,7 @@ enum ChainEdge {
     Member(usize, ItemKey),
 }
 
-fn first_chain(seen: &mut Map<ChainEdge, (usize, bool), Alloc<'_>>, chain: &[LowerTarget]) -> Option<bool> {
+fn first_chain(seen: &mut Map<ChainEdge, (usize, bool), foldhash::fast::FixedState, Alloc<'_>>, chain: &[LowerTarget]) -> Option<bool> {
     let mut parent = 0;
     for (i, &target) in chain.iter().enumerate() {
         let edge = match target {
@@ -679,9 +679,9 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         if self.names_failed() {
             return Err(LazyRefusal::Unanswered { question: "local item records", item: self.crate_shown(krate) });
         }
-        let mut by_key: Map<ItemKey, LocalEntry<'n>, Alloc<'n>> = Map::new_in(alloc);
+        let mut by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState, Alloc<'n>> = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut after_call: Vec<LocalEntry<'n>, Alloc<'n>> = Vec::new_in(alloc);
-        let mut seen_chains = Map::new_in(alloc);
+        let mut seen_chains = Map::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut read = 0usize;
         for &Searched { lib, member, text, name } in tops.iter() {
             read += 1;
@@ -884,7 +884,7 @@ mod locate_tests {
         let paths: &[&[LowerTarget]] = &[
             &[a, b], &[a], &[member, b], &[b], &[a, b], &[b, b], &[a], &[a, b, b], &[member, b],
         ];
-        let mut seen = Map::new_in(blaze_own::testing::heap().alloc());
+        let mut seen = Map::with_hasher_in(foldhash::fast::FixedState::default(), blaze_own::testing::heap().alloc());
         for (at, &path) in paths.iter().enumerate() {
             assert_eq!(first_chain(&mut seen, path), Some(!paths[..at].contains(&path)));
         }

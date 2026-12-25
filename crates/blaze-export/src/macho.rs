@@ -29,7 +29,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_ids::Hasher;
 use blaze_own::{Alloc, DropWith, LinearGuard};
 use blaze_own::cap::{String, Vec as CapVec};
@@ -1629,7 +1629,7 @@ fn plan_and_write_image_par<R: ExportRunner, S: EmitSink>(
         if sanitized.iter().any(Option::is_none) {
             return Err(ExportError::IncompleteWorker { what: "Mach-O symbol names" });
         }
-        let mut name_map: Map<Symbol, (&str, usize, bool)> = Map::empty();
+        let mut name_map: Map<Symbol, (&str, usize, bool), foldhash::fast::FixedState> = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for (&(sym, name), &(slen, has_nul)) in symbol_names.iter().zip(sanitized.iter().flatten()) {
             if slen == 0 {
                 continue;

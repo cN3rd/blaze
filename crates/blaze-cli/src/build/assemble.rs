@@ -9,8 +9,9 @@ use blaze_export::{
     Data, DataPlace, DataWord, MaterializeRecordError, MaterializedRecord,
     RecordFunction, RecordView, Tier, TlsRuntime, materialize_record_bytes, read_record,
 };
-use blaze_hash::Map as CapMap;
-use blaze_hash::{FixedState, Map, MapOpts};
+use hashbrown::HashMap as CapMap;
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_ladder::body_ids::{RowKind, Walk};
 use blaze_ladder::code_records::{CodeKey, entry_of, statics};
 use blaze_ladder::front2::source::NamesSource as _;
@@ -54,7 +55,7 @@ pub(super) fn build_crate_name_map<'c, A: core::alloc::Allocator + Copy>(
 ) -> Map<[u8; 8], &'c str, FixedState, A> {
     let n = blaze_world::crate_list::CrateGraph::len(list);
     let mut map: Map<[u8; 8], &'c str, FixedState, A> =
-        Map::new(MapOpts { hasher: FixedState, alloc, capacity: Some(n) });
+        Map::with_capacity_and_hasher_in(n, FixedState::default(), alloc);
     for at in 0..n {
         map.entry(list.key(at).prefix())
             .or_insert_with(|| blaze_world::crate_list::CrateGraph::name(list, at));
@@ -75,7 +76,7 @@ pub(super) fn format_symbol_name_fast<'a, 'n, G, T, A>(
     records: &'n blaze_ladder::front2::source::Records<'n>,
     crate_names: &Map<[u8; 8], &str, FixedState, A>,
     item_paths: &mut Map<ItemKey, Option<&'a str>, FixedState, Alloc<'_>>,
-    lib_paths: &mut crate::guarded::Guarded<'_, CapMap<ItemKey, Option<&'a str>>>,
+    lib_paths: &mut crate::guarded::Guarded<'_, CapMap<ItemKey, Option<&'a str>, foldhash::fast::FixedState>>,
     // Reuse the buffer required by Maker::format_instance_symbol across all rows.
     buf: &mut String<Alloc<'_>>,
     sym_frame: &mut Frame,
@@ -229,7 +230,7 @@ pub(super) fn materialize_positionless<'a, E: core::fmt::Display>(
 #[expect(clippy::too_many_arguments, reason = "datum deduplication helper over caller-owned vectors, hash set, and allocators")]
 pub(super) fn push_datum<'a>(
     data: &mut crate::guarded::Scratch<Data<'a>>,
-    seen_data: &mut blaze_hash::Set<Target>,
+    seen_data: &mut hashbrown::HashSet<Target, foldhash::fast::FixedState>,
     tls_count: &mut usize,
     target: Target,
     datum_bytes: &'a [u8],
@@ -513,7 +514,7 @@ pub(super) fn format_symbol_name_lib_shared<'n>(
     tabled: ItemKey,
     records: &'n blaze_ladder::front2::source::Records<'n>,
     crate_names: &Map<[u8; 8], &str, FixedState, SharedAlloc<'static>>,
-    lib_paths: &mut CapMap<ItemKey, Option<String<SharedAlloc<'static>>>>,
+    lib_paths: &mut CapMap<ItemKey, Option<String<SharedAlloc<'static>>>, foldhash::fast::FixedState>,
     shared: SharedAlloc<'static>,
 ) -> String<SharedAlloc<'static>> {
     let cached = { let alloc = shared.local();
@@ -552,8 +553,8 @@ pub(super) fn assemble_one_row<'a, 'n>(
     format_symbol: bool,
     records: &'n blaze_ladder::front2::source::Records<'n>,
     crate_names: &Map<[u8; 8], &str, FixedState, SharedAlloc<'static>>,
-    lib_paths: &mut CapMap<ItemKey, Option<String<SharedAlloc<'static>>>>,
-    pos_cache: &mut CapMap<(ItemKey, u32), (u32, u32)>,
+    lib_paths: &mut CapMap<ItemKey, Option<String<SharedAlloc<'static>>>, foldhash::fast::FixedState>,
+    pos_cache: &mut CapMap<(ItemKey, u32), (u32, u32), foldhash::fast::FixedState>,
     row_alloc: Alloc<'_>,
     shared: SharedAlloc<'static>,
 ) -> Result<AssembledRow<'a>, AssembleWorkerError> {
@@ -783,7 +784,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
     functions: &mut crate::guarded::Scratch<RecordFunction<'p>>,
     symbol_names: &mut crate::guarded::Scratch<(CodeSymbol, &'p str)>,
     data: &mut crate::guarded::Scratch<Data<'p>>,
-    seen_data: &mut blaze_hash::Set<Target>,
+    seen_data: &mut hashbrown::HashSet<Target, foldhash::fast::FixedState>,
     tls_count: &mut usize,
     detected_tls: &mut bool,
     export_bump: Bump<'p>,
@@ -846,8 +847,8 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                     Err(_) => return Ok(Err(AssembleWorkerError::Frame)),
                 };
                 let alloc = shared.local();
-                let mut lib_paths = { crate::guarded::guard(CapMap::with_capacity(256), alloc) };
-                let mut pos_cache = { crate::guarded::guard(CapMap::with_capacity(128), alloc) };
+                let mut lib_paths = { crate::guarded::guard(CapMap::with_capacity_and_hasher(256, foldhash::fast::FixedState::default()), alloc) };
+                let mut pos_cache = { crate::guarded::guard(CapMap::with_capacity_and_hasher(128, foldhash::fast::FixedState::default()), alloc) };
                 let mut local: Vec<(usize, Result<AssembledRow<'p>, AssembleWorkerError>), SharedAlloc<'static>> =
                     Vec::with_capacity_in(est_per_worker, shared);
 
@@ -922,10 +923,10 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
     if let Some(ref mut sym_frame) = sym_frame {
         let mut sym_name_buf = String::new_in(heap.alloc());
         let mut item_paths: Map<ItemKey, Option<&'p str>, FixedState, Alloc<'_>> =
-            Map::new(MapOpts { hasher: FixedState, alloc: heap.alloc(), capacity: Some(row_count / 4) });
+            Map::with_capacity_and_hasher_in(row_count / 4, FixedState::default(), heap.alloc());
         let alloc = heap.alloc();
         let mut lib_paths = {
-            crate::guarded::guard(CapMap::with_capacity(row_count / 8), alloc)
+            crate::guarded::guard(CapMap::with_capacity_and_hasher(row_count / 8, foldhash::fast::FixedState::default()), alloc)
         };
         for row in 0..row_count {
             if inputs_slice
@@ -1066,7 +1067,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
     functions: &mut crate::guarded::Scratch<RecordFunction<'p>>,
     symbol_names: &mut crate::guarded::Scratch<(CodeSymbol, &'p str)>,
     data: &mut crate::guarded::Scratch<Data<'p>>,
-    seen_data: &mut blaze_hash::Set<Target>,
+    seen_data: &mut hashbrown::HashSet<Target, foldhash::fast::FixedState>,
     tls_count: &mut usize,
     detected_tls: &mut bool,
     export_bump: Bump<'p>,
@@ -1075,10 +1076,10 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
 ) -> Result<(), CliError> {
     let mut sym_name_buf = String::new_in(heap.alloc());
     let mut item_paths: Map<ItemKey, Option<&'p str>, FixedState, Alloc<'_>> =
-        Map::new(MapOpts { hasher: FixedState, alloc: heap.alloc(), capacity: Some(assemble_inputs.len() / 4) });
+        Map::with_capacity_and_hasher_in(assemble_inputs.len() / 4, FixedState::default(), heap.alloc());
     let alloc = heap.alloc();
     let mut lib_paths = {
-        crate::guarded::guard(CapMap::with_capacity(assemble_inputs.len() / 8), alloc)
+        crate::guarded::guard(CapMap::with_capacity_and_hasher(assemble_inputs.len() / 8, foldhash::fast::FixedState::default()), alloc)
     };
     let mut sym_frame = Frame::with_reserve(16 << 20, bstd::mem::Tag::Other)
         .map_err(|_| box_err(ExportCliError::Frame, heap))?;
@@ -1328,7 +1329,7 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
     let mut data = { let alloc = heap.alloc(); crate::guarded::Scratch::new(alloc) };
     let alloc = heap.alloc();
     let mut seen_data = {
-        crate::guarded::guard(blaze_hash::Set::with_capacity(outcomes.len() / 4), alloc)
+        crate::guarded::guard(hashbrown::HashSet::with_capacity_and_hasher(outcomes.len() / 4, foldhash::fast::FixedState::default()), alloc)
     };
     let mut tls_count = 0usize;
     let mut detected_tls = tls_keys.is_some();

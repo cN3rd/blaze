@@ -1,6 +1,6 @@
 //! An ELF symbol's initial underscore is part of its identity.
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, DropWith, cap::Vec};
 use super::{K, Kind, Module, Sink, View, find_fn_parts, find_loop_body_open, scope_track};
 use crate::allowed::{ALLOW_SYMBOL_STRIP, SYMBOL_CONTEXT};
@@ -48,14 +48,14 @@ pub(crate) struct Context<'u> {
     blocks: Vec<usize>,
     pending: Vec<(usize, usize)>,
     bindings: Vec<Binding<'u>>,
-    verbatim: Map<&'u str, usize>,
+    verbatim: Map<&'u str, usize, foldhash::fast::FixedState>,
 }
 
 impl<'u> Context<'u> {
     pub(crate) const fn new() -> Self {
         Self {
             symbol_end: 0, gated_end: 0, blocks: Vec::new(), pending: Vec::new(),
-            bindings: Vec::new(), verbatim: Map::empty(),
+            bindings: Vec::new(), verbatim: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         }
     }
 
@@ -411,7 +411,7 @@ fn platform_pattern(v: &View<'_, '_>, mut start: usize, end: usize) -> bool {
 
 /// Follow fields, calls and projections back to their receiver. Skip call arguments
 /// so that e.g. parser.text(symbol) does not itself become a symbol.
-fn symbol_receiver(v: &View<'_, '_>, mut end: usize, verbatim: &Map<&str, usize>, resolution: bool) -> bool {
+fn symbol_receiver(v: &View<'_, '_>, mut end: usize, verbatim: &Map<&str, usize, foldhash::fast::FixedState>, resolution: bool) -> bool {
     // A repeated strip_prefix chain can trigger at every projection.
     for _ in 0..256 {
         if end == 0 {

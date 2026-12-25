@@ -19,7 +19,7 @@ use std::format;
 use std::vec::Vec;
 
 use blaze_expand::{ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
-use blaze_hash::Set;
+use hashbrown::HashSet as Set;
 use blaze_id::ItemKey as LibKey;
 use blaze_own::{Alloc, cap::Vec as CapVec};
 use crate::guarded::OwnedVec;
@@ -576,12 +576,12 @@ impl ExpandCx for NoHost {
 /// need a separate membership index, which is never iterated.
 struct BodyNeeds {
     order: CapVec<LibKey>,
-    index: Covariant<'static, Set<LibKey>>,
+    index: Covariant<'static, Set<LibKey, foldhash::fast::FixedState>>,
 }
 
 impl BodyNeeds {
     fn new(alloc: Alloc<'static>) -> Self {
-        Self { order: CapVec::new(), index: Covariant::new(Set::empty(), alloc) }
+        Self { order: CapVec::new(), index: Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc) }
     }
 
     fn clear(&mut self) {
@@ -1075,7 +1075,7 @@ fn written_region_kinds<'a>(
     whole_record: bool,
     alloc: Alloc<'a>,
 ) -> impl Fn(super::types::Slot) -> Option<blaze_typeck::WrittenRegion> + 'a {
-    use blaze_hash::Map;
+    use hashbrown::HashMap as Map;
     use blaze_typeck::{WrittenRegion, regions::Region};
     use super::types::SlotKind;
 
@@ -1084,7 +1084,7 @@ fn written_region_kinds<'a>(
         SlotKind::Late { binder: 0, var } | SlotKind::Given(Region::Late { binder: 0, var }) => Some((true, var)),
         SlotKind::Static | SlotKind::Named(..) | SlotKind::Late { .. } | SlotKind::Bound(_) | SlotKind::Given(_) | SlotKind::ObjectDefault(_) => None,
     };
-    let mut counts = Covariant::new(Map::empty(), alloc);
+    let mut counts = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     if !whole_record && slots.len() > 1 {
         for slot in slots {
             if let Some(key) = group(slot.kind) {
@@ -2403,7 +2403,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
     }.with_owner(macro_owner);
     let arena = blaze_own::Erased::new(store.locals.frame);
     let includes = super::body_host::IncludeFiles::new(arena.bump());
-    let mut included_sites = Covariant::new(blaze_hash::Map::empty(), arena.bump().alloc());
+    let mut included_sites = Covariant::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), arena.bump().alloc());
     let host = super::body_host::BodyHost::of_body(names, store.sources, krate, item, at, module, Some(&includes), alloc);
     let body_sources = store.sources;
     let record = |why: Why| BodyError::Record { item, owner, why };

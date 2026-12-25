@@ -44,8 +44,10 @@
 
 use core::cell::RefCell;
 
-use blaze_hash::{Map, Set as CapSet};
-use blaze_hash::{FixedState, Set, SetOpts};
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as CapSet;
+use foldhash::fast::FixedState;
+use hashbrown::HashSet as Set;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::{Domain, Hasher};
 use blaze_own::blaze_int::idx;
@@ -752,8 +754,8 @@ fn each_ancestry<'m>(
     alloc: Alloc<'_>,
     mut visit: impl FnMut(ItemKey, bool, Option<Ancestry>, Option<ScopeView<'m>>),
 ) -> Result<(), NamesRecordError> {
-    let mut excluded = guard(CapSet::<ItemKey>::empty(), alloc);
-    let mut memo = { guard(Map::<(usize, usize), Option<Ancestry>>::with_capacity(record.modules().len()), alloc) };
+    let mut excluded = guard(CapSet::<ItemKey, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::default()), alloc);
+    let mut memo = { guard(Map::<(usize, usize), Option<Ancestry>, foldhash::fast::FixedState>::with_capacity_and_hasher(record.modules().len(), foldhash::fast::FixedState::default()), alloc) };
     record.index_chains(|module, local, range| {
         {
             if local {
@@ -1894,7 +1896,7 @@ fn diff_rows(old: &[CellRow], new: &[CellRow], out: &mut GuardedVec<'_, CellDelt
     if old == new {
         return Ok(());
     }
-    let mut index = { guard(Map::<[u8; 16], Option<[u8; 16]>>::with_capacity(old.len()), alloc) };
+    let mut index = { guard(Map::<[u8; 16], Option<[u8; 16]>, foldhash::fast::FixedState>::with_capacity_and_hasher(old.len(), foldhash::fast::FixedState::default()), alloc) };
     for &(key, digest) in old {
         let prior = { index.0.insert(key, Some(digest)) };
         if prior.is_some() {
@@ -2232,7 +2234,7 @@ pub struct Log<'a> {
 impl<'a> Log<'a> {
     pub fn new(alloc: Alloc<'a>) -> Log<'a> {
         Log {
-            cells: RefCell::new(Set::new(SetOpts { hasher: FixedState, alloc: alloc, capacity: None })),
+            cells: RefCell::new(Set::with_hasher_in(FixedState::default(), alloc)),
             keys: RefCell::new(BindingKeys::new_in(alloc)),
         }
     }

@@ -5,7 +5,9 @@
 //! impl's own where-clauses at its arguments, as further bound rows at the same call.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::{HashMap, HashSet, IndexSet};
+use hashbrown::HashMap;
+use hashbrown::HashSet;
+use indexmap::IndexSet;
 use blaze_own::{Alloc, Vec};
 
 use super::super::MAX_INITIAL_CAPACITY;
@@ -61,11 +63,11 @@ struct CallEnv<'a> {
     /// projection (it normalizes to what this does not compute), and every supertrait the
     /// caller's parameter-free clauses elaborate to (the Reference, "Supertraits"; their
     /// arguments are not substituted here).
-    traits: IndexSet<ItemKey, Alloc<'a>>,
+    traits: IndexSet<ItemKey, foldhash::fast::FixedState>,
     /// The traits of the caller's ground clauses (no type parameter, no projection): such a
     /// clause answers a ground row only where its erased types may equal the row's
     /// ([`may_equal`]).
-    exact: IndexSet<ItemKey, Alloc<'a>>,
+    exact: IndexSet<ItemKey, foldhash::fast::FixedState>,
     /// Complete projection equalities of this owner, shared only within a hole-free run.
     proj_eqs: Option<ProjEqs<'a>>,
 }
@@ -77,7 +79,7 @@ struct Rows<'s, 'a> {
     env: CallEnv<'a>,
     /// Each `(trait, arguments, name)` already decided: one selection per instance and body
     /// (a `Vec<_, Global>`'s `Global: Allocator` at each of thirty calls is selected once).
-    memo: HashMap<(ItemKey, List, Option<Name>), Selected, Alloc<'a>>,
+    memo: HashMap<(ItemKey, List, Option<Name>), Selected, foldhash::fast::FixedState, Alloc<'a>>,
 }
 
 impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
@@ -143,9 +145,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if self.reads.stopped() {
             return Ok(out);
         }
-        let mut rows = Rows { own, env, memo: HashMap::new_in(alloc) };
+        let mut rows = Rows { own, env, memo: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc) };
         // Each row once per call: the call's own, then an impl's where-clauses and nested aliases.
-        let mut seen: HashMap<(ExprId, ItemKey, Option<Name>, List), (), Alloc<'a>> = HashMap::new_in(alloc);
+        let mut seen: HashMap<(ExprId, ItemKey, Option<Name>, List), (), foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut ps = crate::scratch_vec::<PTy>(alloc);
         for i in 0..self.projected.len() {
             let (e, trait_, name, args) = writeback_row(&self.projected, i, "projected")?;
@@ -222,7 +224,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         rows: &mut Rows<'_, 'a>,
         inert: Inert,
         expr_ty: &[PTy],
-        seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), Alloc<'a>>,
+        seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), foldhash::fast::FixedState, Alloc<'a>>,
         out: &mut Vec<Projected, Alloc<'a>>,
     ) -> Result<(), CheckError> {
         let alloc = self.alloc;
@@ -315,7 +317,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         inert: Inert,
         expr_ty: &[PTy],
         adjusts: &Adjusts<'a>,
-        seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), Alloc<'a>>,
+        seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), foldhash::fast::FixedState, Alloc<'a>>,
         out: &mut Vec<Projected, Alloc<'a>>,
     ) -> Result<(), CheckError> {
         let alloc = self.alloc;
@@ -395,7 +397,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         ex: &mut Export<'a>,
         rows: &mut Rows<'_, 'a>,
         inert: Inert,
-        seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), Alloc<'a>>,
+        seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), foldhash::fast::FixedState, Alloc<'a>>,
         out: &mut Vec<Projected, Alloc<'a>>,
     ) -> Result<(), CheckError> {
         let alloc = self.alloc;
@@ -656,7 +658,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         ex: &mut Export<'a>,
         rows: &mut Rows<'_, 'a>,
         inert: Inert,
-        seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), Alloc<'a>>,
+        seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), foldhash::fast::FixedState, Alloc<'a>>,
         out: &mut Vec<Projected, Alloc<'a>>,
         nest: &mut blaze_own::cap::Vec<(usize, u32)>,
         e: ExprId,
@@ -752,7 +754,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         ex: &mut Export<'a>,
         rows: &mut Rows<'_, 'a>,
         inert: Inert,
-        seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), Alloc<'a>>,
+        seen: &mut HashMap<(ExprId, ItemKey, Option<Name>, List), (), foldhash::fast::FixedState, Alloc<'a>>,
         out: &mut Vec<Projected, Alloc<'a>>,
         nest: &mut blaze_own::cap::Vec<(usize, u32)>,
         e: ExprId,
@@ -839,7 +841,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
 
         let mut work = crate::scratch_vec::<(ItemKey, List)>(alloc);
-        let mut visited: HashMap<(ItemKey, List), (), Alloc<'a>> = HashMap::new_in(alloc);
+        let mut visited: HashMap<(ItemKey, List), (), foldhash::fast::FixedState, Alloc<'a>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut scratch = crate::scratch_vec::<PTy>(alloc);
 
         // Seed 1: caller's own `where`-clauses (no substitution).
@@ -1097,7 +1099,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// answer, with their supertraits (a bounded work list).
     fn call_env(&mut self, inert: Inert) -> Result<CallEnv<'a>, CheckError> {
         let alloc = self.alloc;
-        let mut env = CallEnv { global: false, all: false, traits: IndexSet::new_in(alloc), exact: IndexSet::new_in(alloc), proj_eqs: None };
+        let mut env = CallEnv { global: false, all: false, traits: IndexSet::with_hasher(foldhash::fast::FixedState::default()), exact: IndexSet::with_hasher(foldhash::fast::FixedState::default()), proj_eqs: None };
         let own = match self.reads.predicates(self.body.owner) {
             Ok(own) => own,
             Err(Stop::Need(_)) => {
@@ -1144,7 +1146,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         //   supertrait stays in `env.exact` so `ground_clause_may_equal` matches it ONLY against
         //   rows whose `Self` may equal `Signed<TxLegacy>` (never shadowing `u32: Deserialize` or
         //   `Value: Deserialize`).
-        let mut work = IndexSet::new_in(alloc);
+        let mut work = IndexSet::with_hasher(foldhash::fast::FixedState::default());
         for &t in env.traits.iter() {
             work.insert((t, false));
         }
@@ -1243,7 +1245,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// Whether `target` is reachable from `start` via `Self: Super` (`Param(0)`) supertrait edges.
     fn trait_has_self_super(&mut self, start: ItemKey, target: ItemKey, inert: Inert) -> Result<bool, CheckError> {
         let alloc = self.alloc;
-        let mut work = IndexSet::new_in(alloc);
+        let mut work = IndexSet::with_hasher(foldhash::fast::FixedState::default());
         work.insert(start);
         let mut next = 0usize;
         while let Some(&t) = work.get_index(next) {
@@ -1368,8 +1370,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         inert: Inert,
     ) -> Result<Option<ProjEqs<'a>>, CheckError> {
         let alloc = self.alloc;
-        let mut eqs = HashSet::new_in(alloc);
-        let mut work = IndexSet::new_in(alloc);
+        let mut eqs = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut work = IndexSet::with_hasher(foldhash::fast::FixedState::default());
         for c in own_clauses {
             match *c {
                 PClause::Projection { trait_, name, args, .. } => {
@@ -1431,7 +1433,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// Whether `target` is a transitive supertrait of `start` (bounded BFS).
     fn trait_has_super(&mut self, start: ItemKey, target: ItemKey, inert: Inert) -> Result<bool, CheckError> {
         let alloc = self.alloc;
-        let mut work = IndexSet::new_in(alloc);
+        let mut work = IndexSet::with_hasher(foldhash::fast::FixedState::default());
         work.insert(start);
         let mut next = 0usize;
         while let Some(&t) = work.get_index(next) {
@@ -1600,7 +1602,7 @@ enum ProjEqSubject {
     Any,
 }
 
-type ProjEqs<'a> = HashSet<(ProjEqSubject, ItemKey, Name), Alloc<'a>>;
+type ProjEqs<'a> = HashSet<(ProjEqSubject, ItemKey, Name), foldhash::fast::FixedState, Alloc<'a>>;
 
 /// Caller environment context for identifying rigid unnormalized associated-type projections.
 #[derive(Clone, Copy)]
@@ -1981,7 +1983,7 @@ enum Params<'s> {
 /// Rebuild `root` across tables in post-order, bounded by `MOST_NODES` (rule 18).
 fn copy_into(src: PTys<'_>, root: PTy, params: Params<'_>, out: &mut PortableTys<'_>, alloc: Alloc<'_>) -> Result<PTy, CheckError> {
     let order = |node: PTy, child: PTy| CheckError::Malformed(Malformed::TypeOrder { node: node.0, child: child.0 });
-    let mut mapped: HashMap<PTy, PTy, Alloc<'_>> = HashMap::new_in(alloc);
+    let mut mapped: HashMap<PTy, PTy, foldhash::fast::FixedState, Alloc<'_>> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut stack = crate::scratch_vec::<(PTy, bool)>(alloc);
     let mut kids = crate::scratch_vec::<PTy>(alloc);
     let mut steps = 0u32;
@@ -2089,7 +2091,7 @@ fn scan_proj_clauses<'a>(
     inert: Inert,
     out: &mut PortableTys<'a>,
     work: &mut blaze_own::cap::Vec<(ItemKey, List)>,
-    visited: &mut HashMap<(ItemKey, List), (), Alloc<'a>>,
+    visited: &mut HashMap<(ItemKey, List), (), foldhash::fast::FixedState, Alloc<'a>>,
     scratch: &mut blaze_own::cap::Vec<PTy>,
     limit: usize,
     alloc: Alloc<'a>,

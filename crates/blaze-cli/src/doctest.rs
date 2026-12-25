@@ -1054,7 +1054,7 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
     alloc: Alloc<'a>,
 ) -> Result<Scratch<(&'f str, String)>, CliError> {
     // A path is shared by the worklist, visited set and sorted output.
-    let mut visited = guard(blaze_hash::Set::empty(), alloc);
+    let mut visited = guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut results = Scratch::new(alloc);
     let mut queue = { Scratch::new(alloc) };
     queue.push((join_rel("", lib_root, "", frame)?, true, false));

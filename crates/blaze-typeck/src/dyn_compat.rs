@@ -5,6 +5,7 @@
 //! a body reports [`DynRule`] once per trait per body.
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedSet as _;
 use blaze_own::blaze_int::idx;
 use blaze_own::planted::{NoPlant, Planted, Plants};
 use blaze_own::Alloc;
@@ -459,9 +460,9 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut blaze_own
     // whole program's shared `PortableTys` (hundreds of thousands of nodes) while one item
     // reaches only a handful of nodes.
     let len_now = types.len_now();
-    let mut seen_nodes: blaze_hash::Set<PTy, blaze_hash::FixedState, Alloc<'_>> =
-        blaze_hash::Set::new(blaze_hash::SetOpts { hasher: blaze_hash::FixedState, alloc, capacity: None });
-    let mut traits = blaze_hash::HashSet::new_in(alloc);
+    let mut seen_nodes: hashbrown::HashSet<PTy, foldhash::fast::FixedState, Alloc<'_>> =
+        hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut traits = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut kids = crate::scratch_vec::<PTy>(alloc);
     // Children are pushed reversed so the walk meets types in written order.
     roots.reverse();
@@ -469,13 +470,13 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut blaze_own
         if idx(p.0) >= len_now {
             return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: p.0 }).into());
         }
-        if seen_nodes.try_replace(p).map_err(|r| table_alloc(r.why))?.is_some() {
+        if seen_nodes.reserve_and_replace(p).map_err(|r| table_alloc(r.why))?.is_some() {
             continue;
         }
         let n = types.node(p)?;
         if let PNode::Dynamic(l) = n {
             let fresh = match crate::portable::object_principal(types, l) {
-                Some(key) => traits.try_replace(key).map_err(|r| table_alloc(r.why))?.is_none().then_some(key),
+                Some(key) => traits.reserve_and_replace(key).map_err(|r| table_alloc(r.why))?.is_none().then_some(key),
                 None => None,
             };
             if let Some(principal) = fresh {
@@ -508,8 +509,8 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut blaze_own
 /// whose children come before their parents (each node is visited once).
 pub(crate) fn names_self(t: PTys<'_>, l: &[PTy], alloc: Alloc<'_>) -> Result<bool, Stop> {
     let t_len = t.len_now();
-    let mut seen: blaze_hash::Set<PTy, blaze_hash::FixedState, Alloc<'_>> =
-        blaze_hash::Set::new(blaze_hash::SetOpts { hasher: blaze_hash::FixedState, alloc, capacity: None });
+    let mut seen: hashbrown::HashSet<PTy, foldhash::fast::FixedState, Alloc<'_>> =
+        hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     let mut todo = crate::scratch_vec::<PTy>(alloc);
     let mut roots = l.iter().rev().copied();
     let mut kids = crate::scratch_vec::<PTy>(alloc);
@@ -517,7 +518,7 @@ pub(crate) fn names_self(t: PTys<'_>, l: &[PTy], alloc: Alloc<'_>) -> Result<boo
         if idx(p.0) >= t_len {
             return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: p.0 }).into());
         }
-        if seen.try_replace(p).map_err(|r| table_alloc(r.why))?.is_some() {
+        if seen.reserve_and_replace(p).map_err(|r| table_alloc(r.why))?.is_some() {
             continue;
         }
         let n = t.node(p)?;

@@ -15,7 +15,8 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_hash::{BuildKeyHasher, Map};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
 use blaze_own::{Brand, BrandedAlloc, DropWith, Erased, LinearGuard, cap::Vec};
 
 use crate::dedup::{AppHash, CodeRecordHash, ProfileError, SharedCodeRegistry};
@@ -105,7 +106,7 @@ fn mark_protected_generations<'id, A: Allocator>(
             if log.get_generation(cur_id).is_none() {
                 break;
             }
-            live_gens.try_insert(cur_id, ())?;
+            live_gens.insert(cur_id, ());
             if remaining == 0 {
                 break;
             }
@@ -119,7 +120,7 @@ fn mark_protected_generations<'id, A: Allocator>(
 
     for g in log.generations() {
         if g.pinned {
-            live_gens.try_insert(g.id, ())?;
+            live_gens.insert(g.id, ());
         }
     }
     Ok(())
@@ -132,20 +133,20 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
     log: &GenerationLog<'id>,
     policy: GcPolicy,
 ) -> Result<ReclaimPlan<'id>, ProfileError> {
-    let mut live_gens = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(log.generation_count()) })?;
+    let mut live_gens = Map::with_capacity_and_hasher_in(log.generation_count(), BuildKeyHasher::default(), alloc::alloc::Global);
     mark_protected_generations(alloc, log, policy, &mut live_gens)?;
 
-    let mut live_apps = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(registry.app_count()) })?;
+    let mut live_apps = Map::with_capacity_and_hasher_in(registry.app_count(), BuildKeyHasher::default(), alloc::alloc::Global);
     log.visit_apps(alloc, |id| live_gens.contains_key(&id), |app_hash| {
-        live_apps.try_insert(app_hash, ())?;
+        live_apps.insert(app_hash, ());
         Ok(())
     })?;
 
-    let mut live_records = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(registry.live_page_count()) })?;
+    let mut live_records = Map::with_capacity_and_hasher_in(registry.live_page_count(), BuildKeyHasher::default(), alloc::alloc::Global);
     for manifest in registry.installed_apps() {
         if live_apps.contains_key(&manifest.root_hash) {
             for rec in manifest.view().code_records {
-                live_records.try_insert(rec.record_hash, ())?;
+                live_records.insert(rec.record_hash, ());
             }
         }
     }
@@ -215,21 +216,21 @@ pub fn apply_reclaim_plan<'id, A: Allocator>(
     plan: &ReclaimPlan<'id>,
 ) -> Result<ReclaimReport, ProfileError> {
     // 1. Re-compute protected generations under `plan.policy` and refuse deleting any protected gen.
-    let mut protected_gens = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(log.generation_count()) })?;
+    let mut protected_gens = Map::with_capacity_and_hasher_in(log.generation_count(), BuildKeyHasher::default(), alloc::alloc::Global);
     mark_protected_generations(alloc, log, plan.policy, &mut protected_gens)?;
 
-    let mut dead_gen_set = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(plan.dead_generations.len().min(log.generation_count())) })?;
+    let mut dead_gen_set = Map::with_capacity_and_hasher_in(plan.dead_generations.len().min(log.generation_count()), BuildKeyHasher::default(), alloc::alloc::Global);
     for &gid in plan.dead_generations.as_slice() {
         if protected_gens.contains_key(&gid) {
             return Err(ProfileError::CannotReclaimLiveGeneration { id: gid });
         }
-        dead_gen_set.try_insert(gid, ())?;
+        dead_gen_set.insert(gid, ());
     }
 
     // 2. Validate dead_apps does not touch any app referenced by surviving generations or dir pins.
-    let mut dead_app_set = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(plan.dead_apps.len().min(registry.app_count())) })?;
+    let mut dead_app_set = Map::with_capacity_and_hasher_in(plan.dead_apps.len().min(registry.app_count()), BuildKeyHasher::default(), alloc::alloc::Global);
     for &ah in plan.dead_apps.as_slice() {
-        dead_app_set.try_insert(ah, ())?;
+        dead_app_set.insert(ah, ());
     }
 
     log.visit_apps(alloc, |id| !dead_gen_set.contains_key(&id), |app_hash| {
@@ -240,9 +241,9 @@ pub fn apply_reclaim_plan<'id, A: Allocator>(
     })?;
 
     // 3. Validate dead_records does not touch any CodeRecord used by any surviving app.
-    let mut dead_rec_set = Map::try_new(blaze_hash::MapOpts { hasher: BuildKeyHasher::new(), alloc: alloc::alloc::Global, capacity: Some(plan.dead_records.len().min(registry.live_page_count())) })?;
+    let mut dead_rec_set = Map::with_capacity_and_hasher_in(plan.dead_records.len().min(registry.live_page_count()), BuildKeyHasher::default(), alloc::alloc::Global);
     for &rh in plan.dead_records.as_slice() {
-        dead_rec_set.try_insert(rh, ())?;
+        dead_rec_set.insert(rh, ());
     }
     for manifest in registry.installed_apps() {
         if !dead_app_set.contains_key(&manifest.root_hash) {

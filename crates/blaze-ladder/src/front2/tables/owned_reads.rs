@@ -28,7 +28,8 @@ use blaze_own::cap::VecCompat;
 use core::cell::{Cell, RefCell};
 
 use blaze_id::ItemKey;
-use blaze_hash::{Map, Set};
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, cap::Vec};
 use crate::guarded::Covariant;
 use blaze_scope::cell_key::BindingKeys;
@@ -113,10 +114,10 @@ pub struct OwnedRecorder<'a> {
     alloc: Alloc<'a>,
     owning: Owning,
     /// Each owner's slot, by its want's bytes.
-    by_owner: RefCell<Covariant<'a, Map<[u8; WANT_BYTES], u32>>>,
+    by_owner: RefCell<Covariant<'a, Map<[u8; WANT_BYTES], u32, foldhash::fast::FixedState>>>,
     slots: RefCell<Vec<Slot>>,
     /// Every (slot, read) kept, for the repeat's O(1) answer.
-    seen: RefCell<Covariant<'a, Set<(u32, TableRead)>>>,
+    seen: RefCell<Covariant<'a, Set<(u32, TableRead), foldhash::fast::FixedState>>>,
     /// The owners entered, innermost last, by slot.
     stack: RefCell<Vec<u32>>,
     /// The (slot, read) offered last: a run of one cell answered by this compare alone.
@@ -140,9 +141,9 @@ impl<'a> OwnedRecorder<'a> {
         OwnedRecorder {
             alloc: o.alloc,
             owning: o.owning,
-            by_owner: RefCell::new(Covariant::new(Map::empty(), o.alloc)),
+            by_owner: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), o.alloc)),
             slots: RefCell::new(Vec::new()),
-            seen: RefCell::new(Covariant::new(Set::empty(), o.alloc)),
+            seen: RefCell::new(Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), o.alloc)),
             stack: RefCell::new(Vec::new()),
             last: Cell::new(None),
             offered: Cell::new(0),

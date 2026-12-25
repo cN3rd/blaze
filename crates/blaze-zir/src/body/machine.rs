@@ -21,7 +21,7 @@
 //! A false `cfg` on a node skips the rest of the node the same way, and the node leaves
 //! nothing.
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, DropWith, cap};
 use crate::scratch::{Guarded, guard};
 use blaze_surface::{Edition, Range};
@@ -557,7 +557,7 @@ struct MachineBuffers {
     /// Every identifier pattern, settled by [`Machine::settle_patterns`] at the end.
     idents: cap::Vec<Ident>,
     locals: cap::Vec<Local>,
-    top: Map<u64, u32>,
+    top: Map<u64, u32, foldhash::fast::FixedState>,
     pending: cap::Vec<(u64, u32)>,
     condition_tests: cap::Vec<(Condition, Range)>,
     entries: cap::Vec<Entry>,
@@ -577,7 +577,7 @@ struct MachineBuffers {
     local_macros: cap::Vec<LocalMacroAt>,
     /// Each local hygiene an expansion's words carry, keyed by hygiene id for O(1) lookup, with
     /// the definition its template resolves locals and labels at (def_site.rs).
-    template_sites: Map<u64, def_site::TemplateSite>,
+    template_sites: Map<u64, def_site::TemplateSite, foldhash::fast::FixedState>,
     /// Active `errdefer` armed flags `(scope_depth, pat)`, with `(depth, PatId(NONE))` as a
     /// closure/async/const barrier matching `Jk::Barrier`.
     errdefers: cap::Vec<(u32, PatId)>,
@@ -1161,7 +1161,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             frames: cap::Vec::new(),
             idents: cap::Vec::new(),
             locals: cap::Vec::new(),
-            top: Map::empty(),
+            top: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             pending: cap::Vec::new(),
             condition_tests: cap::Vec::new(),
             entries: cap::Vec::new(),
@@ -1170,7 +1170,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             scopes: cap::Vec::new(),
             words: cap::Vec::new(),
             local_macros: cap::Vec::new(),
-            template_sites: Map::empty(),
+            template_sites: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             errdefers: cap::Vec::new(),
         };
         let mut m = Machine {
@@ -5317,7 +5317,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     }
 
     fn restore_condition_reads(&mut self, first: usize, locals: u32) {
-        let mut hidden = guard(Map::<u32, u32>::empty(), self.scratch);
+        let mut hidden = guard(Map::<u32, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.scratch);
         let active = &self.buffers.0.locals;
         let mut first_pat = NONE;
         for local in active.get(u32_to_usize(locals)..).unwrap_or_default() {

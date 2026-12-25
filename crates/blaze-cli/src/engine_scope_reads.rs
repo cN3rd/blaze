@@ -217,16 +217,16 @@ impl<'a> FrozenCrateBitset {
 /// non-member immutable crate for direct `Kind::Signature` widening and per-body frozen-crate
 /// short-circuiting. An ID outside these records keeps its original grain.
 pub(crate) struct ReadGrains<'a> {
-    by_name: blaze_hash::Map<Name, ReadGrain, blaze_hash::BuildKeyHasher, blaze_own::SharedAlloc<'a>>,
+    by_name: hashbrown::HashMap<Name, ReadGrain, foldhash::fast::FixedState, blaze_own::SharedAlloc<'a>>,
     /// Maps each unique 8-byte crate prefix (`u64::from_ne_bytes(key.prefix())`) of a non-member
     /// crate without a `CELLS` cell table (toolchain `core`/`alloc`/`std`, registry crates)
     /// directly to its widened `CellId` (`Graph(crate_cell)` when settled, `CrateScope::WHOLE`
     /// otherwise), so unplaced `Kind::Signature` reads widen in O(1) without scanning `records`
     /// or re-hashing `crate_scope_name`.
-    by_prefix: blaze_hash::Map<u64, CellId, blaze_hash::BuildKeyHasher, blaze_own::SharedAlloc<'a>>,
+    by_prefix: hashbrown::HashMap<u64, CellId, foldhash::fast::FixedState, blaze_own::SharedAlloc<'a>>,
     /// Maps each unique 8-byte crate prefix of a graph-settled immutable non-member crate to its
     /// [`FrozenCrate`] metadata for O(1) per-body bitset short-circuiting in `engine_bodies.rs`.
-    frozen_by_prefix: blaze_hash::Map<u64, FrozenCrate, blaze_hash::BuildKeyHasher, blaze_own::SharedAlloc<'a>>,
+    frozen_by_prefix: hashbrown::HashMap<u64, FrozenCrate, foldhash::fast::FixedState, blaze_own::SharedAlloc<'a>>,
     frozen_count: u32,
     graph: CellId,
 }
@@ -526,11 +526,7 @@ impl<'a> ReadGrains<'a> {
         let coarse_count = crates.iter().enumerate().filter(|&(at, &(_, _, _, cells, _))| {
             settled.get(at).copied().unwrap_or(false) || !cells
         }).count();
-        let mut by_name = blaze_hash::Map::new(blaze_hash::MapOpts {
-            hasher: blaze_hash::BuildKeyHasher::default(),
-            alloc,
-            capacity: Some(coarse_count.saturating_mul(2)),
-        });
+        let mut by_name = hashbrown::HashMap::with_capacity_and_hasher_in(coarse_count.saturating_mul(2), foldhash::fast::FixedState::default(), alloc);
         let (mut sig_targets, mut frozen_targets) = { let alloc = alloc.local();
             (Scratch::with_capacity(n, alloc), Scratch::with_capacity(n, alloc))
         };
@@ -583,17 +579,11 @@ impl<'a> ReadGrains<'a> {
             }
         }
         prefixes.sort_unstable_by_key(|&(prefix, _)| prefix);
-        let mut by_prefix = blaze_hash::Map::new(blaze_hash::MapOpts {
-            hasher: blaze_hash::BuildKeyHasher::default(),
-            alloc,
-            capacity: Some(coarse_count),
-        });
+        let mut by_prefix = hashbrown::HashMap::with_capacity_and_hasher_in(coarse_count, foldhash::fast::FixedState::default(), alloc);
         let settled_count = frozen_targets.iter().filter(|t| t.is_some()).count();
-        let mut frozen_by_prefix = blaze_hash::Map::new(blaze_hash::MapOpts {
-            hasher: blaze_hash::BuildKeyHasher::default(),
-            alloc,
-            capacity: (settled_count > 0).then_some(settled_count),
-        });
+        let mut frozen_by_prefix = hashbrown::HashMap::with_capacity_and_hasher_in(
+            settled_count, foldhash::fast::FixedState::default(), alloc,
+        );
         let builtin_prefix = u64::from_ne_bytes(blaze_scope::BUILTIN_PREFIX);
         let mut frozen_count = 0u32;
         for i in 0..prefixes.len() {
@@ -645,21 +635,9 @@ impl<'a> ReadGrains<'a> {
         alloc: blaze_own::SharedAlloc<'a>,
     ) -> Self {
         use blaze_drive::key::crate_scope_name;
-        let mut by_name = blaze_hash::Map::new(blaze_hash::MapOpts {
-            hasher: blaze_hash::BuildKeyHasher::default(),
-            alloc,
-            capacity: Some(frozen.len().saturating_mul(2)),
-        });
-        let mut by_prefix = blaze_hash::Map::new(blaze_hash::MapOpts {
-            hasher: blaze_hash::BuildKeyHasher::default(),
-            alloc,
-            capacity: Some(frozen.len()),
-        });
-        let mut frozen_by_prefix = blaze_hash::Map::new(blaze_hash::MapOpts {
-            hasher: blaze_hash::BuildKeyHasher::default(),
-            alloc,
-            capacity: Some(frozen.len()),
-        });
+        let mut by_name = hashbrown::HashMap::with_capacity_and_hasher_in(frozen.len().saturating_mul(2), foldhash::fast::FixedState::default(), alloc);
+        let mut by_prefix = hashbrown::HashMap::with_capacity_and_hasher_in(frozen.len(), foldhash::fast::FixedState::default(), alloc);
+        let mut frozen_by_prefix = hashbrown::HashMap::with_capacity_and_hasher_in(frozen.len(), foldhash::fast::FixedState::default(), alloc);
         let mut frozen_count = 0u32;
         for &(key, graph_cell, tables_frozen) in frozen {
             let scope = crate_scope_name(&key);

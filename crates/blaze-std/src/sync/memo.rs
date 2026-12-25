@@ -75,13 +75,35 @@ use core::{
     ptr,
 };
 
-use blaze_hash::ParkingShardLock;
-use blaze_hash::{FixedState, shared::ShardLock};
+use foldhash::fast::FixedState;
 use blaze_int::Int;
 use blaze_own::{
     AllocFailure, Box, Vec,
     planted::{NoPlant, Planted, Plants},
 };
+
+pub(super) unsafe trait ShardLock {
+    type Lock<T>;
+    type Guard<'a, T: 'a>: core::ops::DerefMut<Target = T>;
+    fn new<T>(value: T) -> Self::Lock<T>;
+    fn lock<T>(lock: &Self::Lock<T>) -> Self::Guard<'_, T>;
+}
+
+pub(super) struct ParkingShardLock;
+
+// SAFETY: parking_lot serializes each shard's writers and releases on guard drop.
+unsafe impl ShardLock for ParkingShardLock {
+    type Lock<T> = parking_lot::Mutex<T>;
+    type Guard<'a, T: 'a> = parking_lot::MutexGuard<'a, T>;
+
+    fn new<T>(value: T) -> Self::Lock<T> {
+        parking_lot::Mutex::new(value)
+    }
+
+    fn lock<T>(lock: &Self::Lock<T>) -> Self::Guard<'_, T> {
+        lock.lock()
+    }
+}
 
 /// How many shards a [`Memo`] has: writers of different shards never meet; each shard is its
 /// own 128-byte line. A constant, not an option, as blaze-hash's `SHARDS` is: one value is
@@ -343,7 +365,7 @@ impl<K: Hash + Eq, V, A: AllocatorClone, L: ShardLock, const S: usize> Core<K, V
     }
 
     fn hash(key: &K) -> u64 {
-        FixedState.hash_one(key)
+        FixedState::default().hash_one(key)
     }
 
     fn shard(&self, hash: u64) -> &Shard<K, V, A, L> {

@@ -28,7 +28,9 @@
 
 use core::fmt;
 
-use blaze_hash::{FixedState, OrderMap, OrderMapOpts, OrderSet, OrderSetOpts};
+use foldhash::fast::FixedState;
+use indexmap::IndexMap as OrderMap;
+use indexmap::IndexSet as OrderSet;
 use blaze_own::blaze_int;
 use blaze_own::cap::{Vec as CapVec, VecDeque};
 use blaze_own::{Alloc, DropWith, LinearGuard};
@@ -466,7 +468,7 @@ fn waiter_deadline(started_at: Option<Nanos>, asked_at: Nanos, demand_bound: Nan
     }
 }
 
-struct CompileJobState<'a> {
+struct CompileJobState {
     class: JobClass,
     status: CompileStatus,
     weight: u64,
@@ -475,7 +477,7 @@ struct CompileJobState<'a> {
     waiters: GuardedVec<Waiter>,
     // One edge per blocked symbol, in first-attachment order even when a shared
     // static has many callers or a symbol reattaches after a timeout.
-    dependents: OrderSet<JobKey, FixedState, Alloc<'a>>,
+    dependents: OrderSet<JobKey, FixedState>,
 }
 
 struct BlockedDemand {
@@ -556,19 +558,19 @@ pub struct JitScheduler<'a> {
     compile_idle: GuardedVec<JitWorkerId>,
     compile_busy: GuardedVec<Option<JobKey>>,
     // Tick and shutdown emit effects in dense row order, independent of hash buckets.
-    jobs: OrderMap<JobKey, CompileJobState<'a>, FixedState, Alloc<'a>>,
+    jobs: OrderMap<JobKey, CompileJobState, FixedState>,
     demand_queue: Guard<'a, VecDeque<JobKey>>,
     spec_queue: GuardedVec<JobKey>,
-    blocked: OrderMap<JobKey, BlockedDemand, FixedState, Alloc<'a>>,
+    blocked: OrderMap<JobKey, BlockedDemand, FixedState>,
     busy_demand_count: usize,
     busy_spec_count: usize,
     tier_up_idle: GuardedVec<TierUpWorkerId>,
     tier_up_busy: GuardedVec<Option<JobKey>>,
-    tier_up_jobs: OrderMap<JobKey, TierUpEntry, FixedState, Alloc<'a>>,
+    tier_up_jobs: OrderMap<JobKey, TierUpEntry, FixedState>,
     tier_up_queue: GuardedVec<JobKey>,
     tier_up_inflight: usize,
-    osr_urgency: OrderMap<JobKey, u8, FixedState, Alloc<'a>>,
-    osr_jobs: OrderMap<OsrJobKey, OsrJobEntry, FixedState, Alloc<'a>>,
+    osr_urgency: OrderMap<JobKey, u8, FixedState>,
+    osr_jobs: OrderMap<OsrJobKey, OsrJobEntry, FixedState>,
     osr_deferred: GuardedVec<DeferredOsr>,
     osr_inflight: usize,
     next_seq: u64,
@@ -638,19 +640,19 @@ impl<'a> JitScheduler<'a> {
             alloc,
             compile_idle,
             compile_busy,
-            jobs: OrderMap::new(OrderMapOpts { hasher: FixedState, alloc, capacity: None }),
+            jobs: OrderMap::with_hasher(FixedState::default()),
             demand_queue: guard(VecDeque::new(), alloc),
             spec_queue: GuardedVec::new(alloc),
-            blocked: OrderMap::new(OrderMapOpts { hasher: FixedState, alloc, capacity: None }),
+            blocked: OrderMap::with_hasher(FixedState::default()),
             busy_demand_count: 0,
             busy_spec_count: 0,
             tier_up_idle,
             tier_up_busy,
-            tier_up_jobs: OrderMap::new(OrderMapOpts { hasher: FixedState, alloc, capacity: None }),
+            tier_up_jobs: OrderMap::with_hasher(FixedState::default()),
             tier_up_queue: GuardedVec::new(alloc),
             tier_up_inflight: 0,
-            osr_urgency: OrderMap::new(OrderMapOpts { hasher: FixedState, alloc, capacity: None }),
-            osr_jobs: OrderMap::new(OrderMapOpts { hasher: FixedState, alloc, capacity: None }),
+            osr_urgency: OrderMap::with_hasher(FixedState::default()),
+            osr_jobs: OrderMap::with_hasher(FixedState::default()),
             osr_deferred: GuardedVec::new(alloc),
             osr_inflight: 0,
             next_seq: 0,
@@ -938,7 +940,7 @@ impl<'a> JitScheduler<'a> {
                 seq,
                 affinity,
                 waiters: blk.waiters,
-                dependents: OrderSet::new(OrderSetOpts { hasher: FixedState, alloc: self.alloc, capacity: None }),
+                dependents: OrderSet::with_hasher(FixedState::default()),
             };
             self.jobs.insert(key, state);
             { let alloc = self.alloc; self.demand_queue.0.push_back(key, alloc); }
@@ -1019,7 +1021,7 @@ impl<'a> JitScheduler<'a> {
                 seq,
                 affinity,
                 waiters,
-                dependents: OrderSet::new(OrderSetOpts { hasher: FixedState, alloc: self.alloc, capacity: None }),
+                dependents: OrderSet::with_hasher(FixedState::default()),
             },
         );
         { let alloc = self.alloc; self.demand_queue.0.push_back(key, alloc); }
@@ -1103,7 +1105,7 @@ impl<'a> JitScheduler<'a> {
             }
         } else {
             let seq = self.alloc_seq();
-            let mut dependents = OrderSet::new(OrderSetOpts { hasher: FixedState, alloc: self.alloc, capacity: Some(1) });
+            let mut dependents = OrderSet::with_capacity_and_hasher(1, FixedState::default());
             dependents.insert(symbol_key);
             self.jobs.insert(
                 dep_key,
@@ -1178,7 +1180,7 @@ impl<'a> JitScheduler<'a> {
                 seq,
                 affinity,
                 waiters: GuardedVec::new_in(self.alloc),
-                dependents: OrderSet::new(OrderSetOpts { hasher: FixedState, alloc: self.alloc, capacity: None }),
+                dependents: OrderSet::with_hasher(FixedState::default()),
             },
         );
         self.spec_queue.push(key);
@@ -1701,14 +1703,14 @@ impl<'a> JitScheduler<'a> {
         // Preserve first encounter order even as dispatch swap-removes loops.
         // Eligibility is monotone in depth, so the shallowest loop decides
         // whether this symbol needs a dispatch scan at all.
-        let mut syms = OrderMap::new(OrderMapOpts { hasher: FixedState, alloc, capacity: None });
+        let mut syms = OrderMap::with_hasher(FixedState::default());
         for d in self.osr_deferred.iter() {
             let jk = JobKey { run: d.key.run, symbol: d.key.symbol };
-            let (_, depth) = syms.get_or_insert_with(jk, || d.loop_depth);
+            let depth = syms.entry(jk).or_insert_with(|| d.loop_depth);
             *depth = (*depth).min(d.loop_depth);
         }
         for (&jk, &depth) in syms.iter() {
-            let (_, urgency) = self.osr_urgency.get_or_insert_with(jk, || 0);
+            let urgency = self.osr_urgency.entry(jk).or_insert(0);
             if *urgency < OSR_URGENCY_MAX {
                 *urgency += 1;
             }

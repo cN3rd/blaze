@@ -262,7 +262,8 @@ pub(super) fn compute_reachable_body_names<'a, 'f>(
     entry_items: &[&str],
     frame: &'f Frame,
 ) -> Option<ReachablePlan<'f>> {
-    use blaze_hash::{HashMap, HashSet};
+    use hashbrown::HashMap;
+use hashbrown::HashSet;
     use blaze_surface::{Item, ItemIndex, ItemKind};
 
     struct Node<'a> {
@@ -285,10 +286,10 @@ pub(super) fn compute_reachable_body_names<'a, 'f>(
     let alloc = frame.arena().alloc();
     let mut nodes: GuardedVec<'f, Node<'a>> = GuardedVec::with_capacity_in(total_entries, alloc);
     let mut by_ident: GuardedVec<'f, (&'a str, usize)> = GuardedVec::with_capacity_in(total_entries, alloc);
-    let mut defined_types: HashSet<&'a str, &'f Frame> = HashSet::new_in(frame);
+    let mut defined_types: HashSet<&'a str, foldhash::fast::FixedState, &'f Frame> = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), frame);
     let mut defined_traits = blaze_own::BTreeSet::new_in(frame);
     let mut imported = blaze_own::BTreeSet::new_in(frame);
-    let mut aliases_by_target: HashMap<&'a str, GuardedVec<'f, &'a str>, &'f Frame> = HashMap::new_in(frame);
+    let mut aliases_by_target: HashMap<&'a str, GuardedVec<'f, &'a str>, foldhash::fast::FixedState, &'f Frame> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame);
     let mut use_aliases: GuardedVec<'f, (&'a str, &'a str)> = GuardedVec::new_in(alloc);
     let mut impl_nodes: GuardedVec<'f, usize> = GuardedVec::with_capacity_in(total_entries, alloc);
     let mut mapped_bases: GuardedVec<'f, Name> = GuardedVec::with_capacity_in(total_entries, alloc);
@@ -415,7 +416,7 @@ pub(super) fn compute_reachable_body_names<'a, 'f>(
     // or an alias leading to one. Compute this once, even for cyclic renames.
     let mut pending_types: GuardedVec<'f, &'a str> = GuardedVec::new_in(alloc);
     pending_types.extend_from_iter(defined_types.iter().copied());
-    let mut local_types = HashSet::new_in(frame);
+    let mut local_types = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), frame);
     while let Some(name) = pending_types.pop() {
         if local_types.insert(name) {
             if let Some(aliases) = aliases_by_target.get(name) {
@@ -428,7 +429,7 @@ pub(super) fn compute_reachable_body_names<'a, 'f>(
     // resolving trait aliases through `use_aliases` so `use core::ops::Drop as Cleanup; impl Cleanup for Guard`
     // is still classified as an implicit trait.
     let mut impl_infos: GuardedVec<'f, ImplInfo> = GuardedVec::with_capacity_in(impl_nodes.len(), alloc);
-    let mut impls_by_type: HashMap<&'a str, GuardedVec<'f, usize>, &'f Frame> = HashMap::new_in(frame);
+    let mut impls_by_type: HashMap<&'a str, GuardedVec<'f, usize>, foldhash::fast::FixedState, &'f Frame> = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame);
     let mut impls_by_trait: GuardedVec<'f, (&'a str, usize)> = GuardedVec::with_capacity_in(impl_nodes.len(), alloc);
     let mut header_types: GuardedVec<'f, &'a str> = GuardedVec::new_in(frame.arena().alloc());
     let mut alias_stack: GuardedVec<'f, &'a str> = GuardedVec::with_capacity_in(use_aliases.len() + 1, alloc);

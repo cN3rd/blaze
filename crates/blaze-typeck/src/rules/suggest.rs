@@ -283,7 +283,7 @@ pub(crate) struct Facts<'r, 'a> {
 const NONE: u32 = u32::MAX;
 
 /// The names bound so far in a hole's walk (a `Name`'s hash).
-type Seen<'x> = blaze_hash::HashSet<u64, Alloc<'x>>;
+type Seen<'x> = hashbrown::HashSet<u64, foldhash::fast::FixedState, Alloc<'x>>;
 
 /// Whether `t` says nothing to filter by (an error, a hole, a variable left).
 fn unknown(types: PTys<'_>, t: PTy) -> Result<bool, CheckError> {
@@ -322,7 +322,7 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
     if f.holes.is_empty() {
         return Ok(out);
     }
-    let mut live = blaze_hash::HashSet::new_in(f.alloc);
+    let mut live = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), f.alloc);
     for d in f.diags {
         if d.code == DiagCode::UnresolvedPath {
             live.insert(d.at);
@@ -356,10 +356,10 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
         }
     }
     // Names already bound nearer the hole: membership only, never iterated.
-    let mut seen: Seen<'_> = Seen::new_in(f.alloc);
+    let mut seen: Seen<'_> = Seen::with_hasher_in(foldhash::fast::FixedState::default(), f.alloc);
     let mut pats = crate::scratch_vec::<PatId>(f.alloc);
     let mut lets = crate::scratch_vec::<ExprId>(f.alloc);
-    let mut visited = blaze_hash::HashSet::new_in(f.alloc);
+    let mut visited = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), f.alloc);
     for &(hole, expected) in f.holes {
         let at = f.body.expr_range(hole);
         // Once per place: a hole noted twice (a re-walk) is one.

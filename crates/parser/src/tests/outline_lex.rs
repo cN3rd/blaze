@@ -70,7 +70,7 @@ fn outline_steps(lexed: &LexedStr<'_>, edition: Edition) -> (u64, usize) {
     let input = lexed.to_input(edition);
     let output = Reparser::top_level_item().parse_outline(input.tokens());
     // FNV-1a over what is written to it.
-    let mut hash = blaze_hash::Fnv1a64::new();
+    let mut hash = blaze_fnv::Fnv1a64::new();
     let mut steps = 0usize;
     lexed.intersperse_trivia_outline(&output, &mut |step: OutlineStrStep<'_>| {
         steps += 1;

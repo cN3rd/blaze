@@ -2,7 +2,9 @@
 //! Inspect only the discriminant pattern. Payloads such as `Some(_)` are fine.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::{FixedState, Set, SetOpts};
+use blaze_own::hash_tables::ReservedSet as _;
+use foldhash::fast::FixedState;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, Vec};
 
 use super::args_inline::TypedFinding;
@@ -18,9 +20,9 @@ use crate::world::{AdtKind, Def, World};
 impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn check_wildcard_enum_match(&mut self) -> Result<(), Stop> {
         let body = self.body;
-        let mut errors = Set::new(SetOpts { hasher: FixedState, alloc: self.alloc, capacity: None });
+        let mut errors = Set::with_hasher_in(FixedState::default(), self.alloc);
         for diag in self.diags.iter() {
-            errors.try_replace(diag.at).map_err(|r| table_alloc(r.why))?;
+            errors.reserve_and_replace(diag.at).map_err(|r| table_alloc(r.why))?;
         }
         let mut variants = None;
         let mut pending = Vec::new_in(self.alloc);
@@ -97,15 +99,15 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// Index constructor and union variant resolutions once per body,
     /// only when a bare identifier actually needs disambiguation.
     fn resolved_variant_pats(&self) -> Result<Set<PatId, FixedState, Alloc<'a>>, CheckError> {
-        let mut ids = Set::new(SetOpts { hasher: FixedState, alloc: self.alloc, capacity: None });
+        let mut ids = Set::with_hasher_in(FixedState::default(), self.alloc);
         for &(at, def) in self.defs.iter() {
             if let (At::Pat(id), Def::Ctor { .. } | Def::Const(_)) = (at, def) {
-                ids.try_replace(id).map_err(|r| table_alloc(r.why))?;
+                ids.reserve_and_replace(id).map_err(|r| table_alloc(r.why))?;
             }
         }
         for &(id, kind) in self.union_pats.iter() {
             if matches!(kind, UnionPat::Variant(_)) {
-                ids.try_replace(id).map_err(|r| table_alloc(r.why))?;
+                ids.reserve_and_replace(id).map_err(|r| table_alloc(r.why))?;
             }
         }
         Ok(ids)

@@ -15,7 +15,7 @@ use core::{
     ops::Deref,
 };
 
-use blaze_hash::LazyKey;
+use blaze_ids::LazyKey;
 
 use crate::{
     sync::OnceLock,

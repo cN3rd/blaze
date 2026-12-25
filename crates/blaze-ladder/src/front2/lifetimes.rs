@@ -69,7 +69,7 @@
 //! Every walk is a work list with a bound; nothing recurses.
 
 use crate::guarded::OwnedVec;
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::machine::sig;
 use blaze_zir::body::{TextAt, ZirBodyView, form as lf, head};
@@ -292,7 +292,7 @@ pub struct Lives {
     /// By the container's checker key (`checker_of`), as its impl's head is filed.
     containers: super::rows::Rows<ItemKey, Result<ContainerLife, LifeRefusal>, Mem>,
     /// How many lifetime parameters an ADT's or a trait's generics declare.
-    counts: Covariant<'static, Map<LibKey, u32>>,
+    counts: Covariant<'static, Map<LibKey, u32, foldhash::fast::FixedState>>,
     alloc: Mem,
 }
 
@@ -302,7 +302,7 @@ impl Lives {
             fns: super::rows::Rows::new_in(alloc),
             adts: super::rows::Rows::new_in(alloc),
             containers: super::rows::Rows::new_in(alloc),
-            counts: Covariant::new(Map::empty(), alloc),
+            counts: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             alloc,
         }
     }
@@ -420,7 +420,7 @@ struct Reader<'c, 'n, S> {
     keys: &'c Keys,
     locals: &'c Locals<'n>,
     tys: PTys<'c>,
-    counts: &'c mut Map<LibKey, u32>,
+    counts: &'c mut Map<LibKey, u32, foldhash::fast::FixedState>,
     /// The module the item's paths are resolved in, its token marks (for macro-expanded
     /// `$crate` / def-site paths), and its type and const parameters' names (a parameter shadows
     /// an item of its name).
@@ -453,7 +453,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         keys: &'c Keys,
         locals: &'c Locals<'n>,
         tys: PTys<'c>,
-        counts: &'c mut Map<LibKey, u32>,
+        counts: &'c mut Map<LibKey, u32, foldhash::fast::FixedState>,
         module: LibKey,
         marks: Option<blaze_scope::crate_roots::TextMarks<'n>>,
         alloc: Mem,

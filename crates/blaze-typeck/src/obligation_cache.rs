@@ -9,7 +9,8 @@ mod ground;
 #[cfg(test)]
 mod tests;
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, SharedAlloc, SpinMutex, SpinMutexOpts, Vec, Yield};
 use blaze_solve::fulfill::State;
 
@@ -132,7 +133,7 @@ impl<'a> ObligationCache<'a> {
     pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
         Self {
             recent: None,
-            slots: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            slots: Map::with_hasher_in(FixedState::default(), alloc),
             #[cfg(test)]
             hits: 0,
             #[cfg(test)]

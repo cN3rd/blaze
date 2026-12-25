@@ -709,7 +709,7 @@ struct AvailableCall {
 fn call_bucket(view: &View<'_>, inst: usize, alias: &[u32], span: u32, buckets: usize) -> usize {
     let at = to_idx(at_u32(view.data, inst));
     let argc = to_idx(at_u32(view.extra, at + 2));
-    let mut hash = blaze_hash::Fnv1a64::new()
+    let mut hash = blaze_fnv::Fnv1a64::new()
         .u32_le(span)
         .u32_le(at_u32(view.extra, at))
         .u32_le(at_u32(view.extra, at + 1));

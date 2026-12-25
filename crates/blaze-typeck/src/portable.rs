@@ -4,6 +4,7 @@
 //! portable type table; what this crate needs of it is exactly this shape.
 
 use blaze_own::cap::VecInCompat;
+use blaze_own::hash_tables::ReservedMap as _;
 use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, CloneIn, DropWith, LinearGuard, Vec, blaze_int::Cast};
 use blaze_own::cap::Vec as CapVec;
@@ -14,7 +15,7 @@ use crate::error::{CheckError, Malformed, table_alloc};
 use crate::hash::{ContentHash, StableHasher};
 use crate::ids::{ExprId, FloatTy, FnPtrHeader, IntTy, ItemKey, List, Mutbl, Name, RecordSchema, UintTy};
 use crate::intern::ListIndex;
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_own::Box;
 use core::cell::{Cell, RefCell};
 use core::hash::BuildHasher;
@@ -1275,7 +1276,7 @@ impl NodeIndex {
             return Err(Some(0));
         }
         let mask = self.slots.len() - 1;
-        let hash = blaze_hash::FixedState.hash_one(n) & Cast::<usize, u64>::widen(mask);
+        let hash = foldhash::fast::FixedState::default().hash_one(n) & Cast::<usize, u64>::widen(mask);
         let Ok(mut slot) = usize::try_from(hash) else { return Err(None) };
         for _ in 0..self.slots.len() {
             let Some(&ordinal) = self.slots.get(slot) else { return Err(None) };
@@ -1318,8 +1319,8 @@ impl NodeIndex {
 /// Only tables containing records pay for the two maps. Schema ranges use
 /// whole-table offsets, just like defaults use whole-table node IDs.
 struct RecordIndex<'a> {
-    schemas: HashMap<RecordSchema, List, Alloc<'a>>,
-    defaults: HashMap<(RecordSchema, List, u64), PTy, Alloc<'a>>,
+    schemas: HashMap<RecordSchema, List, foldhash::fast::FixedState, Alloc<'a>>,
+    defaults: HashMap<(RecordSchema, List, u64), PTy, foldhash::fast::FixedState, Alloc<'a>>,
 }
 
 /// What finds an own node or list by content.
@@ -1365,8 +1366,8 @@ impl<'a> OwnIndex<'a> {
             slot @ None => {
                 let alloc = self.list_index.alloc();
                 let records = RecordIndex {
-                    schemas: HashMap::new_in(alloc),
-                    defaults: HashMap::new_in(alloc),
+                    schemas: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+                    defaults: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
                 };
                 Ok(slot.insert(blaze_own::try_box_in(records, alloc).map_err(|r| table_alloc(r.why))?))
             }
@@ -1374,9 +1375,9 @@ impl<'a> OwnIndex<'a> {
     }
 
     // Stable columns cannot roll back an append. Reserve the index slot first.
-    fn reserve_schema(&mut self) -> Result<&mut HashMap<RecordSchema, List, Alloc<'a>>, CheckError> {
+    fn reserve_schema(&mut self) -> Result<&mut HashMap<RecordSchema, List, foldhash::fast::FixedState, Alloc<'a>>, CheckError> {
         let schemas = &mut self.records_mut()?.schemas;
-        schemas.try_reserve(1).map_err(table_alloc)?;
+        schemas.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         Ok(schemas)
     }
 
@@ -1735,7 +1736,7 @@ fn intern_tagged_record(
     let base_n = base.map_or(0, PortableTys::len);
     let at = PTy::from_parts(base_n, own_len)?;
     let defaults = &mut index.records_mut()?.defaults;
-    defaults.try_reserve(1).map_err(table_alloc)?;
+    defaults.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
     push(PNode::Record(schema, list), (at, defaults_tag))?;
     defaults.insert(key, at);
     Ok(at)
@@ -1858,7 +1859,7 @@ impl<'a> PortableTys<'a> {
     pub fn subst(&mut self, root: PTy, args: &[PTy]) -> Result<PTy, CheckError> {
         let alloc = self.alloc();
         let mut remaining = crate::machine::MAX_TYPE_STEPS;
-        let mut mapped = HashMap::new_in(alloc);
+        let mut mapped = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut stack = scratch_vec::<(PTy, bool)>(alloc);
         let mut children = scratch_vec::<PTy>(alloc);
         stack.push((root, false));
@@ -1918,7 +1919,7 @@ impl<'a> PortableTys<'a> {
         &mut self, src: PTys<'_>, root: PTy, args: Option<&[PTy]>, remaining: &mut usize,
     ) -> Result<PTy, CheckError> {
         let alloc = self.alloc();
-        let mut mapped = crate::zir::Guarded::new(blaze_hash::Map::empty(), alloc);
+        let mut mapped = crate::zir::Guarded::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut stack = scratch_vec::<(PTy, bool)>(alloc);
         let mut children = scratch_vec::<PTy>(alloc);
         stack.push((root, false));
@@ -1936,7 +1937,7 @@ impl<'a> PortableTys<'a> {
                     site,
                 }))?;
                 self.view().node(arg)?;
-                let _previous = { mapped.value_mut().try_insert(at, arg) }
+                let _previous = { mapped.value_mut().reserve_and_insert(at, arg) }
                     .map_err(|r| table_alloc(r.why))?;
                 continue;
             }
@@ -1958,7 +1959,7 @@ impl<'a> PortableTys<'a> {
                 *child = replacement;
             }
             let value = self.rebuild(node, &children, src.record_defaults_tag(at))?;
-            let _previous = { mapped.value_mut().try_insert(at, value) }
+            let _previous = { mapped.value_mut().reserve_and_insert(at, value) }
                 .map_err(|r| table_alloc(r.why))?;
         }
         mapped.get(&root).copied().ok_or(CheckError::Malformed(Malformed::TypeOrder { node: root.0, child: root.0 }))
@@ -3555,13 +3556,13 @@ impl<'a> PortableTys<'a> {
     /// `Param(i)` / `ConstParam(i)` with `args[i]` iteratively (zero host recursion).
     pub fn copy_from_view(&mut self, src: PTysView<'_>, root: PTy, args: Option<&[PTy]>) -> Result<PTy, CheckError> {
         let alloc = self.alloc();
-        let mut mapped = HashMap::new_in(alloc);
+        let mut mapped = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut stack = scratch_vec::<(PTy, bool)>(alloc);
         let mut children = scratch_vec::<PTy>(alloc);
         let mut name_buf = scratch_vec::<Name>(alloc);
         // Only record imports need this index. Consume each schema once,
         // even when many instantiations or defaults share its field names.
-        let mut schemas = HashMap::new_in(alloc);
+        let mut schemas = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         let mut indexed = false;
         let mut remaining = crate::machine::MAX_TYPE_STEPS;
         stack.push((root, false));
@@ -3673,7 +3674,7 @@ use super::{
         let mut first = [None; 8];
         for i in 0..9 {
             let node = PNode::Param(i);
-            let slot = usize::from(blaze_hash::FixedState.hash_one(node).to_le_bytes()[0] & 7);
+            let slot = usize::from(foldhash::fast::FixedState::default().hash_one(node).to_le_bytes()[0] & 7);
             if let Some(other) = first[slot] {
                 assert_eq!(table.intern(other), Ok(PTy(0)));
                 assert_eq!(table.intern(node), Ok(PTy(1)));

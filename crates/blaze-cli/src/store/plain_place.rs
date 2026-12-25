@@ -305,7 +305,7 @@ pub struct Counts {
 /// to is decided here (drive.md). The live index only participates in reads.
 pub struct PlainPlace<'m, D: Driver> {
     lent: &'m Lent<D, StoreAlloc>,
-    live: blaze_hash::Map<Key, &'m [u8], blaze_hash::DigestState, StoreAlloc>,
+    live: hashbrown::HashMap<Key, &'m [u8], foldhash::fast::FixedState, StoreAlloc>,
     /// Whether this machine may write [`Namespace::PUBLIC`] (a trusted builder).
     public_writer: bool,
     plant: PlacePlant,
@@ -373,11 +373,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
     pub(crate) fn planted(lent: &'m Lent<D, StoreAlloc>, public_writer: bool, plant: PlacePlant) -> PlainPlace<'m, D> {
         PlainPlace {
             lent, public_writer, plant, commits: 0, segments_written: 0,
-            live: blaze_hash::Map::new(blaze_hash::MapOpts {
-                hasher: blaze_hash::DigestState,
-                alloc: *lent.alloc(),
-                capacity: None,
-            }),
+            live: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), *lent.alloc()),
             watermark: capped_watermark(STAGE_FLUSH_BYTES, lent.cap_bytes()), aging_since: None,
         }
     }

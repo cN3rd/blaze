@@ -4,7 +4,8 @@
 //! the stack entries carry. The stack itself is the engine's frames (eval.rs).
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::cap::{CompactVec, Vec as CapVec};
 use blaze_own::{Alloc, DropWith, replace_linear};
 
@@ -198,14 +199,14 @@ pub struct Inputs<'a> {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<Inputs<'static>>() == 480);
+const _: [(); 496] = [(); core::mem::size_of::<Inputs<'static>>()];
 
 const NONE: u32 = u32::MAX;
 
-/// FNV-1a over the words (one step each, [`blaze_hash::Fnv1a64::word`]), then [`finish_mix`]:
+/// FNV-1a over the words (one step each, [`blaze_fnv::Fnv1a64::word`]), then [`finish_mix`]:
 /// the canonical key's hash (deterministic: rule 25).
 pub fn hash_words(w: &[u32]) -> u64 {
-    finish_mix(w.iter().fold(blaze_hash::Fnv1a64::new(), |h, &x| h.word(u64::from(x))).get())
+    finish_mix(w.iter().fold(blaze_fnv::Fnv1a64::new(), |h, &x| h.word(u64::from(x))).get())
 }
 
 /// The final mix of an FNV-1a state, so its low bits hold its high ones (`hash_words`, and
@@ -243,13 +244,13 @@ impl<'a> Inputs<'a> {
         Inputs {
             words: CompactVec::new(),
             rows: CompactVec::new(),
-            map: Map::new(MapOpts { hasher: FixedState, alloc: alloc, capacity: None }),
+            map: Map::with_hasher_in(FixedState::default(), alloc),
             next: CompactVec::new(),
             success: CompactVec::new(),
             answer_epoch: CompactVec::new(),
             epoch: 1,
             overflow: CapVec::new(),
-            overflow_index: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            overflow_index: Map::with_hasher_in(FixedState::default(), alloc),
             on_stack: CompactVec::new(),
             nested_pool: CapVec::new(),
             reads_pool: CapVec::new(),
@@ -294,7 +295,7 @@ impl<'a> Inputs<'a> {
         let id = crate::error::row(self.rows.len())?;
         let end = crate::error::row(self.words.len().saturating_add(w.len()))?;
         // No column may acquire a new row until all of them can grow.
-        self.map.try_reserve(1).map_err(SolveError::Allocation)?;
+        self.map.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
         { 
             self.rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.next.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
@@ -379,7 +380,7 @@ impl<'a> Inputs<'a> {
                 Target::Replace(slot)
             } else {
                 let at = crate::error::row(self.overflow.len())?;
-                self.overflow_index.try_reserve(1).map_err(SolveError::Allocation)?;
+                self.overflow_index.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
                 { 
                     self.overflow.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
                 }

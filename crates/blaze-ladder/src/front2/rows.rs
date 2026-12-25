@@ -35,7 +35,7 @@ use core::hash::Hash;
 use core::ptr::NonNull;
 use std::alloc::Global;
 
-use blaze_hash::Map;
+use hashbrown::HashMap as Map;
 use blaze_own::{DropWith, Erased, LinearGuard, SharedSegs};
 
 /// Maximum number of published rows, including replacements.
@@ -56,9 +56,9 @@ impl core::fmt::Display for RowsError {
     }
 }
 
-type RowIndex<K, A> = (Map<K, u32>, A);
+type RowIndex<K, A> = (Map<K, u32, foldhash::fast::FixedState>, A);
 
-fn release_row_index<K, A: Allocator>( (index, alloc): (Map<K, u32>, A)) {
+fn release_row_index<K, A: Allocator>( (index, _alloc): (Map<K, u32, foldhash::fast::FixedState>, A)) {
     drop(index);
 }
 
@@ -77,7 +77,7 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
     pub fn new_in(alloc: A) -> Rows<K, V, A> {
         Rows {
             rows: SharedSegs::new_in(alloc),
-            at: RefCell::new((Map::empty(), alloc)),
+            at: RefCell::new((Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)),
         }
     }
 

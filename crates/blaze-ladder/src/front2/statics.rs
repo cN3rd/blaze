@@ -96,7 +96,7 @@ pub fn static_values<'c, 'n, S: NamesSource<'n>>(
 /// The stack fixes visit order. Membership never shifts a sorted prefix.
 pub(crate) struct StaticWorklist {
     todo: Vec<ItemKey, Alloc<'static>>,
-    done: blaze_hash::HashSet<ItemKey, Alloc<'static>>,
+    done: hashbrown::HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'static>>,
 }
 
 impl StaticWorklist {
@@ -105,7 +105,7 @@ impl StaticWorklist {
         todo.extend(keys);
         todo.sort_unstable_by(|a, b| b.cmp(a));
         todo.dedup();
-        Self { todo, done: blaze_hash::HashSet::new_in(lists) }
+        Self { todo, done: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), lists) }
     }
 
     pub(crate) fn next_key(&mut self) -> Result<Option<ItemKey>, (ItemKey, Box<str>)> {

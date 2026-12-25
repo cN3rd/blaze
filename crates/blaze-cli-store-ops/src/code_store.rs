@@ -28,7 +28,8 @@ use blaze_cli_core::single_flight::{
 };
 use blaze_cli_core::store_consts::{COMMIT_BYTES, StoreAlloc};
 use blaze_core::Driver;
-use blaze_hash::{BuildKeyHasher, Map, MapOpts};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::ReservedTag;
 use blaze_keyed::store::Put;
@@ -232,8 +233,8 @@ impl<'m, D: Driver> HomeCodeStore<'m, D> {
     pub fn new(lent: &'m Lent<D, StoreAlloc>) -> HomeCodeStore<'m, D> {
         let alloc = *lent.alloc();
         let opened_gen = lent.generation();
-        let lent_entries = RefCell::new(Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }));
-        let lent_pointers = RefCell::new(Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }));
+        let lent_entries = RefCell::new(Map::with_hasher_in(BuildKeyHasher::default(), alloc));
+        let lent_pointers = RefCell::new(Map::with_hasher_in(BuildKeyHasher::default(), alloc));
         HomeCodeStore {
             lent,
             flight_root: None,

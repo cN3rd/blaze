@@ -13,8 +13,7 @@ repository.workspace = true
 [lib]
 doctest = false
 
-# Bottom crates only. blaze-id by path, as blaze-typeck takes blaze-hash: the workspace entries of
-# the crates below turn on adapter features this crate does not want in its graph.
+# Bottom crates only; the workspace entries below enable adapter features not needed here.
 [dependencies]
 # `ItemKey`: what an item is in the arena's item column (`Def` is a row of it).
 blaze-id.workspace = true

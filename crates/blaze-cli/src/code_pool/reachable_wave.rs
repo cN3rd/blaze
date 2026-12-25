@@ -5,8 +5,8 @@
 use core::hash::BuildHasher;
 
 use blaze_build::compiled_world::CompiledWorldView;
-use blaze_hash::Map;
-use blaze_hash::FixedState;
+use hashbrown::HashMap as Map;
+use foldhash::fast::FixedState;
 use blaze_ladder::front2::program::{WorldImage, lazy::SharedLazyFrontHandle};
 use blaze_own::cap::VecDeque;
 use blaze_own::{Alloc, SharedAlloc, Vec};
@@ -114,7 +114,7 @@ impl Locality {
     fn source(item: ItemKey, path: &str, file: u32, place: u32) -> Self {
         Self {
             krate: bstd::int::Cast::<u128, u64>::truncate(item.0 >> 64),
-            module: path.rsplit_once("::").map_or(Module::File(file), |(m, _)| Module::Path(FixedState.hash_one(m))),
+            module: path.rsplit_once("::").map_or(Module::File(file), |(m, _)| Module::Path(FixedState::default().hash_one(m))),
             source: Some((file, place)),
             item: item.0,
         }
@@ -243,7 +243,7 @@ impl Item {
 }
 
 pub(crate) struct ReachableWave<'a, Tail = WaveTail> {
-    items: Guarded<'a, Map<Key, Item>>,
+    items: Guarded<'a, Map<Key, Item, foldhash::fast::FixedState>>,
     staged: Scratch<(u8, Locality, Key)>,
     workers: Scratch<Worker<'a>>,
     parents: Guarded<'a, VecDeque<(Key, u8)>>,
@@ -251,7 +251,7 @@ pub(crate) struct ReachableWave<'a, Tail = WaveTail> {
     tail: Option<(Key, u8, Tail)>,
     // Keep block evidence through promotion. A later trap can reopen an
     // already published parent at depth zero without compiling it again.
-    calls: Guarded<'a, Map<Key, Vec<Key, SharedAlloc<'static>>>>,
+    calls: Guarded<'a, Map<Key, Vec<Key, SharedAlloc<'static>>, foldhash::fast::FixedState>>,
     queued: usize,
     spec_inflight: usize,
     max_spec_inflight: usize,
@@ -267,12 +267,12 @@ impl<'a> ReachableWave<'a> {
 impl<'a, Tail> ReachableWave<'a, Tail> {
     pub(crate) fn new(alloc: Alloc<'a>, max_spec_inflight: usize) -> Self {
         Self {
-            items: guard(Map::empty(), alloc),
+            items: guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             staged: { Scratch::new(alloc) },
             workers: { Scratch::new(alloc) },
             parents: guard(VecDeque::new(), alloc),
             tail: None,
-            calls: guard(Map::empty(), alloc),
+            calls: guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             queued: 0,
             spec_inflight: 0,
             max_spec_inflight,
@@ -473,7 +473,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
     }
 
     fn home(&self, location: Locality, workers: u32) -> JitWorkerId {
-        let hash = FixedState.hash_one((location.krate, location.module));
+        let hash = FixedState::default().hash_one((location.krate, location.module));
         // Remainder is strictly below the u32 worker count.
         JitWorkerId(bstd::int::Cast::<u64, u32>::truncate(hash % u64::from(workers.max(1))))
     }

@@ -500,7 +500,7 @@ use super::{
         let check_elision = side.reflect_patches == blaze_proc_macro::hook::ComptimePatch::On
             && !side.elided_macros.is_empty();
         let alloc = side.heap.alloc();
-        let mut registered = crate::guarded::guard(blaze_hash::Set::empty(), alloc);
+        let mut registered = crate::guarded::guard(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         for (at, krate) in world.crates.iter().enumerate() {
             let blaze_world::Origin::Unit(unit) = krate.origin else { continue };
             if !krate.proc_macro {

@@ -41,7 +41,8 @@
 
 use core::fmt;
 
-use blaze_hash::{FixedState, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashSet as Set;
 use blaze_own::Alloc;
 
 use crate::guarded::{GuardedString, GuardedVec};
@@ -262,7 +263,7 @@ impl<'s, 'a> Child<'s, 'a> {
             spec,
             profile,
             at: At::Step(0),
-            reads: Set::new(SetOpts { hasher: FixedState, alloc, capacity: None }),
+            reads: Set::with_hasher_in(FixedState::default(), alloc),
             keep: Ok(()),
             refused: None,
             alloc,

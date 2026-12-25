@@ -3393,7 +3393,7 @@ pub(crate) fn run_tests_status(
         let checkout_hash = crate::test_cache::CheckoutHash::of_path(checkout_id);
         // A suite's BZSR certificate is the baseline. Check/build may have advanced either
         // RunIds anchor, and separate test invocations may have advanced different suites.
-        let mut suite_changes = crate::guarded::guard(blaze_hash::Map::empty(), alloc);
+        let mut suite_changes = crate::guarded::guard(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         for spec in &specs {
             if spec.digests.is_none() {
                 continue;

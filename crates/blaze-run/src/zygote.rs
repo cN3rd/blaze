@@ -61,7 +61,8 @@
 
 use core::fmt;
 
-use blaze_hash::{FixedState, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, blaze_int::{Cast, idx}, cap::VecDeque};
 
 use crate::guarded::{Guard, GuardedString, GuardedVec, guard};
@@ -480,7 +481,7 @@ impl<'a> Pool<'a> {
         }
         Ok(Pool {
             width,
-            pending: Set::new(SetOpts { hasher: FixedState, alloc, capacity: None }),
+            pending: Set::with_hasher_in(FixedState::default(), alloc),
             queue: guard(VecDeque::new(), alloc),
             live: GuardedVec::new_in(alloc),
             done: guard(VecDeque::new(), alloc),

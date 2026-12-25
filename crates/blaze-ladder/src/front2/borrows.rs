@@ -16,10 +16,12 @@
 //! be lowered whole files a refusal (`BORROWS_NOT_CHECKED`) so `check` reports it honestly.
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedSet as _;
 use blaze_borrow::lower::{CallLacks, Refusal};
 use blaze_flow::loans::{Access, conflicts, for_each_access};
 use blaze_flow::{BorrowFinding, BorrowKind, Flow, Loan, MoveFindingKind, MoveOut, Point, StmtKind, Value};
-use blaze_hash::{Map, Set};
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, Arc};
 use crate::guarded::SharedVec;
@@ -597,7 +599,7 @@ pub struct BorrowFacts<'a> {
     /// that peels references under the field peels (blaze-borrow `Facts::field_lead`).
     field_leads: Vec<FieldLead>,
     /// Frozen field region columns by ADT, addressed by variant and field in constant time.
-    field_regions: Covariant<'a, Map<tc::ItemKey, RegionFields>>,
+    field_regions: Covariant<'a, Map<tc::ItemKey, RegionFields, foldhash::fast::FixedState>>,
     /// Per-body suppressed field indices referenced by [`RegionFields::suppressed`].
     suppressed_field_regions: Vec<u32>,
     /// Per ADT whose one `Copy` impl was read, sorted by checker key: where its arguments'
@@ -771,7 +773,7 @@ impl<'a> BorrowFacts<'a> {
             fields: Vec::new(),
             field_params: Vec::new(),
             field_leads: Vec::new(),
-            field_regions: Covariant::new(Map::empty(), alloc),
+            field_regions: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             suppressed_field_regions: Vec::new(),
             copy_args: Vec::new(),
             copy_need: Vec::new(),
@@ -1825,7 +1827,7 @@ fn collect_owner_param_traits<'n, 'a, S: NamesSource<'n>>(
     }
     if let Some(p) = r.store.preds.get(&owner) {
         let tys = r.store.tys.view();
-        let mut index = Covariant::new(Map::empty(), alloc);
+        let mut index = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         if let Ok(views) = owner_views {
             for (at, cv) in views.iter().enumerate().rev() {
                 index.insert(cv.nth, at);
@@ -1897,7 +1899,7 @@ fn ensure_trait_members<'n, S: NamesSource<'n>>(
 struct CopySupers<'a> {
     direct: Vec<u128>,
     outlives: Vec<tc::regions::Region>,
-    recorded: Covariant<'a, Set<tc::ItemKey>>,
+    recorded: Covariant<'a, Set<tc::ItemKey, foldhash::fast::FixedState>>,
 }
 
 impl<'a> CopySupers<'a> {
@@ -1905,7 +1907,7 @@ impl<'a> CopySupers<'a> {
         Self {
             direct: Vec::new(),
             outlives: Vec::new(),
-            recorded: Covariant::new(Set::empty(), alloc),
+            recorded: Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
         }
     }
 
@@ -1943,8 +1945,8 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
         let mut visited = Vec::<(tc::ItemKey, usize, usize)>::new();
         let mut stack = Vec::<(tc::ItemKey, usize, usize)>::new();
         let mut supers = CopySupers::new(alloc);
-        let mut clauses_recorded = Covariant::new(Set::empty(), alloc);
-        let mut known = Covariant::new(Map::<u32, (bool, bool)>::empty(), alloc);
+        let mut clauses_recorded = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+        let mut known = Covariant::new(Map::<u32, (bool, bool), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         for &param in g.param_copy.iter() {
             known.insert(param, (true, false));
         }
@@ -2013,7 +2015,7 @@ fn gather_owner_param_bounds<'n, 'a, S: NamesSource<'n>>(
                 // Keep the original clause order per supertrait, including
                 // repeated bounds with different lifetime substitutions.
                 // Clearing a retained map would scan the largest previous capacity.
-                let mut by_trait = Covariant::new(Map::empty(), alloc);
+                let mut by_trait = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
                 next_view.clear();
                 let views = t_views.unwrap_or(&[]);
                 for (at, cv) in views.iter().enumerate().rev() {
@@ -2166,20 +2168,20 @@ type ViewKey = (blaze_id::ContentId, blaze_id::ContentId, Option<blaze_id::Conte
 /// One request's immutable member groups. Only direct facts are caller-independent.
 /// Never put the owner's exclusion or the bounded transitive closure in this table.
 pub struct MethodViews {
-    entries: blaze_core::SharedMap<ViewKey, ViewCell, ViewAlloc>,
+    entries: papaya::HashMap<ViewKey, ViewCell, foldhash::fast::FixedState>,
     alloc: ViewAlloc,
 }
 
 impl MethodViews {
     pub fn new(alloc: ViewAlloc) -> Self {
-        Self { entries: blaze_core::SharedMap::new_in(alloc), alloc }
+        Self { entries: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()), alloc }
     }
 }
 
 /// Solved and bare record worlds have no table recorder. One Store owns their session.
 /// A nested async witness must never wait for another worker's pending view.
 pub(super) struct LocalMethodViews {
-    local: blaze_hash::HashMap<tc::ItemKey, Summary, Alloc<'static>>,
+    local: hashbrown::HashMap<tc::ItemKey, Summary, foldhash::fast::FixedState, Alloc<'static>>,
     active: Vec<tc::ItemKey>,
     #[cfg(test)]
     checks: usize,
@@ -2188,7 +2190,7 @@ pub(super) struct LocalMethodViews {
 impl LocalMethodViews {
     pub(super) fn new(alloc: Alloc<'static>) -> Self {
         Self {
-            local: blaze_hash::HashMap::new_in(alloc),
+            local: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             active: Vec::new(),
             #[cfg(test)]
             checks: 0,
@@ -2614,7 +2616,7 @@ fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     // Across crates, lower_member resolves the defining crate from the method head
     // and source_member records the body read for the caller's dependencies.
     let mut queue = Vec::new();
-    let mut slots = blaze_hash::HashMap::new_in(alloc);
+    let mut slots = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
     // Items are already sorted and unique. Even with more than 32 roots,
     // every explicit parameter (including receiver views) must be emitted.
     for &k in items {
@@ -2739,7 +2741,7 @@ fn gather_selected_impls_and_traits<'n, 'a, S: NamesSource<'n>>(
                     // Also record unique impls of `tr`'s `Self`-supertraits for `SelfTy` (e.g.
                     // `Cloned<I>: Iterator` inside `impl DoubleEndedIterator for Cloned<I>`).
                     let mut work = Vec::<tc::ItemKey>::new();
-                    let mut seen = Covariant::new(Set::empty(), alloc);
+                    let mut seen = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
                     work.push(tr);
                     seen.insert(tr);
                     while let Some(cur) = work.pop() {
@@ -2849,7 +2851,7 @@ fn gather_transitive_trait_heads<'n, 'a, S: NamesSource<'n>>(
     let traits: &mut Vec<u128> = &mut work.traits;
     let opaques: &mut Vec<u128> = &mut work.opaques;
     let mut walk = TypeWalk::new(alloc);
-    let mut seen_traits = Covariant::new(Set::empty(), alloc);
+    let mut seen_traits = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     for &k in traits.iter() {
         seen_traits.insert(k);
     }
@@ -2962,7 +2964,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
     alloc: Alloc<'a>,
 ) {
     let GatherCtx { owner, c, .. } = ctx;
-    let mut visited = Covariant::new(Set::empty(), alloc);
+    let mut visited = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut stack = Vec::new();
     let mut supers = CopySupers::new(alloc);
     let mut reaches_copy = |r: &mut Records<'_, 'n, S>, start: tc::ItemKey, g: &mut BorrowFacts<'a>| {
@@ -2986,7 +2988,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
 
     // Index owner bounds by the outer item, keeping clause order within each
     // chain. Actual type equality still compares all arguments across tables.
-    let mut first = Covariant::new(Map::<(tc::ItemKey, Option<tc::Name>), usize>::empty(), alloc);
+    let mut first = Covariant::new(Map::<(tc::ItemKey, Option<tc::Name>), usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut bounds = Vec::new();
     let mut owner_adt_traits = Vec::new();
     if let Some(p) = r.store.preds.get(&owner) {
@@ -3003,7 +3005,7 @@ fn gather_alias_copy<'n, 'a, S: NamesSource<'n>>(
         }
     }
 
-    let mut cache = Covariant::new(Map::<tc::ItemKey, bool>::empty(), alloc);
+    let mut cache = Covariant::new(Map::<tc::ItemKey, bool, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut candidates = Vec::new();
     let body_tys = c.types.view();
     for (idx, &node) in body_tys.nodes().enumerate() {
@@ -3128,9 +3130,9 @@ fn gather_rpitit_metadata<'n, 'a, S: NamesSource<'n>>(
         }
     }
     let mut last_imp = None;
-    let mut new_impl_fns = Covariant::new(Set::empty(), alloc);
+    let mut new_impl_fns = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let initial = items.len();
-    let mut functions = Covariant::new(Map::empty(), alloc);
+    let mut functions = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     for &(imp_u128, _) in selected.iter() {
         if last_imp == Some(imp_u128) {
             continue;
@@ -3830,12 +3832,12 @@ fn count_node(node: tc::PNode, g: &mut BorrowFacts<'_>) {
 // different tables, so the visited set covers just the store.
 struct TypeWalk<'a> {
     stack: Vec<tc::PTy>,
-    seen: Covariant<'a, Set<u32>>,
+    seen: Covariant<'a, Set<u32, foldhash::fast::FixedState>>,
 }
 
 impl<'a> TypeWalk<'a> {
     fn new(alloc: Alloc<'a>) -> Self {
-        Self { stack: Vec::new(), seen: Covariant::new(Set::empty(), alloc) }
+        Self { stack: Vec::new(), seen: Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc) }
     }
 
     fn push(&mut self, t: tc::PTy, alloc: Alloc<'_>) {
@@ -3995,7 +3997,7 @@ fn resolve_rpitit_alias_counts<'n, S: NamesSource<'n>>(
     // Alias counts are grouped by trait. Index each made head once, preserving
     // the first row for a name. A failed load is still retried for the next alias.
     let mut indexed = None;
-    let mut by_name = Covariant::new(Map::empty(), alloc);
+    let mut by_name = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     for a in g.alias_counts.iter_mut() {
         if a.2.is_some() {
             continue;
@@ -4295,7 +4297,7 @@ fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &
         }
     };
     // Discover each key once in stack order. Sort only the finished rows for filing.
-    let mut seen = Covariant::new(Set::empty(), alloc);
+    let mut seen = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut rows = Vec::new();
     let mut todo = Vec::new();
     for &k in roots {
@@ -4305,7 +4307,7 @@ fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &
     }
     let mut walk = Vec::<tc::PTy>::new();
     let mut traits_found = Vec::new();
-    let mut traits_seen = Covariant::new(Set::empty(), alloc);
+    let mut traits_seen = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     while let Some(k) = todo.pop() {
         let key = tc::ItemKey(k);
         let mut unmade = AdtUnmade::NoRow;
@@ -4400,7 +4402,7 @@ fn adt_facts_of<'n, 'a, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &
         let refused = |what: &'static str| AdtFactsRefusal::Regions(tc::region_facts::RegionsUnread { item: key, why: tc::region_facts::UnreadWhy::Refused { what } });
         match (reader.outlives(key), reader.clauses(key)) {
             (Ok(outlives), Ok(clauses)) => {
-                let mut by_number = Covariant::new(Map::empty(), alloc);
+                let mut by_number = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
                 if has_type_bounds(outlives) {
                     for (i, c) in clauses.iter().enumerate() {
                         by_number.entry(c.nth).or_insert(i);
@@ -4763,9 +4765,9 @@ pub(super) fn call_arguments<'a>(
         // The replay binder needs names through the last supplied slot.
         // Restore trailing default slots afterwards for both lowerers.
         let through = if ids.len() < names.len() {
-            let mut written = Covariant::new(Set::empty(), alloc);
+            let mut written = Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
             for label in specs.iter().filter_map(|spec| spec.label) {
-                ({ written.try_insert(label) }).map_err(|r| allocation(r.why))?;
+                ({ written.reserve_and_insert(label) }).map_err(|r| allocation(r.why))?;
             }
             let last = names.iter().rposition(|name| name.is_some_and(|n| written.contains(&n))).ok_or_else(bad)?;
             last.checked_add(1).ok_or_else(bad)?
@@ -5049,7 +5051,7 @@ fn file_flow<'a>(
             {  verdict.findings.push(BorrowDiagnostic { start: m.span.lo, end: m.span.hi, code, text, borrowed: None, kept: None }); }
         }
         // Keep the first placeholder for each origin, as the parameter list does.
-        let mut by_origin = Covariant::new(Map::empty(), alloc);
+        let mut by_origin = Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         if !of.is_nested(view) && !record.borrows.is_empty() {
             for (i, p) in params.iter().enumerate() {
                 by_origin.entry(p.origin).or_insert(i);

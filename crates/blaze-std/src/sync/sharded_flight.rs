@@ -22,7 +22,7 @@ use core::{
     time::Duration,
 };
 
-use blaze_hash::FixedState;
+use foldhash::fast::FixedState;
 use blaze_own::Vec as OwnVec;
 
 use crate::sync::{CachePadded, Lock, Condvar};
@@ -116,7 +116,7 @@ impl<K, A: Allocator + Copy, const SHARDS: usize> fmt::Debug for FlightGuard<'_,
 
 #[inline]
 fn shard_index<K: Hash, const SHARDS: usize>(key: &K) -> usize {
-    let h = BuildHasher::hash_one(&FixedState, key);
+    let h = BuildHasher::hash_one(&FixedState::default(), key);
     let mask = u64::try_from(SHARDS.wrapping_sub(1)).unwrap_or(0);
     usize::try_from(h & mask).unwrap_or(0)
 }

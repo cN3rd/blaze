@@ -65,7 +65,8 @@ use core::fmt;
 use core::alloc::Allocator;
 
 use blaze_core::{Driver, FileName, Mapping};
-use blaze_hash::{BuildKeyHasher, Map, MapOpts};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
 use blaze_own::{DropWith, Erased, Share, cap::Vec, replace_linear};
 use blaze_ids::ContentId;
 use blaze_int::Int;
@@ -492,14 +493,13 @@ type SnapshotExtents = Map<[u8; 32], SnapshotExtent, BuildKeyHasher, blaze_mem::
 /// Translate generation-bound locations to this snapshot's namespace-filtered order.
 /// The temporary join uses full digests, never the file name's 64-bit prefix.
 fn snapshot_extents<P: Allocator + Clone + core::alloc::AllocatorClone>(plain: &Plain<P>, listed: &[Listed]) -> Result<SnapshotExtents, SnapshotError> {
-    let mut extents = SnapshotExtents::new(MapOpts { hasher: BuildKeyHasher::default(), alloc: SIDECAR_ALLOC, capacity: None });
+    let mut extents = SnapshotExtents::with_hasher_in(BuildKeyHasher::default(), SIDECAR_ALLOC);
     let mut locations = plain.extent_locations().peekable();
     if locations.peek().is_none() {
         return Ok(extents);
     }
     let segments = listed.len();
-    let mut rows = Map::try_new(MapOpts { hasher: BuildKeyHasher::default(), alloc: SIDECAR_ALLOC, capacity: Some(segments) })
-        .map_err(|why| SnapshotError::allocation(segments, why))?;
+    let mut rows = Map::with_capacity_and_hasher_in(segments, BuildKeyHasher::default(), SIDECAR_ALLOC);
     for (at, row) in listed.iter().enumerate() {
         if row.manifest_row < plain.named_rows().len() {
             rows.insert(row.seg.digest.0, at);

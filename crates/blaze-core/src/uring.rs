@@ -68,7 +68,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_mem::{Handle, Slab, Tag as MemTag, scratch};
 use blaze_own::LenIdx as _;
 use blaze_sys::{Errno, Fd, linux, posix::types::off_t};
@@ -2023,9 +2024,9 @@ impl Uring {
             table,
             provided: ManuallyDrop::new(provided),
             kept,
-            names: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }),
-            positional: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }),
-            batches: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }),
+            names: Map::with_hasher_in(FixedState::default(), Global),
+            positional: Map::with_hasher_in(FixedState::default(), Global),
+            batches: Map::with_hasher_in(FixedState::default(), Global),
             // alloc: setup, once per driver: an empty table, which nothing reads through.
             descriptors: Arc::new(crate::descriptors::Descriptors::new()),
             ops: ManuallyDrop::new(ops),
@@ -2042,20 +2043,20 @@ impl Uring {
             slots_held: 0,
             zero_copy_sends: 0,
             ready: Vec::new(), // alloc: empty, nothing allocated; reused after.
-            watches: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }),
+            watches: Map::with_hasher_in(FixedState::default(), Global),
             watchings: ManuallyDrop::new(watchings),
-            listens: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }),
+            listens: Map::with_hasher_in(FixedState::default(), Global),
             listeners,
             connectings: ManuallyDrop::new(connectings),
             spawns,
-            spawning: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }),
+            spawning: Map::with_hasher_in(FixedState::default(), Global),
             conns,
             timers,
             confine: None,
             spawn_dirs,
             buffers: Vec::with_capacity(SPARES), // alloc: setup, once per driver.
             trees: Vec::with_capacity(SPARES),   // alloc: setup, once per driver.
-            starting: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: Some(STARTS) }),
+            starting: Map::with_capacity_and_hasher_in(STARTS, FixedState::default(), Global),
             held: Vec::new_in(Global),
             started: Vec::with_capacity_in(STARTS, Global),
             grown: Vec::with_capacity_in(STARTS, Global),
@@ -3230,7 +3231,8 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use blaze_hash::{FixedState, Map, MapOpts};
+    use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
     use blaze_mem::Handle;
     use blaze_own::LenIdx as _;
     use blaze_sys::{Errno, Fd, linux::{self, OpenFlags}, posix::signal};
@@ -5026,7 +5028,7 @@ mod tests {
         for seed in 0..64 {
             let mut rng = crate::sim::Rng::new(seed);
             let mut ours = ok(ops::Ops::new(PENDING));
-            let mut theirs: Map<u64, Model, FixedState, Global> = Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None });
+            let mut theirs: Map<u64, Model, FixedState, Global> = Map::with_hasher_in(FixedState::default(), Global);
             let (mut live, mut ended): (Vec<(u64, Id)>, Vec<Id>) = (Vec::new(), Vec::new());
             for next in 0..2_000u64 {
                 match rng.below(4) {

@@ -16,7 +16,8 @@
 
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Map, MapOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, BrandedAlloc, LinearGuard};
 
 use super::{
@@ -1287,7 +1288,7 @@ impl<'a, A: Allocator + Copy> ActiveFacts<'a, A> {
     fn new(len: usize, alloc: A, wave_alloc: Alloc<'a>) -> Self {
         Self {
             facts: scratch_vec(0, wave_alloc),
-            pairs: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
+            pairs: Map::with_hasher_in(FixedState::default(), alloc),
             pair_links: scratch_vec(0, wave_alloc),
             head: scratch_filled(len, NONE, wave_alloc),
             deg: scratch_filled(len, 0, wave_alloc),
@@ -2667,7 +2668,7 @@ fn eliminate_impl<A: Allocator + Copy>(
         // The first zero of each type dominates all later uses in entry and all
         // reachable non-entry blocks. Cache absence as well as presence.
         let mut entry_zero: Map<u16, u32, FixedState, A> =
-            Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
+            Map::with_hasher_in(FixedState::default(), alloc);
         for inst in view.block(Block(0)) {
             if view.op(inst) == Op::Iconst && at_u8(view.flags, inst) == 0 && at_u32(view.data, inst) == 0 {
                 entry_zero.entry(at_u16(view.tys, inst)).or_insert(to_u32(inst));

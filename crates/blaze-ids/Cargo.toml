@@ -21,12 +21,12 @@ radix = ["dep:blaze-radix"]
 meter = ["dep:blaze-mem"]
 
 [dependencies]
+foldhash.workspace = true
 # By path, not `.workspace`: the workspace entries turn on the adapter features the crates above
 # need, which a member's entry cannot turn off, so this crate's own graph would hold them.
 blake3.workspace = true
 serde = { workspace = true, optional = true }
 blaze-own.workspace = true
-blaze-hash = { path = "../blaze-hash", default-features = false }
 # A `ContentId`'s digits through `{}` and `{:x}` (on blaze-own alone).
 const-hex.workspace = true
 # `Int::widen_to`: a length as the u64 a key part holds, with no `as` (src/key.rs).

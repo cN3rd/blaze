@@ -160,7 +160,8 @@ mod unix {
         },
     };
 
-    use blaze_hash::{FixedState, Map, MapOpts};
+    use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
     use crate::chan::{Receiver, Sender};
     use crossbeam_queue::SegQueue;
 
@@ -288,7 +289,7 @@ mod unix {
             Host {
                 sink,
                 shared: None,
-                socks: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: None }),
+                socks: Map::with_hasher_in(FixedState::default(), Global),
                 next: 1,
                 stdout: None,
                 stderr: None,

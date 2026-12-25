@@ -3,7 +3,9 @@
 //! later makes the inferred variance invariant.
 
 use blaze_own::cap::VecCompat;
-use blaze_hash::{Map, Set};
+use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, AllocFailure, Vec};
 use blaze_ty::Variance;
 use blaze_ty::Variance::{Bivariant, Contravariant, Covariant, Invariant};
@@ -164,19 +166,19 @@ fn pointee(mutbl: Mutbl) -> Variance {
 /// In particular, sharing a child in both input and output must visit it twice.
 struct Work<'a, T: Copy + Eq + core::hash::Hash> {
     stack: Vec<(T, Variance), Alloc<'a>>,
-    seen: Guarded<'a, Set<(T, Variance)>>,
+    seen: Guarded<'a, Set<(T, Variance), foldhash::fast::FixedState>>,
     alloc: Alloc<'a>,
 }
 
 impl<'a, T: Copy + Eq + core::hash::Hash> Work<'a, T> {
     fn new(alloc: Alloc<'a>) -> Self {
-        Self { stack: Vec::new_in(alloc), seen: Guarded::new(Set::empty(), alloc), alloc }
+        Self { stack: Vec::new_in(alloc), seen: Guarded::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc), alloc }
     }
 
     fn push(&mut self, ty: T, position: Variance) -> Result<(), Stop> {
         let alloc = self.alloc;
         let fresh = {
-            self.seen.value_mut().try_insert((ty, position))
+            self.seen.value_mut().reserve_and_insert((ty, position))
         }.map_err(|r| r.why)?;
         if fresh {
             self.stack.push((ty, position));
@@ -285,7 +287,7 @@ enum Zir {
 
 struct Declaration<'a> {
     // Type occurrences inherit their position. Const occurrences always require equality.
-    names: Guarded<'a, Map<u64, (usize, Variance)>>,
+    names: Guarded<'a, Map<u64, (usize, Variance), foldhash::fast::FixedState>>,
     work: Work<'a, Zir>,
     next_field: u32,
     edition: PackageEdition,
@@ -523,7 +525,7 @@ pub fn check_zir_explicit_variance<'a>(
 ) -> Result<ExplicitVarianceReport<'a>, AllocationCause> {
     check(edition, alloc, |slots| {
         let mut decl = Declaration {
-            names: Guarded::new(Map::empty(), alloc), work: Work::new(alloc), next_field: 0, edition,
+            names: Guarded::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc), work: Work::new(alloc), next_field: 0, edition,
         };
         let params = view.list(head::GENERICS);
         for (offset, &row) in (0_u32..).zip(view.rows(params)?) {
@@ -537,7 +539,7 @@ pub fn check_zir_explicit_variance<'a>(
             };
             let hash = view.name(name)?;
             let previous = {
-                decl.names.value_mut().try_insert(hash, (slots.len(), occurrence))
+                decl.names.value_mut().reserve_and_insert(hash, (slots.len(), occurrence))
             }.map_err(|r| r.why)?;
             if previous.is_some() { return Err(BAD_INDEX); }
             slots.push(Slot::new(variance));

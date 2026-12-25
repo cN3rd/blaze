@@ -15,7 +15,7 @@
 //! One variant key under two enums is a writer's bug upstream (a key names one thing): it is
 //! kept as two rows and [`ItemsRecord::variant_home`] refuses it by name, never answers one.
 
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_id::{ContentId, ItemKey};
 use blaze_own::Alloc;
 use blaze_own::cap::{Soa, Vec};
@@ -78,7 +78,7 @@ impl<'a> VariantsCols<'a> {
 /// its count and offset in the header.
 pub(super) fn append<'a, V>(
     out: &mut RecordBytes<'_>,
-    enums: &HashMap<ItemKey, V, Alloc<'a>>,
+    enums: &HashMap<ItemKey, V, foldhash::fast::FixedState, Alloc<'a>>,
     total_variants: usize,
     alloc: Alloc<'_>,
 ) -> Result<(), ItemsRecordError>
@@ -194,7 +194,7 @@ mod tests {
         assert!(usize::try_from(written).expect("fits") <= id_col_bound(COUNT), "written bytes must stay within id_col_bound");
 
         // Full `variants::append` check on 2,000 distinct 1-variant enums.
-        let mut enums: HashMap<ItemKey, GuardedVec<'_, Variant<&'_ str>>, Alloc<'_>> = HashMap::with_capacity_in(COUNT, alloc);
+        let mut enums: HashMap<ItemKey, GuardedVec<'_, Variant<&'_ str>>, foldhash::fast::FixedState, Alloc<'_>> = HashMap::with_capacity_and_hasher_in(COUNT, foldhash::fast::FixedState::default(), alloc);
         for i in 0..COUNT {
             let owner = ItemKey(ContentId::of("single-variant enum owner", &i.to_le_bytes()));
             let var_key = ItemKey(ContentId::of("single-variant key", &i.to_le_bytes()));

@@ -831,7 +831,7 @@ pub(crate) struct PagedHeads<'p> {
     files: &'p [(Name, &'p [Planned])],
     /// Sorted overlay of `Signature` rows updated by `Stage::Heads` during this request.
     overlay: std::vec::Vec<(Name, HeadEntry), SharedAlloc<'static>>,
-    found: blaze_core::SharedMap<Name, HeadEntry, SharedAlloc<'static>>,
+    found: papaya::HashMap<Name, HeadEntry, foldhash::fast::FixedState>,
     records: AtomicU32,
     fault: bstd::sync::PublishOnce<&'static str>,
     plant: PagedPlant,
@@ -855,7 +855,7 @@ impl<'p> PagedHeads<'p> {
             pages,
             files,
             overlay,
-            found: blaze_core::SharedMap::new_in(heap.shared()),
+            found: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             records: AtomicU32::new(0),
             fault: bstd::sync::PublishOnce::new(),
             plant,
@@ -942,7 +942,7 @@ pub(crate) struct RequestTable<'p> {
     views: blaze_ladder::front2::borrows::MethodViews,
     pub(crate) world: Option<crate::engine_check::world::World<'p>>,
     globals: Option<Globals>,
-    shards: blaze_core::SharedMapBy<Key, ShardIndex, blaze_hash::DigestState, SharedAlloc<'static>>,
+    shards: papaya::HashMap<Key, ShardIndex, foldhash::fast::FixedState>,
     /// The committed store as the Bodies phase began, for standing records.
     snapshot: Snapshot<SharedAlloc<'static>>,
     /// Each head task's entry: built, or found on its first ask (rule 78).
@@ -958,26 +958,26 @@ pub(crate) struct RequestTable<'p> {
     /// Additional dependency head keys from the Heads stage (`list_too`), empty on warm edits.
     added_listed: std::vec::Vec<Key, SharedAlloc<'static>>,
     /// What was read of the head tasks' records, by member cell.
-    members: blaze_core::SharedMapBy<CellId, OnceLock<MemberRead>, blaze_hash::DigestState, SharedAlloc<'static>>,
+    members: papaya::HashMap<CellId, OnceLock<MemberRead>, foldhash::fast::FixedState>,
     /// The member cells taken from them.
-    taken: blaze_core::SharedSetBy<CellId, blaze_hash::DigestState, SharedAlloc<'static>>,
+    taken: papaya::HashSet<CellId, foldhash::fast::FixedState>,
     /// What was read of the dependency heads' records, by key.
-    dependencies: blaze_core::SharedMapBy<Key, OnceLock<DependencyRead>, blaze_hash::DigestState, SharedAlloc<'static>>,
+    dependencies: papaya::HashMap<Key, OnceLock<DependencyRead>, foldhash::fast::FixedState>,
     /// Lock-free slab owning decompressed `BZR1` dependency-head `BZFZ` payloads for this Bodies
     /// phase only (lazily initialized on first compressed read, freed on drop: zero `leak_static`).
     decoded_deps: OnceLock<crate::engine_heads_once::SliceSlab<u8>>,
     /// A snapshot refusal on a second lookup must fail the request before sealing.
     reread_fault: OnceLock<HeadReadFault>,
-    fresh: blaze_core::SharedMap<ContentId, Fresh, SharedAlloc<'static>>,
+    fresh: papaya::HashMap<ContentId, Fresh, foldhash::fast::FixedState>,
     /// Every cell asked that no head task's record answered.
-    read: blaze_core::SharedSet<ContentId, SharedAlloc<'static>>,
+    read: papaya::HashSet<ContentId, foldhash::fast::FixedState>,
     /// Each cell whose first freeze failed this request, by any stretch (`first_failure`).
-    first_failed: blaze_core::SharedMap<ContentId, FirstFailure, blaze_own::SharedAlloc<'static>>,
+    first_failed: papaya::HashMap<ContentId, FirstFailure, foldhash::fast::FixedState>,
     /// Failures past [`MOST_FIRST_FAILED`], counted, their reasons not kept.
     first_past_cap: AtomicU32,
     /// Each member cell refused to a body, with its words, made once a request
     /// (`StretchHeads::not_theirs`): a cell a thousand bodies ask is formatted once.
-    refused: blaze_core::SharedMapBy<CellId, NotTheirs, blaze_hash::DigestState, SharedAlloc<'static>>,
+    refused: papaya::HashMap<CellId, NotTheirs, foldhash::fast::FixedState>,
     twice: AtomicU32,
     heap: &'static blaze_own::Heap,
     /// Where a body's need of an item declared in that body is made (front2 tables/seeds.rs
@@ -1105,7 +1105,7 @@ impl<'p> RequestTable<'p> {
             views: blaze_ladder::front2::borrows::MethodViews::new(shared),
             world: None,
             globals: None,
-            shards: blaze_core::SharedMapBy::new_in(shared),
+            shards: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             snapshot: store.snapshot_in(shared)?,
             heads,
             crates,
@@ -1114,16 +1114,16 @@ impl<'p> RequestTable<'p> {
             had_root,
             listed_from_root,
             added_listed: std::vec::Vec::new_in(shared),
-            members: blaze_core::SharedMapBy::new_in(shared),
-            taken: blaze_core::SharedSetBy::new_in(shared),
-            dependencies: blaze_core::SharedMapBy::new_in(shared),
+            members: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            taken: papaya::HashSet::with_hasher(foldhash::fast::FixedState::default()),
+            dependencies: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             decoded_deps: OnceLock::new(),
             reread_fault: OnceLock::new(),
-            fresh: blaze_core::SharedMap::new_in(shared),
-            read: blaze_core::SharedSet::new_in(shared),
-            first_failed: blaze_core::SharedMap::new_in(shared),
+            fresh: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            read: papaya::HashSet::with_hasher(foldhash::fast::FixedState::default()),
+            first_failed: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             first_past_cap: AtomicU32::new(0),
-            refused: blaze_core::SharedMapBy::new_in(shared),
+            refused: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             twice: AtomicU32::new(0),
             heap,
             body_locals: BodyLocals::Lowered,
@@ -1544,7 +1544,7 @@ impl<'p> RequestTable<'p> {
 /// The digest of every head frozen this request, each its cell's bytes and its frozen bytes'
 /// digest, in the cells' order (rule 25: a function of what was frozen, never of which worker
 /// froze it first): what the tests compare across worker counts.
-fn fresh_digest(fresh: &blaze_core::SharedMap<ContentId, Fresh, SharedAlloc<'static>>, alloc: Alloc<'static>) -> ContentId {
+fn fresh_digest(fresh: &papaya::HashMap<ContentId, Fresh, foldhash::fast::FixedState>, alloc: Alloc<'static>) -> ContentId {
     let pinned = fresh.pin();
     let mut each = {
         let mut each = crate::guarded::Scratch::with_capacity(pinned.len(), alloc);
@@ -1733,7 +1733,7 @@ pub(crate) struct StretchHeads<'t, 's: 'n, 'n> {
     owners: RefCell<Owners<'s>>,
     /// Stretch-local memo of resolved cells in `g` (0 bytes in stretch `frame`, dropped with the
     /// stretch, capped at [`MOST_CELLS`] per rule 18).
-    memo: RefCell<blaze_hash::Map<[u8; WANT_BYTES], CachedKnown<'t>, blaze_hash::FixedState, Alloc<'static>>>,
+    memo: RefCell<hashbrown::HashMap<[u8; WANT_BYTES], CachedKnown<'t>, foldhash::fast::FixedState, Alloc<'static>>>,
     g: Alloc<'static>,
 }
 
@@ -1749,7 +1749,7 @@ impl<'t, 's, 'n> StretchHeads<'t, 's, 'n> {
             failed,
             names,
             owners: RefCell::new(owners),
-            memo: RefCell::new(blaze_hash::Map::new(blaze_hash::MapOpts { hasher: blaze_hash::FixedState, alloc: g, capacity: None })),
+            memo: RefCell::new(hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), g)),
             g,
         }
     }

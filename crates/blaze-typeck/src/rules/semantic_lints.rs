@@ -2,6 +2,7 @@
 //! Pass the same body and world snapshot that produced the checked columns.
 
 use blaze_own::cap::VecCompat;
+use blaze_own::hash_tables::ReservedSet as _;
 use blaze_own::{Alloc, LinearGuard, cap::Vec};
 use crate::error::table_alloc;
 use crate::{
@@ -153,7 +154,7 @@ pub fn check_typed_map_err_sites<W: World>(
     out: &mut Vec<SemanticLintFinding>, alloc: Alloc<'_>,
 ) -> Result<(), Stop> {
     let types = checked.types.view();
-    let mut used = crate::zir::Guarded::new(blaze_hash::Set::<PatId>::empty(), alloc);
+    let mut used = crate::zir::Guarded::new(hashbrown::HashSet::<PatId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut locals = body.exprs.iter();
     let method = Name::of("map_err");
     for (&call, &item, _) in checked.callees.iter() {
@@ -181,7 +182,7 @@ pub fn check_typed_map_err_sites<W: World>(
         let discards = if matches!(pat, Pat::Bind { sub: None, .. }) {
             for expr in locals.by_ref() {
                 if let Expr::Local(id) = expr {
-                    ({ used.value_mut().try_insert(*id) })
+                    ({ used.value_mut().reserve_and_insert(*id) })
                         .map_err(|r| table_alloc(r.why))?;
                 }
             }
@@ -234,7 +235,7 @@ pub fn classify_generic_param_role(
     }
 }
 
-type ParamSet = blaze_hash::Set<u32>;
+type ParamSet = hashbrown::HashSet<u32, foldhash::fast::FixedState>;
 
 // Visit only nodes reachable from the supplied roots. A PTy index is local to
 // its table, so only the owner's parameter indices may cross table boundaries.
@@ -242,7 +243,7 @@ fn mark_layout(
     types: PTys<'_>, roots: impl Iterator<Item = PTy>, output: Option<PTy>,
     layout: &mut ParamSet, alloc: Alloc<'_>,
 ) -> Result<(), CheckError> {
-    let mut seen = crate::zir::Guarded::new(blaze_hash::Set::<PTy>::empty(), alloc);
+    let mut seen = crate::zir::Guarded::new(hashbrown::HashSet::<PTy, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let mut work = crate::scratch_vec(alloc);
     for root in output.into_iter().chain(roots) {
         // The entire return type escapes, even when an input shares its root.
@@ -260,12 +261,12 @@ fn mark_layout(
         }
         work.push(root);
         while let Some(ty) = work.pop() {
-            let fresh = { seen.value_mut().try_insert(ty) }
+            let fresh = { seen.value_mut().reserve_and_insert(ty) }
                 .map_err(|r| table_alloc(r.why))?;
             if fresh {
                 let node = types.node(ty)?;
                 if let PNode::Param(index) = node {
-                    ({ layout.try_insert(index) }).map_err(|r| table_alloc(r.why))?;
+                    ({ layout.reserve_and_insert(index) }).map_err(|r| table_alloc(r.why))?;
                 }
                 ({ types.collect_children(node, &mut work) })?;
             }
@@ -300,11 +301,11 @@ pub fn check_generic_capability_params<W: World>(
         return Ok(());
     }
     let mut bounds = crate::scratch_vec(alloc);
-    let mut layout = crate::zir::Guarded::new(ParamSet::empty(), alloc);
+    let mut layout = crate::zir::Guarded::new(ParamSet::with_hasher(foldhash::fast::FixedState::default()), alloc);
     let copy = reads.lang_item(LangItem::Copy)?;
     // A bounded scan stays linear when either side of the lookup is small.
     let scan = capability_traits.len().min(predicates.clauses.len()) <= 8;
-    let mut capabilities = crate::zir::Guarded::new(blaze_hash::Set::empty(), alloc);
+    let mut capabilities = crate::zir::Guarded::new(hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     for &clause in predicates.clauses {
         let PClause::Trait { trait_, args } = clause else { continue };
         let Some(&self_ty) = predicates.types.list(args)?.first() else { continue };
@@ -313,7 +314,7 @@ pub fn check_generic_capability_params<W: World>(
             continue;
         }
         if Some(trait_) == copy {
-            ({ layout.value_mut().try_insert(index) }).map_err(|r| table_alloc(r.why))?;
+            ({ layout.value_mut().reserve_and_insert(index) }).map_err(|r| table_alloc(r.why))?;
             continue;
         }
         let listed = if scan {
@@ -321,7 +322,7 @@ pub fn check_generic_capability_params<W: World>(
         } else {
             if capabilities.is_empty() {
                 for &key in capability_traits {
-                    ({ capabilities.value_mut().try_insert(key) }).map_err(|r| table_alloc(r.why))?;
+                    ({ capabilities.value_mut().reserve_and_insert(key) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
             capabilities.contains(&trait_)
@@ -351,7 +352,7 @@ pub fn check_generic_capability_params<W: World>(
             };
             out.push(finding);
             // Additional bounds on the same parameter need no second finding.
-            ({ layout.value_mut().try_insert(index) }).map_err(|r| table_alloc(r.why))?;
+            ({ layout.value_mut().reserve_and_insert(index) }).map_err(|r| table_alloc(r.why))?;
         }
     }
     Ok(())

@@ -18,7 +18,8 @@ pub use super::dense_reads::BodyReadScratch;
 
 use blaze_id::ItemKey;
 use blaze_own::{Alloc, cap::{Box, Vec}};
-use blaze_hash::{Map, Set};
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use crate::guarded::{Covariant, ExtendScratch, dedup_sorted};
 use blaze_scope::cell_key::{BindingKeys, CellKey};
 use blaze_scope::names_cells::{CellSink, NameCell, Section, name_bloom_bits};
@@ -359,7 +360,7 @@ const BINDING_FILTER_L0: usize = 64;
 pub(super) struct SeenFilter<'a, K: Copy + Eq + core::hash::Hash, const N: usize> {
     inline: [Cell<K>; N],
     inline_len: Cell<u8>,
-    overflow: RefCell<Option<Covariant<'a, Set<K>>>>,
+    overflow: RefCell<Option<Covariant<'a, Set<K, foldhash::fast::FixedState>>>>,
 }
 
 impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<'a, K, N> {
@@ -401,7 +402,7 @@ impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<'a, K, N> {
         let len = self.inline_len.get();
         if len == u8::MAX {
             let mut overflow = self.overflow.borrow_mut();
-            let set = overflow.get_or_insert_with(|| Covariant::new(Set::empty(), alloc));
+            let set = overflow.get_or_insert_with(|| Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc));
             { set.insert(key); }
             if let Some(cell) = self.inline.get(slot & (N - 1)) {
                 cell.set(key);
@@ -418,7 +419,7 @@ impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<'a, K, N> {
         // direct-mapped L0 lookups so every inline slot holds a member of `set`.
         let mut overflow = self.overflow.borrow_mut();
         // clear() retains the allocation. Rehydrate on every transition, including reuse.
-        let set = overflow.get_or_insert_with(|| Covariant::new(Set::empty(), alloc));
+        let set = overflow.get_or_insert_with(|| Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc));
         { let alloc = set.get().1;
             for cell in self.inline.iter() {
                 set.insert(cell.get());
@@ -464,7 +465,7 @@ impl BindingSeenEntry {
 struct BindingSeenState<'a> {
     entries: Vec<BindingSeenEntry>,
     names: Vec<u8>,
-    buckets: Covariant<'a, Map<u64, u32>>,
+    buckets: Covariant<'a, Map<u64, u32, foldhash::fast::FixedState>>,
 }
 
 /// Exact, collision-free deduplication filter for `(module, ns, name: &str)` binding offers:
@@ -478,7 +479,7 @@ struct BindingSeenFilter<'a> {
 #[inline]
 fn binding_seen_hash(module: ItemKey, ns: Namespace, name: &str) -> u64 {
     use core::hash::Hasher as _;
-    let mut h = blaze_hash::FixedHasher::default();
+    let mut h = core::hash::BuildHasher::build_hasher(&foldhash::fast::FixedState::default());
     h.write(&module.0.0);
     h.write_u8(ns.byte());
     h.write(name.as_bytes());
@@ -492,7 +493,7 @@ impl<'a> BindingSeenFilter<'a> {
             state: RefCell::new(BindingSeenState {
                 entries: Vec::new(),
                 names: Vec::new(),
-                buckets: Covariant::new(Map::empty(), alloc),
+                buckets: Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc),
             }),
         }
     }
@@ -615,12 +616,15 @@ pub(super) struct RecorderFilters<'a> {
     binding: BindingSeenFilter<'a>,
 }
 
-// blaze_hash::cap packs seven live keys and one empty slot per eight
-// control bytes. Filters only insert and clear, so capacity has no tombstones.
+// hashbrown reserves a control-byte group beyond its buckets; estimate table
+// memory conservatively because this count gates the recorder's budget.
 fn filter_bytes<T>(capacity: usize) -> usize {
-    let slots = capacity / 7 * 8;
-    // The live table's allocation already fits this layout (blaze_hash::raw::layout).
-    blaze_mem::align::align_up(slots, core::mem::align_of::<T>()) + slots * core::mem::size_of::<T>()
+    if capacity == 0 {
+        return 0;
+    }
+    let slots = capacity.saturating_add(capacity / 7).saturating_add(16);
+    blaze_mem::align::align_up(slots.saturating_add(16), core::mem::align_of::<T>())
+        .saturating_add(slots.saturating_mul(core::mem::size_of::<T>()))
 }
 
 impl<'a> RecorderFilters<'a> {
@@ -809,7 +813,7 @@ pub struct Recorder<'a> {
     /// Offers by question kind ([`ReadTally::by_kind`]).
     by_kind: [Cell<u64>; ASK_SLOTS],
     /// Crates whose entire names section was kept.
-    wholes: RefCell<Covariant<'a, Set<[u8; 8]>>>,
+    wholes: RefCell<Covariant<'a, Set<[u8; 8], foldhash::fast::FixedState>>>,
     full: Cell<bool>,
     /// A test's planted bug: reads of this cell are dropped ([`Recorder::plant_drop`]).
     dropped: Cell<Option<NameCell>>,
@@ -820,13 +824,13 @@ pub struct Recorder<'a> {
     /// hashes nothing here on a repeat (per-recorder or stretch-shared via [`SharedBindingKeys`]).
     binding_keys: BindingCache<'a>,
     /// Accumulate by module without shifting an ordered array on every new key.
-    bloom_masks: RefCell<Covariant<'a, Map<ItemKey, u128>>>,
+    bloom_masks: RefCell<Covariant<'a, Map<ItemKey, u128, foldhash::fast::FixedState>>>,
     blooms_dirty: Cell<bool>,
     /// Sorted emission buffer, retained across [`Recorder::clear_mod_blooms`] resets.
     mod_blooms: RefCell<Vec<(ItemKey, u128)>>,
     /// Distinct crate prefixes (`[u8; 8]`) observed from semantic (non-speculative) `TableRead`s
     /// before any `FrozenCrate` widening, used for exact semantic unused-dependency detection.
-    semantic_deps: RefCell<Covariant<'a, Set<[u8; 8]>>>,
+    semantic_deps: RefCell<Covariant<'a, Set<[u8; 8], foldhash::fast::FixedState>>>,
     /// Single-slot fast cache of the last recorded semantic crate prefix (avoids `RefCell` borrow
     /// on consecutive lookups into the same crate).
     last_semantic_dep: Cell<[u8; 8]>,
@@ -878,15 +882,15 @@ impl<'a> Recorder<'a> {
             filtered: Cell::new(0),
             covered: Cell::new(0),
             by_kind: [const { Cell::new(0) }; ASK_SLOTS],
-            wholes: RefCell::new(Covariant::new(Set::empty(), opts.alloc)),
+            wholes: RefCell::new(Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), opts.alloc)),
             full: Cell::new(false),
             dropped: Cell::new(None),
             front_seeded: Cell::new(false),
             binding_keys,
-            bloom_masks: RefCell::new(Covariant::new(Map::empty(), opts.alloc)),
+            bloom_masks: RefCell::new(Covariant::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), opts.alloc)),
             blooms_dirty: Cell::new(false),
             mod_blooms: RefCell::new(Vec::new()),
-            semantic_deps: RefCell::new(Covariant::new(Set::empty(), opts.alloc)),
+            semantic_deps: RefCell::new(Covariant::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), opts.alloc)),
             last_semantic_dep: Cell::new([0u8; 8]),
         }
     }

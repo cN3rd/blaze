@@ -254,12 +254,12 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
         let item = checker_of(root.key);
         let expected = crate::must_ok(linked_code_id(
             &solved, Some(&sources), &keys, item, root.key, root.text, &[],
-            &mut blaze_hash::HashMap::new_in(heap), alloc,
+            &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap), alloc,
         ), "solved closure");
         assert_eq!(files.reads.replace(0), 2);
         let actual = linked_code_id(
             records, Some(&sources), &keys, item, root.key, crate::must_some(records.text_of(root.key), "root text").text,
-            &[], &mut blaze_hash::HashMap::new_in(heap), alloc,
+            &[], &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap), alloc,
         );
         assert!(records.errors().is_empty(), "{:?}", records.errors());
         assert_eq!(actual, Ok(expected));
@@ -270,7 +270,7 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
         let tables = Tables::new(TablesOpts { records, reads: &recorder, impls: None, lang_crates: &[] });
         assert_eq!(linked_code_id(
             tables, Some(&sources), &keys, item, root.key, root.text, &[],
-            &mut blaze_hash::HashMap::new_in(heap), alloc,
+            &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap), alloc,
         ), Ok(expected));
         let reads = crate::must_ok(recorder.finish(), "complete code identity reads");
         assert!(reads.contains(&super::tables::recorder::TableRead::File { krate: pkg.key.prefix(), file: 1 }));
@@ -283,11 +283,11 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
             let refused = Err(DigestError::At("code_id_of host refused include", f.key));
             assert_eq!(linked_code_id(
                 &solved, None, &keys, item, root.key, root.text, &[],
-                &mut blaze_hash::HashMap::new_in(heap), alloc,
+                &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap), alloc,
             ), refused);
             assert_eq!(linked_code_id(
                 records, None, &keys, item, root.key, root.text, &[],
-                &mut blaze_hash::HashMap::new_in(heap), alloc,
+                &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap), alloc,
             ), refused);
             assert!(records.errors().iter().any(|error| matches!(error,
                 super::source::SourceError::Gap { question: "code_id_of host refused include", key: Some(key) }
@@ -303,7 +303,7 @@ fn check_linked_identity(par: &impl Par, lib: &'static str, app_text: &'static s
         let reason = items_record::IncompleteReason::MissingFileText;
         assert_eq!(linked_code_id(
             incomplete, Some(&sources), &keys, item, root.key, root.text, &[],
-            &mut blaze_hash::HashMap::new_in(heap), alloc,
+            &mut hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), heap), alloc,
         ), Err(DigestError::Incomplete(reason)));
         assert!(incomplete.errors().iter().any(|error| matches!(error,
             super::source::SourceError::Gap { question, key: Some(key) }
@@ -425,7 +425,7 @@ fn a_record_backed_body_reads_data_relative_to_its_calling_file() {
 
     // The sibling reads after each include must return to the parent's file.
     let includes = super::body_host::IncludeFiles::new(erased.bump());
-    let mut sites = crate::guarded::Covariant::new(blaze_hash::Map::empty(), alloc);
+    let mut sites = crate::guarded::Covariant::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
     let host = BodyHost::of_body(tables, Some(&sources), 0, item, None, module, Some(&includes), alloc);
     let mut expand = blaze_zir::body::by_name::ByName::new(&[], builtin, host, alloc);
     let text = r#"fn f() {

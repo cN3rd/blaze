@@ -16,7 +16,7 @@
 
 #![blaze::sans_io]
 
-use blaze_hash::Set;
+use hashbrown::HashSet as Set;
 use blaze_manifest::lock::LockId;
 use blaze_own::Alloc;
 use blaze_unit_graph::{Implicit, Unit, UnitKind, implicit};
@@ -25,12 +25,12 @@ use crate::guarded::{Guarded, guard};
 
 /// Index the packages whose library is a proc macro once for both sides of the graph.
 pub(super) struct MacroCrates<'a> {
-    packages: Guarded<'a, Set<LockId>>,
+    packages: Guarded<'a, Set<LockId, foldhash::fast::FixedState>>,
 }
 
 impl<'a> MacroCrates<'a> {
     pub(super) fn new(units: &[Unit<'_>], alloc: Alloc<'a>) -> Self {
-        let mut packages = guard(Set::empty(), alloc);
+        let mut packages = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         for u in units {
             if u.kind == UnitKind::ProcMacro {
                 packages.0.insert(u.package);

@@ -19,7 +19,8 @@ use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::form as lf;
 use blaze_zir::body::{BodyRange, TextAt, ZirBodyView};
 use blaze_surface::Range;
-use blaze_hash::{Map, Set};
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, cap::Vec as CapVec};
 use blaze_ty::{PtrBytes, TargetLayout};
 use blaze_typeck as tc;
@@ -2137,7 +2138,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     None => kids,
                 };
                 let mut flat = { CapVec::with_capacity(source.len()) };
-                let mut seen = guard(Map::empty(), alloc);
+                let mut seen = guard(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
                 let mut origins = SmallPath::new(UnionOrigin::Never);
                 for kid in source {
                     let node = view.node(*kid).map_err(|_| table_full())?;
@@ -6440,14 +6441,14 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 break;
             }
         }
-        let mut visited_traits = guard(Set::empty(), alloc);
+        let mut visited_traits = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut trait_work = CapVec::new();
-        let mut visited_params = guard(Set::empty(), alloc);
+        let mut visited_params = guard(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let mut param_work = CapVec::new();
         let enqueue_param = |k: LibKey,
                              idx: u32,
                              kind: SlotKind,
-                             visited_params: &mut Set<(LibKey, u32, SlotKey)>,
+                             visited_params: &mut Set<(LibKey, u32, SlotKey), foldhash::fast::FixedState>,
                              param_work: &mut CapVec<(LibKey, u32, SlotKind)>| {
             {
                 if let Some(sk) = slot_key(kind) {

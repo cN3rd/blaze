@@ -4216,7 +4216,7 @@ fn shadowed_in_names<'b>(pool: NamesPool<'_>, names_bytes: &[u8], dep_exports: &
             let (mut shadowed_test, mut expr_all) = initial;
             let mut direct_expr = Vec::new_in(Global);
             let mut glob_work = Vec::new_in(Global);
-            let mut glob_seen = blaze_hash::HashSet::new_in(Global);
+            let mut glob_seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), Global);
             const MAX_GLOB_STEPS: usize = 256;
 
             let mut record_direct_expr = |module: blaze_id::ItemKey, expr_all: &mut bool| {

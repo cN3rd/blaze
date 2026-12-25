@@ -47,7 +47,7 @@ fn find(
         if nested.end != NestedEnd::Whole {
             return Err(PositionGap::NoItem);
         }
-        let mut ranks = blaze_hash::HashMap::new_in(alloc);
+        let mut ranks = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for entry in nested.items.iter() {
             let Some(tag) = local_tag(entry.kind) else { continue };
             let at = base.checked_add(entry.range.start).ok_or(PositionGap::PastText)?;
@@ -152,7 +152,7 @@ fn collect_all<'n>(
     top: LibKey,
     text: &str,
     edition: Edition,
-    out: &mut blaze_hash::HashMap<ItemKey, Option<(LibKey, u32)>, Alloc<'n>>,
+    out: &mut hashbrown::HashMap<ItemKey, Option<(LibKey, u32)>, foldhash::fast::FixedState, Alloc<'n>>,
     alloc: Alloc<'_>,
     scratch: &mut OutlineScratch<'_>,
     outline_frame: &mut Frame,
@@ -164,7 +164,7 @@ fn collect_all<'n>(
         if nested.end != NestedEnd::Whole {
             return Err(PositionGap::NoItem);
         }
-        let mut ranks = blaze_hash::HashMap::new_in(alloc);
+        let mut ranks = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for entry in nested.items.iter() {
             let Some(tag) = local_tag(entry.kind) else { continue };
             let at = base.checked_add(entry.range.start).ok_or(PositionGap::PastText)?;
@@ -197,11 +197,11 @@ fn collect_all<'n>(
 impl<'n> crate::front2::source::Records<'n> {
     pub(in crate::front2) fn scan_local_starts<'a>(
         &'n self, krate: usize, map_alloc: Alloc<'a>,
-    ) -> Result<blaze_hash::HashMap<ItemKey, Option<(LibKey, u32)>, Alloc<'a>>, PositionGap> {
+    ) -> Result<hashbrown::HashMap<ItemKey, Option<(LibKey, u32)>, foldhash::fast::FixedState, Alloc<'a>>, PositionGap> {
         let names = self;
         let key = names.crate_key(krate).ok_or(PositionGap::NoItem)?;
         let edition = names.edition_of(krate).ok_or(PositionGap::NoItem)?;
-        let mut out = blaze_hash::HashMap::new_in(map_alloc);
+        let mut out = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), map_alloc);
         // Written locals have no FileItems rows. Reuse one parser's columns
         // across all declaration fragments, independent of both reset frames.
         let mut scratch = OutlineScratch::new_in(map_alloc);

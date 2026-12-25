@@ -19,6 +19,7 @@ mem = ["dep:blaze-mem"]
 pins = ["dep:blaze-pins"]
 
 [dependencies]
+blaze-fnv.workspace = true
 # `ContentId`, `CrateItemKey`, `ItemKey`, `Portable`: what a record names a crate, a module
 # and a definition's content by.
 blaze-id.workspace = true
@@ -53,7 +54,6 @@ blaze-pins = { workspace = true, optional = true }
 blaze-mem.workspace = true
 blaze-sim.workspace = true
 # The rules examples' baseline digests: 64-bit FNV-1a of each expansion's rendering.
-blaze-hash.workspace = true
 # `blaze_own::testing::heap().alloc()`: the tests' root allocator.
 blaze-own = { workspace = true, features = ["testing"] }
 

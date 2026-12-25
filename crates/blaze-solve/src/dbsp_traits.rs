@@ -27,7 +27,9 @@ use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
 
-use blaze_hash::{OrderMap, OrderSet, Set};
+use indexmap::IndexMap as OrderMap;
+use indexmap::IndexSet as OrderSet;
+use hashbrown::HashSet as Set;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
 
@@ -776,7 +778,7 @@ const fn is_query_only_head(head: SelfHeadKey) -> bool {
     matches!(head.0, Shape::AnyInt | Shape::AnyFloat)
 }
 
-type TraitBuckets<'storage> = OrderMap<ImplClass, Guarded<'storage, TraitImplBucket<'storage>>>;
+type TraitBuckets<'storage> = OrderMap<ImplClass, Guarded<'storage, TraitImplBucket<'storage>>, foldhash::fast::FixedState>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LocalMatch {
@@ -787,17 +789,17 @@ enum LocalMatch {
 }
 
 struct TraitImplBucket<'storage> {
-    by_head: OrderMap<SelfHeadKey, Guarded<'storage, OrderMap<ImplId, ImplEntry>>>,
-    int_heads: OrderSet<SelfHeadKey>,
-    float_heads: OrderSet<SelfHeadKey>,
+    by_head: OrderMap<SelfHeadKey, Guarded<'storage, OrderMap<ImplId, ImplEntry, foldhash::fast::FixedState>>, foldhash::fast::FixedState>,
+    int_heads: OrderSet<SelfHeadKey, foldhash::fast::FixedState>,
+    float_heads: OrderSet<SelfHeadKey, foldhash::fast::FixedState>,
 }
 
 impl<'storage> TraitImplBucket<'storage> {
     const fn new() -> Self {
         Self {
-            by_head: OrderMap::empty(),
-            int_heads: OrderSet::empty(),
-            float_heads: OrderSet::empty(),
+            by_head: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            int_heads: OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            float_heads: OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         }
     }
 
@@ -806,7 +808,7 @@ impl<'storage> TraitImplBucket<'storage> {
     }
 
     fn insert(&mut self, entry: ImplEntry, alloc: Alloc<'storage>) {
-        update_bucket(&mut self.by_head, entry.self_head, OrderMap::empty, |bucket| {
+        update_bucket(&mut self.by_head, entry.self_head, || OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), |bucket| {
             let _previous: Option<_> = bucket.insert(entry.impl_id, entry);
         },
         alloc);
@@ -877,26 +879,26 @@ impl<'storage> TraitImplBucket<'storage> {
 /// and teardown reuse the allocator bound on the first mutation.
 pub struct IncrementalTraitSolver<'storage> {
     // ImplTable + exact integrated Z-set weights.
-    impl_weights: OrderMap<ImplEntry, ZWeight>,
-    active_impls: OrderMap<ImplId, ImplEntry>,
-    impl_table: OrderMap<TraitId, Guarded<'storage, TraitBuckets<'storage>>>,
+    impl_weights: OrderMap<ImplEntry, ZWeight, foldhash::fast::FixedState>,
+    active_impls: OrderMap<ImplId, ImplEntry, foldhash::fast::FixedState>,
+    impl_table: OrderMap<TraitId, Guarded<'storage, TraitBuckets<'storage>>, foldhash::fast::FixedState>,
     // SuperTraitTable + exact integrated Z-set weights.
-    super_weights: OrderMap<SuperTraitEdge, ZWeight>,
-    supers_of: OrderMap<TraitId, Guarded<'storage, OrderSet<TraitId>>>,
-    subs_of: OrderMap<TraitId, Guarded<'storage, OrderSet<TraitId>>>,
+    super_weights: OrderMap<SuperTraitEdge, ZWeight, foldhash::fast::FixedState>,
+    supers_of: OrderMap<TraitId, Guarded<'storage, OrderSet<TraitId, foldhash::fast::FixedState>>, foldhash::fast::FixedState>,
+    subs_of: OrderMap<TraitId, Guarded<'storage, OrderSet<TraitId, foldhash::fast::FixedState>>, foldhash::fast::FixedState>,
     // Trait metadata (marker / coherent / intrinsic flags).
     // This guard survives the final retraction. Empty maps may still retain
     // capacity and must be grown and released with their original allocator.
-    trait_meta: Option<Guarded<'storage, OrderMap<TraitId, TraitMeta>>>,
+    trait_meta: Option<Guarded<'storage, OrderMap<TraitId, TraitMeta, foldhash::fast::FixedState>>>,
     // ActiveGoalTable & GoalDepIndex.
-    active_goals: OrderMap<GoalKey, SolveOutcome>,
-    goal_deps: OrderMap<(TraitId, SelfHeadKey), Guarded<'storage, OrderSet<GoalKey>>>,
-    trait_goals: OrderMap<TraitId, Guarded<'storage, OrderSet<GoalKey>>>,
+    active_goals: OrderMap<GoalKey, SolveOutcome, foldhash::fast::FixedState>,
+    goal_deps: OrderMap<(TraitId, SelfHeadKey), Guarded<'storage, OrderSet<GoalKey, foldhash::fast::FixedState>>, foldhash::fast::FixedState>,
+    trait_goals: OrderMap<TraitId, Guarded<'storage, OrderSet<GoalKey, foldhash::fast::FixedState>>, foldhash::fast::FixedState>,
     // Incremental coherence conflict index.
-    conflicts: OrderSet<CoherenceConflict>,
-    impl_conflicts: OrderMap<ImplId, Guarded<'storage, OrderSet<CoherenceConflict>>>,
-    trait_conflicts: OrderMap<TraitId, Guarded<'storage, OrderSet<CoherenceConflict>>>,
-    head_conflicts: OrderMap<(TraitId, SelfHeadKey), Guarded<'storage, OrderSet<CoherenceConflict>>>,
+    conflicts: OrderSet<CoherenceConflict, foldhash::fast::FixedState>,
+    impl_conflicts: OrderMap<ImplId, Guarded<'storage, OrderSet<CoherenceConflict, foldhash::fast::FixedState>>, foldhash::fast::FixedState>,
+    trait_conflicts: OrderMap<TraitId, Guarded<'storage, OrderSet<CoherenceConflict, foldhash::fast::FixedState>>, foldhash::fast::FixedState>,
+    head_conflicts: OrderMap<(TraitId, SelfHeadKey), Guarded<'storage, OrderSet<CoherenceConflict, foldhash::fast::FixedState>>, foldhash::fast::FixedState>,
 }
 
 impl Default for IncrementalTraitSolver<'_> {
@@ -909,20 +911,20 @@ impl<'storage> IncrementalTraitSolver<'storage> {
     /// Creates an empty incremental trait solver with zero allocations.
     pub const fn new() -> Self {
         Self {
-            impl_weights: OrderMap::empty(),
-            active_impls: OrderMap::empty(),
-            impl_table: OrderMap::empty(),
-            super_weights: OrderMap::empty(),
-            supers_of: OrderMap::empty(),
-            subs_of: OrderMap::empty(),
+            impl_weights: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            active_impls: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            impl_table: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            super_weights: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            supers_of: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            subs_of: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             trait_meta: None,
-            active_goals: OrderMap::empty(),
-            goal_deps: OrderMap::empty(),
-            trait_goals: OrderMap::empty(),
-            conflicts: OrderSet::empty(),
-            impl_conflicts: OrderMap::empty(),
-            trait_conflicts: OrderMap::empty(),
-            head_conflicts: OrderMap::empty(),
+            active_goals: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            goal_deps: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            trait_goals: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            conflicts: OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            impl_conflicts: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            trait_conflicts: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            head_conflicts: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         }
     }
 
@@ -935,8 +937,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         Ok(())
     }
 
-    fn bind_storage(&mut self, alloc: Alloc<'storage>) -> &mut OrderMap<TraitId, TraitMeta> {
-        &mut self.trait_meta.get_or_insert_with(|| guard(OrderMap::empty(), alloc)).0
+    fn bind_storage(&mut self, alloc: Alloc<'storage>) -> &mut OrderMap<TraitId, TraitMeta, foldhash::fast::FixedState> {
+        &mut self.trait_meta.get_or_insert_with(|| guard(OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc)).0
     }
 
     /// Signed integrated Z-set multiplicity of `entry` (`0` if inactive).
@@ -1018,7 +1020,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             return Ok(DeltaReport::empty(self.active_goals.len()));
         }
 
-        let mut affected = guard((OrderSet::<TraitId>::empty(), OrderSet::<TraitId>::empty()), alloc);
+        let mut affected = guard((OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0))), alloc);
         let (coherence_traits, selection_traits) = &mut affected.0;
         let _inserted: bool = coherence_traits.insert(meta.trait_id);
 
@@ -1036,7 +1038,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             let _inserted: bool = selection_traits.insert(meta.trait_id);
             self.propagate_subtraits(selection_traits, plant, alloc);
         }
-        let selection: &OrderSet<TraitId> = if marker_changed && inherited_coherence_changed {
+        let selection: &OrderSet<TraitId, foldhash::fast::FixedState> = if marker_changed && inherited_coherence_changed {
             coherence_traits
         } else {
             selection_traits
@@ -1068,8 +1070,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
                 .copied()
                 .unwrap_or_else(|| self.evaluate_goal_fresh(goal, alloc));
             let _previous: Option<_> = self.active_goals.insert(goal, outcome);
-            update_bucket(&mut self.goal_deps, pair, OrderSet::empty, |goals| goals.insert(goal), alloc);
-            update_bucket(&mut self.trait_goals, goal.trait_id, OrderSet::empty, |goals| goals.insert(goal), alloc);
+            update_bucket(&mut self.goal_deps, pair, || OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), |goals| goals.insert(goal), alloc);
+            update_bucket(&mut self.trait_goals, goal.trait_id, || OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), |goals| goals.insert(goal), alloc);
             outcome
         }
     }
@@ -1117,7 +1119,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         }
 
         // Phase 0: Validate the entire consolidated delta before mutating any state (atomic).
-        let mut transitions = guard((OrderMap::<ImplId, ImplEntry>::empty(), Set::<ImplId>::empty()), alloc);
+        let mut transitions = guard((OrderMap::<ImplId, ImplEntry, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), Set::<ImplId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0))), alloc);
         let (activating, retiring) = &mut transitions.0;
         let mut duplicate: Option<ImplId> = None;
         for &(entry, weight) in batch.0.as_slice() {
@@ -1151,11 +1153,11 @@ impl<'storage> IncrementalTraitSolver<'storage> {
 
         self.bind_storage(alloc);
         // Phase 1: Integrate Z-set weights and separate coherence seeds from selection seeds.
-        let mut seeds = guard((OrderSet::<(TraitId, SelfHeadKey)>::empty(), OrderSet::<TraitId>::empty()), alloc);
+        let mut seeds = guard((OrderSet::<(TraitId, SelfHeadKey), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0))), alloc);
         let (seed_pairs, seed_blankets) = &mut seeds.0;
-        let mut touched = guard((OrderSet::<TraitId>::empty(), OrderSet::<TraitId>::empty()), alloc);
+        let mut touched = guard((OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0))), alloc);
         let (touched_traits, touched_whole_traits) = &mut touched.0;
-        let mut touched_impl_heads = guard(OrderSet::<(TraitId, SelfHeadKey)>::empty(), alloc);
+        let mut touched_impl_heads = guard(OrderSet::<(TraitId, SelfHeadKey), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
 
         // Phase 1a: Apply all weight updates & retractions first so replacing an ImplId clears
         // its old bucket and old conflicts before inserting the new row.
@@ -1246,7 +1248,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             }
         }
 
-        let mut seed_traits = guard(OrderSet::<TraitId>::empty(), alloc);
+        let mut seed_traits = guard(OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         self.bind_storage(alloc);
         for &(edge, weight) in batch.0.as_slice() {
             let old = self.supertrait_weight(&edge);
@@ -1257,11 +1259,11 @@ impl<'storage> IncrementalTraitSolver<'storage> {
                 let _previous: Option<_> = self.super_weights.insert(edge, next);
             }
             if old == 0 && next > 0 {
-                update_bucket(&mut self.supers_of, edge.sub_trait, OrderSet::empty, |supers| {
+                update_bucket(&mut self.supers_of, edge.sub_trait, || OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), |supers| {
                     supers.insert(edge.super_trait)
                 },
                 alloc);
-                update_bucket(&mut self.subs_of, edge.super_trait, OrderSet::empty, |subs| {
+                update_bucket(&mut self.subs_of, edge.super_trait, || OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), |subs| {
                     subs.insert(edge.sub_trait)
                 },
                 alloc);
@@ -1324,7 +1326,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         if !self.supers_of.contains_key(&trait_id) {
             return false;
         }
-        let mut visited = guard(OrderSet::<TraitId>::empty(), alloc);
+        let mut visited = guard(OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let _inserted: bool = visited.0.insert(trait_id);
         let mut cursor = 0;
         while let Some(&cur) = visited.0.get_index(cursor) {
@@ -1366,13 +1368,13 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             return;
         }
         let tr = conflict.trait_id();
-        update_bucket(&mut self.trait_conflicts, tr, OrderSet::empty, |set| set.insert(conflict), alloc);
+        update_bucket(&mut self.trait_conflicts, tr, || OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), |set| set.insert(conflict), alloc);
         let (a, b) = conflict.impl_ids();
-        update_bucket(&mut self.impl_conflicts, a, OrderSet::empty, |set| set.insert(conflict), alloc);
+        update_bucket(&mut self.impl_conflicts, a, || OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), |set| set.insert(conflict), alloc);
         if let Some(b_id) = b {
-            update_bucket(&mut self.impl_conflicts, b_id, OrderSet::empty, |set| set.insert(conflict), alloc);
+            update_bucket(&mut self.impl_conflicts, b_id, || OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), |set| set.insert(conflict), alloc);
         }
-        update_bucket(&mut self.head_conflicts, key, OrderSet::empty, |set| set.insert(conflict), alloc);
+        update_bucket(&mut self.head_conflicts, key, || OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), |set| set.insert(conflict), alloc);
     }
 
     // Every conflict has at most one concrete head. Keep mixed pairs there
@@ -1435,7 +1437,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         let _previous: Option<_> = self.active_impls.insert(entry.impl_id, entry);
         let flags = self.trait_meta_of(entry.trait_id).flags;
         let mut discovered = Vec::<CoherenceConflict>::new();
-        update_bucket(&mut self.impl_table, entry.trait_id, OrderMap::empty, |classes| {
+        update_bucket(&mut self.impl_table, entry.trait_id, || OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), |classes| {
             update_bucket(classes, impl_class(entry), TraitImplBucket::new, |rows| rows.insert(entry, alloc), alloc);
             Self::collect_conflicts(classes, entry, flags, coherent, false, &mut discovered);
         },
@@ -1519,7 +1521,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
     /// so the unread suffix of the ordered set is the entire pending frontier.
     fn propagate_subtraits(
         &self,
-        visited: &mut OrderSet<TraitId>,
+        visited: &mut OrderSet<TraitId, foldhash::fast::FixedState>,
         plant: TraitDbspPlant,
         alloc: Alloc<'_>,
     ) {
@@ -1541,8 +1543,8 @@ impl<'storage> IncrementalTraitSolver<'storage> {
     /// deltas. Skips traits already covered by `affected_blankets`.
     fn propagate_subtrait_pairs(
         &self,
-        visited: &mut OrderSet<(TraitId, SelfHeadKey)>,
-        affected_blankets: &OrderSet<TraitId>,
+        visited: &mut OrderSet<(TraitId, SelfHeadKey), foldhash::fast::FixedState>,
+        affected_blankets: &OrderSet<TraitId, foldhash::fast::FixedState>,
         plant: TraitDbspPlant,
         alloc: Alloc<'_>,
     ) {
@@ -1565,14 +1567,14 @@ impl<'storage> IncrementalTraitSolver<'storage> {
 
     fn recompute_affected_goals(
         &mut self,
-        affected_blankets: &OrderSet<TraitId>,
+        affected_blankets: &OrderSet<TraitId, foldhash::fast::FixedState>,
         affected_pairs: impl Iterator<Item = (TraitId, SelfHeadKey)>,
-        touched_traits: &OrderSet<TraitId>,
-        touched_whole_traits: &OrderSet<TraitId>,
+        touched_traits: &OrderSet<TraitId, foldhash::fast::FixedState>,
+        touched_whole_traits: &OrderSet<TraitId, foldhash::fast::FixedState>,
         touched_impl_heads: impl Iterator<Item = (TraitId, SelfHeadKey)>,
         alloc: Alloc<'storage>,
     ) -> DeltaReport {
-        let mut work = guard((OrderSet::<GoalKey>::empty(), OrderMap::<(TraitId, SelfHeadKey), SolveOutcome>::empty()), alloc);
+        let mut work = guard((OrderSet::<GoalKey, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderMap::<(TraitId, SelfHeadKey), SolveOutcome, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0))), alloc);
         let (affected_goals, outcomes) = &mut work.0;
         for &tr in affected_blankets.iter() {
             if let Some(goals) = self.trait_goals.get(&tr) {
@@ -1616,7 +1618,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         drop(work);
 
         // Collect active conflicts strictly from touched buckets (O(conflicts in touched heads)).
-        let mut conflict_set = guard(OrderSet::<CoherenceConflict>::empty(), alloc);
+        let mut conflict_set = guard(OrderSet::<CoherenceConflict, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         for &tr in touched_whole_traits.iter() {
             if let Some(by_trait) = self.trait_conflicts.get(&tr) {
                 for &conflict in by_trait.0.iter() {
@@ -1700,7 +1702,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             return SolveOutcome::Proven { impl_id: primary_impl };
         }
 
-        let mut visited = guard(OrderSet::<TraitId>::empty(), alloc);
+        let mut visited = guard(OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
         let _inserted: bool = visited.0.insert(goal.trait_id);
 
         let mut min_missing: Option<TraitId> = None;
@@ -1738,11 +1740,11 @@ impl<'storage> IncrementalTraitSolver<'storage> {
 
 fn record_touched_impl(
     entry: ImplEntry,
-    seed_pairs: &mut OrderSet<(TraitId, SelfHeadKey)>,
-    seed_blankets: &mut OrderSet<TraitId>,
-    touched_traits: &mut OrderSet<TraitId>,
-    touched_whole_traits: &mut OrderSet<TraitId>,
-    touched_impl_heads: &mut OrderSet<(TraitId, SelfHeadKey)>,
+    seed_pairs: &mut OrderSet<(TraitId, SelfHeadKey), foldhash::fast::FixedState>,
+    seed_blankets: &mut OrderSet<TraitId, foldhash::fast::FixedState>,
+    touched_traits: &mut OrderSet<TraitId, foldhash::fast::FixedState>,
+    touched_whole_traits: &mut OrderSet<TraitId, foldhash::fast::FixedState>,
+    touched_impl_heads: &mut OrderSet<(TraitId, SelfHeadKey), foldhash::fast::FixedState>,
     alloc: Alloc<'_>,
 ) {
     let _inserted: bool = touched_traits.insert(entry.trait_id);

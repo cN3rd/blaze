@@ -5,7 +5,7 @@ use bstd::int::{Int as _, idx};
 use blaze_build::compiled_world::{DagBuilder, KahnLptScheduler, NodeId, PriorityMode, ScheduleMode};
 use blaze_drive::view::{UnitView, ViewKey, at_view};
 use blaze_driver::source_scan::private_function;
-use blaze_hash::HashMap;
+use hashbrown::HashMap;
 use blaze_own::{Alloc, Vec};
 use blaze_own::cap::Vec as CapVec;
 use crate::guarded::{Guarded, guard};
@@ -24,8 +24,8 @@ pub(crate) fn private_heads<'a>(
     files: &[Name],
     outlined: &[Outlined<'_>],
     frame: &'a Frame,
-) -> Result<HashMap<Name, bool, &'a Frame>, CliError> {
-    let mut private = HashMap::new_in(frame);
+) -> Result<HashMap<Name, bool, foldhash::fast::FixedState, &'a Frame>, CliError> {
+    let mut private = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame);
     let mut starts = Vec::new_in(frame);
     for file in files {
         let Ok(at) = outlined.binary_search_by_key(file, |row| row.name) else { continue };
@@ -64,11 +64,11 @@ struct Row {
 
 struct Tasks {
     alloc: Heap,
-    ids: HashMap<Name, NodeId, Heap>,
+    ids: HashMap<Name, NodeId, foldhash::fast::FixedState, Heap>,
     rows: CapVec<Row>,
     // Each file's scope and impl producers, including shared files. A newly discovered
     // module inherits its unit root's producers without walking the workspace again.
-    owners: HashMap<Name, core::ops::Range<usize>, Heap>,
+    owners: HashMap<Name, core::ops::Range<usize>, foldhash::fast::FixedState, Heap>,
     producers: CapVec<(NodeId, NodeId, usize)>,
     list: CrateList<'static>,
     view_index: Option<UnitViews<'static>>,
@@ -78,18 +78,18 @@ struct Tasks {
 // Reuse the maps across the initial file walk. A Frame retains every allocation until
 // the walk finishes, so allocating fresh per-file maps costs the sum of all outlines.
 struct FileScratch<'a> {
-    parts: HashMap<Name, u32, &'a Frame>,
-    spans: HashMap<u32, (u64, u64), &'a Frame>,
-    heads: HashMap<u32, NodeId, &'a Frame>,
+    parts: HashMap<Name, u32, foldhash::fast::FixedState, &'a Frame>,
+    spans: HashMap<u32, (u64, u64), foldhash::fast::FixedState, &'a Frame>,
+    heads: HashMap<u32, NodeId, foldhash::fast::FixedState, &'a Frame>,
     deps: Vec<NodeId, &'a Frame>,
 }
 
 impl<'a> FileScratch<'a> {
     fn new(frame: &'a Frame) -> Self {
         Self {
-            parts: HashMap::new_in(frame),
-            spans: HashMap::new_in(frame),
-            heads: HashMap::new_in(frame),
+            parts: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame),
+            spans: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame),
+            heads: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), frame),
             deps: Vec::new_in(frame),
         }
     }
@@ -98,7 +98,7 @@ impl<'a> FileScratch<'a> {
 pub(super) struct Schedule {
     scheduler: KahnLptScheduler<Heap>,
     tasks: Tasks,
-    added_body_owners: HashMap<Name, Name, Heap>,
+    added_body_owners: HashMap<Name, Name, foldhash::fast::FixedState, Heap>,
     claimed: CapVec<NodeId>,
     next: u32,
     selective: bool,
@@ -225,10 +225,10 @@ impl Schedule {
         let mut builder = DagBuilder::new_in(alloc);
         let mut roots = Vec::new_in(frame);
         let mut tasks = Tasks {
-            ids: HashMap::with_capacity_in(planned.len(), alloc),
+            ids: HashMap::with_capacity_and_hasher_in(planned.len(), foldhash::fast::FixedState::default(), alloc),
             alloc,
             rows: { CapVec::with_capacity(planned.len()) },
-            owners: HashMap::with_capacity_in(index.file_members_index.len(), alloc),
+            owners: HashMap::with_capacity_and_hasher_in(index.file_members_index.len(), foldhash::fast::FixedState::default(), alloc),
             producers: { CapVec::with_capacity(index.file_members_flat.len()) },
             list: *list,
             view_index: None,
@@ -319,7 +319,7 @@ impl Schedule {
         let mut schedule = Self {
             scheduler,
             tasks,
-            added_body_owners: HashMap::new_in(alloc),
+            added_body_owners: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
             claimed: CapVec::new(),
             next: 0,
             selective: reachable.is_some(),

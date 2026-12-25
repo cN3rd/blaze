@@ -455,7 +455,7 @@ fn chained_fixups(
     let count = u64::from(rd_u32(header, 16).ok_or(DiffError::Malformed("Mach-O import count"))?);
     let rows = range(blob, imports_at, count * u64::from(import_stride), "Mach-O chained imports")?;
     let mut imports = Vec::new();
-    let mut seen = blaze_hash::Set::<&str>::empty();
+    let mut seen = hashbrown::HashSet::<&str, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for row in rows.chunks_exact(usize::from(import_stride)) {
         let (offset, addend, lib_ordinal, weak_import) = if import_stride == 16 {
             let bits = rd_u64(row, 0).ok_or(DiffError::Malformed("Mach-O import bits"))?;
@@ -490,7 +490,7 @@ fn chained_fixups(
         return Err(DiffError::Malformed("Mach-O chained segment count"));
     }
     let offsets = range(starts, 4, seg_count * 4, "Mach-O chained segment offsets")?;
-    let mut occupied = blaze_hash::Set::<u64>::empty();
+    let mut occupied = hashbrown::HashSet::<u64, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for (row, segment) in offsets.chunks_exact(4).zip(segments) {
         let offset = u64::from(rd_u32(row, 0).ok_or(DiffError::Malformed("Mach-O segment offset"))?);
         if offset == 0 {
@@ -539,7 +539,7 @@ fn chained_fixups(
 
 fn walk_chain(
     file: &[u8], segment: &Segment, imports: &[Import<'_>], page_start: u64,
-    page_size: u64, start: u16, kind: u16, occupied: &mut blaze_hash::Set<u64>, image: &mut BinaryImage, budget: &mut NameBudget,
+    page_size: u64, start: u16, kind: u16, occupied: &mut hashbrown::HashSet<u64, foldhash::fast::FixedState>, image: &mut BinaryImage, budget: &mut NameBudget,
     alloc: Alloc<'_>,
 ) -> Result<(), DiffError> {
     let mut slot = u64::from(start);

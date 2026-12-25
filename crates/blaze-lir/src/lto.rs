@@ -18,7 +18,9 @@
 use alloc::vec::Vec;
 use core::alloc::Allocator;
 
-use blaze_hash::{FixedState, Map, MapOpts, Set, SetOpts};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, Erased, SharedAlloc, Vec as OwnVec, cap};
 use crate::{GuardedVec, guard_vec, guard_filled, scratch_vec};
 
@@ -61,7 +63,7 @@ fn index_module<A: Allocator + Copy>(
     module: &[ModuleBody<A>],
     alloc: A,
 ) -> Result<Map<BodyId, usize, FixedState, A>, SimplifyError> {
-    let mut index = Map::new(MapOpts { hasher: FixedState, alloc, capacity: Some(module.len()) });
+    let mut index = Map::with_capacity_and_hasher_in(module.len(), FixedState::default(), alloc);
     for (idx, mb) in module.iter().enumerate() {
         if index.insert(mb.id, idx).is_some() {
             return Err(SimplifyError::Refused { inst: 0, what: "duplicate LTO body identity" });
@@ -532,11 +534,7 @@ fn build_module_call_graph<'a, A: Allocator + Copy>(
     }
     let mut adj_offsets: GuardedVec<'_, u32> = scratch_vec(n.checked_add(1).ok_or(oversized)?, scratch);
     let mut adj: GuardedVec<'_, u32> = scratch_vec(n.saturating_mul(2), scratch);
-    let mut ext_cache: Map<BodyId, (usize, usize), FixedState, A> = Map::new(MapOpts {
-        hasher: FixedState,
-        alloc,
-        capacity: None,
-    });
+    let mut ext_cache: Map<BodyId, (usize, usize), FixedState, A> = Map::with_hasher_in(FixedState::default(), alloc);
     let mut ext_pool: GuardedVec<'_, u32> = guard_vec(cap::Vec::new(), scratch);
     adj_offsets.push(0);
 
@@ -571,11 +569,7 @@ fn build_module_call_graph<'a, A: Allocator + Copy>(
             }
             // Transitive external closure: walk external bodies reachable from `callee_id` until
             // hitting module bodies, caching the discovered module target indices for `callee_id`.
-            let mut seen_ext: Map<BodyId, (), FixedState, A> = Map::new(MapOpts {
-                hasher: FixedState,
-                alloc,
-                capacity: None,
-            });
+            let mut seen_ext: Map<BodyId, (), FixedState, A> = Map::with_hasher_in(FixedState::default(), alloc);
             let mut ext_stack: GuardedVec<'_, (BodyId, View<'_>)> = guard_vec(cap::Vec::new(), scratch);
             let mut found: GuardedVec<'_, u32> = guard_vec(cap::Vec::new(), scratch);
             let _previous = seen_ext.insert(callee_id, ());
@@ -1045,11 +1039,7 @@ pub fn lto_optimize_module_with_budget<A: Allocator + Copy>(
     let mut prev_summaries: GuardedVec<'_, FnSummary> = scratch_vec(n, scratch);
     let mut phase1_summaries: GuardedVec<'_, FnSummary> = scratch_vec(n, scratch);
     let mut unchanged: GuardedVec<'_, bool> = scratch_vec(n, scratch);
-    let mut summaries: Map<BodyId, FnSummary, FixedState, A> = Map::new(MapOpts {
-        hasher: FixedState,
-        alloc: alloc,
-        capacity: Some(n),
-    });
+    let mut summaries: Map<BodyId, FnSummary, FixedState, A> = Map::with_capacity_and_hasher_in(n, FixedState::default(), alloc);
     for mb in module.iter_mut() {
         let prev = FnSummary::try_compute(mb.func.view(), &alloc)?;
         prev_summaries.push(prev);
@@ -1293,11 +1283,7 @@ pub fn lto_optimize_module_with_budget<A: Allocator + Copy>(
                 } else {
                     policy
                 };
-                let mut local_sums: Map<BodyId, FnSummary, FixedState, A> = Map::new(MapOpts {
-                    hasher: FixedState,
-                    alloc,
-                    capacity: None,
-                });
+                let mut local_sums: Map<BodyId, FnSummary, FixedState, A> = Map::with_hasher_in(FixedState::default(), alloc);
                 let inlined = {
                     let overlay = ModuleBodies {
                         bodies: module,
@@ -2295,11 +2281,7 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
                     completed,
                     id_to_index: id_to_index_ref,
                 };
-                let mut local_sums: Map<BodyId, FnSummary, FixedState, Alloc<'_>> = Map::new(MapOpts {
-                    hasher: FixedState,
-                    alloc: scratch,
-                    capacity: None,
-                });
+                let mut local_sums: Map<BodyId, FnSummary, FixedState, Alloc<'_>> = Map::with_hasher_in(FixedState::default(), scratch);
                 let inlined = inline_guided_with_base_cache(
                     phase1_view,
                     body_id,
@@ -4425,7 +4407,7 @@ pub fn lto_optimize_module_opt_with_alloc_classifier<A: Allocator + Copy>(
     // CHA / call-graph construction so closed `CallIndirect` closures / `dyn Fn` combinators
     // collapse into direct `Op::Call`s, enter Tarjan SCC order, and get inlined bottom-up!
     // Open `CallIndirect` sites (unknown callee set) are left completely untouched.
-    let mut renumbered = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
+    let mut renumbered = Set::with_hasher_in(FixedState::default(), alloc);
     for mb in module.iter_mut() {
         let has_indirect = (0..mb.func.view().len()).any(|i| mb.func.view().op(i) == Op::CallIndirect);
         if has_indirect {
@@ -4493,11 +4475,7 @@ pub fn lto_optimize_module_opt_with_alloc_classifier<A: Allocator + Copy>(
         }
     }
 
-    let mut id_to_index: Map<BodyId, usize, FixedState, A> = Map::new(MapOpts {
-        hasher: FixedState,
-        alloc,
-        capacity: Some(lto.bodies.len()),
-    });
+    let mut id_to_index: Map<BodyId, usize, FixedState, A> = Map::with_capacity_and_hasher_in(lto.bodies.len(), FixedState::default(), alloc);
     for (idx, ob) in lto.bodies.iter().enumerate() {
         if id_to_index.insert(ob.id, idx).is_some() {
             return Err(SimplifyError::Refused { inst: 0, what: "duplicate LTO body identity" });
@@ -4507,11 +4485,7 @@ pub fn lto_optimize_module_opt_with_alloc_classifier<A: Allocator + Copy>(
     // Phase 1.5: Post-inline defunctionalization & follow-up inlining for higher-order combinators
     // (when inlining `apply(f, x)` exposed a closed `CallIndirect` inside its caller), followed by
     // propagating `FnAttrs::PURE` -> `Flags::PURE` onto direct call sites!
-    let mut post_summaries: Map<BodyId, FnSummary, FixedState, A> = Map::new(MapOpts {
-        hasher: FixedState,
-        alloc,
-        capacity: Some(lto.bodies.len()),
-    });
+    let mut post_summaries: Map<BodyId, FnSummary, FixedState, A> = Map::with_capacity_and_hasher_in(lto.bodies.len(), FixedState::default(), alloc);
     for ob in lto.bodies.iter() {
         let _previous = post_summaries.insert(ob.id, ob.summary);
     }
@@ -4763,7 +4737,7 @@ pub(crate) fn for_eval<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Func<A>
 mod tests {
     use super::{
         Alloc, AllocRole, Bodies, BodyId, DagOutputs, DagReadyHeap, FixedState, FnAttrs, FnSummary,
-        Func, HeapFwdCallRole, HeapSymbol, IndirectSiteEntry, InlinePolicy, LtoRunner, Map, MapOpts,
+        Func, HeapFwdCallRole, HeapSymbol, IndirectSiteEntry, InlinePolicy, LtoRunner, Map,
         ModuleBody, NoIndirectProfiles, NoopLtoNodeWatch, Op, OptLtoOpts, OptimizedBodies, OwnVec,
         PgoSiteTable, RefId, RegBudget, SequentialDagOutputs, SequentialLtoRunner, SharedAlloc,
         SimplifyError, SiteWeights, Target, View, cap, eliminate_self_tail_calls, for_eval,
@@ -5004,7 +4978,7 @@ mod tests {
         assert_eq!(edge.parent_id, id);
         assert_eq!(lto.bodies[0].id, id);
         assert_eq!(lto.bodies[1].id, edge.slow_id);
-        let mut index = Map::new(MapOpts { hasher: FixedState, alloc, capacity: Some(2) });
+        let mut index = Map::with_capacity_and_hasher_in(2, FixedState::default(), alloc);
         for (i, body) in lto.bodies.iter().enumerate() {
             must_ok(verify(body.func.view()));
             assert_eq!(body.summary.summary_hash, FnSummary::compute(body.func.view(), &alloc).summary_hash);
